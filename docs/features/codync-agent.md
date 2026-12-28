@@ -462,7 +462,7 @@ be:
 
 `shared(id)` names the two that keep **one memory for all their sessions that can't be turned off** (Gemini CLI's
 `~/.gemini/GEMINI.md`, Hermes Agent's `~/.hermes/memories`). Whether a bot keeps its harness's memory on is the
-host's (`agent/own_memory.rs`; [harness memory](../plans/harness-memory.md)).
+host's (`agent/own_memory.rs`; [context and memory](context-and-memory.md#memory-hostsrcchatmemory-crate-hostcratesmemory)).
 
 ## The agent's own MCP servers
 

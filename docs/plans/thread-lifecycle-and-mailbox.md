@@ -424,7 +424,7 @@ threads page.
    (c) only when the thread marks it `notify`. *Recommended: (a); (c) if users ask to hear milestones.*
 5. **Grace after done.** (a) `min(cache life, 10 min)` as recommended in the idle plan; (b) none (stop at done);
    (c) the bot's own idle rule. *Recommended: (a), and measure follow-up timing (`thread_phase` grace → turn) to
-   tune it ([idle plan open question 4](idle-and-prompt-cache.md#open-questions)).*
+   tune it ([idle plan open question 4](idle-and-prompt-cache.md#open-decisions)).*
 6. **`settling` deadline.** How long a thread gets to report after the host's one request: (a) one turn, then
    `failed` (`NoReport`) with whatever that turn said as its result; (b) two requests. *Recommended: (a): a thread
    enters `settling` only when its round said nothing reportable, so a second request rarely gets more.*

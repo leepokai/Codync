@@ -34,7 +34,7 @@ import com.codync.android.core.isNoPlanYet
 import com.codync.android.design.*
 import kotlinx.coroutines.CancellationException
 
-// A plan thread's pieces (docs/plans/plan-threads.md, iOS `PlanViews`): the notices that open a plan, the header's plan
+// A plan thread's pieces (docs/features/plan-threads.md, iOS `PlanViews`): the notices that open a plan, the header's plan
 // button and lines, and the sheet with the rendered plan and its versions.
 
 /**

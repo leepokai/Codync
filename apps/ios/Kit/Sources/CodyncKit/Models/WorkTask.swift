@@ -327,7 +327,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         }
     }
 
-    /// What a working task's thread does (docs/plans/thread-lifecycle-and-mailbox.md): whose move it is.
+    /// What a working task's thread does (docs/features/work.md#phases-and-whose-move-it-is): whose move it is.
     public enum Phase: String, Codable, Hashable, Sendable {
         /// A turn runs.
         case turn

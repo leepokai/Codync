@@ -194,7 +194,7 @@ that was off learns of a removal.
 
 Every one of them can list bots and sessions, send with `send_message` and read its mail with `check_inbox`. They
 differ in how soon a session hears of new mail and whether it keeps its address. "Tried" is what was run with the
-real agent ([evidence](../plans/agent-sessions.md)); the host's own tests (`host/tests/network_e2e.rs`) imitate the
+real agent ([evidence](codync-network/agent-sessions.md)); the host's own tests (`host/tests/network_e2e.rs`) imitate the
 agents' calls and hooks.
 
 | Agent (`kind`) | `network setup` adds | Hears of new mail (macOS, Linux) | Address | Tried with the real agent |
@@ -321,7 +321,7 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
   (`levels`: Allow and Deny, `sessions::LEVELS`); `setNetworkRules` saves any other level on a session as Deny
   (an older rule, or one from the API), so the rest of the list still saves and nothing gets more access. Each session's
   `tier` is its saved `tier`; every client labels `pull`, `turn` and `push`.
-- Not yet: the turn tier for Cursor (its MCP calls carry no session id), Gemini CLI and Antigravity; the push tier for pi and opencode (their MCP calls carry no session id: opencode 1.19.5 sends no `_meta` id), Codex (`codex queue` unverified on an idle thread) and Claude Code on Windows: [plan](../plans/agent-sessions.md).
+- Not yet: the turn tier for Cursor (its MCP calls carry no session id), Gemini CLI and Antigravity; the push tier for pi and opencode (their MCP calls carry no session id: opencode 1.19.5 sends no `_meta` id), Codex (`codex queue` unverified on an idle thread) and Claude Code on Windows: [why](../plans/agent-sessions.md).
 
 ## Who reaches this computer's bots
 
@@ -360,7 +360,7 @@ and nothing new crosses the wire beyond a refusal's reason.
 
 ## Access rules
 
-One table per computer says who may do what here (kv `access_rules`, `host/src/access.rs`; [plan](../plans/cloud-assistant-addresses.md) §3):
+One table per computer says who may do what here (kv `access_rules`, `host/src/access.rs`; [why](../plans/cloud-assistant-addresses.md)):
 rows `{from, to, access}`, the first that matches deciding, within a kind rows naming one sender or agent before `*`
 (another computer's rows keep the user's order).
 
@@ -510,14 +510,13 @@ words ([conclusions](conversations.md#conclusions)).
   a ceiling or a `deny` gets a failed turn in place of the answer, which the conversation still shows.
 - Such a turn calls only the host tools that read or speak to the user in this turn (`chat::team::ceilings`
   `UNDER_CEILING`, checked once for every server at the API against the calling turn, `Ceilings::check_tool`):
-  messages, files, choice cards and reactions to the user, artifacts, and the listings and reads (bots, team, agents, routines, progress, dev
+  `send_message`, which carries the level on ([permissions](../architecture/permissions.md#host-tools-under-a-ceiling)),
+  files, choice cards and reactions to the user, artifacts, and the listings and reads (bots, team, agents, routines, progress, dev
   servers and their logs, work, memory). Everything else is refused, and so is any tool added later until
-  it is listed: routines, follow-ups, `send_message` (a turn held by a thread's or a message's level may call it,
-  [permissions](../architecture/permissions.md#host-tools-under-a-ceiling)), new tasks, the bot's name, instructions, skills,
+  it is listed: routines, follow-ups, new tasks, the bot's name, instructions, skills,
   fallbacks and memory, dev servers, and `manage`. What a bot's mode that asks nothing would wave through for work
   that outlives the turn shows its card (`Ceilings::approves_by_itself`).
-- A turn under a ceiling isn't resumed after a host restart: the ceiling lives in memory, so the turn that picked it
-  up would work on the sender's text as the bot is set.
+- A turn under a ceiling is resumed under it after a host restart (`Inflight::hold`).
 - Such a conversation's session begins as a copy of the bot's own chat, as at `allow`
   ([how a conversation's session begins](bot-collaboration.md#how-a-conversations-session-begins)).
 - `turn_finished` reports the turn's `ceiling`, and `access_rules_changed` how many rows there are of each kind and level.

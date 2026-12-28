@@ -1,4 +1,4 @@
-//! State a new host restores, written as it changes (docs/plans/host-handoff-state.md#the-mechanism): one row per kind
+//! State a new host restores, written as it changes (docs/architecture/agent-shim/handoff-state.md): one row per kind
 //! and key, with the version of the shape it was written in. A row is read through its kind's upgrade chain; one that
 //! won't read is an error the caller reports (`handoff_restore_failed`), never taken as absent.
 

@@ -67,7 +67,7 @@ Its first turn opens its session one of two ways:
   (`compaction.<bot>.<session>`) is under half its window. The request carries the main session's frozen
   instructions (`context::snapshot(main).system`, Claude `_meta` or ACP `systemPrompt`) and the same MCP server list,
   so the prompt cache is shared; then `context::adopt` and `memory::opened` with the parent's memory revision. This
-  is the fork reply threads used ([threads](../plans/threads-for-teams.md#session-fork-as-it-was-implemented)) with a
+  is the fork reply threads used ([threads](../plans/threads-for-teams.md)) with a
   different caller.
 - **Brief** (`session/new`). Used when a condition fails, or the fork errors or times out (logged, counted, never
   shown as a failure). Instructions are a fresh `context::render`; the first prompt carries what a fork would have
@@ -96,7 +96,7 @@ counted (`hops`, as bot requests) and refused past the limit.
 - **Who wrote it.** Because the tools run as the bot, a task's `edit_memory` is credited to the bot's runtime: the
   chat's session. A task's edits through its agent's file tools aren't tracked as a turn's (the tracker keeps one
   turn per bot); the bot's next scan takes them as changes made outside a turn. Turn tracking per session fixes both
-  ([still open](../plans/event-box.md#stages)).
+  ([the event box](../plans/event-box.md), stage 9).
 - **Hearing each other.** Change notices are per session (`memory.announced.<bot>.<session>`): each session gets a
   `<memory_update>` at its next turn after the other wrote.
 - **Dreaming** stays the bot's: a task bot spawns no dreamer, and a task's transcript is not read.

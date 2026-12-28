@@ -61,8 +61,8 @@ pub struct Hold {
     /// (`accessLimit`). Apart from `own`, which is also Ask where Auto has no sandbox to run in: that is about this
     /// thread's agent, not about what the words may ask of another.
     pub said: Access,
-    /// The levels of other parties' messages the turn handles (docs/plans/trust-domains.md): what it sends on carries
-    /// it, so a message never reaches further than its sender could.
+    /// The levels of other parties' messages the turn handles (docs/architecture/permissions.md#message-levels): what
+    /// it sends on carries it, so a message never reaches further than its sender could.
     pub carried: Access,
     /// This computer's own row (`access::local_level`), for a message from another of its bots or threads: it holds the
     /// turn that handles the message and nothing that turn sends on, which the row holds again where it applies.

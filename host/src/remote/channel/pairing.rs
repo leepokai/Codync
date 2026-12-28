@@ -1,7 +1,7 @@
 //! The pairing channel (§4.1): one `pair`, answered, then closed with `4100`. A signed-in phone proves its account with
-//! a certificate from the cloud (docs/plans/require-sign-in.md, phase 2); a signed-out phone sends none
-//! (docs/plans/optional-sign-in.md). A computer in an account lets in phones of that account only; one in no account
-//! asks first, and joins the phone's account only when it's told to.
+//! a certificate from the cloud; a signed-out phone sends none (docs/architecture/connections/sign-in-and-pairing.md).
+//! A computer in an account lets in phones of that account only; one in no account asks first, and joins the phone's
+//! account only when it's told to.
 
 use super::*;
 use crate::analytics::PairedAccount;

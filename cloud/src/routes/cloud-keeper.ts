@@ -1,4 +1,4 @@
-// A cloud computer's keeper (docs/plans/codync-cloud.md, "Agents and the host's secrets"): a process on the machine,
+// A cloud computer's keeper (docs/features/codync-cloud/agents-and-secrets.md): a process on the machine,
 // under its own system user, that holds the machine's secrets so its agents (another user, without sudo) can use them
 // but never read them. Its vault is sealed with a key only this Worker keeps (`cloud_machines.vault_sealed`, made at
 // create): the keeper fetches it at each start and keeps it in memory, so the disk holds ciphertext. The claim names the

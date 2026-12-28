@@ -13,7 +13,7 @@ const threadPrompts = (botId: string, title: string) =>
   jsonLines<{ session: string; text: string }>(join(sandbox().home, 'bots', botId, 'workspace', 'prompts.jsonl'))
     .filter((p) => p.text.includes('<task_brief ') && p.text.includes(`"${title}"`))
 
-// The event box (docs/plans/event-box.md) on the scripted agent host/tests/fixtures/work_agent.py:
+// The event box (docs/features/work.md) on the scripted agent host/tests/fixtures/work_agent.py:
 //   - A message line `ADD <title>|<brief>` in the bot's chat adds a task (reply `Added: {"taskId":…}`); titles are
 //     unique. Any message that is no command is answered `reply: <its last line>`.
 //   - The brief decides what the task's thread does. `HOLD:<name>`: it works until it is stopped (or a file

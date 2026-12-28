@@ -304,7 +304,7 @@ shows the provider's name next to the dots whenever audio leaves the device.
   desktop app. It reaches the host once, over the encrypted channel, and never leaves it again; it is never
   logged and never sent to the relay or our cloud. On a Codync Cloud computer it goes on to the computer's keeper
   instead (`host/src/voice/keys.rs`, proxied slot `voice:<provider>`), and the host reaches the provider through a
-  10-minute grant that adds the key: [Agents and the host's secrets](../plans/codync-cloud.md#agents-and-the-hosts-secrets).
+  10-minute grant that adds the key: [agents and secrets](codync-cloud/agents-and-secrets.md#grants).
 - Host methods (control scope): `voiceStatus` (which providers have a key; the OpenAI entry's `server`: `""` for
   OpenAI itself, the saved address otherwise, absent for Gemini and on a Codync Cloud computer), `setVoiceKey
   {provider, key}` (checked with one credential mint, or the saved server's `/v1/models`, before it's kept; empty

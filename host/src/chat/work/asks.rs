@@ -5,7 +5,7 @@
 //! only the rules, and `work_status` as a thread has it. Every working thread of one bot takes part, whoever started it
 //! (the bot, the user, an outside app over MCP, a routine's run); never a plan thread, another bot's thread or a thread
 //! without a bot ([`takes_part`]). A question carries its asker's level (`super::level`), which holds the fork that
-//! answers it (`docs/plans/trust-domains.md`).
+//! answers it (`docs/architecture/permissions.md#message-levels`).
 
 use super::external::StartedBy;
 use super::level as msg_level;

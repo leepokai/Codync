@@ -5,7 +5,7 @@ description: Read before you test Codync Cloud, in a worktree or on the persiste
 # Testing cloud computers (Codync Cloud)
 
 Codync Cloud runs a computer for a signed-in user on their own provider account, with the key they give it (Boat or
-InstaBox; [plan](../plans/codync-cloud.md)).
+InstaBox; [how it works](../features/codync-cloud.md)).
 Testing it touches real machines, a `cloud/` Cloudflare Worker and accounts, so it runs on two levels, like the rest of the
 project ([Dev app isolation](dev-app.md)):
 
@@ -75,7 +75,7 @@ A fake phone (`test/e2e/phone.ts`) walks: no computer without a key → the user
 create → first boot → self-claim → access without a code → chat → idle
 sleep → a mailbox message wakes it → an app that needs a newer host updates it first → the owner updates it to the
 latest release from the phone → delete. Results so far:
-[Boat trial log](../plans/codync-cloud-boat-trial.md).
+[Boat trial log](../plans/codync-cloud-providers.md).
 
 ### InstaBox
 
@@ -108,7 +108,7 @@ between two wakes: the cloud wakes one computer at most once a minute (`WAKE_DEB
 ### The keeper and the agents' user
 
 A machine set up by this branch runs the host and its agents as `codync-agent` and the keeper as the system user
-`codync`; the provider's own `user` keeps its sudo ([Agents and the host's secrets](../plans/codync-cloud.md#agents-and-the-hosts-secrets)).
+`codync`; the provider's own `user` keeps its sudo ([agents and secrets](../features/codync-cloud/agents-and-secrets.md)).
 Check on the machine (InstaBox `exec` and `boat exec` run as `user`, so test the agents' side with
 `sudo -u codync-agent …`): `systemctl is-active codync-keeper`; as `codync-agent`, `sudo -n true` asks for a password,
 `id` shows no group but its own, `ls /var/lib/codync-keeper` and (Boat) `cat /opt/ascii-agent/.env` are refused, and

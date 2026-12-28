@@ -443,8 +443,8 @@ impl Actor {
         Some(handled)
     }
 
-    /// Keeps the actor row as things stand, so the next host takes the agent over however this one ends (decision 1
-    /// of docs/plans/host-handoff-state.md): written when it changed, then the shim is told the lines it records were
+    /// Keeps the actor row as things stand, so the next host takes the agent over however this one ends (why:
+    /// docs/plans/host-handoff-state.md): written when it changed, then the shim is told the lines it records were
     /// handled, never before. While something ties the agent to this host there is none. At the flush points, before
     /// and after a prompt or before a steer goes out, as a turn ends, and as a line or command changes its shape
     /// ([`Self::row_shape`]).

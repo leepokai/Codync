@@ -4,7 +4,7 @@
 proposed here and checked against the code on `dev` (2026-12-17). Each point is marked **decided** or
 **proposed** (this plan's, open to change). This page covers only how threads, chats and bots talk to each other. The
 sandbox is out of its scope; its plan is
-[sandbox for outside sources](external-sandbox.md), unchanged by this page. `ask_chat`, `answer_thread`, `message_bot` and
+[sandbox for outside sources](codync-sandbox/outside-sources.md), unchanged by this page. `ask_chat`, `answer_thread`, `message_bot` and
 `tell_thread` below are `send_message` now ([what comes back](../features/conversations/why-what-comes-back.md)).
 
 Sources of truth this changes (read them first; this page only says what changes):
@@ -309,7 +309,7 @@ Stage 0 is built: #1036 (merged 2026-12-14) runs an outside app's threads below 
 scoped to the thread; where the sandbox can't run, an Auto thread's turns run at Ask. That plan's principle, outside text sandboxed at every
 level, doesn't reach this computer's threads and chats, which run outside the sandbox: a message from an app, at Allow
 too, is held there by its level only. The rest of the sandbox plan is
-[sandbox for outside sources](external-sandbox.md). These stages don't wait for it (decided). Since 2026-12-17 the
+[sandbox for outside sources](codync-sandbox/outside-sources.md). These stages don't wait for it (decided). Since 2026-12-17 the
 Codync sandbox is off by default for a bot's own work; the isolation of #1036 stays on by default, as a per-bot setting
 the user can turn off ([decided 10 and 13](codync-sandbox.md#decided)).
 

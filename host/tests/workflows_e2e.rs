@@ -365,3 +365,35 @@ async fn a_bots_migrated_canvas_runs_after_restart_and_stays_private() {
     let failure = host.refused("startWorkflowRun", json!({"id":id,"requestId":"tampered"})).await;
     assert!(failure.contains("edited somewhere else"), "{failure}");
 }
+
+#[tokio::test]
+async fn parallel_approvals_preserve_settlement_order_across_restarts() {
+    for restart in [false, true] {
+        let mut host = common::host::Host::start().await;
+        let script = r#"export const meta = { name: "Approvals" }
+const order = [];
+await parallel([
+  async () => { await approval("A"); order.push("A") },
+  async () => { await approval("B"); order.push("B") }
+]);
+await approval(order.join(""));
+return order.join("");"#;
+        let created = host.call("createWorkflow", json!({"title":"Approvals","script":script})).await;
+        let run = host.call("startWorkflowRun", json!({"id":created["workflow"]["id"],"requestId":"reverse"})).await;
+        let id = run["run"]["id"].as_str().expect("run");
+        for index in [2, 1, 3] {
+            let waiting = wait_status(&host, id, "approval").await;
+            let steps = waiting["run"]["steps"].as_array().unwrap();
+            let step =
+                steps.iter().find(|s| s["nodeId"] == format!("call-{index}")).unwrap_or_else(|| panic!("{waiting}"));
+            assert_eq!(step["status"], "approval", "{waiting}");
+            host.call("decideWorkflowStep", json!({"stepId":step["id"],"approved":true})).await;
+            if restart && index != 3 {
+                host.restart(|_| {}).await;
+            }
+        }
+        let done = wait_done(&host, id).await;
+        assert_eq!(done["run"]["output"], "BA", "{done}");
+        assert_eq!(done["run"]["steps"].as_array().unwrap().len(), 3, "{done}");
+    }
+}

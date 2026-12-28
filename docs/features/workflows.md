@@ -8,7 +8,7 @@ A workflow belongs to one computer. It is a graph of triggers, prompts, agents, 
 
 Routines stay per bot (`host/src/routines/`). A workflow can call more than one bot on this computer in one run. The two are not merged and nothing is migrated between them.
 
-The implementation spec is [the design](../design/workflows.md). A script the canvas can draw runs as the graph. Anything else (parallel, pipeline, loops, phases) runs by replaying that script in a child process. A bot can read and rewrite only the workflows it created. Saving or running one waits for the user to allow it. A save changes the next run.
+The implementation spec is [the design](../design/workflows.md). A script the canvas can draw runs as the graph. Anything else (parallel, pipeline, loops, phases) runs in a dedicated child that keeps the script alive between steps. A bot can read and rewrite only the workflows it created. Saving or running one waits for the user to allow it. A save changes the next run.
 
 ## What a run does
 
@@ -20,7 +20,7 @@ An agent step is a turn on that bot, in its own session slot `workflow-{stepId}`
 
 An approval step waits until someone accepts or rejects it. Rejecting stops the run. An output step either posts a notice into a bot's chat or sends a done notification. The notification's `userInfo` carries the workflow, run and step ids.
 
-A script replay runs in `codync-host workflow-script`. The parent kills it after two seconds. The child caps its address space, and boa stops a loop, a deep call, or a deep stack. `RegExp` and the string methods that take one are not available. The host's `match()` is the linear matcher. The replay does not hold the workflow gate.
+Each script run keeps one `codync-host workflow-script` child. The parent allows two seconds per slice of JavaScript. Time waiting for people and agents is separate. After ten idle minutes the host releases the child. On the next answer, or on restart, it reconstructs the script from recorded calls and results in settlement order. A mismatch stops the run. The child caps its address space, and boa stops a loop, a deep call, or a deep stack. `RegExp` and the string methods that take one are not available. The host's `match()` is the linear matcher. The replay does not hold the workflow gate.
 
 ## Where a definition lives
 

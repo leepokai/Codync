@@ -1504,6 +1504,7 @@
   "Too many steps at once": "Слишком много шагов одновременно",
   "The pipeline didn't get a list": "Этот pipeline не получил список",
   "Too many stages": "Слишком много этапов",
+  "This script didn't repeat itself": "При повторном запуске скрипт запросил другие шаги",
   "This workflow's script didn't finish": "Скрипт этого процесса не завершился",
   "This workflow's script returned a value that is too deep": "Скрипт этого процесса вернул значение со слишком глубокой вложенностью",
   "This step has no webhook": "У этого шага нет вебхука",

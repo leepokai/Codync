@@ -1504,6 +1504,7 @@
   "Too many steps at once": "동시에 실행하는 단계가 너무 많습니다",
   "The pipeline didn't get a list": "pipeline에 목록이 전달되지 않았습니다",
   "Too many stages": "스테이지가 너무 많습니다",
+  "This script didn't repeat itself": "스크립트가 재실행 시 다른 단계를 요청했습니다",
   "This workflow's script didn't finish": "이 워크플로의 스크립트가 완료되지 않았습니다",
   "This workflow's script returned a value that is too deep": "이 워크플로의 스크립트가 중첩이 너무 깊은 값을 반환했습니다",
   "This step has no webhook": "이 단계에는 웹훅이 없습니다",

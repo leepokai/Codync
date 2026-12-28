@@ -1504,6 +1504,7 @@
   "Too many steps at once": "Etapas demais ao mesmo tempo",
   "The pipeline didn't get a list": "O pipeline não recebeu uma lista",
   "Too many stages": "Fases demais",
+  "This script didn't repeat itself": "O script solicitou etapas diferentes ao ser executado novamente",
   "This workflow's script didn't finish": "O script deste fluxo de trabalho não terminou",
   "This workflow's script returned a value that is too deep": "O script deste fluxo de trabalho retornou um valor com níveis demais",
   "This step has no webhook": "Esta etapa não tem webhook",

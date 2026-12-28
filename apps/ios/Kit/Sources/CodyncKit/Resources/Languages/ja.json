@@ -1504,6 +1504,7 @@
   "Too many steps at once": "同時に実行するステップが多すぎます",
   "The pipeline didn't get a list": "pipeline にリストが渡されませんでした",
   "Too many stages": "ステージが多すぎます",
+  "This script didn't repeat itself": "再実行時にスクリプトが異なる手順を要求しました",
   "This workflow's script didn't finish": "このワークフローのスクリプトが完了しませんでした",
   "This workflow's script returned a value that is too deep": "このワークフローのスクリプトが、ネストの深すぎる値を返しました",
   "This step has no webhook": "このステップには Webhook がありません",

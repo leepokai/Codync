@@ -13,6 +13,8 @@ mod run;
 mod schedule;
 mod script;
 mod script_child;
+pub(crate) mod script_journal;
+mod script_live;
 mod script_run;
 mod service;
 mod source;

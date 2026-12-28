@@ -103,16 +103,16 @@ describe("cloud computer setup", () => {
   it("starts the provider's VNC desktop only with a key, and only while the guard is up", () => {
     const lines = setupScript(env({})).trimEnd().split("\n");
     const at = (needle: string) => lines.findIndex((l) => l.includes(needle));
-    const wrapper = lines.findIndex((l) => l.includes("'#!/bin/sh'"));
+    const wrapperAt = at("'#!/bin/sh'");
+    const wrapper = lines[wrapperAt]!;
     // Written as one quoted argument a line, so none may hold a quote of its own.
-    expect(lines[wrapper]!.match(/'/g)!.length % 2).toBe(0);
-    expect(at("dpkg-divert --local --rename")).toBeLessThan(wrapper);
-    expect(wrapper).toBeLessThan(at('"$AH/.local/bin/codync-host" install'));
-    const args = lines[wrapper]!;
-    expect(args.indexOf("systemctl -q is-active codync-desktop-guard ||")).toBeLessThan(args.indexOf('exec "$R" "$@" -auth /etc/codync-desktop/Xauthority'));
-    expect(args).toContain('[ "$a" = -ac ] || set -- "$@" "$a"');
+    expect(wrapper.match(/'/g)!.length % 2).toBe(0);
+    expect(at("dpkg-divert --local --rename")).toBeLessThan(wrapperAt);
+    expect(wrapperAt).toBeLessThan(at('"$AH/.local/bin/codync-host" install'));
+    expect(wrapper.indexOf("systemctl -q is-active codync-desktop-guard ||")).toBeLessThan(wrapper.indexOf('exec "$R" "$@" -auth /etc/codync-desktop/Xauthority'));
+    expect(wrapper).toContain('[ "$a" = -ac ] || set -- "$@" "$a"');
     // Let in by name: root and the user that starts it, never the agents'.
-    expect(args).toContain('xhost +si:localuser:root "+si:localuser:$(id -un)"');
+    expect(wrapper).toContain('xhost +si:localuser:root "+si:localuser:$(id -un)"');
     expect(lines.join("\n").match(/xhost [^&]*/g)).toHaveLength(1);
     expect(lines[at("-m 0640 /dev/stdin /etc/codync-desktop/Xauthority")]).toContain('install -o root -g "$(id -gn)"');
     // An image without the firewall or xhost gets them with the desktop's packages, and the guard then.

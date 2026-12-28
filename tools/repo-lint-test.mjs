@@ -361,7 +361,7 @@ try {
     check(names().includes('maestro-rating-window') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
   }
   // Centering a row of a bot's details can leave it behind the iPhone's pinned tabs, so a flow brings it up with
-  // show-rows.yaml; a scroll back up, another page and the subflow itself pass.
+  // show-rows.yaml; a scroll back up, another page and one after the details are closed or left pass.
   const details = '- tapOn: "${output.bot.name}, view details"\n- tapOn: "Settings"\n'
   const centered = (more = '') => `- scrollUntilVisible:\n    element: "Shared folders"\n${more}    centerElement: true\n- tapOn: "Shared folders"\n`
   for (const [flow, flagged] of [[details + centered(), true], [`${details}- runFlow:\n    commands:\n${centered().replace(/^(?=.)/gm, '      ')}`, true],

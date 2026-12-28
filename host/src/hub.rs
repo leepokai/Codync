@@ -188,6 +188,8 @@ pub struct Hub {
     pub(crate) conversations: Mutex<()>,
     /// Whose turn it is on every page (`chat::rounds`).
     pub rounds: crate::chat::rounds::Rounds,
+    /// How many turns other computers' groups had here lately (`chat::group::across`).
+    pub group_turns: crate::chat::group::across::Turns,
     /// What the prompt of a home's turn has of its records until its agent has that, by home. Held while a thread is
     /// handed the rest, before a box's lock (`chat::team::conclusion`).
     pub(crate) taken_home: Mutex<HashMap<String, Vec<String>>>,
@@ -296,6 +298,7 @@ impl Hub {
             work: crate::chat::work::Work::default(),
             conversations: Mutex::new(()),
             rounds: crate::chat::rounds::Rounds::default(),
+            group_turns: crate::chat::group::across::Turns::default(),
             taken_home: Mutex::new(HashMap::new()),
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),

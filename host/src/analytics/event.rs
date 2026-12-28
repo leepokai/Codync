@@ -877,6 +877,8 @@ pub enum Event {
     RemoteGrantChanged,
     /// An allowed grant request gave nothing (`remote_work::requests`): `reason`.
     RemoteGrantRefused,
+    /// A group another of the user's computers owns asked for a turn of a bot here (`chat::group::across`): `outcome`.
+    GroupRemoteTurnServed,
     /// The user turned the sandbox of a bot's commands here off or back on (`remote_work`): `sandbox`, `allBots`.
     RemoteSandboxChanged,
     /// A `remote` tool call mixed up the two computers (`remote_work::home`): `kind`.
@@ -1331,6 +1333,7 @@ impl Event {
             Self::RemoteCallServed => "remote_call_served",
             Self::RemoteGrantChanged => "remote_grant_changed",
             Self::RemoteGrantRefused => "remote_grant_refused",
+            Self::GroupRemoteTurnServed => "group_remote_turn_served",
             Self::RemoteSandboxChanged => "remote_sandbox_changed",
             Self::RemotePathMixed => "remote_path_mixed",
             Self::RemoteCopyHeld => "remote_copy_held",

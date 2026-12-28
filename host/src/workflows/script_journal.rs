@@ -21,8 +21,11 @@ BEGIN
  DELETE FROM workflow_script_calls WHERE step_id=OLD.id;
 END;
 CREATE TABLE IF NOT EXISTS workflow_json_args(run_id TEXT PRIMARY KEY);
-CREATE TRIGGER IF NOT EXISTS workflow_args_cleanup AFTER DELETE ON workflow_runs
-BEGIN DELETE FROM workflow_json_args WHERE run_id=OLD.id; END;
+CREATE TRIGGER IF NOT EXISTS workflow_run_cleanup AFTER DELETE ON workflow_runs
+BEGIN
+ DELETE FROM workflow_json_args WHERE run_id=OLD.id;
+ DELETE FROM workflow_timers WHERE run_id=OLD.id;
+END;
 CREATE TABLE IF NOT EXISTS workflow_script_calls(step_id TEXT PRIMARY KEY, digest BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS workflow_script_settled(seq INTEGER PRIMARY KEY, step_id TEXT NOT NULL UNIQUE);
 CREATE TRIGGER IF NOT EXISTS workflow_script_settle AFTER UPDATE OF status ON workflow_steps

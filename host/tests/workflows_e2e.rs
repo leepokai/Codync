@@ -520,6 +520,12 @@ return fired ? "wrong" : value;"#;
     let done = wait_done(&host, id).await;
     assert_eq!(done["run"]["output"], "ready", "{done}");
     assert_eq!(done["run"]["steps"], json!([]));
+    host.call("deleteWorkflow", json!({"id":created["workflow"]["id"]})).await;
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
+    for table in ["workflow_timers", "workflow_script_calls", "workflow_script_settled"] {
+        let count: i64 = db.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 0, "{table}");
+    }
 }
 
 #[tokio::test]

@@ -260,6 +260,17 @@ async fn one_whose_computer_left_the_account_leaves_the_group_and_is_told_nothin
 }
 
 #[tokio::test]
+async fn a_member_stays_while_the_cloud_is_only_switched_off_here() {
+    let two = Two::allowed().await;
+    two.laptop.store.kv_set("cloud_enabled", "false").unwrap();
+    assert!(!own_computers::is_own(&two.laptop, &two.cfg().remote_members[0].key), "in no account for now");
+    // As a rename of the group, or a turn the desk refused, asks.
+    assert!(!members::invited(&two.laptop, &two.group, REVIEWER).await);
+    assert!(two.cfg().remote(REVIEWER).is_some(), "the desk is still the user's");
+    two.ends().await;
+}
+
+#[tokio::test]
 async fn a_bot_that_is_no_group_has_no_members_whatever_a_client_sends() {
     let hub = hub();
     // A change looks whether its folder is there, and Windows has no /tmp.

@@ -187,6 +187,11 @@ enum Standing {
 /// out where it may not take part. Whether that is still open.
 pub async fn invited(hub: &Arc<Hub>, group: &str, member: &str) -> bool {
     let Some((cfg, member)) = member_of(&hub.store, group, member) else { return false };
+    if !own_computers::is_own(hub, &member.key) {
+        // With the cloud only switched off here its computer is still the user's: it hears nothing meanwhile and
+        // stays. One that left the account goes by [`prune`].
+        return member.state != Invited::Allowed;
+    }
     let mut args = about(group, &member);
     (args["name"], args["ask"]) = (cfg.name.into(), (member.state == Invited::Asking).into());
     let answer = match call(hub, &member, Op::Join, args).await {

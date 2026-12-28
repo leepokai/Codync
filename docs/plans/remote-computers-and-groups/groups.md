@@ -61,7 +61,7 @@ The owner asks the member's computer (`group_join`), which puts an Allow card in
 
 While such a bot is in a group, the owner's own bots there work at the level this computer's access rules give the other computer (Auto unless a rule says else), as they do when that bot writes to them directly: they read its words.
 
-Each turn starts from the newest messages, as a local member's first turn in a round does. For older ones the bot has `search_history` with the group's address, which reads them from the owner (not before part 4: no call asks for them yet).
+Each turn starts from the newest messages, as a local member's first turn in a round does. For older ones the bot has `search_history` with the group's address, which reads them from the owner.
 
 ### Reading on a member's computer
 
@@ -143,7 +143,7 @@ The code is `host/src/chat/group/across/members.rs` (who they are, joining, leav
 - **With *Reach from anywhere* off on the group's computer**, or its own relay in use, the bots of other computers stay in the group but get no turn, and the group says why at each.
 - **With it off on the member's computer**, the same: its bot stays in the group, let in or still asked for, and gets no turn until that switch is on again.
 - **What a bot says after its turn ended is lost**: the result of work it handed out, and an answer after its computer was away for over 2 minutes.
-- **A computer that is away as its bot is taken out, or as the group is deleted, isn't told again.** Its row of the group stays until the user deletes it there.
+- **A computer that is away as its bot is taken out, or as the group is deleted, isn't told again.** It learns it once it next reads the group: with none of its bots left there, the row goes.
 - **A bot renamed on its computer keeps its old name in the group** until its computer is asked again: when the group is renamed, or a turn is refused.
 - **Once a bot is taken out, the access rule for its computer no longer holds the owner's bots that read what it said.** Its messages keep the level its computer gave them.
 - **A group can be left with nobody**: it may have bots of other computers alone, and the last one can be declined or its computer leave.

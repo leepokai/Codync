@@ -6,11 +6,9 @@ A workflow belongs to the computer, not to one bot. One run can call more than o
 
 Each workflow has one JavaScript file in the computer’s Codync data folder, under `workflows/<id>.js`.
 Renaming it or deleting a bot keeps the file in place. If a step loses its bot, choose a replacement before running it.
-Keep the first line when editing the file. It records the canvas layout and triggers.
-
-After an outside edit, the host blocks new runs, including schedules and webhooks, until you review and approve the new
-content. If you removed the file accidentally, put the original back. Back up the entire Codync data folder so your
-workflow files, permissions and history stay together.
+Use the Codync editor for changes. The apps cannot yet approve outside edits. If a file changes or goes missing,
+new runs stop, including schedules and webhooks. Save any outside edits separately and restore the original file
+from your backup. Back up the entire Codync data folder so files, permissions and history stay together.
 
 ## Open workflows
 

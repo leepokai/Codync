@@ -344,7 +344,7 @@ fn load_tx(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<Option<(Value, Gr
 }
 
 /// Listing does not open definitions. A damaged file must not hide other workflows.
-fn metadata(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<Option<Value>> {
+pub(super) fn metadata(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<Option<Value>> {
     let row = tx
         .query_row(
             "SELECT title, revision, enabled, created_at, updated_at, source FROM workflows WHERE id=?1",

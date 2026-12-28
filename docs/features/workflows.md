@@ -39,7 +39,7 @@ their digest. A restart or read settles an interrupted write. Keep the data dire
 
 A changed file blocks new runs, including webhooks and schedules. The local user's `previewWorkflowFile` checks the
 script and shows its graph, digest and revision. `approveWorkflowFile` takes that digest and `baseRevision`, checks
-both again and saves the reviewed script with fresh canvas metadata. Neither method is a bot tool. Existing runs use
+both again and saves the reviewed script with fresh canvas metadata. The apps have no review control yet. Neither method is a bot tool. Existing runs use
 their own snapshots.
 
 ## Who can change a script
@@ -52,7 +52,7 @@ A workflow a person creates has no owner bot. The workflows tools do not list, r
 
 The host keeps the last 50 versions. The first save of a revision is a version; another save within five minutes does not add one.
 
-Deleting a workflow removes its file and deletes its nodes, edges, versions, triggers, secrets, receipts, runs and steps explicitly. SQLite foreign keys are off.
+Deleting a workflow leaves an externally modified file alone. Otherwise it removes the approved file and deletes its nodes, edges, versions, triggers, secrets, receipts, runs and steps explicitly. SQLite foreign keys are off.
 
 Deleting a bot pauses workflows it owns or that name it in the node index and bumps their revisions. The file and original access restrictions stay in place. Choose another executor before resuming.
 

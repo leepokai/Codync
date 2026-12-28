@@ -249,8 +249,8 @@ pub(super) fn retire(tx: &Transaction<'_>, id: &str) -> Result<()> {
         let dir = folder(tx)?;
         let file = name(id)?;
         recover(&dir, &file, &digest)?;
-        if dir.try_exists(&file)? {
-            verify(&dir, &file, &digest)?;
+        // Removing a workflow gives no authority over unreviewed bytes at its old path.
+        if dir.try_exists(&file)? && digest_of(&bytes(&dir, &file)?) == digest {
             tx.execute("INSERT INTO workflow_retired VALUES(?1,?2)", params![id, digest])?;
         }
         tx.execute("DELETE FROM workflow_files WHERE workflow_id=?1", [id])?;

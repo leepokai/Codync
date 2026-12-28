@@ -206,6 +206,16 @@ async fn a_step_asked_again_tells_the_next_agent_the_step_the_reply_and_what_was
         return;
     }
     let host = common::host::Host::start().await;
+    // Observe the terminal transitions in the isolated test store, including any
+    // briefly visible draft that a concurrent script replay could otherwise consume.
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE observed_answers(answer TEXT);
+         CREATE TRIGGER observe_answers AFTER UPDATE OF status ON workflow_steps
+         WHEN NEW.status = 'done' AND NEW.schema_json IS NOT NULL
+         BEGIN INSERT INTO observed_answers VALUES(NEW.output); END;",
+    )
+    .unwrap();
     let agent = |name: &str| common::fixture_command("relay_agent.py", name);
     let bot = json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [],
         "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}]});
@@ -230,6 +240,8 @@ async fn a_step_asked_again_tells_the_next_agent_the_step_the_reply_and_what_was
     })
     .await;
     assert_eq!((&detail["run"]["status"], &detail["run"]["output"]), (&json!("done"), &json!("found 3")), "{detail}");
+    let answers: i64 = db.query_row("SELECT COUNT(*) FROM observed_answers", [], |r| r.get(0)).unwrap();
+    assert_eq!(answers, 1, "only the corrected answer settles the step");
     let log = host.log(&bot, "standin.jsonl");
     let prompt = log.iter().find(|r| r["method"] == "session/prompt").expect("the next agent got a prompt");
     let text = prompt["params"]["prompt"][0]["text"].as_str().expect("text is a string");

@@ -11,7 +11,7 @@ A plan says what is wanted, what was decided and why, and how far it is. Every p
 node tools/docs-plans.mjs --new voice-notes "Voice notes in groups"
 ```
 
-It writes the page `voice-notes.md` in `docs/plans/` from the template and puts it in the [list](../../plans/README.md). Filled in, a plan looks like this:
+It writes the page `voice-notes.md` in `docs/plans/` from the template and puts it in the [list](../../plans/README.md). Pick a name no page of `docs/archive/` has: `--new` doesn't look there, and `--archive` would stop at it later. Filled in, a plan looks like this:
 
 ```md
 ---
@@ -84,7 +84,7 @@ The change that builds a part sets its state to `built` with the pull request's 
 The change that builds the last part, or takes the decision to drop the rest, also moves the plan:
 
 1. How it works now stands in `docs/features/` (or the architecture, guide or reference page it belongs on). Nothing in the archive is current, so what only the plan said about today's behavior moves there first.
-2. `node tools/docs-plans.mjs --archive voice-notes built` (or `dropped`) moves the page with its detail pages to `docs/archive/`, sets its status and date, and points every link and mention at the new place.
+2. `node tools/docs-plans.mjs --archive voice-notes built` (or `dropped`) moves the page with its detail pages to `docs/archive/`, sets its status and date, and points every inline link and `docs/plans/…` mention at the new place. A reference-style link with a relative path (`[x]: ../plans/voice-notes.md`) stays as it was, and `docs-links` doesn't read those either: write links inline.
 3. Open the page with one line under its title: `**Now:** ` and a link to the page of step 1, or `**Dropped:** ` with when and why. Then `node tools/docs-plans.mjs --index`.
 4. Point code comments at the page of step 1 instead: a comment explains today's code.
 
@@ -93,3 +93,5 @@ An archived plan keeps its decisions and their reasons, and isn't brought up to 
 ## What the lint can't see
 
 Whether a status is true, a decision is missing, a reason is a good one, or the page behind `**Now:**` says what stands today. Check a status against the code and the merged pull requests, not against the plan's own words.
+
+Nor every forgotten `updated`: it compares the date with the day of the commit your branch started from, so a plan dated that day or later can change on a later day unnoticed. That day is read in the commit's own time zone: where the date is still a day behind it, the lint can ask for a new date on a plan that already has today's, and the commit's day settles it.

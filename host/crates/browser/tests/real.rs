@@ -374,10 +374,14 @@ async fn the_user_answers_what_a_page_asked_before_they_looked_and_sees_a_crashe
     board.hold(false);
     assert_eq!(run(&session, &[&["eval", "document.title"]]).await[0]["result"]["result"], "Said true");
 
-    let tab = json!({"targetId": board.front(&address).unwrap().0, "flatten": true});
-    let on = board.call(None, "Target.attachToTarget", tab).await.unwrap()["sessionId"].as_str().unwrap().to_owned();
-    // A page that crashed doesn't answer.
-    let _ = tokio::time::timeout(Duration::from_secs(1), board.call(Some(&on), "Page.crash", json!({}))).await;
+    // Ended as the system ends one that takes too much memory. `Page.crash` leaves the process hanging on Linux.
+    let running = board.call(None, "SystemInfo.getProcessInfo", json!({})).await.unwrap();
+    for page in running["processInfo"].as_array().unwrap().iter().filter(|p| p["type"] == "renderer") {
+        let pid = page["id"].to_string();
+        let (program, args) =
+            if cfg!(windows) { ("taskkill", vec!["/F", "/PID", &pid]) } else { ("kill", vec!["-KILL", &pid]) };
+        assert!(std::process::Command::new(program).args(args).status().unwrap().success());
+    }
     let gone = async {
         while view.next(0).await.picture.is_some() {
             tokio::task::yield_now().await;

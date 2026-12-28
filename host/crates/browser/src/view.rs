@@ -381,7 +381,7 @@ impl View {
         self.ask(on, "Page.bringToFront", json!({})).await?;
         self.ask(on, "Emulation.setFocusEmulationEnabled", json!({"enabled": true})).await?;
         let how = json!({"format": "jpeg", "quality": QUALITY, "maxWidth": SIDE, "maxHeight": SIDE});
-        self.ask(on, "Page.startScreencast", how.clone()).await?;
+        self.ask(on, "Page.startScreencast", how).await?;
         self.change(|shown| shown.on = Some(On { tab: tab.to_owned(), session: session.to_owned() }));
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         // A question stays with the session that heard it, also while nobody looks.
@@ -389,10 +389,8 @@ impl View {
             tokio::select! {
                 event = events.recv() => match event {
                     Ok(event) if event.session.as_deref() != on => {}
-                    // A page that crashed shows again once it is loaded again.
-                    Ok(event) if event.method == "Inspector.targetReloadedAfterCrash" => {
-                        self.ask(on, "Page.startScreencast", how.clone()).await?;
-                    }
+                    // A crash ends the pictures, and only a new session starts them again.
+                    Ok(event) if event.method == "Inspector.targetReloadedAfterCrash" => return Ok(()),
                     Ok(event) => self.heard(event, on).await?,
                     // A picture may be among what was missed, and Chrome waits until it is answered.
                     Err(broadcast::error::RecvError::Lagged(_)) => return Ok(()),

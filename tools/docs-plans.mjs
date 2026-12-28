@@ -222,6 +222,15 @@ None yet.
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 << 20 })
 const tracked = (...paths) => git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...paths).split('\0').filter((file) => file && existsSync(file))
+/** The files that name `text`; git answers no match with exit 1. */
+const naming = (text) => {
+  try {
+    return git('grep', '-lIz', '--untracked', '-F', text).split('\0').filter(Boolean)
+  } catch (error) {
+    if (error.status === 1) return []
+    throw error
+  }
+}
 const fail = (message) => {
   console.error(message)
   process.exit(2)
@@ -263,8 +272,7 @@ const archive = (name, status) => {
     if (after !== before) writeFileSync(file, after)
   }
   const mention = new RegExp(`(?<![\\w./:-])${PLANS}/${name}(?=\\.md|/)`, 'g')
-  const files = git('grep', '-lIz', '--untracked', '-F', `${PLANS}/${name}`).split('\0').filter((file) => file && !NOT_OURS.test(file))
-  for (const file of files) writeFileSync(file, readFileSync(file, 'utf8').replace(mention, `${ARCHIVE}/${name}`))
+  for (const file of naming(`${PLANS}/${name}`).filter((path) => !NOT_OURS.test(path))) writeFileSync(file, readFileSync(file, 'utf8').replace(mention, `${ARCHIVE}/${name}`))
   const text = readFileSync(page, 'utf8').replace(/^status:.*$/m, `status: ${status}`).replace(/^updated:.*$/m, `updated: ${today()}`)
   writeFileSync(page, text)
   renameSync(page, `${ARCHIVE}/${name}.md`)

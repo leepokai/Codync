@@ -1,7 +1,7 @@
 // Self-check for repo-lint's `docs-plans` and the commands of tools/docs-plans.mjs: node tools/docs-plans-test.mjs.
 // Runs them on a scratch repository.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -103,13 +103,19 @@ try {
   check(found().includes('there is no docs/plans/gone.md'), `flags a detail page without its plan: ${found()}`)
   rmSync(join(repo, 'docs/plans/gone'), { recursive: true })
 
+  // A plan nothing names by its path is archived as well.
+  write('docs/plans/quiet.md', plan({ status: 'building' }))
+  const quiet = run('--archive', 'quiet', 'dropped')
+  check(quiet.status === 0 && read('docs/archive/quiet.md').includes('status: dropped'), `archives a plan no file mentions: ${quiet.stderr}`)
+  rmSync(join(repo, 'docs/archive/quiet.md'))
+
   // --archive takes the detail pages, the links to them and theirs along.
   write('docs/plans/other.md', plan({ after: '\n[voice](voice.md) and [its wire](voice/wire.md#x)\n' }))
   write('host/a.rs', '// docs/plans/voice.md, docs/plans/voice/wire.md, docs/plans/voice-calls.md\n')
   write(PAGE, plan({ parts: '| First | built | #12 |', after: '\n[other](other.md)\n' }))
   commit('2026-12-24')
   const moved = run('--archive', 'voice', 'built')
-  check(moved.status === 0, `archives: ${moved.stderr}`)
+  check(moved.status === 0 && !existsSync(join(repo, 'docs/plans/voice')), `archives, no empty folder left: ${moved.stderr}`)
   check(read('host/a.rs') === '// docs/archive/voice.md, docs/archive/voice/wire.md, docs/plans/voice-calls.md\n', `mentions follow: ${read('host/a.rs')}`)
   check(read('docs/features/voice.md').includes('[plan](../archive/voice.md#decided), [detail](../archive/voice/wire.md "the wire")'), `links to it follow: ${read('docs/features/voice.md')}`)
   check(read('docs/plans/other.md').includes('[voice](../archive/voice.md) and [its wire](../archive/voice/wire.md#x)'), `a sibling's links follow: ${read('docs/plans/other.md')}`)

@@ -4403,8 +4403,10 @@
   "The cache may be gone, so the summary may cost more.": "그때는 캐시가 만료되었을 수 있어 요약 비용이 더 들 수 있습니다.",
   "Below {size}, a summary costs more than it saves.": "{size} 미만에서는 요약으로 아끼는 것보다 비용이 더 듭니다.",
   "Nothing to add": "덧붙일 말 없음",
-  "1 more talk": "다른 대화 1건",
-  "{count} more talks": "다른 대화 {count}건",
+  "1 more round": "1라운드 더 보기",
+  "{count} more rounds": "{count}라운드 더 보기",
+  "Collapse 1 round": "1라운드 접기",
+  "Collapse {count} rounds": "{count}라운드 접기",
   "Carries the last round's record": "지난 차례의 기록을 이어받음",
   "Carries the last {count} rounds' records": "지난 {count}차례의 기록을 이어받음",
   "Brief": "지시 내용",
@@ -4461,5 +4463,10 @@
   "Chrome needs system libraries this computer doesn't have. Codync's guide lists them.": "Chrome에 필요한 시스템 라이브러리가 이 컴퓨터에 없습니다. Codync 가이드에 목록이 있습니다.",
   "Chrome's own protection can't run on this computer. Codync's guide says how to allow it.": "Chrome 자체 보호 기능을 이 컴퓨터에서 실행할 수 없습니다. 허용하는 방법은 Codync 가이드에 있습니다.",
   "The browser didn't start.": "브라우저가 시작되지 않았습니다.",
-  "Look at the page": "페이지 보기"
+  "Look at the page": "페이지 보기",
+  "Stopping to apply the new permissions…": "새 권한을 적용하려고 중지하는 중…",
+  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "에이전트가 기존 세션을 다시 이어받지 못해 새 권한으로 계속할 수 없어서 여기서 멈췄습니다. 계속하려면 메시지를 보내세요.",
+  "{mode} applies from the next turn": "{mode} 모드는 다음 턴부터 적용됩니다",
+  "Stop and apply now": "중지하고 지금 적용",
+  "Apply permissions now": "권한 지금 적용"
 }

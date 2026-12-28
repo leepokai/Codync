@@ -1,3 +1,4 @@
+import { modeWaitsOf, type ModeWaits } from './agent-mode.ts'
 import type { NotificationLevel } from './alerts'
 import type { ArtifactCard } from './artifacts'
 import type { CallLine } from './calls'
@@ -67,6 +68,8 @@ export interface Bot {
   threadFastMode: boolean | null
   threadCompaction: CompactionThreshold | null
   runningMode?: string | null
+  /** The running turn works in `runningMode` while the picked `mode` waits for the next one. */
+  modeWaits?: ModeWaits | null
   /** The fallback the bot is on right now; null on its own agent. */
   agentStep: AgentStep | null
   /** Agents of its chain (its own included) resting now; one whose `until` passed isn't. */
@@ -258,6 +261,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     threadFastMode: raw.threadFastMode ?? null,
     threadCompaction: raw.threadCompaction ?? null,
     runningMode: raw.runningMode ?? null,
+    modeWaits: modeWaitsOf(raw.modeWaits),
     agentStep: raw.agentStep ?? null,
     agentCommands: raw.agentCommands ?? [],
     sideUnavailable: raw.sideUnavailable ?? null,
@@ -949,6 +953,8 @@ export interface EntryData {
   task?: string | null
   /** notice: what was said on a realtime call, oldest first. */
   transcript?: CallLine[]
+  /** notice in a manager's chat (`Created bot …`): the new bot, whose chat it opens (host 2.66.2+). */
+  createdBotId?: string
   /** notice in a bot's chat: the plan thread it opens (`Planning · …`, `Working from plan · …`). */
   planThread?: { id: string; title: string }
   /** user: the first message of a plan thread opened from the chat carries the chat's last messages, as plain text. */

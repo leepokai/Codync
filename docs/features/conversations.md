@@ -460,6 +460,7 @@ values of the limits that went (`botRounds`, `threadMessages`) are dropped by th
 | `chat/rounds/ask.rs` | Asking somebody, how a question ends, and who hears it |
 | `chat/rounds/turn.rs` | A side's turn from being due to its end, and what its agent left running |
 | `chat/rounds/opening.rs` | What a fork reads |
+| `chat/rounds/away.rs`, `opening/elsewhere.rs` | [Turns on another computer](../features/groups-across-computers.md) |
 | `chat/rounds/settle.rs` | A round's end, Stop, and what `report_conclusion` keeps |
 | `chat/rounds/restart.rs` | What the next host takes up, and the sweep |
 | `store/rounds.rs` | The two tables, one transaction for each step |

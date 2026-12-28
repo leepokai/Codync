@@ -4,10 +4,15 @@
 // missing (no copy of a disk: a small config.ini, and the emulator builds the data partition from the system image on its
 // first boot), boots it headless and prints its adb serial; `serial`, `stop` and `delete` do what they say. `name` is the
 // sandbox's, by default this worktree's folder name. Never touches another AVD (your own `codync_api36`).
+//
+// On a Mac it starts only with CODYNC_ANDROID_HERE='<why>' (android-here.mjs) and closes by itself: when a flow run on it
+// ends (maestro-run.mjs), with the agent that started it, and an hour after its boot at the latest (`--minutes=<n>`).
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { androidRefusal, mustBeAllowed } from './android-here.mjs'
 import { mustBeOurs, phoneCommand } from './test-phone.mjs'
 import { until } from './until.mjs'
 
@@ -82,16 +87,36 @@ async function deleteAvd(avd) {
   return existed
 }
 
+/** How long an emulator stays up on a Mac, in minutes, unless its start said otherwise. */
+const MAC_MINUTES = 60
+
+/**
+ * Runs the emulator for `minutes` at most, as its parent: this process ends with it, and asked to end (the agent that
+ * started it is gone, so what it left is stopped) it stops the emulator first.
+ */
+async function keep(avd, minutes, args) {
+  mustBeOurs(androidEmulator, avd)
+  const child = spawn(tool('emulator', 'emulator'), args, { stdio: 'ignore' })
+  const close = () => stopAvd(avd).catch(() => false).then((stopped) => stopped || child.kill())
+  // sleep-ok: how long an emulator may stay up on a Mac; it ends with the emulator.
+  const limit = setTimeout(close, minutes * 60_000)
+  for (const name of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.once(name, close)
+  await new Promise((ended) => { child.once('exit', ended); child.once('error', ended) })
+  clearTimeout(limit)
+}
+
 /** Boots the AVD headless (made first when missing) and returns its serial once Android has booted. */
-async function startAvd(avd, { window = false } = {}) {
+async function startAvd(avd, { window = false, minutes = MAC_MINUTES } = {}) {
   mustBeOurs(androidEmulator, avd)
   let serial = serialOf(avd)
   if (!serial) {
+    mustBeAllowed('The Android emulator')
     const fresh = !avdExists(avd)
     if (fresh) createAvd(avd)
     // ponytail: the emulator picks the first free console port itself; a shared snapshot isn't kept, every boot is cold (~1.5 min).
     const args = ['-avd', avd, ...(window ? [] : ['-no-window']), '-no-snapshot', '-no-audio', '-no-boot-anim', '-gpu', 'swangle_indirect', '-camera-back', 'none', '-camera-front', 'none', ...(fresh ? ['-wipe-data'] : [])]
-    spawn(tool('emulator', 'emulator'), args, { detached: true, stdio: 'ignore' }).unref()
+    const [program, ...rest] = process.platform === 'darwin' ? [process.execPath, fileURLToPath(import.meta.url), 'keep', avd, String(minutes), ...args] : [tool('emulator', 'emulator'), ...args]
+    spawn(program, rest, { detached: true, stdio: 'ignore' }).unref()
     serial = await until(() => serialOf(avd), { timeout: 120_000, every: 1000, what: `${avd} in adb devices` })
   }
   await until(() => adb('-s', serial, 'shell', 'getprop', 'sys.boot_completed') === '1', { timeout: 240_000, every: 1000, what: `${avd} (${serial}) finishing its boot` })
@@ -101,8 +126,10 @@ async function startAvd(avd, { window = false } = {}) {
 export const androidEmulator = {
   kind: 'Android emulator',
   script: 'tools/android-emulator.mjs',
+  usage: ' [--minutes=<n>]',
   prefix: 'codync-',
   problem: () => null,
+  refusal: () => androidRefusal('The Android emulator'),
   exists: avdExists,
   serialOf,
   start: startAvd,
@@ -110,4 +137,5 @@ export const androidEmulator = {
   remove: deleteAvd,
 }
 
-await phoneCommand(androidEmulator, import.meta.url)
+if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === 'keep') await keep(process.argv[3], Number(process.argv[4]), process.argv.slice(5))
+else await phoneCommand(androidEmulator, import.meta.url)

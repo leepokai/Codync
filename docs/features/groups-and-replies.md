@@ -18,7 +18,8 @@ quotes itself. A group can have bots of the user's other computers too:
 ## Data (all over the existing sync: `bot` and `entry` events)
 
 - Bot: `kind` (`agent` | `group`), `members` (group: one or more distinct agent bot IDs on the
-  same computer; no nested groups), `workingChat` (where the running turn talks; a member's turns there run in its chat in the group, so they
+  same computer; no nested groups), `remoteMembers` (its bots of the user's other computers, which no app offers yet:
+  [groups across computers](../features/groups-across-computers.md)), `workingChat` (where the running turn talks; a member's turns there run in its chat in the group, so they
   show on the group, not on the member). A group's
   `status` / `activity` are its busy members' (`"Alice: Writing a reply…"`, or all their names); its `lastMessage`
   names who spoke (`"Alice: …"`).

@@ -131,7 +131,7 @@ Cloud hidden:
 - Desktop: `CODYNC_CLOUD_URL=<url> CODYNC_DEVICE_CERT_KEY=<certPub> npm run dev -- --cloud` in the worktree (its
   sandbox host, signed in to its Clerk test account; a development build takes the local `http://127.0.0.1` cloud, a
   release build only HTTPS).
-- Android: `adb reverse tcp:<port> tcp:<port>` on its own emulator, built with `-PcodyncCloudUrl=<url>` together with
+- Android (Linux, Windows; [not on a Mac](test-stack/android-in-the-cloud.md#flows-ci-cant-run)): `adb reverse tcp:<port> tcp:<port>` on its own emulator, built with `-PcodyncCloudUrl=<url>` together with
   `-PcodyncClerkPublishableKey=<dev pk_test>` and `-PcodyncPushRelayUrl=<relay>` (the build refuses one override alone).
 - Sign in with a Clerk test address (`anything+clerk_test@example.com`, code `424242`; the instance asks for a
   password at sign-up, so the test hook sets a random one): no mail, no personal account. The iPhone app's debug

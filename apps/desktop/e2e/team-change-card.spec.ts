@@ -66,6 +66,18 @@ test("an allowed team change is made on the manager's settings as they are then"
 
     await expect(rosterRow(page, made('Kept'))).toBeVisible()
     for (const name of ['Moved', 'Late', 'Renamed']) await expect(rosterRow(page, made(name))).toHaveCount(0)
+
+    // The line that says a bot was created opens its chat, and is only words once that bot is gone.
+    const line = `Created bot ${made('Kept')}`
+    const opens = page.locator('.chat-plan-notice', { hasText: line })
+    const shown = page.locator('.roster-row[aria-current]')
+    await opens.click()
+    await expect(shown).toContainText(made('Kept'))
+    await rosterRow(page, lead).click()
+    await expect(opens).toBeVisible()
+    await api(page, 'deleteBot', { botId: kept })
+    await expect(page.locator('.chat-notice', { hasText: line })).toBeVisible()
+    await expect(opens).toHaveCount(0)
   } finally {
     for (const botId of ids) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

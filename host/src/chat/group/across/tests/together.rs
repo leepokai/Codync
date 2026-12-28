@@ -3,6 +3,7 @@
 
 use crate::agent::bot::Cmd;
 use crate::chat::calls::context::tests::{bot, hub};
+use crate::chat::group::HISTORY_LINES;
 use crate::chat::group::across::{Op, members, rows};
 use crate::chat::rounds::{self, End};
 use crate::chat::team::conversation;
@@ -163,6 +164,33 @@ async fn a_bot_of_another_computer_answers_in_the_group_once_it_was_allowed_ther
 }
 
 #[tokio::test]
+async fn it_reads_what_it_is_asked_however_much_was_said_since() {
+    let two = Two::allowed().await;
+    let lane = Lane::main(&two.group);
+    let line = |text: &str, level: &str| {
+        let data = json!({"text": text, "author": "l", "final": true, "level": level});
+        two.laptop.add_entry(&lane, EntryKind::Agent, 1, &data).unwrap()
+    };
+    let log = line("the pasted log", "ask");
+    let asked = json!({"text": "@Reviewer is it safe?",
+        "replyTo": {"id": log.id, "author": "l", "text": "the pasted log"}});
+    rounds::user_says(&two.laptop, &two.cfg(), &asked).unwrap();
+    for n in 0..HISTORY_LINES {
+        line(&format!("line {n}."), "allow");
+    }
+    rounds::user_wrote(&two.laptop, &two.cfg());
+
+    let turn = two.turn().await;
+    let prompt = Two::prompt(&turn);
+    let (question, newer) = (prompt.find("is it safe?").expect(&prompt), prompt.find("line 1.").expect(&prompt));
+    assert!(question < newer && prompt.contains("for_you"), "in its place: {prompt}");
+    assert!(prompt.contains("line 23.") && !prompt.contains("line 0."), "the oldest gives way: {prompt}");
+    assert!(prompt.contains("2 earlier ones aren't shown."), "{prompt}");
+    assert_eq!(turn.level(), Access::Ask, "held by what the question quotes");
+    two.ends().await;
+}
+
+#[tokio::test]
 async fn what_it_says_holds_those_who_read_it() {
     let two = Two::allowed().await;
     // By the rules for the desk, as in a conversation with its bot.
@@ -256,6 +284,42 @@ async fn one_whose_computer_left_the_account_leaves_the_group_and_is_told_nothin
         "remoteMembers": [{"id": REVIEWER}]});
     let refused = two.laptop.create_bot(serde_json::from_value(other).unwrap()).unwrap_err().to_string();
     assert!(refused.contains("Codync account"), "{refused}");
+    two.ends().await;
+}
+
+#[tokio::test]
+async fn a_member_stays_while_the_cloud_is_only_switched_off_here() {
+    let two = Two::allowed().await;
+    two.laptop.store.kv_set("cloud_enabled", "false").unwrap();
+    assert!(!own_computers::is_own(&two.laptop, &two.cfg().remote_members[0].key), "in no account for now");
+    // As a rename of the group, or a turn the desk refused, asks.
+    assert!(!members::invited(&two.laptop, &two.group, REVIEWER).await);
+    assert!(two.cfg().remote(REVIEWER).is_some(), "the desk is still the user's");
+    two.ends().await;
+}
+
+#[tokio::test]
+async fn a_member_stays_while_the_cloud_is_only_switched_off_there() {
+    let mut two = Two::new().await;
+    two.desk.store.kv_set("cloud_enabled", "false").unwrap();
+    assert!(members::invited(&two.laptop, &two.group, REVIEWER).await, "its card still waits");
+    assert_eq!(two.cfg().remote_members.len(), 1, "not let in yet, and not out");
+    two.desk.store.kv_set("cloud_enabled", "true").unwrap();
+    two.presses("allow").await;
+    until("member", || two.cfg().remote(REVIEWER).cloned()).await;
+
+    two.desk.store.kv_set("cloud_enabled", "false").unwrap();
+    two.says("@Reviewer hi");
+    two.shows("Reviewer couldn't answer here").await;
+    two.settles().await;
+    assert!(!members::invited(&two.laptop, &two.group, REVIEWER).await);
+    assert!(two.cfg().remote(REVIEWER).is_some(), "the laptop is still the desk's user's");
+
+    two.desk.store.kv_set("cloud_enabled", "true").unwrap();
+    two.says("@Reviewer and now?");
+    let turn = two.turn().await;
+    two.answers(&turn, "Here again.", Access::Allow);
+    two.shows("Here again.").await;
     two.ends().await;
 }
 

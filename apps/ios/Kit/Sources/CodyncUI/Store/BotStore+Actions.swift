@@ -120,6 +120,12 @@ extension BotStore {
         perform(replay: true) { try await $0.switchBack(botId, taskId: taskId) }
     }
 
+    /// The mode that waits for `botId`'s next turn (or its task `taskId`'s) applies now (`applyModeNow`). Not replayed:
+    /// by then it may be another turn.
+    public func applyModeNow(_ botId: String, taskId: String? = nil) {
+        perform { try await $0.applyModeNow(botId, taskId: taskId) }
+    }
+
     /// The scheduled resend (`Resend`) of `botId`'s chat doesn't go.
     public func cancelResend(_ botId: String) { perform(replay: true) { try await $0.cancelResend(botId) } }
 

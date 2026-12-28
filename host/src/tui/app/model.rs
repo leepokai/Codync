@@ -314,6 +314,11 @@ impl Entry {
         (self.kind == Kind::Notice).then(|| self.data["planThread"]["id"].as_str()).flatten()
     }
 
+    /// The bot a manager's `Created bot …` notice tells of, by its id.
+    pub(super) fn created_bot(&self) -> Option<&str> {
+        (self.kind == Kind::Notice).then(|| self.data["createdBotId"].as_str()).flatten()
+    }
+
     /// Whether it is a capsule (docs/design/ui-conventions.md#conversation-capsule): one round of a conversation, or
     /// work handed out.
     pub fn capsule(&self) -> bool {

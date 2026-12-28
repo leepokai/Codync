@@ -146,6 +146,8 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// Where the running turn talks: the bot's own chat, or a group.
     public var workingChat: String?
     public var runningMode: String?
+    /// The running turn works in `runningMode` while the picked `mode` waits for the next one.
+    public var modeWaits: ModeWaits?
     /// The fallback it runs on; nil on its own agent.
     public var agentStep: AgentStep?
     /// Agents of its chain resting now.
@@ -417,6 +419,7 @@ extension Bot {
         answering = (try? c.decodeIfPresent([Answering].self, forKey: .answering)) ?? []
         workingChat = try c.decodeIfPresent(String.self, forKey: .workingChat)
         runningMode = try c.decodeIfPresent(String.self, forKey: .runningMode)
+        modeWaits = try? c.decodeIfPresent(ModeWaits.self, forKey: .modeWaits)
         agentStep = try? c.decodeIfPresent(AgentStep.self, forKey: .agentStep)
         resting = (try? c.decodeIfPresent([AgentRest].self, forKey: .resting)) ?? []
         agentCommands = (try? c.decodeIfPresent([AgentCommand].self, forKey: .agentCommands)) ?? []

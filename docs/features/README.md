@@ -27,6 +27,7 @@ description: Read to find the page of a feature, for what it does now and where 
 - [codync-agent](codync-agent.md): which agents are supported, and how each is found, started and signed in
 - [Login profiles](login-profiles.md): more than one login per agent
 - [Agent fallbacks](agent-fallback.md): the next agent when one runs out of usage
+- [Switching modes mid-turn](mode-switch.md): what a running turn does when the user picks another permission mode
 - [Usage limits](usage-limits.md): how each agent's are read, and every brake
 - [Folder trust](folder-trust.md): an agent that refuses an untrusted folder
 - [Codync sandbox](codync-sandbox.md): the OS sandbox around an agent (not the worktree dev sandbox)

@@ -748,3 +748,37 @@ return answer === null ? "unavailable" : "unexpected";"#;
     let failure = host.refused("startWorkflowRun", json!({"id":id,"requestId":"new"})).await;
     assert!(failure.contains("starter") || failure.contains("Choose a bot"), "{failure}");
 }
+
+#[tokio::test]
+async fn a_one_off_hands_the_same_folder_and_unfinished_work_to_the_next_agent() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let bot = host
+        .call(
+            "createBot",
+            json!({
+                "name":"Starter", "backend":"custom",
+                "command":common::fixture_command("relay_agent.py","first"), "connectors":[], "notify":false
+            }),
+        )
+        .await;
+    let starter = bot["bot"]["id"].as_str().unwrap();
+    let chain = json!([{"backend":"codex","command":common::fixture_command("relay_agent.py","second")}]);
+    host.call("updateBot", json!({"id":starter,"fallbacks":chain})).await;
+    std::fs::create_dir_all(host.workspace(starter)).unwrap();
+    std::fs::write(host.workspace(starter).join("first.limit"), "").unwrap();
+    let script = r#"export const meta = {name:"Relay"}
+return await agent("Finish the changes", {required:true})"#;
+    let made = host.call("createWorkflow", json!({"title":"Relay","script":script})).await;
+    let id = &made["workflow"]["id"];
+    host.call("setWorkflowStarter", json!({"id":id,"starter":starter,"baseRevision":made["workflow"]["revision"]}))
+        .await;
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"relay"})).await;
+    let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["output"], "second answered", "{done}");
+    let log = host.log(starter, "second.jsonl");
+    let prompt = log.iter().find(|e| e["method"] == "session/prompt").expect("handoff").to_string();
+    assert!(prompt.contains("Finish the changes") && prompt.contains("a.txt"), "{prompt}");
+}

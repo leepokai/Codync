@@ -191,9 +191,8 @@ impl Inner {
         let ended = envelope.reply_to.clone().filter(|_| answers && envelope.meta.is_some());
         // One such answer comes for each request sent, so it isn't held to its computer's budget.
         let counted = (peer != self.me() && ended.is_none()).then_some(peer);
-        let now = Instant::now();
         {
-            let mut guard = locked(&self.guard);
+            let (mut guard, now) = (locked(&self.guard), Instant::now());
             if let Some(Err(reason)) = counted.map(|computer| guard.room(computer, now)) {
                 return Response::Later { reason };
             }
@@ -425,7 +424,7 @@ mod tests {
     }
 
     /// Two computers in one network: `desk`, its owner, offers `lead`, and `laptop` the agents given.
-    async fn desk_and_laptop(root: &std::path::Path, agents: Vec<String>) -> (Node, Receiver<Message>, Node) {
+    async fn desk_and_laptop(root: &std::path::Path, agents: &[String]) -> (Node, Receiver<Message>, Node) {
         let (desk, inbox) = Node::start(&root.join("desk"), &Connector::Private).await.expect("start desk");
         desk.create("desk").expect("create");
         desk.set_agents([agent("lead")]);
@@ -442,7 +441,7 @@ mod tests {
     async fn a_computer_has_a_budget_over_all_its_agents() {
         let root = std::env::temp_dir().join(format!("codync-network-budget-{}", wire::random_hex(8)));
         let names: Vec<String> = (0..130).map(|n| format!("bot-{n}")).collect();
-        let (desk, mut inbox, laptop) = desk_and_laptop(&root, names.clone()).await;
+        let (desk, mut inbox, laptop) = desk_and_laptop(&root, &names).await;
         let lead = || "lead@desk".parse().expect("an address");
         let question = Letter::new("lead", "bot-0@laptop".parse().expect("an address"), "ready?");
         let id = question.id.clone();
@@ -470,7 +469,7 @@ mod tests {
     #[tokio::test]
     async fn a_computer_outside_the_network_may_only_ask_to_join() {
         let root = std::env::temp_dir().join(format!("codync-network-outside-{}", wire::random_hex(8)));
-        let (desk, _inbox, laptop) = desk_and_laptop(&root, vec!["reviewer".into()]).await;
+        let (desk, _inbox, laptop) = desk_and_laptop(&root, &["reviewer".into()]).await;
         let (other, _) = Node::start(&root.join("other"), &Connector::Private).await.expect("start other");
         let conn = crate::node::conns::dial(&other.inner.endpoint, desk.inner.endpoint.addr()).await.expect("connect");
         let invite = wire::Ticket::decode(&desk.invite().expect("invite")).expect("an invite");

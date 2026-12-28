@@ -22,7 +22,7 @@ pub const MAX_ADDRESS: usize = 256;
 pub(crate) const MAX_ID: usize = 64;
 pub(crate) const MAX_FRAME: usize = 1024 * 1024;
 /// What is kept of a request by a computer that isn't a member: a `Join`, all it may ask, is far smaller.
-pub(crate) const MAX_JOIN: usize = 4 * 1024;
+const MAX_JOIN: usize = 4 * 1024;
 /// The most bytes of a call's answer one [`Response::Chunk`] carries: base64 keeps it well inside [`MAX_FRAME`].
 pub const MAX_CHUNK: usize = 512 * 1024;
 /// The largest result of a call as JSON: with what [`Response::Done`] adds, it stays inside [`MAX_FRAME`].

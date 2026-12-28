@@ -29,10 +29,8 @@ impl Requests {
 
     /// Whether a letter `computer` sends `agent` here at `now` answers request `letter`, sent there by that agent.
     pub(super) fn answers(&self, letter: &str, computer: EndpointId, agent: &str, now: u64) -> bool {
-        let within = u64::try_from(ANSWER_WITHIN.as_millis()).unwrap_or(u64::MAX);
-        self.0.iter().any(|a| {
-            a.letter == letter && a.computer == computer && a.agent == agent && now.saturating_sub(a.at) < within
-        })
+        let recent = |at| Duration::from_millis(now.saturating_sub(at)) < ANSWER_WITHIN;
+        self.0.iter().any(|a| a.letter == letter && a.computer == computer && a.agent == agent && recent(a.at))
     }
 
     /// `computer` said how request `letter` ended.

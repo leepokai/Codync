@@ -394,9 +394,15 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean, details: Boolean 
                     val routine = item.entry.data.text("routineId").takeIf { item.entry.kind == "notice" }
                     // `Planning · …` and `Working from plan · …` open the plan thread, in the bot's details.
                     val plan = item.entry.planLink.takeIf { item.entry.kind == "notice" && bot.kind != "group" }
+                    // `Created bot …` opens the new bot's chat, while that bot is still here.
+                    val made = item.entry.createdBotId?.let { id -> around.bots.firstOrNull { it.id == id && !it.deleted } }
                     if (plan != null) PlanNotice(item.entry.text, "list.bullet.clipboard") { openThread(plan.id, null) }
                     else if (routine != null) RoutineNotice(item.entry, item.runs, retrying = "retry:" + item.entry.id in around.busy,
                         retry = { store.retryRoutineRun(item.entry) }) { openRoutine(routine) }
+                    else if (made != null) PlanNotice(item.entry.text, "text.bubble", "created-bot-notice") {
+                        Analytics.capture(AnalyticsEvent.CreatedBotOpened)
+                        store.openBot(made.id)
+                    }
                     else if (item.entry.kind == "notice" && item.entry.call != null) Box(Modifier.padding(top = Space.s6)) {
                         CallLineRow(item.entry) { openCall(item.entry.id) }
                     }

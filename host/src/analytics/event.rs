@@ -98,6 +98,8 @@ pub enum Event {
     ConversationUnfolded,
     /// A routine's line in the chat was opened, standing for one run or several in a row.
     RoutineNoticeOpened,
+    /// A chat's `Created bot …` notice opened the new bot's chat.
+    CreatedBotOpened,
     /// A chat's `Planning · …` notice opened its plan thread (in the panel beside the chat, or on Threads).
     PlanNoticeOpened,
     /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
@@ -983,6 +985,7 @@ impl Event {
             Self::RequestsOpened => "requests_opened",
             Self::ConversationUnfolded => "conversation_unfolded",
             Self::RoutineNoticeOpened => "routine_notice_opened",
+            Self::CreatedBotOpened => "created_bot_opened",
             Self::PlanNoticeOpened => "plan_notice_opened",
             Self::NeedsYouOpened => "needs_you_opened",
             Self::BotCreated => "bot_created",

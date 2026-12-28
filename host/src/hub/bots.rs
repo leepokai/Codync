@@ -137,6 +137,8 @@ impl Hub {
             let mut cfg = patch::patched(&row.config, patch)?;
             // A conversation is its two sides: they and its name aren't the user's to change.
             cfg.conversation.clone_from(&row.config.conversation);
+            // Nor is whose group it is: only the host makes one another computer owns, once the user allowed it.
+            cfg.owned_by.clone_from(&row.config.owned_by);
             if cfg.conversation.is_some() {
                 if cfg.members != row.config.members || cfg.name != row.config.name || !cfg.is_group() {
                     return Err(anyhow!("a conversation between two bots can't be renamed or have its bots changed"));
@@ -144,7 +146,6 @@ impl Hub {
             } else if row.config.owned_by.is_some() {
                 crate::chat::group::across::keep(&mut cfg, &row.config);
             } else if cfg.is_group() {
-                cfg.owned_by = None;
                 cfg.members = crate::chat::group::valid_members(&self.store, &cfg.id, &cfg.members)?;
             }
             // Only the host makes the box of threads without a bot (`chat::work::plain`).

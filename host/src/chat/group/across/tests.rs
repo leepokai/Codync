@@ -270,6 +270,16 @@ async fn the_groups_row_is_no_group_of_this_computers() {
     assert!(made.get("ownedBy").is_none());
 }
 
+/// A client's change to a bot is no Allow card: only the host makes the row that lets a group in.
+#[tokio::test]
+async fn a_clients_change_to_a_bot_lets_no_group_in() {
+    let desk = Desk::new();
+    let owner = laptop().owner("g1");
+    desk.hub.update_bot(&json!({"id": "c", "ownedBy": owner, "members": ["r"]})).unwrap();
+    assert!(desk.row().is_none(), "Coder's row isn't the laptop's group");
+    assert!(desk.turn("t1", Access::Allow).await.is_err(), "nobody allowed Reviewer into it");
+}
+
 /// A press after a restart, when the bot is gone by then.
 #[tokio::test]
 async fn a_card_for_a_bot_that_is_gone_lets_nothing_in() {

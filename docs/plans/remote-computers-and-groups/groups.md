@@ -49,25 +49,27 @@ A host tells the cloud the public keys it has in its networks (`POST /v1/host/ne
 
 ### Joining
 
-The owner asks the member's computer (`group_join`), which puts an Allow card in the chat of the bot that is asked. The owner shows "waiting for desk" and gives that member no turn until then. Allowed, the member's computer keeps that (group, owner's key, bot) and makes the group's row; the owner learns it when it asks again, now without `ask`, which puts up no card. Declining takes the member out again. The level the bot works at there isn't a setting of its own: it is what that computer's access rules already give the owner's computer, read again at every turn.
+The owner asks the member's computer (`group_join`), which puts an Allow card in the chat of the bot that is asked. The owner shows "waiting for desk" and gives that member no turn until then. Allowed, the member's computer keeps that (group, owner's key, bot) and makes the group's row. The owner asks again every 5 seconds for 10 minutes, then each minute, also after a restart, and the group says when the bot takes part. The question it asks again goes without `ask`, so it puts up no second card. Declining, or no answer within a day, takes the member out again, which the group says too. The answers carry the bot's id there, its name and what it is for, so a bot that was renamed stays the same member. The level the bot works at there isn't a setting of its own: it is what that computer's access rules already give the owner's computer, read again at every turn.
 
 ### A member's turn
 
 1. The owner's round gives a remote member its turn like any other side: tagged, next in line, or asked by another member. Several answer at once, and the last one tagged sums up.
-2. Instead of a fork here, the owner calls `group_turn` with **data, not a prompt**: the group's name, who takes part, up to 24 of the newest messages (a bot's cut at 2,000 characters, 64 KiB in all, the oldest dropped first), which of them it is to answer, whether others answer at the same time, and the level the round is held to.
+2. Instead of a fork here, the owner calls `group_turn` with **data, not a prompt**: the group's name, who takes part, up to 24 of the newest messages with what they quote (a bot's from before this round cut at 2,000 bytes, 64 KiB in all, the oldest dropped first), which of them it is to answer (always among them, however much was said since), whether others answer at the same time, and the level the round is held to.
 3. The member's computer checks the caller and the permission, builds the prompt itself, and asks its bot on a page of its own between that bot and the group, as it does for a question from another computer. So work handed out, further questions, cards and restarts behave as they do there. Its own chat never leaves the computer: only the answer does.
 4. The owner waits with `group_wait`, which answers as soon as there is news: working and on what, waiting for an approval, or the end. The answer goes into the transcript as the member's. A Stop in the group goes there too (`group_stop`).
-5. When the answer is "under way" (the bot handed out work), the owner ends that turn with what was said so far. The result comes later as a message of the bot's ([writing](#writing-from-a-members-computer)).
+5. When the answer is "under way" (the bot handed out work), the owner ends that turn with what was said so far. The result comes later as a message of the bot's ([writing](#writing-from-a-members-computer); not before [part 5](#limits-of-part-3)).
 
-Each turn starts from the newest messages, as a local member's first turn in a round does. For older ones the bot has `search_history` with the group's address, which reads them from the owner.
+While such a bot is in a group, the owner's own bots there work at the level this computer's access rules give the other computer (Auto unless a rule says else), as they do when that bot writes to them directly: they read its words.
+
+Each turn starts from the newest messages, as a local member's first turn in a round does. For older ones the bot has `search_history` with the group's address, which reads them from the owner (not before part 4: no call asks for them yet).
 
 ### Reading on a member's computer
 
-The member's host keeps one call open to the owner for each group (`groupFollow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row and forgets them. `history` for that row is a call too. Nothing is written to the database, and the apps keep these messages out of their own saved copy.
+The member's host keeps one call open to the owner for each group (`group_follow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row and forgets them. `history` for that row is a call too. Nothing is written to the database, and the apps keep these messages out of their own saved copy.
 
 ### Writing from a member's computer
 
-What the user or the bot writes there goes into a queue in that host's database, then to the owner (`groupPost`), in order and with an id, so a call that is repeated adds nothing twice. The owner stores it as the user's ("from desk") or the bot's, and the round goes on as for a message written there. Until the owner has it, it shows as "Waiting for laptop" with Delete.
+What the user or the bot writes there goes into a queue in that host's database, then to the owner (`group_post`), in order and with an id, so a call that is repeated adds nothing twice. The owner stores it as the user's ("from desk") or the bot's, and the round goes on as for a message written there. Until the owner has it, it shows as "Waiting for laptop" with Delete.
 
 ## Safety
 
@@ -76,19 +78,19 @@ What the user or the bot writes there goes into a queue in that host's database,
 - A turn runs at the stricter of the member's computer's rule for the owner and the level the owner's round is held to. The answer carries that level back.
 - An owner that is a cloud computer, or a member on one, is said to be one where it is allowed: its provider can read what is said there.
 - A bot that writes from a member's computer can write only into a group it was allowed into, and only as itself.
-- Taking out the member, deleting the group on either side, leaving the network or the account ends it: the row goes, the permission with it, and what runs is stopped.
+- Taking out the member, deleting the group on either side, or either computer leaving the account or the network ends it: the row goes, the permission with it, and what runs is stopped. The owner takes the member out and the group says so; back again, it is asked for anew.
 
 ## Away, restarts, limits
 
 | When | What happens |
 | --- | --- |
 | The owner is away | No turn runs. On the members' computers the group can't be read and says so; what is written waits, and goes first once the owner is back |
-| A member's computer is away at its turn | It is passed over, with a line "Reviewer on desk is away". Its next turn shows the newest messages anyway |
-| It goes away during its turn | The owner asks again for 2 minutes, then the turn failed as above. If it answers later, that comes as a late message |
+| A member's computer is away at its turn | It is passed over, with a line "Reviewer got no turn: desk is away.". Its next turn shows the newest messages anyway |
+| It goes away during its turn | The owner asks again for 2 minutes, then the turn failed and the group says so. If it answers later, that comes as a late message (not before [part 5](#limits-of-part-3)) |
 | A turn takes over 10 minutes | The next side speaks meanwhile, as for a local member |
 | Either host restarts | The turn has an id made of its round and message: the owner asks for it again, and the member's computer goes on with it or says how it ended |
 | Over 60 turns an hour for the group | That computer refuses, and the group says so |
-| An older Codync on the other computer | It can't be added, and the app says to update it |
+| An older Codync on the other computer | Its bot is taken out again, and the group says why: Codync there is too old, or has to be updated |
 
 ## In the apps
 
@@ -101,7 +103,7 @@ The same on the desktop, iPhone, Android and in the terminal UI:
 
 ## Analytics
 
-On the owner: `group_remote_member` (`added`, `allowed`, `declined`, `removed`) and `group_remote_turn` (`answered`, `passed`, `failed`, `late`, `away`, `refused`, `limited`). On the member's computer: `group_remote_turn_served`, `group_remote_post` (`from`: `user`, `bot`; `outcome`: `delivered`, `queued`, `deleted`, `refused`) and `group_remote_read` (`ok`, `owner_away`, `failed`). Never names or words.
+On the owner: `group_remote_member` (`added`, `allowed`, `declined`, `failed`, `removed`) and `group_remote_turn` (`answered`, `passed`, `failed`, `away`, `limited`, `refused`, `stopped`). On the member's computer: `group_remote_turn_served`, `group_remote_post` (`from`: `user`, `bot`; `outcome`: `delivered`, `queued`, `deleted`, `refused`) and `group_remote_read` (`ok`, `owner_away`, `failed`). Never names or words.
 
 ## The parts
 
@@ -109,7 +111,7 @@ Each is a pull request of at most 1,500 lines of code that works alone. Nothing 
 
 1. **Own computers** (**Built**): the cloud and the host know which computers of a network are in the account ([network keys](../../reference/remote-relay/network-keys.md), with its [limits](../../reference/remote-relay/network-keys.md#limits)). `networkStatus` says it as `own`.
 2. **The member's computer** (**Built**): joining with its Allow card, the group's row, turns and their limit.
-3. **The owner**: remote members in the rounds, waiting for them, away and restarts.
+3. **The owner** (**Built**): remote members in the rounds, waiting for them, away and restarts.
 4. **Reading** on a member's computer, through the owner.
 5. **Writing** from a member's computer, with its queue.
 6. **Files and pictures** in such a group, both ways.
@@ -122,12 +124,26 @@ Each is a pull request of at most 1,500 lines of code that works alone. Nothing 
 The code is `host/src/chat/group/across.rs` and `across/`; the calls are `group_join`, `group_turn`, `group_wait`, `group_stop` and `group_left` (the bot was taken out, or the group is gone).
 
 - **Rules for one bot don't count.** A group is no bot of the owner's computer, so only a rule for all of that computer's agents, or for every computer, sets the level of its turns; with none, the network's default does.
-- **With *Reach from anywhere* off** on the member's computer, it refuses every call of a group. The rows and waiting cards stay and work again once it is on; an Allow pressed meanwhile lets nothing in.
+- **With *Reach from anywhere* off** on the member's computer, it refuses every call of a group, but says why when it is asked how a bot stands. The rows and waiting cards stay there and work again once it is on, and the owner keeps the bot in the group ([part 3](#limits-of-part-3)); an Allow pressed meanwhile lets nothing in.
 - **The 60 turns an hour are counted in memory**: a restart of the member's host starts the count again. A turn counts before it starts, so one that then fails to start uses one up.
 - **A voice call on the group's row isn't refused**, only messages are. Its transcript would be a notice in a row that is meant to hold nothing.
 - **An old declined card still counts**: a bot that was declined, then allowed, then taken out reads as `declined` to the owner, not `out`, while that card is kept. Asking again puts up a new card either way.
 - **`group_left` answers that it is done also when the row couldn't be read**, so the owner may take a bot for removed that is still in the group there.
 - The group's id, which the owner makes, has no length limit, unlike its name (cut at 80 characters) and a turn's id (64 bytes).
+
+### Limits of part 3
+
+The code is `host/src/chat/group/across/members.rs` (who they are, joining, leaving), `host/src/chat/rounds/away.rs` (their turns) and `host/src/chat/rounds/opening/elsewhere.rs` (what goes there). A group's bots of other computers are its `remoteMembers`, beside `members`: `createBot` and `updateBot` take each by its address (`{id: "reviewer@desk"}`), at most 20, and the host fills in the rest. No app sends them yet, and no switch stands in front of them. The user tags one by its name, or by its address where a bot here has the same name.
+
+- **With *Reach from anywhere* off on the group's computer**, or its own relay in use, the bots of other computers stay in the group but get no turn, and the group says why at each.
+- **With it off on the member's computer**, the same: its bot stays in the group, let in or still asked for, and gets no turn until that switch is on again.
+- **What a bot says after its turn ended is lost**: the result of work it handed out, and an answer after its computer was away for over 2 minutes.
+- **A computer that is away as its bot is taken out, or as the group is deleted, isn't told again.** Its row of the group stays until the user deletes it there.
+- **A bot renamed on its computer keeps its old name in the group** until its computer is asked again: when the group is renamed, or a turn is refused.
+- **Once a bot is taken out, the access rule for its computer no longer holds the owner's bots that read what it said.** Its messages keep the level its computer gave them.
+- **A group can be left with nobody**: it may have bots of other computers alone, and the last one can be declined or its computer leave.
+- **A Stop in the moment a turn is on its way out** may not reach the other computer. The bot there works on, and its answer isn't written.
+- **An export of the bots leaves them out**: the group's file names only the bots here, and a group with none here isn't in it.
 
 ## What changed since the first plan
 

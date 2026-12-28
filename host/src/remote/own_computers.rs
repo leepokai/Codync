@@ -38,6 +38,11 @@ pub fn is_listed(hub: &Hub, id: &str) -> bool {
     kept(hub).iter().any(|own| own == id)
 }
 
+/// Whether the computer with key `id` is the user's, but not [`is_own`] while the cloud is switched off here.
+pub fn is_switched_off(hub: &Hub, id: &str) -> bool {
+    is_listed(hub, id) && !is_own(hub, id)
+}
+
 fn kept(hub: &Hub) -> Vec<String> {
     hub.store.kv_get_json(KV).unwrap_or_default()
 }

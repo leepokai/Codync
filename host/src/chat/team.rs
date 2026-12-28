@@ -420,6 +420,9 @@ pub(in crate::chat) fn visible_bot(hub: &Hub, id: &str) -> Result<BotConfig> {
 
 /// [`visible_bot`], also a hidden one of the group `page`, where the user put it with the others.
 fn visible_there(hub: &Hub, id: &str, page: Option<&BotConfig>) -> Result<BotConfig> {
+    if let Some(member) = page.and_then(|page| page.remote(id)) {
+        return Ok(member.as_side());
+    }
     if page.is_some_and(|page| conversation::is_group(page) && page.members.iter().any(|m| m == id)) {
         let row = hub.store.bot(id)?.filter(|row| !row.deleted);
         return row.map(|row| row.config).ok_or_else(|| anyhow!("unknown or hidden bot"));
@@ -537,7 +540,12 @@ pub async fn send(hub: &Arc<Hub>, from: &str, turn: &str, message: ToBots<'_>) -
 
 /// Whether `target`, a bot of this computer, takes part in `page`.
 fn is_in<'a>(page: impl Into<Option<&'a BotConfig>>, target: Option<&BotConfig>) -> bool {
-    page.into().zip(target).is_some_and(|(page, target)| page.members.contains(&target.id))
+    page.into().zip(target).is_some_and(|(page, target)| page.sides().any(|side| *side == target.id))
+}
+
+/// Whether `target`, a side of a group, is a bot of another computer: it has no row here.
+fn is_elsewhere(hub: &Hub, target: &BotConfig) -> bool {
+    hub.store.bot(&target.id).ok().flatten().is_none()
 }
 
 /// Why nobody in `group` was asked by the address `to`.
@@ -552,6 +560,11 @@ fn here(hub: &Hub, from: &str, turn: &str, to: &str, page: Option<&BotConfig>) -
     // A mailbox here: a cloud assistant's or a coding agent's session's.
     if !of_app && cloud_mail::mailbox_named(hub, to)?.is_some() {
         return Ok(None);
+    }
+    // A group's member on another computer is asked in the group, also while that computer is away.
+    if let Some(member) = page.and_then(|page| page.remote(to)) {
+        ensure!(!of_app, "a thread an outside app started messages only this computer's bots: list_bots lists them");
+        return Ok(Some(member.as_side()));
     }
     match hub.network.recipient(to) {
         Ok(Recipient::Here(id)) if id == from => visible_there(hub, &id, page).map(Some),
@@ -745,7 +758,8 @@ fn request_level(
     let levels = conversation::carries(hub, turn).with(&Levels::of_others(kept.ceiling()));
     let level = levels.strictest();
     let held = access::stricter(access::stricter(level, row.ceiling()), domain.access());
-    if !hub.ceilings.can_hold(&hub.store, target, held) {
+    // One of another computer runs there, which holds it.
+    if !is_elsewhere(hub, target) && !hub.ceilings.can_hold(&hub.store, target, held) {
         refused(access::Level::of(level), "cant_hold");
         bail!("{}'s agent has no mode careful enough to handle this request: nothing was sent", target.name);
     }
@@ -931,7 +945,9 @@ fn may_ask(
             target.name
         );
     }
-    runs(hub, target)?;
+    if !is_elsewhere(hub, target) {
+        runs(hub, target)?;
+    }
     Ok((levels, hops(hub, source, turn, Some(target))?))
 }
 

@@ -168,10 +168,8 @@ fn bot(hub: &Hub, cfg: &BotConfig) -> String {
     if cfg.is_group() {
         lines.push("A group chat. A message that names nobody is answered by one member, the one who spoke last; one that names \
                     several, or everyone, by all of those, with the last one summing up. Its members:".into());
-        for id in &cfg.members {
-            if let Ok(Some(m)) = hub.store.bot(id) {
-                lines.push(format!("- {}: {}", m.config.name, m.config.description.trim()));
-            }
+        for m in crate::chat::group::members(hub, cfg) {
+            lines.push(format!("- {}: {}", m.name, m.description.trim()));
         }
         return lines.join("\n");
     }
@@ -339,6 +337,7 @@ pub(crate) mod tests {
             members: vec![],
             conversation: None,
             owned_by: None,
+            remote_members: vec![],
             name: name.into(),
             description: "Keeps the shop's site running".into(),
             avatar_color: "blue".into(),

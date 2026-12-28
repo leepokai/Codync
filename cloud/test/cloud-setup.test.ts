@@ -81,24 +81,44 @@ describe("cloud computer setup", () => {
     expect(lines[at("codync-desktop.service\"")]).toContain("'ExecStartPre=/usr/bin/systemctl --user set-environment DISPLAY=:20' 'ExecStart=/usr/bin/startxfce4'");
     expect(lines[at("codync-cloud.conf")]).toContain("'Environment=DISPLAY=:20'");
     expect(lines.at(-1)).toMatch(/^sudo -n -u codync-agent env .* systemctl --user enable --now codync-display\.service codync-desktop\.service$/);
-    // Nothing opens the provider's own display (its user has sudo) to the agents.
-    expect(lines.join("\n")).not.toMatch(/xhost|XAUTHORITY|DISPLAY=:[01]\b/);
   });
 
-  it("keeps the agents off a desktop the provider's user runs, before their host starts", () => {
+  it("keeps a desktop of the provider for the provider's user, before the agents' host starts", () => {
     const lines = setupScript(env({})).trimEnd().split("\n");
     const at = (needle: string) => lines.findIndex((l) => l.includes(needle));
     const guard = at("codync-desktop-guard.service");
+    // boxd's desktop port and the VNC ones, for the agents' user and for the ids its user namespaces map to.
     for (const table of ["iptables", "ip6tables"]) {
-      expect(lines[guard]).toContain(`'ExecStart=/usr/sbin/${table} -I OUTPUT -o lo -p tcp --dport 14500 -m owner --uid-owner codync-agent -j REJECT'`);
+      for (const who of ["codync-agent", "65536-4294967294"]) {
+        expect(lines[guard]).toContain(`'ExecStart=/usr/sbin/${table} -w -I OUTPUT -o lo -p tcp -m multiport --dports 14500,5900:5999 -m owner --uid-owner ${who} -j REJECT'`);
+      }
     }
     expect(guard).toBeGreaterThan(at("useradd --create-home"));
+    expect(lines[guard]).toContain("'Description=Keeps the desktop of the provider for its own user' 'Before=boxd-desktop.service'");
+    // Without the rule, boxd's desktop is turned off instead.
+    expect(lines[at("systemctl restart codync-desktop-guard")]).toContain("sudo -n systemctl mask --now boxd-desktop.service");
+    expect(at("systemctl restart codync-desktop-guard")).toBeLessThan(at('"$AH/.local/bin/codync-host" install'));
+  });
+
+  it("starts the provider's VNC desktop only with a key, and only while the guard is up", () => {
+    const lines = setupScript(env({})).trimEnd().split("\n");
+    const at = (needle: string) => lines.findIndex((l) => l.includes(needle));
+    const wrapper = lines.findIndex((l) => l.includes("'#!/bin/sh'"));
     // Written as one quoted argument a line, so none may hold a quote of its own.
-    expect(lines[guard]!.match(/'/g)!.length % 2).toBe(0);
-    expect(lines[guard]).toContain("'Description=Keeps the agents off the desktop of the provider' 'Before=boxd-desktop.service'");
-    // Without the rule, that desktop is turned off instead.
-    expect(lines[at("enable --now codync-desktop-guard")]).toContain("|| sudo -n systemctl mask --now boxd-desktop.service");
-    expect(at("enable --now codync-desktop-guard")).toBeLessThan(at('"$AH/.local/bin/codync-host" install'));
+    expect(lines[wrapper]!.match(/'/g)!.length % 2).toBe(0);
+    expect(at("dpkg-divert --local --rename")).toBeLessThan(wrapper);
+    expect(wrapper).toBeLessThan(at('"$AH/.local/bin/codync-host" install'));
+    const args = lines[wrapper]!;
+    expect(args.indexOf("systemctl -q is-active codync-desktop-guard ||")).toBeLessThan(args.indexOf('exec "$R" "$@" -auth /etc/codync-desktop/Xauthority'));
+    expect(args).toContain('[ "$a" = -ac ] || set -- "$@" "$a"');
+    // Let in by name: root and the user that starts it, never the agents'.
+    expect(args).toContain('xhost +si:localuser:root "+si:localuser:$(id -un)"');
+    expect(lines.join("\n").match(/xhost [^&]*/g)).toHaveLength(1);
+    expect(lines[at("-m 0640 /dev/stdin /etc/codync-desktop/Xauthority")]).toContain('install -o root -g "$(id -gn)"');
+    // An image without the firewall or xhost gets them with the desktop's packages, and the guard then.
+    const packages = at("--no-install-recommends");
+    expect(lines[packages]).toMatch(/ iptables x11-xserver-utils /);
+    expect(at("systemctl start codync-desktop-guard")).toBeGreaterThan(packages);
   });
 
   it("refuses anything but plain CODYNC_ settings and URLs", () => {

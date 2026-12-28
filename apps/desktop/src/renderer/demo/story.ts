@@ -10,7 +10,7 @@ import type { WorkStatus, WorkTask } from '@shared/work'
 const CWD = '/Users/demo/code/pace'
 
 export type SeedBot = Pick<Bot, 'id' | 'name' | 'description' | 'avatarColor' | 'avatarShape' | 'backend' | 'model'> &
-  Partial<Pick<Bot, 'kind' | 'members' | 'conversation' | 'mode' | 'status' | 'activity' | 'unread' | 'projectSettings' | 'compaction' | 'answering' | 'compactionTokens' | 'idleCompaction' | 'idleCompactionVia' | 'idleCompactionAdvice' | 'cacheWarming' | 'fallbacks' | 'startedAt'>>
+  Partial<Pick<Bot, 'kind' | 'members' | 'conversation' | 'mode' | 'status' | 'activity' | 'unread' | 'projectSettings' | 'compaction' | 'answering' | 'compactionTokens' | 'idleCompaction' | 'idleCompactionVia' | 'idleCompactionAdvice' | 'cacheWarming' | 'fallbacks' | 'startedAt' | 'browser'>>
 
 // What the host says of Compact while idle's time and size for a bot on a Claude plan.
 const CLAUDE_IDLE: Bot['idleCompactionAdvice'] = {
@@ -30,7 +30,7 @@ const bots: SeedBot[] = [
     // Summarize long chats: Auto, with Compact while idle on through Claude Code's own /compact.
     compaction: 'off', compactionTokens: { min: 50_000, max: 960_000, step: 10_000, presets: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => n * 100_000) },
     idleCompaction: true, idleCompactionVia: '/compact', idleCompactionAdvice: CLAUDE_IDLE },
-  { id: 'scout', name: 'Scout', description: 'Finds things in the repo and builds them', avatarColor: 'green', avatarShape: 'cloud', backend: 'codex', model: null, unread: 1 },
+  { id: 'scout', name: 'Scout', description: 'Finds things in the repo and builds them', avatarColor: 'green', avatarShape: 'cloud', backend: 'codex', model: null, unread: 1, browser: true },
   {
     id: 'reviewer', name: 'Reviewer', description: 'Reviews every change before it ships', avatarColor: 'violet', avatarShape: 'blob', backend: 'claude', model: 'sonnet', unread: 1,
     // Not asked yet about the project's agent settings: its chat has the offer (`projectSettingsOffer`).

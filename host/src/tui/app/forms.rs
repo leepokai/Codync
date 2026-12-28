@@ -86,6 +86,7 @@ impl App {
             notify: b.notify,
             notification_level: b.notification_level,
             computer: b.computer,
+            browser: b.browser,
             manage_team: b.manage_team,
             offered_to_network: b.offered_to_network,
             reachable_by_assistants: b.reachable_by_assistants,
@@ -278,6 +279,7 @@ impl App {
                         | Field::Notify
                         | Field::NotifyLevel
                         | Field::Computer
+                        | Field::Browser
                         | Field::Team
                         | Field::Network
                         | Field::Assistants
@@ -360,6 +362,7 @@ impl App {
                     Field::Computer => {
                         f.computer = !f.computer && !crate::tui::view::computer_access::impossible(&self.screen);
                     }
+                    Field::Browser => f.browser = !f.browser && crate::tui::view::browser::supported(&self.browser),
                     Field::Team => f.manage_team = f.manage_team.map(|on| !on),
                     Field::AgentMessaging => f.agent_messaging = f.agent_messaging.map(|on| !on),
                     Field::Network => f.offered_to_network = f.offered_to_network.map(|on| !on),
@@ -481,6 +484,7 @@ impl Form {
             "notify": self.notify,
             "notificationLevel": self.notification_level,
             "computer": self.computer,
+            "browser": self.browser,
             "manageTeam": self.manage_team.unwrap_or_default(),
             "offeredToNetwork": self.offered_to_network.unwrap_or(true),
             "reachableByAssistants": self.reachable_by_assistants.unwrap_or(true),

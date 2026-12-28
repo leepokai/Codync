@@ -256,6 +256,8 @@ sealed interface MirrorEvent {
     data class Name(val name: String) : MirrorEvent
     /** The computer's automatic bot order was switched (from any device): live only, its `hello` says it from now on. */
     data class AutoOrder(val enabled: Boolean) : MirrorEvent
+    /** How far the browser of this computer's bots is: live only, its `hello` says it from now on. */
+    data class Browser(val state: BrowserState) : MirrorEvent
     /** *Show bot threads' status* was switched (from any device): live only, its `hello` says it from now on. */
     data class BotThreadStatus(val enabled: Boolean) : MirrorEvent
     /** *Resend when the limit resets* was switched (from any device): live only, its `hello` says it from now on. */
@@ -297,6 +299,7 @@ sealed interface MirrorEvent {
             // Not worth a rewind: what this app can't read is left out, and the next stream's hello carries them again.
             "agentSetups" -> AgentSetups(AgentSetup.list(value["setups"]))
             "name" -> value.text("name")?.let(::Name) ?: Ignored
+            "browser" -> BrowserState.decode(value["browser"])?.let(::Browser) ?: Ignored
             "autoOrder" -> value["enabled"]?.jsonPrimitive?.booleanOrNull?.let(::AutoOrder) ?: Ignored
             "botThreadStatus" -> value["enabled"]?.jsonPrimitive?.booleanOrNull?.let(::BotThreadStatus) ?: Ignored
             "autoResend" -> value["enabled"]?.jsonPrimitive?.booleanOrNull?.let(::AutoResend) ?: Ignored

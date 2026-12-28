@@ -409,7 +409,7 @@ export class ComputerRelay extends DurableObject<Env> {
 
   private async onDevice(ws: WebSocket, a: DeviceAttachment, msg: Msg, raw: string): Promise<void> {
     const now = Date.now();
-    if (!this.charge(a.link, utf8(raw).length, now)) return this.safeClose(ws, 4008, "rateLimited");
+    if (!this.charge(a.link, utf8(raw).length, now)) return this.evict(ws, a, now, 4008, "rateLimited");
     if (a.pair) {
       a.msgs += 1;
       if (a.msgs > PAIRING_MAX_MESSAGES) return this.safeClose(ws, 4008, "rateLimited");
@@ -437,7 +437,7 @@ export class ComputerRelay extends DurableObject<Env> {
     }
   }
 
-  /** Fixed 10 s window per device link: ≤ 200 messages and ≤ 8 MiB (§7.6). */
+  /** Fixed 10 s window per device link: ≤ `RATE_MAX_MESSAGES` and ≤ `RATE_MAX_BYTES` (§7.6). */
   private charge(link: string, bytes: number, now: number): boolean {
     let r = this.rates.get(link);
     if (!r || now - r.start >= RATE_WINDOW_MS) {
@@ -482,7 +482,7 @@ export class ComputerRelay extends DurableObject<Env> {
   private async retire(ws: WebSocket, a: Attachment, now: number, code: number, reason: string): Promise<void> {
     ws.serializeAttachment({ ...a, ...(a.role === "host" ? { ready: false } : {}), retired: { at: now, code, reason } });
     this.retiredHere.add(ws);
-    await this.gone(ws, a, now);
+    await this.gone(ws, a, now, code);
   }
 
   /**
@@ -496,19 +496,22 @@ export class ComputerRelay extends DurableObject<Env> {
     this.safeClose(ws, a.retired.code, a.retired.reason);
   }
 
-  /** Retires a socket whose peer is still there (expired pairing, revoked device) and closes it right away. */
+  /**
+   * Retires a socket whose peer is still there (expired pairing, revoked device, one sending too fast) and closes it
+   * right away.
+   */
   private async evict(ws: WebSocket, a: Attachment, now: number, code: number, reason: string): Promise<void> {
     await this.retire(ws, a, now, code, reason);
     this.closeRetired(ws, ws.deserializeAttachment() as Attachment);
   }
 
-  /** Bookkeeping for a socket that closed or that the DO let go of. */
-  private async gone(ws: WebSocket, a: Attachment, now: number): Promise<void> {
+  /** Bookkeeping for a socket that closed, or that the DO let go of with `code`. */
+  private async gone(ws: WebSocket, a: Attachment, now: number, code?: number): Promise<void> {
     if (a.role === "host") {
       if (a.ready) await this.hostOffline(now, ws);
     } else if (a.role === "device") {
       this.rates.delete(a.link);
-      send(this.readyHost(ws), JSON.stringify({ t: "close", link: a.link }));
+      send(this.readyHost(ws), JSON.stringify({ t: "close", link: a.link, code }));
     }
   }
 

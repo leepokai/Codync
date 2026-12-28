@@ -36,7 +36,7 @@ row's kind as its value).
 | `native/speech-macos/` | `codync-speech`, a Swift helper that hears dictation and on-device calls with Apple's recognizers ([on-device speech](../features/on-device-speech.md)) |
 | `tools/export-symbols.swift` | Renders the SF Symbols the app uses into masks at build time (macOS) |
 
-The renderer owns all state; closing the window hides it, so the menu bar keeps its data.
+The renderer owns all state; closing the window hides it, so the menu bar keeps its data. A Mac can [hide that icon](desktop-app/menu-bar-icon.md) too.
 HTTP to the host leaves from the main process (the loopback API has no CORS).
 
 Every 5 s the main process checks its host (`src/shared/host-setup.ts`, used by `host-controller.ts`): something

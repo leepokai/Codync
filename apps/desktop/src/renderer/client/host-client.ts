@@ -10,6 +10,7 @@ import {
   type Hello,
   type PairingRequest,
   type ReplyQuote,
+  type BrowserState,
   type ScreenState,
   type Usage,
 } from '@shared/models'
@@ -160,6 +161,7 @@ export type HostEvent =
   | { type: 'name'; name: string }
   /** The computer's automatic bot order was switched (from any device): its `hello` says it from now on. */
   | { type: 'autoOrder'; enabled: boolean }
+  | { type: 'browser'; browser: BrowserState }
   /** *Show bot threads' status* was switched (from any device): its `hello` says it from now on. */
   | { type: 'botThreadStatus'; enabled: boolean }
   /** *Resend when the limit resets* was switched (from any device): its `hello` says it from now on. */
@@ -244,6 +246,8 @@ export function parseEvent(line: string): HostEvent | null {
       return raw.cloud ? { type, cloud: raw.cloud as CloudStatus } : null
     case 'name':
       return typeof raw.name === 'string' ? { type, name: raw.name } : null
+    case 'browser':
+      return raw.browser ? { type, browser: raw.browser as BrowserState } : null
     case 'autoOrder':
     case 'botThreadStatus':
     case 'autoResend':

@@ -1,0 +1,39 @@
+//! The browser this computer's bots can get, as the host's `browser` says it: whether there is one for it, and how its
+//! download goes.
+use crate::tui::l10n::{fill, tr};
+use serde_json::Value;
+
+/// A bot's browser can be turned on here. An older host has none (null).
+pub(in crate::tui) fn supported(browser: &Value) -> bool {
+    browser["supported"] == true
+}
+
+/// Its download failed, and can be tried again.
+pub(in crate::tui) fn failed(browser: &Value) -> bool {
+    browser["setup"]["state"] == "failed"
+}
+
+/// How it is while a bot's is on, translated; none once it is ready.
+pub(in crate::tui) fn state(browser: &Value) -> Option<String> {
+    let setup = &browser["setup"];
+    match setup["state"].as_str()? {
+        "downloading" => {
+            let percent = setup["percent"].as_u64().unwrap_or_default().to_string();
+            Some(fill(&tr("Downloading the browser: {percent}%"), &[("percent", &percent)]))
+        }
+        "failed" => Some(tr(setup["text"].as_str().unwrap_or("The browser didn't start.")).into_owned()),
+        _ => None,
+    }
+}
+
+/// What the switch gives, or why it can't be turned on, translated.
+pub(in crate::tui) fn note(browser: &Value) -> String {
+    if !supported(browser) {
+        return tr("There's no browser for this kind of computer.").into_owned();
+    }
+    let gives = tr("A browser of its own for this bot, with its own sign-ins. Yours is never touched.");
+    if browser["setup"]["state"] == "missing" {
+        return format!("{gives} {}", tr("The first time, this computer downloads it (about 230 MB)."));
+    }
+    gives.into_owned()
+}

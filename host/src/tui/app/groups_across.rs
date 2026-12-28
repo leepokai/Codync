@@ -1,6 +1,8 @@
 //! Groups with bots of several of the user's computers (docs/features/groups-across-computers.md): one computer
 //! has the group, and each whose bots take part shows it as a row of its own, read from that one.
 
+use std::collections::HashSet;
+
 use serde_json::{Value, json};
 
 use super::{After, App, Bot, Entry, GroupForm};
@@ -203,21 +205,26 @@ impl App {
     /// Reads the newest messages of the group on screen when it is to be read.
     pub(super) fn read_group(&mut self) {
         let Some(id) = self.selected.clone().filter(|id| self.bots.get(id).is_some_and(Bot::readable)) else { return };
-        if self.chat_visible() && self.to_read.remove(&id) {
+        if self.chat_visible() && !self.news.contains_key(&id) && self.to_read.remove(&id) {
+            self.news.insert(id.clone(), HashSet::new());
             let page = json!({"botId": id, "beforeSeq": i64::MAX, "limit": PAGE});
             self.call("history", page, After::GroupRead(id));
         }
     }
 
-    /// The newest messages of group `id`, or none as it couldn't be read. What waits to go there stays.
+    /// The newest messages of group `id`, or none as it couldn't be read. What waits to go there stays, and what came or
+    /// changed meanwhile, which this page may say as it was before.
     pub(super) fn group_read(&mut self, id: String, page: Option<&Value>) {
+        let news = self.news.remove(&id).unwrap_or_default();
         let Some(page) = page.and_then(|v| v["entries"].as_array()) else {
             self.to_read.insert(id);
             return;
         };
         let lane = self.entries.entry(id.clone()).or_default();
-        lane.retain(|_, e| e.undelivered() || e.id.starts_with("local-"));
-        lane.extend(page.iter().filter_map(Entry::parse).map(|(_, e)| (e.seq, e)));
+        lane.retain(|seq, e| news.contains(seq) || e.undelivered() || e.id.starts_with("local-"));
+        lane.extend(
+            page.iter().filter_map(Entry::parse).map(|(_, e)| (e.seq, e)).filter(|(seq, _)| !news.contains(seq)),
+        );
         if page.len() < PAGE {
             self.history_done.insert(id);
         } else {
@@ -303,6 +310,27 @@ mod tests {
         app.on_msg(Msg::Reply(After::GroupRead("row".into()), Ok(json!({"entries": []}))));
         assert_eq!(app.queued("row").len(), 1);
         assert!(app.chat("row").is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_group_read_again_undoes_nothing_that_came_while_it_was_asked_for() {
+        let mut app = elsewhere("here");
+        app.width = super::super::Width::Wide;
+        let waits = |status: &str, removed: bool| {
+            let data = json!({"text": "Anyone?", "status": status, "waitsFor": "laptop", "removed": removed});
+            message("waits", 1 << 52, "user", &data)
+        };
+        app.on_msg(Msg::Event(json!({"type": "entry", "entry": waits("queued", false)})));
+        app.read_group();
+        // It got there, and the answer came, while the page that still says it waits was on its way.
+        app.on_msg(Msg::Event(json!({"type": "entry", "entry": waits("cancelled", true)})));
+        let answer = message("answer", 9, "agent", &json!({"text": "Here.", "final": true, "author": "rex@laptop"}));
+        app.on_msg(Msg::Event(json!({"type": "entry", "entry": answer})));
+        let page = json!({"entries": [message("old", 7, "user", &json!({"text": "Hello"})), waits("queued", false)]});
+        app.on_msg(Msg::Reply(After::GroupRead("row".into()), Ok(page)));
+        assert!(app.queued("row").is_empty());
+        let ids: Vec<&str> = app.chat("row").iter().filter(|e| !e.hidden()).map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["old", "answer"]);
     }
 
     #[tokio::test]

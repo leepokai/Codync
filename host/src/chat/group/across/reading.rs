@@ -1,13 +1,13 @@
 //! Another computer's group as this one shows it: its owner has what is said there, and tells it for as long as a bot of
 //! this computer takes part ([`super::telling`]). It is kept in memory alone, and only while the owner can be reached.
 
-use super::telling::HERE;
+use super::telling::{HERE, ROW, is_said};
 use super::{Op, ask, remove, rows};
 use crate::LockExt;
 use crate::analytics::{self, GroupRead};
 use crate::chat::team::conclusion::timeline;
 use crate::hub::Hub;
-use crate::store::{BotConfig, Entry, EntryKind, GroupOwner};
+use crate::store::{BotConfig, Entry, GroupOwner};
 use anyhow::{Context, Result, anyhow};
 use codync_network::CallError;
 use serde::{Deserialize, Serialize};
@@ -169,9 +169,9 @@ fn side(row: &BotConfig, owner: &GroupOwner, id: &str) -> String {
 impl Said {
     /// It as `row` shows it at `rev`, where it is a message or a line of the group's.
     fn here(self, row: &BotConfig, owner: &GroupOwner, rev: i64) -> Option<Entry> {
-        let shows =
-            [EntryKind::User, EntryKind::Agent, EntryKind::Notice].iter().any(|kind| kind.as_str() == self.kind);
-        shows.then_some(())?;
+        if !is_said(&self.kind) {
+            return None;
+        }
         let mut data = self.data;
         let names = |by: &mut Value| {
             if let Some(id) = by.as_str().filter(|id| *id != "user") {
@@ -233,8 +233,9 @@ fn takes(hub: &Hub, row: &BotConfig, owner: &GroupOwner, news: News) {
             group.messages.pop_first();
         }
         group.rev = news.rev;
-        let moved = group.reach != Reach::Here || group.state != news.state;
-        if group.reach != Reach::Here {
+        let is_back = group.reach != Reach::Here;
+        let moved = is_back || group.state != news.state;
+        if is_back {
             analytics::group_remote_read(hub, GroupRead::Ok);
         }
         (group.reach, group.state) = (Reach::Here, news.state);
@@ -282,9 +283,7 @@ pub fn show(hub: &Hub, cfg: &BotConfig, v: &mut Value) {
         all.get(&cfg.id).map(|group| (group.reach, group.state.clone())).unwrap_or_default()
     };
     v["ownedBy"] = json!({"computer": owner.computer, "reach": reach});
-    for field in
-        ["description", "status", "activity", "startedAt", "unread", "dot", "lastMessage", "lastMine", "lastAt"]
-    {
+    for field in ROW {
         if !state[field].is_null() {
             v[field] = state[field].clone();
         }
@@ -323,8 +322,7 @@ pub async fn history(hub: &Hub, cfg: &BotConfig, before: i64, limit: i64) -> Res
 }
 
 /// The owner's messages of `cfg` that `what` asks for ([`super::telling::history`]).
-async fn look(hub: &Hub, cfg: &BotConfig, owner: &GroupOwner, what: Value) -> Result<Vec<Entry>> {
-    let mut what = what;
+async fn look(hub: &Hub, cfg: &BotConfig, owner: &GroupOwner, mut what: Value) -> Result<Vec<Entry>> {
     what["group"] = owner.group.clone().into();
     let answer = ask(hub, owner, Op::History, what).await.map_err(|error| anyhow!("{error}"))?;
     let messages: Vec<Told> = Vec::deserialize(&answer["messages"]).context("couldn't read the answer")?;

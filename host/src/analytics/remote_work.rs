@@ -172,6 +172,25 @@ fn size_bucket(size: usize) -> &'static str {
     }
 }
 
+/// How reading a group another of the user's computers has went, each time that changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupRead {
+    Ok,
+    OwnerAway,
+    /// Its computer answers no, or nothing this one can read.
+    Failed,
+}
+
+pub fn group_remote_read(hub: &Hub, outcome: GroupRead) {
+    let outcome = match outcome {
+        GroupRead::Ok => "ok",
+        GroupRead::OwnerAway => "owner_away",
+        GroupRead::Failed => "failed",
+    };
+    let p = json!({"outcome": outcome});
+    capture(hub, Event::GroupRemoteRead, p.as_object().cloned().unwrap_or_default());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -212,23 +231,4 @@ mod tests {
         assert_eq!((p["op"].clone(), p["outcome"].clone()), (json!("grants"), json!("away")));
         assert_eq!((p["duration"].clone(), p["size"].clone()), (json!("<1s"), json!("<1MB")));
     }
-}
-
-/// How reading a group another of the user's computers has went, each time that changes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GroupRead {
-    Ok,
-    OwnerAway,
-    /// Its computer answers no, or nothing this one can read.
-    Failed,
-}
-
-pub fn group_remote_read(hub: &Hub, outcome: GroupRead) {
-    let outcome = match outcome {
-        GroupRead::Ok => "ok",
-        GroupRead::OwnerAway => "owner_away",
-        GroupRead::Failed => "failed",
-    };
-    let p = json!({"outcome": outcome});
-    capture(hub, Event::GroupRemoteRead, p.as_object().cloned().unwrap_or_default());
 }

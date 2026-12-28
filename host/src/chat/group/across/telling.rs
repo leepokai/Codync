@@ -25,6 +25,16 @@ const SETTLES: Duration = Duration::from_millis(200);
 const SAID: [&str; 7] = ["text", "final", "style", "reactions", "clientNonce", level::FIELD, level::CARRIED];
 /// What makes an entry a card, an aside or a link into a chat here.
 const CARDS: [&str; 6] = ["action", "decision", "connectionRequest", "conversation", "groupTask", "side"];
+/// What goes of the group's row as it is here.
+pub const ROW: [&str; 9] =
+    ["description", "status", "activity", "startedAt", "unread", "dot", "lastMessage", "lastMine", "lastAt"];
+/// What a bot of the computer that reads is named by, before its id there.
+pub const HERE: &str = "here:";
+
+/// Whether an entry of `kind` is a message or a line of the group's.
+pub fn is_said(kind: &str) -> bool {
+    [EntryKind::User, EntryKind::Agent, EntryKind::Notice].iter().any(|said| said.as_str() == kind)
+}
 
 /// What a computer reads that has `rev` and `seen` already.
 #[derive(Deserialize)]
@@ -101,9 +111,7 @@ fn changes(hub: &Hub, group: &BotConfig, caller: &Caller, rev: i64) -> Result<Va
 fn state(hub: &Hub, group: &BotConfig, caller: &Caller) -> Value {
     let row = hub.bot_value(&group.id).unwrap_or_default();
     let mut state = json!({});
-    for field in
-        ["description", "status", "activity", "startedAt", "unread", "dot", "lastMessage", "lastMine", "lastAt"]
-    {
+    for field in ROW {
         state[field] = row[field].clone();
     }
     let mut answering = row["answering"].clone();
@@ -135,9 +143,6 @@ fn known_as(hub: &Hub, group: &BotConfig, caller: &Caller, id: &str) -> String {
     }
 }
 
-/// What a bot of the computer that reads is named by, before its id there.
-pub const HERE: &str = "here:";
-
 /// `e` as `caller` reads it: nothing of what is no message.
 fn told(hub: &Hub, group: &BotConfig, caller: &Caller, e: &Entry) -> Option<Value> {
     if e.data["removed"] == true && e.data["replaced"] != true {
@@ -145,8 +150,7 @@ fn told(hub: &Hub, group: &BotConfig, caller: &Caller, e: &Entry) -> Option<Valu
     }
     let mut shown = timeline::wire(&hub.store, e);
     let (kind, data) = (shown["kind"].as_str()?.to_owned(), shown["data"].take());
-    let says = [EntryKind::User, EntryKind::Agent, EntryKind::Notice].iter().any(|k| k.as_str() == kind);
-    if !says || !data["text"].is_string() || CARDS.iter().any(|card| !data[card].is_null()) {
+    if !is_said(&kind) || !data["text"].is_string() || CARDS.iter().any(|card| !data[card].is_null()) {
         return None;
     }
     let named = |id: &Value| id.as_str().map(|id| known_as(hub, group, caller, id));

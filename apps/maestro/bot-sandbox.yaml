@@ -46,9 +46,9 @@ onFlowComplete:
           when:
             true: ${output.bot.network}
           commands:
+            # To the line under the picker, not centered, as above.
             - scrollUntilVisible:
-                element: "Allowlist"
-                centerElement: true
+                element: "It can connect anywhere."
                 speed: 20
             - waitForAnimationToEnd
             - tapOn: "Allowlist"

@@ -226,6 +226,7 @@ impl App {
                         || e.adds_fallback()
                         || e.opens_sandbox()
                         || e.plan_thread().is_some()
+                        || self.opens_bot(e)
                         || e.is_round() =>
                 {
                     Some((e.id.clone(), e.is_message()))
@@ -284,6 +285,11 @@ impl App {
         self.unfolded.insert(e.id);
     }
 
+    /// Whether `↵` on this `Created bot …` notice opens the new bot's chat: while that bot is still here.
+    pub(in crate::tui) fn opens_bot(&self, e: &Entry) -> bool {
+        e.created_bot().is_some_and(|id| self.bots.contains_key(id))
+    }
+
     /// `↵` on the picked line of folded talks or of an answer's steps, or on the picked divider of a round that began with earlier ones'
     /// records. Whether it is one.
     fn toggle_picked_fold(&mut self, bot: &str) -> bool {
@@ -340,6 +346,12 @@ impl App {
             KeyCode::Enter if picked.as_ref().and_then(Entry::plan_thread).is_some() => {
                 if let Some(plan) = picked.as_ref().and_then(Entry::plan_thread) {
                     self.open_plan_thread(&id, plan);
+                }
+            }
+            KeyCode::Enter if picked.as_ref().is_some_and(|e| self.opens_bot(e)) => {
+                if let Some(made) = picked.as_ref().and_then(Entry::created_bot) {
+                    self.track(Reported::CreatedBotOpened);
+                    self.select(made);
                 }
             }
             KeyCode::Enter if picked.as_ref().is_some_and(|e| e.data["connectionRequest"]["status"] == "pending") => {
@@ -496,6 +508,26 @@ mod tests {
         assert_eq!(app.pick.as_deref(), Some("n"), "it can be picked");
         app.on_key(KeyEvent::from(KeyCode::Enter));
         assert!(matches!(app.overlays.last(), Some(super::super::Overlay::Thread(s)) if s.task == "p"));
+    }
+
+    #[tokio::test]
+    async fn enter_on_a_created_bots_notice_opens_its_chat_while_the_bot_is_there() {
+        let mut app = test_app();
+        for id in ["a", "new"] {
+            app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": id, "name": id}})));
+        }
+        app.selected = Some("a".into());
+        for (seq, made) in [(1, "gone"), (2, "new")] {
+            let notice = json!({"id": made, "botId": "a", "seq": seq, "kind": "notice", "turn": seq,
+                "data": {"text": format!("Created bot {made}"), "createdBotId": made}});
+            app.on_msg(Msg::Event(json!({"type": "entry", "entry": notice})));
+        }
+        app.step_pick(-1);
+        assert_eq!(app.pick.as_deref(), Some("new"), "it can be picked");
+        app.step_pick(-1);
+        assert_eq!(app.pick.as_deref(), Some("new"), "a deleted bot's line opens nothing");
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("new"), None));
     }
 
     /// Egan's chat with the capsule of a round with Owen, and the conversation's page `c` whose divider of that round is

@@ -39,6 +39,17 @@ export function mustStillRun({ kind, id, device }) {
   if (device && kinds[kind].serialOf(device) !== id) throw new Error(`"${device}" no longer runs as ${id}: start it again and rerun.`)
 }
 
+/**
+ * Closes the emulators a Mac's flow run was allowed (android-here.mjs): each holds gigabytes until someone does. They keep
+ * their app and data. A phone someone plugged in, and the iPhone's simulator, stay as they are.
+ */
+export async function closeAfterWalk(phones, os = process.platform) {
+  if (os !== 'darwin') return
+  for (const { device } of phones.filter((phone) => phone.kind === 'android' && phone.device)) {
+    if (await kinds.android.stop(device)) console.log(`\n== Closed the Android emulator ${device}: on a Mac it runs for one walk`)
+  }
+}
+
 /** Whether something listens on this computer's `port`. */
 const inUse = (port) => new Promise((resolve) => {
   const socket = connect({ host: '127.0.0.1', port })

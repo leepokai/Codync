@@ -48,7 +48,12 @@ fn tags(text: &str, sides: &[(String, String)]) -> Vec<Tag> {
         .chain(["all", "everyone"].map(|handle| (Tag::Everyone, handle.to_owned())))
         .collect();
     let mut found = Vec::new();
+    let mut read = 0;
     for (at, _) in text.match_indices('@') {
+        // The one within an address (`al@desk`) that was just read.
+        if at < read {
+            continue;
+        }
         let rest = &text[at + 1..];
         // A CJK name is often followed straight by the message, so only more of a Latin word ends a match early.
         let ends = |handle: &str| {
@@ -57,6 +62,7 @@ fn tags(text: &str, sides: &[(String, String)]) -> Vec<Tag> {
         };
         let fits: Vec<&(Tag, String)> = handles.iter().filter(|(_, handle)| ends(handle)).collect();
         let longest = fits.iter().map(|(_, handle)| handle.len()).max().unwrap_or_default();
+        read = at + 1 + longest;
         for (tag, _) in fits.into_iter().filter(|(_, handle)| handle.len() == longest) {
             if found.last() != Some(tag) {
                 found.push(*tag);
@@ -262,5 +268,8 @@ mod tests {
         assert_eq!(tags("@ada", &sides), [Tag::Side(0), Tag::Side(1)], "both go by it");
         assert_eq!(tags("@al", &sides), [Tag::Side(2), Tag::Side(3)]);
         assert_eq!(tags("@al@desk", &sides), [Tag::Side(2)], "by its address, one of them");
+        let and_desk = [sides.as_slice(), &[("e".to_owned(), "Desk".to_owned())]].concat();
+        assert_eq!(tags("@al@desk", &and_desk), [Tag::Side(2)], "an address tags nobody by its computer's name");
+        assert_eq!(tags("@al@desk @desk", &and_desk), [Tag::Side(2), Tag::Side(4)]);
     }
 }

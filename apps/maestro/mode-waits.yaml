@@ -1,0 +1,37 @@
+# A permission mode picked while a turn runs, on an agent whose running turn keeps its own (docs/features/mode-switch.md):
+# the chat's model panel still says the mode the turn works in, a row above the models says which one waits, and Stop and
+# apply now goes on with the same work in it. The phone must already be signed in and paired with the host (a worktree's
+# sandbox, docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot there:
+#   node tools/maestro-run.mjs --flows mode-waits.yaml
+# maestro-run: -e MODE_AGENT="$PWD/host/tests/fixtures/mode_switch_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - mode-waits
+onFlowComplete:
+  - runScript:
+      file: mode-waits.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: mode-waits.js
+- runFlow: subflows/bot-list.yaml
+# A working bot's animation never lets the screen settle: tap without waiting for it.
+- tapOn:
+    text: ${output.bot.name}
+    waitToSettleTimeoutMs: 300
+- tapOn:
+    text: "Model"
+    waitToSettleTimeoutMs: 300
+- extendedWaitUntil:
+    visible: "acceptEdits applies from the next turn"
+    timeout: 20000
+- assertVisible: "Manual"
+- takeScreenshot: mode-waits
+- tapOn: "Stop and apply now"
+- runScript:
+    file: mode-waits.js
+    env:
+      STEP: applied
+- extendedWaitUntil:
+    notVisible: "acceptEdits applies from the next turn"
+    timeout: 20000

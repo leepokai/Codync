@@ -246,6 +246,7 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead_for: &Lead<'_>, hold: Hold, 
         let reads = if mine { whole } else { !(closed && e.data["author"].is_string()) };
         reads && (elsewhere || !lead_for.says(e))
     });
+    let (lines, before) = if elsewhere { elsewhere::with_asked(hub, told, lines, before) } else { (lines, before) };
     let acts_as = conversation::threads_act_as(hub, talk, &me.id);
     let rounds = hub.store.rounds_over(&talk.id, HISTORY_LINES)?;
     // What was said in this round is read whole, with what it quotes, and all of that holds the turn.

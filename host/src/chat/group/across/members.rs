@@ -209,12 +209,19 @@ enum Standing {
     Pending,
     Declined,
     Out,
+    /// The cloud is switched off there: the bot stays as it is, and hears nothing meanwhile.
+    Off,
 }
 
 /// Asks its computer how `member` stands with `group`, for the first time with the question to let it in, and takes it
 /// out where it may not take part. Whether that is still open.
 pub async fn invited(hub: &Arc<Hub>, group: &str, member: &str) -> bool {
     let Some((cfg, member)) = member_of(&hub.store, group, member) else { return false };
+    if own_computers::is_switched_off(hub, &member.key) {
+        // With the cloud only switched off here its computer is still the user's: it hears nothing meanwhile and
+        // stays. One that left the account goes by [`prune`].
+        return member.state != Invited::Allowed;
+    }
     let mut args = about(group, &member);
     (args["name"], args["ask"]) = (cfg.name.into(), (member.state == Invited::Asking).into());
     let answer = match call(hub, &member, Op::Join, args).await {
@@ -224,6 +231,7 @@ pub async fn invited(hub: &Arc<Hub>, group: &str, member: &str) -> bool {
     };
     let computer = &member.computer;
     match answer {
+        Ok(answer) if answer.state == Standing::Off => member.state != Invited::Allowed,
         Ok(answer) if matches!(answer.state, Standing::Allowed | Standing::Pending) => {
             let allowed = answer.state == Standing::Allowed;
             let known = RemoteMember {

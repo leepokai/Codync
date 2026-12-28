@@ -4403,8 +4403,10 @@
   "The cache may be gone, so the summary may cost more.": "Dann ist der Cache vielleicht abgelaufen und es kostet mehr.",
   "Below {size}, a summary costs more than it saves.": "Unter {size} kostet eine Zusammenfassung mehr, als sie spart.",
   "Nothing to add": "Nichts hinzuzufügen",
-  "1 more talk": "1 weiteres Gespräch",
-  "{count} more talks": "{count} weitere Gespräche",
+  "1 more round": "1 weitere Runde",
+  "{count} more rounds": "{count} weitere Runden",
+  "Collapse 1 round": "1 Runde einklappen",
+  "Collapse {count} rounds": "{count} Runden einklappen",
   "Carries the last round's record": "Mit dem Protokoll der letzten Runde",
   "Carries the last {count} rounds' records": "Mit den Protokollen der letzten {count} Runden",
   "Brief": "Auftrag",
@@ -4461,5 +4463,10 @@
   "Chrome needs system libraries this computer doesn't have. Codync's guide lists them.": "Diesem Computer fehlen Systembibliotheken, die Chrome braucht. Die Anleitung von Codync listet sie auf.",
   "Chrome's own protection can't run on this computer. Codync's guide says how to allow it.": "Der eigene Schutz von Chrome kann auf diesem Computer nicht laufen. Die Anleitung von Codync erklärt, wie du ihn erlaubst.",
   "The browser didn't start.": "Der Browser ist nicht gestartet.",
-  "Look at the page": "Seite ansehen"
+  "Look at the page": "Seite ansehen",
+  "Stopping to apply the new permissions…": "Wird angehalten, um die neuen Berechtigungen anzuwenden…",
+  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "Der Agent konnte seine Sitzung nicht wieder aufnehmen, um mit den neuen Berechtigungen weiterzumachen, und hat hier angehalten. Sende eine Nachricht, um fortzufahren.",
+  "{mode} applies from the next turn": "{mode} gilt ab dem nächsten Durchgang",
+  "Stop and apply now": "Stoppen und jetzt anwenden",
+  "Apply permissions now": "Rechte jetzt anwenden"
 }

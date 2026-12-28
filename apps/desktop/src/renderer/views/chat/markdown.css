@@ -43,8 +43,11 @@
 }
 .md-quote {
   color: var(--secondary);
-  padding-left: var(--space-10);
+  padding-inline-start: var(--space-10);
   box-shadow: inset 3px 0 0 var(--border);
+}
+.md-quote:dir(rtl) {
+  box-shadow: inset -3px 0 0 var(--border);
 }
 .md-table-scroll {
   overflow-x: auto;

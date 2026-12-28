@@ -382,11 +382,10 @@ fn taking_part(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> BTreeMap<String, 
         };
         all.insert(side.clone(), line);
     }
-    for id in talk.sides().filter(|id| **id != me.id) {
-        let Some(member) = talk.remote(id) else { continue };
+    for member in talk.others().filter(|member| member.id != me.id) {
         let about = if member.about.is_empty() { String::new() } else { format!(" ({})", member.about) };
-        let line = format!("{}, a bot of another of the user's computers{about}: bot:{id}", member.named());
-        all.insert(id.clone(), line);
+        let line = format!("{}, a bot of another of the user's computers{about}: bot:{}", member.named(), member.id);
+        all.insert(member.id.clone(), line);
     }
     all
 }

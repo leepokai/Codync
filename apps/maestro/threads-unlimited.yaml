@@ -87,11 +87,8 @@ onFlowComplete:
     id: "threads-at-once"
 - inputText: "5"
 - pressKey: Enter
-- scrollUntilVisible:
-    element: "Details"
-    direction: UP
-    timeout: 60000
-- tapOn: "Details"
+- tapOn: "Close details"
+- tapOn: "${output.bot.name}, view details"
 - extendedWaitUntil:
     visible: "4 / 5"
     timeout: 10000

@@ -39,6 +39,20 @@ python3 tools/run-long.py -- 'node tools/android-cloud.mjs --tags smoke,tasks --
 - **An APK** is in the artifact `android-e2e-apks` of a run with flows: `gh run download <run> -n android-e2e-apks`.
 - **A fault before and after its fix** takes two runs: push the test alone, run it, push the fix, run it again. Both links are the evidence.
 
+## In a change
+
+[after-code-change](../after-code-change.md) does this by itself on a Mac, when the change reaches Android ([what is picked](../after-code-change/tiers-and-tests.md#how-tests-are-picked)):
+
+| When | What runs in the cloud |
+| --- | --- |
+| The walk before the pull request | The flows, instrumented tests and Gradle checks the change picks, started first, while the iPhone and the desktop are walked here. The pull request opens only once it passed |
+| The walk after the reviews | Only what the review fixes touched; nothing when they changed no code Android has |
+| The final gate | Everything, on the settled head, as on every pull request into `dev` |
+
+A failure in either walk is fixed and pushed, and only the flows that failed or that the fix touches run again: **three rounds of fixing at most**, then the change stops and is reported, unmerged. Once the second walk passes, the fast checks run again on what it pushed, before the final gate.
+
+A change that stops before its pull request (`"ship": false`) and someone else's branch get no push, so no run either: their pull request's final run covers Android.
+
 ## Android on the Mac after all
 
 Only when the maintainer asked for a run on this Mac, or a fault was shown not to appear in the cloud. Never for speed or convenience. Say which, and why, before the command:
@@ -53,4 +67,4 @@ A release needs neither: CI builds, signs and uploads the Android app.
 
 ## Flows CI can't run
 
-A flow's header says why (`# maestro-run: not in CI: <why>`), and [Phones in CI](phones-in-ci.md#the-flows-ci-runs) sums it up. They need a person, a provider's key, a real cloud computer or a second computer. A change to such a flow says in its pull request that Android's side was not walked.
+A flow's header says why (`# maestro-run: not in CI: <why>`), and [Phones in CI](phones-in-ci.md#the-flows-ci-runs) sums it up. They need a person, a provider's key, a real cloud computer or a second computer. A change to such a flow says in its pull request that Android's side was not walked. The same goes for an Android build on a worktree's own local cloud (`-PcodyncCloudUrl`), which no runner can reach.

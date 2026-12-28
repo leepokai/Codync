@@ -125,6 +125,14 @@ check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'the walk on a
 x = await run(outside, answers({ phone: 'ios' }))
 check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'outside code is never built for the iPhone here')
 
+// Android's walk of our own change on a Mac runs in the cloud, before the pull request; whoever gets no push gets none.
+const android = 'node tools/android-cloud.mjs --tags chat --gradle all'
+x = await run({ change: 'ours' }, answers({ phone: 'ios', android }))
+check(x.prompts['e2e:1'].includes(`${android} --no-wait`) && x.prompts['e2e:1'].includes('step-clock.py start e2e:1 120'), 'the walk starts the cloud run and has the time to wait for it')
+for (const args of [{ change: 'ours', ship: false }, outside]) check(!(await run(args, answers({ phone: 'ios', android }))).prompts['e2e:1'].includes('android-cloud.mjs'), 'no cloud run where the walk may not push')
+x = await run({ change: 'ours' }, { ...shipping, plan: plan({ phone: 'ios', android }), 'gate-fix': { ...fixed, applied: ['lost a file'] } })
+check(x.prompts['e2e:2']?.includes('Only what the fixes touch') && !x.prompts['e2e:2'].includes(`${android} --no-wait`), 'the second walk runs only what the review fixes touched')
+
 // Every step that works starts its clock, and a wait for a turn isn't charged to it (tools/step-clock.py).
 x = await run({ change: 'ours' }, shipping)
 for (const label of ['simplify', 'e2e:1', 'gate:1', 'gate-fix:1', 'merge']) check(x.prompts[label]?.includes(`step-clock.py start ${label} `), `${label} starts its own clock`)

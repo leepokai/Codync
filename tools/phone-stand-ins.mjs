@@ -85,6 +85,9 @@ const name = args[args.indexOf('-avd') + 1]
 if (!args.includes('-no-window')) log('opened a window')
 if (args.includes('-wipe-data')) log('made ' + name)
 save([...devices.filter((d) => d.name !== name), { name, serial: 'emulator-5560', on: true }])
+// With STAY it runs until its device is stopped, as the real one does.
+const running = () => JSON.parse(readFileSync(file, 'utf8')).find((d) => d.name === name)?.on
+if (process.env.STAY) setInterval(() => running() || process.exit(), 20)
 `
 
 const OPEN = STAND_IN.replaceAll('KIND', "'ios'") + "log('opened ' + args.join(' '))\n"

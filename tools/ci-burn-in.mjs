@@ -41,6 +41,8 @@ export function phoneShards(count, runs, flows = narrow(flowsWith([], [], true),
 /** The flows' time on one phone of a run someone chose flows for, in seconds, and its most phones: a phone takes 5 minutes to be ready. */
 const CHOSEN_SECONDS = 600
 const CHOSEN_PHONES = 3
+/** What a flow takes at the least, in seconds: what counts while no run has timed them (GitHub kept no times). */
+const FLOW_SECONDS = 20
 
 /** The shards' arguments for these flows alone, each of which CI must be able to run. */
 export function chosenShards(files, runs) {
@@ -48,7 +50,7 @@ export function chosenShards(files, runs) {
   const cannot = files.filter((file) => !flows.some((flow) => flow.file === file && !flow.notInCI))
   if (cannot.length) throw new Error(`Not a flow CI runs: ${cannot.map((file) => JSON.stringify(file)).join(', ')}.`)
   if (!flows.length) return []
-  const seconds = weighed(flows, runs).reduce((sum, flow) => sum + flow.seconds, 0)
+  const seconds = weighed(flows, runs).reduce((sum, flow) => sum + Math.max(flow.seconds, FLOW_SECONDS), 0)
   return phoneShards(Math.min(CHOSEN_PHONES, flows.length, Math.ceil(seconds / CHOSEN_SECONDS)), runs, flows)
 }
 

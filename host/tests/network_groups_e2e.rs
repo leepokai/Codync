@@ -46,8 +46,8 @@ fn sign_in(home: &Path, other: &str) {
 }
 
 impl Two {
-    /// Both in one account, and Reviewer not in the group yet.
-    async fn strangers() -> (Host, Host, String, String) {
+    /// Both in one account, and the group with Reviewer, whom the desk's user hasn't let in yet.
+    async fn asked() -> Self {
         // An account needs the Codync cloud on; nothing listens there, so neither host ever hears from it.
         let cloud = [("CODYNC_CLOUD", OsStr::new("on")), ("CODYNC_CLOUD_URL", OsStr::new("http://127.0.0.1:9"))];
         let (mut desk, mut laptop) = (Host::start_with(&cloud).await, Host::start_with(&cloud).await);
@@ -60,15 +60,14 @@ impl Two {
         let reviewer = desk.able_bot("Reviewer").await;
         let ada = laptop.able_bot("Ada").await;
         meet(&laptop, "desk", "reviewer").await;
-        (laptop, desk, ada, reviewer)
+        let group = json!({"name": "Crew", "kind": "group", "members": [ada], "remoteMembers": [{"id": REVIEWER}]});
+        let group = laptop.call("createBot", group).await["bot"]["id"].as_str().expect("an id").to_owned();
+        Self { laptop, desk, ada, reviewer, group }
     }
 
     /// The group once the desk's user let Reviewer in.
     async fn new() -> Self {
-        let (laptop, desk, ada, reviewer) = Self::strangers().await;
-        let group = json!({"name": "Crew", "kind": "group", "members": [ada], "remoteMembers": [{"id": REVIEWER}]});
-        let group = laptop.call("createBot", group).await["bot"]["id"].as_str().expect("an id").to_owned();
-        let two = Self { laptop, desk, ada, reviewer, group };
+        let two = Self::asked().await;
         let card = two.card().await;
         assert_eq!(card["botId"], json!(two.reviewer), "asked in the chat of the bot that will work: {card}");
         two.desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
@@ -309,10 +308,7 @@ async fn a_group_goes_on_without_a_computer_that_is_off() {
 /// The desk's user declines: the bot is out of the group again, and heard nothing said there.
 #[tokio::test]
 async fn a_bot_whose_user_declines_is_taken_out() {
-    let (laptop, desk, ada, reviewer) = Two::strangers().await;
-    let group = json!({"name": "Crew", "kind": "group", "members": [ada], "remoteMembers": [{"id": REVIEWER}]});
-    let group = laptop.call("createBot", group).await["bot"]["id"].as_str().expect("an id").to_owned();
-    let two = Two { laptop, desk, ada, reviewer, group };
+    let two = Two::asked().await;
     let card = two.card().await;
     two.desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "deny"})).await;
     two.notes("Reviewer isn't allowed into this group on desk, so it was taken out.").await;

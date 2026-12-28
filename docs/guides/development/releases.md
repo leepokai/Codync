@@ -49,6 +49,12 @@ The version is `dev`'s real one, the one `main` will release. A new cloud comput
 
 CI uploads with the R2 key `DEV_RELEASES_R2_KEY_ID` / `DEV_RELEASES_R2_SECRET`, which can write that bucket only ([secrets](../../reference/secrets.md)). Objects are `no-cache`, so a new build is served at once.
 
+### Dev host retention
+
+At 20:15 UTC daily (04:15 in Taipei), only the dev cloud Worker sweeps the dev bucket. It keeps the three most recently published distinct host versions by last asset upload time, including rebuilds, plus any older version referenced by latest. A tie at the cutoff keeps both. It deletes only the 18 known host files per expired version. Desktop builds and other keys are independent. No local scheduler is needed.
+
+The publisher writes a `.host-publishing` marker under its version before checking for sweep leases. It waits for active sweeps before uploading and removes the marker only after both version and latest uploads succeed. A failed publish stays excluded until a successful retry. A sweep takes its own `host-sweeps/` lease before listing, skips marked or incomplete versions, and stops on inconsistent latest manifests. A crashed sweep's lease stops blocking uploads after an hour. Check the dev Worker's scheduled logs for errors and deleted versions.
+
 ## codync-mem releases
 
 The memory crate (`host/crates/memory`) has its own 0.x version and ships with the Codync release that carries its changes, through `.github/workflows/memory-crate.yml`:

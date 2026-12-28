@@ -237,7 +237,7 @@ fn removing_a_bot_pauses_its_workflow_without_touching_external_edits() {
 }
 
 fn register_project(db: &Store, project: &Home) -> String {
-    let root = project.0.canonicalize().unwrap().to_str().unwrap().to_owned();
+    let root = dunce::canonicalize(&project.0).unwrap().to_str().unwrap().to_owned();
     db.save_bot(
         &serde_json::from_value(
             serde_json::json!({"id":"dev","name":"Dev","backend":"claude","cwd":root,"projects":[root]}),
@@ -261,6 +261,7 @@ fn linking_moves_one_script_and_keeps_access_and_history_across_restart() {
     let file = project.0.join(".codync/workflows").join(format!("{id}.js"));
     let data = fs::read(&local).unwrap();
     super::location::transfer(&db, &id, 2, Some(&root)).unwrap();
+    assert_eq!(store::load(&db, &id).unwrap().unwrap().0["enabled"], false);
     assert_eq!(fs::read(&file).unwrap(), data);
     assert!(!local.exists());
     drop(db);
@@ -328,4 +329,49 @@ fn fractional_canvas_positions_round_trip_exactly() {
     graph.nodes[0].at.y = 0.300_000_000_000_000_04;
     let id = store::create(&db, "Test", Some(graph.clone()), None, None).unwrap();
     assert_eq!(store::load(&db, &id).unwrap().unwrap().1, graph);
+}
+
+#[test]
+fn a_move_recovers_after_publication_and_after_removing_the_source() {
+    for removed in [false, true] {
+        let home = Home::new();
+        let project = Home::new();
+        let db = home.open();
+        let root = register_project(&db, &project);
+        let id = store::create(&db, "Test", None, None, None).unwrap();
+        let local = home.folder().join(format!("{id}.js"));
+        let destination = project.0.join(".codync/workflows").join(format!("{id}.js"));
+        fs::create_dir_all(destination.parent().unwrap()).unwrap();
+        db.with_immediate(|tx| {
+            tx.execute("INSERT INTO workflow_transfers SELECT workflow_id,NULL,?2,digest,'.stage' FROM workflow_files WHERE workflow_id=?1", rusqlite::params![id, root])?;
+            Ok(())
+        }).unwrap();
+        fs::copy(&local, &destination).unwrap();
+        if removed {
+            fs::remove_file(&local).unwrap();
+        }
+        drop(db);
+        let db = home.open();
+        for _ in 0..2 {
+            super::cleanup(&db);
+            assert_eq!(store::load(&db, &id).unwrap().unwrap().0["revision"], 2);
+            assert!(!local.exists());
+            assert!(destination.exists());
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_project_link_cannot_redirect_the_move_through_a_symlink() {
+    let home = Home::new();
+    let project = Home::new();
+    let other = Home::new();
+    let db = home.open();
+    let root = register_project(&db, &project);
+    let id = store::create(&db, "Test", None, None, None).unwrap();
+    std::os::unix::fs::symlink(&other.0, project.0.join(".codync")).unwrap();
+    assert!(super::location::transfer(&db, &id, 1, Some(&root)).is_err());
+    assert!(home.folder().join(format!("{id}.js")).exists());
+    assert!(!other.folder().exists());
 }

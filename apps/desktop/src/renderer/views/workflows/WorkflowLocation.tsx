@@ -42,8 +42,9 @@ export function WorkflowLocation({ location, move, fail }: {
     </Dialog>
     <Dialog open={target !== undefined} title={tr('Move workflow')} onClose={() => setTarget(undefined)}
       actions={[{ title: 'Move workflow', action: () => { if (target !== undefined) void confirm(target) } }]}>
-      <Text>{target ?? tr('This computer')}</Text>
+      <Text>{target ? target + '/.codync/' + location.file : 'workflows/' + location.file.split(/[\\/]/).pop()}</Text>
       <Text tone="secondary">{tr('Only this file moves. Codync won’t commit it to Git.')}</Text>
+      <Text tone="secondary">{tr('Schedules and webhooks will pause until you enable this workflow again.')}</Text>
     </Dialog>
   </>
 }

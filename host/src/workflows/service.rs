@@ -148,6 +148,7 @@ impl Workflows {
         crate::analytics::capture(hub, crate::analytics::Event::WorkflowFileMoved, props);
         let answer = moved?;
         self.changed();
+        hub.update_keep_awake();
         emit(hub, "graph", id, &json!({}));
         Ok(answer)
     }
@@ -482,7 +483,11 @@ fn emit_run(hub: &Hub, workflow: &str, run_id: &str) {
 }
 
 fn summary(hub: &Hub, id: &str) -> Result<Value> {
-    hub.store.with_immediate(|tx| store::metadata(tx, id))?.context("This workflow was deleted")
+    hub.store.with_immediate(|tx| {
+        let mut row = store::metadata(tx, id)?.context("This workflow was deleted")?;
+        row["location"] = super::definitions::location::describe(tx, id)?;
+        Ok(row)
+    })
 }
 
 /// Counts a script the host didn't take, by the kind of its problem only.

@@ -51,7 +51,8 @@ struct ThreadModelChip: View {
     var body: some View {
         Button { open = true } label: {
             RunChipLabel(registry: store.agentRegistry(agent), account: store.accountName(saved.login),
-                         model: store.chipName(saved), run: task.fallbackRun)
+                         model: store.chipName(saved), run: task.fallbackRun,
+                         waits: task.permissions?.waits.map { WaitingMode.line($0, catalog: store.models(for: saved.login)) })
         }
         .buttonStyle(PressScale())
         .readsModelName(of: saved, from: store)
@@ -61,7 +62,7 @@ struct ThreadModelChip: View {
         .accessibilityIdentifier("thread-model")
         .codyncSheet(isPresented: $open) {
             ModelPanel(backend: draft.login.backend, loginProfile: draft.login.loginProfile,
-                       model: $draft.model.id, options: $draft.model.options, fast: fast, bot: bot, mode: mode,
+                       model: $draft.model.id, options: $draft.model.options, fast: fast, bot: bot, mode: mode, waiting: waiting,
                        compaction: compaction, seats: seats, pickModel: { draft = ThreadPick(login: $0, model: $1) },
                        notes: notes, status: status, resting: bot?.resting ?? [], readOnly: task.isPlan,
                        scopeBotId: task.thread ?? botId)
@@ -82,10 +83,16 @@ struct ThreadModelChip: View {
     /// The footer changes here from a host that has it, never in a plan thread (Read only).
     private var changesOptions: Bool { store.changesThreadOptions && !task.isPlan }
 
-    /// Its permissions as it works in them (on another agent, that agent's stand-in).
+    /// Its permissions as it works in them (on another agent, that agent's stand-in): one that waits for its next turn
+    /// isn't shown as in effect.
     private var mode: Binding<String?>? {
-        guard changesOptions, task.permissions != nil else { return nil }
-        return Binding(get: { options.mode }, set: { options.mode = $0 })
+        guard changesOptions, let permissions = task.permissions else { return nil }
+        return Binding(get: { options.mode == permissions.picked ? permissions.mode : options.mode }, set: { options.mode = $0 })
+    }
+
+    private var waiting: WaitingMode? {
+        guard changesOptions, let waits = task.permissions?.waits else { return nil }
+        return WaitingMode(waits: waits) { store.applyModeNow(botId, taskId: task.id) }
     }
 
     /// Shown where the agent offers it or it is on (`ModelPanel`).

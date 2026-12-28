@@ -106,6 +106,8 @@ pub(super) struct Relay {
     retrying: bool,
     /// This turn's agent was already started again for it (`retry_refused_as_busy`): never twice.
     restarted: bool,
+    /// This turn goes on from where it was stopped (`apply_mode`), so what is asked again is to go on, not its messages.
+    pub(super) goes_on: bool,
     /// The session that agent has to reopen: without it the message fails, where any other session that can't be
     /// reopened gives way to a new one.
     pub(super) must_reopen: Option<String>,
@@ -167,6 +169,13 @@ impl Relay {
     /// The attempt failed while the computer was offline (`went_offline`).
     pub(super) fn offline(&self) -> bool {
         self.offline
+    }
+
+    /// Keeps what an attempt `stopped` for another mode did, for the next agent to hear (`carry_in`).
+    pub(super) fn note_stopped(&mut self, stopped: carry::Failed) {
+        if stopped.done.is_some() {
+            self.failed.push(stopped);
+        }
     }
 
     /// This attempt is a fallback retry of a turn that already failed on an earlier agent.
@@ -250,6 +259,7 @@ impl Actor {
             self.relay.restarted = false;
             self.relay.must_reopen = None;
         }
+        self.relay.goes_on = false;
         self.relay.new_attempt();
         self.relay.line = None;
         self.relay.attempt = Some(Attempt::new(lane.clone(), entries.to_vec(), text.to_owned()));
@@ -501,6 +511,7 @@ impl Actor {
                 Change::Agent => Carried::Recap,
                 Change::Folder => Carried::Move,
                 Change::Model => Carried::Model,
+                Change::Mode => Carried::Mode,
                 Change::Rewind => Carried::Rewind,
                 Change::Rebase => Carried::Rebase,
                 Change::Chat => Carried::Chat,
@@ -709,7 +720,11 @@ impl Actor {
             let done = self.so_far();
             let done_bytes = done.as_ref().map_or(0, String::len);
             crate::analytics::agent_fell_back(&self.hub, &agent, on_profile, reason, kind, done_bytes);
-            self.relay.failed.push(carry::Failed { agent: self.called(&self.cfg), reason, done });
+            self.relay.failed.push(carry::Failed {
+                agent: self.called(&self.cfg),
+                cut: carry::Cut::Failed(reason),
+                done,
+            });
             self.relay.stopped = Some((reason, rest.map(|r| r.until)));
             self.close_attempt(true);
             self.relay.retrying = true;
@@ -747,7 +762,7 @@ impl Actor {
         if !acp::refused_as_busy(error) || self.stop_requested || self.routine_timed_out || self.relay.restarted {
             return false;
         }
-        let (Some(attempt), Some(conn)) = (self.relay.attempt.clone(), &self.conn) else { return false };
+        let Some(conn) = self.conn.as_ref().filter(|_| self.relay.attempt.is_some()) else { return false };
         if !conn.stopped_last
             || conn.sessions.reopen().is_none()
             || self.runs_in_background()
@@ -757,14 +772,14 @@ impl Actor {
         }
         tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "the agent refused a message as busy; starting it again");
         self.relay.must_reopen.clone_from(&self.turn_session);
+        let goes_on = self.relay.goes_on;
         self.close_attempt(true);
         self.retire(Retired::PromptRefused).await;
-        self.relay.retrying = true;
         self.relay.restarted = true;
-        match self.start_turn(attempt.lane, &attempt.entries, &attempt.text, false, done_tx).await {
-            Ok(()) if attempt.entries.is_empty() => self.turn_text = self.room_words(),
-            Ok(()) => {}
-            Err(error) => self.start_error(error, done_tx).await,
+        if goes_on {
+            self.go_on(done_tx).await;
+        } else {
+            self.resend_attempt(done_tx).await;
         }
         true
     }
@@ -797,8 +812,37 @@ impl Actor {
         self.relay.attempt = None;
         self.relay.moved = None;
         self.relay.retrying = false;
+        self.relay.goes_on = false;
         self.relay.new_attempt();
         self.relay.held = None;
+    }
+
+    /// The turn, stopped for another mode, goes on in a new session of the same agent, as its own keeps the mode it
+    /// began in: its messages go out again with what was already done.
+    pub(super) async fn hand_to_new_session(&mut self, done_tx: &mpsc::UnboundedSender<Done>) -> bool {
+        let stopped = self.stopped_for_new_mode();
+        self.relay.failed.push(stopped);
+        self.resend_attempt(done_tx).await
+    }
+
+    /// What the attempt stopped for another mode did, read before it is closed (`so_far`).
+    pub(super) fn stopped_for_new_mode(&mut self) -> carry::Failed {
+        self.close_seg();
+        carry::Failed { agent: self.called(&self.cfg), cut: carry::Cut::NewMode, done: self.so_far() }
+    }
+
+    /// The running turn's messages go out again as they were, to the same agent: it did nothing with them yet. False
+    /// for a hidden turn, which has none.
+    pub(super) async fn resend_attempt(&mut self, done_tx: &mpsc::UnboundedSender<Done>) -> bool {
+        let Some(attempt) = self.relay.attempt.clone() else { return false };
+        self.close_attempt(true);
+        self.relay.retrying = true;
+        match self.start_turn(attempt.lane, &attempt.entries, &attempt.text, false, done_tx).await {
+            Ok(()) if attempt.entries.is_empty() => self.turn_text = self.room_words(),
+            Ok(()) => {}
+            Err(error) => self.start_error(error, done_tx).await,
+        }
+        true
     }
 
     /// The failure notice: with a failure that moves on, a bot without fallbacks offers to add one, and a bot whose

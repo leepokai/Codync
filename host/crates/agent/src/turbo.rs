@@ -11,12 +11,16 @@ pub const BACKEND: &str = "antigravity";
 /// The CLI flag that makes official `agy acp` run every command without asking.
 pub const SKIP_PERMISSIONS: &str = "--dangerously-skip-permissions";
 
+/// Its name in the clients.
+// interface-text-ok: one of the agent's own modes, which every app shows as the agent lists them
+pub const NAME: &str = "Turbo";
+
 /// What clients see for Turbo, when the agent doesn't already list a mode by its id.
 // interface-text-ok: one of the agent's own modes, which every app shows as the agent lists them
 pub fn mode() -> Value {
     json!({
         "id": BYPASS,
-        "name": "Turbo",
+        "name": NAME,
         "description": "Runs every command without asking (agy's --dangerously-skip-permissions).",
     })
 }

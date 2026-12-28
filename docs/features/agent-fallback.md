@@ -265,7 +265,7 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   A move to another folder (the chat only, not a thread) or a switch of model on the same login, a bot's or a
   thread's, whose actor holds a session (`changed_in_place`), its agent process running or not, owes the same recap
   with no line: the agent starts again in a new session (`restart_agent`). It is told as the same agent moved to the
-  folder or model it's on now (`Recap.change`: `Folder`, `Model`) when the login it left takes it; a handoff already
+  folder or model it's on now (`Recap.change`: `Folder`, `Model`, Cline's `Mode`) when the login it left takes it; a handoff already
   owed carries it as it is, and a switch of login before the next message adds the line as above. A thread without a
   bot (`plain`) hears that recap before the user's words too, without the `search_history` pointer its agent has no
   tool for. A thread with no actor only saves the new model (`setThreadModel`): its next start reopens the saved
@@ -439,7 +439,8 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   choices, with "The bot's own settings, which its fallbacks follow. Change them in Settings." under them: they are
   the bot's, which every step follows (the mode as each step's closest, Fast mode where the step's agent has it), so
   the panel and terminal header name the mode on the running agent. The host reports it as `runningMode`
-  (a thread's `permissions.mode`), separate from the saved `mode`. A matching session takes precedence over
+  (a thread's `permissions.mode`), separate from the saved `mode`; `modeWaits` says when the saved one
+  [waits for the next turn](mode-switch.md). A matching session takes precedence over
   a cached list. Codync's Approve automatically remains visible while the host auto-approves the agent's
   requests. An unrecognized id in a native catalog selects no preset and shows “Not available”.
 - **Threads list**: ↪ on a row whose thread runs on a fallback, and **Switch back** in its menu.
@@ -480,7 +481,7 @@ All additive (no `minApp` change):
   Only usage limits show the reset time. Manual moves use `state` instead.
 - Analytics: `agent_fell_back {agent, reason, done_bytes}`; `chat_model_picked {agent, onFallback, onCommand}`; `agent_returned {agent,
   trigger}`; `fallback_flapped {agent, reason}`; `fallback_reason_missing {agent}`; `thread_fallbacks_stale {agent}`; `model_fell_back {agent, from, to}`; `network_wait {outcome: waiting | resent | cancelled, agent, reason, restsEnded}`; `resend {outcome: scheduled | sent |
-  cancelled | resumed_too, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model, `chat` when it can't fork)
+  cancelled | resumed_too, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model, `mode` after a switch of permission mode on Cline, `chat` when it can't fork)
   or catch-up (`window_known`: a recap sized to the agent's window); `turn_finished` once per agent the turn ran on.
   Both carry `loginProfile: true` when a login profile is involved (the step left or the one taking over; never
   which), which tells a move to another login profile of the same agent from one to another agent.

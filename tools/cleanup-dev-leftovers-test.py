@@ -475,4 +475,28 @@ with tempfile.TemporaryDirectory() as scratch:
     waiter_spec.loader.exec_module(waiter)
     assert waiter.HERE == real_repo and waiter.main_checkout().resolve() == real_repo, waiter.HERE
 
+# Stopping an app asks only the app: a helper asked too goes first, and an app whose files are gone crashes as it starts
+# it again. A helper that outlives its app is killed.
+with tempfile.TemporaryDirectory() as scratch:
+    app = P(scratch) / "Some App.app/Contents"
+    app.mkdir(parents=True)
+    asked = P(scratch) / "asked"
+    (app / "helper.py").write_text(
+        f"import signal, time\nsignal.signal(signal.SIGTERM, lambda *_: open({str(asked)!r}, 'w').close())\n"
+        "print('up', flush=True)\ntime.sleep(60)\n")
+    (app / "app.py").write_text(
+        "import signal, subprocess, sys\nsignal.signal(signal.SIGTERM, lambda *_: sys.exit(0))\n"
+        f"helper = subprocess.Popen([sys.executable, {str(app / 'helper.py')!r}], stdout=subprocess.PIPE)\n"
+        "helper.stdout.readline()\nprint(helper.pid, flush=True)\nhelper.wait()\n")
+    main_app = subprocess.Popen([sys.executable, app / "app.py"], stdout=subprocess.PIPE, text=True)
+    helper_pid = int(main_app.stdout.readline())
+    mod.stop([
+        {"pid": helper_pid, "ppid": main_app.pid, "command": f"{app.resolve()}/Frameworks/Some App Helper.app/helper"},
+        {"pid": main_app.pid, "ppid": os.getpid(), "command": f"{app}/MacOS/Some App"},
+    ])
+    assert main_app.wait(5) == 0 and not asked.exists(), (main_app.returncode, asked.exists())
+    main_app.stdout.close()
+    ps = subprocess.run(["ps", "-o", "stat=", "-p", str(helper_pid)], capture_output=True, text=True).stdout.strip()
+    assert not ps or ps.startswith("Z"), f"the helper is still running: {ps}"
+
 print("cleanup-dev-leftovers: ok")

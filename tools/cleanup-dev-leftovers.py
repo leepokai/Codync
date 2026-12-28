@@ -436,8 +436,26 @@ class Run:
         self.failed = True
 
 
+def app_bundle(proc):
+    """The macOS app `proc` runs from, "" for none. By its real path: an app starts its helpers by theirs."""
+    folder, inside, _ = proc["command"].partition(".app/")
+    return os.path.realpath(folder) if inside else ""
+
+
+def app_helper(proc, by_pid):
+    """Whether `proc` is a helper (GPU, network, page) of the macOS app that started it."""
+    parent, bundle = by_pid.get(proc["ppid"]), app_bundle(proc)
+    return bool(parent and bundle) and app_bundle(parent) == bundle
+
+
 def stop(procs):
+    """Asks each to end, then kills what is left after 5 s. An app's helpers end with it: asked by themselves, they go
+    first, and an app whose files are gone crashes (a macOS crash report) as it starts them again."""
+    by_pid = {p["pid"]: p for p in procs}
+    procs = sorted(procs, key=lambda p: app_helper(p, by_pid))
     for proc in procs:
+        if app_helper(proc, by_pid):
+            continue
         try:
             os.kill(proc["pid"], signal.SIGTERM)
         except ProcessLookupError:

@@ -87,7 +87,7 @@ impl Actor {
             return ModeApplied::Failed;
         }
         self.relay_restored(&lane, cut_off);
-        self.relay_goes_on();
+        self.relay.goes_on = true;
         self.turn_text = turn_text;
         self.turn_all_entries = turn_all_entries;
         self.turn_call = turn_call;

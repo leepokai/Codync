@@ -1218,7 +1218,7 @@ pub(super) struct Runs<'a> {
     pub fallback: Option<Value>,
     /// The permission mode it works in on the agent it runs on ([`crate::agent::bot::running_mode`]); none: that agent's default.
     pub mode: Option<String>,
-    /// Another mode was picked since and waits for its next turn (`TurnMode::wire`), else null.
+    /// Another mode was picked since and waits for its next turn ([`crate::agent::bot::mode_waits`]), else null.
     pub mode_waits: Value,
 }
 
@@ -1257,9 +1257,7 @@ pub(super) fn runs<'a>(hub: &Hub, thread: &'a BotConfig) -> Runs<'a> {
         if step == 0 { Cow::Borrowed(thread) } else { Cow::Owned(crate::agent::fallback::effective(thread, step)) };
     let fallback = (step > 0).then(|| on_fallback(store, thread, &on, step));
     let mode = crate::agent::bot::running_mode(hub, &on);
-    let mode_waits = crate::hub::TurnMode::wire(hub.runtime(&thread.id).mode_waits.as_ref(), || {
-        crate::agent::bot::configured_mode(store, &on)
-    });
+    let mode_waits = crate::agent::bot::mode_waits(hub, &on);
     Runs { agent: on.backend.clone(), plan: super::plan_ring::Key::of(store, &on), on, fallback, mode, mode_waits }
 }
 

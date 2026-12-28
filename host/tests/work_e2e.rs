@@ -885,9 +885,9 @@ async fn a_threads_mode_follows_its_bots_approvals_set_while_it_works() {
 }
 
 /// Where the thread's agent takes no other mode mid-turn, its row says the mode the turn still works in and that the
-/// bot's waits; *Stop and apply now* has the thread go on in it, its task still its own.
-#[tokio::test]
-async fn a_thread_goes_on_in_the_mode_its_turn_couldnt_take() {
+/// one picked waits, for its bot or (`own`) for the thread alone; *Stop and apply now* has the thread go on in it, its
+/// task still its own.
+async fn thread_goes_on_in_a_picked_mode(own: bool) {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "modes keeps-mode").await;
     host.call("updateBot", json!({"id": bot, "mode": "default"})).await;
@@ -901,8 +901,15 @@ async fn a_thread_goes_on_in_the_mode_its_turn_couldnt_take() {
         .await;
     };
     permissions(json!({"mode": "default"})).await;
-    host.call("updateBot", json!({"id": bot, "mode": "bypassPermissions"})).await;
-    permissions(json!({"mode": "default", "waits": {"name": "Default", "next": "bypassPermissions"}})).await;
+    let mut waiting = json!({"mode": "default", "waits": {"name": "Default", "next": "bypassPermissions"}});
+    if own {
+        let picked = json!({"botId": bot, "taskId": id(&row), "mode": "bypassPermissions"});
+        host.call("setThreadOptions", picked).await;
+        waiting["own"] = true.into();
+    } else {
+        host.call("updateBot", json!({"id": bot, "mode": "bypassPermissions"})).await;
+    }
+    permissions(waiting).await;
 
     host.call("applyModeNow", json!({"botId": bot, "taskId": id(&row)})).await;
     let kept = task(&host, &bot, "Kept", "done").await;
@@ -910,6 +917,16 @@ async fn a_thread_goes_on_in_the_mode_its_turn_couldnt_take() {
     let switched = [("default", false), ("bypassPermissions", false)];
     thread_switched(&host, &bot, "Kept", &switched).await;
     assert_eq!(all_reports(&host, &bot, 1).await.len(), 1, "one report");
+}
+
+#[tokio::test]
+async fn a_thread_goes_on_in_its_bots_mode_its_turn_couldnt_take() {
+    thread_goes_on_in_a_picked_mode(false).await;
+}
+
+#[tokio::test]
+async fn a_thread_goes_on_in_a_mode_of_its_own_its_turn_couldnt_take() {
+    thread_goes_on_in_a_picked_mode(true).await;
 }
 
 /// A follow-up set while one of the bot's tasks works is still set (the user may have asked for it), and its answer

@@ -29,6 +29,7 @@ python3 tools/run-long.py -- 'node tools/android-cloud.mjs --tags smoke,tasks --
 
 - **Ask for all you need in one run**, and only for what the change touches. A newer run cancels the branch's older one, and a second one on the same commit is refused while the first runs.
 - **Go on meanwhile**: start with `--no-wait` before the iPhone's and the desktop's walk, collect with `--run <id>` after.
+- **It takes about 12 minutes** for a few flows, two instrumented classes and the Gradle checks together, each job queued 5 to 7 seconds (2026-12-28): 4 to 5 for the builds, the rest on the emulators. Flows go on up to three of them.
 - It ends 0 when all passed, 1 when something failed, and prints each job with the time it queued and ran, and each flow.
 
 ## What comes back

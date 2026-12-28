@@ -1,6 +1,6 @@
 [package]
 name = "codync-host"
-version = "2.66.2"
+version = "2.67.0"
 edition = "2024"
 # iroh (codync-network) needs 1.91.
 rust-version = "1.91"
@@ -11,7 +11,7 @@ repository = "https://github.com/leepokai/Codync"
 
 # The agent, memory and network crates build here; memory is mirrored to its own repository (docs/design/bot-memory.md#packaging).
 [workspace]
-members = ["crates/agent", "crates/computer", "crates/handoff-derive", "crates/memory", "crates/network", "crates/sandbox", "crates/screen-protocol", "tests/common"]
+members = ["crates/agent", "crates/browser", "crates/computer", "crates/handoff-derive", "crates/memory", "crates/network", "crates/sandbox", "crates/screen-protocol", "tests/common"]
 # Patched dependencies (`[patch.crates-io]` below) build as they are, outside the workspace rules.
 exclude = ["vendor"]
 
@@ -26,6 +26,7 @@ chacha20poly1305 = "0.11.0"
 chrono = { version = "0.4.45", features = ["unstable-locales"] }
 chrono-tz = "0.10.4"
 codync-agent = { path = "crates/agent", features = ["usage"] }
+codync-browser = { path = "crates/browser" }
 codync-computer = { path = "crates/computer" }
 codync-handoff-derive = { path = "crates/handoff-derive" }
 codync-mem = { path = "crates/memory" }

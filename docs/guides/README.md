@@ -22,6 +22,7 @@ description: Read to find the guide for a job such as building, testing, reviewi
 | Ship app and host updates | [Updates](updates.md) |
 | Configure dev and main, or deploy the services | [Environments and deployment](environments-and-deployment.md) |
 | Add or change a page in `docs/` | [Writing docs](writing-docs.md) |
+| Write, change, finish or drop a plan | [Writing plans](writing-docs/plans.md) |
 | Change something users see (the codync.dev manual) | [User docs](user-docs.md) |
 | Add or change interface text | [Interface languages](localization.md) |
 | Style the desktop app | [Desktop styles](desktop-styles.md) |

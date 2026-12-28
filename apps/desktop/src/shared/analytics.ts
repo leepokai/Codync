@@ -169,7 +169,11 @@ export type AnalyticsEvent =
   | { event: 'requests_opened'; count: number }
   /** A routine's line in the chat was opened; `count`: how many runs it stands for. */
   | { event: 'routine_notice_opened'; count: number }
+  /** A manager's `Created bot …` line was clicked, which opens the new bot's chat. */
+  | { event: 'created_bot_opened' }
   | { event: 'routine_runs_shown'; on: boolean }
+  /** The Mac's menu bar icon was shown or hidden (Settings › General › System). */
+  | { event: 'menu_bar_icon_shown'; on: boolean }
   /** A bot's fallbacks (or its threads') were put in another order in its settings form. */
   | { event: 'fallback_reordered'; via: 'drag' | 'keyboard' }
   /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat. */
@@ -235,6 +239,8 @@ export type AnalyticsEvent =
   | { event: 'settings_undo_preserved' }
   /** An IME composition in the notch's message field started over before it ended: a late re-render broke it (#761). */
   | { event: 'island_composition_reset' }
+  /** A bot's turn ended without a message of its own, and the notch's card left out the chat's older one (#588). */
+  | { event: 'island_old_reply_left_out' }
   /** A message's right-click (or hover) Copy: the text selected in it, or the whole message (#758: it ignored the selection). */
   | { event: 'message_copied'; part: 'selection' | 'whole' }
   /** A row of a text field's right-click menu was picked: which, never the text. `failed`: the field was gone, or the

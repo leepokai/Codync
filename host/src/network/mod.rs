@@ -26,8 +26,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub use api::{
-    create, emit, invite, invite_for_cloud, is_in, join, leave, peers, promote, recover, remove, set_rules, status,
-    view,
+    create, emit, has, invite, invite_for_cloud, is_in, join, leave, peers, promote, recover, remove, set_rules,
+    status, view,
 };
 pub use handles::{MAX_LEN, MAX_NUMBERED, handle, numbered};
 
@@ -286,6 +286,20 @@ impl Network {
     pub fn bot_for(&self, handle: &str) -> Option<String> {
         self.handles.locked().bot(handle)
     }
+
+    /// Gives `bots` their address names, for a test in no network.
+    #[cfg(test)]
+    pub fn name_for_test(&self, bots: &[crate::store::BotConfig]) {
+        let names = bots.iter().map(|bot| (bot.id.clone(), bot.name.clone()));
+        *self.handles.locked() = handles::Handles::of(names, &mut HashMap::default());
+    }
+
+    /// Takes in `node` as the network called `name`, for a test.
+    #[cfg(test)]
+    pub fn join_for_test(&self, name: &str, node: Node) {
+        let slot = Slot { id: name.into(), name: name.into(), connector: Connector::Private, node: Arc::new(node) };
+        self.slots.locked().push(slot);
+    }
 }
 
 /// What follows the `@` of a cloud assistant's address. Never a computer's: one called `cloud` is `x@cloud.<network>`.
@@ -420,6 +434,7 @@ fn take_in(
     publish(hub);
     tokio::spawn(crate::chat::team::remote::listen(hub.clone(), slot.id.clone(), left, inbox));
     calls::serve(hub, &slot);
+    crate::remote::own_computers::changed(hub);
     tracing::info!(network = slot.name, computer = slot.node.name().as_deref().unwrap_or("(none yet)"), "network on");
     slot
 }
@@ -431,6 +446,7 @@ async fn watch(hub: Arc<Hub>, network: String, mut changes: tokio::sync::watch::
         // Its slot, looked up each time: holding it would keep the node, and this loop, alive after leaving.
         if let Ok(slot) = hub.network.slot(Some(&network)) {
             crate::remote_work::prune(&hub, &network, Some(&slot));
+            crate::chat::group::across::prune(&hub);
             // The saved networks have one writer at a time.
             let _one = hub.network.changing.lock().await;
             cloud::keep(&hub, &slot);

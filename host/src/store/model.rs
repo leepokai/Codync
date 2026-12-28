@@ -66,6 +66,19 @@ pub struct Conversation {
     pub origin: Option<String>,
 }
 
+/// The computer that owns a group which bots of this one take part in: it has the transcript and says whose turn it is.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct GroupOwner {
+    /// This computer's id for the network the two share.
+    pub network: String,
+    /// That computer's key, which its connection proves.
+    pub key: String,
+    /// What the network calls it.
+    pub computer: String,
+    /// The group's id there.
+    pub group: String,
+}
+
 /// An agent elsewhere, as a conversation names it: its entries' `author` is `id`.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Peer {
@@ -118,6 +131,10 @@ pub struct BotConfig {
     /// A group that is two bots' conversation; only the host makes one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation: Option<Conversation>,
+    /// A group another of the user's computers owns, whose `members` are this one's bots in it
+    /// (`chat::group::across`); only the host makes one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owned_by: Option<GroupOwner>,
     pub name: String,
     #[serde(default)]
     pub description: String,
@@ -237,6 +254,9 @@ pub struct BotConfig {
     /// The bot gets the built-in `computer` MCP server (see `screen`).
     #[serde(default)]
     pub computer: bool,
+    /// The bot gets a browser of its own, the built-in `browser` MCP server (see `browser`).
+    #[serde(default)]
+    pub browser: bool,
     /// The bot gets the built-in `manage` MCP server: it creates bots and changes any bot's setup
     /// (see `chat::manage`). The user turns it on; the bots such a bot creates have it too.
     #[serde(default)]
@@ -444,6 +464,11 @@ pub fn is_thread_side_id(id: &str) -> bool {
 impl BotConfig {
     pub fn is_group(&self) -> bool {
         self.kind == BotKind::Group
+    }
+
+    /// Whether it is a group with its transcript and its rounds on this computer ([`Self::owned_by`]).
+    pub fn is_group_here(&self) -> bool {
+        self.is_group() && self.owned_by.is_none()
     }
 
     /// *Compact while idle* as the user set it: on, after how many minutes and from how many tokens on.

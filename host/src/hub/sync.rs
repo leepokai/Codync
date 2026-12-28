@@ -104,7 +104,17 @@ impl Hub {
         v["activity"] = rt.activity.clone().into();
         v["startedAt"] = rt.started_at.into();
         v["workingChat"] = rt.lane.as_ref().map(|l| l.chat.clone()).into();
-        v["fastModeSupport"] = rt.fast_mode.as_str().into();
+        // Native Codex lists Speed on the model. Until the first session, don't also offer
+        // the provisional session-wide Fast switch that other adapters can announce later.
+        v["fastModeSupport"] = if cfg.backend == "codex"
+            && cfg.command.is_none()
+            && rt.fast_mode == codync_agent::config::FastModeSupport::Unknown
+        {
+            "unsupported"
+        } else {
+            rt.fast_mode.as_str()
+        }
+        .into();
         if !cfg.is_group() {
             // The commands of the agent the bot runs on now: a fallback's while it answers.
             v["agentCommands"] = json!(crate::agent::bot::agent_commands(&self.store, cfg, rt.agent(cfg)));
@@ -116,18 +126,22 @@ impl Hub {
             let (status, started_at) = crate::chat::work::outside(self, cfg, &rt);
             v["outside"] = json!({"status": status, "startedAt": started_at});
             v["agentStep"] = json!(rt.agent_step);
+            // While `modeWaits` is set, `runningMode` is what the running turn works in, and the bot's own mode waits for
+            // the next one: clients offer to stop and apply it now (`applyModeNow`).
             if let Some(step) = &rt.agent_step {
                 // The step's model settings, for the message box's model panel; how the agent heading the chain rests
                 // (`headRest`: its login, or its own model on it), and whether it stopped (`headBack`): its next turn
                 // goes back to it.
                 let on = crate::agent::fallback::effective(cfg, step.step);
                 v["runningMode"] = crate::agent::bot::running_mode(self, &on).into();
+                v["modeWaits"] = crate::agent::bot::mode_waits(self, &on);
                 v["agentStep"]["modelOptions"] = json!(on.model_options);
                 let head_rest = crate::agent::fallback::head_rest(&self.store, cfg, crate::store::now_ms());
                 v["agentStep"]["headRest"] = head_rest.map(|r| json!({"until": r.until, "reason": r.reason})).into();
                 v["agentStep"]["headBack"] = head_rest.is_none().into();
             } else {
                 v["runningMode"] = crate::agent::bot::running_mode(self, cfg).into();
+                v["modeWaits"] = crate::agent::bot::mode_waits(self, cfg);
             }
             v["resting"] = json!(crate::agent::fallback::resting(&self.store, cfg, crate::store::now_ms()));
         }
@@ -163,6 +177,19 @@ mod tests {
     use crate::remote::identity::Identity;
     use crate::store::{EntryKind, Lane, Store};
     use serde_json::json;
+
+    #[test]
+    fn native_codex_does_not_offer_a_second_fast_switch_before_its_first_session() {
+        let dir = std::env::temp_dir().join(format!("codync-speed-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(&dir.join("t.db")).unwrap();
+        let bot = json!({"id":"c","name":"c","backend":"codex","cwd":"/tmp"});
+        store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
+        let hub = Hub::new(store, "test".into(), Identity::load_or_create(&dir).unwrap(), "token".into(), 0);
+        assert_eq!(hub.bot_value_for_test("c")["fastModeSupport"], "unsupported");
+        drop(hub);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_bot_offers_compaction_sizes_once_its_agent_tells_the_window() {

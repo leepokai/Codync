@@ -23,7 +23,7 @@ It settles only once everything is in, so one round of fixes takes all of it: ev
 finished, also when one already failed, Greptile's review of the head and Codex's review. The Claude review's model
 run (ADVISORY) is waited for while it runs, but its failing or never running holds nothing: a missing or refused
 token, or a model that answered nothing, isn't the change's problem; the findings it did post still need handling.
-REVIEW_WAIT after the head's first run a silent reviewer is no longer waited for, but the head is never ready
+REVIEW_WAIT after the head's first pull request run a silent reviewer is no longer waited for, but the head is never ready
 without Greptile's score, unless Greptile is out of credits (out_of_credits(); the rule is in
 docs/guides/clean-code.md#when-greptile-is-out-of-credits): then no pull request needs it, `greptile.out_of_credits` says
 why it counts as that and links the evidence, and `greptile.note` is the comment to post before merging;
@@ -103,7 +103,7 @@ ASK = re.compile(r"^\s*@greptileai review\b", re.I)
 CREDIT_PAUSE = re.compile(r"\AYour organization's [\w -]*credits are used up\..*\n<!-- greptile-credit-pause:[0-9a-f-]{36} -->\s*\Z", re.S)
 # Credits come back monthly: an older notice says nothing about now.
 PAUSE_DAYS = 31
-# How long after the head's first workflow run a reviewer that hasn't reported is still waited for.
+# How long after the head's first pull request run a reviewer that hasn't reported is still waited for.
 REVIEW_WAIT = 30 * 60
 # Paths whose pull requests into dev need Greptile's 5/5 (docs/guides/clean-code.md#into-dev-through-a-pull-request):
 # CI and permission config, the gate and security tooling, auth and logins, crypto, E2E and push encryption, secrets,
@@ -134,6 +134,8 @@ SENSITIVE = (
     "host/crates/sandbox/*", "host/src/sandbox/*", "host/src/sandbox.rs",
     # What reaches the screen and types into it.
     "host/crates/computer/*",
+    # A bot's own browser: its sign-ins, and who may drive it.
+    "host/crates/browser/*", "host/src/browser/*",
 )
 # (workflow, job) of the checks waited for but whose failure holds no merge: the Claude review's model run, whose
 # accounts may have no usable token (docs/guides/after-code-change.md#the-reviewers), and the iPhone's pictures on a
@@ -348,10 +350,10 @@ def codex_pending(comments):
     return True
 
 
-def waited_out(runs, now):
-    """Whether the head's first workflow run is over REVIEW_WAIT old."""
-    started = [datetime.datetime.fromisoformat(r["created_at"].replace("Z", "+00:00")) for r in runs]
-    return bool(started) and (now - min(started)).total_seconds() > REVIEW_WAIT
+def waited_out(since, now):
+    """Whether the head became the pull request's (`since`: head_since()) over REVIEW_WAIT ago. A run dispatched on the
+    commit before the pull request opened (tools/android-cloud.mjs) says nothing: no reviewer was reading then."""
+    return bool(since) and (now - datetime.datetime.fromisoformat(since.replace("Z", "+00:00"))).total_seconds() > REVIEW_WAIT
 
 
 def finding(reviewer, severity, path, line, url, replies, resolved=True):
@@ -682,7 +684,7 @@ def state(pr, expected, require_proven=False, require_score=False, final=False):
          "deferred": deferred(view["statusCheckRollup"]),
          "labeled": FINAL_LABEL in {label["name"] for label in view.get("labels") or []}, "reran": [],
          "greptile": {**greptile(comments, head), "out_of_credits": None, "note": None}, "codex_pending": codex_pending(comments),
-         "waited_out": waited_out(runs, now),
+         "waited_out": waited_out(since, now),
          "sensitive": touched, "min_score": min_score(view["baseRefName"], touched),
          "unhandled": unhandled(threads, comments), "pictures": unexplained(comments) if pictured else []}
     # Only when it can decide something: the notice may lie pages back in the repository's comments.

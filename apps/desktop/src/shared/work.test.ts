@@ -678,6 +678,7 @@ test("a thread's permissions read as the host sends them, and as nothing from an
   const row = (extra: object) => normalizeWork([{ id: 't', title: 'Fix', status: 'working', ...extra }])[0]
   assert.deepEqual(row({ permissions: { mode: 'agent-full-access' } }).permissions, { mode: 'agent-full-access', own: false })
   assert.deepEqual(row({ permissions: { mode: null, own: true } }).permissions, { mode: null, own: true }, "the agent's default")
+  assert.deepEqual(row({ permissions: { mode: 'default', waits: { name: 'Manual', next: 'auto' } } }).permissions, { mode: 'default', own: false, waits: { name: 'Manual', next: 'auto' } })
   assert.equal(row({}).permissions, undefined, 'an older host')
 })
 

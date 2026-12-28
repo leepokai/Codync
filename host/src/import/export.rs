@@ -38,7 +38,9 @@ fn write(hub: &Hub, path: &Path, now: i64) -> Result<Value> {
         .bots()?
         .into_iter()
         .filter(|row| {
-            !row.deleted && !row.config.plain && row.config.thread_of.is_none() && row.config.conversation.is_none()
+            let c = &row.config;
+            // A group of another computer's is that one's to export.
+            !row.deleted && !c.plain && c.thread_of.is_none() && c.conversation.is_none() && c.owned_by.is_none()
         })
         .map(|row| row.config)
         .collect();

@@ -45,7 +45,8 @@ pub(super) fn list(
 /// The groups bot `from` is a member of, as `args`' `query` narrows them: what `send_message` takes after `group:`.
 pub(super) fn groups(hub: &Hub, from: &str, args: &Value) -> Result<Vec<Value>> {
     let filter = Filter::of(args);
-    let mine = |row: &BotRow| !row.deleted && row.config.is_group() && row.config.members.iter().any(|m| m == from);
+    let mine =
+        |row: &BotRow| !row.deleted && row.config.is_group_here() && row.config.members.iter().any(|m| m == from);
     let groups = hub.store.bots()?.into_iter().filter(mine).map(|row| row.config).filter(conversation::is_group);
     let named = |group: &BotConfig| {
         let words = format!("{} {}", group.name, group.description).to_lowercase();

@@ -184,6 +184,8 @@ pub enum Cmd {
     Reconfigure(Box<BotConfig>),
     /// The user wants the bot's own agent again (`switchBack`).
     SwitchBack,
+    /// *Stop and apply now* (`applyModeNow`): the running turn stops and goes on in the mode the user picked.
+    ApplyMode,
     /// A voice call ended (`chat::calls`): its replies show in the chat again, and dreaming reads it.
     CallEnded {
         call: String,

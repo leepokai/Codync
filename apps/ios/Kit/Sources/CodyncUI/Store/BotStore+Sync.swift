@@ -193,6 +193,8 @@ extension BotStore {
             keepModels(list, for: AgentLogin(backend: backend, loginProfile: loginProfile))
         case let .screen(s):
             screen = s
+        case let .browser(state):
+            hello?.browser = state
         case let .network(view):
             network = view
         case let .agentSetups(setups):

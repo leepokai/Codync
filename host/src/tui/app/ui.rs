@@ -157,6 +157,8 @@ pub enum ConfirmAct {
         base: Option<String>,
     },
     DeleteRoutine(String, String),
+    /// What this bot keeps in its browser.
+    DeleteBrowserData(String),
     RotateRoutineKey(String, String),
     RemoveConnector(String),
     RemoveSkill(String),
@@ -315,6 +317,7 @@ pub enum Field {
     Notify,
     NotifyLevel,
     Computer,
+    Browser,
     Team,
     Network,
     Assistants,
@@ -332,7 +335,7 @@ pub enum Scope {
     Threads,
 }
 
-pub const FIELDS: [Field; 57] = [
+pub const FIELDS: [Field; 58] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -388,6 +391,7 @@ pub const FIELDS: [Field; 57] = [
     Field::Notify,
     Field::NotifyLevel,
     Field::Computer,
+    Field::Browser,
     Field::Team,
     Field::Network,
     Field::Assistants,
@@ -467,6 +471,7 @@ pub struct Form {
     pub notify: bool,
     pub notification_level: Option<crate::store::NotificationLevel>,
     pub computer: bool,
+    pub browser: bool,
     /// `None`: the host has no Manage the team.
     pub manage_team: Option<bool>,
     /// `None`: the host has no per-bot network switches.

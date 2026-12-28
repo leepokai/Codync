@@ -17,9 +17,16 @@ public struct MarkdownText: View, Equatable {
 
     public var body: some View {
         let blocks = MarkdownBlocks.parse(source)
-        VStack(alignment: .leading, spacing: Space.s8) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                MarkdownBlock(block: block)
+        Group {
+            if blocks.contains(where: { $0.direction == .rightToLeft }) {
+                BlocksReadBothWays(blocks: blocks, direction: ReadingDirection.of(source))
+            } else {
+                // Nothing wraps these blocks: on each one it would add to what a row costs as it scrolls into view.
+                VStack(alignment: .leading, spacing: Space.s8) {
+                    ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                        MarkdownBlock(block: block)
+                    }
+                }
             }
         }
         .environment(\.openURL, OpenURLAction { url in
@@ -47,6 +54,26 @@ public struct MarkdownText: View, Equatable {
             text[run.range].backgroundColor = Palette.field
         }
         return text
+    }
+}
+
+/// The blocks of a reply with Arabic, Hebrew or the like in it, each read its own way.
+private struct BlocksReadBothWays: View {
+    let blocks: [MarkdownBlocks.Block]
+    /// The whole message's.
+    let direction: LayoutDirection
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                let blockDirection = block.direction
+                // One that reads the other way than the message takes the width, to start at its own edge.
+                MarkdownBlock(block: block)
+                    .frame(maxWidth: blockDirection == direction ? nil : .infinity, alignment: .leading)
+                    .environment(\.layoutDirection, blockDirection)
+            }
+        }
+        .environment(\.layoutDirection, direction)
     }
 }
 

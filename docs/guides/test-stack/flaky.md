@@ -42,6 +42,7 @@ A new or edited spec or flow is [burned in](ci-jobs.md#burn-in) on its own pull 
 - **Clicking an embedded page while the list slides.** A narrower window makes the list narrower over 300 ms, and the artifact beside it slides along. Chromium gives a click on a page in a frame that is still moving to the app around it: Playwright reports the click as done and the page never hears it (`artifact.spec.ts` on Linux CI, 5 of 30 clicks at full speed). The frame already has its final size by then, so comparing sizes doesn't tell. `setViewport` waits for the list to stop, narrowing or getting its own width back.
 - **A key pressed before the focus moved.** A submenu takes the focus a frame or more after it shows, so a ← pressed as soon as it appears reached the parent menu, did nothing, and left the submenu open (`menu-keyboard.spec.ts`, about one run in four after another spec). Wait for the menu that should take the key to hold the focus (`menuHasFocus`) before pressing it.
 - **Typing into a sheet still opening.** A key pressed in the stand-in's sign-in terminal as its prompt first showed was lost while the sheet still opened. `finishStandInSignIn` waits for the sheet to settle with the terminal focused (`animationsDone`, which counts an animation cancelled on the way as done).
+- **A field at an Android phone's bottom edge.** A tap in the gesture strip takes the focus away, so what is typed goes nowhere (`threads-unlimited.yaml`, 2026-12-28): use `subflows/show-rows.yaml` first.
 
 ## Flaky: what another spec left
 

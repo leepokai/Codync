@@ -218,7 +218,10 @@ impl Draw<'_> {
 
     fn drawable_options(&self, options: &Expression) -> bool {
         let Expression::ObjectLiteral(options) = options else { return false };
-        options.properties().iter().all(|p|matches!(p,PropertyDefinition::Property(key,_) if matches!(key_text(key,self.interner),Some("bot"|"label"|"required"))))
+        options.properties().iter().all(|property| {
+            let PropertyDefinition::Property(key, _) = property else { return false };
+            matches!(key_text(key, self.interner), Some("bot" | "label" | "required"))
+        })
     }
 
     fn output(&self, block: &Block, options: &Expression) -> Option<(Map<String, Value>, Vec<Text>)> {

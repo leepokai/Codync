@@ -8,10 +8,12 @@ type Edit = (Range<usize>, String);
 
 pub(in crate::workflows) fn convert(source: &str) -> Result<String> {
     let (_, body) = parts(source)?;
-    if tokens(body).next().transpose()?.is_none_or(|t| t.text != "export") {
+    let mut input = tokens(body);
+    let Some(first) = input.next().transpose()? else { return Ok(source.into()) };
+    if first.text != "export" {
         return Ok(source.into());
     }
-    let items = tokens(body).collect::<Result<Vec<_>>>()?;
+    let items = std::iter::once(Ok(first)).chain(input).collect::<Result<Vec<_>>>()?;
     let words: Vec<_> = items.iter().map(|t| t.text).collect();
     ensure!(
         words.starts_with(&["export", "default", "async", "function", "(", "{"]),

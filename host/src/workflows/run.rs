@@ -31,6 +31,14 @@ pub struct Push {
     pub step: String,
 }
 
+fn runnable(store: &Store, id: &str) -> Result<(Value, Graph)> {
+    let Some((summary, graph)) = store::load(store, id)? else { bail!("This workflow was deleted") };
+    if let Some(problem) = summary["fileProblem"].as_str() {
+        bail!("{problem}");
+    }
+    Ok((summary, graph))
+}
+
 enum Begun {
     Graph(Value),
     Script(String),
@@ -56,10 +64,7 @@ pub fn start(
         if let Some(existing) = find_key(&hub.store, id, &key)? {
             return run_detail(hub, &existing);
         }
-        let Some((summary, graph)) = store::load(&hub.store, id)? else { bail!("This workflow was deleted") };
-        if let Some(problem) = summary["fileProblem"].as_str() {
-            bail!("{problem}");
-        }
+        let (summary, graph) = runnable(&hub.store, id)?;
         if source == RunSource::Schedule && !scheduled_trigger(&graph, from) {
             bail!("This trigger is no longer on a schedule");
         }
@@ -1029,10 +1034,7 @@ pub fn run_solo(hub: &Hub, workflow: &str, node_id: &str, request: &str) -> Resu
     if let Some(existing) = find_request(&hub.store, workflow, request)? {
         return step_value(hub, &existing);
     }
-    let Some((summary, graph)) = store::load(&hub.store, workflow)? else { bail!("This workflow was deleted") };
-    if let Some(problem) = summary["fileProblem"].as_str() {
-        bail!("{problem}");
-    }
+    let (summary, graph) = runnable(&hub.store, workflow)?;
     if open_run(&hub.store, workflow)?.is_some() {
         bail!("A run is already in progress");
     }
@@ -1212,10 +1214,7 @@ pub fn retry_one(hub: &Hub, step_id: &str) -> Result<Value> {
         return run_solo(hub, &row.workflow, &row.node, &new_id());
     };
     let gate = hub.workflows.enter();
-    let Some((summary, _)) = store::load(&hub.store, &row.workflow)? else { bail!("This workflow was deleted") };
-    if let Some(problem) = summary["fileProblem"].as_str() {
-        bail!("{problem}");
-    }
+    runnable(&hub.store, &row.workflow)?;
     if let Some(open) = open_run(&hub.store, &row.workflow)?
         && open != run_id
     {

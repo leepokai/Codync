@@ -20,9 +20,9 @@ const SHADOW: &str = "<title>Shadow</title><div id=host></div><script>host.attac
 /// Enter has it ask something, which holds the page.
 const ALERT: &str = "<title>Alert</title><input type=password \
                      onkeydown=\"if (event.key == 'Enter') setTimeout(() => alert('Wrong password'))\">";
-/// Enter has it never answer again.
+/// Enter has it never answer again. An empty loop doesn't hold a page in this Chrome.
 const STUCK: &str = "<title>Stuck</title><input type=password \
-                     onkeydown=\"if (event.key == 'Enter') setTimeout(() => { for (;;); }, 200)\">";
+                     onkeydown=\"if (event.key == 'Enter') setTimeout(() => { for (;;) Date.now(); }, 200)\">";
 
 /// A page, `/menu` to download, and `/login`, which knows whoever sends [`PASSWORD`]; its address.
 async fn site() -> String {
@@ -371,7 +371,8 @@ async fn a_page_that_keeps_a_password_is_closed_before_the_bot_gets_the_browser_
     acts(&host, &bot, json!([{"type": "text", "text": PASSWORD}, {"type": "key", "key": "Enter"}])).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     host.call("browserControl", json!({"botId": bot, "take": false})).await;
-    assert!(says(&host, &bot, "navigate", json!({"url": site})).await.contains("Title: Shop"));
+    // Before the bot goes anywhere, which would leave that page too.
     let tabs = says(&host, &bot, "tabs", json!({"action": "list"})).await;
     assert!(!tabs.contains("/stuck"), "{tabs}");
+    assert!(says(&host, &bot, "navigate", json!({"url": site})).await.contains("Title: Shop"));
 }

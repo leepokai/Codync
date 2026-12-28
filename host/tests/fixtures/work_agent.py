@@ -67,7 +67,8 @@ asking, `ls` and `rm` ask to run
 
 `modes`: its sessions list Claude's modes (`default`, `auto`, `bypassPermissions`), opening in `auto`; each switch is
 logged to `modes.jsonl` (with whether a turn was running), and in `bypassPermissions` a `PERMISSION` brief asks
-nothing (its report says `bypassed`), as Claude Code doesn't.
+nothing (its report says `bypassed`), as Claude Code doesn't. With `keeps-mode` it refuses another mode while a turn
+runs, and a turn stopped to go on in one reports `went on in <mode>`.
 """
 
 import atexit
@@ -697,6 +698,8 @@ def answer(text, session):
     """What this turn replies."""
     records, text = came_home(text)
     woken = "Carry on with your task with this in mind." in text  # A thread's, `THREAD_WOKEN` in team::conclusion.
+    if note(text, "new_mode") is not None:
+        return f"Went on in {modes[session]}"
     if records and (woken or note(text, "report_due") is not None):
         # They carry others' words: never read them as commands, but for `AWAIT:<name>`, on which a thread's turn holds.
         # The chat says what came of it.
@@ -904,6 +907,8 @@ for line in sys.stdin:
             modes.setdefault(session, MODES["currentModeId"])
             opened["modes"] = {**MODES, "currentModeId": modes[session]}
         send({"id": message["id"], "result": opened})
+    elif method == "session/set_mode" and "keeps-mode" in sys.argv and running > 0:
+        send({"id": message["id"], "error": {"code": -32600, "message": "not while a turn runs"}})
     elif method == "session/set_mode" and HAS_MODES:
         modes[params["sessionId"]] = params["modeId"]
         log("modes.jsonl", {"session": params["sessionId"], "mode": params["modeId"], "inTurn": running > 0})

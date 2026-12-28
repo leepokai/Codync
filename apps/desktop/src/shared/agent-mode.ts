@@ -17,6 +17,20 @@ export interface ModeCatalog {
   modes?: AgentMode[] | null
 }
 
+/** What a running turn still works in while the mode the user picked waits for the next turn (`bot.modeWaits`, a
+ *  thread's `permissions.waits`): `name` is the agent's own of the one it works in, `next` the id of the one that waits
+ *  (null: the agent's default). */
+export interface ModeWaits {
+  name: string
+  next: string | null
+}
+
+/** `raw` as the host sends it; null when nothing waits (also from an older host). */
+export function modeWaitsOf(raw: unknown): ModeWaits | null {
+  const { name, next } = (raw ?? {}) as { name?: unknown; next?: unknown }
+  return typeof name === 'string' ? { name, next: typeof next === 'string' ? next : null } : null
+}
+
 /** A mode the permission control offers. `label` and `note` are the agent's words, untranslated, unless `codync`
  *  (Codync's own Ask me / Approve automatically / Auto, to translate). An unlisted one only shows what the bot runs in:
  *  picking it changes nothing. */
@@ -40,12 +54,12 @@ const unlistedOf = (id: string): ModeChoice =>
  * an agent without modes, Codync's Ask me and Approve automatically). A bot without a mode, or in Auto on an agent
  * that lacks it, works in the agent's default and asks: Ask me (an unlisted one where the list has none); one in
  * Codync's own the list lacks shows as that one, and an unsupported id as Not available with no selected row.
- * While the list loads, only the current one.
+ * While the list loads, only the current one. `name`: what the agent calls a mode its list may lack.
  */
-export function modeChoices(mode: string | null, catalog: ModeCatalog | null): { choices: ModeChoice[]; selected: ModeChoice } {
+export function modeChoices(mode: string | null, catalog: ModeCatalog | null, name?: string): { choices: ModeChoice[]; selected: ModeChoice } {
   const modes = catalog?.modes
   if (!modes) {
-    const current = mode === null ? askMe : mode === AUTO_MODE ? unlisted(AUTO_MODE, 'Auto', true) : unlistedOf(mode)
+    const current = mode === null ? askMe : mode === AUTO_MODE ? unlisted(AUTO_MODE, 'Auto', true) : name !== undefined && !CODYNC_MODES.has(mode) ? unlisted(mode, name, false) : unlistedOf(mode)
     return { choices: [current], selected: current }
   }
   const choices = modes.map((m): ModeChoice => ({ id: m.id, label: m.name, note: m.description ?? null, codync: CODYNC_MODES.has(m.id), listed: true }))
@@ -55,6 +69,7 @@ export function modeChoices(mode: string | null, catalog: ModeCatalog | null): {
   if (!selected && asks) selected = find(ASK_MODE)
   if (!selected) {
     selected = asks || mode === null ? askMe : unlistedOf(mode)
+    if (!selected.codync && name !== undefined) return { choices, selected: unlisted(selected.id, name, false) }
     if (!selected.codync && choices.some((c) => !c.codync)) return { choices, selected: unlisted(selected.id, 'Not available', true) }
     choices.push(selected)
   }

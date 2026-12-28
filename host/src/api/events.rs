@@ -79,6 +79,7 @@ pub fn events_stream(
         "rev": hub.store.current_rev(),
         "usage": hub.usage.locked().visible(),
         "screen": hub.screen.state(),
+        "browser": hub.browsers.state(),
         // Live state like the two above: a `network` event sent before this stream began is in it.
         "network": crate::network::status(hub),
         "agentSetups": hub.terms.setups(),

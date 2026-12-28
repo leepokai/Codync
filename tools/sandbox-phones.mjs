@@ -20,7 +20,7 @@ export function runningSerial(phone, sandbox) {
   if (problem) throw new Error(problem)
   const device = phone.prefix + sandbox
   const serial = phone.serialOf(device)
-  if (!serial) throw new Error(`No running ${phone.kind} "${device}": \`node ${phone.script} start ${sandbox}\` boots it (docs/guides/dev-app.md#worktree-sandboxes).`)
+  if (!serial) throw new Error(phone.refusal() ?? `No running ${phone.kind} "${device}": \`node ${phone.script} start ${sandbox}\` boots it (docs/guides/dev-app.md#worktree-sandboxes).`)
   return serial
 }
 
@@ -31,6 +31,7 @@ export function phoneHint(phone, sandbox) {
   try {
     const serial = phone.serialOf(device)
     if (serial) return `"${device}" ${serial}`
+    if (phone.refusal()) return 'runs in the cloud: node tools/android-cloud.mjs  (docs/guides/test-stack/android-in-the-cloud.md)'
     return phone.exists(device) ? start : `${start}  (makes "${device}" first)`
   } catch (e) {
     return `${start}  (${e.message})`

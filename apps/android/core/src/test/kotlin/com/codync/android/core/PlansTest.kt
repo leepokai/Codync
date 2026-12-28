@@ -77,6 +77,11 @@ class PlansTest {
         assertNull(entry("user", """{"text":"Auth","planContext":"  "}""").planContext)
     }
 
+    @Test fun `a created bot's line names the bot, an older computer's names none`() {
+        assertEquals("b1", entry("notice", """{"text":"Created bot Scout","createdBotId":"b1"}""").createdBotId)
+        assertNull(entry("notice", """{"text":"Created bot Scout"}""").createdBotId)
+    }
+
     @Test fun `a plan links to the work it started, a working thread to its plan`() {
         val plan = WorkTask("p", "Auth", WorkStatus.Done, kind = TaskKind.Plan, started = listOf("w2", "gone", "w1"))
         val one = WorkTask("w1", "One", WorkStatus.Working, fromPlan = FromPlan("p", 2))

@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { SUITES, jobs, markdown, phoneShards, pick } from './ci-burn-in.mjs'
+import { SUITES, chosenShards, jobs, markdown, phoneShards, pick } from './ci-burn-in.mjs'
+import { flowsWith, narrow } from './maestro-flows.mjs'
 
 // A git hook runs this with GIT_DIR and friends pointing at the real repository: cleared, or the scratch one isn't used.
 for (const name of Object.keys(process.env)) if (name.startsWith('GIT_')) delete process.env[name]
@@ -31,6 +32,13 @@ assert.deepEqual(pick(android, [edit('apps/maestro/queue.js')], new Map([['queue
 const cloud = pick(android, [edit('apps/maestro/cloud.yaml', true)], new Map([['cloud.yaml', '# maestro-run: not in CI: needs a key.\nappId: x\n---\n- launchApp\n']]))
 assert.deepEqual([cloud.run, cloud.jobs], [[], 0])
 assert.match(markdown(android, cloud), /`apps\/maestro\/cloud\.yaml`: not in CI/)
+
+// A run of chosen flows takes only as many phones as its time needs, at most three, and none without flows.
+assert.deepEqual(chosenShards([], []), [])
+assert.equal(chosenShards(['queue.yaml'], []).length, 1)
+const everyFlow = narrow(flowsWith([], [], true), { ci: true }).map((flow) => flow.file)
+assert.equal(chosenShards(everyFlow, []).length, 3)
+assert.throws(() => chosenShards(['cloud-key.yaml', 'x$(id).yaml'], []), /Not a flow CI runs: "cloud-key\.yaml", "x\$\(id\)\.yaml"/)
 
 // A long file fills several jobs (Playwright splits its repeats); past the limit the rest is listed, not dropped.
 const long = specs({ work: one.repeat(33), z: one, big: one.repeat(40) })

@@ -14,7 +14,7 @@ use crate::chat::work::{self, external::StartedBy};
 use crate::hub::Hub;
 use crate::network::addresses::Addresses;
 use crate::store::rounds::records::{of_work, stands};
-use crate::store::rounds::{Levels, Round};
+use crate::store::rounds::{Back, Levels, Round};
 use crate::store::{BotConfig, BotKind, Conversation, Peer, PeerRule, Store};
 use anyhow::{Result, anyhow};
 use codync_network::Access;
@@ -45,7 +45,7 @@ pub fn hold(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
 /// ([`super::Hold::row`]); all the rest goes on with it.
 pub(super) fn rules(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
     let Some(c) = &conversation.conversation else { return super::Hold::FREE };
-    let rule = |peer: &Peer| peer.rule.as_ref().map_or(Level::Ask, |rule| peer_rule(hub, rule, bot));
+    let rule = |peer: &Peer| peer.rule.as_ref().map_or(Level::Ask, |rule| lets(hub, rule, bot));
     let rule = c.peer.as_ref().map_or(Level::Allow, rule).ceiling();
     let hold = super::Hold::message(crate::access::stricter(threads_act_as(hub, conversation, bot), rule));
     if is_under_own_row(hub, conversation) { hold.with_row(own_row(hub)) } else { hold }
@@ -245,7 +245,7 @@ fn thread_rule(hub: &Hub, from: &Sender, thread: &BotConfig) -> Level {
 }
 
 /// What this computer's rules let the peer `rule` names do with `bot` now.
-fn peer_rule(hub: &Hub, rule: &PeerRule, bot: &str) -> Level {
+pub(in crate::chat) fn lets(hub: &Hub, rule: &PeerRule, bot: &str) -> Level {
     let Some(cfg) = hub.store.bot(bot).ok().flatten().map(|row| row.config) else { return Level::Ask };
     match rule {
         PeerRule::Computer { network, computer, agent, cloud } => {
@@ -627,6 +627,12 @@ pub fn of(store: &Store, bot: &str) -> Vec<String> {
     all(store).into_iter().filter(|c| c.members.iter().any(|m| m == bot)).map(|c| c.id).collect()
 }
 
+/// The conversations with the outside party `peer`, by its id there.
+pub(in crate::chat) fn with_peer(store: &Store, peer: &str) -> Vec<BotConfig> {
+    let with = |c: &BotConfig| c.conversation.as_ref().and_then(|c| c.peer.as_ref()).is_some_and(|p| p.id == peer);
+    all(store).into_iter().filter(with).collect()
+}
+
 /// Where the topic of conversation `page` is kept: what its newest conclusion was about.
 pub fn topic_key(page: &str) -> String {
     format!("conversation.topic.{page}")
@@ -691,6 +697,12 @@ pub struct Placed {
 /// user reads them there: only a home that asked from outside it.
 pub fn placed(hub: &Hub, asks: &[Ask<'_>]) -> Vec<Placed> {
     let Some(ask) = asks.first() else { return Vec::new() };
+    // The user follows a group in the group: another computer's has a row here for it.
+    if let (Back::Group { row }, Side::Bot(bot)) = (&ask.back, ask.to) {
+        let mut to = json!({"id": ask.page, "name": bot.name});
+        marked(&mut to, Some(&bot.id), None);
+        return vec![Placed { home: row.clone(), opens_turn: true, to }];
+    }
     if let Some(talk) = get(&hub.store, ask.page).filter(|talk| is_group(talk) || is_several(talk)) {
         let of = |home: &str, opens_turn: bool| {
             let me = hub.store.bot(home).ok().flatten()?.config;

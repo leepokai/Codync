@@ -299,7 +299,7 @@ async fn an_app_acts_only_on_threads_within_its_level_and_only_asks_someone_else
     assert_eq!(refused(&hub, &auto, "thread_update", words("free", &json!({}))).await, Code::CapabilityDenied);
     // If its agent is known to have no careful mode, the message is refused before anything is written.
     let thread_f = hub.store.bot("thread-f").unwrap().unwrap().config;
-    hub.ceilings.note_modes(&thread_f, None);
+    hub.ceilings.note_modes(&thread_f, None, true);
     let auto = Principal { inbox: Some(Inbox { asker: "a".into(), mailbox: "m".into() }), ..auto };
     let blocked = call(&hub, &auto, "send_message", &say("free", &json!({}))).await.expect_err("refused");
     assert!(code(&blocked) == Code::CapabilityDenied && blocked.to_string().contains("cant_hold"), "{blocked}");

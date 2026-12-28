@@ -276,7 +276,7 @@ a channel of `Incoming`:
   there, and an agent the crate doesn't know counts as reading any. Three quirks are
   facts here too: `never_ends_refused_turns` (OpenCode before 2), `drops_servers` (OpenCode 2.x) and
   `answers_early_stops_late` (Kilo).
-- **Failures by kind**: `FailureKind` (`NotSetUp`, `Timeout`, `Exited`, `NoModel`, `ModeMissing`, `StartRace`) is a
+- **Failures by kind**: `FailureKind` (`NotSetUp`, `InstallFailed`, `Timeout`, `Exited`, `NoModel`, `ModeMissing`, `StartRace`) is a
   type so analytics count a failure without its text. `RpcError` carries the adapter's own category in one form
   whatever the adapter calls it (`data.errorKind`, as Codync's own adapters send Claude Code's and Codex's,
   CodeBuddy's `data.category`), kept only when it is an identifier. From those:

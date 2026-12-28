@@ -430,6 +430,8 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class RoutineNoticeOpened(val count: Int) : AnalyticsEvent("routine_notice_opened") {
         override val properties get() = mapOf("count" to JsonPrimitive(count))
     }
+    /** A manager's `Created bot …` line was tapped, which opens the new bot's chat (iOS `createdBotOpened`). */
+    data object CreatedBotOpened : AnalyticsEvent("created_bot_opened")
     /** The line answered requests fold to was opened: how many it stands for (iOS `requestsOpened`). */
     data class RequestsOpened(val count: Int) : AnalyticsEvent("requests_opened") {
         override val properties get() = mapOf("count" to JsonPrimitive(count))

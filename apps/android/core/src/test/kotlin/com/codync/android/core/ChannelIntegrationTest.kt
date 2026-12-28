@@ -4,6 +4,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -14,6 +16,8 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -282,6 +286,28 @@ class ChannelIntegrationTest {
                     assertTrue(cancelledRelay.isCompleted)
                 }
             }
+        } finally { HostConnector.dial = dial; LocalCloud.allowed = previous }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun `reconnecting after a closed relay gives direct no head start`() = runTest {
+        enqueueHost(asRelay = true)
+        val previous = LocalCloud.allowed
+        val dial = HostConnector.dial
+        LocalCloud.allowed = true
+        try {
+            val target = computer().copy(cloud = server.url("/").toString())
+            val lastRoute = withContext(Dispatchers.IO) {
+                HostConnector.connect(target.copy(urls = emptyList()), identity()).use { it.route }
+            }
+            assertEquals(HostRoute.Relay, lastRoute)
+            val relayAt = CompletableDeferred<Long>()
+            HostConnector.dial = { request ->
+                if (request.url.encodedPath != "/channel") relayAt.complete(testScheduler.currentTime)
+                awaitCancellation()
+            }
+            val retry = async { HostConnector.connect(target, identity(), lastRoute = lastRoute) }
+            try { assertEquals(0L, relayAt.await()) } finally { retry.cancelAndJoin() }
         } finally { HostConnector.dial = dial; LocalCloud.allowed = previous }
     }
 

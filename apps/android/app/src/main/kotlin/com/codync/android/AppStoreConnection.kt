@@ -88,7 +88,8 @@ fun AppStore.connect() {
                 val target = state.value.computer
                 // With no relay, a changed address can only be found on the network.
                 val found = if (target.cloud == null) LocalDiscovery.urls(application, target.id).filter { it !in target.urls } else emptyList()
-                val active = HostConnector.connect(target, identity, BuildConfig.VERSION_NAME, found, channel?.route)
+                val active = HostConnector.connect(target, identity, BuildConfig.VERSION_NAME, found, lastRoute)
+                lastRoute = active.route
                 if (found.isNotEmpty()) Analytics.capture(AnalyticsEvent.ComputerFoundOnNetwork)
                 connected = active
                 channel = active

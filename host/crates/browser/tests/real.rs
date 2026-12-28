@@ -292,8 +292,16 @@ async fn what_the_user_answers_a_page_stays_with_them() {
     let answered =
         async { while board.call(Some(&users), "Page.handleJavaScriptDialog", answer.clone()).await.is_err() {} };
     tokio::time::timeout(LIMIT, answered).await.expect("the page asks");
-    let events = ask(None, "Browser.getVersion", json!({})).await.1;
-    let dialogs: Vec<_> = events.iter().filter(|e| e["method"].as_str().unwrap().contains("Dialog")).collect();
+    // Chrome answers the user's side before it tells the others that the dialog closed.
+    let is_dialog = |event: &Value| event["method"].as_str().unwrap().contains("Dialog");
+    let mut events = Vec::new();
+    let told = async {
+        while events.iter().filter(|e| is_dialog(e)).count() < 2 {
+            events.extend(ask(None, "Browser.getVersion", json!({})).await.1);
+        }
+    };
+    tokio::time::timeout(LIMIT, told).await.expect("the bot's side hears of the dialog's start and end");
+    let dialogs: Vec<_> = events.iter().filter(|e| is_dialog(e)).collect();
     assert_eq!(dialogs.len(), 2, "{events:#?}");
     assert_eq!(dialogs[1]["params"]["result"], true, "{events:#?}");
     let told = json!(events).to_string();

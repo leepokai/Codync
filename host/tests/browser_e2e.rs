@@ -13,16 +13,18 @@ const PAGE: &str = "<title>Shop</title><h1>Hello</h1><label>Name<input id=n></la
 
 const LOGIN: &str = "<title>Sign in</title><form method=post action=/in><input type=password name=pw></form>";
 const PASSWORD: &str = "correct-horse-9";
-/// A sign-in made of web components.
+/// A sign-in made of web components. Its title gets a `+` for each field that is filled.
 const SHADOW: &str = "<title>Shadow</title><div id=host></div><script>host.attachShadow({mode: 'open'}).innerHTML = \
                       '<div></div><input type=password>'; host.shadowRoot.querySelector('div').attachShadow({mode: 'open'})\
-                      .innerHTML = '<input type=password>'</script>";
+                      .innerHTML = '<input type=password>'; host.addEventListener('input', event => { \
+                      if (event.composedPath()[0].value) document.title += '+' })</script>";
 /// Enter has it ask something, which holds the page.
 const ALERT: &str = "<title>Alert</title><input type=password \
                      onkeydown=\"if (event.key == 'Enter') setTimeout(() => alert('Wrong password'))\">";
-/// Enter has it never answer again. An empty loop doesn't hold a page in this Chrome.
-const STUCK: &str = "<title>Stuck</title><input type=password \
-                     onkeydown=\"if (event.key == 'Enter') setTimeout(() => { for (;;) Date.now(); }, 200)\">";
+/// Enter has it wait for an answer of the port after its `#`, which holds the page.
+const STUCK: &str = "<title>Stuck</title><input type=password onkeydown=\"if (event.key == 'Enter') setTimeout(() => { \
+                     const ask = new XMLHttpRequest(); ask.open('GET', 'http://127.0.0.1:' + location.hash.slice(1), \
+                     false); ask.send(); }, 200)\">";
 
 /// A page, `/menu` to download, and `/login`, which knows whoever sends [`PASSWORD`]; its address.
 async fn site() -> String {
@@ -259,6 +261,12 @@ async fn a_bot_asks_for_the_user_while_they_have_the_browser_and_hears_when_they
     host.reply(&bot, "Bought.").await;
 }
 
+/// Has the user take over at `url` once the page is there: a key before that reaches none of its fields.
+async fn takes_over_at(host: &Host, bot: &str, url: String) {
+    says(host, bot, "navigate", json!({"url": url})).await;
+    host.call("browserControl", json!({"botId": bot, "take": true})).await;
+}
+
 /// The files under `folder` that hold `text`.
 fn holding(folder: &Path, text: &str) -> Vec<std::path::PathBuf> {
     let mut found = Vec::new();
@@ -311,8 +319,8 @@ async fn what_the_user_was_still_typing_stops_when_the_bot_gets_the_browser_back
     let Some(host) = host().await else { return };
     let (site, bot) = (site().await, host.bot("Mika", "echo").await);
     turn_on(&host, &bot).await;
-    host.call("browserOpen", json!({"botId": bot})).await;
-    acts(&host, &bot, json!([{"type": "go", "url": format!("{site}/login")}, {"type": "key", "key": "Tab"}])).await;
+    takes_over_at(&host, &bot, format!("{site}/login")).await;
+    acts(&host, &bot, json!([{"type": "key", "key": "Tab"}])).await;
     let letters = json!({"botId": bot, "inputs": vec![json!({"type": "text", "text": "s"}); 300]});
     let back = async {
         tokio::time::sleep(Duration::from_millis(60)).await;
@@ -330,8 +338,7 @@ async fn a_password_left_in_a_web_component_is_gone_when_the_bot_gets_the_browse
     let Some(host) = host().await else { return };
     let (site, bot) = (site().await, host.bot("Mika", "echo").await);
     turn_on(&host, &bot).await;
-    host.call("browserOpen", json!({"botId": bot})).await;
-    acts(&host, &bot, json!([{"type": "go", "url": format!("{site}/shadow")}])).await;
+    takes_over_at(&host, &bot, format!("{site}/shadow")).await;
     let field = json!([{"type": "key", "key": "Tab"}, {"type": "text", "text": PASSWORD}]);
     acts(&host, &bot, field.clone()).await;
     acts(&host, &bot, field).await;
@@ -339,7 +346,7 @@ async fn a_password_left_in_a_web_component_is_gone_when_the_bot_gets_the_browse
     let left = "const root = host.shadowRoot; const inner = root.querySelector('div').shadowRoot; \
                 document.title + [root, inner].map(r => r.querySelector('input').value.length)";
     let left = says(&host, &bot, "evaluate", json!({"script": left})).await;
-    assert!(left.contains("Shadow0,0"), "{left}");
+    assert!(left.contains("Shadow++0,0"), "{left}");
 }
 
 #[tokio::test]
@@ -347,8 +354,7 @@ async fn a_password_left_on_a_page_that_asks_something_is_gone_when_the_bot_gets
     let Some(host) = host().await else { return };
     let (site, bot) = (site().await, host.bot("Mika", "echo").await);
     turn_on(&host, &bot).await;
-    says(&host, &bot, "navigate", json!({"url": format!("{site}/alert")})).await;
-    host.call("browserControl", json!({"botId": bot, "take": true})).await;
+    takes_over_at(&host, &bot, format!("{site}/alert")).await;
     acts(&host, &bot, json!([{"type": "key", "key": "Tab"}, {"type": "text", "text": PASSWORD}])).await;
     acts(&host, &bot, json!([{"type": "key", "key": "Enter"}])).await;
     common::eventually("the page asks", Duration::from_secs(10), async || {
@@ -366,10 +372,13 @@ async fn a_page_that_keeps_a_password_is_closed_before_the_bot_gets_the_browser_
     let Some(host) = host().await else { return };
     let (site, bot) = (site().await, host.bot("Mika", "echo").await);
     turn_on(&host, &bot).await;
-    host.call("browserOpen", json!({"botId": bot})).await;
-    acts(&host, &bot, json!([{"type": "go", "url": format!("{site}/stuck")}, {"type": "key", "key": "Tab"}])).await;
-    acts(&host, &bot, json!([{"type": "text", "text": PASSWORD}, {"type": "key", "key": "Enter"}])).await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    let never = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let port = never.local_addr().expect("an address").port();
+    takes_over_at(&host, &bot, format!("{site}/stuck#{port}")).await;
+    acts(&host, &bot, json!([{"type": "key", "key": "Tab"}, {"type": "text", "text": PASSWORD}])).await;
+    acts(&host, &bot, json!([{"type": "key", "key": "Enter"}])).await;
+    // Kept open and never answered.
+    let _asked = tokio::time::timeout(Duration::from_secs(10), never.accept()).await.expect("the page is held");
     host.call("browserControl", json!({"botId": bot, "take": false})).await;
     // Before the bot goes anywhere, which would leave that page too.
     let tabs = says(&host, &bot, "tabs", json!({"action": "list"})).await;

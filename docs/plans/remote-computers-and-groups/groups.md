@@ -49,14 +49,14 @@ A host tells the cloud the public keys it has in its networks (`POST /v1/host/ne
 
 ### Joining
 
-The owner asks the member's computer (`groupJoin`), which puts an Allow card in the chat of the bot that is asked. The owner shows "waiting for desk" and gives that member no turn until then. Allowed, the member's computer keeps that (group, owner's key, bot) and makes the group's row; the owner learns it with its next look (`groupState`). Declining takes the member out again. The level the bot works at there isn't a setting of its own: it is what that computer's access rules already give the owner's computer, read again at every turn.
+The owner asks the member's computer (`group_join`), which puts an Allow card in the chat of the bot that is asked. The owner shows "waiting for desk" and gives that member no turn until then. Allowed, the member's computer keeps that (group, owner's key, bot) and makes the group's row; the owner learns it when it asks again, now without `ask`, which puts up no card. Declining takes the member out again. The level the bot works at there isn't a setting of its own: it is what that computer's access rules already give the owner's computer, read again at every turn.
 
 ### A member's turn
 
 1. The owner's round gives a remote member its turn like any other side: tagged, next in line, or asked by another member. Several answer at once, and the last one tagged sums up.
-2. Instead of a fork here, the owner calls `groupTurn` with **data, not a prompt**: the group's name, who takes part, up to 24 of the newest messages (a bot's cut at 2,000 characters, 64 KiB in all, the oldest dropped first), which of them it is to answer, whether others answer at the same time, and the level the round is held to.
+2. Instead of a fork here, the owner calls `group_turn` with **data, not a prompt**: the group's name, who takes part, up to 24 of the newest messages (a bot's cut at 2,000 characters, 64 KiB in all, the oldest dropped first), which of them it is to answer, whether others answer at the same time, and the level the round is held to.
 3. The member's computer checks the caller and the permission, builds the prompt itself, and asks its bot on a page of its own between that bot and the group, as it does for a question from another computer. So work handed out, further questions, cards and restarts behave as they do there. Its own chat never leaves the computer: only the answer does.
-4. The owner waits with `groupWait`, which answers as soon as there is news: working and on what, waiting for an approval, or the end. The answer goes into the transcript as the member's.
+4. The owner waits with `group_wait`, which answers as soon as there is news: working and on what, waiting for an approval, or the end. The answer goes into the transcript as the member's. A Stop in the group goes there too (`group_stop`).
 5. When the answer is "under way" (the bot handed out work), the owner ends that turn with what was said so far. The result comes later as a message of the bot's ([writing](#writing-from-a-members-computer)).
 
 Each turn starts from the newest messages, as a local member's first turn in a round does. For older ones the bot has `search_history` with the group's address, which reads them from the owner.
@@ -116,6 +116,18 @@ Each is a pull request of at most 1,500 lines of code that works alone. Nothing 
 7. **Desktop and terminal UI**.
 8. **iPhone and Android**.
 9. **Turned on**: site, manual, dashboards, the walk on two hosts, and this page moved to `docs/features/`.
+
+### Limits of part 2
+
+The code is `host/src/chat/group/across.rs` and `across/`; the calls are `group_join`, `group_turn`, `group_wait`, `group_stop` and `group_left` (the bot was taken out, or the group is gone).
+
+- **Rules for one bot don't count.** A group is no bot of the owner's computer, so only a rule for all of that computer's agents, or for every computer, sets the level of its turns; with none, the network's default does.
+- **With *Reach from anywhere* off** on the member's computer, it refuses every call of a group. The rows and waiting cards stay and work again once it is on; an Allow pressed meanwhile lets nothing in.
+- **The 60 turns an hour are counted in memory**: a restart of the member's host starts the count again. A turn counts before it starts, so one that then fails to start uses one up.
+- **A voice call on the group's row isn't refused**, only messages are. Its transcript would be a notice in a row that is meant to hold nothing.
+- **An old declined card still counts**: a bot that was declined, then allowed, then taken out reads as `declined` to the owner, not `out`, while that card is kept. Asking again puts up a new card either way.
+- **`group_left` answers that it is done also when the row couldn't be read**, so the owner may take a bot for removed that is still in the group there.
+- The group's id, which the owner makes, has no length limit, unlike its name (cut at 80 characters) and a turn's id (64 bytes).
 
 ## What changed since the first plan
 

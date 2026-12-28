@@ -3,7 +3,7 @@ description: Read when you change or call what tells a computer which others in 
 ---
 # Network keys: which computers are the user's own
 
-A [codync-network](../../features/codync-network.md) may hold somebody else's computer. The cloud tells a host which public keys belong to its own account's computers. No app reads this yet: it is the groundwork of [groups across computers](../../plans/remote-computers-and-groups/groups.md#which-computers-are-the-users-own).
+A [codync-network](../../features/codync-network.md) may hold somebody else's computer. The cloud tells a host which public keys belong to its own account's computers. The host checks it at every call of a [group another computer owns](../../plans/remote-computers-and-groups/groups.md#which-computers-are-the-users-own); no app reads it yet.
 
 ## In the cloud
 

@@ -859,6 +859,7 @@ fn gets_server(name: &str, cfg: &BotConfig, bots_own: bool, composio: bool, memo
         "routines" => bots_own,
         "manage" => cfg.manage_team,
         "computer" => cfg.computer,
+        "browser" => cfg.browser,
         "composio" => composio,
         "memory" => memory(),
         _ => true,

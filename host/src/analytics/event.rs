@@ -25,6 +25,8 @@ pub enum Event {
     HostRestartedStuck,
     /// The relay stopped answering, or taking data, on a connection that looked open (`after`, `relay`).
     RelayConnectionDead,
+    /// The relay closed a device's link for sending more than it allows in 10 s (`relay`).
+    RelayLinkRateLimited,
     /// `host.log` passed its 10 MB while the host ran and moved to `host.log.1` (`logging::rotate_loop`).
     HostLogRotated,
     /// The host answered its own probe over 5 s late, once per run: it can't keep up with its bots
@@ -259,6 +261,14 @@ pub enum Event {
     /// A bot's `computer` call was refused before it ran because computer use is off here (`screen::computer`):
     /// `reason`, `backend`.
     ComputerRefused,
+    /// A bot's own browser (`browser`): switched `on` or off, the program downloaded, one opened, closed, a call refused
+    /// before it ran, and what a bot kept in it deleted by the user.
+    BrowserSwitched,
+    BrowserInstalled,
+    BrowserStarted,
+    BrowserClosed,
+    BrowserRefused,
+    BrowserDataDeleted,
     /// An agent that runs either on its own CLI or on the registry build started for a bot, a one-shot, the model
     /// list or a sign-in (Antigravity: `agy acp` or the `antigravity-acp` build): `agent`, `server`
     /// (`cli`/`registry`, `none` when no candidate started for a bot or one-shot) and, unless on the CLI, `fallback`
@@ -526,6 +536,7 @@ pub enum Event {
     FolderTrustGranted,
     /// The user said Not now on that card (`agent`, `place`).
     FolderTrustDeclined,
+    /// A request card closed with no answer (`kind`, `reason`: `age`, `connector_removed`).
     ConnectionRequestExpired,
     /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
     /// `unread`, `failed`).
@@ -833,6 +844,8 @@ pub enum Event {
     NotificationsBlocked,
     /// Show routine runs (Settings → Chat) was switched on this device.
     RoutineRunsShown,
+    /// Show in menu bar (Settings → General → System) was switched on a Mac.
+    MenuBarIconShown,
     /// A bot's fallbacks (or its threads') were put in another order in its settings form (`via`).
     FallbackReordered,
     /// A Codync Cloud computer's host started: how its keeper stood, and whether its agents could still use sudo.
@@ -932,6 +945,7 @@ impl Event {
             Self::HostLoginStartFailed => "host_login_start_failed",
             Self::HostRestartedStuck => "host_restarted_stuck",
             Self::RelayConnectionDead => "relay_connection_dead",
+            Self::RelayLinkRateLimited => "relay_link_rate_limited",
             Self::HostLogRotated => "host_log_rotated",
             Self::HostFellBehind => "host_fell_behind",
             Self::DatabaseUpgraded => "database_upgraded",
@@ -1056,6 +1070,12 @@ impl Event {
             Self::ComputerUseTurnedOff => "computer_use_turned_off",
             Self::ComputerRefused => "computer_refused",
             Self::CodexSpeedListed => "codex_speed_listed",
+            Self::BrowserSwitched => "browser_switched",
+            Self::BrowserInstalled => "browser_installed",
+            Self::BrowserStarted => "browser_started",
+            Self::BrowserClosed => "browser_closed",
+            Self::BrowserRefused => "browser_refused",
+            Self::BrowserDataDeleted => "browser_data_deleted",
             Self::AgentServerStarted => "agent_server_started",
             Self::MemoryNotice => "memory_notice",
             Self::WarmPatch => "warm_patch",
@@ -1306,6 +1326,7 @@ impl Event {
             Self::DesktopNotificationOpened => "desktop_notification_opened",
             Self::NotificationsBlocked => "notifications_blocked",
             Self::RoutineRunsShown => "routine_runs_shown",
+            Self::MenuBarIconShown => "menu_bar_icon_shown",
             Self::FallbackReordered => "fallback_reordered",
             Self::CloudKeeperChecked => "cloud_keeper_checked",
             Self::CloudSleepAsked => "cloud_sleep_asked",

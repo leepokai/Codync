@@ -15,10 +15,11 @@ desktop app and bots all see that desktop. Computers made before this have no de
 
 InstaBox's image has an Xvnc on `:1`, Boat's an Xorg on `:0` and boxd's an xpra on port 14500. They run as the provider's
 user, which has passwordless sudo, so Codync never shows them or hands them to the agents. The setup
-(`cloud/src/desktop-guard.ts`) keeps them for their own user:
+(`cloud/src/desktop-guard.ts`) keeps InstaBox's and boxd's for their own user:
 
 - **The loopback ports** 14500 and 5900 to 5999 refuse the agents' user and the ids its user namespaces map to
-  (`codync-desktop-guard`, iptables). An agent that runs a VNC server of its own picks another port.
+  (`codync-desktop-guard`, iptables). They do so on every provider, so a bot that serves something
+  on one of those ports can't open it there itself: it picks another port.
 - **InstaBox's X server starts with a key**: `dpkg-divert` puts a small script in its place, which adds the key and lets in
   its user and root by name. The agents' user starts the same program without it.
 - **A desktop that can't be kept so doesn't start** until the guard is up: boxd's has an `ExecCondition`, and InstaBox's

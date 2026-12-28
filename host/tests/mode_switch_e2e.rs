@@ -121,6 +121,16 @@ async fn an_agent_nobody_checked_isnt_asked_to_switch_until_the_next_turn() {
     assert!(host.requests(&bot, "session/set_mode").iter().all(|r| r["inTurn"] == false));
 }
 
+/// A Codex bot on Codync's own adapter, whose `app-server` is `script`.
+async fn codex_bot(host: &Host, script: &str) -> String {
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(script);
+    let codex = codync_agent::shell::python_bin(&script, &host.home);
+    let words = [common::host_binary(), "agent-native".into(), "codex".into(), codex.into()];
+    let command = words.map(|word| codync_agent::shell::quote(&word.to_string_lossy())).join(" ");
+    let bot = json!({"name": "Mika", "backend": "codex", "command": command, "connectors": [], "notify": false});
+    host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned()
+}
+
 /// Codex takes Auto review at once, and Default once nothing of the turn can still be reviewed for the user; until then
 /// the bot shows the freer one.
 #[tokio::test]
@@ -129,12 +139,7 @@ async fn codexs_running_turn_shows_default_only_once_it_asks_the_user() {
         return;
     }
     let host = Host::start().await;
-    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/agent/tests/fixtures/codex_shell.py");
-    let codex = codync_agent::shell::python_bin(&script, &host.home);
-    let words = [common::host_binary(), "agent-native".into(), "codex".into(), codex.into()];
-    let command = words.map(|word| codync_agent::shell::quote(&word.to_string_lossy())).join(" ");
-    let bot = json!({"name": "Mika", "backend": "codex", "command": command, "connectors": [], "notify": false});
-    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let bot = codex_bot(&host, "crates/agent/tests/fixtures/codex_shell.py").await;
     let pick = async |mode| host.call("updateBot", json!({"id": bot, "mode": mode})).await;
     let say = async |text| {
         let sent = host.call("send", json!({"botId": bot, "text": text})).await;
@@ -159,6 +164,32 @@ async fn codexs_running_turn_shows_default_only_once_it_asks_the_user() {
     // What joined the turn without a word from Codex may go out again: only how the last turn ends is certain.
     assert_eq!(replies(&host, &bot).await.last().map(String::as_str), Some("ok"));
     shows(&host, &bot, "agent-full-access", false).await;
+}
+
+/// A card Codex opened in Default is the user's to answer, also once the turn is in Auto review.
+#[tokio::test]
+async fn a_card_codex_opened_stays_when_its_running_turn_takes_auto_review() {
+    if python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = codex_bot(&host, "tests/fixtures/fake_codex.py").await;
+    host.call("updateBot", json!({"id": bot, "mode": "workspace"})).await;
+    host.call("send", json!({"botId": bot, "text": "approve two"})).await;
+    let card = async || entries(&host, &bot).await.into_iter().find(|e| e["kind"] == "permission").unwrap_or_default();
+    eventually("Codex asks", SOON, async || card().await["data"]["status"] == "pending").await;
+
+    host.call("updateBot", json!({"id": bot, "mode": "auto"})).await;
+    shows(&host, &bot, "auto", false).await;
+    let open = card().await;
+    assert_eq!(open["data"]["status"], "pending");
+    let answers =
+        || host.log(&bot, "requests.jsonl").into_iter().filter(|r| !r["answer"].is_null()).collect::<Vec<_>>();
+    assert_eq!(answers(), Vec::<Value>::new(), "nothing answered Codex for the user");
+
+    host.call("respondPermission", json!({"entryId": open["id"], "optionId": "allow-once"})).await;
+    eventually("the turn ended", SOON, async || idle(&host, &bot).await).await;
+    assert_eq!(answers().iter().map(|r| &r["answer"]["action"]).collect::<Vec<_>>(), ["accept"]);
 }
 
 /// Cline answers a switch and goes on as its session began, in later turns too: only a new session works in another.

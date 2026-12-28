@@ -49,4 +49,6 @@ profile codync-browser @{HOME}/.codync/browser/app/*/chrome-linux*/chrome flags=
 
 Then run `sudo apparmor_parser -r /etc/apparmor.d/codync-browser` and choose **Try again**. Chrome's protection doesn't work for the root user either: run Codync as a normal user.
 
-There is no browser for Windows on ARM.
+## Windows on ARM
+
+The bot gets the x64 build of the browser there, which Windows runs in translation. We haven't tried it on such a computer yet.

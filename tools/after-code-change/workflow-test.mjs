@@ -74,6 +74,14 @@ const held = { status: 'not_ready', pr: 9, head, findings: ['unhandled thread u0
 const shipping = { ...answers({ maestro: [] }), 'gate:1': held, 'gate:2': { ...held, status: 'ready', findings: [] }, 'gate-fix': fixed, merge: { status: 'merged', detail: '' } }
 x = await run({ change: 'ours' }, shipping)
 check(x.result.pr?.merged === true, `a thread answered and resolved lets the gate pass on its next read: ${x.result.next}`)
+const terms = 'docs/guides/after-code-change.md#terminology'
+const skill = readFileSync(new URL('../../.agents/skills/after-code-change/SKILL.md', import.meta.url), 'utf8')
+check(x.prompts.docs.includes(terms) && skill.split('## 5. Docs')[1]?.includes(terms), 'both docs steps use the same terminology check')
+const mismatch = { status: 'needsCode', files: [], why: 'The label counts rounds as conversations' }
+for (const ship of [true, false]) {
+  const attempt = await run({ change: 'ours', ship }, { ...shipping, docs: mismatch })
+  check(!attempt.ran('merge') && attempt.result.blocked?.includes(mismatch.why) && attempt.result.next.includes(mismatch.why), 'a terminology mismatch goes back to the writer with evidence before handoff')
+}
 // The gate holds a title that isn't a Conventional Commit subject: each step that meets it is told what to do with it.
 check(x.prompts['gate:1'].includes('Conventional Commit subject') && x.prompts['gate:1'].includes('each line of its `title_problems`'), 'the gate step titles the pull request and reports a refused title')
 check(x.prompts['gate-fix:1'].includes('gh pr edit <n> --title'), 'the fix step edits a refused title of our own pull request')

@@ -768,6 +768,7 @@ pub fn as_side(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) ->
         // Computer use and Manage the team are its bot's (`work::bot_changed` keeps them so): the computer lock
         // (`screen::lock`) and the team lock (`manage::writes`) keep the chat and its threads from clashing.
         computer: cfg.computer,
+        browser: cfg.browser,
         manage_team: cfg.manage_team,
         // As its bot's when it starts.
         shared_memory: Some(crate::chat::memory::shared(cfg)),

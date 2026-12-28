@@ -261,6 +261,14 @@ pub enum Event {
     /// A bot's `computer` call was refused before it ran because computer use is off here (`screen::computer`):
     /// `reason`, `backend`.
     ComputerRefused,
+    /// A bot's own browser (`browser`): switched `on` or off, the program downloaded, one opened, closed, a call refused
+    /// before it ran, and what a bot kept in it deleted by the user.
+    BrowserSwitched,
+    BrowserInstalled,
+    BrowserStarted,
+    BrowserClosed,
+    BrowserRefused,
+    BrowserDataDeleted,
     /// An agent that runs either on its own CLI or on the registry build started for a bot, a one-shot, the model
     /// list or a sign-in (Antigravity: `agy acp` or the `antigravity-acp` build): `agent`, `server`
     /// (`cli`/`registry`, `none` when no candidate started for a bot or one-shot) and, unless on the CLI, `fallback`
@@ -1047,6 +1055,12 @@ impl Event {
             Self::ComputerUseTurnedOff => "computer_use_turned_off",
             Self::ComputerRefused => "computer_refused",
             Self::CodexSpeedListed => "codex_speed_listed",
+            Self::BrowserSwitched => "browser_switched",
+            Self::BrowserInstalled => "browser_installed",
+            Self::BrowserStarted => "browser_started",
+            Self::BrowserClosed => "browser_closed",
+            Self::BrowserRefused => "browser_refused",
+            Self::BrowserDataDeleted => "browser_data_deleted",
             Self::AgentServerStarted => "agent_server_started",
             Self::MemoryNotice => "memory_notice",
             Self::WarmPatch => "warm_patch",

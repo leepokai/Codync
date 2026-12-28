@@ -172,7 +172,7 @@ fn server_icon(server: &str) -> Option<ToolIcon> {
         "routines" => ToolIcon::Routine,
         "workflows" => ToolIcon::Workflow,
         "connectors" => ToolIcon::Connector,
-        "computer" => ToolIcon::Computer,
+        "computer" | "browser" => ToolIcon::Computer,
         "composio" => ToolIcon::Extensions,
         _ => return None,
     })
@@ -264,12 +264,19 @@ fn built_in(server: &str, tool: &str, input: &Value, names: &dyn Names) -> Optio
         ("computer", "list_apps" | "list_windows" | "get_window_state" | "get_desktop_state" | "zoom") => {
             Some((I::Computer, "Look at the screen".into()))
         }
-        ("computer", "click" | "double_click" | "right_click") => Some((I::Computer, "Click".into())),
-        ("computer", "type_text" | "set_value" | "type_login") => Some((I::Computer, "Type".into())),
-        ("computer", "press_key" | "hotkey") => Some((I::Computer, "Press keys".into())),
-        ("computer", "scroll") => Some((I::Computer, "Scroll".into())),
-        ("computer", "drag") => Some((I::Computer, "Drag".into())),
-        ("computer", "browser_navigate") => with(I::Computer, "Open a page", "Go to {url}", "{url}", arg("url")),
+        ("computer" | "browser", "click" | "double_click" | "right_click") => Some((I::Computer, "Click".into())),
+        ("computer" | "browser", "type_text" | "set_value" | "type_login" | "fill") => {
+            Some((I::Computer, "Type".into()))
+        }
+        ("computer" | "browser", "press_key" | "hotkey") => Some((I::Computer, "Press keys".into())),
+        ("computer" | "browser", "scroll") => Some((I::Computer, "Scroll".into())),
+        ("computer" | "browser", "drag") => Some((I::Computer, "Drag".into())),
+        ("computer", "browser_navigate") | ("browser", "navigate") => {
+            with(I::Computer, "Open a page", "Go to {url}", "{url}", arg("url"))
+        }
+        ("browser", "snapshot" | "read" | "screenshot" | "wait" | "downloads") => {
+            Some((I::Computer, "Look at the page".into()))
+        }
         ("composio", "execute") => arg("slug").map(|slug| (I::Extensions, composio_action(&slug))),
         ("composio", "search_tools" | "get_tool" | "list_apps") => Some((I::Extensions, "Find tools".into())),
         _ => None,

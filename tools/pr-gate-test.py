@@ -262,9 +262,9 @@ assert not gate.codex_pending([codex("running"), codex("completed")])
 assert not gate.codex_pending([codex("failed")])
 
 now = datetime.datetime(2026, 1, 1, 12, tzinfo=datetime.timezone.utc)
-assert gate.waited_out([{"created_at": "2026-01-01T11:59:00Z"}, {"created_at": "2026-01-01T11:00:00Z"}], now)
-assert not gate.waited_out([{"created_at": "2026-01-01T11:45:00Z"}], now)
-assert not gate.waited_out([], now)
+assert gate.waited_out("2026-01-01T11:00:00Z", now)
+assert not gate.waited_out("2026-01-01T11:45:00Z", now)
+assert not gate.waited_out(None, now)
 
 # Sensitive paths need 5/5 into dev; a release into main keeps 4/5.
 for path in (".github/workflows/host.yml", "host/crates/agent/.github/workflows/ci.yml", "cloud/src/index.ts",
@@ -624,8 +624,9 @@ assert gate.head_since(dated, "fix/x", ["2026-12-20T14:30:00Z"]) == "2026-12-20T
 assert gate.head_since(dated[:2], "fix/x", ["2026-12-20T14:30:00Z"]) is None
 
 
-def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notice,), status="COMPLETED", checks=(), workflows=("CI",), rebased=()):
-    """state() of a green pull request against a fake GitHub; `repository` is every comment in it, or an error."""
+def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notice,), status="COMPLETED", checks=(), workflows=("CI",), rebased=(), runs=None):
+    """state() of a green pull request against a fake GitHub; `repository` is every comment in it, or an error, `runs`
+    the head's workflow runs (started()) instead of one of each of `workflows`."""
     def answer(*args):
         path = next((a for a in args if a == "graphql" or a.startswith("repos/")), "")
         if args[:2] == ("pr", "view"):
@@ -634,8 +635,9 @@ def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notic
         if "/collaborators/" in path:
             return {"permission": "admin"}
         if "/actions/runs?" in path:
-            return [{"id": i, "name": name, "status": "completed", "conclusion": "success", "run_attempt": 1, **started(HEAD_AT, branch="feat/x")}
-                    for i, name in enumerate(workflows, 1)]
+            return [{"id": i, "name": name, "status": "completed", "conclusion": "success", "run_attempt": 1, **run}
+                    for i, (name, run) in enumerate([("CI", r) for r in runs] if runs else
+                                                    [(w, started(HEAD_AT, branch="feat/x")) for w in workflows], 1)]
         if "/issues/comments?" in path:
             assert status == "COMPLETED", "read the repository while checks still run"
             if isinstance(repository, Exception):
@@ -668,6 +670,18 @@ assert decided(base_problem="x", deferred=["Android e2e"]) == (False, True, 1)
 s = gated(rebased=["2026-12-20T23:00:00Z"])
 assert not s["ready"] and "merge origin/dev in and push" in s["base_problem"], s
 assert gated(rebased=["2026-12-20T01:00:00Z"])["ready"]
+# The wait for a silent reviewer starts with the pull request, not with a run dispatched on its commit before it opened
+# (tools/android-cloud.mjs beside the walk): Codex, still reading, is waited for.
+def minutes_ago(minutes, event="pull_request"):
+    at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=minutes)
+    return started(at.strftime("%Y-%m-%dT%H:%M:%SZ"), event, "feat/x")
+
+
+reading = {**said("", "20T14:00:00", gate.CODEX), **codex("running")}
+s = gated(comments=[reading], runs=[minutes_ago(45, "workflow_dispatch"), minutes_ago(5)])
+assert not s["waited_out"] and not s["ready"] and not s["settled"] and gate.busy(s), s
+s = gated(comments=[reading], runs=[minutes_ago(50, "workflow_dispatch"), minutes_ago(45)])
+assert s["waited_out"] and s["ready"], s
 changed_screens = [comment("<!-- ui-screenshots desktop:0123456789ab -->", CI_USER)]
 s = gated(comments=changed_screens, workflows=("CI", "UI screenshots"))
 assert s["ready"] and s["pictures"] == ["desktop"]

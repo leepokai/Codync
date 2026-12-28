@@ -49,7 +49,7 @@ A host tells the cloud the public keys it has in its networks (`POST /v1/host/ne
 
 ### Joining
 
-The owner asks the member's computer (`group_join`), which puts an Allow card in the chat of the bot that is asked. The owner shows "waiting for desk" and gives that member no turn until then. Allowed, the member's computer keeps that (group, owner's key, bot) and makes the group's row. The owner asks again every 5 seconds for 10 minutes, then each minute, also after a restart, and the group says when the bot takes part. Declining, or no answer within a day, takes the member out again, which the group says too. The answers carry the bot's id there, its name and what it is for, so a bot that was renamed stays the same member. The level the bot works at there isn't a setting of its own: it is what that computer's access rules already give the owner's computer, read again at every turn.
+The owner asks the member's computer (`group_join`), which puts an Allow card in the chat of the bot that is asked. The owner shows "waiting for desk" and gives that member no turn until then. Allowed, the member's computer keeps that (group, owner's key, bot) and makes the group's row. The owner asks again every 5 seconds for 10 minutes, then each minute, also after a restart, and the group says when the bot takes part. The question it asks again goes without `ask`, so it puts up no second card. Declining, or no answer within a day, takes the member out again, which the group says too. The answers carry the bot's id there, its name and what it is for, so a bot that was renamed stays the same member. The level the bot works at there isn't a setting of its own: it is what that computer's access rules already give the owner's computer, read again at every turn.
 
 ### A member's turn
 
@@ -80,7 +80,7 @@ What the user or the bot writes there goes into a queue in that host's database,
 - A turn runs at the stricter of the member's computer's rule for the owner and the level the owner's round is held to. The answer carries that level back.
 - An owner that is a cloud computer, or a member on one, is said to be one where it is allowed: its provider can read what is said there.
 - A bot that writes from a member's computer can write only into a group it was allowed into, and only as itself.
-- Taking out the member, deleting the group on either side, or leaving the network ends it: the row goes, the permission with it, and what runs is stopped. A computer that left the account is refused at every call from then on.
+- Taking out the member, deleting the group on either side, or either computer leaving the account or the network ends it: the row goes, the permission with it, and what runs is stopped. The owner takes the member out and the group says so; back again, it is asked for anew.
 
 ## Away, restarts, limits
 
@@ -120,6 +120,18 @@ Each is a pull request of at most 1,500 lines of code that works alone. Nothing 
 7. **Desktop and terminal UI**.
 8. **iPhone and Android**.
 9. **Turned on**: site, manual, dashboards, the walk on two hosts, and this page moved to `docs/features/`.
+
+### Limits of part 2
+
+The code is `host/src/chat/group/across.rs` and `across/`; the calls are `group_join`, `group_turn`, `group_wait`, `group_stop` and `group_left` (the bot was taken out, or the group is gone).
+
+- **Rules for one bot don't count.** A group is no bot of the owner's computer, so only a rule for all of that computer's agents, or for every computer, sets the level of its turns; with none, the network's default does.
+- **With *Reach from anywhere* off** on the member's computer, it refuses every call of a group. The rows and waiting cards stay and work again once it is on; an Allow pressed meanwhile lets nothing in.
+- **The 60 turns an hour are counted in memory**: a restart of the member's host starts the count again. A turn counts before it starts, so one that then fails to start uses one up.
+- **A voice call on the group's row isn't refused**, only messages are. Its transcript would be a notice in a row that is meant to hold nothing.
+- **An old declined card still counts**: a bot that was declined, then allowed, then taken out reads as `declined` to the owner, not `out`, while that card is kept. Asking again puts up a new card either way.
+- **`group_left` answers that it is done also when the row couldn't be read**, so the owner may take a bot for removed that is still in the group there.
+- The group's id, which the owner makes, has no length limit, unlike its name (cut at 80 characters) and a turn's id (64 bytes).
 
 ## What changed since the first plan
 

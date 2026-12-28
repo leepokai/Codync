@@ -242,17 +242,29 @@ async fn a_member_keeps_its_place_whatever_a_client_sends() {
 }
 
 #[tokio::test]
-async fn a_computer_that_left_the_account_is_told_nothing_more() {
+async fn one_whose_computer_left_the_account_leaves_the_group_and_is_told_nothing_more() {
     let two = Two::allowed().await;
+    two.says("@Reviewer hi");
+    two.turn().await;
+    let member = two.cfg().remote_members[0].clone();
     own_computers::have_for_test(&two.laptop, &[]);
+    two.shows("Reviewer was taken out: desk left your account or the network.").await;
+    assert_eq!(two.cfg().remote_members, []);
+    two.settles().await;
+    assert!(members::call(&two.laptop, &member, Op::Wait, json!({})).await.is_err());
     let other = json!({"id": "", "name": "Other", "kind": "group", "members": ["l"],
         "remoteMembers": [{"id": REVIEWER}]});
     let refused = two.laptop.create_bot(serde_json::from_value(other).unwrap()).unwrap_err().to_string();
     assert!(refused.contains("Codync account"), "{refused}");
-    let member = two.cfg().remote_members[0].clone();
-    assert!(members::call(&two.laptop, &member, Op::Wait, json!({})).await.is_err());
-    two.says("@Reviewer hi");
-    two.shows("Reviewer couldn't answer here").await;
-    assert!(rounds::open_questions(&two.desk).is_empty());
     two.ends().await;
+}
+
+#[tokio::test]
+async fn a_bot_that_is_no_group_has_no_members_whatever_a_client_sends() {
+    let hub = hub();
+    // A change looks whether its folder is there, and Windows has no /tmp.
+    hub.store.save_bot(&bot("l", "Lead", &std::env::temp_dir().to_string_lossy())).unwrap();
+    let sent = json!([{"id": REVIEWER, "key": "other", "state": "allowed"}]);
+    hub.update_bot(&json!({"id": "l", "remoteMembers": sent})).unwrap();
+    assert_eq!(hub.store.bot("l").unwrap().unwrap().config.remote_members, []);
 }

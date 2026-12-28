@@ -4427,7 +4427,8 @@
   "{name} on {computer} takes part now.": "{name} em {computer} agora participa.",
   "{name} isn't allowed into this group on {computer}, so it was taken out.": "{name} não tem permissão em {computer} para este grupo e foi retirado.",
   "{name} on {computer} couldn't join: {error}": "{name} em {computer} não conseguiu entrar: {error}",
-  "{name} on {computer} left the network, so it was taken out.": "{name} em {computer} saiu da rede e foi retirado.",
+  "{name} was taken out: {computer} left your account or the network.": "{name} foi retirado: {computer} saiu da sua conta ou da rede.",
   "{name} got no turn: {computer} is away.": "{name} não teve vez: {computer} está ausente.",
-  "Waiting for your approval on {computer}": "Aguardando sua aprovação em {computer}"
+  "Waiting for your approval on {computer}": "Aguardando sua aprovação em {computer}",
+  "{computer} left your account or the network before this was allowed.": "{computer} saiu da sua conta ou da rede antes de isso ser permitido."
 }

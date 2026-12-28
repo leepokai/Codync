@@ -18,8 +18,8 @@ mod tests;
 mod turns;
 
 use crate::hub::Hub;
-use crate::network::Slot;
 use crate::network::calls::{self, Ask, Incoming};
+use crate::network::{self, Slot};
 use crate::remote::own_computers;
 use crate::remote_work::requests::visible;
 use crate::store::{BotConfig, GroupOwner, PeerRule, RemoteMember, Store};
@@ -203,10 +203,15 @@ fn row_of(store: &Store, owner: &GroupOwner) -> Result<Option<BotConfig>> {
     Ok(rows(store)?.into_iter().find(|row| row.owned_by.as_ref().is_some_and(its)))
 }
 
+/// The row here of `owner`'s group, where `bot` was let into it.
+fn row_with(store: &Store, owner: &GroupOwner, bot: &str) -> Result<Option<BotConfig>> {
+    Ok(row_of(store, owner)?.filter(|row| row.members.iter().any(|member| member == bot)))
+}
+
 /// The row and the bot that `about` names, where the user let that bot into `caller`'s group.
 fn allowed(hub: &Hub, caller: &Caller, about: &About) -> Result<(BotConfig, BotConfig)> {
     let bot = named(hub, &about.bot)?;
-    let row = row_of(&hub.store, &caller.owner(&about.group))?.filter(|row| row.members.contains(&bot.id));
+    let row = row_with(&hub.store, &caller.owner(&about.group), &bot.id)?;
     let row = row.ok_or_else(|| anyhow!("{} isn't allowed into that group on this computer", bot.name))?;
     Ok((row, bot))
 }
@@ -274,22 +279,17 @@ pub fn over(hub: &Hub, row: &str) {
     }
 }
 
-/// Drops the groups of `network`'s computers that are no longer in it, or all of them when this computer left it
-/// (`slot`: none), as the grants of those go (`remote_work::prune`).
-pub fn prune(hub: &Hub, network: &str, slot: Option<&Slot>) {
-    members::prune(hub, network, slot);
-    let there: Option<Vec<String>> =
-        slot.map(|s| s.node.directory().iter().filter(|p| !p.me).map(|p| p.id.to_string()).collect());
-    let gone =
-        |owner: &GroupOwner| owner.network == network && there.as_ref().is_none_or(|keys| !keys.contains(&owner.key));
-    match rows(&hub.store) {
-        Ok(rows) => {
-            for row in rows.iter().filter(|row| row.owned_by.as_ref().is_some_and(gone)) {
-                remove(hub, &row.id);
-            }
-        }
-        Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't look for groups whose computer left"),
-    }
+/// A computer left the account or a network, or this one did: the groups it owned go here, and its bots leave the groups
+/// of this one.
+pub fn prune(hub: &Hub) {
+    joining::prune(hub);
+    members::prune(hub);
+}
+
+/// Whether the computer with `key` left this one's account or `network`. The account's list, not `is_own`: with the
+/// cloud only switched off, the computers are still the user's.
+fn is_gone(hub: &Hub, network: &str, key: &str) -> bool {
+    !own_computers::is_listed(hub, key) || !network::has(hub, network, key)
 }
 
 fn remove(hub: &Hub, id: &str) {

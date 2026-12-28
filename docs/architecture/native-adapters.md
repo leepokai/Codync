@@ -168,6 +168,9 @@ the turn's `agent_reason`.
 - What Codex leaves running, on an `app-server` with a shell (`host/crates/agent/tests/fixtures/codex_shell.py`, on
   Windows too: `shell::python_bin`): the adapter alone in `native/codex/agent.rs`, behind a bot in
   `host/tests/dev_server_e2e/detected.rs`.
+- A mode picked while Codex's turn runs: which step takes it in `native/codex/session/mid_turn.rs`, the adapter alone in
+  `native/codex/agent.rs`, behind a bot in `host/tests/mode_switch_e2e.rs` (both scripts, on Windows too), and in the
+  desktop app `apps/desktop/e2e/codex-mode-mid-turn.spec.ts` (not on Windows).
 - Real CLIs without a login: point Claude Code at a scripted Anthropic Messages server (`ANTHROPIC_BASE_URL`,
   `ANTHROPIC_API_KEY`) and Codex at a provider of its own in `config.toml` (`wire_api = "responses"`), then drive
   `codync-host agent-native <harness> <cli>` as an ACP client, or a whole `codync-host serve` with a bot on that

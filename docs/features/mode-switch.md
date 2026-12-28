@@ -49,6 +49,7 @@ The adapter answers a switch the running turn doesn't have yet with `errorKind` 
 Limits:
 
 - A mode picked while the turn is still starting, before Codex gave its id, waits for the next turn.
+- A Codex older than 0.170 was checked only as a scripted `app-server` that refuses the request.
 - Not verified on a real Codex: Auto review picked back before Default took, and a switch to Default between a step's end and the first item of the next. The adapter counts that next step as one with the new reviewer; whether Codex sets the reviewer when it asks the model or when a tool asks isn't known.
 
 ## Stop and apply now

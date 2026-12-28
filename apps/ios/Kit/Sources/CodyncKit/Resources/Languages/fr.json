@@ -4418,5 +4418,8 @@
   "Pair with {name}?": "Associer {name} ?",
   "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "Un lien ou un code ouvert hors de l’app demande à associer ce téléphone à cet ordinateur ({address}). N’acceptez que s’il vient de votre propre ordinateur.",
   "Stopping to apply the new permissions…": "Arrêt pour appliquer les nouvelles autorisations…",
-  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "L’agent n’a pas pu reprendre sa session pour continuer avec les nouvelles autorisations, il s’est donc arrêté ici. Envoyez un message pour continuer."
+  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "L’agent n’a pas pu reprendre sa session pour continuer avec les nouvelles autorisations, il s’est donc arrêté ici. Envoyez un message pour continuer.",
+  "{mode} applies from the next turn": "{mode} s’appliquera au prochain tour",
+  "Stop and apply now": "Arrêter et appliquer",
+  "Apply permissions now": "Appliquer les droits"
 }

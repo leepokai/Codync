@@ -4418,5 +4418,8 @@
   "Pair with {name}?": "¿Vincular con {name}?",
   "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "Un enlace o código abierto fuera de la app pide vincular este teléfono con esta computadora ({address}). Vincúlalo solo si viene de tu propia computadora.",
   "Stopping to apply the new permissions…": "Deteniendo para aplicar los nuevos permisos…",
-  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "El agente no pudo retomar su sesión para seguir con los nuevos permisos, así que se detuvo aquí. Envía un mensaje para continuar."
+  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "El agente no pudo retomar su sesión para seguir con los nuevos permisos, así que se detuvo aquí. Envía un mensaje para continuar.",
+  "{mode} applies from the next turn": "{mode} se aplica desde el próximo turno",
+  "Stop and apply now": "Detener y aplicar ya",
+  "Apply permissions now": "Aplicar permisos ya"
 }

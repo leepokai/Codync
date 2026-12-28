@@ -316,6 +316,7 @@ pub fn is_left_empty(store: &Store, group: &str) -> bool {
 
 /// The row `row` is gone: so are the pages its bots answered it on, with what runs there.
 pub fn over(hub: &Hub, row: &str) {
+    reading::forget(hub, row);
     for page in crate::chat::team::conversation::with_peer(&hub.store, &side_id(row)) {
         for bot in page.members.iter().filter_map(|bot| hub.store.bot(bot).ok().flatten()) {
             files::forget(&bot.config, row);

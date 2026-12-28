@@ -76,6 +76,20 @@ impl Failure {
     pub fn of(error: &anyhow::Error) -> Option<Self> {
         error.downcast_ref::<Failed>().map(|f| f.0)
     }
+
+    /// For the agent and the log; the apps word it themselves.
+    pub fn sentence(self) -> &'static str {
+        match self {
+            Self::Unsupported => "There's no browser for this computer.",
+            Self::Download => "The browser couldn't be downloaded.",
+            Self::Checksum => "The downloaded browser isn't the one Codync expects.",
+            Self::DiskFull => "This computer's disk is full.",
+            Self::Unpack => "The browser couldn't be unpacked.",
+            Self::MissingLibraries => "Chrome needs system libraries this computer doesn't have.",
+            Self::NoSandbox => "Chrome's own protection can't run on this computer.",
+            Self::WontStart => "The browser didn't start.",
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -83,16 +97,7 @@ struct Failed(Failure);
 
 impl std::fmt::Display for Failed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self.0 {
-            Failure::Unsupported => "there's no browser for this computer",
-            Failure::Download => "couldn't download the browser",
-            Failure::Checksum => "the downloaded browser isn't the one Codync expects",
-            Failure::DiskFull => "the disk is full",
-            Failure::Unpack => "couldn't unpack the browser",
-            Failure::MissingLibraries => "Chrome needs system libraries this computer doesn't have",
-            Failure::NoSandbox => "Chrome's own protection can't run on this computer",
-            Failure::WontStart => "the browser didn't start",
-        })
+        f.write_str(self.0.sentence())
     }
 }
 
@@ -138,6 +143,10 @@ pub async fn install(root: &Path, http: &reqwest::Client, progress: impl Fn(u8))
     let platform = platform().ok_or(Failed(Failure::Unsupported))?;
     let stage = root.join(format!(".staging-{}", uuid::Uuid::new_v4()));
     tokio::fs::create_dir_all(&stage).await.map_err(|e| disk(e, Failure::Unpack))?;
+    #[cfg(windows)]
+    if let Err(e) = open_to_sandbox(&stage).await {
+        tracing::warn!("browser: Chrome's sandbox may not reach its own program: {e:#}");
+    }
     let placed = match fill(&stage, platform, http, &progress).await {
         Ok(()) => place(&stage, &folder(root)).await,
         failed => failed,
@@ -145,6 +154,24 @@ pub async fn install(root: &Path, http: &reqwest::Client, progress: impl Fn(u8))
     let _ = tokio::fs::remove_dir_all(&stage).await;
     placed?;
     Ok(programs(&folder(root), platform))
+}
+
+/// Lets the sandbox Chrome keeps its network process in read what is put into `folder`, as Chrome's own installer does.
+/// Without it that process ends at every start, and a page being opened then is dropped (`net::ERR_ABORTED`).
+#[cfg(windows)]
+async fn open_to_sandbox(folder: &Path) -> Result<()> {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    // "All restricted application packages", by number: its name is translated.
+    const READ_AND_RUN: &str = "*S-1-15-2-2:(OI)(CI)(RX)";
+    let system = std::env::var_os("SystemRoot").context("no SystemRoot")?;
+    let granted = tokio::process::Command::new(Path::new(&system).join("System32").join("icacls.exe"))
+        .arg(folder)
+        .args(["/grant", READ_AND_RUN])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .await?;
+    ensure!(granted.status.success(), "icacls ended with {}", granted.status);
+    Ok(())
 }
 
 async fn fill(stage: &Path, platform: &'static Platform, http: &reqwest::Client, progress: &impl Fn(u8)) -> Result<()> {

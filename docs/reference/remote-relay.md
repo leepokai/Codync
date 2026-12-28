@@ -335,7 +335,7 @@ blob = kct(1120) ‖ sig(64) ‖ ct
 
 | 類別 | 方法 | 允許的 caller |
 |---|---|---|
-| loopback 專用 | `setScreenEnabled`, `pairing`, `computerCall`, `computerTools`, `chatCall`, `teamCall`, `manageCall`, `memoryCall`, `agentCall`, `networkHook`, `routineCall`, `workflowCall`, `awaitAction`, `composioCall`, `claimSign`, `unclaim`, `devices`, `revokeDevice`, `accessRequests`, `decideAccessRequest`, `pairingRequests`, `decidePairing`, `pairingCodeOpen`, `cloudStatus`, `setCloud`, `setCloudUrl`, `setAssistants`, `mcpClientCreate`, `mcpClientUpdate`, `setAccessRules` | `Caller::Local`（loopback + token）；`pairingRequests` 事件也只送給 loopback |
+| loopback 專用 | `setScreenEnabled`, `pairing`, `computerCall`, `computerTools`, `browserCall`, `chatCall`, `teamCall`, `manageCall`, `memoryCall`, `agentCall`, `networkHook`, `routineCall`, `workflowCall`, `awaitAction`, `composioCall`, `claimSign`, `unclaim`, `devices`, `revokeDevice`, `accessRequests`, `decideAccessRequest`, `pairingRequests`, `decidePairing`, `pairingCodeOpen`, `cloudStatus`, `setCloud`, `setCloudUrl`, `setAssistants`, `mcpClientCreate`, `mcpClientUpdate`, `setAccessRules` | `Caller::Local`（loopback + token）；`pairingRequests` 事件也只送給 loopback |
 | 配對中 | `pair` | 只在 pairing 狀態的 channel；配對完成後不可再呼叫 |
 | screen scope | `screenPrepare`, `screenOffer`, `screenCandidate`, `screenClose`, `screenTakeover` | Local，或 scopes 含 `screen` 的裝置 |
 | control scope | 其餘所有既有方法（`hello`, `joinAccount`, `history`, `createBot`, `updateBot`, `renameSection`, `deleteBot`, `markRead`, `send`, `stop`, `newSession`, `respondPermission`, `registerDevice`, `unregisterDevice`, `forgetDevice`, `registerActivity`, `refreshBackends`, `usage`, `listDirs`, market／skills／connectors、`agentSetup`, `agentAuth`, `agentAuthenticate`, `setAgentEnv`, `addLoginProfile`, `renameLoginProfile`, `removeLoginProfile`, `setLoginProfileKeys`, `loginShellVariables`, `botTerminal`, `termInput`, `termResize`, `termClose`, `screenStatus`, `mcpClients`, `mcpClientRevoke`） | Local，或 scopes 含 `control` 的裝置 |
@@ -412,7 +412,7 @@ DO → Host：
 |---|---|
 | `open` | `link`, `dk`, `pair`（bool） |
 | `data` | `link`, `m`（device 送來的 channel 訊息物件） |
-| `close` | `link`（device 斷線） |
+| `close` | `link`（device 斷線）, `code`（中繼關的；host 關的、配對則數用完不帶） |
 | `mbox.item` | `seq`, `from`（dk）, `nonce`（clientNonce）, `d`（blob b64url）, `exp` |
 | `hook.item` | `seq`, `hook`（routine id）, `delivery`, `headers`（白名單，小寫名）, `body`（b64url）, `at` |
 | `assistant.call` | `id`, `user`（Clerk user id）, `client`（OAuth client id，可能沒有）, `address`、`label`（帳號給這個助理 app 的地址與名稱，舊 Cloudflare Worker 沒有）, `tool`（`list_bots`／`send_message`／`check_inbox`／`read_replies`，或 [MCP access](../features/mcp-access.md) 的 worker 工具與 `tasks_*`）, `args`, `tasks`（client 宣告了 Tasks extension，§7.9） |
@@ -458,7 +458,7 @@ Channel 訊息與 DO 訊息的 `t` 值不重疊：channel 只有 `hello`/`welcom
 - 重連退避：host 1 s 起倍增至 60 s、device 1 s 起倍增至 30 s，皆 full jitter；穩定 60 秒後重置。
 - `4100 paired` → 立即以一般模式重連（§4.1）。
 - 不重試的 close code：`4001 unauthorized`、`4003 revoked`、`4410 pairingExpired`（device 顯示需重新授權）；`4009 replaced` → host 等 5 分鐘再試並記錄 `error`（可能有人複製了 `identity.json`）；`4400 unsupportedVersion` → 顯示需要更新。
-- 限流（DO 記憶體 token bucket，休眠後重置可接受）：**只計 device → DO 方向**，每條 device socket 每 10 秒 ≤ 200 則、≤ 8 MiB；超過 `4008 rateLimited`。host → device（含 `sync` 補送）不限。
+- 限流（DO 記憶體，休眠後重置可接受）：**只計 device → DO 方向**，每條 device socket 每 10 秒 ≤ 1200 則、≤ 256 MiB（100 MB 檔案為 801 則、178 MiB；自架 5000 則、1280 MiB）；超過 `4008 rateLimited`。host → device（含 `sync` 補送）不限。
 - 單則 WebSocket 訊息 ≤ 1 MiB（Cloudflare 限制）；§6.3 的 256 KiB chunk 保證不超過。
 
 Close code 總表：`1000` 正常、`1011` 內部錯誤／逾時、`4001 unauthorized`、`4002 protocolError`、`4003 revoked`、`4004 unknownComputer`、`4008 rateLimited`、`4009 replaced`、`4011 rekey`、`4013 tooLarge`、`4100 paired`、`4400 unsupportedVersion`、`4410 pairingExpired`。

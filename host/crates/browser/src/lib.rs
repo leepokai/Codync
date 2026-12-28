@@ -6,6 +6,7 @@
 
 pub mod chrome;
 pub mod command;
+pub mod downloads;
 pub mod install;
 mod rules;
 pub mod switchboard;

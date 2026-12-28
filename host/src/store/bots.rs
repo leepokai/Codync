@@ -455,6 +455,7 @@ mod tests {
             connectors: vec![],
             skills: vec![],
             computer: false,
+            browser: false,
             manage_team: false,
             agent_messaging: false,
             offered_to_network: true,

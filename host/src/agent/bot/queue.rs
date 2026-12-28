@@ -292,6 +292,7 @@ impl Actor {
         let tools = [
             ToolsChange::of(&self.cfg.connectors, &cfg.connectors),
             ToolsChange::switched(self.cfg.computer, cfg.computer),
+            ToolsChange::switched(self.cfg.browser, cfg.browser),
             ToolsChange::switched(self.cfg.manage_team, cfg.manage_team),
             // Codync's memory tools come or go with Codync's memory (`chat::memory::on`, of the bot as saved).
             ToolsChange::switched(memory::on(old), memory::on(&self.base)),

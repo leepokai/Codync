@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, echoBot, typeMessage } from './sandbox.ts'
+import { api, appPage, attach, echoBot, openPage, typeMessage } from './sandbox.ts'
 
 // The host decides which cards wait on the user (docs/design/notification-dots.md, "Cards that wait on you"): a
 // choice card and a login request keep their bot's amber dot after the turn ends, until answered or cancelled. An
@@ -92,6 +92,55 @@ test('a login request keeps its bot amber until it is cancelled', async () => {
     await expect(dot).toHaveCount(0)
   } finally {
     for (const botId of ids) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+// Nothing on a card can work once its connector is gone, so it kept its bot amber for up to a day (#1114).
+test('removing a connector cancels the request that waits for it, and leaves another connector’s waiting', async () => {
+  const { browser, page } = await attach()
+  const asked: { name: string; botId: string; connector: string }[] = []
+  try {
+    for (const which of ['Removed', 'Kept']) {
+      const name = `${which} connector e2e ${Date.now()}`
+      const { connector } = await api<{ connector: { id: string } }>(page, 'installConnector', {
+        name, command: fixtureCommand(join(fixtures, 'credential_mcp.py')), env: {}, headers: {},
+      })
+      asked.push({ name, connector: connector.id, botId: await bot(page, name, 'connection_request_agent.py') })
+    }
+    const [removed, kept] = asked as [(typeof asked)[0], (typeof asked)[0]]
+    const amber = (name: string) => page.locator('.roster-row', { hasText: name }).locator('[data-dot="needsYou"]')
+    const status = async (botId: string) => (await history(page, botId)).find((e) => e.data.connectionRequest)?.data.connectionRequest?.status
+    const card = (name: string) => page.locator('.request-card', { hasText: name })
+    for (const { name, botId, connector } of asked) {
+      await api(page, 'send', { botId, text: `SECRET ${connector}` })
+      await expect.poll(() => status(botId)).toBe('pending')
+      await expect(amber(name)).toHaveCount(1)
+    }
+    await page.locator('.roster-row', { hasText: removed.name }).click()
+    await expect(card(removed.name).getByRole('button', { name: 'Connect' })).toBeVisible()
+
+    await openPage(page, 'Extensions')
+    await appPage(page).locator('.market-installed').click()
+    await page.getByRole('button', { name: `Remove ${removed.name}` }).click()
+    await page.getByRole('button', { name: 'Remove', exact: true }).last().click()
+    await expect(page.getByRole('button', { name: `Remove ${removed.name}` })).toHaveCount(0)
+
+    await openPage(page, 'Bots')
+    await expect(amber(kept.name)).toHaveCount(1)
+    await expect(amber(removed.name)).toHaveCount(0)
+    await page.locator('.roster-row', { hasText: removed.name }).click()
+    await expect(card(removed.name)).toContainText('Cancelled')
+    await expect(card(removed.name).getByRole('button')).toHaveCount(0)
+    await page.locator('.roster-row', { hasText: kept.name }).click()
+    await expect(card(kept.name).getByRole('button', { name: 'Connect' })).toBeVisible()
+    expect(await status(kept.botId)).toBe('pending')
+  } finally {
+    for (const { botId, connector } of asked) {
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+      await api(page, 'removeConnector', { id: connector }).catch(() => {})
+    }
+    await page.reload().catch(() => {}) // Leaves Extensions, which would cover what the next spec clicks.
     await browser.close()
   }
 })

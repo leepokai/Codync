@@ -6,7 +6,7 @@
 //   node tools/docs-plans.mjs --archive <name> built|dropped    # moves a finished plan with its detail pages and every link
 //   node tools/docs-plans.mjs --index                           # writes the lists of plans/README.md and archive/README.md
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { headingsOf, linksOf, NOT_OURS, proseLines, withoutFrontmatter } from './docs-pages.mjs'
@@ -71,8 +71,8 @@ const decidedProblems = (lines) => {
   if (!items.length) return ['*Decided* lists no decision: `- YYYY-MM-DD: <what>. Why: <reason>.`, or `None yet.`']
   return items.flatMap((item) => {
     const name = `"${item.slice(0, 50)}"`
-    const date = item.match(/^(\d{4}-\d{2}-\d{2}|Undated): /)?.[1]
-    if (!date || (date !== 'Undated' && !isRealDate(date))) return [`the decision ${name} doesn't open with its date (\`YYYY-MM-DD: \`, or \`Undated: \` when no record has it)`]
+    const date = item.match(/^(\S+): /)?.[1]
+    if (date !== 'Undated' && !isRealDate(date)) return [`the decision ${name} doesn't open with its date (\`YYYY-MM-DD: \`, or \`Undated: \` when no record has it)`]
     return / Why: \S/.test(item) ? [] : [`the decision ${name} has no \`Why: \` (\`Why: not recorded.\` when no record has it)`]
   })
 }
@@ -98,7 +98,7 @@ const closing = (status, opening) => {
   const line = opening.split(/\n\s*\n/).find((paragraph) => paragraph.startsWith(status === 'built' ? '**Now:** ' : '**Dropped:** '))
   if (status === 'dropped') return { line, problem: line ? undefined : 'a dropped plan opens with `**Dropped:** <when and why>`' }
   const now = line && linksOf(line).map(([, target]) => target).filter((target) => target.startsWith('../') && !/^\.\.\/(plans|archive)\//.test(target))
-  return { line, now, problem: now?.length ? undefined : 'a built plan opens with `**Now:** ` and a link to the page that says how it works today (docs/features/ or another area)' }
+  return { line, problem: now?.length ? undefined : 'a built plan opens with `**Now:** ` and a link to the page that says how it works today (docs/features/ or another area)' }
 }
 
 const planProblems = (file, text) => {
@@ -165,11 +165,10 @@ const plansIn = (files, folder) => files.filter((file) => isPage(file, folder))
 
 /** repo-lint's `docs-plans`: plans out of shape, finished ones among the open ones, and an index that says something else. */
 export const docsPlans = (src) => {
-  const files = src.tree([`${PLANS}/**/*.md`, `${ARCHIVE}/**/*.md`])
   if (!src.list([`${PLANS}/**`, `${ARCHIVE}/**`]).length) return []
+  const files = src.tree([`${PLANS}/**/*.md`, `${ARCHIVE}/**/*.md`])
   const findings = []
-  for (const file of files) {
-    const text = src.read(file)
+  for (const { file, text } of src.readAll(files)) {
     const folder = posix.dirname(file)
     if (![PLANS, ARCHIVE].includes(folder)) {
       if (field(text, 'status')) findings.push(`${file}: a detail page has no \`status\`: the plan above it says it`)
@@ -239,7 +238,7 @@ const writeIndexes = () => {
 }
 
 /** `text` of the page at `from`, now at `to`, with each relative link aimed at where its page is after `moved`. */
-export const relinked = (text, from, to, moved) => {
+const relinked = (text, from, to, moved) => {
   const prose = new Set(proseLines(text).map(([number]) => number))
   return text.split('\n').map((line, i) => (prose.has(i + 1)
     ? line.replace(/(\]\()([^)\s#]+)(#[^)\s]*)?((?: "[^"]*")?\))/g, (whole, open, path, anchor = '', close) => {
@@ -269,10 +268,7 @@ const archive = (name, status) => {
   const text = readFileSync(page, 'utf8').replace(/^status:.*$/m, `status: ${status}`).replace(/^updated:.*$/m, `updated: ${today()}`)
   writeFileSync(page, text)
   renameSync(page, `${ARCHIVE}/${name}.md`)
-  if (existsSync(`${PLANS}/${name}`)) {
-    mkdirSync(`${ARCHIVE}/${name}`, { recursive: true })
-    for (const file of readdirSync(`${PLANS}/${name}`)) renameSync(`${PLANS}/${name}/${file}`, `${ARCHIVE}/${name}/${file}`)
-  }
+  if (existsSync(`${PLANS}/${name}`)) renameSync(`${PLANS}/${name}`, `${ARCHIVE}/${name}`)
   writeIndexes()
   console.log(`${ARCHIVE}/${name}.md: now open it with ${status === 'built' ? '`**Now:** ` and a link to the page that says how it works today, and point code comments at that page too' : '`**Dropped:** ` and why'}, then run --index again`)
 }

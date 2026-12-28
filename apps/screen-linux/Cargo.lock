@@ -298,6 +298,7 @@ dependencies = [
  "tracing",
  "uuid",
  "windows",
+ "x11rb",
  "zbus",
 ]
 

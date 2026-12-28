@@ -116,9 +116,7 @@ async fn read_agent(
 ) -> Result<Kept, (Failure, anyhow::Error)> {
     let failed = |e| (Failure::Failed, e);
     let is_api_key = crate::agent::login_profiles::reads_vault(&hub.store, backend, login_profile);
-    if crate::agent::auth::launch_reads_vault(&hub.store, backend, login_profile).map_err(failed)? {
-        crate::market::vault::unlock(hub.clone()).await.map_err(failed)?;
-    }
+    crate::agent::auth::open_vault(hub, backend, login_profile).await.map_err(failed)?;
     // The environment an agent start gets (settings saved for the agent too, its homes included); the grants live
     // until the read is done.
     let (env, _grants) = crate::agent::auth::launch_env(&hub.store, backend, login_profile).map_err(failed)?;

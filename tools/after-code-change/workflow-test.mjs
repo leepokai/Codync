@@ -4,17 +4,17 @@ import { readFileSync } from 'node:fs'
 const src = readFileSync(new URL('../../.claude/workflows/after-code-change.js', import.meta.url), 'utf8')
   .replace('export const meta', 'const meta')
 const AsyncFunction = (async () => {}).constructor
-const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'workflow', src)
+const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'workflow', 'setTimeout', src)
 
 // Each agent label gets the answer of the longest key it starts with.
-const run = async (args, answers) => {
+const run = async (args, answers, timer = setTimeout) => {
   const prompts = {}
   const agent = async (prompt, opts) => {
     prompts[opts.label] = prompt
     const key = Object.keys(answers).filter((k) => opts.label.startsWith(k)).sort((a, b) => b.length - a.length)[0]
-    return key ? answers[key] : null
+    return key ? (typeof answers[key] === 'function' ? answers[key]() : answers[key]) : null
   }
-  const result = await body(args, agent, (t) => Promise.all(t.map((f) => f())), () => {}, () => {}, async () => null)
+  const result = await body(args, agent, (t) => Promise.all(t.map((f) => f())), () => {}, () => {}, async () => null, timer)
   return { result, prompts, ran: (p) => Object.keys(prompts).some((l) => l.startsWith(p)) }
 }
 
@@ -55,6 +55,15 @@ check(x.prompts['gate:1'].includes('python3 <main checkout>/tools/pr-gate.py <n>
 // Someone else's pull request has the local reviewer's refactor pass instead of /simplify.
 check(!x.ran('simplify'), 'an outside pull request skips /simplify')
 
+// Too much code for one review stops at the plan, before anything is walked, unless a reason comes with it.
+const tooBig = { ...answers({}), plan: { ...plan({}), size: { lines: 4000, limit: 1500, over: true, largest: ['host/src/hub.rs (3000)'] } } }
+x = await run({ change: 'ours' }, tooBig)
+check(Object.keys(x.prompts).join() === 'plan' && x.result.blocked?.includes('4000') && x.result.next.includes('splitting.md'), `a change over the limit is split first: ${x.result.next}`)
+x = await run({ change: 'ours', sizeReason: 'one rename that only builds whole' }, tooBig)
+check(x.ran('e2e') && x.prompts['gate:1'].includes('`Size: N/A: one rename that only builds whole`'), 'a reason goes on, into the description')
+x = await run({ ...outside, ship: true }, tooBig)
+check(x.ran('e2e'), 'someone else\'s pull request is not ours to split')
+
 // Our own change keeps the local flow.
 x = await run({ change: 'ours', ship: false }, answers({ maestro: ['chat'] }))
 check(!x.result.macApproval && !x.ran('review') && x.prompts.plan.includes('node tools/after-code-change/plan.mjs') && x.prompts['e2e:1'].includes('npm run phone-account') && !x.prompts['e2e:1'].includes('OUTSIDE CODE'), 'our own change walks this Mac as before')
@@ -65,6 +74,14 @@ const held = { status: 'not_ready', pr: 9, head, findings: ['unhandled thread u0
 const shipping = { ...answers({ maestro: [] }), 'gate:1': held, 'gate:2': { ...held, status: 'ready', findings: [] }, 'gate-fix': fixed, merge: { status: 'merged', detail: '' } }
 x = await run({ change: 'ours' }, shipping)
 check(x.result.pr?.merged === true, `a thread answered and resolved lets the gate pass on its next read: ${x.result.next}`)
+const terms = 'docs/guides/after-code-change.md#terminology'
+const skill = readFileSync(new URL('../../.agents/skills/after-code-change/SKILL.md', import.meta.url), 'utf8')
+check(x.prompts.docs.includes(terms) && skill.split('## 5. Docs')[1]?.includes(terms), 'both docs steps use the same terminology check')
+const mismatch = { status: 'needsCode', files: [], why: 'The label counts rounds as conversations' }
+for (const ship of [true, false]) {
+  const attempt = await run({ change: 'ours', ship }, { ...shipping, docs: mismatch })
+  check(!attempt.ran('merge') && attempt.result.blocked?.includes(mismatch.why) && attempt.result.next.includes(mismatch.why), 'a terminology mismatch goes back to the writer with evidence before handoff')
+}
 // The gate holds a title that isn't a Conventional Commit subject: each step that meets it is told what to do with it.
 check(x.prompts['gate:1'].includes('Conventional Commit subject') && x.prompts['gate:1'].includes('each line of its `title_problems`'), 'the gate step titles the pull request and reports a refused title')
 check(x.prompts['gate-fix:1'].includes('gh pr edit <n> --title'), 'the fix step edits a refused title of our own pull request')
@@ -72,6 +89,10 @@ check(x.prompts['gate-fix:1'].includes('gh pr edit <n> --title'), 'the fix step 
 check(x.prompts['gate-fix:1'].includes('`Fixed in <sha>: ...`') && !x.prompts['gate-fix:1'].includes('\\`'), 'the fix step is told the reply form the gate accepts')
 // A rejected Greptile finding gets one call back, then our judgment stands: never a question for the user.
 check(x.prompts['gate-fix:1'].includes('end that thread reply with `@greptileai`') && x.prompts['gate-fix:1'].includes('Never ask the user to settle a disagreement'), 'the fix step is told how a rejected finding is settled')
+// The final run is the slow jobs' alone: no reviewer reads anything there, so nothing it waits for is a review.
+const due = { ...held, status: 'final_due', findings: [], claudeSkipped: false, needsReader: false }
+x = await run({ change: 'ours' }, { ...shipping, 'gate:1': due, 'gate:2': { ...due, status: 'ready' } })
+check(x.prompts['gate:2'].includes('--final') && x.prompts['gate:2'].includes('starts the slow jobs this head deferred, and waits') && !x.ran('review') && x.result.pr?.merged === true, `the final wait is for the slow jobs only: ${x.result.next}`)
 // On an outside pull request the same replies are posted and resolved, so its gate can pass too.
 x = await run({ ...outside, ship: true }, shipping)
 check(x.result.pr?.merged === true && x.prompts['gate-fix:1'].includes('in its thread and then resolve it') && x.prompts['gate-fix:1'].includes('gets no second one') && !x.prompts['gate-fix:1'].includes('post nothing'), `replies on an outside pull request are posted, once: ${x.result.next}`)
@@ -103,6 +124,37 @@ check(!x.ran('read-docs') && x.result.pr?.merged === true, `other docs go straig
 // Someone else's docs get that reader too, and their gate step is asked about any missing score, not only a sensitive one.
 x = await run({ ...outside, ship: true }, docsOnly)
 check(x.ran('read-docs') && x.result.pr?.merged === true, `outside docs without a score are read before they merge: ${x.result.next}`)
+
+// CI draws the iPhone's screens only for a release: the walk of our own change does on a Mac, never of outside code.
+x = await run({ change: 'ours', ship: false }, answers({ phone: 'ios' }))
+check(x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'the walk on a Mac draws the iPhone\'s screens')
+x = await run({ change: 'ours', ship: false }, answers({ phone: 'android' }))
+check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'the walk on another computer draws no iPhone screen')
+x = await run(outside, answers({ phone: 'ios' }))
+check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'outside code is never built for the iPhone here')
+
+// Android's walk of our own change on a Mac runs in the cloud, before the pull request; whoever gets no push gets none.
+const android = 'node tools/android-cloud.mjs --tags chat --gradle all'
+x = await run({ change: 'ours' }, answers({ phone: 'ios', android }))
+check(x.prompts['e2e:1'].includes(`${android} --no-wait`) && x.prompts['e2e:1'].includes('step-clock.py start e2e:1 120'), 'the walk starts the cloud run and has the time to wait for it')
+for (const args of [{ change: 'ours', ship: false }, outside]) check(!(await run(args, answers({ phone: 'ios', android }))).prompts['e2e:1'].includes('android-cloud.mjs'), 'no cloud run where the walk may not push')
+x = await run({ change: 'ours' }, { ...shipping, plan: plan({ phone: 'ios', android }), 'gate-fix': { ...fixed, applied: ['lost a file'] } })
+check(x.prompts['e2e:2']?.includes('Only what the fixes touch') && !x.prompts['e2e:2'].includes(`${android} --no-wait`), 'the second walk runs only what the review fixes touched')
+
+// Every step that works starts its clock, and a wait for a turn isn't charged to it (tools/step-clock.py).
+x = await run({ change: 'ours' }, shipping)
+for (const label of ['simplify', 'e2e:1', 'gate:1', 'gate-fix:1', 'merge']) check(x.prompts[label]?.includes(`step-clock.py start ${label} `), `${label} starts its own clock`)
+check(x.prompts['gate-fix:1'].includes("--queue-limit 1800 -- 'python3 tools/host-tests.py'") && x.prompts['gate-fix:1'].includes('CODYNC_PUSH_UNTESTED'), 'host tests queued for 30 minutes let the push go')
+// The script's own timer gives a step the minutes its clock says it was queued, and then leaves it behind.
+const waited = []
+const quick = (done, ms) => { waited.push(ms / 60_000); return setTimeout(done, 0) }
+let asked = 0
+x = await run({ change: 'ours' }, { ...shipping, simplify: () => new Promise(() => {}), 'clock:simplify': () => ({ minutes: [30, 45, 45][asked++] }) }, quick)
+check(JSON.stringify(waited.filter((m) => m !== 8 && m !== 2)) === '[25,30,15]', `a queued step gets its minutes back, a stuck one still ends: ${waited}`)
+check(x.result.unfinished?.includes('simplify') && !x.ran('e2e'), 'and is reported as unfinished')
+// A clock that never answers doesn't hold the step's limit up.
+x = await run({ change: 'ours' }, { ...shipping, simplify: () => new Promise(() => {}), 'clock:simplify': () => new Promise(() => {}) }, quick)
+check(x.result.unfinished?.includes('simplify'), 'a step whose clock never answers is still left behind')
 
 if (failures) process.exit(1)
 console.log('ok')

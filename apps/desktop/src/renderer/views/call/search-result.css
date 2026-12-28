@@ -1,12 +1,12 @@
 .call-search {
   width: min(100%, 560px);
   box-sizing: border-box;
-  padding: 12px;
-  border-radius: 16px;
+  padding: var(--space-12);
+  border-radius: var(--radius-l);
   background: var(--background);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .call-search-answer { max-height: 120px; overflow: auto; white-space: pre-wrap; }
-.call-search iframe { width: 100%; height: 120px; border: 0; background: white; border-radius: 8px; }
+.call-search iframe { width: 100%; height: 120px; border: 0; background: var(--white); border-radius: var(--radius-s); }

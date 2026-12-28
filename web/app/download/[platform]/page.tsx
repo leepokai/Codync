@@ -43,7 +43,7 @@ export default async function DownloadPage({ params }: { params: Promise<{ platf
       <SiteHeader />
       <main className="relative flex flex-1 items-center overflow-hidden px-4 py-24 sm:px-6">
         <Halftone corner="top-right" className="w-[36rem] max-w-[80vw] text-neutral-50 opacity-[0.14]" />
-        <div className="relative mx-auto flex max-w-xl flex-col items-center text-center">
+        <div className="relative mx-auto flex w-full min-w-0 max-w-xl flex-col items-center text-center">
           <p className="text-sm text-neutral-500">Your download is starting…</p>
           <h1 className="mt-4 text-4xl font-semibold tracking-tighter text-neutral-50 md:text-5xl">
             Enjoying Codync? Give it a star.

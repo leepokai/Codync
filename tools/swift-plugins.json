@@ -1,0 +1,9 @@
+[
+  {
+    "packageIdentity": "swiftterm",
+    "targetName": "SwiftTermBuildInfoPlugin",
+    "version": "1.99.6",
+    "fingerprint": "2ac12e98beadedc67cd56e622285a38f369075b8",
+    "review": "Runs SwiftTermBuildInfoGenerator from the same package: reads SwiftTerm's own checkout (git branch, describe, rev-parse, status, and its swifterm-terminfo file) and writes two Swift files into the plugin's work folder. No network."
+  }
+]

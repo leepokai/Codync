@@ -12,8 +12,8 @@ use crate::guard::Guard;
 use crate::reach::{Held, Reach};
 use crate::roster::{self, Change, Role, Roster};
 use crate::rules::{self, Rule};
-use crate::types::{Address, Connector, Letter, Message, Peer, Sent};
-use crate::wire::{self, ALPN, Agent, Request, Response, Ticket};
+use crate::types::{Address, Connector, Letter, Message, Peer, Refused, Sent};
+use crate::wire::{self, ALPN, Agent, CloudMember, Request, Response, Ticket};
 use anyhow::{Context, Result, anyhow, bail};
 use iroh::endpoint::Connection;
 use iroh::protocol::Router;
@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch};
 
 pub use calls::{AWAY_WITHIN, Call, CallError, Calling, Frame, IncomingCall};
+pub use outbox::{LETTER_WAITS, Went};
 
 /// How long an invite stays good.
 pub const INVITE_FOR: Duration = Duration::from_hours(1);
@@ -38,6 +39,21 @@ pub struct Node {
     router: Router,
 }
 
+/// An invite out: until when it works, and what it is for.
+struct Invited {
+    until: Instant,
+    joiner: Joiner,
+}
+
+/// What joins with an invite.
+enum Joiner {
+    /// One of the user's own computers, as far as anyone said.
+    Own,
+    Cloud {
+        provider: Option<String>,
+    },
+}
+
 struct Inner {
     endpoint: Endpoint,
     dir: PathBuf,
@@ -46,6 +62,9 @@ struct Inner {
     /// This start of the node, and how many offers it has made since ([`wire::Edition`]).
     run: String,
     offers: AtomicU64,
+    /// It offers and reads as an older version does ([`Node::go_as_older`]).
+    #[cfg(any(test, feature = "test-support"))]
+    older: AtomicBool,
     /// Names the app also sends as without offering them (`set_senders`).
     senders: Mutex<Vec<String>>,
     /// The app offered its agents since the node started: until then, letters wait at the sender.
@@ -54,7 +73,9 @@ struct Inner {
     heard: Mutex<VecDeque<(String, u8)>>,
     /// What each other computer offered when it last answered or wrote.
     seen: Mutex<HashMap<EndpointId, directory::Seen>>,
-    invites: Mutex<HashMap<String, Instant>>,
+    invites: Mutex<HashMap<String, Invited>>,
+    /// The members known for cloud computers, by key ([`Node::set_clouds`]); this one too when it is one.
+    clouds: Mutex<HashMap<EndpointId, CloudMember>>,
     guard: Mutex<Guard>,
     held: Mutex<Held>,
     /// Letters already taken, so a sender's retry isn't delivered twice.
@@ -63,12 +84,13 @@ struct Inner {
     rules: Mutex<Vec<Rule>>,
     /// What a sender no rule matches gets ([`Node::set_default_access`]).
     default_access: Mutex<rules::Access>,
-    /// Requests this computer sent, newest kept: the letter's id, the computer it went to and
-    /// the agent here that sent it. That computer's answer to that agent passes the rules.
+    /// Requests this computer sent, newest kept, those of the node before it among them ([`Node::still_asks`]): the
+    /// letter's id, the computer it went to and the agent here that sent it. That computer's answer to that agent
+    /// passes the rules.
     asked: Mutex<VecDeque<(String, EndpointId, String)>>,
     outbox: Mutex<Vec<outbox::Queued>>,
-    /// How the waiting letters whose sender waits to hear it went, newest kept ([`outbox`]).
-    went: Mutex<VecDeque<(String, outbox::Went)>>,
+    /// How the letters that waited went, newest kept ([`outbox`]).
+    went: Mutex<VecDeque<(String, Went)>>,
     inbox: mpsc::Sender<Message>,
     /// The open connection to each other computer, whichever side opened it ([`conns`]).
     conns: Mutex<HashMap<EndpointId, Connection>>,
@@ -111,11 +133,14 @@ impl Node {
             agents: Mutex::default(),
             run: wire::random_hex(8),
             offers: AtomicU64::new(0),
+            #[cfg(any(test, feature = "test-support"))]
+            older: AtomicBool::new(false),
             senders: Mutex::default(),
             ready: AtomicBool::new(false),
             heard: Mutex::default(),
             seen: Mutex::default(),
             invites: Mutex::default(),
+            clouds: Mutex::default(),
             guard: Mutex::default(),
             held: Mutex::default(),
             taken: Mutex::default(),
@@ -177,12 +202,22 @@ impl Node {
 
     /// A one-time invite for another computer, good for an hour while this one stays on.
     pub fn invite(&self) -> Result<String> {
+        self.invite_for(Joiner::Own)
+    }
+
+    /// An invite for a cloud computer at `provider` (its name, when known): whoever joins with it is known for one here,
+    /// and by every member this computer tells.
+    pub fn invite_cloud(&self, provider: Option<String>) -> Result<String> {
+        self.invite_for(Joiner::Cloud { provider })
+    }
+
+    fn invite_for(&self, joiner: Joiner) -> Result<String> {
         let roster = self.inner.roster()?;
         if !roster.role(&self.id()).is_some_and(Role::invites) {
             bail!("only the owner and admins can invite computers");
         }
         let secret = wire::random_hex(16);
-        locked(&self.inner.invites).insert(secret.clone(), Instant::now() + INVITE_FOR);
+        locked(&self.inner.invites).insert(secret.clone(), Invited { until: Instant::now() + INVITE_FOR, joiner });
         let name = locked(&self.inner.network_name).clone();
         Ticket { network: roster.network, secret, addr: self.inner.endpoint.addr(), name }.encode()
     }
@@ -308,6 +343,18 @@ impl Node {
         *locked(&self.inner.default_access) = access;
     }
 
+    /// The members known for cloud computers from before (as [`Node::clouds`] answered); this computer names itself here
+    /// when it is one. Others learn of them with its next hello.
+    pub fn set_clouds(&self, clouds: Vec<CloudMember>) {
+        *locked(&self.inner.clouds) = clouds.into_iter().map(|c| (c.id, c)).collect();
+    }
+
+    /// The members this computer knows for cloud computers: those it let in as ones, and what the members said of
+    /// themselves or of each other. A change to them is a change of the node.
+    pub fn clouds(&self) -> Vec<CloudMember> {
+        locked(&self.inner.clouds).values().cloned().collect()
+    }
+
     pub fn default_access(&self) -> rules::Access {
         *locked(&self.inner.default_access)
     }
@@ -379,10 +426,11 @@ impl Node {
             remember(&mut locked(&self.inner.asked), (envelope.id.clone(), id, envelope.from.clone()), HEARD_MAX);
         }
         let name = |id: &EndpointId| roster.as_ref().map_or_else(|| "this computer".into(), |r| r.name(id));
+        let refused = |reason: String| Err(Refused { computer: name(&id), reason }.into());
         if local {
             return match self.inner.take(id, envelope).await {
                 Response::Stored => Ok(Sent::Delivered),
-                Response::Refused { reason } => bail!("{} refused it: {reason}", name(&id)),
+                Response::Refused { reason } => refused(reason),
                 Response::Later { reason } => bail!("{reason}"),
                 _ => bail!("{} gave an unexpected answer", name(&id)),
             };
@@ -400,40 +448,69 @@ impl Node {
             } else {
                 None
             };
-            self.inner.queue(id, envelope, true)?;
+            self.inner.queue(id, envelope)?;
             let _in_order = match early {
                 Some(turn) => turn,
                 None => lane.lock_owned().await,
             };
             self.inner.drain(id).await;
             return match self.inner.went(&letter) {
-                Some(outbox::Went::Taken) => Ok(Sent::Delivered),
-                Some(outbox::Went::Refused(reason)) => bail!("{} refused it: {reason}", name(&id)),
+                Some(Went::Taken) => Ok(Sent::Delivered),
+                Some(Went::Refused(reason)) => refused(reason),
                 // Still waiting (that computer is away again, or still starting), or taken back.
-                None => Ok(Sent::Queued),
+                Some(Went::Expired) | None => Ok(Sent::Queued),
             };
         }
         match self.inner.call(id, &Request::deliver(envelope.clone())).await {
             Ok(Response::Stored) => Ok(Sent::Delivered),
-            Ok(Response::Refused { reason }) => bail!("{} refused it: {reason}", name(&id)),
+            Ok(Response::Refused { reason }) => refused(reason),
             Ok(Response::Later { reason }) => {
                 tracing::debug!(to = %name(&id), reason, "queued for a computer that is starting");
-                self.inner.queue(id, envelope, false)?;
+                self.inner.queue(id, envelope)?;
                 Ok(Sent::Queued)
             }
             Ok(_) => bail!("{} gave an unexpected answer", name(&id)),
             Err(e) => {
                 tracing::debug!(to = %name(&id), error = format!("{e:#}"), "queued for a computer that is away");
-                self.inner.queue(id, envelope, false)?;
+                self.inner.queue(id, envelope)?;
                 Ok(Sent::Queued)
             }
         }
+    }
+
+    /// Request `id`, which the app sent `computer` as `from` before this node started, still waits for its answer: that
+    /// passes the rules as an answer to a letter sent since does, `from` offered or not. Said before the first
+    /// [`Node::set_agents`], from which on letters come in.
+    pub fn still_asks(&self, id: &str, from: &str, computer: &str) {
+        // One that left the network answers nothing.
+        if let Ok(peer) = self.inner.member(computer) {
+            remember(&mut locked(&self.inner.asked), (id.to_owned(), peer, from.to_owned()), HEARD_MAX);
+        }
+    }
+
+    /// Whether the computer called `computer` can read a letter that carries a level ([`Letter::level`]), as far as it
+    /// said. One that can't never takes such a letter.
+    pub fn reads_levels(&self, computer: &str) -> bool {
+        self.inner.member(computer).ok().is_none_or(|id| self.inner.reads_levels(&id))
+    }
+
+    /// From now on offers its agents, and takes letters, as a computer from before letters carried a level does
+    /// ([`Self::reads_levels`]).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn go_as_older(&self) {
+        self.inner.older.store(true, Ordering::Relaxed);
     }
 
     /// Takes back letter `id` while it still waits for a computer that is away: what it asked was given up. False when
     /// it isn't waiting (it went). One being sent at this moment, as that computer answers again, may still arrive.
     pub fn forget(&self, id: &str) -> bool {
         self.inner.unqueue(id)
+    }
+
+    /// How letter `id` went, which waited for a computer that was away ([`Sent::Queued`]), told once: none while it
+    /// still waits, or once it was taken back ([`Node::forget`]).
+    pub fn went(&self, id: &str) -> Option<Went> {
+        self.inner.went(id)
     }
 
     /// Stops answering and closes the endpoint (leaving a network, or quitting).
@@ -475,10 +552,11 @@ impl Inner {
     fn offer(&self) -> wire::Offer {
         let agents = locked(&self.agents);
         let count = self.offers.fetch_add(1, Ordering::Relaxed);
-        wire::Offer {
-            agents: agents.iter().map(|(agent, _)| agent.clone()).collect(),
-            edition: Some(wire::Edition { run: self.run.clone(), count }),
-        }
+        let edition = Some(wire::Edition { run: self.run.clone(), count });
+        #[cfg(any(test, feature = "test-support"))]
+        let edition = edition.filter(|_| !self.older.load(Ordering::Relaxed));
+        let clouds = locked(&self.clouds).values().cloned().collect();
+        wire::Offer { agents: agents.iter().map(|(agent, _)| agent.clone()).collect(), edition, clouds }
     }
 
     fn member(&self, computer: &str) -> Result<EndpointId> {
@@ -511,7 +589,38 @@ fn check_name(name: &str) -> Result<String> {
     if name.is_empty() || name.len() > 40 || name.contains(roster::NOT_IN_NAMES) {
         bail!("a computer's name is 1–40 characters, without spaces, /, @ or .");
     }
+    // A rule reads `*` as every computer, and one with a line break or a character nobody sees couldn't be named in a
+    // rule, or would read as another computer's.
+    if name == rules::ANY || name.contains(|c: char| c.is_whitespace() || is_unseen(c)) {
+        bail!("a computer's name has only characters that show, and isn't *");
+    }
     Ok(name.into())
+}
+
+/// Whether `c` doesn't show: a control character, one that takes no room or turns the text around it (Unicode's
+/// default ignorable ones), or a blank that isn't whitespace. A name that has one can read as another.
+pub fn is_unseen(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            u32::from(c),
+            0x00AD
+                | 0x034F
+                | 0x061C
+                | 0x115F..=0x1160
+                | 0x17B4..=0x17B5
+                | 0x180B..=0x180F
+                | 0x200B..=0x200F
+                | 0x202A..=0x202E
+                | 0x2060..=0x206F
+                | 0x2800
+                | 0x3164
+                | 0xFE00..=0xFE0F
+                | 0xFEFF
+                | 0xFFA0
+                | 0xFFF0..=0xFFFB
+                | 0x1D173..=0x1D17A
+                | 0xE0000..=0xE0FFF
+        )
 }
 
 /// Keeps `item` in a list of the newest `max`.
@@ -520,6 +629,31 @@ fn remember<T>(list: &mut VecDeque<T>, item: T, max: usize) {
         list.pop_front();
     }
     list.push_back(item);
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::check_name;
+
+    #[test]
+    fn a_computers_name_shows_whole_and_is_never_everyones() {
+        for name in ["laptop", "Kevin's-mac", "書房"] {
+            assert_eq!(check_name(name).expect("a name"), name);
+        }
+        for name in [
+            "*",
+            "a\nb",
+            "a\tb",
+            "x\u{202e}y",
+            "lap\u{200b}top",
+            "laptop\u{3164}",
+            "laptop\u{2800}",
+            "laptop\u{e0041}",
+            "",
+        ] {
+            check_name(name).expect_err("no name for a computer");
+        }
+    }
 }
 
 #[cfg(test)]

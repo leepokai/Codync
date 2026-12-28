@@ -35,6 +35,13 @@ assert [x["where"] for x in new] == ["a:5"], new
 new = mod.new_only([coded("a:4", 'run(\n["curl", url]\n)')], [coded("a:4", 'run(\n["git", "status"]\n)')], semgrep_key)
 assert [x["where"] for x in new] == ["a:4"], new
 
+# A git package listed by its whole URL is trusted; one that only starts the same way is not.
+with tempfile.TemporaryDirectory() as tree:
+    pins = [{"location": "https://github.com/rarestype/h"}, {"location": "https://github.com/rarestype/hx"}]
+    pathlib.Path(tree, "Package.resolved").write_text(json.dumps({"pins": pins}, indent=2))
+    found = [x["message"] for x in mod.lock_sources(tree, ["Package.resolved"])]
+    assert found == ["fetches from https://github.com/rarestype/hx"], found
+
 # A config the base doesn't have yet falls back to the tool's defaults.
 assert mod.config_args("--config", pathlib.Path("/nonexistent")) == []
 assert mod.config_args("--config", pathlib.Path("/nonexistent"), "--no-config") == ["--no-config"]

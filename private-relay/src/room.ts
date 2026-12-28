@@ -14,8 +14,12 @@ const MAX_PAIRING_SOCKETS = 2
 const PAIRING_TTL_MS = 120_000
 const PAIRING_MAX_MESSAGES = 16
 const RATE_WINDOW_MS = 10_000
-const RATE_MAX_MESSAGES = 200
-const RATE_MAX_BYTES = 8 * 1024 * 1024
+/**
+ * A device's budget per window. Apps send a file as 384 KiB pieces, each about 700 KB in 3 messages once sealed, one
+ * after another: this is a full gigabit link, which a relay on the home network can reach (Codync's own allows less).
+ */
+export const RATE_MAX_MESSAGES = 5000
+const RATE_MAX_BYTES = 1280 * 1024 * 1024
 const SILENT_TIMEOUT_MS = 90_000
 
 export const PING = '{"t":"ping"}'
@@ -294,7 +298,7 @@ export class Rooms {
     if (!device) return
     const code = validClose(msg.code) ? msg.code : 1000
     const reason = typeof msg.reason === 'string' ? msg.reason.slice(0, 120) : ''
-    this.dropDevice(room, device, code, reason)
+    this.dropDevice(room, device, code, reason, false)
   }
 
   private onAck(room: Room, host: HostConn, msg: Msg): void {
@@ -318,7 +322,7 @@ export class Rooms {
     if (device.pair) {
       device.msgs += 1
       if (device.msgs > PAIRING_MAX_MESSAGES) {
-        this.dropDevice(room, device, 4008, 'rateLimited')
+        this.dropDevice(room, device, 4008, 'rateLimited', false)
         return
       }
     }
@@ -385,12 +389,17 @@ export class Rooms {
     if (!keepRoom) this.release(room)
   }
 
-  private dropDevice(room: Room, device: DeviceConn, code = 1000, reason = ''): void {
+  /**
+   * Closes a device's socket and tells the host its link is gone. `ownCode` false leaves the code out of what the host
+   * is told: the host asked for this close itself, or a pairing used up its messages, neither of which is the relay's
+   * limit per window that the host counts (Codync's own relay tells it the same).
+   */
+  private dropDevice(room: Room, device: DeviceConn, code = 1000, reason = '', ownCode = true): void {
     if (device.left) return
     device.left = true
     room.devices = room.devices.filter((d) => d !== device)
     const host = room.host
-    if (host?.ready) send(host.ws, JSON.stringify({ t: 'close', link: device.link }))
+    if (host?.ready) send(host.ws, JSON.stringify({ t: 'close', link: device.link, code: ownCode ? code : undefined }))
     this.close(device.ws, code, reason)
     this.release(room)
   }

@@ -9,12 +9,13 @@ mod git_config;
 mod policy;
 mod proxy;
 mod run;
-mod setting;
+pub(crate) mod setting;
 mod token;
 
 use crate::hub::Hub;
 use crate::store::{BotConfig, Store};
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
+use codync_agent::native::claude::launch_files;
 use codync_sandbox::{Policy, Snapshot, Support};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -270,19 +271,18 @@ const NAMED: usize = 5;
 fn notices(restored: &codync_sandbox::Restored, home: Option<&Path>, ran: Ran) -> Vec<serde_json::Value> {
     use crate::agent::bot::NoticeStyle;
     let back = (!restored.put_back.is_empty()).then(|| {
-        let files = if restored.put_back.len() == 1 { "a settings file" } else { "settings files" };
+        let files = named(&restored.put_back, home);
         let text = format!(
-            "The sandbox put back {files} the agent changed, which runs outside the sandbox later: {}. A change you \
-             or another agent made to them while it ran was undone too.",
-            named(&restored.put_back, home)
+            "The agent changed settings that run outside the sandbox later, so the sandbox put them back: {files}. \
+             What you or another agent changed there while it ran was undone too."
         );
         (text, NoticeStyle::Info)
     });
     let failed = (!restored.failed.is_empty()).then(|| {
+        let files = named(&restored.failed, home);
         let text = format!(
-            "The sandbox couldn't put back what the agent changed in {}, which runs outside the sandbox later. Check \
-             them before the agent or another program reads them.",
-            named(&restored.failed, home)
+            "The agent changed settings that run outside the sandbox later, and the sandbox couldn't put them back: \
+             {files}. Check them before the agent or another program reads them."
         );
         (text, NoticeStyle::Error)
     });
@@ -306,7 +306,7 @@ fn named(paths: &[PathBuf], home: Option<&Path>) -> String {
     };
     let mut names: Vec<String> = paths.iter().take(NAMED).map(name).collect();
     if paths.len() > NAMED {
-        names.push(format!("{} more", paths.len() - NAMED));
+        names.push(format!("+{}", paths.len() - NAMED));
     }
     names.join(", ")
 }
@@ -333,6 +333,9 @@ pub(crate) fn prepare(
         env.push((key, value));
     }
     let mut policy = build(profile, cfg, env, original, folders);
+    if cfg.backend == "claude" {
+        open_launch_folder(&mut policy, cfg, env)?;
+    }
     for folder in std::iter::once(Path::new(&cfg.cwd)).chain(folders.iter().map(PathBuf::as_path)) {
         policy::lock_git(&mut policy, folder)?;
     }
@@ -343,11 +346,26 @@ pub(crate) fn prepare(
             tracing::debug!(error = format!("{e:#}"), "couldn't make an agent's folder before its sandbox");
         }
     }
+    // They skip a missing readable folder too: made now, so a file sent while the agent runs is in its reach.
+    let uploads = crate::chat::uploads::data_root(&cfg.id);
+    std::fs::create_dir_all(&uploads).with_context(|| format!("creating {}", uploads.display()))?;
     // An outside app's thread writes its folder: the refusal is about folders the agent writes besides it.
     if let Some(reason) = launch_refusal(&cfg.cwd, &policy::writable_roots(&cfg.backend, env)) {
         bail!("The sandbox can't hold the agent here ({reason}), so it didn't start.");
     }
     Ok(policy)
+}
+
+/// Gives `cfg`'s Claude Code a folder of its own in the data folder, hidden from every other agent, for the texts it
+/// starts with (`launch_files`): the shared temporary folders would show them to every sandboxed agent.
+fn open_launch_folder(policy: &mut Policy, cfg: &BotConfig, env: &mut Vec<(String, String)>) -> Result<()> {
+    let folder = launch_files::root(&crate::service::data_dir()).join(&cfg.id);
+    std::fs::create_dir_all(&folder).with_context(|| format!("creating {}", folder.display()))?;
+    env.retain(|(name, _)| name != launch_files::DIR_ENV);
+    env.push((launch_files::DIR_ENV.to_owned(), folder.to_string_lossy().into_owned()));
+    policy.readable.push(folder.clone());
+    policy.writable.push(folder);
+    Ok(())
 }
 
 /// Why an agent starting in `cwd` with `writable` (its policy's writable folders) wouldn't be held read only, checked
@@ -448,6 +466,36 @@ pub(crate) fn check_read(policy: Option<&Policy>, path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The policy whose reads and writes a trusted tool checks for `cfg` before acting on this computer's side of a copy
+/// its agent named (`remote_copy`): none when its agent isn't sandboxed. The agent's own state isn't open in it: no
+/// copy goes there. Fails where the agent wouldn't start either.
+pub(crate) async fn copier(store: &Store, cfg: &BotConfig) -> Result<Option<Policy>> {
+    let profile = Profile::of_in(store, cfg);
+    if profile == Profile::Off {
+        return Ok(None);
+    }
+    let (cfg, folders) = (cfg.clone(), given_folders(store, profile, cfg)?);
+    // Off the async workers: it runs git.
+    tokio::task::spawn_blocking(move || {
+        let mut policy = build(profile, &cfg, &[], None, &folders);
+        let state = policy::writable_roots(&cfg.backend, &[]);
+        policy.writable.retain(|root| folders.contains(root) || !state.contains(root));
+        for folder in std::iter::once(Path::new(&cfg.cwd)).chain(folders.iter().map(PathBuf::as_path)) {
+            policy::lock_git(&mut policy, folder)?;
+        }
+        Ok(Some(policy))
+    })
+    .await?
+}
+
+/// Fails when `policy` (from [`copier`]) keeps `path` from being changed by the agent.
+pub(crate) fn check_write(policy: Option<&Policy>, path: &Path) -> Result<()> {
+    if policy.is_some_and(|p| !p.writes(path)) {
+        bail!("{} is outside what this bot's sandbox can change", path.display());
+    }
+    Ok(())
+}
+
 /// Turns the sandbox off for a whole host (`off`): the e2e test hosts, whose scripted agents log into the folder
 /// they work in. Unit tests never sandbox: their agents start through the test binary, which has no `sandbox-run`.
 const SWITCH: &str = "CODYNC_SANDBOX";
@@ -469,6 +517,7 @@ pub(crate) fn support_wire() -> serde_json::Value {
 
 fn probe_support() -> Support {
     if cfg!(test) || std::env::var_os(SWITCH).is_some_and(|v| v == "off") {
+        // interface-text-ok: a switch only tests turn
         return Support::Unsupported(format!("turned off on this host ({SWITCH}=off)"));
     }
     // Without a signed-in desktop (a service, SSH) agents' Node or PowerShell can't start in the container: no plan mode
@@ -621,7 +670,7 @@ pub(crate) fn unavailable_in(
 /// only the values the launch sets are read from the vault.
 fn agent_folders(store: &Store, backend: &str, login_profile: Option<&str>) -> Vec<(String, String)> {
     use crate::agent::auth;
-    auth::launch_sets_of(store, backend, login_profile, codync_agent::footprint::FOLDER_VARS)
+    auth::launch_sets(store, backend, login_profile, codync_agent::footprint::FOLDER_VARS)
         .into_iter()
         .filter_map(|name| {
             let value = auth::launch_value(store, backend, login_profile, name).ok().flatten()?;
@@ -930,13 +979,13 @@ mod tests {
         let one = codync_sandbox::Restored { put_back: vec![home.join(".claude/settings.json")], failed: vec![] };
         let [notice] = &notices(&one, Some(home), Ran::Thread)[..] else { panic!("one notice") };
         let text = notice["text"].as_str().unwrap();
-        assert!(text.starts_with("The sandbox put back a settings file"), "{text}");
-        assert!(text.contains("~/.claude/settings.json") && text.contains("undone too"), "{text}");
+        assert!(text.contains("so the sandbox put them back: ~/.claude/settings.json. "), "{text}");
+        assert!(text.ends_with("undone too."), "{text}");
         assert_eq!(notice["style"], "info");
         assert!(notice.get("side").is_none(), "a thread's notice is in its session");
         let many: Vec<_> = (0..7).map(|i| PathBuf::from(format!("/etc/x{i}"))).collect();
         let text = named(&many, Some(home));
-        assert!(text.ends_with("/etc/x4, 2 more") && !text.contains("/etc/x5"), "{text}");
+        assert!(text.ends_with("/etc/x4, +2") && !text.contains("/etc/x5"), "{text}");
     }
 
     #[test]
@@ -949,7 +998,7 @@ mod tests {
         let [back, failed] = &notices(&restored, Some(home), Ran::Side)[..] else { panic!("two notices") };
         assert!(!back["text"].as_str().unwrap().contains("config.toml"), "{back}");
         let text = failed["text"].as_str().unwrap();
-        assert!(text.starts_with("The sandbox couldn't put back") && text.contains("~/.codex/config.toml"), "{text}");
+        assert!(text.contains("the sandbox couldn't put them back: ~/.codex/config.toml. "), "{text}");
         assert_eq!(failed["style"], "error");
         assert!(back["side"] == true && failed["side"] == true, "a side question's notices stay out of sessions");
     }

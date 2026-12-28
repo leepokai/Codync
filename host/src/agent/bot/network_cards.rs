@@ -73,6 +73,7 @@ impl Actor {
 fn card(bot: &str, host: &str) -> Value {
     json!({
         "title": format!("Connect to {host}"), "toolKind": "fetch", "command": Value::Null, "diffs": [],
+        // interface-text-ok: for an app that doesn't know network cards, the others word it themselves
         "detail": format!("{bot} wants to connect to {host}, which isn't on its sandbox's list of domains."),
         NETWORK: {"host": host, "bot": bot},
         "options": [

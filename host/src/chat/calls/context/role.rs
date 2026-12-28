@@ -9,7 +9,7 @@ pub(super) fn rules(hub: &Hub, cfg: &BotConfig, google_search: bool) -> String {
     let who = if cfg.is_group() {
         let members: Vec<String> = cfg.members.iter().map(|id| hub.bot_name(id)).collect();
         format!(
-            "{name}, a group chat of coding agents on the user's computer ({}), who answer in turn",
+            "{name}, a group chat of coding agents on the user's computer ({}), where one answers unless the user names several",
             members.join(", ")
         )
     } else {

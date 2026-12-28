@@ -1,3 +1,7 @@
+---
+description: Read before you test two computers in a codync-network on one Mac, with the Lima Linux VM.
+---
+
 # Testing codync-network locally with Lima
 
 Two levels, both on this Mac with the Lima Linux VM `codync-linux` (the Full e2e Linux VM; if it isn't installed, create it with
@@ -9,6 +13,15 @@ Two levels, both on this Mac with the Lima Linux VM `codync-linux` (the Full e2e
    network. This is the closest local run to two real computers.
 
 The `codync-host` level (`host/tests/network_e2e.rs`) is covered at the end.
+
+## Contents
+
+- [Set up the VM](#set-up-the-vm)
+- [Level 1: crate tests in the VM](#level-1-crate-tests-in-the-vm)
+- [Level 2: a Mac daemon and a VM daemon](#level-2-a-mac-daemon-and-a-vm-daemon)
+- [Things to check](#things-to-check)
+- [Host-level end to end (optional)](#host-level-end-to-end-optional)
+- [Clean up](#clean-up)
 
 ## Set up the VM
 

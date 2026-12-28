@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,12 +29,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.NotificationDot
 import com.codync.android.core.ComputerSelection
 import com.codync.android.core.HostRoute
 import com.codync.android.core.LinkState
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 
@@ -63,9 +62,9 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
     val translate = translator()
     val turn by animateFloatAsState(if (folded) -90f else 0f, Motion.layout(), label = "Chevron")
     val link = state.connection
-    val status = if (stale) computerStatusText(state, true) else statusText(state)
+    val status = computerStatusText(state, stale, appFormat()::day)
     val offline = state.unreachable
-    Column(modifier.fillMaxWidth().padding(top = 22.dp, bottom = 2.dp)) {
+    Column(modifier.fillMaxWidth().padding(top = Space.s24, bottom = Space.s2)) {
         Row(Modifier.fillMaxWidth().contextActions(onClick = toggle, reorder = drag) { emptyList() }
             .clearAndSetSemantics {
                 heading()
@@ -75,17 +74,16 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
                     moveActions(translate, move) +
                     listOfNotNull(reconnect?.let { retry -> CustomAccessibilityAction(translate("Reconnect")) { reconnecting = true; retry(); true } },
                         extensions?.let { open -> CustomAccessibilityAction(translate("Extensions")) { open(); true } })
-            }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            }.padding(vertical = Space.s4), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
             ComputerBadge(state.hello?.text("device"), 20.dp, state.computer.color)
-            // The name and the connection share the row; the connection sits at the trailing edge, before the heading's buttons.
-            Text(state.hostName, Modifier.weight(1f), style = Type.subheadline.semibold, color = Palette.secondary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Box(Modifier.weight(1f).padding(start = 8.dp), contentAlignment = Alignment.CenterEnd) {
-                Text(tr(status), style = Type.subheadline, color = if (offline) Palette.warning else Palette.tertiary, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
+            // The connection sits at the trailing edge, before the heading's buttons; under the name where both don't fit.
+            WordsRow(Modifier.weight(1f), gap = Space.s8, words = {
+                Text(state.hostName, style = Type.subheadline.semibold, color = Palette.secondary, maxLines = 1)
+            }) {
+                Text(tr(status), style = Type.subheadline, color = if (offline) Palette.warning else Palette.tertiary)
             }
             if (link is LinkState.Ready) Symbol(if (link.route == HostRoute.Direct) "wifi" else "cloud", size = 15.dp, tint = Palette.tertiary)
-            shownDot?.let { NotificationDotView(it, Modifier.padding(start = 4.dp)) }
+            shownDot?.let { NotificationDotView(it, Modifier.padding(start = Space.s4)) }
             if (reconnecting && connecting) Box(Modifier.size(44.dp, 40.dp).semantics { contentDescription = translate("Reconnecting…") },
                 contentAlignment = Alignment.Center) { Spinner() }
             else if (reconnect != null) Box(Modifier.size(44.dp, 40.dp).semantics { contentDescription = translate("Reconnect"); this.role = Role.Button }
@@ -102,7 +100,7 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
             }
         }
         AnimatedVisibility(empty && !folded, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-            Text(tr("No bots yet"), Modifier.padding(bottom = 4.dp), style = Type.footnote, color = Palette.tertiary)
+            Text(tr("No bots yet"), Modifier.padding(bottom = Space.s4), style = Type.footnote, color = Palette.tertiary)
         }
     }
 }
@@ -132,7 +130,7 @@ internal class ComputerFilter(val states: List<AppState>, val hidden: String, va
             MenuItem("Reconnect", icon = "arrow.clockwise", divider = true, enabled = shown.isNotEmpty(), action = reconnect),
             MenuItem("Manage computers", icon = "desktopcomputer", action = manage),
         )
-    }, Modifier.size(44.dp).glass(Capsule()), label = "Computers, $summary. Filter conversations") {
+    }, Modifier.size(44.dp).glass(Capsule()), label = fill(translate("Computers, {filter}. Filter conversations"), "filter" to summary)) {
         // Filled while a computer is left out.
         Symbol(if (filtered) "line.3.horizontal.decrease.circle.fill" else "line.3.horizontal.decrease", size = 24.dp, tint = Palette.text)
     }

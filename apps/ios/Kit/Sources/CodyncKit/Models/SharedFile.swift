@@ -10,6 +10,9 @@ public struct SharedFile: Codable, Hashable, Sendable, Identifiable {
     public let playsInChat: Bool
     /// How the app shows the file in place, as the computer stamps it; missing means it is only downloaded.
     public let preview: Preview?
+    /// A picture's size in pixels as it shows; missing from other files, and from an older computer.
+    public let width: Int?
+    public let height: Int?
 
     public enum Preview: String, Codable, Sendable {
         case pdf
@@ -17,13 +20,16 @@ public struct SharedFile: Codable, Hashable, Sendable, Identifiable {
         case text
     }
 
-    public init(id: String, name: String, size: Int64, sha256: String, playsInChat: Bool = false, preview: Preview? = nil) {
+    public init(id: String, name: String, size: Int64, sha256: String, playsInChat: Bool = false, preview: Preview? = nil,
+                width: Int? = nil, height: Int? = nil) {
         self.id = id
         self.name = name
         self.size = size
         self.sha256 = sha256
         self.playsInChat = playsInChat
         self.preview = preview
+        self.width = width
+        self.height = height
     }
 
     public init(from decoder: any Decoder) throws {
@@ -32,7 +38,8 @@ public struct SharedFile: Codable, Hashable, Sendable, Identifiable {
                   size: try c.decode(Int64.self, forKey: .size), sha256: try c.decode(String.self, forKey: .sha256),
                   playsInChat: try c.decodeIfPresent(Bool.self, forKey: .playsInChat) ?? false,
                   // A kind this app doesn't know stays download only.
-                  preview: try c.decodeIfPresent(String.self, forKey: .preview).flatMap(Preview.init))
+                  preview: try c.decodeIfPresent(String.self, forKey: .preview).flatMap(Preview.init),
+                  width: try c.decodeIfPresent(Int.self, forKey: .width), height: try c.decodeIfPresent(Int.self, forKey: .height))
     }
 
     /// The largest shared image the phone fetches whole to show.

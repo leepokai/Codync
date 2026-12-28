@@ -45,6 +45,11 @@ pub(crate) fn kept_step(store: &Store, base: &BotConfig) -> usize {
     store.kv_get(&on_key(&base.id)).and_then(|b| fallback::step_of(base, &b)).unwrap_or(0)
 }
 
+/// The step of its chain the bot's main session is on now; none on an agent that left the chain.
+pub(super) fn on_step(store: &Store, base: &BotConfig) -> Option<usize> {
+    store.kv_get(&on_key(&base.id)).map_or(Some(0), |on| fallback::step_of(base, &on))
+}
+
 /// Thread `was`, which no actor runs, once its chain became `now`'s: the step of `was` its main session is on (its
 /// session is that agent's) when `now` no longer has it.
 pub(crate) fn lost_step(store: &Store, was: &BotConfig, now: &BotConfig) -> Option<usize> {

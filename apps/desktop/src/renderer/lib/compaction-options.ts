@@ -1,15 +1,14 @@
 import type { Bot, CompactionSizes, CompactionThreshold } from '@shared/models'
 import { fill } from '../../shared/fill.ts'
 import type { MenuItem } from '../components/Menu'
+import { sizeLabel } from './compaction-sizes.ts'
+import { idleRows, idleSizeText, idleTimeText, type IdleChoice, type IdleChoicePatch, type IdleValue } from './idle-compaction.ts'
 
 const PRESETS: { id: Exclude<CompactionThreshold, number>; title: string }[] = [
   { id: 'off', title: 'Auto (default)' },
   { id: 'early', title: 'Early' },
   { id: 'nearLimit', title: 'Near the limit' },
 ]
-
-/** A size as the apps show it: thousands of tokens, `120K`. */
-export const sizeLabel = (tokens: number) => `${Math.round(tokens / 1000)}K`
 
 /** The pill's text: a preset's English phrase (translated where it shows), or a size as it is; Auto with `own`, the
  *  size the agent compacts at by the user's settings, after Default instead (`Default · 400K`); Auto where Codync sets
@@ -31,18 +30,6 @@ export function compactionValue(threshold: CompactionThreshold | null, own: numb
   return compactionLabel(threshold)
 }
 
-/** A typed size as one the window takes: to the nearest step, within `min` and `max`. */
-export function fitSize(sizes: CompactionSizes, tokens: number): number {
-  const step = Math.max(sizes.step, 1)
-  return Math.min(Math.max(Math.floor((tokens + step / 2) / step) * step, sizes.min), sizes.max)
-}
-
-/** What the user typed, in thousands of tokens (`350`, `350K`), as tokens; null when it isn't a size. */
-export function parseTypedSize(text: string): number | null {
-  const k = Number(text.trim().replace(/k$/i, ''))
-  return text.trim() && Number.isFinite(k) && k > 0 ? Math.round(k * 1000) : null
-}
-
 /** A switch below the threshold choices: on, off or unknown (`on` null), and read-only where the user's own agent
  *  config decides it (`fromAgent`). */
 export interface CacheSwitch {
@@ -51,6 +38,8 @@ export interface CacheSwitch {
   set: (on: boolean) => void
   /** *Compact while idle*'s: what Codync runs. */
   via?: IdleVia
+  /** *Compact while idle*'s time and size, from a host that has them. */
+  choice?: IdleChoice
 }
 
 /** What *Compact while idle* runs: the agent's own compact `command` (`/compact`), named with the `agent` it belongs
@@ -66,10 +55,11 @@ export interface CacheSwitches {
   warm: CacheSwitch | null
 }
 
-/** What flipping one sends with the bot's update: that field alone. */
-export type CacheSwitchPatch = { idleCompaction: boolean } | { cacheWarming: boolean }
+/** What flipping one, or choosing the first's time or size, sends with the bot's update: that field alone. */
+export type CacheSwitchPatch = { idleCompaction: boolean } | { cacheWarming: boolean } | IdleChoicePatch
 
-type SwitchFields = Pick<Bot, 'idleCompaction' | 'idleCompactionFrom' | 'idleCompactionVia' | 'cacheWarming' | 'cacheWarmingFrom'>
+type SwitchFields = Pick<Bot, 'idleCompaction' | 'idleCompactionFrom' | 'idleCompactionVia' | 'idleCompactionAfter' | 'idleCompactionSize'
+  | 'idleCompactionAdvice' | 'cacheWarming' | 'cacheWarmingFrom'>
 
 /** The bot's switches as its fields show them: *Compact while idle* where it has a value (beside the threshold), with
  *  what it runs in `agent` (the bot's agent's name); *Keep the cache warm* where its agent sends pings (a value, or the
@@ -79,6 +69,7 @@ export function cacheSwitches(bot: SwitchFields, send: (patch: CacheSwitchPatch)
     idle: bot.idleCompaction === null ? null : {
       on: bot.idleCompaction, fromAgent: bot.idleCompactionFrom === 'agent', set: (on) => send({ idleCompaction: on }),
       via: { agent, command: bot.idleCompactionVia },
+      ...(bot.idleCompactionAdvice && { choice: { after: bot.idleCompactionAfter, size: bot.idleCompactionSize, advice: bot.idleCompactionAdvice, set: send } }),
     },
     warm: bot.cacheWarming === null && bot.cacheWarmingFrom === null ? null
       : { on: bot.cacheWarming, fromAgent: bot.cacheWarmingFrom === 'agent', set: (on) => send({ cacheWarming: on }) },
@@ -97,37 +88,43 @@ const SWITCHES = [
  *  Off; *Keep the cache warm* what it does. */
 export function switchDetail(s: CacheSwitch, tr: (text: string) => string): string {
   if (s.fromAgent) return tr(FROM_AGENT)
-  if (!s.via) return tr('Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.')
+  if (!s.via) return tr('Recommended off. Keeping it warm takes extra requests, which use your plan.')
   if (s.on !== true) return tr('Off')
   if (s.via.command === null) return tr('On · a new session with a summary')
   return fill(tr("On · Codync runs {agent}'s own {command}"), { agent: s.via.agent, command: s.via.command })
 }
 
-/** The switches' rows, checked when on; one the agent's own config decides is dimmed and says so. */
-function switchRows(switches: CacheSwitches, tr: (text: string) => string): MenuItem[] {
+/** The switches' rows, checked when on; one the agent's own config decides is dimmed and says so. *Compact while
+ *  idle*'s time and size follow it while it is on. */
+function switchRows(switches: CacheSwitches, sizes: CompactionSizes | null, custom: (what: CustomValue) => void, tr: (text: string) => string): MenuItem[] {
   return SWITCHES.flatMap(({ key, title }) => {
     const s = switches[key]
     if (!s) return []
-    return [{
+    const row: MenuItem = {
       title, detail: switchDetail(s, tr), selected: s.on === true, disabled: s.fromAgent,
       action: () => { if (!s.fromAgent) s.set(s.on !== true) },
-    }]
+    }
+    return [row, ...(s.choice && s.on ? idleRows(s.choice, sizes, custom, tr) : [])]
   })
 }
 
 /** The setting's states on hover, after its name: the threshold, then each switch shown (what *Compact while idle*
- *  runs, On or Off, or the agent's). */
+ *  runs, On or Off, or the agent's; its time and size while it is on). */
 export function compactionTooltip(choice: string, hasThreshold: boolean, switches: CacheSwitches, tr: (text: string) => string): string {
   const lines = [`${tr('Summarize long chats')}: ${choice}`]
-  if (hasThreshold) lines.push(tr('Auto leaves it to the agent, which summarizes once the chat fills up. The others have Codync do it sooner.'))
+  if (hasThreshold) lines.push(tr('Auto leaves it to the agent once the chat fills up. The others do it sooner.'))
   for (const { key, title } of SWITCHES) {
     const s = switches[key]
     if (!s) continue
     const state = s.on === null ? tr(FROM_AGENT) : s.via ? switchDetail(s, tr) : tr(s.on ? 'On' : 'Off')
     lines.push(`${tr(title)}: ${state}`)
+    if (s.choice && s.on) lines.push(`${tr('Idle time')}: ${idleTimeText(s.choice, tr)}`, `${tr('Chat size')}: ${idleSizeText(s.choice, tr)}`)
   }
   return lines.join('\n')
 }
+
+/** What the menu has the user type: the size a chat is summarized at, or *Compact while idle*'s time or size. */
+export type CustomValue = 'size' | IdleValue
 
 /**
  * The presets, then "Set a size" opening the window's few listed sizes and "Custom size…" (`custom`); before the
@@ -135,14 +132,14 @@ export function compactionTooltip(choice: string, hasThreshold: boolean, switche
  * show, under the setting's name; otherwise they follow a divider. `tr` puts the switches' lines in the app's language.
  */
 export function compactionMenu(selection: CompactionThreshold | null, sizes: CompactionSizes | null,
-  pick: (threshold: CompactionThreshold) => void, custom: () => void,
+  pick: (threshold: CompactionThreshold) => void, custom: (what: CustomValue) => void,
   switches: CacheSwitches = { idle: null, warm: null }, tr: (text: string) => string = (text) => text): MenuItem[] {
-  const rows = switchRows(switches, tr)
+  const rows = switchRows(switches, sizes, custom, tr)
   if (selection === null) return rows.map((r, i) => (i === 0 ? { ...r, heading: 'Summarize long chats' } : r))
   const after = rows.map((r, i) => (i === 0 ? { ...r, divider: true } : r))
   const presets: MenuItem[] = PRESETS.map((p) => ({ title: p.title, selected: selection === p.id, action: () => pick(p.id) }))
   if (!sizes) return [...presets, { title: "Sizes show after the bot's next reply", disabled: true, divider: true, action: () => {} }, ...after]
   const listed: MenuItem[] = sizes.presets.map((n) => ({ title: sizeLabel(n), verbatim: true, selected: selection === n, action: () => pick(n) }))
   const own = typeof selection === 'number' && !sizes.presets.includes(selection)
-  return [...presets, { title: 'Set a size', divider: true, submenu: [...listed, { title: 'Custom size…', selected: own, action: custom }] }, ...after]
+  return [...presets, { title: 'Set a size', divider: true, submenu: [...listed, { title: 'Custom size…', selected: own, action: () => custom('size') }] }, ...after]
 }

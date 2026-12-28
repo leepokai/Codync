@@ -2,10 +2,11 @@
 //! Downloads or opened in this computer's browser. Progress and the outcome come as `Msg::FileDownload`.
 
 use super::Client;
-use super::files::{Download, Partial, decode_chunk, downloads, place};
+use super::files::{Download, Partial, decode_chunk, downloads, place, progress, saved};
 use crate::chat::artifacts::MAX_ARTIFACT;
 use crate::chat::files::digest_hex;
 use crate::tui::app::Msg;
+use crate::tui::l10n::{fill, tr};
 use anyhow::{Result, anyhow, ensure};
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
@@ -45,7 +46,7 @@ async fn deliver(
             file.write_all(&html).await?;
             file.sync_all().await?;
             drop(file);
-            Ok(format!("Saved {}", place(&partial, &dir, &name).await?.display()))
+            Ok(saved(&place(&partial, &dir, &name).await?))
         }
         ArtifactTo::Browser => {
             let temp = std::env::temp_dir().join("codync-artifacts");
@@ -57,9 +58,9 @@ async fn deliver(
             })
             .await??;
             Ok(if opened {
-                format!("Opened {title} in the browser")
+                fill(&tr("Opened {title} in the browser"), &[("title", &title)])
             } else {
-                format!("No browser to open it: saved {}", path.display())
+                format!("{} {}", tr("Couldn't open the browser."), saved(&path))
             })
         }
     }
@@ -80,18 +81,19 @@ async fn read(
         let offset = html.len() as u64;
         let body = json!({"botId": bot, "artifactId": artifact, "offset": offset});
         let response = client.call("readArtifact", &body).await.map_err(|e| anyhow!(e))?;
-        let size = response["size"].as_u64().ok_or_else(|| anyhow!("invalid artifact"))?;
-        let sha = response["artifact"]["sha256"].as_str().unwrap_or_default().to_owned();
-        ensure!(size <= MAX_ARTIFACT && sha.len() == 64, "invalid artifact");
-        let (want_size, want_sha) = version.get_or_insert_with(|| (size, sha.clone()));
-        ensure!(*want_size == size && *want_sha == sha, "the artifact changed while loading; try again");
+        let invalid = || anyhow!(tr("The computer sent an invalid artifact."));
+        let size = response["size"].as_u64().filter(|size| *size <= MAX_ARTIFACT).ok_or_else(invalid)?;
+        let sha = response["artifact"]["sha256"].as_str().filter(|sha| sha.len() == 64).ok_or_else(invalid)?;
+        let (want_size, want_sha) = version.get_or_insert_with(|| (size, sha.to_owned()));
+        ensure!(*want_size == size && want_sha == sha, tr("The artifact kept changing while it was read. Try again."));
         html.extend_from_slice(&decode_chunk(&response, size, offset)?);
         let title = response["artifact"]["title"].as_str().unwrap_or_default();
         if html.len() as u64 == size {
-            ensure!(digest_hex(&Sha256::digest(&html)) == sha, "artifact integrity check failed; try again");
+            let whole = digest_hex(&Sha256::digest(&html)) == sha;
+            ensure!(whole, tr("The file integrity check failed. Retry the download."));
             return Ok((title.to_owned(), html));
         }
-        let status = Ok(format!("Loading {title}: {}/{size} bytes · f cancels", html.len()));
+        let status = Ok(progress(title, html.len() as u64, size));
         let _ = tx.send(Msg::FileDownload { id: id.to_owned(), status, done: false });
     }
 }
@@ -120,7 +122,10 @@ fn private_dir(dir: &Path) -> Result<()> {
         }
         let meta = std::fs::symlink_metadata(dir)?;
         let writable_by_others = meta.permissions().mode() & 0o022;
-        ensure!(meta.is_dir() && writable_by_others == 0, "{} isn't a private folder", dir.display());
+        ensure!(
+            meta.is_dir() && writable_by_others == 0,
+            fill(&tr("{path} isn't a private folder."), &[("path", &dir.display().to_string())])
+        );
     }
     #[cfg(not(unix))]
     std::fs::create_dir_all(dir)?;

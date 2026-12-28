@@ -33,7 +33,7 @@ internal object AlertConversations {
         val speaker = conversation.speaker
         val sender = if (speaker == null) person(computer, chat, chatFace)
             else person(computer, speaker, IconCompat.createWithBitmap(notificationFace(context, speaker, emptyList())))
-        val style = NotificationCompat.MessagingStyle(Person.Builder().setName("You").setKey("me").build())
+        val style = NotificationCompat.MessagingStyle(Person.Builder().setName(context.translated("You")).setKey("me").build())
             .addMessage(body, System.currentTimeMillis(), sender)
         if (speaker != null) style.setConversationTitle(chat.name).setGroupConversation(true)
         val shortcut = ShortcutInfoCompat.Builder(context, id).setShortLabel(chat.name.ifBlank { context.getString(R.string.app_name) })

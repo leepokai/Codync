@@ -122,7 +122,7 @@ export class Plugins extends Observable {
       window.codync.app.copy(plan.code)
     }
     if (plan.callback !== 'app') {
-      window.codync.app.openExternal(plan.url)
+      void window.codync.app.openExternal(plan.url)
       await this.waitForSignIn(id)
       return true
     }

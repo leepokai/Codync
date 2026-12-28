@@ -19,8 +19,6 @@ pub(super) enum Refused {
     Limit(String),
     /// Too many follow-ups in a row.
     Chain(String),
-    /// Asked from a room or another bot's request, not the bot's own chat.
-    Elsewhere(String),
 }
 
 impl Refused {
@@ -36,7 +34,6 @@ impl Refused {
             Self::Content(..) => "other",
             Self::Limit(_) => "limit",
             Self::Chain(_) => "chain",
-            Self::Elsewhere(_) => "elsewhere",
         }
     }
 }
@@ -45,12 +42,9 @@ impl fmt::Display for Refused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotFound => f.write_str("routine not found"),
-            Self::Invalid(why)
-            | Self::TooLong(why)
-            | Self::Content(_, why)
-            | Self::Limit(why)
-            | Self::Chain(why)
-            | Self::Elsewhere(why) => f.write_str(why),
+            Self::Invalid(why) | Self::TooLong(why) | Self::Content(_, why) | Self::Limit(why) | Self::Chain(why) => {
+                f.write_str(why)
+            }
         }
     }
 }

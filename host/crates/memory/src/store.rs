@@ -16,6 +16,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Refused(refusal) => refusal.fmt(f),
+            // interface-text-ok: only the bot is told this
             Self::NotFound => f.write_str("No such memory."),
             Self::Sqlite(e) => write!(f, "memory store: {e}"),
         }

@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import type { MouseEvent } from 'react'
 import { pullLabel, pullTip, type PullRequest } from '@shared/pull-request'
 import { useTr } from '../../lib/use-language'
@@ -10,9 +11,9 @@ import './pull-chip.css'
 export function PullChip({ pr }: { pr: PullRequest }) {
   const tr = useTr()
   return (
-    <button className="pull-chip" data-pr-state={pr.state} title={pullTip(pr, tr)} aria-label={pullLabel(pr, tr)} onClick={() => openLink(pr.url, 'pull_request')}>
+    <Action className="pull-chip" data-pr-state={pr.state} title={pullTip(pr, tr)} aria-label={pullLabel(pr, tr)} onClick={() => openLink(pr.url, 'pull_request')}>
       <PullGlyph pr={pr} size={14} />
-    </button>
+    </Action>
   )
 }
 

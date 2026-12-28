@@ -25,12 +25,18 @@ internal object LiveShortcut {
         runCatching {
             if (!paired) ShortcutManagerCompat.removeDynamicShortcuts(context, listOf(ID))
             else ShortcutManagerCompat.pushDynamicShortcut(context, ShortcutInfoCompat.Builder(context, ID)
-                .setShortLabel(context.getString(R.string.talk_shortcut))
+                .setShortLabel(context.translated("Talk to Codync"))
                 .setIcon(IconCompat.createWithResource(context, com.codync.android.design.R.drawable.sf_waveform))
                 // Into Codync's own task and its one MainActivity, as the widgets open it.
                 .setIntent(Intent(ACTION).setClass(context, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)).build())
         }.onFailure { Log.w("Codync", "Couldn't publish the Talk to Codync shortcut", it) }
+    }
+
+    /** After a change of the app's language: the launcher keeps the label it was given. */
+    fun relabel(context: Context) {
+        val published = runCatching { ShortcutManagerCompat.getDynamicShortcuts(context) }.getOrDefault(emptyList())
+        if (published.any { it.id == ID }) publish(context, paired = true)
     }
 
     private const val ID = "talk"

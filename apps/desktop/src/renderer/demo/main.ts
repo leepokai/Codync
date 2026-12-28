@@ -2,3 +2,4 @@
 import './bridge'
 import '../main'
 import './mount-notice'
+import './island'

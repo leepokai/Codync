@@ -84,6 +84,16 @@ custom_rules:
     regex: '@unchecked\s+Sendable'
     message: "Make the type Sendable for real (an actor, a Mutex, value types): @unchecked hides data races from Swift 6's checks."
     severity: error
+  await_in_optional_assignment:
+    name: Assignment through ?. that waits
+    # `a?.b = try await …` opens `a` for writing before it waits, and the compiler doesn't refuse it. A write to `a`
+    # meanwhile is then undone, and where `a` is in a dictionary both copies free the same memory: the app closes a
+    # moment later, somewhere else. Screens hear of the change as the request leaves, so they miss the new value.
+    # `self?` only loads a reference, so nothing stays open there.
+    regex: '(?<!\bself)\?\.(?:[\w.?!]|\[[^\]\n]*\])+\s*[-+*/%&|^]?=(?!=)\s*[^={}\n;]*\bawait\b'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "Wait first, then assign: `let reply = try await …` on its own line, then `a?.b = reply`. In one line `a` stays open for writing while it waits, so another write to it is undone and can crash the app."
+    severity: error
   observable_object:
     name: Combine observation
     regex: '\bimport\s+Combine\b|\b(ObservableObject|Published|StateObject|ObservedObject|EnvironmentObject)\b'

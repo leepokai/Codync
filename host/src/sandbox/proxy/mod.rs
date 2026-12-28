@@ -135,6 +135,7 @@ impl Proxy {
             hub: hub.clone(),
             bot: cfg.id.clone(),
             owner: cfg.owner().to_owned(),
+            agent: cfg.backend.clone(),
             network,
             ports: ports.clone(),
             reach,
@@ -183,6 +184,8 @@ struct Gate {
     bot: String,
     /// The bot whose list counts: a thread's bot.
     owner: String,
+    /// The agent it runs, for the count of what is refused.
+    agent: String,
     network: Network,
     ports: Vec<u16>,
     reach: Reach,
@@ -354,7 +357,7 @@ impl Gate {
     fn count(&self, why: Blocked, host: &str) {
         if why != Blocked::Telemetry && self.told.locked().insert((why, host.to_owned())) {
             tracing::info!(bot = %self.bot, host, ?why, "the sandbox blocked a connection");
-            crate::analytics::sandbox_network_blocked(&self.hub, why);
+            crate::analytics::sandbox_network_blocked(&self.hub, &self.agent, why);
         }
     }
 }

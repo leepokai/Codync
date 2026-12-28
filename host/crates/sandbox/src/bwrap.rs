@@ -97,8 +97,8 @@ fn probe(bin: &Path, more: &[&str]) -> Result<(), String> {
         Ok(out) => {
             let said = String::from_utf8_lossy(&out.stderr).trim().to_owned();
             Err(format!(
-                "bubblewrap can't create the namespaces it needs here, or is too old ({said}); on Ubuntu 24.04 \
-                 and later, AppArmor restricts unprivileged user namespaces"
+                "bubblewrap can't create the namespaces it needs here, or is too old (on Ubuntu 24.04 and later, \
+                 AppArmor restricts unprivileged user namespaces): {said}"
             ))
         }
         Err(e) => Err(format!("bubblewrap didn't start: {e}")),

@@ -18,6 +18,14 @@ class DecisionCompatibilityTest {
         assertTrue(legacy.text!!.contains("2. Wait"))
     }
 
+    @Test fun `a card says that its answer waits, whatever the reason the computer gives`() {
+        fun card(waits: String) = Entry.decode(WireJson.parseToJsonElement(
+            """{"id":"e","seq":1,"botId":"b","rev":1,"turn":1,"kind":"notice","data":{"decision":true,"question":"Ship?","choices":["Ship"],"status":"answered","selected":"Ship"$waits}}""").jsonObject)
+        assertTrue(card(""","answerWaits":"later"""").answerWaits)
+        assertFalse(card(""","answerWaits":null""").answerWaits)
+        assertFalse(card("").answerWaits)
+    }
+
     @Test fun `older notices are not choice cards`() {
         val wire = WireJson.parseToJsonElement("""{"id":"e","seq":1,"botId":"b","rev":1,"kind":"notice","data":{"text":"Renamed the bot"}}""").jsonObject
         val entry = Entry.decode(wire)

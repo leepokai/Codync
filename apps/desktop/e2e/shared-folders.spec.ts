@@ -55,7 +55,7 @@ test("a git project's Shared folders are added and removed in bot settings and s
     const details = await openDetails(page, 'Settings')
 
     await details.getByRole('button', { name: 'Shared folders' }).click()
-    const sheet = page.locator('.shared-folders-body')
+    const sheet = page.getByRole('dialog', { name: 'Shared folders' })
     await sheet.getByRole('textbox', { name: 'Folder name' }).fill('./node_modules/')
     await sheet.getByRole('textbox', { name: 'Folder name' }).press('Enter')
     await expect(sheet.getByText('node_modules', { exact: true })).toBeVisible()

@@ -67,6 +67,7 @@ import Testing
         encoder.outputFormatting = .sortedKeys
         return String(decoding: try encoder.encode(event.properties), as: UTF8.self)
     }
+    #expect(try json(.pairingLinkAnswered(.cancel)) == #"{"answer":"cancel"}"#)
     // Booleans and counts go out as JSON booleans and numbers, not strings.
     #expect(try json(.appOpened(notifications: .notAsked, widgets: 2)) == #"{"notifications":"not_asked","widgets":2}"#)
     #expect(try json(.appOpened()) == "{}")
@@ -93,11 +94,16 @@ import Testing
     #expect(try json(.composerFilesPasted(.field, files: 0, failure: .tooLarge))
         == #"{"error":"too_large","files":0,"from":"field","outcome":"failed"}"#)
     #expect(AnalyticsEvent.composerFilesPasted(.field, files: 1).name == "composer_files_pasted")
+    #expect(AnalyticsEvent.artifactBoxToggled(open: true, by: .button, draft: false).name == "artifact_box_toggled")
+    #expect(try json(.artifactBoxToggled(open: false, by: .sent, draft: false)) == #"{"by":"sent","draft":false,"open":false}"#)
     #expect(AnalyticsEvent.planUnavailable(reason: "agent", at: .menu).name == "plan_unavailable")
     #expect(try json(.planUnavailable(reason: "temp_folder", at: .command)) == #"{"at":"command","reason":"temp_folder"}"#)
     #expect(AnalyticsEvent.draftFilesRestoreFailed(files: 2).name == "draft_files_restore_failed")
     #expect(try json(.draftFilesRestoreFailed(files: 2)) == #"{"files":2}"#)
     #expect(AnalyticsEvent.channelVersionRefused(needs: .host).name == "channel_version_refused")
+    // A cloud update that never landed (#802) says only that it stalled.
+    #expect(AnalyticsEvent.cloudUpdateStalled.name == "cloud_update_stalled")
+    #expect(try json(.cloudUpdateStalled) == "{}")
     #expect(try json(.channelVersionRefused(needs: .init(.updateHost(version: nil, minimum: "2.58.1")))) == #"{"needs":"host"}"#)
     #expect(try json(.channelVersionRefused(needs: .init(.updateApp(minimum: "3.0.0")))) == #"{"needs":"app"}"#)
     #expect(AnalyticsEvent.PairingFailure(HostError.versionRefused(.updateHost(version: nil, minimum: "2.58.1"))) == .outdatedHost)
@@ -106,6 +112,10 @@ import Testing
     #expect(AnalyticsEvent.imagePreviewOpened.name == "image_preview_opened")
     #expect(try json(.detailsPageOutOfView) == "{}")
     #expect(AnalyticsEvent.detailsPageOutOfView.name == "details_page_out_of_view")
+    #expect(try json(.chatScrollUndone) == "{}")
+    #expect(AnalyticsEvent.chatScrollUndone.name == "chat_scroll_undone")
+    #expect(try json(.agentBrowsed(.left)) == #"{"outcome":"left"}"#)
+    #expect(AnalyticsEvent.agentBrowsed(.left).name == "agent_browsed")
     #expect(AnalyticsEvent.imagePreviewAction(.zoom, from: .viewer).name == "image_preview_action")
     #expect(try json(.connectorDetailOpened(.chat, state: .needsRuntime)) == #"{"from":"chat","state":"needs_runtime"}"#)
     #expect(try json(.connectorConnectTapped(.extensions, step: .signIn)) == #"{"from":"extensions","step":"sign_in"}"#)
@@ -125,6 +135,21 @@ import Testing
     // Google Search adds whether it was on and how many answers used it, never the query.
     #expect(try json(.voiceCallQuality(.gemini, readyMs: 900, reconnects: 0, stuck: .none, failure: .none, searches: 2))
         == #"{"engine":"gemini","failure":"none","google_search":true,"ready_ms":900,"reconnects":0,"searches":2,"stuck":"none"}"#)
+    // On-device speech: `engine` only once a language was heard, `error` only when it failed; never the language or words.
+    #expect(try json(.onDeviceSpeech(.call, engine: "speech_transcriber", failure: nil))
+        == #"{"engine":"speech_transcriber","outcome":"done","use":"call"}"#)
+    #expect(try json(.onDeviceSpeech(.dictation, engine: nil, failure: "offline"))
+        == #"{"error":"offline","outcome":"failed","use":"dictation"}"#)
+    #expect(try json(.onDeviceSpeech(.call, engine: "speech_transcriber", failure: nil, lastWordsMissing: true))
+        == #"{"engine":"speech_transcriber","last_words_missing":true,"outcome":"done","use":"call"}"#)
+    #expect(AnalyticsEvent.callPressIgnored(replaced: .stop).name == "call_press_ignored")
+    #expect(try json(.callPressIgnored(replaced: .stop)) == #"{"replaced":"stop"}"#)
+    #expect(try json(.speechModelDownload(engine: "dictation_transcriber", .installed, seconds: 9))
+        == #"{"engine":"dictation_transcriber","outcome":"installed","seconds":9}"#)
+    #expect(try json(.speechModelDownload(engine: "speech_transcriber", .failed("download"), seconds: 30))
+        == #"{"engine":"speech_transcriber","error":"download","outcome":"failed","seconds":30}"#)
+    #expect(AnalyticsEvent.onDeviceSpeech(.call, engine: nil, failure: nil).name == "on_device_speech")
+    #expect(AnalyticsEvent.speechModelDownload(engine: "", .cancelled, seconds: 0).name == "speech_model_download")
     #expect(try json(.linkOpened(.installCommand)) == #"{"link":"install_command"}"#)
     #expect(try json(.linkOpened(.installLink)) == #"{"link":"install_link"}"#)
     #expect(try json(.onboardingStepViewed(.choose)) == #"{"step":"choose"}"#)
@@ -152,6 +177,8 @@ import Testing
     #expect(AnalyticsEvent.CloudDeleteOutcome(CloudError(status: 503, code: "providerUnavailable")) == .failed)
     #expect(AnalyticsEvent.CloudRemoveOutcome(CloudError(status: 409, code: "conflict")) == .refused)
     #expect(AnalyticsEvent.CloudRemoveOutcome(URLError(.timedOut)) == .failed)
+    #expect(AnalyticsEvent.conversationUnfolded(.talks, count: 2).name == "conversation_unfolded")
+    #expect(try json(.conversationUnfolded(.records, count: 3)) == #"{"count":3,"what":"records"}"#)
     #expect(AnalyticsEvent.notificationOpened(.needsInput).name == "notification_opened")
     #expect(AnalyticsEvent.NotificationKind(category: "needsInput") == .needsInput)
     #expect(AnalyticsEvent.NotificationKind(category: "other") == nil)
@@ -331,4 +358,23 @@ import Testing
     encoder.outputFormatting = .sortedKeys
     let event = AnalyticsEvent.signInFailed(.apple, reason: .error, cause: .refused)
     #expect(String(decoding: try encoder.encode(event.properties), as: UTF8.self) == #"{"cause":"refused","provider":"apple","reason":"error"}"#)
+}
+
+@Test func onlyAScrollLateMoreThanTheEyeForgivesCountsAsAStutter() throws {
+    typealias Stutter = AnalyticsEvent.ScrollStutter
+    #expect(Stutter(late: 0.5, of: 0.9) == nil, "too short to say")
+    #expect(Stutter(late: 0.01, of: 2) == nil)
+    #expect(Stutter(late: 0.04, of: 2) == .over10)
+    #expect(Stutter(late: 0.2, of: 2) == .over50)
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    let stuttered = AnalyticsEvent.chatScrollStuttered(.over10, working: true)
+    #expect(stuttered.name == "chat_scroll_stuttered")
+    #expect(String(decoding: try encoder.encode(stuttered.properties), as: UTF8.self) == #"{"late":"over_10","working":true}"#)
+    let lightened = AnalyticsEvent.glassLightened(.batterySaver)
+    #expect(lightened.name == "glass_lightened")
+    #expect(String(decoding: try encoder.encode(lightened.properties), as: UTF8.self) == #"{"reason":"battery_saver"}"#)
+    let moved = AnalyticsEvent.chatPictureMoved(.unknown)
+    #expect(moved.name == "chat_picture_moved")
+    #expect(String(decoding: try encoder.encode(moved.properties), as: UTF8.self) == #"{"size":"unknown"}"#)
 }

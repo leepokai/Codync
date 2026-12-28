@@ -102,7 +102,7 @@ test('the Update badge clicked during an automatic download restarts once it fin
   assert.equal(f.calls.install, 1)
 })
 
-test('another device asking this computer to update downloads the release and restarts into it once no bot is working', async () => {
+test('another device asking this computer to update downloads the release and restarts into it once that interrupts no bot', async () => {
   const f = updaterFixture({ prefs: { updatesAutoDownload: false } })
   let upToDate = 0
   f.updates.on('upToDate', () => upToDate++)

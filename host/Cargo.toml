@@ -1,6 +1,6 @@
 [package]
 name = "codync-host"
-version = "2.65.0"
+version = "2.67.0"
 edition = "2024"
 # iroh (codync-network) needs 1.91.
 rust-version = "1.91"
@@ -11,7 +11,7 @@ repository = "https://github.com/leepokai/Codync"
 
 # The agent, memory and network crates build here; memory is mirrored to its own repository (docs/design/bot-memory.md#packaging).
 [workspace]
-members = ["crates/agent", "crates/computer", "crates/handoff-derive", "crates/memory", "crates/network", "crates/sandbox", "crates/screen-protocol", "tests/common"]
+members = ["crates/agent", "crates/browser", "crates/computer", "crates/handoff-derive", "crates/memory", "crates/network", "crates/sandbox", "crates/screen-protocol", "tests/common"]
 # Patched dependencies (`[patch.crates-io]` below) build as they are, outside the workspace rules.
 exclude = ["vendor"]
 
@@ -19,10 +19,14 @@ exclude = ["vendor"]
 anyhow = "1.0.104"
 axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
+# A folder held open: what is done through it stays in it, whatever its path leads to meanwhile.
+cap-fs-ext = "4.0.3"
+cap-std = "4.0.3"
 chacha20poly1305 = "0.11.0"
-chrono = "0.4.45"
+chrono = { version = "0.4.45", features = ["unstable-locales"] }
 chrono-tz = "0.10.4"
 codync-agent = { path = "crates/agent", features = ["usage"] }
+codync-browser = { path = "crates/browser" }
 codync-computer = { path = "crates/computer" }
 codync-handoff-derive = { path = "crates/handoff-derive" }
 codync-mem = { path = "crates/memory" }
@@ -32,7 +36,7 @@ codync-screen-protocol = { path = "crates/screen-protocol" }
 # on the crate's default), rustls has no default provider, so `main` installs one.
 codync-network = { path = "crates/network", default-features = false, features = ["tls-aws-lc-rs"] }
 clap = { version = "4.6.7", features = ["derive", "env"] }
-croner = "3"
+croner = "5"
 crossterm = { version = "0.29", features = ["event-stream"] }
 dirs = "7.0.0"
 # A real path without Windows' `\\?\` prefix, as other programs key folders (Codex's trusted projects).
@@ -57,43 +61,51 @@ rusqlite = { version = "0.41.0", features = ["bundled"] }
 rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std", "prefer-post-quantum"] }
 semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = { version = "1.0.151", features = ["preserve_order"] }
+serde_json = { version = "1.0.151", features = ["preserve_order", "float_roundtrip"] }
 sha2 = "0.11.0"
 hmac = "0.13.0"
 # Already built for reqwest's URL handling; the TUI folds accents out of section names to sort them.
 # Walks a remote folder for another computer's bot (`remote_work::files`), `.gitignore` respected, as ripgrep does.
 ignore = "0.4"
-icu_normalizer = { version = "2.3.0", default-features = false, features = ["compiled_data"] }
+# 2.0, not newer: boa_engine 0.21 requires icu_normalizer ~2.0.
+icu_normalizer = { version = "2.0", default-features = false, features = ["compiled_data"] }
 shlex = "2.0.1"
 tar = "0.4.46"
 tokio = { version = "1.53.1", features = ["full"] }
 tokio-stream = { version = "0.1.19", features = ["sync"] }
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
+# Already built for axum; forwards requests from the startup gate to the API (`api::startup`).
+tower = { version = "0.5.3", default-features = false, features = ["util"] }
 toml_edit = { version = "0.25.15", default-features = false, features = ["parse", "display"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 unicode-width = "0.2"
+# Bare web addresses in a reply (the terminal UI underlines them), with GFM's trailing punctuation rule.
+linkify = "0.12.0"
 url = "2.5.8"
 uuid = { version = "1.26.1", features = ["v4", "v7"] }
 x-wing = "0.1.1"
 
 zeroize = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
-resvg = { version = "0.49", default-features = false }
+resvg = { version = "0.51", default-features = false }
 zip = { version = "9.2.0", default-features = false, features = ["deflate"] }
 listeners = "0.6.1"
 mdns-sd = "0.21.7"
-boa_engine = { version = "0.20" }
-boa_parser = "0.20"
-boa_ast = "0.20"
-boa_interner = "0.20"
+boa_engine = "0.21.1"
+boa_parser = "0.21.1"
+boa_ast = "0.21.1"
+boa_interner = "0.21.1"
 
 [dev-dependencies]
 codync-agent = { path = "crates/agent", features = ["test-support", "usage"] }
+codync-network = { path = "crates/network", default-features = false, features = ["test-support"] }
 common = { package = "codync-test-support", path = "tests/common" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3.6.3", features = ["apple-native"] }
+# Copying a file at no cost in space (src/chat/work/fill.rs) and where an open file is (src/opened.rs).
+rustix = { version = "1.1.6", features = ["fs"] }
 # Checking the code signature of the process on screen.sock (src/screen/peer.rs).
 security-framework = "3.7"
 core-foundation = "0.10"
@@ -107,7 +119,7 @@ keyring = { version = "3.6.3", features = ["windows-native"] }
 windows-registry = "0.6.1"
 # A project's folder linked into a bot's folder without Developer Mode (agent/project_settings/links.rs).
 junction = { version = "2.1.0", default-features = false }
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_Security", "Win32_System_SystemInformation"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_Security", "Win32_System_SystemInformation", "Win32_Storage_FileSystem"] }
 
 [lints]
 workspace = true

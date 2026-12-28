@@ -142,6 +142,11 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         }
         "updateBot" => Event::BotUpdated,
         "reorderBots" => Event::BotsReordered,
+        "setLead" | "removeLead" => {
+            p.insert("action".into(), (if method == "setLead" { "picked" } else { "removed" }).into());
+            p.insert("outcome".into(), "changed".into());
+            Event::LeadChanged
+        }
         "renameSection" => {
             // Whether it took the section away; the names never leave the computer.
             p.insert("removed".into(), b["to"].as_str().is_none_or(|t| t.trim().is_empty()).into());
@@ -187,6 +192,7 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         // Never the name: only how long it is.
         "renameWork" => {
             p.insert("length".into(), b["title"].as_str().map_or(0, |t| t.trim().chars().count()).into());
+            p.insert("by".into(), "user".into());
             Event::ThreadRenamed
         }
         // Send now and Remove on a message that waits in a task's thread.
@@ -299,8 +305,10 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         "chatCall" if b["name"] == "send_file" && b["arguments"]["text"].is_string() => Event::VoiceNoteSent,
         // A bot's message quoting another (`reply_to`; a quoted voice note counts as the voice note); never the id.
         "chatCall"
-            if matches!(b["name"].as_str(), Some("send_message" | "send_file"))
-                && crate::chat::outbox::reply_to(&b["arguments"]).is_some() =>
+            if (b["name"] == "send_file" && crate::chat::outbox::reply_to(&b["arguments"]).is_some())
+                || (b["name"] == "send_message"
+                    && b["arguments"]["to"] == "user"
+                    && b["arguments"]["quote"].is_string()) =>
         {
             p.insert("tool".into(), (if b["name"] == "send_file" { "file" } else { "message" }).into());
             Event::BotQuoted
@@ -344,7 +352,10 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             Event::LoginProfileChanged
         }
         // Choices are counted by the actor after publication/delivery, including legacy text replies.
-        "installHostUpdate" => Event::HostUpdateInstalled,
+        "installHostUpdate" => {
+            p.insert("keeps_work".into(), crate::agent::shim::shim().is_some().into());
+            Event::HostUpdateInstalled
+        }
         // Never the computer's name, the connector's address or the invite.
         "networkCreate" | "networkJoin" => {
             p.insert("via".into(), (if method == "networkCreate" { "create" } else { "invite" }).into());
@@ -407,6 +418,14 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     let is = turbo(&after, after.thread_mode.as_deref());
                     if fields.iter().any(|f| f == "threadMode") && was != is {
                         p.insert("threadTurbo".into(), is.into());
+                    }
+                    // *Compact while idle*'s time (minutes) and size (tokens): the user's own, or the recommended again.
+                    let own = |picked: Option<u64>| picked.map_or_else(|| "recommended".into(), Value::from);
+                    if after.idle_compaction_after != row.config.idle_compaction_after {
+                        p.insert("idleCompactionAfter".into(), own(after.idle_compaction_after.map(u64::from)));
+                    }
+                    if after.idle_compaction_size != row.config.idle_compaction_size {
+                        p.insert("idleCompactionSize".into(), own(after.idle_compaction_size));
                     }
                 }
                 // Which kind of threshold the user picked, never its size.
@@ -509,8 +528,8 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
 
 /// What only the answer tells: how many connectors or bots an import added, whether a Composio app is
 /// connected yet (its sign-in is polled until the connection is active), whether a published
-/// artifact's card went into its bot's chat, whether a connector edit needed a check, and whether a follow-up was
-/// still there to cancel. `None`: not an event.
+/// artifact's card went into its bot's chat, whether a connector edit needed a check, whether a follow-up was
+/// still there to cancel, and whether the bot asked to give up the lead role still had it. `None`: not an event.
 pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Option<Map<String, Value>> {
     match event {
         Event::ConnectorsImported => {
@@ -586,6 +605,8 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
             }
             p.insert("tools".into(), answer["error"].is_null().into());
         }
+        // Another app picked a different lead first: nothing was taken away.
+        Event::LeadChanged if answer["removed"] == false => return None,
         // A follow-up that began or was cancelled before the user's ✕ arrived: nothing was dropped.
         Event::FollowUpCancelled if answer["gone"] == true => return None,
         // A login profile's check that still finds it signed out is no sign-in.
@@ -606,7 +627,7 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
 
 /// What a failed call reports: a `network*` call's failure keeps what it was (`via` or
 /// `action`) as `network_failed` with `stage` `action`, a registry or custom connector install as `connector_install_failed`, a connector edit, a login profile, a voice server, a voice request (`voice_request_failed`), a team
-/// change, an artifact publish and a message to a task's thread report their category and a credentials reset or a computer rename `other`, never the message; other
+/// change, a change of lead, an artifact publish and a message to a task's thread report their category and a credentials reset or a computer rename `other`, never the message; other
 /// failures report nothing.
 pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) -> Option<(Event, Map<String, Value>)> {
     match event {
@@ -634,14 +655,17 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
         }
         // A login profile's `in_use` (removing one bots still run on), `unsupported` (an account for an agent that
         // keeps one sign-in).
-        // `read_only`: a routine's run or another bot's request. `not_started`, `gone`: no thread to write to.
+        // `read_only`: a plan thread's permissions. `not_started`, `gone`: no thread to write to.
         // `unsupported`: a quote or a call.
         // `not_installed`, `signed_out`: a thread switched to an agent or login that can't run it.
         // `empty`, `too_long`: the name it was given.
         // An artifact's `input` (no path or title), `unknown_artifact` (an id it doesn't have), `unreadable` (the HTML
         // file).
         // A voice request's `timeout`, `unreachable`, `busy` (503 or 429), `refused` (another error).
+        // A host update's `bot_working`, `setup_running` (`hub::cut_off::CutOff`): what it would cut off.
         Event::LoginProfileChanged
+        | Event::HostUpdateInstalled
+        | Event::LeadChanged
         | Event::WorkMessaged
         | Event::ThreadModelSwitched
         | Event::ThreadOptionsSet

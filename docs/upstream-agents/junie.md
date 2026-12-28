@@ -1,3 +1,7 @@
+---
+description: Read when a bot on Junie misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # Junie
 
 What Codync works around in Junie (`junie --acp=true`). Rows follow [upstream agent bugs](README.md).

@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { whereLine, wherePath, type WhereLine, type WorkTask } from '@shared/work'
 import { Icon } from '../../components/Icon'
 import { HStack } from '../../components/Stack'
@@ -17,9 +18,9 @@ export function WorkWhere({ where }: { where: WhereLine }) {
   const text = where.kind === 'own' ? tr(where.text) : where.text
   const cut = where.kind === 'folder' ? Math.max(text.lastIndexOf('/'), text.lastIndexOf('\\')) : -1
   return (
-    <HStack as="span" gap={4} shrink className="work-where">
+    <HStack as="span" gap={4} className="work-where">
       <Icon name={where.kind === 'branch' ? 'arrow.triangle.branch' : 'folder'} size={10} color="var(--tertiary)" />
-      <HStack as="span" gap={0} shrink>
+      <HStack as="span" gap={0}>
         {cut > 0 ? <Text size="caption" tone="secondary" truncate className="work-where-lead">{text.slice(0, cut)}</Text> : null}
         <Text size="caption" tone="secondary" truncate className="work-where-end">{cut > 0 ? text.slice(cut) : text}</Text>
       </HStack>
@@ -37,7 +38,7 @@ export function WhereCopy({ task }: { task: WorkTask }) {
   const [copied, copy] = useCopied()
   if (!where || !path) return null
   return (
-    <button
+    <Action
       className="work-where-copy"
       title={tr('Copy path')}
       aria-label={`${tr('Copy path')}: ${path}`}
@@ -51,6 +52,6 @@ export function WhereCopy({ task }: { task: WorkTask }) {
       ) : (
         <WorkWhere where={where} />
       )}
-    </button>
+    </Action>
   )
 }

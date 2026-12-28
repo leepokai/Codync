@@ -15,6 +15,7 @@ public enum HostEvent: Sendable {
     /// An agent's model list the computer just read (`loginProfile` nil: the default login); no rev.
     case models(backend: String, loginProfile: String?, AgentModels)
     case screen(ScreenState)
+    case browser(BrowserState)
     /// An artifact published or renamed (the catch-up replays it too).
     case artifact(Artifact)
     /// For the voice of a call on this device (only the device holding the call receives it).
@@ -161,6 +162,10 @@ public struct HostClient: Sendable {
             return (try? d.decode(ThreadEntryWrap.self, from: data)).map { .threadEntry(thread: $0.thread, $0.entry) }
         case "usage":
             return (try? d.decode(UsageWrap.self, from: data)).map { .usage($0.usage) }
+        case "browser":
+            // Not worth a rewind: the next `hello` says it again.
+            struct BrowserWrap: Decodable { var browser: BrowserState }
+            return (try? d.decode(BrowserWrap.self, from: data)).map { .browser($0.browser) }
         case "screen":
             return (try? d.decode(ScreenWrap.self, from: data)).map { .screen($0.screen) }
         case "models":
@@ -353,6 +358,13 @@ public extension HostClient {
         return (res.botId, res.taskId)
     }
 
+    /// What `botId`'s task `taskId` was handed out with and what was said about it since; `opened` when its details
+    /// have just been opened.
+    func taskWords(botId: String, taskId: String, opened: Bool) async throws -> TaskWords {
+        struct Req: Encodable { var botId: String; var taskId: String; var opened: Bool }
+        return try await call("taskWords", Req(botId: botId, taskId: taskId, opened: opened))
+    }
+
     /// Plan task `taskId`'s plan: the latest, or `version`, with every version listed. Before its first save the host
     /// refuses with "no plan saved yet" (`PlanText.isNoPlanYet`).
     func readPlan(botId: String, taskId: String, version: Int? = nil) async throws -> PlanText {
@@ -498,6 +510,16 @@ public extension HostClient {
         return named.name
     }
 
+    /// Downloads the browser of this computer's bots, or tries that again.
+    func installBrowser() async throws {
+        let _: Empty = try await call("browserInstall", [String: String]())
+    }
+
+    /// Deletes what the bot kept in its browser.
+    func deleteBrowserData(botId: String) async throws {
+        let _: Empty = try await call("browserDeleteData", ["botId": botId])
+    }
+
     /// Whether a bot with a new message moves to the top of the roster.
     func setAutoOrder(_ enabled: Bool) async throws {
         let _: Empty = try await self.call("setAutoOrder", ["enabled": enabled])
@@ -526,6 +548,11 @@ public extension HostClient {
     /// The user makes this bot the lead, in place of the one before.
     func setLead(_ botId: String) async throws {
         let _: Empty = try await self.call("setLead", ["botId": botId])
+    }
+
+    /// The user takes the role from this bot, leaving the computer without a lead.
+    func removeLead(_ botId: String) async throws {
+        let _: Empty = try await self.call("removeLead", ["botId": botId])
     }
 
     /// Whether the bot's chat uses its default project's agent settings; `via` is `offer` from the chat's offer.

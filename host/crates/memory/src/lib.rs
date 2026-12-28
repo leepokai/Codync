@@ -12,6 +12,7 @@ pub mod evidence;
 pub mod files;
 pub mod legacy;
 pub mod opening;
+pub mod prompt_caches;
 pub mod schema;
 pub mod secrets;
 pub mod store;

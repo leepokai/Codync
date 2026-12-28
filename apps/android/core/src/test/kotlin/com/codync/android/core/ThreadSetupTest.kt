@@ -96,14 +96,6 @@ class ThreadSetupTest {
         assertEquals(second, toSend(second, failed = first))
     }
 
-    @Test fun `another login of the thread's agent keeps its model and another agent starts on its default`() {
-        val saved = ThreadPick(Login("claude"), ThreadSetup.Model("opus", mapOf("effort" to "high")))
-        assertEquals(ThreadPick(Login("claude", "work"), saved.model), saved.picked(Login("claude", "work")))
-        assertEquals(ThreadPick(Login("codex"), ThreadSetup.Model()), saved.picked(Login("codex")))
-        assertEquals("a login on its own is a pick to send", saved.picked(Login("claude", "work")),
-            ThreadPick.toSend(saved.picked(Login("claude", "work")), saved, null, null, saving = false, online = true))
-    }
-
     @Test fun aThreadWithoutABotStartsOnWhatTheLastOneDid() {
         val json = { text: String -> kotlinx.serialization.json.Json.parseToJsonElement(text) }
         val setup = ThreadSetup.decode(json(

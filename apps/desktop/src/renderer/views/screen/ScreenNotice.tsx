@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { Button, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { VStack } from '../../components/Stack'
@@ -27,9 +28,9 @@ export function ScreenPrompt({ kind, onClick, compact = false }: { kind: ScreenP
   const tr = useTr()
   const text = tr(PROMPTS[kind])
   return (
-    <button className={`screen-viewer-prompt${compact ? ' compact' : ''}`} aria-label={text} onClick={onClick}>
+    <Action className={`screen-viewer-prompt${compact ? ' compact' : ''}`} aria-label={text} onClick={onClick}>
       <Icon name="play.circle" size={compact ? 26 : 36} color="var(--text)" />
       <Text size={compact ? 'caption' : 'callout'} tone="secondary">{text}</Text>
-    </button>
+    </Action>
   )
 }

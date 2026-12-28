@@ -50,10 +50,14 @@ data class WorkWait(val kind: WaitKind, val ahead: Int = 1, val agent: String? =
 /**
  * How a thread is approved: the [mode] it works in on the agent it runs on (its bot's threads', or that agent's stand-in
  * for it; null: the agent's default), and whether it keeps any of its permissions, Fast mode or summarizing of its own
- * ([own]: started with them, or picked in its model panel) rather than its bot's threads'.
+ * ([own]: started with them, or picked in its model panel) rather than its bot's threads'. [waits]: its running turn works
+ * in [mode] while another one, picked since, waits for the next.
  */
 @Serializable
-data class ThreadPermissions(val mode: String? = null, val own: Boolean = false)
+data class ThreadPermissions(val mode: String? = null, val own: Boolean = false, val waits: ModeWaits? = null) {
+    /** The mode picked for it: the one that waits, else the one it works in. */
+    val picked: String? get() = if (waits != null) waits.next else mode
+}
 
 /**
  * The fallback step a thread runs on (its row's `fallback`, only while on one): the step, its agent, login and model, the
@@ -146,6 +150,9 @@ data class WorkTask(
     val cutIn: Boolean = false,
     val createdAt: Long = 0,
     val startedAt: Long? = null,
+    /** Since when it does what [activity] says (its turn's start, or its background work's), the working line's clock:
+     * not [startedAt], which counts the task's whole time (#1592). Null while nothing runs, and from an older host. */
+    val activeSince: Long? = null,
     val endedAt: Long? = null,
     /** What its thread reported, or why it failed. */
     val result: String = "",
@@ -161,6 +168,8 @@ data class WorkTask(
     val folder: String? = null,
     /** [folder] is the one Codync made for a thread without a bot, which reads "Own folder". False from an older host. */
     val ownFolder: Boolean = false,
+    /** How often something was said about it since it was handed out: its words ([TaskWords]) are read again as it grows. */
+    val later: Int = 0,
     /** The agent its thread runs on (a backend id); null for the bot's own, and from an older host. */
     val agent: String? = null,
     /** It takes one of the bot's seats, as the host says (a thread the user started takes none); null from an older host ([takesSeat]). */
@@ -235,8 +244,13 @@ data class WorkTask(
     /** It takes one of the bot's seats (`maxThreads`): the host's word, else a live task. */
     val takesSeat: Boolean get() = seat ?: status.live
 
-    /** The user may rename it: any thread, a routine's run too; not another bot's request, whose owner named it. */
-    val canRename: Boolean get() = source?.kind != SourceKind.Request
+    /** The user may rename it: any thread but another bot's request, whose owner named it. A routine's run only where the
+     *  host's routine runs take messages ([routineRunsTalk]): an older host refuses to rename one. */
+    fun canRename(routineRunsTalk: Boolean): Boolean = when (source?.kind) {
+        SourceKind.Routine -> routineRunsTalk
+        SourceKind.Request -> false
+        null -> true
+    }
 
     /** It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card. */
     val asksInChat: Boolean get() = status == WorkStatus.NeedsYou && wait?.kind != WaitKind.LimitReset
@@ -442,6 +456,8 @@ const val NO_BOT_GROUP = "bot:plain"
 /** One group of the Threads list; [title] is the folder's last name, the routine's, the bot's or the computer's; [rows],
  *  its [plans], then its [threads]. */
 data class ThreadGroup<T>(val key: String, val kind: ThreadGroupKind, val title: String, val rows: List<ThreadRow<T>>) {
+    /** Shows [title] as it is: a bot's, a folder's, a routine's or a computer's own name, not one of our words. */
+    val verbatim: Boolean get() = key != NO_BOT_GROUP && key != OWN_FOLDER_GROUP
     /** Its threads that aren't plans. */
     val threads: List<ThreadRow<T>> get() = rows.filter { it.task.kind != TaskKind.Plan }
     /** The key its Plans heading folds under, in the same set as its own. */
@@ -605,7 +621,10 @@ fun workActions(task: WorkTask, work: List<WorkTask>, maxThreads: Int?, slowNear
 enum class WhereKind(val symbol: String) { Folder("folder"), Branch("arrow.triangle.branch"), Own("folder") }
 
 /** Where a task's thread works, as its row and its thread's header say it: [text] after the symbol, and the full [path] a tap copies (null when the host didn't say). */
-data class WhereLine(val kind: WhereKind, val text: String, val path: String?)
+data class WhereLine(val kind: WhereKind, val text: String, val path: String?) {
+    /** Shows [text] as it is: a folder's or a branch's name, not "Own folder". */
+    val verbatim: Boolean get() = kind != WhereKind.Own
+}
 
 /** The branch of a thread in a worktree of its own, else the folder it works in, the computer's [home] as `~` ([homeRelative]); null for a task no thread has taken. */
 fun whereLine(task: WorkTask, home: String): WhereLine? {
@@ -656,31 +675,22 @@ data class ThreadTranscript(val told: Entry?, val rest: List<Entry>)
  *  of the user's. */
 val Entry.isToldToThread: Boolean get() = kind == "user" && (data.text("from") == "host" || data["mcp"] is JsonObject)
 
-/** [entries] without the messages taken back: the first thing the host told the thread, and the rest in order (what the host told it later stays in its place). */
+/** What the screens list of [entries] ([Entry.isShown]): the first thing the host told the thread, and the rest in order (what the host told it later stays in its place). */
 fun threadTranscript(entries: List<Entry>): ThreadTranscript {
-    val kept = entries.filterNot(Entry::isRemoved)
+    val kept = entries.filter(Entry::isShown)
     // Another thread's message, an outside app's or the chat's answer is never what it was told first, even where the
     // transcript starts with one.
     val told = kept.firstOrNull { it.isToldToThread && it.toldLine { phrase -> phrase }.isEmpty() }
-    return ThreadTranscript(told, kept.filterNot { it === told }.cardsLast())
+    return ThreadTranscript(told, kept.filterNot { it === told })
 }
 
-/** A plan thread's own choice cards still waiting for the user go after the other entries of the turn that posted them:
- *  the agent may go on after `request_decision`, and the card the user answers belongs at the bottom; an answered card
- *  stays before what its answer made. Entries keep their order otherwise (the
- *  desktop's `cardsLast`, iOS `cardsLast`). */
-fun List<Entry>.cardsLast(): List<Entry> {
-    val out = mutableListOf<Entry>()
-    var start = 0
-    while (start < size) {
-        var end = start + 1
-        while (end < size && this[end].turn == this[start].turn) end++
-        val (cards, rest) = subList(start, end).partition { it.isDecision && it.data.text("status") == "pending" }
-        out += rest + cards
-        start = end
-    }
-    return out
-}
+private val Entry.isPendingCard: Boolean get() = isDecision && data.text("status") == "pending" && !isRemoved
+
+/** The choice card a thread waits on: its task's card ([cardId]) among [chat]'s, else the latest of its [own]
+ *  transcript's (a plan thread's), while it is pending; a card taken back or answered is none (the desktop's
+ *  `waitingCard`, iOS `waitingCard`). The agent goes on after `request_decision`, so it is the thread's last row. */
+fun waitingCard(own: List<Entry>, chat: List<Entry>, cardId: String?): Entry? =
+    cardId?.let { id -> chat.firstOrNull { it.id == id && it.isPendingCard } } ?: own.lastOrNull { it.isPendingCard }
 
 /** A message of the user's that waits in the thread: what the host told it, the chat passing words on included, never does. */
 private val Entry.waitsInThread: Boolean get() = isQueued && !isToldToThread

@@ -1,10 +1,10 @@
 name: Desktop e2e
 
 # The desktop Playwright suite (apps/desktop/e2e) on a headless sandbox, as `after-code-change` runs it
-# (docs/guides/test-stack.md#in-ci): the host this commit builds, the stand-in agent CLIs, no window on
+# (docs/guides/test-stack/desktop.md#desktop-e2e-in-ci): the host this commit builds, the stand-in agent CLIs, no window on
 # the screen. Nightly on dev, by hand, and on PRs that change the desktop app or the host: after-code-change runs only a change's own specs
 # locally, so the whole suite has to meet it here. A PR into dev runs it on Linux; release PRs into main, the nightly and
-# manual runs on macOS (docs/guides/test-stack.md#macos-only-on-release-pull-requests). Windows runs beside them on
+# manual runs on macOS (docs/guides/test-stack/ci-jobs.md#macos-only-on-release-pull-requests). Windows runs beside them on
 # release PRs, the nightly and manual runs, and on a PR into dev that touches Windows (the `windows` job below).
 # Each OS is one call of desktop-e2e-platform.yml.
 on:
@@ -19,7 +19,7 @@ on:
   pull_request:
     # labeled: the ready-to-merge label starts a pull request's final run (final-run.yml).
     types: [opened, synchronize, reopened, labeled]
-    paths: ["apps/desktop/**", "host/**", ".github/workflows/desktop-e2e*.yml", "tools/ci-e2e-summary.mjs", "tools/ci-burn-in.mjs", "tools/ci-desktop-host.sh", "packaging/cua-driver/**"]
+    paths: ["apps/desktop/**", "apps/ios/Kit/Sources/CodyncUI/Resources/ArtifactPage/**", "docs/reference/fixtures/artifact-pages.json", "host/**", ".github/workflows/desktop-e2e*.yml", "tools/ci-e2e-summary.mjs", "tools/ci-burn-in.mjs", "tools/ci-desktop-host.sh", "packaging/cua-driver/**"]
 
 # A newer push to the same PR supersedes the run in progress; another label's run (which runs nothing) has a group of its
 # own, so it never cancels one.
@@ -55,7 +55,7 @@ jobs:
   # after-code-change's full tier names for Linux and Windows (tools/after-code-change/plan.mjs: the desktop main process
   # and preload, its packaging, the host's service, screen and shell), the host's binaries and the app's host check,
   # the cua-driver native-host.mjs bundles, the sandbox these specs run on, a file named for Windows, or Windows-only
-  # code (docs/guides/test-stack.md#windows-in-ci).
+  # code (docs/guides/test-stack/desktop.md#windows-in-ci).
   scope:
     needs: final
     if: needs.final.outputs.run == 'true'

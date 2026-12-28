@@ -46,6 +46,12 @@ extension BotStore {
     /// An artifact viewer's message box keeps its own draft, apart from the chat's.
     static func artifactDraftKey(_ artifact: Artifact) -> String { "\(artifact.botId)/artifact/\(artifact.id)" }
 
+    /// Whether a message about it was left unsent, words or files.
+    func hasArtifactDraft(_ artifact: Artifact) -> Bool {
+        let key = Self.artifactDraftKey(artifact)
+        return !composerDraft(for: key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !composerFiles(for: key).isEmpty
+    }
+
     /// Transfer to the outbox now; an eventual acknowledgement must not erase a newer draft.
     /// `draft`: whose draft it is (the chat's when nil). `replyTo`: the chat message it quotes. `thread`: the task's
     /// thread it goes to instead of the chat.
@@ -89,7 +95,7 @@ extension BotStore {
         // Shown at once; the computer's own quote replaces it.
         data.replyTo = replyTo
         if !files.isEmpty {
-            data.attachments = files.map { Attachment(id: $0.id.uuidString, name: $0.name, size: $0.byteCount) }
+            data.attachments = files.map(Attachment.init)
             outgoingFiles[nonce] = files
         }
         let local = Entry(
@@ -318,7 +324,8 @@ extension BotStore {
         attachmentCache(id).flatMap { try? Data(contentsOf: $0) }
     }
 
-    private static func attachmentCache(_ id: String) -> URL? {
+    /// Where this device keeps the bytes of a file it sent or showed.
+    static func attachmentCache(_ id: String) -> URL? {
         guard let uuid = UUID(uuidString: id) else { return nil }
         return URL.cachesDirectory.appending(path: "codync-attachments").appending(path: uuid.uuidString)
     }

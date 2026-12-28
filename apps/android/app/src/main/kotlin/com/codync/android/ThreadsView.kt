@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -205,7 +204,7 @@ private data object ThreadsPage
         ScrollEdge(Edge.Top, top + 64.dp)
         // The Bots tab's header: the title over how the shown computers are connected, then the computers to show, Search and New thread.
         val summary = connectionSummary(shown)
-        ListHeader(app, account, "Threads", summary.filled(tr(summary.template)), searching, query, { query = it }, { searching = false; query = "" },
+        ListHeader(app, account, "Threads", TitleLine.Words(summary.filled(tr(summary.template))), searching, query, { query = it }, { searching = false; query = "" },
             Modifier.statusBarsPadding()) {
             ComputerFilterHeader(filter.states, filter.hidden, filter.setHidden, filter.reconnect, filter.manage, options)
             HeaderButton("magnifyingglass", "Search") { searching = true }
@@ -214,15 +213,15 @@ private data object ThreadsPage
     }) {
         // An empty search keeps the list, as on the iPhone.
         if (searching && query.isNotBlank()) {
-            ThreadSearchResults(threadMatches(roster, { it.bot }, query, botStatus), top + 56.dp, bottomInset, line)
+            ThreadSearchResults(threadMatches(roster, { it.bot }, query, botStatus), top + GLASS_HEADER_HEIGHT + Space.s6, bottomInset, line)
             return@GlassStage
         }
         if (roster.none { it.bot.work.isNotEmpty() }) {
             EmptyState("checklist", "No threads right now", Modifier.fillMaxSize(), message = "Tasks your bots work on show up here.")
             return@GlassStage
         }
-        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(start = 20.dp, end = 20.dp, top = top + 64.dp, bottom = bottomInset),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(start = Space.s20, end = Space.s20, top = top + GLASS_HEADER_HEIGHT + Space.s14, bottom = bottomInset),
+            verticalArrangement = Arrangement.spacedBy(Space.s16)) {
             // Grouped by status, each heading also counts its threads.
             val counted = grouping == ThreadGrouping.Status
             if (sections.needsYou.isNotEmpty()) ThreadSection("Needs you", sections.needsYou.size.takeIf { counted }) {
@@ -243,7 +242,7 @@ private data object ThreadsPage
             if (sections.recent.isNotEmpty()) ThreadSection("Recent") {
                 val shown = if (more) sections.recent else sections.recent.take(SHOWN_RECENT)
                 for (row in shown) line(row, row.task.title, 0.dp, true)
-                if (sections.recent.size > shown.size) Text(tr("Show more"), Modifier.fillMaxWidth().plainButton { more = true }.padding(vertical = 10.dp),
+                if (sections.recent.size > shown.size) Text(tr("Show more"), Modifier.fillMaxWidth().plainButton { more = true }.padding(vertical = Space.s10),
                     style = Type.body, color = Palette.tertiary)
             }
         }
@@ -277,7 +276,7 @@ private data object ThreadsPage
         EmptyState("magnifyingglass", "No results", Modifier.fillMaxSize())
         return
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = topInset + 8.dp, bottom = bottomInset)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.s20, end = Space.s20, top = topInset + Space.s8, bottom = bottomInset)) {
         for (row in rows) line(row, row.task.title, 0.dp, true)
     }
 }
@@ -299,7 +298,7 @@ private fun kindTitle(kind: ThreadGroupKind) = when (kind) {
 /** A section of the list under [title], and with [count] how many threads it has (Group by status's headings). */
 @Composable private fun ThreadSection(title: String, count: Int? = null, rows: @Composable () -> Unit) {
     Column {
-        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp).semantics(mergeDescendants = true) { heading() }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = Space.s4).semantics(mergeDescendants = true) { heading() }, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Text(tr(title), Modifier.weight(1f), style = Type.caption, color = Palette.tertiary)
             if (count != null) Text("$count", style = Type.caption, color = Palette.tertiary)
         }
@@ -334,6 +333,10 @@ private object HeadingMarkReport {
     }
 }
 
+/** A group's rows start under its name, beside the face in its heading. */
+private val GROUP_FACE = 18.dp
+private val GROUP_INDENT = GROUP_FACE + Space.s8
+
 /** A group's heading, which folds its rows; folded, it still shows the highest dot of the user's threads in it, else the highest status its rows show. A routine's runs read by when they started. */
 @Composable private fun ThreadGroupRows(group: ThreadGroup<WorkingBot>, foldedKeys: Set<String>, line: @Composable (ThreadRow<WorkingBot>, String, Dp, Boolean) -> Unit,
     toggle: (String) -> Unit) {
@@ -347,23 +350,23 @@ private object HeadingMarkReport {
     LaunchedEffect(heading?.mark) { heading?.let { HeadingMarkReport.report(it.mark, it.from) } }
     // UI tests find the heading's mark by the heading.
     Row(Modifier.fillMaxWidth().plainButton(action = { toggle(group.key) }).semantics { testTagsAsResourceId = true }
-        .testTag(heading?.let { "heading-${it.mark.accessibilityId}" } ?: "heading").padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        .testTag(heading?.let { "heading-${it.mark.accessibilityId}" } ?: "heading").padding(vertical = Space.s8), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         when (group.kind) {
-            ThreadGroupKind.Bot -> if (plain) Symbol("app.dashed", size = 18.dp, tint = Palette.secondary)
-                else BotAvatar(first.bot, first.state.bots, 18.dp, animated = false)
+            ThreadGroupKind.Bot -> if (plain) Symbol("app.dashed", size = GROUP_FACE, tint = Palette.secondary)
+                else BotAvatar(first.bot, first.state.bots, GROUP_FACE, animated = false)
             ThreadGroupKind.Folder -> Symbol("folder", size = 14.dp, tint = Palette.secondary)
             ThreadGroupKind.Routine -> Symbol("clock", size = 14.dp, tint = Palette.secondary)
             ThreadGroupKind.Computer -> Symbol("desktopcomputer", size = 14.dp, tint = Palette.secondary)
         }
-        Text(if (plain || group.key == OWN_FOLDER_GROUP) tr(group.title) else group.title, Modifier.weight(1f), style = Type.subheadline.semibold, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(if (group.verbatim) group.title else tr(group.title), Modifier.weight(1f), style = Type.subheadline.semibold, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         heading?.let { ThreadMarkView(it.mark) }
         Symbol("chevron.down", Modifier.rotate(turn), size = 12.dp, tint = Palette.tertiary)
     }
     if (folded) return
-    val translate = translator()
+    val format = appFormat()
     val named = { row: ThreadRow<WorkingBot> ->
-        if (group.kind == ThreadGroupKind.Routine) RelativeTime.separator(row.task.createdAt, translate("Today"), translate("Yesterday")) else row.task.title
+        if (group.kind == ThreadGroupKind.Routine) format.separator(row.task.createdAt) else row.task.title
     }
     // Its plans first, apart above its other threads under a small Plans heading; their rows unmarked there.
     val plans = group.plans
@@ -371,19 +374,19 @@ private object HeadingMarkReport {
         val plansFolded = group.plansKey in foldedKeys
         val plansState = tr(if (plansFolded) "Collapsed" else "Expanded")
         val plansTurn by animateFloatAsState(if (plansFolded) -90f else 0f, Motion.layout(), label = "PlansChevron")
-        Row(Modifier.fillMaxWidth().plainButton(action = { toggle(group.plansKey) }).padding(start = 26.dp, top = 2.dp, bottom = 2.dp)
+        Row(Modifier.fillMaxWidth().plainButton(action = { toggle(group.plansKey) }).padding(start = GROUP_INDENT, top = Space.s2, bottom = Space.s2)
             .semantics { heading(); stateDescription = plansState },
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
             Text(tr("Plans"), style = Type.caption, color = Palette.tertiary)
             // Folded, it still says what is new in its plans, as a folded group's heading does.
             if (plansFolded) group.foldedPlans?.let { ThreadMarkView(it.mark) }
             Symbol("chevron.down", Modifier.rotate(plansTurn), size = 9.dp, tint = Palette.tertiary)
         }
-        if (!plansFolded) for (row in plans) line(row, named(row), 26.dp, false)
+        if (!plansFolded) for (row in plans) line(row, named(row), GROUP_INDENT, false)
         // A small gap sets its other threads apart below.
-        if (group.threads.isNotEmpty()) Spacer(Modifier.height(8.dp))
+        if (group.threads.isNotEmpty()) Spacer(Modifier.height(Space.s8))
     }
-    for (row in group.threads) line(row, named(row), 26.dp, true)
+    for (row in group.threads) line(row, named(row), GROUP_INDENT, true)
 }
 
 /**
@@ -411,16 +414,17 @@ private object HeadingMarkReport {
     }
     val openChat = { if (task.asksInChat) store.openCard(bot.id, task) else store.openBot(bot.id) }
     val switchBack = task.fallback?.let { fallback ->
-        StatusAction(fill("Switch back to {agent}", "agent" to backendName(of.state, fallback.head.agent))) { store.switchBack(bot.id, task.id) }
+        StatusAction(fill(tr("Switch back to {agent}"), "agent" to backendName(of.state, fallback.head.agent))) { store.switchBack(bot.id, task.id) }
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).contextActions(onClick = open) {
         threadMenuItems(task, bot, ThreadMenuActions(enabled, openThread = showThread.takeIf { task.thread != null }, openChat = openChat,
             rename = { name(Naming("Rename thread", task.title) { store.renameWork(bot.id, task.id, it) }) }.takeIf { of.state.renamesThreads },
+            routineRunsTalk = of.state.routineRunsTalk,
             openLink = { url -> uri.open(url, OutboundLink.PullRequest) }, run = { store.runWork(it, task, bot, ask) { store.openDetails(bot.id, DetailsTab.Settings) } },
             home = of.state.home, copy = { text -> context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Codync", text)) },
             switchBack = switchBack))
     // The row is one element, so UI tests find its mark by the row.
-    }.semantics { testTagsAsResourceId = true }.testTag(row.mark?.accessibilityId ?: "thread-row").padding(start = indent), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    }.semantics { testTagsAsResourceId = true }.testTag(row.mark?.accessibilityId ?: "thread-row").padding(start = indent), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         // The coding agent it runs on; its place kept without one, so titles line up.
         Box(Modifier.size(16.dp)) { task.agentOf(bot)?.let { AgentIcon(agentRegistry(of.state, it), 16.dp) } }
         task.fallback?.let { FallbackMark(it.headBack) }

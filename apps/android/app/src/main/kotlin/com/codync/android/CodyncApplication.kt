@@ -16,4 +16,9 @@ class CodyncApplication : Application() {
         LocalCloud.allowed = BuildConfig.DEBUG
         ThreadsLayout.moveByStatus(this)
     }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_BACKGROUND) ChatPictures.trim()
+    }
 }

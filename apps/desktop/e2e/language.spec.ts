@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { attach, openGeneralSettings } from './sandbox.ts'
+import { api, attach, echoBot, openGeneralSettings, rosterRow, withPrefs } from './sandbox.ts'
 
 test('choosing Italiano translates the interface', async () => {
   const { browser, page } = await attach()
@@ -16,6 +16,22 @@ test('choosing Italiano translates the interface', async () => {
   } finally {
     await page.evaluate(() => localStorage.removeItem('appLanguage'))
     await page.reload()
+    await browser.close()
+  }
+})
+
+test("a group chat's row counts its bots in the app's language", async () => {
+  const { browser, page } = await attach()
+  const restore = await withPrefs(page, { appLanguage: 'zh-Hant' })
+  const made: string[] = []
+  try {
+    const name = `Crew ${Date.now()}`
+    for (const member of ['one', 'two']) made.push((await echoBot(page, `${name} ${member}`)).id)
+    made.push((await api<{ bot: { id: string } }>(page, 'createBot', { name, kind: 'group', members: [...made] })).bot.id)
+    await expect(rosterRow(page, name)).toContainText('2 個 Bot')
+  } finally {
+    for (const botId of made.reverse()) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await restore()
     await browser.close()
   }
 })

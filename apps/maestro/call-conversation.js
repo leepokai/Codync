@@ -23,7 +23,7 @@ if (typeof CLEANUP !== 'undefined') {
 } else {
   const name = `Call check ${Math.random().toString(36).slice(2, 6)}`
   const bot = api('createBot', {
-    name, avatarColor: 'black', avatarShape: 'blob', backend: 'claude', cwd: '/tmp', connectors: [], skills: [],
+    name, avatarColor: 'black', avatarShape: 'blob', backend: 'custom', command: 'unused', cwd: '/tmp', connectors: [], skills: [],
   }).bot
   endedCall(bot.id, 3, [])
   endedCall(bot.id, 16, [

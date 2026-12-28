@@ -28,6 +28,13 @@ test('another program answering on the port is port_taken, not no_answer', () =>
   assert.equal(hostProblem(facts({ probe: healthProbe(200, { status: 'ok' }) }))?.reason, 'port_taken', 'an answer without a computer id')
 })
 
+test('a host still starting is starting, not no_answer or port_taken', () => {
+  const probe = healthProbe(503, { starting: true })
+  assert.deepEqual(probe, { kind: 'starting' })
+  assert.deepEqual(pick(hostProblem(facts({ probe }))), { stage: 'not_responding', reason: 'starting' })
+  assert.equal(healthProbe(503, { starting: false }).kind, 'notHost', 'only the host’s own starting answer counts')
+})
+
 test('an unreadable token is token_unreadable', () => {
   assert.deepEqual(pick(hostProblem(facts({ token: null }))), { stage: 'not_responding', reason: 'token_unreadable' })
 })

@@ -1,6 +1,6 @@
 # Computer use and remote screen, split
 
-Proposed 2026-12-12; the maintainer asked for all of it on 2026-12-19. Phase 0 (the spike) ran that day: [what it found](#phase-0-what-the-spike-found) changed the portal part below. **Built**, all phases but publishing the crate ([decision 4](#decisions)); how it works now is in [computer use](../features/computer-use.md) and [remote screen](../features/remote-screen.md), and this page stays as the record of why. Before it, one helper, Codync Screen, did two different jobs on Linux and macOS, and the host tied them together with one switch. This plan pulled them apart:
+Proposed 2026-12-12; approved in full on 2026-12-19. Phase 0 (the spike) ran that day: [what it found](#phase-0-what-the-spike-found) changed the portal part below. **Built**, all phases but publishing the crate ([decision 4](#decisions)); how it works now is in [computer use](../features/computer-use.md) and [remote screen](../features/remote-screen.md), and this page stays as the record of why. Before it, one helper, Codync Screen, did two different jobs on Linux and macOS, and the host tied them together with one switch. This plan pulled them apart:
 
 - **A. Computer use**: bots control the computer. Light: one screenshot at a time, click and type, the focused field, a window or accessibility tree.
 - **B. Remote screen**: people view and control the computer from a phone or the desktop app. Heavy: live capture, H.264 encoding, WebRTC (GStreamer and PipeWire on Linux, ScreenCaptureKit and VideoToolbox on macOS).
@@ -180,7 +180,7 @@ Decided: 1, falling back to "unsupported, too old a system" below glibc 2.34 (wh
 - `schema.json`: written from the types (`UPDATE_SCHEMA=1 cargo test -p codync-screen-protocol`), unknown fields refused; a test fails when it's old. Only the Swift tests read it.
 - `protocol` in `status` (1; a helper that names none, as Codync Screen does, speaks 1). The host treats a helper of another one as having no grants and says so in `host.log`; the [capability model](#capability-model) turns that into a reason people see.
 - At run time both sides ignore fields they don't know, so an installed helper with one more field keeps working; the strictness is in the tests.
-- Codync Screen's program is unchanged (macOS stays as it is), so it still reads `[String: Any]`. `apps/screen-macos-tests/Tests/ProtocolTests.swift` checks the candidates and refusals it sends against the schema and reads the host's requests from the fixtures. Its `status`, `session` and `stats` are built next to WebRTC and AppKit, outside that package: their fixtures are copies of what it sends, checked by walking the real app. The tests run in `screen-macos.yml`, which like every macOS job runs on release pull requests ([why](../guides/test-stack.md#macos-only-on-release-pull-requests)); a change to the crate triggers it there, and `screen-linux.yml` on every pull request.
+- Codync Screen's program is unchanged (macOS stays as it is), so it still reads `[String: Any]`. `apps/screen-macos-tests/Tests/ProtocolTests.swift` checks the candidates and refusals it sends against the schema and reads the host's requests from the fixtures. Its `status`, `session` and `stats` are built next to WebRTC and AppKit, outside that package: their fixtures are copies of what it sends, checked by walking the real app. The tests run in `screen-macos.yml`, which like every macOS job runs on release pull requests ([why](../guides/test-stack/ci-jobs.md#macos-only-on-release-pull-requests)); a change to the crate triggers it there, and `screen-linux.yml` on every pull request.
 
 ## Capability model
 
@@ -222,7 +222,7 @@ Every client in the same change (iOS, Android, desktop on macOS/Linux/Windows, T
 
 ## Phases
 
-Each phase is its own PR into `dev`, through after-code-change, built in this order; the whole plan is built, none of it left as a follow-up. `host/src/screen/` and `apps/screen-*` are the full [tier](../guides/after-code-change.md#tiers) (the macOS and Linux Playwright suites here, Windows in CI), so every phase but 0 walks all three systems.
+Each phase is its own PR into `dev`, through after-code-change, built in this order; the whole plan is built, none of it left as a follow-up. `host/src/screen/` and `apps/screen-*` are the full [tier](../guides/after-code-change/tiers-and-tests.md#tiers) (the macOS and Linux Playwright suites here, Windows in CI), so every phase but 0 walks all three systems.
 
 | PR | Phase | Waits for | Risk |
 | --- | --- | --- | --- |
@@ -240,7 +240,7 @@ Each phase is its own PR into `dev`, through after-code-change, built in this or
 
 **2. The crate (Built).** `host/crates/computer` has `session`, `cua`, `atspi` and `uia`; `input` and `portal` come with the phases that need them. The host keeps `session(bot)`, the policy and, on macOS, the relay: its `Screen` implements the crate's `Driver` trait over screen.sock. The trait has the two calls a driver answers (`list`, `call`) instead of one method with free parameters, so the crate needs no protocol type and a daemon and a relay look the same to it. No file under `apps/screen-macos/` changed.
 
-- Security checks and their tests after the move: both ends of screen.sock (`screen/peer.rs`, `apps/screen-linux/src/peer.rs`, `apps/screen-macos-tests`); the driver's endpoint, only this user's (`cua/daemon.rs`); **Use the computer** and plan threads (`screen/computer.rs`); takeover and one bot at a time (`screen/lock.rs`); `type_login`'s site and password-field checks (`screen/login.rs`) and what makes a field unreadable (`atspi/tree.rs`).
+- Security checks and their tests after the move: both ends of screen.sock (`screen/peer.rs`, `apps/screen-linux/src/peer.rs`, `apps/screen-macos-tests`); the driver's endpoint, only this user's (`cua/daemon.rs`); **Use the computer** and plan threads (`screen/computer.rs`); takeover and one bot at a time (`screen/lock.rs`); `type_login`'s site and password-field checks (`screen/login.rs`) and what makes a field unreadable (`atspi/focus.rs`, `atspi/page.rs`, `atspi/tree.rs`).
 
 **3. Capability model (Built).** Host computes and sends `capabilities`; all clients and the TUI show the two rows; user manual updated.
 
@@ -258,7 +258,7 @@ Each phase is its own PR into `dev`, through after-code-change, built in this or
 - 5a (Built): releases build `codync-screen` on `ubuntu-22.04` and `ubuntu-22.04-arm` with gstreamer-webrtc's `v1_20`, and `screen-linux.yml` tests it on 22.04 and 24.04. `send_string` replaced the one 1.22 call, so a failed reply on the data channel is no longer logged; the test of the selected pair is skipped below 1.22.
 - 5b (Built): `install.sh` runs the installed helper's `--check` and says what Remote screen lacks here (the package, GStreamer itself, or a newer system) without failing (`tools/install-sh-test.mjs`); Homebrew says it in its caveats; an update already went on without a helper in the archive or one it couldn't replace. Skipping the install where it can't run, the first idea, would have hidden the reason from the apps and needed a second install once GStreamer is there.
 
-**6. Crate release**, once the API has settled: `.github/workflows/computer-crate.yml` like `sandbox-crate.yml`, the mirror, [crate releases](../guides/development.md#crate-releases), `AGENTS.md`; and the last doc pass: [computer use](../features/computer-use.md) and [remote screen](../features/remote-screen.md) take over what stands, this page stays as the record.
+**6. Crate release**, once the API has settled: `.github/workflows/computer-crate.yml` like `sandbox-crate.yml`, the mirror, [crate releases](../guides/development/releases.md#crate-releases), the crates [versioning](../guides/versioning.md#which-bump) and `host/AGENTS.md` list; and the last doc pass: [computer use](../features/computer-use.md) and [remote screen](../features/remote-screen.md) take over what stands, this page stays as the record.
 
 ## Phase 0: what the spike found
 
@@ -339,7 +339,7 @@ Clicks are in frame pixels in every row: (540, 330) on the 200 % monitor reached
 
 ## Decisions
 
-Settled on 2026-12-19. The maintainer decided 1 and 2; 3 and 4 follow this plan's recommendation.
+Settled on 2026-12-19. Items 1 and 2 are explicit decisions. Items 3 and 4 follow the recommendations.
 
 1. **macOS stays as it is**, behavior, permissions and Codync Screen's part of the code: computer use needs Remote screen on there. The host's shared driver code still moves into the crate. Every other system is split as far as it goes.
 2. **`codync-screen` keeps the GNOME/KDE portal session**, so nobody approves again, and Remote screen's switch no longer stops bots there. [Why not the host](#gnome-and-kde).

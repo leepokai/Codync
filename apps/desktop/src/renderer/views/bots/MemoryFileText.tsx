@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { IconButton } from '../../components/Controls'
 import { HStack, VStack } from '../../components/Stack'
@@ -129,8 +130,8 @@ export function FileText({ edit, content, editable, empty, hasNote, openNote }: 
 
 function NoteLink({ name, open }: { name: string; open?: (name: string) => void }) {
   if (!open) return <span className="memory-link">→ {name}</span>
-  return <button className="memory-link press" onClick={(e) => {
+  return <Action className="memory-link press" onClick={(e) => {
     e.stopPropagation()
     open(name)
-  }}>→ {name}</button>
+  }}>→ {name}</Action>
 }

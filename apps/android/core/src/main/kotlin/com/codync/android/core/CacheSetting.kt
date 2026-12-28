@@ -26,7 +26,7 @@ data class CacheSwitch(val setting: CacheSetting, val on: Boolean, val fromAgent
         /** A `…From` value: the user's own agent settings decide it. */
         const val FROM_AGENT = "agent"
         const val FROM_AGENT_DETAIL = "From your agent's settings"
-        const val WARMING_DETAIL = "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan."
+        const val WARMING_DETAIL = "Recommended off. Keeping it warm takes extra requests, which use your plan."
 
         /** The row for [setting]: the bot's [sent] value where its agent decides ([from], unchecked when unknown), else the
          *  draft's [mine]; none where the bot has neither. [via]: what it runs, for Compact while idle. */

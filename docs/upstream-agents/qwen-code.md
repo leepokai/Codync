@@ -1,3 +1,7 @@
+---
+description: Read when a bot on Qwen Code misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # Qwen Code
 
 Rules: [README](README.md).

@@ -4,7 +4,7 @@
 
 pub mod bot_computers;
 pub mod computers;
-mod copy;
+pub mod copy;
 pub mod files;
 pub mod folder;
 pub mod grants;
@@ -212,7 +212,8 @@ pub fn list(hub: &Hub) -> Value {
 
 /// `setRemoteGrants`: the user sets what one bot of another computer may do here (all off revokes it). `computer`
 /// is the computer's name in `network`, `bot` its bot's address name there or `*`; `sandbox: "off"` lets its shell run
-/// without the sandbox.
+/// without the sandbox. More for a cloud computer's bot answers `{confirm}`, what the user should know first, and sets
+/// nothing until it comes with `confirmCloud`.
 pub fn set(hub: &Hub, b: &Value) -> Result<Value> {
     let text =
         |k: &str| b[k].as_str().map(str::trim).filter(|s| !s.is_empty()).with_context(|| format!("`{k}` is required"));
@@ -239,6 +240,13 @@ pub fn set(hub: &Hub, b: &Value) -> Result<Value> {
         generation: 0,
         at: 0,
     };
+    // More for a cloud computer's bot is said first; what it has already is the user's, and less needs no word.
+    if b["confirmCloud"] != true
+        && let Some(cloud) = crate::network::cloud::of(hub, &slot.id, &grant.computer_id)
+        && !requests::adds_nothing(hub, &grant)
+    {
+        return Ok(json!({"confirm": crate::network::cloud::warning(&cloud, computer)}));
+    }
     let changed = grants::set(hub, grant)?;
     grant_changed(hub, &changed);
     Ok(list(hub))

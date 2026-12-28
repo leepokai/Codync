@@ -1,3 +1,7 @@
+---
+description: Read before you change how a bot's own icon is set, stored or drawn, the Live Activity included.
+---
+
 # Custom bot icons
 
 Issue: [#114](https://github.com/leepokai/Codync/issues/114).

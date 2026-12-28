@@ -10,13 +10,13 @@ struct VoiceNoteBubble: View {
     @State private var audio = SharedAudio()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             player
             MarkdownText(entry.data.text ?? "").equatable()
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, Space.s16)
+        .padding(.vertical, Space.s10)
+        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
         .onDisappear { audio.stop() }
     }
 
@@ -25,8 +25,8 @@ struct VoiceNoteBubble: View {
         let download = model.fileDownloads.states[file.id]
         let caption = FileDownloadCard.detail(download, play: audio.state, elapsed: audio.elapsed, duration: audio.duration, size: file.size)
         // The 44 pt hit area overflows the 24 pt glyph, so the glyph lines up with the text under it, as on a card.
-        return HStack(spacing: 12) {
-            AudioPlayButton(state: audio.state, action: play).padding(-10)
+        return HStack(spacing: Space.s12) {
+            AudioPlayButton(state: audio.state, action: play).padding(-Space.s10)
             if let duration = audio.duration { AudioProgress(elapsed: audio.elapsed, duration: duration, seek: audio.seek) }
             // Steady digits, so the bar's end doesn't move as the clock runs.
             Text(caption).font(.caption2.monospacedDigit()).foregroundStyle(audio.state == .failed ? Palette.danger : Palette.secondary)

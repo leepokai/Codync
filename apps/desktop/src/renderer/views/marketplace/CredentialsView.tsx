@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useState } from 'react'
 import { Button, CardForm, CardSection, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -58,10 +59,10 @@ export function CredentialsView({ onBack }: { onBack: () => void }) {
         </CardSection>
         <CardSection title="Saved connections">
           {plugins.installedConnectors.filter((c) => c.keys.length > 0).map((c) => (
-            <button key={c.id} className="plain-row-button" onClick={() => setSelected(c)}>
+            <Action key={c.id} className="plain-row-button" onClick={() => setSelected(c)}>
               <span className="credential-row-title">{c.name}</span>
               <Icon name="chevron.right" size={10} />
-            </button>
+            </Action>
           ))}
           {!plugins.installedConnectors.some((c) => c.keys.length > 0) ? <Text size="caption" tone="secondary">{tr(`No saved connection credentials yet.`)}</Text> : null}
           <Text size="caption" tone="secondary">{tr(`Values stay hidden. Select a connection to replace its credentials.`)}</Text>
@@ -86,6 +87,7 @@ export function CredentialsView({ onBack }: { onBack: () => void }) {
 
 /** Website and app logins bots type through the computer tool; passwords stay hidden. */
 function LoginsSection() {
+  const tr = useTr()
   const store = useStore()
   const [logins, setLogins] = useState<SavedLogin[]>([])
   const [site, setSite] = useState('')
@@ -150,7 +152,7 @@ function LoginsSection() {
       <CredentialField label="Username or email" value={username} onChange={setUsername} placeholder="name@example.com" />
       <CredentialField label="Password" value={password} onChange={setPassword} placeholder="Password or op:// reference" secret />
       <div><Button disabled={busy || !site || !password} onClick={() => void save()}>Save sign-in</Button></div>
-      {error ? <Text size="footnote" tone="danger">{error}</Text> : null}
+      {error ? <Text size="footnote" tone="danger">{tr(error)}</Text> : null}
     </CardSection>
   )
 }

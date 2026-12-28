@@ -139,7 +139,7 @@ After either case the signed-out context is erased (on iOS except a mirror cache
   - `analytics.md`: the new event.
 - **WhatsNew** (iOS and Android, zh-Hant and en-US): sign-in is now required; your computers come with you; deleting your account.
 - **App Review notes**: reviewers sign in with Sign in with Apple. The account features are remote access requests, computers across phones, cloud assistants and screen relay (answers 5.1.1(v): why sign-in is needed). The existing pairing demo video stays.
-- **Version:** minor bump (2.35.0 from 2.34.2) in every place [versioning](../../CLAUDE.md) lists. The host changes too, because of `forgetDevice`.
+- **Version:** minor bump (2.35.0 from 2.34.2) in every place [versioning](../../AGENTS.md) lists. The host changes too, because of `forgetDevice`.
 
 ### Tests and end-to-end
 

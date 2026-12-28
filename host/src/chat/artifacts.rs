@@ -11,6 +11,7 @@ use crate::hub::Hub;
 use crate::store::{Store, now_ms};
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use base64::Engine as _;
+use codync_sandbox::Policy;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -159,8 +160,11 @@ pub fn title(value: &str) -> Result<String> {
 }
 
 /// Blocking: copies the bot's HTML file over the artifact's own, whole or not at all. Returns its size and SHA-256.
-fn write(dest: &Path, source: &Path) -> Result<(u64, String)> {
-    let input = files::open_regular(source)?;
+fn write(dest: &Path, source: &Path, reader: Option<&Policy>) -> Result<(u64, String)> {
+    ensure!(std::fs::symlink_metadata(source)?.is_file(), "only regular files can be shared");
+    let source = dunce::canonicalize(source).context("finding the file")?;
+    crate::sandbox::check_read(reader, &source)?;
+    let input = crate::opened::file(&source)?;
     ensure!(input.metadata()?.len() <= MAX_ARTIFACT, "an artifact can be at most 5 MiB");
     let mut html = Vec::new();
     input.take(MAX_ARTIFACT + 1).read_to_end(&mut html)?;
@@ -214,12 +218,9 @@ async fn publish(hub: &Arc<Hub>, bot: &str, actor: &str, args: &Value) -> Result
     let (dest, source) = (html_path(bot, &id)?, Path::new(&actor_cfg.cwd).join(source));
     // A sandboxed agent doesn't publish a file its sandbox hides from it.
     let reader = crate::sandbox::reader(&hub.store, &actor_cfg);
-    let (size, sha256) = tokio::task::spawn_blocking(move || {
-        crate::sandbox::check_read(reader.as_ref(), &source)?;
-        write(&dest, &source)
-    })
-    .await?
-    .map_err(|e| Refused::error("unreadable", format!("{e:#}")))?;
+    let (size, sha256) = tokio::task::spawn_blocking(move || write(&dest, &source, reader.as_ref()))
+        .await?
+        .map_err(|e| Refused::error("unreadable", format!("{e:#}")))?;
     let now = now_ms();
     let mut artifact = Artifact {
         id,
@@ -249,7 +250,7 @@ async fn publish(hub: &Arc<Hub>, bot: &str, actor: &str, args: &Value) -> Result
             artifact.entry_id = Some(entry);
             put(hub, &mut artifact)?;
         }
-        // A bot request: the artifact is in the bot's Library, and its reply says so.
+        // No turn takes a card, or it's a workflow step: the artifact is in the bot's Library, and its reply says so.
         Err(error) => answer["card"] = format!("not posted ({error:#}); mention the artifact in your reply").into(),
     }
     Ok(answer)
@@ -339,7 +340,7 @@ mod tests {
         let (source, dest) = (dir.join("artifact.html"), dir.join("artifacts/p.html"));
         let html = "<h1>Hi</h1>".repeat(50_000);
         std::fs::write(&source, &html).unwrap();
-        let (size, sha) = write(&dest, &source).unwrap();
+        let (size, sha) = write(&dest, &source, None).unwrap();
         assert_eq!(size, html.len() as u64);
         assert_eq!(sha, files::digest_hex(&Sha256::digest(html.as_bytes())));
         let first = read(&dest, size, 0).unwrap();
@@ -348,7 +349,7 @@ mod tests {
         assert_eq!([first, rest].concat(), html.as_bytes());
         assert!(read(&dest, size, size + 1).is_err(), "past the end");
         std::fs::write(&source, "").unwrap();
-        assert!(write(&dest, &source).is_err(), "an empty artifact");
+        assert!(write(&dest, &source, None).is_err(), "an empty artifact");
         assert!(html_path("b", "../x").is_err(), "ids are UUIDs");
         let _ = std::fs::remove_dir_all(dir);
     }

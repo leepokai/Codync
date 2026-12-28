@@ -21,12 +21,12 @@ sign-in, `login_profiles/keys.rs` an API key profile's variables and the import 
 agents and no app, for the account kind: `agents.rs` (how each agent keeps a login in a folder), `slot.rs` (what a
 slot shares), `identity.rs` (who a login is) and the `Account` record. Clients: on the desktop, a **Login profiles** tab of
 Extensions (one card per agent that takes them: the default one first, then the others; each can be named;
-`LoginProfilesPanel.tsx`), which the agent's setup sheet links to and a bot's **Add login profile…** (the
+`LoginProfilesPanel.tsx`), which the agent's setup sheet links to and a bot's **Add login profile** (the
 model panel's `+`) opens at that agent. The phones have the same tab (`AgentLogins` on iOS and Android); their agent
-sheet links to that agent's login profiles as a page of its own, where a bot's **Add login profile…** opens it. Every place
+sheet links to that agent's login profiles as a page of its own, where a bot's **Add login profile** opens it. Every place
 that picks an agent picks its login with it: the desktop's model panel (`views/bots/ModelPicker.tsx`, its rail's seats from
 `loginSeats` in `views/bots/seats.ts`: a bot's settings, a fallback, Thread settings' threads' agent, a chat's message
-box, a new thread) and the phones' agent picker list each agent once per login, and only the logins there are to run on: the default one while
+box, a new thread) and the phones' (`ModelPanel`, its title's menu; a bot's settings open it from an `AgentRow`) list each agent once per login, and only the logins there are to run on: the default one while
 the agent's `defaultLogin` says so (signed in, or the CLI installed and not known to be signed out;
 `login_profiles::annotate`), then the signed-in login profiles, and always the one in use. An agent without a login (a
 registry agent nobody signed in to) isn't listed until it gets one: Extensions lists every agent, to install and sign in
@@ -228,14 +228,14 @@ its fallbacks, on `agentStep`, on each `resting` entry and on a sign-in card. Al
 - **Host**: `host/src/agent/login_profiles/tests.rs` and the `codync-agent` crate's `accounts` tests, on scratch folders.
 - **Desktop, every time**: `apps/desktop/e2e/login-profiles.spec.ts` walks the screens on a stand-in Devin CLI, so
   it starts no real agent and touches no real account: what it walks and how the stand-in works is in
-  [stand-in agents](../guides/test-stack.md#stand-in-agents). `e2e/usage-logins.spec.ts` checks the limits per login
+  [stand-in agents](../guides/test-stack/stand-ins.md). `e2e/usage-logins.spec.ts` checks the limits per login
   on the computer's real Claude Code (`claude -p /usage` on the default login, the CLI's checks on an empty throwaway
   login profile); it never signs in, and skips itself without Claude Code.
 - **Phones**: `apps/maestro/login-profiles.yaml` (tag `agents`) adds its login profiles through the host API and
   never opens a sign-in. Paired with a `--cdp` sandbox, Android's half runs on the stand-in Devin and the iPhone's on
   the first real agent.
 - **A real agent's sign-in, only when the maintainer asks**: `e2e/login-profiles-real.spec.ts` with
-  `CODYNC_E2E_REAL_LOGINS=1` ([real login tests](../guides/test-stack.md#real-login-tests)). Repeated automated
+  `CODYNC_E2E_REAL_LOGINS=1` ([real login tests](../guides/test-stack/real-agents.md#real-login-tests)). Repeated automated
   sign-ins can get an account banned by its provider.
 
 ## Not built

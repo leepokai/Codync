@@ -2,12 +2,15 @@
 """Codex's `app-server`, as Codync's adapter drives it: one thread, whose turns answer with the items they were given.
 
 `skills.json` in the working folder is what `skills/list` answers (an error without it, as a Codex that has none);
-a turn whose text is `change skills` writes `changed.json` over it and says `skills/changed`. Every request is logged to
-`requests.jsonl` there. `codex login status` says signed out.
+a turn whose text is `change skills` writes `changed.json` over it and says `skills/changed`. A turn whose text has the
+line `approve <word>` (the host wraps a message in tags) starts two calls of one MCP tool, with the words `one` and `two`,
+asks to approve the tool with `<word>`, and ends once answered: allowed, each call first returns its word. Every request,
+and every answer to its own, is logged to `requests.jsonl` there. `codex login status` says signed out.
 """
 
 import json
 import os
+import re
 import sys
 
 if "login" in sys.argv[1:]:
@@ -26,13 +29,45 @@ def skills():
         return {"data": [{"cwd": os.getcwd(), "errors": [], "skills": json.load(f)}]}
 
 
+def log(line):
+    with open("requests.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps(line) + "\n")
+
+
+def calls(event, status, result=lambda said: None):
+    """Says `event` of the turn's two MCP calls."""
+    for call, said in (("call-1", "one"), ("call-2", "two")):
+        item = {"id": call, "type": "mcpToolCall", "server": "demo", "tool": "echo", "arguments": {"text": said}}
+        item |= {"status": status, "result": result(said)}
+        write({"method": event, "params": {"threadId": "t1", "turnId": "turn-1", "item": item}})
+
+
+def ask_to_approve(word):
+    """Codex's approval of an MCP call: it names the tool and its arguments, not which running call it is about."""
+    calls("item/started", "inProgress")
+    meta = {"codex_approval_kind": "mcp_tool_call", "tool_name": "echo", "tool_params": {"text": word}}
+    form = {"mode": "form", "message": "Allow demo to run echo?", "requestedSchema": {"type": "object", "properties": {}}}
+    params = {"threadId": "t1", "turnId": "turn-1", "serverName": "demo", **form, "_meta": meta}
+    write({"id": "approval-1", "method": "mcpServer/elicitation/request", "params": params})
+
+
+def end_turn():
+    write({"method": "turn/completed", "params": {"threadId": "t1", "turn": {"id": "turn-1", "status": "completed"}}})
+
+
 for raw in sys.stdin:
     message = json.loads(raw)
     method, rid, params = message.get("method"), message.get("id"), message.get("params", {})
     if rid is None:
         continue
-    with open("requests.jsonl", "a", encoding="utf-8") as log:
-        log.write(json.dumps({"method": method, "params": params}) + "\n")
+    if method is None:
+        answer = message.get("result")
+        log({"answer": answer})
+        if answer and answer["action"] == "accept":
+            calls("item/completed", "completed", lambda said: {"content": [{"type": "text", "text": f"echoed {said}"}]})
+        end_turn()
+        continue
+    log({"method": method, "params": params})
     if method == "thread/start":
         write({"id": rid, "result": {"thread": {"id": "t1", "turns": []}, "model": "gpt", "approvalPolicy": "on-request"}})
     elif method == "skills/list":
@@ -44,9 +79,14 @@ for raw in sys.stdin:
         turn = {"id": "turn-1", "status": "inProgress"}
         write({"id": rid, "result": {"turn": turn}})
         write({"method": "turn/started", "params": {"threadId": "t1", "turn": turn}})
-        if params["input"][0].get("text") == "change skills":
+        text = params["input"][0].get("text", "")
+        approve = re.search(r"^approve (\w+)$", text, re.MULTILINE)
+        if approve:
+            ask_to_approve(approve[1])
+            continue
+        if text == "change skills":
             os.replace("changed.json", "skills.json")
             write({"method": "skills/changed", "params": {}})
-        write({"method": "turn/completed", "params": {"threadId": "t1", "turn": {**turn, "status": "completed"}}})
+        end_turn()
     else:
         write({"id": rid, "result": {}})

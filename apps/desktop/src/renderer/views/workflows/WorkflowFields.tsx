@@ -1,3 +1,4 @@
+import { TextArea, ToggleAction } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { isGroup } from '@shared/models'
 import { BotAvatar } from '../../components/Avatar'
@@ -57,14 +58,15 @@ export function WorkflowFields({ node, readOnly, onChange }: { node: Node; readO
 
 function Area({ label, value, placeholder, rows = 3, readOnly, onChange }: { label: string; value: string; placeholder?: string; rows?: number; readOnly: boolean; onChange: (value: string) => void }) {
   const tr = useTr()
-  return <textarea className="workflow-input" aria-label={tr(label)} rows={rows} value={value} placeholder={placeholder ? tr(placeholder) : undefined} readOnly={readOnly} onChange={(event) => onChange(event.target.value)} />
+  return <TextArea className="workflow-input" aria-label={tr(label)} rows={rows} value={value} placeholder={placeholder ? tr(placeholder) : undefined} readOnly={readOnly} onChange={(event) => onChange(event.target.value)} />
 }
 
 function Tones({ value, readOnly, onChange }: { value: string; readOnly: boolean; onChange: (tone: string) => void }) {
+  const tr = useTr()
   return (
     <HStack gap={6}>
       {NOTE_TONES.map((tone) => (
-        <button key={tone} type="button" className={`workflow-swatch tone-${tone} ${value === tone ? 'on' : ''}`} aria-label={tone} aria-pressed={value === tone} disabled={readOnly} onClick={() => onChange(tone)} />
+        <ToggleAction key={tone} type="button" className={`workflow-swatch tone-${tone} ${value === tone ? 'on' : ''}`} aria-label={tr(tone[0].toUpperCase() + tone.slice(1))} pressed={value === tone} disabled={readOnly} onClick={() => onChange(tone)} />
       ))}
     </HStack>
   )
@@ -90,6 +92,7 @@ function TriggerFields({ node, readOnly, patch, onChange }: { node: Node; readOn
 }
 
 function ScheduleFields({ node, readOnly, onChange }: { node: Node; readOnly: boolean; onChange: (node: Node) => void }) {
+  const tr = useTr()
   const store = useStore()
   const [draft, setDraft] = useState<RoutineScheduleDraft | null>(null)
   const [preview, setPreview] = useState<RoutineSchedulePreview | null>(null)
@@ -153,7 +156,7 @@ function ScheduleFields({ node, readOnly, onChange }: { node: Node; readOnly: bo
     })()
   }
 
-  if (!draft) return error ? <Text size="caption" tone="danger">{error}</Text> : null
+  if (!draft) return error ? <Text size="caption" tone="danger">{tr(error)}</Text> : null
   return <RoutineScheduleFields schedule={draft} update={update} preview={preview} error={error} />
 }
 
@@ -201,7 +204,7 @@ function WebhookFields({ node }: { node: Node }) {
 
   return (
     <VStack gap={6}>
-      {error ? <Text size="caption" tone="danger">{error}</Text> : null}
+      {error ? <Text size="caption" tone="danger">{tr(error)}</Text> : null}
       <Text size="caption" mono lines={2}>{url || tr('Saving…')}</Text>
       <HStack gap={4}>
         <Text size="caption" mono grow>{shown && secret ? secret : '••••••••••••••••'}</Text>
@@ -230,13 +233,13 @@ function AgentFields({ node, readOnly, patch }: { node: Node; readOnly: boolean;
   return (
     <VStack gap={8}>
       <Area label="Task" rows={2} placeholder="Tell the assistant what to do" value={fieldString(node.fields, 'task')} readOnly={readOnly} onChange={(task) => patch({ task })} />
-      <HStack className="workflow-agent-row" gap={6} shrink>
+      <HStack className="workflow-agent-row" gap={6}>
         <ChoicePicker
           selection={botId}
           options={bots.map((item) => ({ id: item.id, label: item.name, leading: <BotAvatar bot={item} size={16} animated={false} /> }))}
           onChange={(id) => patch({ botId: id })}
         />
-        {model ? <Text className="workflow-model" size="caption" truncate title={model}>{model}</Text> : null}
+        {model ? <Text className="workflow-model" size="caption" truncate>{model}</Text> : null}
       </HStack>
       {!bot ? <Text size="caption" tone="secondary">{tr('Choose a bot')}</Text> : null}
     </VStack>

@@ -1,4 +1,4 @@
-// Builds codync-speech (on-device speech recognition for calls, native/speech-macos) into
+// Builds codync-speech (on-device speech recognition for dictation and calls, native/speech-macos) into
 // build/native/codync-speech for the Mac app to bundle, unsigned (electron-builder signs it with the
 // app's entitlements). Without it the packaged app has no on-device speech. The helper is the same for
 // both environments, and always universal: it builds in seconds, so Codync Dev needs no shortcut.

@@ -11,13 +11,15 @@ use serde_json::json;
 use crate::analytics::reported::{Reported, UnhideSource};
 
 use super::super::l10n::{fill, tr};
-use super::super::manage::{Submit, name_fields};
+use super::super::manage::{Scroll, Submit, name_fields};
 use super::{After, App, Bot, Click, Confirm, ConfirmAct, Overlay};
 
 /// The first host with roster sections (`section`, `renameSection`).
 const SECTIONS_SINCE: &str = "2.32.0";
 /// The first host where the user picks the lead (`setLead`) and may delete it.
 const LEAD_CHOICE_SINCE: &str = "2.33.0";
+/// The first host that goes without a lead on request (`removeLead`).
+const REMOVE_LEAD_SINCE: &str = "2.66.0";
 
 /// One line of the roster.
 pub enum RosterLine<'a> {
@@ -86,8 +88,8 @@ pub fn roster_lines<'a>(
         let here = b.roster_group();
         if labeled && group != Some(here) {
             lines.push(match here {
-                (_, None) if b.pinned => RosterLine::Label("PINNED"),
-                (_, None) => RosterLine::Label("BOTS"),
+                (_, None) if b.pinned => RosterLine::Label("Pinned"),
+                (_, None) => RosterLine::Label("Bots"),
                 (_, Some(name)) => {
                     let members: Vec<&Bot> =
                         roster.iter().copied().filter(|m| m.shown_section() == Some(name)).collect();
@@ -295,13 +297,20 @@ impl App {
         }
     }
 
-    /// `*`: makes the selected bot the lead, in place of the one before. A group can't lead.
-    pub(super) fn make_lead(&mut self) {
-        if !self.bot().is_some_and(|b| !b.lead && !b.group) || !self.lead_choice_supported() {
-            return;
-        }
-        if let Some(b) = self.bot() {
-            self.call("setLead", json!({"botId": b.id}), After::Nothing);
+    /// `*`: makes the selected bot the lead, in place of the one before, or takes the role from the lead. A group
+    /// can't lead.
+    pub(super) fn toggle_lead(&mut self) {
+        let Some((id, lead)) = self.bot().filter(|b| !b.group).map(|b| (b.id.clone(), b.lead)) else { return };
+        if lead {
+            if self.host_supports(
+                REMOVE_LEAD_SINCE,
+                "Update Codync on {host}: removing the lead needs {version} or newer.",
+            ) {
+                self.call("removeLead", json!({"botId": id}), After::Nothing);
+                self.flash("Its routines, like Check in, keep running");
+            }
+        } else if self.lead_choice_supported() {
+            self.call("setLead", json!({"botId": id}), After::Nothing);
         }
     }
 
@@ -318,6 +327,7 @@ impl App {
             note: "The transcript stays here.".into(),
             button: "New session",
             act: ConfirmAct::NewSession(b.id.clone()),
+            scroll: Scroll::default(),
         };
         self.overlays.push(Overlay::Confirm(c));
     }
@@ -396,7 +406,7 @@ impl App {
 mod tests {
     use super::super::super::net::Client;
     use super::super::{Bot, Click, Overlay, next_request, recording_host, test_app};
-    use super::{App, NOT_IN_A_SECTION, RosterLine, cursor_line, rename_fold, section_key};
+    use super::{App, NOT_IN_A_SECTION, REMOVE_LEAD_SINCE, RosterLine, cursor_line, rename_fold, section_key};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
     use ratatui::layout::Rect;
     use serde_json::json;
@@ -477,6 +487,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn star_gives_a_bot_the_leads_role_and_takes_it_from_the_lead() {
+        let (base, mut requests) = recording_host().await;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(Client::new(&base, Some("token")), tx, String::new());
+        for (id, lead) in [("lead", true), ("other", false)] {
+            let v = json!({"id": id, "name": id, "lead": lead});
+            app.bots.insert(id.into(), Bot::parse(&v).expect("a bot with an id parses"));
+        }
+        let star = KeyEvent::from(KeyCode::Char('*'));
+        app.selected = Some("lead".into());
+        app.host_version = "2.64.3".into();
+        app.on_key(star);
+        let hint = app.hint.take().expect("says what to update").0;
+        assert!(hint.contains(REMOVE_LEAD_SINCE), "an older host has no way to: {hint}");
+
+        app.host_version = REMOVE_LEAD_SINCE.into();
+        app.on_key(star);
+        let sent = next_request(&mut requests).await;
+        assert!(sent.starts_with("POST /api/removeLead") && sent.contains(r#""botId":"lead""#), "{sent}");
+        assert!(app.hint.take().is_some_and(|(hint, _)| hint.contains("Check in")), "its routines go on");
+        app.selected = Some("other".into());
+        app.on_key(star);
+        let sent = next_request(&mut requests).await;
+        assert!(sent.starts_with("POST /api/setLead") && sent.contains(r#""botId":"other""#), "{sent}");
+    }
+
+    #[tokio::test]
     async fn pinned_bots_then_sections_by_name_then_the_rest() {
         let mut app = test_app();
         for (id, pinned, section, last_at, unread) in [
@@ -489,10 +526,10 @@ mod tests {
             add(&mut app, id, pinned, section, last_at, unread);
         }
         // "home" before "Work": case doesn't count; the pinned bot stays on top and out of Work.
-        assert_eq!(shown(&app), ["PINNED", "p", "▾ home (1)", "h", "▾ Work (2)", "w1", "w2", "BOTS", "x"]);
+        assert_eq!(shown(&app), ["Pinned", "p", "▾ home (1)", "h", "▾ Work (2)", "w1", "w2", "Bots", "x"]);
         app.folded.insert("Work".into());
         // Folded, it shows the highest dot among its bots, never a count.
-        assert_eq!(shown(&app), ["PINNED", "p", "▾ home (1)", "h", "▸ Work (2) Some(Unread)", "BOTS", "x"]);
+        assert_eq!(shown(&app), ["Pinned", "p", "▾ home (1)", "h", "▸ Work (2) Some(Unread)", "Bots", "x"]);
     }
 
     #[tokio::test]
@@ -526,7 +563,7 @@ mod tests {
         add(&mut app, "w", false, Some("Work"), 2, 0);
         add(&mut app, "x", false, None, 1, 0);
         add(&mut app, "p", true, None, 3, 0);
-        assert_eq!(shown(&app), ["PINNED", "p", "▾ Work (2)", "w", "l", "BOTS", "x"]);
+        assert_eq!(shown(&app), ["Pinned", "p", "▾ Work (2)", "w", "l", "Bots", "x"]);
         app.host_version = "2.32.0".into();
         app.selected = Some("l".into());
         app.ask_section();

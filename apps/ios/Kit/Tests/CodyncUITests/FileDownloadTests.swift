@@ -51,10 +51,10 @@ private actor DelayedFileTransport: HostTransport {
     for scheme in [ColorScheme.light, .dark] {
         let content = VStack(alignment: .leading, spacing: 14) {
             Text("Your files are ready.").padding(14).background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 22))
-            AgentBubble(entry: entry("sample-results.csv", size: 71_000), openTrace: {})
-            AgentBubble(entry: entry("report.pdf", size: 1_250_000), openTrace: {})
-            AgentBubble(entry: entry("binary-output-with-a-long-filename.dat", size: 2_000_000), openTrace: {})
-            AgentBubble(entry: entry(".empty", size: 0), openTrace: {})
+            AgentBubble(entry: entry("sample-results.csv", size: 71_000))
+            AgentBubble(entry: entry("report.pdf", size: 1_250_000))
+            AgentBubble(entry: entry("binary-output-with-a-long-filename.dat", size: 2_000_000))
+            AgentBubble(entry: entry(".empty", size: 0))
         }.padding(18).frame(width: 390).background(Palette.background).environment(store).environment(\.colorScheme, scheme)
         let renderer = ImageRenderer(content: content)
         renderer.scale = 2

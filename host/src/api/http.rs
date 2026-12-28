@@ -54,7 +54,7 @@ async fn icon_command(
 }
 
 /// Loopback, also as an IPv4-mapped IPv6 address (`::ffff:127.0.0.1` under `--bind ::`).
-fn is_loopback(ip: IpAddr) -> bool {
+pub(super) fn is_loopback(ip: IpAddr) -> bool {
     ip.to_canonical().is_loopback()
 }
 
@@ -134,8 +134,8 @@ struct HealthQuery {
     app: bool,
 }
 
-/// `GET /health`, open to the network. Where the binary lives (a path with the user's name) and whether
-/// a turn is running are for this computer's updater and desktop app only.
+/// `GET /health`, open to the network. Where the binary lives (a path with the user's name) and whether a restart would
+/// cut work off (`busy`) are for this computer's updater and desktop app only.
 async fn health(
     State(hub): State<Arc<Hub>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -155,7 +155,7 @@ async fn health(
         let binary = crate::service::binary_identity();
         health["binaryPath"] = json!(binary.map(|(path, _)| path));
         health["binaryHash"] = json!(binary.map(|(_, hash)| hash));
-        health["busy"] = hub.busy().into();
+        health["busy"] = hub.cut_off().is_some().into();
         health["updateRequested"] = crate::update::app_requested().into();
     }
     Json(health)
@@ -235,6 +235,7 @@ async fn oauth_callback(
     let result =
         market::oauth::finish(&hub.store, q.state.as_deref().unwrap_or_default(), q.code.as_deref(), error.as_deref())
             .await;
+    // interface-text-ok: a page in the browser, which knows no app's language
     let (title, detail) = match &result {
         Ok(c) => (format!("{} is connected", c.name), "You can close this tab and go back to Codync.".to_owned()),
         Err(e) => ("Sign-in didn't finish".to_owned(), format!("{e:#}")),

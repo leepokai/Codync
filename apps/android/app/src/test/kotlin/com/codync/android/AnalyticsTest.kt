@@ -6,8 +6,13 @@ import com.codync.android.core.HostError
 import com.codync.android.core.PairingProblem
 import com.codync.android.core.VoiceFailureKind
 import com.codync.android.core.VoiceStuck
+import com.codync.android.design.LightGlassReason
 import java.io.IOException
 import kotlinx.serialization.json.JsonObject
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -25,16 +30,27 @@ class AnalyticsTest {
         assertEquals("""{"notifications":"allowed"}""", json(AnalyticsEvent.AppOpened(NotificationAccess.Allowed, null)))
         assertEquals("""{"level":"needed"}""", json(AnalyticsEvent.NotificationLevelSet(com.codync.android.core.NotificationLevel.Needed)))
         assertEquals("""{"setting":"live_activities","on":false}""", json(AnalyticsEvent.SettingChanged(PhoneSetting.LiveActivities, false)))
+        assertEquals("""{"answer":"cancel"}""", json(AnalyticsEvent.PairingLinkAnswered(PairingLinkAnswer.Cancel)))
         assertEquals("""{"via":"link","computer":"fbfcd4f4fe9f876c"}""", json(AnalyticsEvent.ComputerPaired(PairedVia.Link, "tZ1WMzsVltt-fj7mUDwZsg")))
         assertEquals("{}", json(AnalyticsEvent.SignedOut))
         assertEquals("""{"reason":"declined"}""", json(AnalyticsEvent.AddToAccountFailed(AddToAccountFailure.Declined)))
         assertEquals("channel_version_refused", AnalyticsEvent.ChannelVersionRefused(UpdateSide.Host).name)
         assertEquals("""{"needs":"host"}""", json(AnalyticsEvent.ChannelVersionRefused.of(com.codync.android.core.VersionRefusal(null, null))))
         assertEquals("""{"needs":"app"}""", json(AnalyticsEvent.ChannelVersionRefused.of(com.codync.android.core.VersionRefusal("99.0.0", "99.0.0"))))
+        // A cloud update that never landed (#802) says only that it stalled.
+        assertEquals("cloud_update_stalled", AnalyticsEvent.CloudUpdateStalled.name)
+        assertEquals("{}", json(AnalyticsEvent.CloudUpdateStalled))
         assertEquals("dev_server_action", AnalyticsEvent.DevServerAction(DevServerUse.Copy).name)
         assertEquals("""{"action":"copy"}""", json(AnalyticsEvent.DevServerAction(DevServerUse.Copy)))
         assertEquals("""{"outcome":"played"}""", json(AnalyticsEvent.VoiceNotePlayed(null)))
         assertEquals("""{"outcome":"failed","error":"load"}""", json(AnalyticsEvent.VoiceNotePlayed(VoiceNoteFailure.Load)))
+        assertEquals("dictation_ended", AnalyticsEvent.DictationEnded(DictationOutcome.Sent, DictationPhase.Listening, null).name)
+        assertEquals("""{"outcome":"sent","during":"listening","engine":"on_device"}""",
+            json(AnalyticsEvent.DictationEnded(DictationOutcome.Sent, DictationPhase.Listening, null)))
+        assertEquals("""{"outcome":"discarded","during":"transcribing","engine":"gemini"}""",
+            json(AnalyticsEvent.DictationEnded(DictationOutcome.Discarded, DictationPhase.Transcribing, com.codync.android.core.VoiceProvider.Gemini)))
+        assertEquals("call_press_ignored", AnalyticsEvent.CallPressIgnored(CallReplaced.Stop).name)
+        assertEquals("""{"replaced":"stop"}""", json(AnalyticsEvent.CallPressIgnored(CallReplaced.Stop)))
         assertEquals("dictation_sound_late", AnalyticsEvent.DictationSoundLate(900).name)
         assertEquals("""{"delay_ms":900,"pill_shown":true}""", json(AnalyticsEvent.DictationSoundLate(900)))
         assertEquals("share_sent", AnalyticsEvent.ShareSent(ShareOutcome.Sent, 0, true, false).name)
@@ -45,6 +61,8 @@ class AnalyticsTest {
         assertEquals("""{"from":"field","files":1,"outcome":"attached"}""", json(AnalyticsEvent.ComposerFilesPasted(PasteFrom.Field, 1)))
         assertEquals("""{"from":"menu","files":0,"outcome":"failed","error":"unreadable"}""",
             json(AnalyticsEvent.ComposerFilesPasted(PasteFrom.Menu, 0, PasteFailure.Unreadable)))
+        assertEquals("artifact_box_toggled", AnalyticsEvent.ArtifactBoxToggled(open = true, ArtifactBoxToggle.Button, draft = false).name)
+        assertEquals("""{"open":false,"by":"back","draft":true}""", json(AnalyticsEvent.ArtifactBoxToggled(open = false, ArtifactBoxToggle.Back, draft = true)))
         assertEquals("composer_camera_opened", AnalyticsEvent.ComposerCameraOpened.name)
         assertEquals("{}", json(AnalyticsEvent.ComposerCameraOpened))
         assertEquals("composer_camera_closed", AnalyticsEvent.ComposerCameraClosed(CameraEnding(CameraOutcome.Attached), CameraLens.Back).name)
@@ -172,6 +190,15 @@ class AnalyticsTest {
         assertEquals(CloudRemoveOutcome.Failed, CloudRemoveOutcome.of(IOException("Offline")))
     }
 
+    @Test fun `an opened fold line counts what it stands for, a capsule whether it brought something`() {
+        val talks = AnalyticsEvent.ConversationUnfolded(FoldedRows.Talks, 3)
+        assertEquals("conversation_unfolded", talks.name)
+        assertEquals("""{"what":"talks","count":3}""", JsonObject(talks.properties).toString())
+        assertEquals("""{"what":"records","count":1}""", JsonObject(AnalyticsEvent.ConversationUnfolded(FoldedRows.Records, 1).properties).toString())
+        assertEquals("""{"what":"steps","count":4}""", JsonObject(AnalyticsEvent.ConversationUnfolded(FoldedRows.Steps, 4).properties).toString())
+        assertEquals("""{"found":true,"concluded":false}""", JsonObject(AnalyticsEvent.ConversationOpened(found = true, concluded = false).properties).toString())
+    }
+
     @Test fun `a crash keeps its type and Codync frames but never its message`() {
         val error = IllegalStateException("secret prompt text")
         val properties = CrashReports.properties(error).toString()
@@ -210,5 +237,30 @@ class AnalyticsTest {
         var t = start
         while (t <= start + 24 * 60 * minute) { assertEquals(second, session.id(t)); t += 20 * minute }
         assert(session.id(t) != second)
+    }
+    @Test fun `a roster read is reported when it finished past the old limit or went quiet, and not otherwise`() {
+        val quiet = IOException("The computer stopped sending its bots.",
+            runBlocking { runCatching { withTimeout(1) { awaitCancellation() } }.exceptionOrNull() as TimeoutCancellationException })
+        assertEquals(AnalyticsEvent.RosterReadSlow(RosterReadOutcome.Stalled, 41), AnalyticsEvent.RosterReadSlow.of(quiet, 41_500))
+        assertEquals(AnalyticsEvent.RosterReadSlow(RosterReadOutcome.Finished, 25), AnalyticsEvent.RosterReadSlow.of(null, 25_000))
+        assertEquals("""{"outcome":"finished","seconds":25}""", JsonObject(AnalyticsEvent.RosterReadSlow(RosterReadOutcome.Finished, 25).properties).toString())
+        assertEquals(null, AnalyticsEvent.RosterReadSlow.of(null, 3_000))
+        assertEquals(null, AnalyticsEvent.RosterReadSlow.of(IOException("The event subscription ended."), 30_000))
+    }
+
+    @Test fun `only a scroll late more than the eye forgives counts as a stutter`() {
+        val second = 1_000_000_000L
+        assertEquals(null, ScrollStutter.of(second / 2, second - 1))
+        assertEquals(null, ScrollStutter.of(second / 100, 2 * second))
+        assertEquals(ScrollStutter.Over10, ScrollStutter.of(second / 25, 2 * second))
+        assertEquals(ScrollStutter.Over50, ScrollStutter.of(second / 5, 2 * second))
+        assertEquals(0, ScrollStutter.late(second / 60))
+        assertEquals("""{"late":"over_10","working":true}""", JsonObject(AnalyticsEvent.ChatScrollStuttered(ScrollStutter.Over10, true).properties).toString())
+        assertEquals("""{"size":"unknown"}""", JsonObject(AnalyticsEvent.ChatPictureMoved(wrong = false).properties).toString())
+    }
+
+    @Test fun lightGlassSaysWhy() {
+        val reasons = LightGlassReason.entries.map { JsonObject(AnalyticsEvent.GlassLightened(it).properties).toString() }
+        assertEquals(listOf("""{"reason":"battery_saver"}""", """{"reason":"low_memory"}""", """{"reason":"slow_drawing"}"""), reasons)
     }
 }

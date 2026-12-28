@@ -1,6 +1,6 @@
 import Image from "next/image";
 
-// Real iPhone screenshots (1206x2622, scaled to 780 wide) in a plain device frame,
+// iPhone screenshots and live-phone previews (780 × 1696) in a plain device frame,
 // or live content (`children`) in the same frame.
 export default function Phone({
   src,

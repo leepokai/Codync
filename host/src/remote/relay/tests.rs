@@ -218,6 +218,22 @@ async fn a_connection_that_goes_quiet_is_replaced_and_one_that_answers_stays() {
 }
 
 #[tokio::test]
+async fn a_computer_that_wakes_at_the_same_address_reconnects_at_once() {
+    let hub = temp_hub();
+    in_an_account(&hub);
+    let fake = Arc::new(Fake::default());
+    *fake.state.locked() = json!({"owner": test_owner(), "requests": [], "grants": []});
+    let base = fake_cloud(fake.clone(), hub.clone()).await;
+    hub.store.kv_set("test_cloud_url", &base).unwrap();
+    tokio::spawn(run(hub.clone()));
+    wait_for(&fake, |m| m.iter().any(|v| v["t"] == "ready")).await;
+    let woke = Instant::now();
+    hub.cloud.config.send_modify(|v| *v += 1);
+    wait_for(&fake, |m| m.iter().filter(|v| v["t"] == "ready").count() == 2).await;
+    assert!(woke.elapsed() < MOVE_GRACE / 2, "it waited {:?} for phones that have nothing to learn", woke.elapsed());
+}
+
+#[tokio::test]
 async fn a_connection_that_takes_no_more_data_is_replaced_and_counted() {
     let hub = temp_hub();
     in_an_account(&hub);
@@ -664,6 +680,20 @@ impl RelayPhone {
         .await
         .unwrap();
     }
+}
+
+#[tokio::test]
+async fn a_link_the_relay_closed_for_sending_too_much_is_counted() {
+    let hub = temp_hub();
+    let key = phone_key(&hub);
+    let mut p = Box::pin(RelayPhone::open(&hub, key, "L1")).await;
+    Box::pin(p.hello(&hub)).await;
+    p.session.on_message(&json!({"t": "close", "link": "L0"}).to_string()).await.unwrap();
+    p.session.on_message(&json!({"t": "close", "link": "L1", "code": 4008}).to_string()).await.unwrap();
+    assert!(!p.session.links.contains_key("L1"), "the link is gone");
+    let sent = hub.analytics.take_events();
+    let limited = sent.iter().filter(|e| e["event"] == "relay_link_rate_limited").count();
+    assert_eq!(limited, 1, "a device that left by itself isn't counted: {sent:?}");
 }
 
 #[tokio::test]

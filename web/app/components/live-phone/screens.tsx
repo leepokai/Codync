@@ -12,6 +12,7 @@ import {
   GearSix,
   ListChecks,
   MagnifyingGlass,
+  PencilSimple,
   Plus,
   Robot,
   Stop,
@@ -230,9 +231,8 @@ export function Roster({ chats, open }: { chats: Chat[]; open: (id: string) => v
 /* ----------------------------------------------------------------- Thread */
 
 function PermissionCard({ p, respond }: { p: Permission; respond: (outcome: string) => void }) {
-  const [expanded, setExpanded] = useState(false);
-  const pending = p.outcome === null;
-  // Each option reads as the agent named it, and a settled card shows the chosen one's name.
+  if (p.outcome !== null) return <SettledRequest outcome={p.outcome} />;
+  // Each option reads as the agent named it.
   const options = [
     { label: "Yes", strong: true, color: palette.text },
     { label: "Yes, allow all edits during this session", strong: false, color: palette.text },
@@ -244,76 +244,84 @@ function PermissionCard({ p, respond }: { p: Permission; respond: (outcome: stri
         <span className="text-[17px] font-semibold" style={{ color: palette.text }}>
           Wants to change files
         </span>
-        {pending && <span className="size-[7px] rounded-full" style={{ background: palette.warning }} />}
+        <span className="size-[7px] rounded-full" style={{ background: palette.warning }} />
       </div>
       <span className="text-[15px]" style={{ fontFamily: mono, color: palette.secondary }}>
         {p.title}
       </span>
       <span className="flex items-center gap-[6px] text-[12px]" style={{ color: palette.tertiary }}>
-        <Desktop size={14} weight="fill" /> Runs on MacBook-Pro-3 · trailmix
+        <Desktop size={14} weight="fill" /> Runs on MacBook Pro · trailmix
       </span>
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}
-        className={`flex items-center justify-between rounded-[6px] text-[12px] font-medium ${focus}`}
-        style={{ color: palette.secondary }}
-      >
-        Details
-        <CaretRight size={13} weight="bold" className={`transition-transform duration-200 ${expanded ? "rotate-90" : ""}`} />
-      </button>
-      <AnimatePresence initial={false}>
-        {expanded && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ type: "spring", duration: 0.3, bounce: 0 }}
-            className="overflow-hidden"
+      <PaceDiff />
+      <div className="mt-[4px] overflow-hidden rounded-[12px]" style={{ background: palette.background }}>
+        {options.map((o, i) => (
+          <button
+            key={o.label}
+            type="button"
+            disabled={p.answering !== null}
+            onClick={() => respond(o.label)}
+            className={`flex min-h-[46px] w-full items-center px-[14px] text-left text-[17px] ${focus} -outline-offset-2 active:bg-[#141414]/[0.12]`}
+            style={{
+              color: o.color,
+              fontWeight: o.strong ? 600 : 400,
+              borderTop: i ? `0.5px solid ${palette.border}` : undefined,
+              opacity: p.answering === null || p.answering === o.label ? 1 : 0.4,
+            }}
           >
-            <div className="flex items-center gap-[6px] pb-[4px] text-[12px]" style={{ fontFamily: mono, color: palette.secondary }}>
-              <span className="flex-1">pace.js</span>
-              <span style={{ color: palette.added }}>+2</span>
-              <span style={{ color: palette.removed }}>−2</span>
-            </div>
-            <pre className="overflow-x-auto rounded-[8px] p-[8px] text-[11px] leading-[1.45]" style={{ fontFamily: mono, background: palette.background }}>
-              {paceDiff.map((l) => (
-                <div key={l} style={{ color: l[0] === "+" ? palette.added : l[0] === "-" ? palette.removed : palette.secondary }}>
-                  {l}
-                </div>
-              ))}
-            </pre>
-          </motion.div>
-        )}
-      </AnimatePresence>
-      {pending ? (
-        <div className="mt-[4px] overflow-hidden rounded-[14px]" style={{ background: palette.background }}>
-          {options.map((o, i) => (
-            <button
-              key={o.label}
-              type="button"
-              disabled={p.answering !== null}
-              onClick={() => respond(o.label)}
-              className={`flex min-h-[46px] w-full items-center px-[14px] text-left text-[17px] ${focus} -outline-offset-2 active:bg-black/[0.04]`}
-              style={{
-                color: o.color,
-                fontWeight: o.strong ? 600 : 400,
-                borderTop: i ? `0.5px solid ${palette.border}` : undefined,
-                opacity: p.answering === null || p.answering === o.label ? 1 : 0.4,
-              }}
-            >
-              <span className="flex-1">{o.label}</span>
-              {p.answering === o.label && (
-                <Orb color={palette.secondary} size={14} />
-              )}
-            </button>
-          ))}
-        </div>
-      ) : (
-        <span className="text-[12px] font-medium" style={{ color: palette.secondary }}>
-          {p.outcome}
+            <span className="flex-1">{o.label}</span>
+            {p.answering === o.label && (
+              <Orb color={palette.secondary} size={14} />
+            )}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** What an answer leaves on its request's line; nothing for the usual one, allowed once. */
+const endings: Record<string, string> = { "Yes, allow all edits during this session": "Always allowed", No: "Denied", Cancelled: "Cancelled" };
+
+/** RequestLine.swift's `SettledRequest`: an answered request as one line that opens to its change. */
+function SettledRequest({ outcome }: { outcome: string }) {
+  const [open, setOpen] = useState(false);
+  const ending = endings[outcome];
+  return (
+    <div className="mr-[40px] flex flex-col">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`flex min-h-[32px] items-center gap-[8px] rounded-[10px] text-left text-[15px] ${focus}`}>
+        <PencilSimple size={14} color={palette.secondary} />
+        <span style={{ color: palette.secondary }}>Edit pace.js</span>
+        <span className="flex gap-[6px] text-[12px]" style={{ fontFamily: mono }}>
+          <span style={{ color: palette.added }}>+2</span>
+          <span style={{ color: palette.removed }}>−2</span>
         </span>
+        {ending && <span className="text-[13px]" style={{ color: outcome === "No" ? palette.text : palette.tertiary }}>{ending}</span>}
+        <CaretRight size={10} weight="bold" color={palette.tertiary} style={{ transform: open ? "rotate(90deg)" : undefined }} />
+      </button>
+      {open && (
+        <div className="pb-[6px] pl-[22px]">
+          <PaceDiff />
+        </div>
       )}
+    </div>
+  );
+}
+
+function PaceDiff() {
+  return (
+    <div>
+      <div className="flex items-center gap-[6px] pb-[4px] text-[12px]" style={{ fontFamily: mono, color: palette.secondary }}>
+        <span className="flex-1">pace.js</span>
+        <span style={{ color: palette.added }}>+2</span>
+        <span style={{ color: palette.removed }}>−2</span>
+      </div>
+      <pre className="whitespace-pre-wrap rounded-[10px] p-[8px] text-[11px] leading-[1.45] [overflow-wrap:anywhere]" style={{ fontFamily: mono, background: palette.background }}>
+        {paceDiff.map((l) => (
+          <div key={l} style={{ color: l[0] === "+" ? palette.added : l[0] === "-" ? palette.removed : palette.secondary }}>
+            {l}
+          </div>
+        ))}
+      </pre>
     </div>
   );
 }
@@ -327,7 +335,7 @@ function Working({ activity, since }: { activity: NonNullable<Chat["activity"]>;
   }, []);
   const ink = activity.needs ? palette.warning : palette.secondary;
   return (
-    <div className="mr-[40px] flex w-fit items-center gap-[8px] rounded-[22px] px-[16px] py-[12px]" style={{ background: palette.bubbleAgent }} role="status">
+    <div className="mr-[40px] flex w-fit items-center gap-[8px] rounded-[18px] px-[16px] py-[12px]" style={{ background: palette.bubbleAgent }} role="status">
       <Orb state={activity.needs ? "listening" : "working"} color={ink} />
       <span className="truncate text-[15px]" style={{ color: ink }}>
         {activity.text}
@@ -350,8 +358,8 @@ function Row({ entry, prev, chats, respond }: { entry: Entry; prev?: Entry; chat
       );
     case "user":
       return (
-        <div className={`flex flex-col items-end gap-[4px] pl-[56px] ${start ? "pt-[12px]" : "pt-[4px]"}`}>
-          <p className="rounded-[22px] px-[16px] py-[10px] text-[17px] leading-[22px] whitespace-pre-wrap" style={{ background: palette.bubbleUser, color: palette.text }}>
+        <div className={`flex flex-col items-end gap-[4px] pl-[40px] ${start ? "pt-[12px]" : "pt-[4px]"}`}>
+          <p className="rounded-[18px] px-[16px] py-[10px] text-[17px] leading-[22px] whitespace-pre-wrap" style={{ background: palette.bubbleUser, color: palette.text }}>
             {entry.text}
           </p>
         </div>
@@ -364,9 +372,10 @@ function Row({ entry, prev, chats, respond }: { entry: Entry; prev?: Entry; chat
             <span className="flex items-center gap-[8px] text-[15px] font-medium" style={{ color: swatch(author.color) }}>
               <CharacterAvatar shape={author.shape} color={author.color} size={26} />
               {author.name}
+              {entry.at !== undefined && <span className="text-[13px] font-normal" style={{ color: palette.tertiary }}>{clock(entry.at)}</span>}
             </span>
           )}
-          <p className="rounded-[22px] px-[16px] py-[10px] text-[17px] leading-[22px]" style={{ background: palette.bubbleAgent, color: palette.text }}>
+          <p className="rounded-[18px] px-[16px] py-[10px] text-[17px] leading-[22px]" style={{ background: palette.bubbleAgent, color: palette.text }}>
             <Inline text={entry.text} />
           </p>
         </div>
@@ -374,7 +383,7 @@ function Row({ entry, prev, chats, respond }: { entry: Entry; prev?: Entry; chat
     }
     case "permission":
       return (
-        <div className="pt-[12px]">
+        <div className={entry.permission.outcome === null ? "pt-[12px]" : "pt-[4px]"}>
           <PermissionCard p={entry.permission} respond={(o) => respond(entry.id, o)} />
         </div>
       );
@@ -385,7 +394,7 @@ function Composer({ chat, send, stop }: { chat: Chat; send: (text: string) => vo
   const [draft, setDraft] = useState("");
   const busy = chat.activity !== null;
   const group = !!chat.members;
-  const placeholder = group ? `Message ${chat.name} · @ to ask one bot` : busy ? `Queue a message for ${chat.name}` : `Ask ${chat.name}`;
+  const placeholder = group ? "Message · @ to pick" : busy ? `Queue a message for ${chat.name}` : `Ask ${chat.name}`;
   const state = draft.trim() ? "send" : busy && !group ? "stop" : group ? "send" : "call";
   const enabled = state !== "send" || !!draft.trim();
   const submit = (e: React.FormEvent) => {
@@ -399,7 +408,7 @@ function Composer({ chat, send, stop }: { chat: Chat; send: (text: string) => vo
   return (
     <form onSubmit={submit} className="absolute inset-x-[16px] bottom-[49px] z-20">
       {/* Two layers, as in the apps: the field, then the +, what the bot runs on and send / stop / call. */}
-      <div className={`flex flex-col gap-[4px] rounded-[24px] p-[8px] ${glass} focus-within:shadow-[0_0_0_1px_rgba(0,0,0,0.25),0_6px_18px_rgba(0,0,0,0.07)]`}>
+      <div className={`flex flex-col gap-[4px] rounded-[22px] p-[8px] ${glass} focus-within:shadow-[0_0_0_1px_rgba(0,0,0,0.25),0_6px_18px_rgba(0,0,0,0.07)]`}>
         <input
           ref={inputRef}
           value={draft}
@@ -439,6 +448,8 @@ function Composer({ chat, send, stop }: { chat: Chat; send: (text: string) => vo
             className={`flex h-[34px] shrink-0 items-center justify-center rounded-full ${focus} ${press}`}
             style={{
               width: state === "call" ? 46 : 34,
+              // The call button's room is kept whichever button shows, so what is beside it stays. A group has none here.
+              marginLeft: group || state === "call" ? 0 : 46 - 34,
               background: state === "send" && !enabled ? palette.accentDim : palette.accentFill,
               color: state === "send" && !enabled ? palette.tertiary : "#fff",
             }}
@@ -483,17 +494,18 @@ export function Thread({
           <CaretLeft size={22} weight="bold" color={palette.text} />
         </button>
         <div className="flex flex-col items-center">
-          <span className="flex items-center gap-[7px]">
+          <span className="flex items-center gap-[6px]">
             {members ? <GroupAvatar members={members} size={22} /> : <CharacterAvatar {...faceOf(chat)} size={22} />}
             <span className="text-[16px] font-semibold" style={{ color: palette.text }}>
               {chat.name}
             </span>
           </span>
-          <span className="flex items-center gap-[5px] text-[12px] font-medium" style={{ color: palette.secondary }}>
+          <span className="flex items-center gap-[4px] text-[12px] font-medium" style={{ color: palette.secondary }}>
             <WifiHigh size={12} weight="bold" /> Connected
           </span>
         </div>
-        <div aria-hidden className={`flex size-[44px] items-center justify-center rounded-full ${glass}`}>
+        <div aria-hidden className={`flex h-[44px] items-center gap-3 rounded-full px-3 ${glass}`}>
+          <MagnifyingGlass size={20} color={palette.text} />
           <Desktop size={24} weight="fill" color={palette.text} />
         </div>
       </div>

@@ -1,21 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cacheSwitches, compactionLabel, compactionMenu, compactionTooltip, compactionValue, fitSize, parseTypedSize, switchDetail, type CacheSwitchPatch } from './compaction-options.ts'
+import type { IdleAdvice } from '../../shared/models.ts'
+import { cacheSwitches, compactionLabel, compactionMenu, compactionTooltip, compactionValue, switchDetail, type CacheSwitchPatch, type CustomValue } from './compaction-options.ts'
 
 const million = { min: 50_000, max: 960_000, step: 10_000, presets: [100_000, 200_000, 300_000] }
 
-test('a typed size goes to the nearest 10K the window takes', () => {
-  assert.deepEqual([354_000, 355_000, 10_000, 5_000_000].map((n) => fitSize(million, n)), [350_000, 360_000, 50_000, 960_000])
-})
-
-test('a size is typed in thousands of tokens', () => {
-  assert.deepEqual(['350', '350k', ' 1.5K ', 'abc', '', '0', '-5'].map(parseTypedSize), [350_000, 350_000, 1500, null, null, null, null])
-})
-
 test('the menu lists the presets, then the sizes and a custom one', () => {
   const picked: unknown[] = []
-  let custom = 0
-  const menu = compactionMenu(200_000, million, (t) => picked.push(t), () => custom++)
+  const typed: CustomValue[] = []
+  const menu = compactionMenu(200_000, million, (t) => picked.push(t), (what) => typed.push(what))
   assert.deepEqual(menu.map((m) => m.title), ['Auto (default)', 'Early', 'Near the limit', 'Set a size'])
   assert.ok(menu.slice(0, 3).every((m) => m.selected === false))
   const sizes = menu[3].submenu ?? []
@@ -25,7 +18,7 @@ test('the menu lists the presets, then the sizes and a custom one', () => {
   menu[1].action?.()
   sizes.at(-1)?.action?.()
   assert.deepEqual(picked, [100_000, 'early'])
-  assert.equal(custom, 1)
+  assert.deepEqual(typed, ['size'])
   const own = compactionMenu(350_000, million, () => {}, () => {})[3].submenu ?? []
   assert.deepEqual(own.filter((m) => m.selected).map((m) => m.title), ['Custom size…'], 'a size of the user\'s own')
 })
@@ -50,7 +43,8 @@ test("the panel's footer shows the value alone: Auto as the agent's own size whe
   assert.deepEqual(compactionValue('nearLimit', 400_000), { title: 'Near the limit', verbatim: false })
 })
 
-const fields = { idleCompaction: null, idleCompactionFrom: null, idleCompactionVia: null, cacheWarming: null, cacheWarmingFrom: null } as const
+const fields = { idleCompaction: null, idleCompactionFrom: null, idleCompactionVia: null, idleCompactionAfter: null, idleCompactionSize: null,
+  idleCompactionAdvice: null, cacheWarming: null, cacheWarmingFrom: null } as const
 
 test('a bot from a host without the switches keeps the menu as it was', () => {
   const switches = cacheSwitches(fields, () => {}, 'Claude Code')
@@ -73,7 +67,7 @@ test('the switches follow the threshold after a divider, checked when on, and se
 
 test('a switch the agent\'s own settings decide is read-only and sends nothing', () => {
   const sent: CacheSwitchPatch[] = []
-  const switches = cacheSwitches({ idleCompaction: false, idleCompactionFrom: 'agent', idleCompactionVia: '/compact', cacheWarming: null, cacheWarmingFrom: 'agent' }, (p) => sent.push(p), 'Claude Code')
+  const switches = cacheSwitches({ ...fields, idleCompaction: false, idleCompactionFrom: 'agent', idleCompactionVia: '/compact', cacheWarmingFrom: 'agent' }, (p) => sent.push(p), 'Claude Code')
   assert.deepEqual(switches.warm?.on, null, 'the agent\'s state unknown')
   const rows = compactionMenu('early', null, () => {}, () => {}, switches).filter((m) => m.title === 'Compact while idle' || m.title === 'Keep the cache warm')
   assert.deepEqual(rows.map((m) => [m.selected, m.disabled, m.detail]), [[false, true, "From your agent's settings"], [false, true, "From your agent's settings"]])
@@ -92,7 +86,7 @@ test('with only the cache switch, the menu is that row under the setting\'s name
 })
 
 test('the tooltip names each switch\'s state after the threshold', () => {
-  const switches = cacheSwitches({ idleCompaction: false, idleCompactionFrom: null, idleCompactionVia: '/compact', cacheWarming: null, cacheWarmingFrom: 'agent' }, () => {}, 'Claude Code')
+  const switches = cacheSwitches({ ...fields, idleCompaction: false, idleCompactionVia: '/compact', cacheWarmingFrom: 'agent' }, () => {}, 'Claude Code')
   const lines = compactionTooltip('Early', true, switches, (t) => t).split('\n')
   assert.deepEqual([lines[0], ...lines.slice(2)], ['Summarize long chats: Early', 'Compact while idle: Off', "Keep the cache warm: From your agent's settings"])
 })
@@ -116,4 +110,37 @@ test('compact while idle says what runs: the agent\'s own command, a new session
   assert.equal(switchDetail(s, zh), '開 · Codync 執行 OpenCode 自己的 /compact', 'translated, then filled')
   const tip = compactionTooltip('Early', true, { idle: s, warm: null }, (t) => t).split('\n')
   assert.equal(tip[2], "Compact while idle: On · Codync runs OpenCode's own /compact")
+})
+
+const advice: IdleAdvice = {
+  time: { text: '55 minutes', reason: "Claude Code reports that this chat's cache lasts 1 hour.", past: [{ minutes: 61, note: 'The cache is gone by then, so the summary costs more.' }] },
+  size: { tokens: 100_000, reason: 'From this size on, a summary costs less than reading the chat again.', under: 'Below 100K, a summary costs more than it saves.' },
+  minutes: { min: 5, max: 1440, presets: [30, 60, 120] },
+}
+
+test('its time and size follow Compact while idle while it is on, in the menu and on hover', () => {
+  const shown = (idleCompaction: boolean, idleCompactionAdvice: IdleAdvice | null, idleCompactionFrom: 'agent' | null = null) => {
+    const switches = cacheSwitches({ ...fields, idleCompaction, idleCompactionFrom, idleCompactionVia: '/compact', idleCompactionAdvice, cacheWarming: false }, () => {}, 'Claude Code')
+    return [compactionMenu('off', million, () => {}, () => {}, switches).slice(4).map((m) => m.title), compactionTooltip('Auto', true, switches, (t) => t).split('\n').slice(3, -1)]
+  }
+  const both = [['Compact while idle', 'Idle time', 'Chat size', 'Keep the cache warm'], ['Idle time: Recommended · 55 minutes', 'Chat size: Recommended · 100K']]
+  const neither = [['Compact while idle', 'Keep the cache warm'], []]
+  assert.deepEqual(shown(true, advice), both)
+  assert.deepEqual(shown(true, advice, 'agent'), both, "also where the agent's own settings turned it on")
+  assert.deepEqual(shown(false, advice), neither, 'off')
+  assert.deepEqual(shown(true, null), neither, 'a host without them')
+})
+
+test('picking a time or a size sends that field alone, and typing one says which', () => {
+  const sent: CacheSwitchPatch[] = []
+  const typed: CustomValue[] = []
+  const switches = cacheSwitches({ ...fields, idleCompaction: true, idleCompactionAdvice: advice }, (p) => sent.push(p), 'Claude Code')
+  const [, time, size] = compactionMenu(null, million, () => {}, (what) => typed.push(what), switches)
+  const press = (row: typeof time, title: string) => row.submenu?.find((m) => m.title === title)?.action?.()
+  press(time, '2 hours')
+  press(size, '200K')
+  press(time, 'Custom time…')
+  press(size, 'Custom size…')
+  assert.deepEqual(sent, [{ idleCompactionAfter: 120 }, { idleCompactionSize: 200_000 }])
+  assert.deepEqual(typed, ['idleTime', 'idleSize'])
 })

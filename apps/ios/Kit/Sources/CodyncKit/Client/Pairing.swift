@@ -60,7 +60,7 @@ public struct Pairing: Hashable, Sendable {
             cloud = u
         }
         guard !urls.isEmpty || cloud != nil else { throw .invalid }
-        let name = q["name"].flatMap { $0.isEmpty ? nil : $0 } ?? "My computer"
+        let name = q["name"].flatMap { $0.isEmpty ? nil : $0 } ?? "My computer" // interface-text-ok: kept as its name, until it gives its own
         return Pairing(computer: Computer(id: id, name: name, signKey: sk, urls: urls, cloud: cloud), code: code)
     }
 
@@ -75,6 +75,27 @@ public struct Pairing: Hashable, Sendable {
         if RelayCopy.host(of: computer.cloud) == nil { computer.cloud = nil }
         return Pairing(computer: computer, code: code)
     }
+
+    /// Where the link points, for a person to recognize: its first direct hosts, then the relay.
+    public var places: String {
+        let relay = computer.cloud.map { RelayCopy.host(of: $0) ?? "Cloudflare" }
+        var hosts: [String] = []
+        for case let host? in computer.urls.map({ URL(string: $0)?.host() }) where !hosts.contains(host) { hosts.append(host) }
+        let more = hosts.count > Self.shownHosts ? ["…"] : []
+        return (hosts.prefix(Self.shownHosts) + more + [relay].compactMap(\.self)).joined(separator: ", ")
+    }
+
+    /// The name the link gives, as one short line: it comes from outside, so it can't push the question's own words away.
+    public var shownName: String {
+        let hidden: Set<Unicode.GeneralCategory> = [.control, .format, .lineSeparator, .paragraphSeparator]
+        let line = String(String.UnicodeScalarView(computer.name.unicodeScalars.map { hidden.contains($0.properties.generalCategory) ? " " : $0 }))
+            .split(separator: " ").joined(separator: " ")
+        guard !line.isEmpty else { return computer.id }
+        return line.count > Self.nameLength ? line.prefix(Self.nameLength) + "…" : line
+    }
+
+    private static let shownHosts = 3
+    private static let nameLength = 40
 
     /// The 6 digits the computer shows if it asks whether to let `identity` in.
     public func checkCode(for identity: DeviceIdentity) -> String { computer.checkCode(for: identity) }

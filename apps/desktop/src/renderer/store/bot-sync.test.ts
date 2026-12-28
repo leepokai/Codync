@@ -235,6 +235,43 @@ test('the catch-up a connection starts with is not reported however long it wait
   assert.deepEqual(reported, [])
 })
 
+/** A store whose every events stream the test feeds: the `since` each one asked for, and a way to feed the latest. */
+async function restreaming(t: TestContext) {
+  const since: number[] = []
+  let data: (event: object) => void = () => {}
+  const transport: HostTransport = {
+    call: (method) => (method === 'hello' ? Promise.resolve({ name: 'Mac', version: MIN_HOST, backends: [] }) : new Promise(() => {})),
+    stream: (path, onData) => {
+      since.push(Number(new URLSearchParams(path.split('?')[1]).get('since')))
+      data = (event) => onData(JSON.stringify(event))
+      return () => {}
+    },
+  }
+  const store = new BotSync({ id: 'c1', name: 'Mac', signKey: '', urls: [] }, false, () => transport, MIN_HOST)
+  t.after(() => store.retire())
+  store.start()
+  await waitingTasks()
+  const feed = async (...events: object[]) => {
+    for (const event of events) data(event)
+    await waitingTasks()
+  }
+  const bot = { type: 'bot', bot: { id: 'b1', name: 'Bot', rev: 5, work: [] } }
+  // A first stream from rev 0 brings a bot at rev 5; the host's resync opens the next one from there.
+  await feed({ type: 'hello', hostId: 'h1', rev: 5, catchUp: 0 }, bot, { type: 'resync' })
+  return { store, since, feed, bot }
+}
+
+for (const [cause, hello] of [['other_host', { hostId: 'h2', rev: 9 }], ['host_rewound', { hostId: 'h1', rev: 2 }]] as const) {
+  test(`a mirror that starts over (${cause}) subscribes again from rev 0, so its bots come back (#1391)`, async (t) => {
+    const { store, since, feed, bot } = await restreaming(t)
+    assert.deepEqual(since, [0, 5])
+    await feed({ type: 'hello', ...hello, catchUp: 0 })
+    assert.deepEqual(since, [0, 5, 0])
+    await feed({ type: 'hello', ...hello, catchUp: 1 }, bot)
+    assert.deepEqual(store.roster.map((b) => b.id), ['b1'])
+  })
+}
+
 test('a closed stream hands over nothing more, and one that ends on an event that fails still says it ended', async () => {
   let data: (line: string) => void = () => {}
   let end = () => {}

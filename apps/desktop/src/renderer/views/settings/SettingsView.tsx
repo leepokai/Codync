@@ -1,5 +1,7 @@
+import { Action } from '../../components/Primitives'
 import { Fragment, useEffect, useState } from 'react'
 import type { Screen } from '@shared/analytics'
+import { appFormat } from '@shared/app-format'
 import { APPEARANCES, type Appearance } from '@shared/appearance'
 import { DEVICE_LEVELS, type DeviceLevel } from '@shared/alerts'
 import { islandLabel } from '@shared/island'
@@ -64,12 +66,12 @@ export function SettingsView({ page, setPage }: { page: SettingsPage; setPage: (
             <Fragment key={group}>
               <div className="settings-group">{tr(group)}</div>
               {listed.filter((p) => p.group === group).map((item) => (
-                <button key={item.id} className={`settings-item ${item.id === page ? 'selected' : ''}`} aria-current={item.id === page ? 'page' : undefined} onClick={() => setPage(item.id)}>
+                <Action key={item.id} className={`settings-item ${item.id === page ? 'selected' : ''}`} aria-current={item.id === page ? 'page' : undefined} onClick={() => setPage(item.id)}>
                   <IconSlot width={18} tone="secondary">
                     <Icon name={item.icon} size={13} />
                   </IconSlot>
-                  <Text truncate grow>{tr(item.title)}</Text>
-                </button>
+                  <Text grow>{tr(item.title)}</Text>
+                </Action>
               ))}
             </Fragment>
           ))}
@@ -77,8 +79,8 @@ export function SettingsView({ page, setPage }: { page: SettingsPage; setPage: (
       )}
       <div className="settings-main">
         <HStack gap={12} className="settings-title">
-          <Icon name={current.icon} size={30} weight="medium" />
-          <Text as="h2" size={24} weight="semibold" tone="text">{tr(current.title)}</Text>
+          <Icon name={current.icon} size={24} weight="medium" />
+          <Text as="h2" size="title" weight="semibold" tone="text">{tr(current.title)}</Text>
         </HStack>
         <div key={page} className="settings-page">
           <PageContent page={page} />
@@ -137,6 +139,8 @@ function GeneralSettings() {
   const [voiceTap, setVoiceTap] = usePref(prefs.voiceShortcutTap)
   const [showInDock, setShowInDock] = useState(true)
   useEffect(() => void window.codync.app.showInDock().then(setShowInDock), [])
+  const [showInMenuBar, setShowInMenuBar] = useState(true)
+  useEffect(() => void window.codync.app.showInMenuBar().then(setShowInMenuBar), [])
   const [launchAtLogin, setLaunchAtLogin] = useState(false)
   useEffect(() => void window.codync.app.launchAtLogin().then(setLaunchAtLogin), [])
   const [level, setLevel] = useState<DeviceLevel>('off')
@@ -161,7 +165,7 @@ function GeneralSettings() {
       <CardSection title="Account" footer={account.errorMessage}>
         <div className="settings-row">
           <Icon name="person.crop.circle" size={26} color="var(--secondary)" />
-          <VStack grow className="settings-stack">
+          <VStack grow="words" className="settings-stack">
             <Text truncate>
               {account.isSignedIn ? (account.user?.email ?? tr(`Signed in`)) : tr(`Not signed in`)}
             </Text>
@@ -174,7 +178,7 @@ function GeneralSettings() {
               {account.isBusy ? 'Please wait…' : 'Sign out'}
             </Button>
           ) : (
-            <>
+            <HStack gap={10} wrap>
               <Button kind="secondary" onClick={() => void account.signIn('apple')} disabled={account.isBusy}>
                 Apple
               </Button>
@@ -184,7 +188,7 @@ function GeneralSettings() {
               <Button kind="secondary" onClick={() => void account.signIn('github')} disabled={account.isBusy}>
                 GitHub
               </Button>
-            </>
+            </HStack>
           )}
         </div>
       </CardSection>
@@ -242,6 +246,9 @@ function GeneralSettings() {
       </CardSection>
       <CardSection title="System">
         {window.codync.platform === 'darwin' ? <Switch on={showInDock} onChange={(on) => void window.codync.app.setShowInDock(on).then(setShowInDock)}>Show in Dock</Switch> : null}
+        {window.codync.platform === 'darwin' ? (
+          <SwitchRow title="Show in menu bar" detail="Hidden, Codync keeps running. Open the app again to see its window." on={showInMenuBar} onChange={(on) => void window.codync.app.setShowInMenuBar(on).then(setShowInMenuBar)} />
+        ) : null}
         {window.codync.notifications.supported ? (
           <ValueRow
             label="Notifications"
@@ -292,10 +299,10 @@ function GeneralSettings() {
           ['Report an issue', 'https://github.com/leepokai/codync/issues', 'issues'],
           ['Get Codync for mobile', 'https://apps.apple.com/app/id6760984418', 'app_store'],
         ] as const).map(([label, url, kind]) => (
-          <button key={kind} className="link-row press" onClick={() => openLink(url, kind)}>
+          <Action key={kind} className="link-row press" onClick={() => openLink(url, kind)}>
             <Text grow>{tr(label)}</Text>
             <Icon name="arrow.up.right.square" size={12} color="var(--tertiary)" />
-          </button>
+          </Action>
         ))}
       </CardSection>
     </CardForm>
@@ -359,7 +366,7 @@ function UpdateSettings() {
   if (!updates) return null
   const footer = updates.supported ? null : 'Updates are available in release builds.'
   const lastChecked = updates.lastCheck
-    ? `Last checked ${new Date(updates.lastCheck).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
+    ? `Last checked ${appFormat.dateTime(updates.lastCheck)}`
     : null
   return (
     <CardForm>
@@ -387,7 +394,7 @@ function UpdateSettings() {
           ...(updates.error
             ? [
                 <div key="error" className="settings-row settings-appear">
-                  <Text tone="attention" grow>{updates.error}</Text>
+                  <Text tone="attention" grow="words">{tr(updates.error)}</Text>
                   <Button kind="secondary" onClick={() => window.codync.updates.check()} disabled={updates.checking}>
                     Retry
                   </Button>

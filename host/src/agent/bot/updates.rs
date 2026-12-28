@@ -3,40 +3,45 @@
 use super::fast_mode::Listing;
 use super::own_tool::Spelling;
 use super::tool_entry::{
-    HubNames, Titles, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content,
+    HubNames, STEP_TEXT, Titles, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content, output,
 };
-use super::{Actor, Adapter, Reacted, Seg, SegKind};
+use super::tool_label::ToolLabel;
+use super::turn::tool_open;
+use super::{Actor, Adapter, Allowed, NETWORK, Reacted, Seg, SegKind, approval_request, request_summary, script_call};
 use crate::agent::elicitation::Declined;
+use crate::agent::project_settings;
 use crate::analytics::{Citations, CitedVia};
 use crate::hub::BotStatus;
-use crate::remote::push::{self, AlertKind, AlertSource};
+use crate::remote::push::{self, AlertKind, AlertSource, Words};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use codync_agent::acp::{ELICITATION, Incoming, Permission, Request};
-use codync_agent::events::{Event, ToolCall, Update};
+use codync_agent::events::{CompactionState, Event, ToolCall, Update};
 use codync_agent::native::codex::citations;
 use codync_agent::pi::ToolsMissing;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-/// An approval card's data for the agent's `permission`, titled `title`, asked by an agent working in `cwd`: pending,
-/// with the agent's own options (`chat::side` posts a side agent's this way too).
-pub(crate) fn permission_card(permission: &Permission, title: &str, cwd: &str) -> Value {
+/// An approval card's data for the agent's `permission`, titled `title`, asked by an agent working in `cwd` and held to
+/// `held`: pending, with the agent's own options. [`approval_request::complete`] adds the rest of the request.
+pub(super) fn permission_card(permission: &Permission, title: &str, cwd: &str, held: codync_network::Access) -> Value {
     let tool = &permission.tool;
-    let mut detail = json!({"output": "", "diffs": []});
-    merge_tool_content(&mut detail, tool.content.as_deref());
-    json!({
+    let mut card = json!({
         "title": title,
         // The call it asks for: once allowed, its tool entry holds what it returned.
         "toolCallId": tool.id,
         "toolKind": tool.kind.as_deref().unwrap_or("other"),
         "command": permission.command,
-        "detail": detail["output"],
-        "diffs": detail["diffs"],
+        "detail": "",
+        "diffs": [],
         "cwd": cwd,
         "options": permission.options.iter().map(|o| json!({"optionId": o.id, "name": o.name, "kind": o.kind})).collect::<Vec<_>>(),
         "status": "pending",
         "selected": Value::Null,
-    })
+    });
+    if held.is_ceiling() {
+        hold_permission_card(&mut card, held);
+    }
+    card
 }
 
 impl Actor {
@@ -53,14 +58,12 @@ impl Actor {
                 self.exit_tail = Some(tail);
                 self.background_lost();
             }
-            Some(Incoming::Update(update)) => {
-                if !self.on_session_wide(&update).await
-                    && update.session.as_deref() == self.turn_session.as_deref()
-                    && self.turn.is_some()
-                {
+            Some(Incoming::Update(update)) if self.turn.is_some() && update.session == self.turn_session => {
+                if !self.on_session_wide(&update).await {
                     self.on_update(update.event);
                 }
             }
+            Some(Incoming::Update(update)) => self.on_update_at_rest(update).await,
             Some(Incoming::Notification { .. }) => {}
             Some(Incoming::Request(request)) if self.turn.is_some() => match request.permission() {
                 Some(permission) => self.on_permission(request, permission).await,
@@ -73,8 +76,19 @@ impl Actor {
         self.hold_own_turn().await;
     }
 
+    /// An update that is no part of a running turn: what is about the agent, and what it did by itself to the context of
+    /// the chat's own session (it compacted an idle chat, or counted it again), as no turn's end records that.
+    pub(super) async fn on_update_at_rest(&mut self, update: Update) {
+        if self.on_session_wide(&update).await {
+            return;
+        }
+        if let Some(sid) = update.session.filter(|sid| self.session_id.as_ref() == Some(sid)) {
+            self.on_context(&sid, update.event);
+        }
+    }
+
     /// Any session's update, turn or not, about the agent rather than a reply: an option or mode the agent changed
-    /// itself, its commands, or work it runs in the background. Returns whether it was one.
+    /// itself, its commands, work it runs in the background, or a hook that failed. Returns whether it was one.
     pub(super) async fn on_session_wide(&mut self, update: &Update) -> bool {
         let sid = update.session.as_deref();
         match (&update.event, sid) {
@@ -82,6 +96,7 @@ impl Actor {
             (Event::ModeChanged { mode }, Some(sid)) => self.note_current_mode(sid, mode.as_deref()),
             (Event::Commands(commands), _) => self.note_commands(commands),
             (Event::Task(task), sid) => self.on_task(task.clone(), sid).await,
+            (Event::HookFailed(failure), _) => project_settings::hook_failed(&self.hub, &self.cfg, failure),
             _ => return false,
         }
         true
@@ -103,26 +118,30 @@ impl Actor {
             return;
         }
         crate::analytics::agent_tools_missing(&self.hub, &self.cfg.backend, why);
-        let (cause, fix) = match why {
-            ToolsMissing::Off => (
-                "its built-in MCP support is turned off, or another Pi extension replaced it",
-                "turn on mcp under Built-in in pi config, or remove the extension that adds its own /mcp, \
-                 then start a new session",
-            ),
-            ToolsMissing::Unsupported => {
-                ("this version of Pi can't be given MCP servers", "update Pi, then start a new session")
+        let fix = match why {
+            ToolsMissing::Off => {
+                "Its built-in MCP support is turned off, or another Pi extension replaced it. Turn on mcp under Built-in \
+                 in pi config, or remove the extension that adds its own /mcp, then start a new session."
             }
-            ToolsMissing::Unconnected => ("it couldn't connect to Codync's MCP servers", "start a new session"),
+            ToolsMissing::Unsupported => {
+                "This version of Pi can't be given MCP servers. Update Pi, then start a new session."
+            }
+            ToolsMissing::Unconnected => "It couldn't connect to Codync's MCP servers. Start a new session.",
         };
-        let text = format!(
-            "Pi is running without Codync's tools (memory, routines, files, connectors): {cause}. To fix it, {fix}."
-        );
+        let text = format!("Pi is running without Codync's tools (memory, routines, files, connectors).\n{fix}");
         self.notice(&text, super::NoticeStyle::Info);
     }
 
     pub(super) fn on_update(&mut self, event: Event) {
         self.heard = Instant::now();
+        // A reply means Codex has saved the prompt. Don't wait for a long-running tool or the end of the turn.
+        if matches!(event, Event::Text { .. } | Event::Thought { .. } | Event::ToolStarted(_)) {
+            self.file_codex_session();
+        }
         let turn = self.turn.unwrap_or(0);
+        if let Event::ToolStarted(call) | Event::ToolUpdated(call) = &event {
+            self.scripts.hear(call);
+        }
         match event {
             Event::Text { text, notice } => {
                 if let Some(error) =
@@ -164,7 +183,7 @@ impl Actor {
                 let call = *call;
                 self.flush_pending_limit_notice();
                 self.last_chunk_unrecognized_limit = false;
-                self.unheard.clear();
+                self.agent_spoke();
                 self.close_seg();
                 let tool_id = call.id;
                 let mut data = json!({
@@ -176,8 +195,9 @@ impl Actor {
                     "diffs": [],
                     "locations": call.locations.unwrap_or_default(),
                 });
-                merge_tool_content(&mut data, call.content.as_deref());
+                merge_tool_content(&mut data, call.content.as_deref(), STEP_TEXT);
                 merge_subagent(&mut data, call.parent, call.subagent);
+                self.mark_made_by(&mut data, call.made_by);
                 self.label_tool(&mut data, call.input.as_ref(), true);
                 mark_bookkeeping(&self.cfg, &mut data);
                 crate::chat::memory::turns::touched(&self.hub, &self.cfg, &data);
@@ -195,23 +215,9 @@ impl Actor {
                 self.set_activity(&working);
             }
             Event::ToolUpdated(call) => self.change_tool(*call),
-            Event::Compaction(compaction) => {
-                if let Some(conn) = self.conn.as_mut() {
-                    conn.reports_compaction = true;
-                }
-                // Claude's adapter carries the summary on one of its completed updates.
-                if compaction.done {
-                    self.compacted(&compaction.id, compaction.summary);
-                }
-            }
-            Event::Usage(usage) => {
-                if let Some(info) = &usage.claude_rate_limit {
-                    let profile = crate::agent::login_profiles::of_bot(&self.hub.store, &self.cfg.backend, &self.cfg);
-                    crate::usage::ingest_claude_rate_limit(&self.hub, profile, info);
-                    self.note_overage(info);
-                }
-                if let Some(used) = usage.used {
-                    self.track_usage(used, usage.size.unwrap_or(0));
+            event @ (Event::Compaction(_) | Event::Usage(_) | Event::ModelCall(_)) => {
+                if let Some(sid) = self.turn_session.clone() {
+                    self.on_context(&sid, event);
                 }
             }
             Event::Plan { entries } => {
@@ -231,11 +237,51 @@ impl Actor {
         }
     }
 
+    /// What the agent reports of the context of its session `sid`: that it compacts it, how full it is, or what of it a
+    /// model call found in the cache.
+    fn on_context(&mut self, sid: &str, event: Event) {
+        match event {
+            Event::Compaction(compaction) => {
+                let at_rest = self.turn_in(sid).is_none();
+                let chats = self.session_id.as_deref() == Some(sid);
+                if let Some(conn) = self.conn.as_mut() {
+                    conn.reports_compaction = true;
+                    match compaction.state {
+                        CompactionState::Running if at_rest => conn.own_compaction = Some(Instant::now()),
+                        // Not a workflow step's, in a session of its own: the chat's may still run then.
+                        CompactionState::Done | CompactionState::Failed if chats => conn.own_compaction = None,
+                        _ => {}
+                    }
+                }
+                if let Some(asked) = self.asked_in(sid) {
+                    asked.told = Some(compaction.state);
+                }
+                self.note_not_compacted(&compaction);
+                // Claude's adapter carries the summary on one of its completed updates.
+                if compaction.state == CompactionState::Done {
+                    self.compacted(sid, &compaction.id, compaction.summary);
+                }
+            }
+            Event::Usage(usage) => {
+                if let Some(info) = &usage.claude_rate_limit {
+                    let profile = crate::agent::login_profiles::of_bot(&self.hub.store, &self.cfg.backend, &self.cfg);
+                    crate::usage::ingest_claude_rate_limit(&self.hub, profile, info);
+                    self.note_account(info);
+                }
+                if let Some(used) = usage.used {
+                    self.track_usage(sid, used, usage.size.unwrap_or(0));
+                }
+            }
+            Event::ModelCall(call) => self.note_call(sid, call),
+            _ => {}
+        }
+    }
+
     /// Whether the turn has a call `id` on screen that hasn't ended: a `tool_call` of that id is the same call sent
     /// again (`WorkBuddy` sends one as its arguments start to stream and one once they are whole), not another.
     fn tool_running(&self, id: &str) -> bool {
         let entry = self.tools.get(id).and_then(|entry| self.hub.store.entry(entry));
-        entry.is_some_and(|e| matches!(e.data["status"].as_str(), Some("pending" | "in_progress")))
+        entry.is_some_and(|e| tool_open(&e.data))
     }
 
     /// Writes what an update changed about a tool call on the call's entry.
@@ -244,6 +290,9 @@ impl Actor {
         self.last_chunk_unrecognized_limit = false;
         if let Some(conn) = self.conn.as_mut() {
             conn.sources.extend(call.sources);
+        }
+        if let Some(subagent) = &call.subagent {
+            self.hear_of_subagent(subagent);
         }
         let Some(entry_id) = self.tools.get(&call.id).cloned() else { return };
         let Some(mut e) = self.hub.store.entry(&entry_id) else { return };
@@ -255,15 +304,38 @@ impl Actor {
         if let Some(locations) = call.locations {
             e.data["locations"] = locations;
         }
-        merge_tool_content(&mut e.data, call.content.as_deref());
+        merge_tool_content(&mut e.data, call.content.as_deref(), STEP_TEXT);
+        // Before the step's cut, which keeps the start.
+        if let Some(allowed) = self.allowed.get_mut(&call.id)
+            && let Some(returned) = call.content.as_deref().map(output).filter(|returned| !returned.is_empty())
+        {
+            allowed.end = request_summary::end(&returned);
+        }
         merge_subagent(&mut e.data, call.parent, call.subagent);
+        self.mark_made_by(&mut e.data, call.made_by);
         self.label_tool(&mut e.data, call.input.as_ref(), true);
         mark_bookkeeping(&self.cfg, &mut e.data);
         crate::chat::memory::turns::touched(&self.hub, &self.cfg, &e.data);
         let working = (e.data["status"] == "in_progress").then(|| activity(&e.data).to_owned());
         self.hub.set_entry(&entry_id, &e.data);
+        self.note_failed(&call.id, &e.data);
         if let Some(working) = working {
             self.set_activity(&working);
+        }
+    }
+
+    /// Call `id` ended as its entry's `data` says: one the user allowed that failed says so on its card, which may be in
+    /// another chat than the call (a thread's).
+    fn note_failed(&mut self, id: &str, data: &Value) {
+        if tool_open(data) {
+            return;
+        }
+        let Some(allowed) = self.allowed.remove(id) else { return };
+        if data["status"] == "failed"
+            && let Some(mut card) = self.hub.store.entry(&allowed.card)
+        {
+            request_summary::failed(&mut card.data, &allowed.end);
+            self.hub.set_entry(&card.id, &card.data);
         }
     }
 
@@ -276,26 +348,43 @@ impl Actor {
             let _ = request.choose(Some(option)).await;
             return;
         }
+        let permission = script_call::asked(permission, self.renamed());
         let tool = &permission.tool;
-        let title = tool
-            .title
-            .clone()
-            .filter(|t| !t.is_empty())
-            .or_else(|| {
-                let eid = self.tools.get(&tool.id)?;
-                self.hub.store.entry(eid)?.data["title"].as_str().map(str::to_owned)
-            })
-            .unwrap_or_else(|| "Use a tool".into());
-        let mut data = permission_card(&permission, &title, &self.cfg.cwd);
+        let title = tool.title.clone().filter(|t| !t.is_empty()).or_else(|| {
+            let eid = self.tools.get(&tool.id)?;
+            self.hub.store.entry(eid)?.data["title"].as_str().map(str::to_owned)
+        });
+        let unnamed = title.is_none();
+        let title = title.unwrap_or_else(|| ToolLabel::UNNAMED.into());
         let held = self.hub.ceilings.access(&self.cfg.id);
-        if held.is_ceiling() {
-            hold_permission_card(&mut data, held);
-        }
+        let mut data = permission_card(&permission, &title, &self.cfg.cwd, held);
+        // What a request sent again after a host restart is known by (`kept_cards`).
+        data["request"] = request.id().to_string().into();
         // A call already on screen reported its label when it started.
         let report = !self.tools.contains_key(&tool.id);
         self.label_tool(&mut data, tool.input.as_ref(), report);
+        let script = permission.script.as_ref();
+        let running = script.and_then(|call| call.script.as_ref()).unwrap_or(&tool.id);
+        let running = self.tools.get(running).and_then(|id| self.hub.store.entry(id)).map(|e| e.data);
+        // A script's own entry holds the changes its earlier calls made, which this request isn't about.
+        let mut cut = approval_request::complete(&mut data, tool, running.as_ref().filter(|_| script.is_none()));
+        let input = running.as_ref().map(|e| &e["input"]);
+        if let Some((told, script_cut)) = script_call::complete(&mut data, &permission, &self.scripts, input) {
+            crate::analytics::approval_in_script(&self.hub, &self.cfg.backend, told);
+            cut |= script_cut;
+        }
+        if cut {
+            crate::analytics::approval_cut(&self.hub, &self.cfg.backend);
+        }
+        if unnamed && data["tool"].is_null() {
+            data["tool"] = json!(ToolLabel::unnamed());
+        }
+        request_summary::write(&mut data);
         let shown = data["tool"]["title"].as_str().map_or(title, str::to_owned);
         if let Some(card) = self.show_card(&shown, data) {
+            if let Some(why) = permission.unmatched {
+                crate::analytics::approval_unmatched(&self.hub, &self.cfg.backend, why);
+            }
             // Dropped unanswered, the request tells the agent `cancelled`.
             self.perms.insert(card, request);
         }
@@ -329,10 +418,20 @@ impl Actor {
         detail: &str,
         action: &str,
     ) -> anyhow::Result<String> {
-        // Another computer's grant request belongs to no turn here: its card waits on its own.
-        let loose = crate::remote_work::requests::is_request(kind);
+        // Another computer's request belongs to no turn here: its card waits on its own.
+        let loose = crate::actions::is_request(kind);
         anyhow::ensure!(loose || self.turn.is_some(), "no turn is running, so nobody would wait on its approval card");
         let mut data = approval_card(title, detail);
+        if let Some((server, name, icon)) = crate::actions::Kind::parse(kind).map(crate::actions::Kind::tool) {
+            // Labeled as the agent's own call is: every app reads the title in its language, with the feature's symbol.
+            data["tool"] = json!(ToolLabel {
+                server: server.to_owned(),
+                name: name.to_owned(),
+                title: title.to_owned(),
+                icon,
+                site: None,
+            });
+        }
         data["action"] = action.into();
         data["actionKind"] = kind.into();
         if loose {
@@ -348,7 +447,7 @@ impl Actor {
         Ok(card)
     }
 
-    /// A card that waits on no turn (another computer's grant request): it alerts the user, and makes an idle bot
+    /// A card that waits on no turn (another computer's request): it alerts the user, and makes an idle bot
     /// read Needs you until it is answered; a running turn goes on as it was.
     fn show_loose_card(&mut self, title: &str, data: Value, action: &str) -> anyhow::Result<String> {
         let idle = self.turn.is_none();
@@ -437,6 +536,9 @@ impl Actor {
     /// Posts an approval card where the user is and tells them it needs them. Its id.
     pub(super) fn show_card(&mut self, title: &str, data: Value) -> Option<String> {
         self.close_seg();
+        // A call Codync has a sentence for, or its sandbox's own question, reads in the app's language, the agent's own
+        // title as it wrote it.
+        let labeled = data["tool"].is_object() || data[NETWORK].is_object();
         let card = self.add_for_user(EntryKind::Permission, data);
         let chat = card.as_ref().map_or_else(|| self.cfg.clone(), |card| self.chat_of(card));
         let target = self.alert_target(chat);
@@ -450,8 +552,8 @@ impl Actor {
             &target,
             // A group chat's card is its bot's, who asks in the room.
             (!self.cfg.in_box()).then_some(self.author()),
-            &format!("{} needs you", self.cfg.name),
-            title,
+            Words::Ours(&format!("{} needs you", self.cfg.name)),
+            Words::of(title, labeled),
             AlertKind::NeedsInput,
             AlertSource::Card,
             None,
@@ -478,6 +580,13 @@ impl Actor {
         let status = if option_id.is_some() { "answered" } else { "cancelled" };
         let _ = request.choose(option_id.as_deref()).await;
         if let Some(mut e) = self.hub.store.entry(entry_id) {
+            let allows = e.data["options"].as_array().into_iter().flatten().any(|o| {
+                o["optionId"].as_str() == option_id.as_deref()
+                    && o["kind"].as_str().is_some_and(|k| k.starts_with("allow"))
+            });
+            if let Some(call) = e.data["toolCallId"].as_str().filter(|_| allows) {
+                self.allowed.insert(call.to_owned(), Allowed { card: e.id.clone(), end: String::new() });
+            }
             e.data["status"] = status.into();
             e.data["selected"] = option_id.into();
             self.hub.set_entry(entry_id, &e.data);
@@ -498,7 +607,13 @@ impl Actor {
         }
         self.close_seg();
         let saved = self.add(EntryKind::Agent, turn, data);
-        self.record_sent(saved, text)?;
+        if self.cfg.in_box() && !crate::chat::work::direct(&self.hub, &self.cfg) {
+            // A local bubble cannot replace the report its bot waits for.
+            saved.ok_or_else(|| anyhow::anyhow!("couldn't save the message"))?;
+            self.last_text = None;
+        } else {
+            self.record_sent(saved, text)?;
+        }
         self.set_activity("Working…");
         Ok(())
     }
@@ -538,7 +653,8 @@ impl Actor {
         anyhow::ensure!(!self.stop_requested, "the user stopped you: send nothing until they write again");
         data["author"] = self.cfg.id.as_str().into();
         self.add_between_turns(EntryKind::Agent, &data).ok_or_else(|| anyhow::anyhow!("couldn't save the message"))?;
-        push::notify(&self.hub, &self.cfg, None, &self.cfg.name, text, AlertKind::Done, AlertSource::Reply, None);
+        let (name, text) = (Words::Theirs(&self.cfg.name), Words::Theirs(text));
+        push::notify(&self.hub, &self.cfg, None, name, text, AlertKind::Done, AlertSource::Reply, None);
         Ok(())
     }
 
@@ -589,22 +705,44 @@ impl Actor {
                     self.last_text = Some(e.id.clone());
                     self.turn_notes.push(e.id.clone());
                 }
-                self.seg =
-                    Seg::Open { kind, entry_id: e.id, buf: text.to_owned(), flushed: Instant::now(), dirty: false };
+                self.seg = Seg::Open {
+                    kind,
+                    entry_id: e.id,
+                    buf: text.to_owned(),
+                    flushed: Instant::now(),
+                    dirty: false,
+                    parted: false,
+                };
             }
             return;
         }
-        if let Seg::Open { buf, dirty, .. } = &mut self.seg {
+        if let Seg::Open { buf, dirty, parted, .. } = &mut self.seg {
+            if std::mem::take(parted) {
+                buf.push_str("\n\n");
+            }
             buf.push_str(text);
             *dirty = true;
         }
     }
 
+    /// A turn the agent began by itself joined the running one, or ended while that goes on: both speak in one message,
+    /// each in a paragraph of its own.
+    pub(super) fn part_text(&mut self) {
+        if let Seg::Open { parted, .. } = &mut self.seg {
+            *parted = true;
+        }
+    }
+
     /// Appends ordinary reply text to the turn's buffer and visible segment.
     pub(super) fn record_text(&mut self, text: &str) {
-        self.unheard.clear();
+        self.agent_spoke();
         if self.agent_text.len() < AGENT_TEXT_KEPT {
             self.agent_text.push_str(text);
+        }
+        // What an agent says of a compaction no one asked it for answers no one: the compaction's line tells of it. A
+        // turn of its own that joined speaks to the chat.
+        if self.compacts_unasked() && self.agent_turn.is_none() {
+            return;
         }
         self.append(SegKind::Text, text);
         self.set_activity("Writing a reply…");
@@ -682,7 +820,7 @@ mod tests {
 
     #[test]
     fn codyncs_own_approval_options_have_no_names_so_clients_label_them_in_their_language() {
-        let card = approval_card("Start a dev server", "npm run dev");
+        let card = approval_card("Start dev server: site", "npm run dev");
         let options: Vec<_> =
             card["options"].as_array().expect("two options").iter().map(|o| (&o["name"], &o["kind"])).collect();
         assert_eq!(options, [(&"".into(), &"allow_once".into()), (&"".into(), &"reject_once".into())]);
@@ -703,6 +841,130 @@ mod tests {
             card["options"].as_array().unwrap().iter().map(|o| o["kind"].as_str().unwrap()).collect();
         assert_eq!(kinds, ["allow_once", "reject_once"]);
         assert_eq!(card["ceiling"], "ask");
+    }
+
+    /// A step keeps the start of a long output, but the card of a call that failed needs its end, also when the update
+    /// that says it failed brings no output.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_failed_calls_card_has_the_end_of_a_long_output() {
+        use super::{Allowed, ToolCall};
+        use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use crate::store::EntryKind;
+        use codync_agent::events::ToolContent;
+        use codync_network::Access;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-failed-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("failed", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        let add = |kind, data| actor.hub.add_entry(&actor.lane, kind, 1, &data).expect("an entry").id;
+        let step = add(EntryKind::Tool, json!({"status": "in_progress"}));
+        let card = add(EntryKind::Permission, json!({"status": "answered"}));
+        actor.tools.insert("call".into(), step);
+        actor.allowed.insert("call".into(), Allowed { card: card.clone(), end: String::new() });
+
+        let update = |content: Option<Vec<ToolContent>>, status: &str| {
+            let mut call = ToolCall::default();
+            (call.id, call.content, call.status) = ("call".into(), content, Some(status.into()));
+            call
+        };
+        let long = format!("{}the build failed", "compiling\n".repeat(2000));
+        actor.change_tool(update(Some(vec![ToolContent::Text(long)]), "in_progress"));
+        actor.change_tool(update(None, "failed"));
+
+        let card = actor.hub.store.entry(&card).expect("the card").data;
+        let error = card["error"].as_str().expect("an error");
+        assert_eq!(card["failed"], true);
+        assert!(error.starts_with("…\ncompiling\n") && error.ends_with("\nthe build failed"), "{error}");
+    }
+
+    /// Codex's adapter marks an approval it couldn't put on a running call: its card is reported, with the agent and
+    /// why; one that is on its call isn't.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_approval_that_fits_no_call_is_reported_and_one_on_its_call_isnt() {
+        use crate::agent::bot::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use codync_agent::acp::Acp;
+        use codync_network::Access;
+        use serde_json::Value;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-unmatched-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("unmatched", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        actor.turn = Some(1);
+        let ask = |id: &str, meta: &Value| {
+            let call = json!({"toolCallId": id, "title": "echo", "_meta": meta});
+            let options = json!([{"optionId": "yes", "name": "Yes", "kind": "allow_once"}]);
+            json!({"jsonrpc": "2.0", "id": id, "method": "session/request_permission",
+                "params": {"sessionId": SID, "toolCall": call, "options": options}})
+        };
+        let alone = ask("alone", &json!({"codync": {"unmatchedApproval": "ambiguous"}}));
+        let asks = dir.join("asks.jsonl");
+        std::fs::write(&asks, format!("{}\n{alone}\n", ask("on-its-call", &Value::Null))).expect("written");
+        // An agent that asks both, then waits.
+        let agent = format!("cat '{}' -", asks.display());
+        let (_agent, mut asked) = Acp::spawn(&agent, &actor.cfg.cwd, &[]).expect("it starts");
+        for _ in 0..2 {
+            actor.on_incoming(asked.recv().await).await;
+        }
+
+        assert_eq!(actor.perms.len(), 2, "both ask the user");
+        let events = actor.hub.analytics.take_events();
+        let told: Vec<_> = events.iter().filter(|e| e["event"] == "approval_unmatched").collect();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0]["properties"]["agent"], actor.cfg.backend);
+        assert_eq!(told[0]["properties"]["reason"], "ambiguous");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Several requests can wait on one tool call (a script's calls each ask on the script's): sent again to the next
+    /// host, each comes back to its own card, and one no card was shown for gets a new one.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn requests_on_the_same_call_come_back_to_their_own_cards() {
+        use crate::agent::bot::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use crate::store::EntryKind;
+        use codync_agent::acp::Acp;
+        use codync_network::Access;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-same-call-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("same-call", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        actor.turn = Some(1);
+        let mut kept = vec![];
+        for id in ["2", "1"] {
+            let card = json!({"status": "pending", "toolCallId": "script", "request": id, "options": []});
+            kept.push(actor.hub.add_entry(&actor.lane.clone(), EntryKind::Permission, 1, &card).expect("a card").id);
+        }
+        actor.keep_cards(&kept);
+        let asks: String = [1, 2, 3]
+            .map(|id| {
+                let params = json!({"sessionId": SID, "toolCall": {"toolCallId": "script"}, "options": []});
+                let ask = json!({"jsonrpc": "2.0", "id": id, "method": "session/request_permission", "params": params});
+                format!("{ask}\n")
+            })
+            .concat();
+        let file = dir.join("asks.jsonl");
+        std::fs::write(&file, asks).expect("written");
+        let (_agent, mut asked) =
+            Acp::spawn(&format!("cat '{}' -", file.display()), &actor.cfg.cwd, &[]).expect("it starts");
+        for _ in 0..3 {
+            actor.on_incoming(asked.recv().await).await;
+        }
+
+        let on = |card: &String| actor.perms.get(card).map(|request| request.id().to_string());
+        assert_eq!(kept.iter().map(on).collect::<Vec<_>>(), [Some("2".into()), Some("1".into())]);
+        assert_eq!(actor.perms.len(), 3, "the third has a card of its own");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// What an agent sends through `send_message` comes as its model wrote it: a citation links the page a search of

@@ -2,9 +2,8 @@
 # New session or Plan), a picked skill sits in the box as its capsule, and the sent bubble in the thread leads with the
 # same capsule, as the chat's does; the host keeps `/<skill id> merge these`. The phone must already be signed in and
 # paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot:
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-command-chip \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
+#   node tools/maestro-run.mjs --flows thread-command-chip.yaml
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - composer

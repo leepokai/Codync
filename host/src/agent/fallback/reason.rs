@@ -23,7 +23,7 @@ pub enum Reason {
     /// The provider of the bot's model refused its key or the model, on an agent that runs models of many providers
     /// (`codync_agent::acp::provider_auth`): the agent's sign-in and its other providers are fine.
     ProviderAuth,
-    /// The agent didn't start, stopped answering, or exited.
+    /// The agent couldn't be installed, didn't start, stopped answering, or exited.
     NotStarting,
     /// The agent doesn't have the step's model.
     ModelMissing,
@@ -55,6 +55,21 @@ impl Reason {
             | Self::OutOfCredits
             | Self::RateLimited
             | Self::ProviderAuth
+            | Self::ModelMissing
+            | Self::ModeMissing => false,
+        }
+    }
+
+    /// The provider said it of the account, however the agent was started. A one-shot job (`jobs`) starts its agent its
+    /// own way (a read-only sandbox, which may hide the sign-in; a cheaper model), so its other failures may be its own.
+    pub fn of_account(self) -> bool {
+        match self {
+            Self::UsageLimit | Self::OutOfCredits => true,
+            Self::RateLimited
+            | Self::Overloaded
+            | Self::SignedOut
+            | Self::ProviderAuth
+            | Self::NotStarting
             | Self::ModelMissing
             | Self::ModeMissing => false,
         }
@@ -136,6 +151,10 @@ pub fn of(error: &anyhow::Error) -> Option<Reason> {
     if codync_agent::trust::refused(error) {
         return None;
     }
+    // Context too, around what the download or the installer said.
+    if error.downcast_ref::<Failure>().is_some_and(|f| f.kind == FailureKind::InstallFailed) {
+        return Some(Reason::NotStarting);
+    }
     for cause in error.chain() {
         // A refused option of the step's model, like a refused model: another agent may take it.
         if let Some(f) = cause.downcast_ref::<crate::agent::bot::StartFailure>() {
@@ -143,9 +162,11 @@ pub fn of(error: &anyhow::Error) -> Option<Reason> {
         }
         if let Some(f) = cause.downcast_ref::<Failure>() {
             return match f.kind {
-                FailureKind::NotSetUp | FailureKind::Timeout | FailureKind::Exited | FailureKind::StartRace => {
-                    Some(Reason::NotStarting)
-                }
+                FailureKind::NotSetUp
+                | FailureKind::InstallFailed
+                | FailureKind::Timeout
+                | FailureKind::Exited
+                | FailureKind::StartRace => Some(Reason::NotStarting),
                 FailureKind::NoModel => Some(Reason::ModelMissing),
                 FailureKind::ModeMissing => Some(Reason::ModeMissing),
                 FailureKind::FolderUntrusted => None,
@@ -201,7 +222,7 @@ mod tests {
     use codync_agent::acp::AUTH_REQUIRED;
 
     #[test]
-    fn only_a_failure_the_network_may_explain_is_checked_and_only_limits_end_by_time() {
+    fn each_reason_says_whether_the_network_the_clock_or_the_account_explains_it() {
         use Reason::*;
         let all = [
             UsageLimit,
@@ -218,6 +239,8 @@ mod tests {
         assert_eq!(network, [Overloaded, SignedOut, NotStarting], "an account's limit moves on even offline");
         let by_time: Vec<Reason> = all.into_iter().filter(|r| r.ends_by_time()).collect();
         assert_eq!(by_time, [UsageLimit, RateLimited, Overloaded]);
+        let of_account: Vec<Reason> = all.into_iter().filter(|r| r.of_account()).collect();
+        assert_eq!(of_account, [UsageLimit, OutOfCredits], "what a background job may rest an agent for");
     }
 
     fn rpc(code: i64, message: &str, kind: Option<&str>) -> anyhow::Error {
@@ -253,6 +276,15 @@ mod tests {
         assert_eq!(of(&no_model), Some(Reason::ModelMissing));
         let no_mode = Failure::error(FailureKind::ModeMissing, "OpenCode doesn't have bypassPermissions");
         assert_eq!(of(&no_mode), Some(Reason::ModeMissing));
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_cant_be_installed_moves_on() {
+        let no_download =
+            serde_json::json!({"id": "broken-agent", "name": "Broken", "version": "1.0.0", "distribution": {}});
+        let error = codync_agent::registry::command(&no_download, |_| {}).await.expect_err("nothing to install");
+        assert_eq!(of(&error.context("starting")), Some(Reason::NotStarting), "the next agent takes the turn");
+        assert!(Reason::NotStarting.may_be_network(), "a download that failed offline waits for the network");
     }
 
     #[test]

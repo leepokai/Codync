@@ -27,8 +27,10 @@ import kotlinx.coroutines.withContext
 /** The account sheet, Computer management and the Settings tab. Read-only: no test confirms a sign-out, route, removal or reset. */
 class AccountScreenTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    private val first = SavedAccount("first", "first-session", "alex@example.test", null)
-    private val second = SavedAccount("second", "second-session", "sam@example.test", null)
+    private val firstAddress = "alex@example.test"
+    private val secondAddress = "sam@example.test"
+    private val first = SavedAccount("first", "first-session", firstAddress, null)
+    private val second = SavedAccount("second", "second-session", secondAddress, null)
     private val account = AccountState(ready = true, configured = true, userId = first.userId,
         accounts = listOf(first, second), multiple = true)
     private val computer = Computer("paired-computer-000001", "Fixture computer", "fixture-key")
@@ -46,14 +48,14 @@ class AccountScreenTest {
         } } }
         compose.onNodeWithText("Account").assertIsDisplayed()
         val scan = compose.onNodeWithText("Scan a computer's code").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val identity = compose.onNodeWithText(first.email).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val identity = compose.onNodeWithText(firstAddress).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val signOut = compose.onNodeWithText("Sign out").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue(scan.bottom < identity.top)
         assertTrue(identity.bottom < signOut.top)
         val delete = compose.onNodeWithText("Delete account").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue(signOut.bottom <= delete.top)
-        compose.onNodeWithContentDescription(first.email).assertIsSelected().assertIsNotEnabled()
-        compose.onNodeWithContentDescription(second.email).assertIsNotSelected().assertIsEnabled()
+        compose.onNodeWithContentDescription(firstAddress).assertIsSelected().assertIsNotEnabled()
+        compose.onNodeWithContentDescription(secondAddress).assertIsNotSelected().assertIsEnabled()
         compose.onNodeWithContentDescription("Add account").assertIsDisplayed()
         compose.onNodeWithText("Continue with Google").assertDoesNotExist()
         compose.onNodeWithText("Start over").assertDoesNotExist()
@@ -76,7 +78,7 @@ class AccountScreenTest {
         compose.runOnUiThread { state.value = state.value.copy(busy = setOf("session")) }
         compose.mainClock.advanceTimeBy(300)
         compose.onNodeWithContentDescription("Signing in").assertIsDisplayed()
-        compose.onNodeWithContentDescription(second.email).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(secondAddress).assertIsNotEnabled()
         compose.onNodeWithContentDescription("Add account").assertIsNotEnabled()
         compose.onNodeWithText("Sign out").assertIsNotEnabled()
     }
@@ -107,11 +109,11 @@ class AccountScreenTest {
     @Test fun signOutAsksFirstAndCancelKeepsTheAccount() {
         compose.setContent { Hosted { AccountSwitcherView(fixture(), viewModel()) {} } }
         compose.onNodeWithText("Sign out").performClick()
-        compose.onNodeWithText("Sign out of ${first.email}?").assertIsDisplayed()
+        compose.onNodeWithText("Sign out of $firstAddress?").assertIsDisplayed()
         compose.onNodeWithText("This phone stops getting the account's notifications and keeps its computers, so signing back in needs no scan. To take it off them, use Start over in Settings instead.").assertIsDisplayed()
         compose.cancelDialog()
-        compose.onNodeWithText("Sign out of ${first.email}?").assertDoesNotExist()
-        compose.onNodeWithText(first.email).assertIsDisplayed()
+        compose.onNodeWithText("Sign out of $firstAddress?").assertDoesNotExist()
+        compose.onNodeWithText(firstAddress).assertIsDisplayed()
     }
 
     @Test fun computerManagementHoldsTheComputersSettingsAndKeepsRemovalBehindAConfirmation() = compose.withPreviewAccounts(computer) { accounts ->

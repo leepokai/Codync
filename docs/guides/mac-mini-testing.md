@@ -1,3 +1,7 @@
+---
+description: Read before you install or test on the Mac mini, for a change that needs a second real computer.
+---
+
 # Mac mini testing
 
 The Mac mini is the real second computer for Codync Dev: a separate machine with its own host, its own sign-in and its own permissions. Use it when a change needs a computer that is not the development Mac: pairing and sign-in on a fresh machine, the packaged app and bundled host, Codync Screen / computer use grants, remote SSH, and two computers on one account (`codync-network`, relay, accounts). A simulated sandbox on the development Mac does not cover these; [Dev app isolation](dev-app.md) and `npm run dev` stay the default for everything else.

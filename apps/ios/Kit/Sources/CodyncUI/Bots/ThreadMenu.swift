@@ -12,6 +12,8 @@ import SwiftUI
     let home: String
     /// Off while offline: what asks the computer waits.
     let enabled: Bool
+    /// The computer renames a routine's run too (`WorkTask.canRename`).
+    let routineRunsTalk: Bool
     var openThread: (() -> Void)?
     var openChat: (() -> Void)?
     var details: (() -> Void)?
@@ -32,7 +34,7 @@ import SwiftUI
         let actions = WorkSections(bot.work).actions(for: task, maxThreads: bot.maxThreads, slowNearLimit: bot.slowNearLimit)
         var go: [MenuItem] = []
         if let openThread { go.append(MenuItem("Open thread", icon: "arrow.triangle.branch", action: openThread)) }
-        if let rename, task.canRename {
+        if let rename, task.canRename(routineRunsTalk: routineRunsTalk) {
             go.append(MenuItem("Rename", icon: "pencil", enabled: enabled, action: rename))
         }
         if let pr = task.pr { go.append(MenuItem("Open pull request", icon: "arrow.triangle.pull") { openPull(pr) }) }

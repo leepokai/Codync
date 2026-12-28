@@ -51,6 +51,15 @@ private func shortcutStore(_ storage: SharedStore.Context, remote: FakeRemote) -
     await #expect(throws: (any Error).self) { try await store.requestVoiceCall(to: "b1") }
 }
 
+@Test func aShortcutsFailureIsSaidInTheAppsLanguage() throws {
+    let shown = ShortcutFailure.shown(ShortcutError.emptyText) { L10n.tr($0, preference: .zhHant) }
+    let text = L10n.tr("Enter some text to send to the bot.", preference: .zhHant)
+    #expect(text != "Enter some text to send to the bot.")
+    #expect(shown.localizedDescription == text)
+    #expect(try String(localized: #require(shown as? ShortcutFailure).localizedStringResource) == text)
+    #expect(ShortcutFailure.shown(CancellationError()) is CancellationError)
+}
+
 @MainActor @Test func liveShortcutWaitsForBotCatchUpAfterHello() async throws {
     let suite = "BotShortcutTests.\(UUID().uuidString)"
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }

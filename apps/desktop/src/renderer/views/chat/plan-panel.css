@@ -1,9 +1,9 @@
 /* A plan thread's plan, in a tab of the panel beside it (PlanPanel.tsx). */
 .plan-panel {
-  padding: 12px 16px 24px;
+  padding: var(--space-12) var(--space-16) var(--space-24);
   min-width: 0;
 }
 .plan-panel-note {
   text-align: center;
-  padding: 24px 16px;
+  padding: var(--space-24) var(--space-16);
 }

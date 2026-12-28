@@ -64,7 +64,7 @@ pub fn events_stream(
         catch_up.push(json!({"type": "bot", "rev": bot["rev"], "bot": bot}));
     }
     for e in hub.store.entries_since(since, CATCH_UP_PER_BOT)? {
-        catch_up.push(json!({"type": "entry", "rev": e.rev, "entry": e}));
+        catch_up.push(json!({"type": "entry", "rev": e.rev, "entry": crate::chat::team::conclusion::timeline::wire(&hub.store,&e)}));
     }
     catch_up.extend(crate::chat::artifacts::since(&hub.store, since));
     let icons = crate::icons::snapshot(&hub.store)?;
@@ -79,6 +79,7 @@ pub fn events_stream(
         "rev": hub.store.current_rev(),
         "usage": hub.usage.locked().visible(),
         "screen": hub.screen.state(),
+        "browser": hub.browsers.state(),
         // Live state like the two above: a `network` event sent before this stream began is in it.
         "network": crate::network::status(hub),
         "agentSetups": hub.terms.setups(),

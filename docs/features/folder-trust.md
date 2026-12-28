@@ -1,3 +1,7 @@
+---
+description: Read before you change how Codync trusts a folder for an agent, or when an agent refuses to work in one.
+---
+
 # Folder trust
 
 Some agents refuse to work in a folder their user never trusted, and start there only with an official flag for it.

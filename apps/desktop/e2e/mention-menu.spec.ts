@@ -182,3 +182,23 @@ test('Return sends once the mention is whole, even with a longer name or @all in
     await expect(list).toHaveCount(0)
   })
 })
+
+test('the mention list receives clicks above Jump to latest while reading earlier messages', async () => {
+  const beta = `Beta ${stamp()}`
+  await inGroup([[`Alpha ${stamp()}`, ''], [beta, '']], async (page, botId) => {
+    await api(page, 'send', { botId, text: 'Earlier messages\n'.repeat(100) })
+    const chat = page.getByRole('log', { name: 'Messages' })
+    await expect.poll(() => chat.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+    await chat.hover()
+    await page.mouse.wheel(0, -3000)
+    const jump = page.locator('.jump-to-latest.shown')
+    await expect(jump).toBeVisible()
+    const field = page.locator('.composer .composer-input')
+    await field.fill('@')
+    const option = page.getByRole('listbox', { name: 'Members' }).getByRole('option', { name: beta })
+    await expect(option).toBeVisible()
+    await expect(jump).toBeVisible()
+    await option.click({ timeout: 5000 })
+    await expect(field).toHaveAttribute('data-value', `@${beta} `)
+  })
+})

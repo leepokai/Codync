@@ -48,6 +48,9 @@ export class OlderThreads {
   stale = false
   private loading = false
   private epoch = 0
+  /** Threads opened by id (`find`): held through a reconnect, which lists only the first page again, until the computer
+   *  deletes old threads. */
+  private readonly opened = new Map<string, OlderThread>()
 
   private readonly changed: () => void
 
@@ -57,14 +60,16 @@ export class OlderThreads {
 
   /** A new hello (a reconnect), another keep choice: what was listed may be stale. It stays listed until the first page
    *  replaces it, so the list doesn't shrink and grow back; the rows kept from `work` so far join it, one kept from here on
-   *  stays over that page. */
-  reset() {
+   *  stays over that page. `deleted`: the computer deleted some, so none is held for having been opened. */
+  reset(deleted = false) {
+    if (deleted) this.opened.clear()
     this.restart(this.shown, true)
   }
 
   /** Another computer's database: its rows go at once. */
   forget() {
     this.dropped.clear()
+    this.opened.clear()
     this.restart([], false)
   }
 
@@ -91,6 +96,12 @@ export class OlderThreads {
     return [...this.kept.values(), ...this.rows.filter((t) => !this.kept.has(key(t)))]
   }
 
+  /** The thread `taskId`, listed or once opened. */
+  held(taskId: string): OlderThread | undefined {
+    for (const t of this.kept.values()) if (t.id === taskId) return t
+    return this.rows.find((t) => t.id === taskId) ?? this.opened.get(taskId)
+  }
+
   /** A bot's `work` changed from `was` to `now`: an ended thread it no longer carries stays listed, as it last read. */
   keep(botId: string, was: WorkTask[] | undefined, now: WorkTask[]) {
     const left = (was ?? []).filter((t) => t.endedAt !== null && !now.some((w) => w.id === t.id) && !this.dropped.has(key({ botId, id: t.id })))
@@ -100,14 +111,16 @@ export class OlderThreads {
 
   /** Takes a task out (dropped); the returned function puts it back. */
   drop(botId: string, taskId: string): () => void {
-    const [rows, kept] = [this.rows, new Map(this.kept)]
+    const [rows, kept, opened] = [this.rows, new Map(this.kept), this.opened.get(taskId)]
     this.rows = rows.filter((t) => t.botId !== botId || t.id !== taskId)
     const was = this.kept.delete(key({ botId, id: taskId }))
+    this.opened.delete(taskId)
     this.dropped.add(key({ botId, id: taskId }))
     if (this.rows.length !== rows.length || was) this.changed()
     return () => {
       this.rows = rows
       this.kept = kept
+      if (opened) this.opened.set(taskId, opened)
       this.dropped.delete(key({ botId, id: taskId }))
       this.changed()
     }
@@ -117,7 +130,11 @@ export class OlderThreads {
    *  row may open one the list hasn't paged to. False once it is gone. Asked from the start again when the list starts
    *  over meanwhile (the computer deleted old threads): a page from before may hold a thread that went. */
   async find(taskId: string, ask: (before: number | undefined) => Promise<unknown>): Promise<boolean> {
-    if (this.shown.some((t) => t.id === taskId)) return true
+    const held = this.held(taskId)
+    if (held) {
+      this.opened.set(taskId, held)
+      return true
+    }
     const epoch = this.epoch
     let before: number | undefined
     for (;;) {
@@ -126,6 +143,7 @@ export class OlderThreads {
       const found = page.threads.find((t) => t.id === taskId)
       if (found) {
         this.kept.set(key(found), found)
+        this.opened.set(taskId, found)
         this.changed()
         return true
       }
@@ -140,10 +158,12 @@ export class OlderThreads {
   retitle(botId: string, taskId: string, title: string) {
     const saved = title.split(/\s+/).filter(Boolean).join(' ')
     const named = (t: OlderThread) => (t.botId === botId && t.id === taskId ? { ...t, title: saved } : t)
+    const opened = this.opened.get(taskId)
+    if (opened) this.opened.set(taskId, named(opened))
     const was = this.kept.get(key({ botId, id: taskId }))
     if (was) this.kept.set(key({ botId, id: taskId }), named(was))
     const rows = this.rows.map(named)
-    if (!was && rows.every((t, i) => t === this.rows[i])) return
+    if (!was && !opened && rows.every((t, i) => t === this.rows[i])) return
     this.rows = rows
     this.changed()
   }

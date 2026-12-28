@@ -32,6 +32,8 @@ Show the code on the computer:
 
 Then, on the iPhone, scan it during first-time setup (tap **Continue** on the install page, after **Pair a new computer** if your account already has a computer), or later from **Manage computers → Pair a computer** (tap the filter button at the top right of the Bots tab). You can also paste the `codync://pair` link instead of scanning or, signed in, type the short code `codync-host pair` prints, like `QRTX-4821`.
 
+Scanning, pasting or typing in Codync pairs right away. A pairing link opened from anywhere else, such as a web page, a message or the phone's camera app, asks **Pair with …?** first, with the computer's name and address. Tap **Pair** only if you just made that code on your own computer; **Cancel** leaves everything as it was. While the question is on screen, another pairing link you open is ignored. On Android, **Pair** does nothing while the phone is still pairing with another computer: wait for that to finish, then open the link again.
+
 A code works once and expires after 10 minutes. If it has expired, show a new one on the computer. A signed-out phone pairs only directly; a signed-in phone can also pair through the relay, if the computer joins its account.
 
 What happens next depends on whose computer it is:
@@ -61,6 +63,8 @@ Signing in with Apple, Google or GitHub doesn't give any device access by itself
 3. On the computer, an **Access request** opens with a code. Choose **Approve** only if it matches the code on your phone exactly. If it doesn't, choose **Deny**: someone may be trying to get in.
 
 On a computer without the desktop app, use `codync-host access` to list requests and `codync-host access approve <code>` to approve one.
+
+The desktop app stays signed in across restarts only where the system can encrypt its sign-in: Keychain on macOS, Windows' own encryption, and on Linux a Secret Service keyring (such as GNOME Keyring). Without one, it never saves your sign-in as plain text, so you sign in again each time the app starts; after this update, a Linux computer without a keyring signs in once more. If you deny the Keychain prompt on a Mac, the app keeps your saved sign-in for its next start; a sign-in made while it's denied lasts only until the app quits.
 
 Signing out of the desktop app keeps the computer in your account. If you then sign in with a different account, the app asks whether to move the computer there. Choose **Move here** and your phone, signed in to the new account, finds it under **Manage computers**. Every device of the old account loses access, phones paired with a QR code included. Moving it turns **Skip the 6-digit check** off, so new devices ask with the 6-digit code; turn it back on on the **Computers** page if you want. Choose **Keep it there** to leave it where it is; you can still move it later with **Remove from account** and then **Add to account**.
 
@@ -105,9 +109,9 @@ In the desktop app, open the **Computers** page and turn on **Reach from anywher
 
 ## Your own relay
 
-You can run a relay yourself and point a computer at it, instead of the Codync relay on Cloudflare. Chat stays end-to-end encrypted either way. The relay still cannot read it. How to set one up on a server is in the [private relay README](https://github.com/leepokai/Codync/blob/main/private-relay/README.md). Update your relay before or together with Codync on its computers: a relay from before 2.58.1 turns away computers on 2.58.1 or newer, and they can't be reached through it until it's updated.
+You can run a relay yourself and point a computer at it, instead of the Codync relay on Cloudflare. Chat stays end-to-end encrypted either way. The relay still cannot read it. How to set one up on a server is in the [private relay README](https://github.com/leepokai/Codync/blob/main/private-relay/README.md). Update your relay before or together with Codync on its computers: a relay from before 2.58.1 turns away computers on 2.58.1 or newer, and they can't be reached through it until it's updated. A relay from before 2.66.2 cuts off files over about 4 MB sent from the phone.
 
-On the computer, open the **Computers** page, turn on **Reach from anywhere** (choose **Use your own relay** if Codync asks you to add the computer to your account), and set **Relay address** to your relay, such as `https://relay.example.com`. A **Relay token** field then appears: paste the token the relay was started with. The field never shows the token again; it says it's saved, and typing a new one replaces it. On a computer without the desktop app:
+On the computer, open the **Computers** page, turn on **Reach from anywhere** (choose **Use your own relay** if Codync asks you to add the computer to your account), and set **Relay address** to your relay, such as `https://relay.example.com`. The **ⓘ** button beside it opens this section. A **Relay token** field then appears: paste the token the relay was started with. The field never shows the token again; it says it's saved, and typing a new one replaces it. On a computer without the desktop app:
 
 ```sh
 codync-host cloud --url https://relay.example.com --token
@@ -156,6 +160,8 @@ The host puts these URLs first in the pairing code and sends its current address
 ## SSH computers in the desktop app
 
 The desktop app on macOS, Linux and Windows can also run bots on another computer you reach with SSH, such as a Linux server or a Mac mini. Open the **Computers** page, and under **Over SSH** choose **Add SSH computer**. The other computer needs `codync-host` installed. Codync opens an SSH tunnel to that computer's host using your SSH config and keys (or ssh-agent); your keys stay on the computer running the desktop app. On the first connection, check the host key fingerprint, then choose **Trust and connect**.
+
+For a computer behind a jump host (`ProxyJump` in your SSH config), connect once with `ssh` in a terminal first to confirm its host key; Codync can't show you the fingerprint through a jump host. Over a slow link, opening the tunnel can take up to a minute. If nothing answers by then, Codync says it couldn't open the tunnel and keeps trying.
 
 On Windows, enable **OpenSSH Client** in **Windows Settings → Optional features** if it is missing. Codync uses Windows' native OpenSSH tools and your Windows SSH config and agent.
 

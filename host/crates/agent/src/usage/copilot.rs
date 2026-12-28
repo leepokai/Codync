@@ -137,7 +137,7 @@ fn parse(reply: &Value, now_ms: i64) -> Option<Vec<Window>> {
     let snapshots = reply["quotaSnapshots"].as_object()?;
     let mut windows: Vec<Window> = snapshots.iter().filter_map(|(id, snapshot)| capped(id, snapshot, now_ms)).collect();
     if windows.is_empty() && snapshots.values().any(|s| s["isUnlimitedEntitlement"] == true) {
-        windows.push(Window::note("unlimited", "Plan", "Unlimited"));
+        windows.push(Window::note("unlimited", "Subscription", "Unlimited"));
     }
     Some(windows)
 }

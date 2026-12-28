@@ -1,7 +1,8 @@
 import { app, BrowserWindow, ipcMain, type WebContents } from 'electron'
 import { appHeader } from '../../shared/compat'
 import type { AccountService } from '../account'
-import { isAttended, onAttention } from '../attention'
+import type { AnalyticsEvent } from '../../shared/analytics'
+import { isAttended, onAttention, onWake } from '../attention'
 import { identity, signatureHeader } from '../cloud'
 import { streamStamp } from '../stream-stamp'
 import { unb64url } from './crypto.ts'
@@ -12,6 +13,8 @@ import { RelayChannel, unreachable, type ChannelError, type Socket } from './rel
 
 const channels = new Map<string, RelayChannel>()
 const streams = new Map<string, () => void>()
+/** Set by `registerChannels`. */
+let track: (event: AnalyticsEvent) => void = () => {}
 
 function closeAll() {
   for (const stop of streams.values()) stop()
@@ -46,6 +49,7 @@ async function channelFor(account: AccountService, computerId: string, signKey: 
     onPresence: (presence) => {
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('channel:presence', { computerId, presence })
     },
+    onDropped: (cause) => track({ event: 'relay_socket_dropped', cause }),
   })
   channel.setAttended(isAttended())
   channels.set(key, channel)
@@ -78,7 +82,8 @@ function openStream(account: AccountService, sender: WebContents, id: string, co
   }, (error: ChannelError) => end(error))
 }
 
-export function registerChannels(account: AccountService) {
+export function registerChannels(account: AccountService, report: (event: AnalyticsEvent) => void) {
+  track = report
   ipcMain.handle('channel:call', async (_e, computerId: string, signKey: string, method: string, body: unknown, timeoutMs: number) => {
     try {
       const channel = await channelFor(account, computerId, signKey)
@@ -96,6 +101,9 @@ export function registerChannels(account: AccountService) {
   })
   onAttention((on) => {
     for (const channel of channels.values()) channel.setAttended(on)
+  })
+  onWake(() => {
+    for (const channel of channels.values()) channel.wake()
   })
   // Another account (or none): this one's channels go.
   let user = account.state.user?.userId ?? null

@@ -1,12 +1,10 @@
 package com.codync.android
 
-import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,7 +19,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.codync.android.core.MEMORY_NOTE_CAP
 import com.codync.android.core.MemoryConflict
 import com.codync.android.core.MemoryVersion
@@ -98,7 +95,7 @@ internal sealed interface MemoryEdit {
                     row { PlainTextField(description, { description = it; failure = null }, Modifier.fillMaxWidth(), "Description", maxLines = 3) }
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
                 CardSection {
                     row {
                         if (loaded) PlainTextField(text, { text = it; failure = null },
@@ -130,7 +127,7 @@ internal sealed interface MemoryEdit {
             }
         }
         row {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                 SecondaryButton("Use theirs", Modifier.weight(1f), action = theirs)
                 PrimaryButton("Save mine", Modifier.weight(1f), action = mine)
             }
@@ -161,8 +158,8 @@ internal sealed interface MemoryEdit {
                             }
                         }
                     }) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("${memoryAuthor(version.author, version.authorBot, names)} · ${relativeDate(version.at)}", style = Type.body, color = Palette.text)
+                        Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+                            Text("${memoryAuthor(version.author, version.authorBot, names)} · ${appFormat().ago(version.at)}", style = Type.body, color = Palette.text)
                             Text(version.content.orEmpty().trim(), style = Type.caption.copy(fontFamily = FontFamily.Monospace), color = Palette.secondary,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
@@ -186,7 +183,3 @@ internal sealed interface MemoryEdit {
 @Composable internal fun Failure(message: String?) {
     message?.let { SelectionContainer { Text(tr(it), style = Type.footnote, color = Palette.danger) } }
 }
-
-/** "5 minutes ago", "Yesterday": the system's relative date, as iOS's `.relative(presentation: .named)`. */
-internal fun relativeDate(milliseconds: Long): String =
-    DateUtils.getRelativeTimeSpanString(milliseconds, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()

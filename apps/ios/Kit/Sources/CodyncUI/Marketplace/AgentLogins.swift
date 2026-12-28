@@ -25,7 +25,7 @@ struct AgentLogins: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.s12) {
             LoginProfiles(backend: backend, title: backend.name, footer: nil, status: status, checking: checking,
                           check: { Task { await check() } }, signIn: { step = .signIn($0) }, editKeys: { step = .keys($0) }) {
                 // The default login signs in where the agent is set up.

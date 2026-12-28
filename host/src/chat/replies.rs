@@ -27,7 +27,10 @@ pub fn quote(store: &Store, chat: &str, id: &str, part: Option<&str>) -> Result<
     let user = e.kind == EntryKind::User.as_str();
     ensure!(e.is_message(), "only messages take replies");
     let author = if user { "user" } else { e.data["author"].as_str().unwrap_or(chat) };
-    let mut quote = quote_of(&e.id, author, message_text(&e.data).trim());
+    let text = message_text(&e.data);
+    let reply = !user && e.data["request"].is_null() && crate::chat::team::conversation::get(store, chat).is_some();
+    let text = if reply { crate::chat::team::conclusion::outward(&text) } else { text };
+    let mut quote = quote_of(&e.id, author, text.trim());
     if let Some(artifact) = e.data["artifact"]["id"].as_str() {
         // Quoted under the artifact's current title: the card's text keeps the one it was published with.
         if let Some(current) = crate::chat::artifacts::get(store, author, artifact) {

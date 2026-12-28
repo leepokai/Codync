@@ -9,6 +9,13 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
+/**
+ * The roster read from a catch-up stream. The catch-up holds every chat's newest entries, so on a slow link it can
+ * take far longer than any fixed limit while still arriving: only a stream that goes quiet fails.
+ */
+internal suspend fun rosterSnapshot(events: Flow<JsonObject>): List<Bot> =
+    idleDeadline(events, 40_000, "The computer stopped sending its bots.", ::botSnapshot)
+
 /** The initial hello is a catch-up target, never evidence that the roster arrived. */
 internal suspend fun botSnapshot(events: Flow<JsonObject>): List<Bot> {
     val bots = linkedMapOf<String, Bot>()

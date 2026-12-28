@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -61,7 +60,7 @@ import kotlinx.coroutines.launch
     CodyncSheet(item, dismiss) { shown ->
         val picture = source(shown)
         val copy = rememberImageCopy(picture, store)
-        // Reply and Show what it did leave the viewer, so it closes first; a reaction keeps it open.
+        // Reply leaves the viewer, so it closes first; a reaction keeps it open.
         val items = { (menu?.items(copy.items(), leave = dismiss) ?: copy.items()) }
         // One zoom report per opening.
         var zoomReported by remember(open) { mutableStateOf(false) }

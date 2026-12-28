@@ -29,7 +29,7 @@ public struct UpdateNeededCard: View {
     }
 
     public var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: Space.s12) {
             Group {
                 if store.isCloudUpdating {
                     Spinner(size: 18)
@@ -40,7 +40,7 @@ public struct UpdateNeededCard: View {
                 }
             }
             .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Space.s6) {
                 Text(L10n.tr(title)).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
                 Text(detail)
                     .font(.footnote)
@@ -50,18 +50,24 @@ public struct UpdateNeededCard: View {
                     Button(L10n.tr(action.title), action: action.run)
                         .buttonStyle(.primary)
                         .disabled(inReview)
-                        .padding(.top, 4)
+                        .padding(.top, Space.s4)
                 }
             }
             Spacer(minLength: 0)
         }
-        .padding(14)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(Space.s14)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         .accessibilityElement(children: .contain)
     }
 
-    var title: String { UpdateNeededText.title(mismatch, host: store.hostName, cloud: store.cloudHosting != nil) }
+    var title: String {
+        if store.isCloudUpdateStalled { return UpdateNeededText.cloudStalledTitle }
+        return UpdateNeededText.title(mismatch, host: store.hostName, cloud: store.cloudHosting != nil)
+    }
     var detail: String {
+        if store.isCloudUpdateStalled, case let .updateHost(_, minimum) = mismatch {
+            return UpdateNeededText.cloudStalled(minimum: minimum, translate: { L10n.tr($0) })
+        }
         let offer = hostOffer
         if offer == .updating { return L10n.tr(UpdateNeededText.updating(host: store.hostName)) }
         let text = UpdateNeededText.detail(mismatch, host: store.hostName,
@@ -69,7 +75,7 @@ public struct UpdateNeededCard: View {
                                            os: store.hello?.os, instructions: action == nil,
                                            cloud: store.cloudHosting != nil, translate: { L10n.tr($0) })
         if case let .available(last?) = offer { return "\(text) \(L10n.tr(UpdateNeededText.notUpdated(last, host: store.hostName)))" }
-        return inReview ? "\(text) That version is still in App Store review; it'll be there soon." : text
+        return inReview ? "\(text) \(L10n.fill(L10n.tr("That version is still in {store} review; it'll be there soon."), ["store": "App Store"]))" : text
     }
 
     /// What this app can do about a computer that's behind; nil when the app itself is.
@@ -115,7 +121,7 @@ public enum UpdateNeededText {
             return L10n.fill(translate("This app needs to be {minimum} or newer ({host} requires it)."),
                              ["host": host, "minimum": minimum])
         case let .appFloor(reason):
-            return reason
+            return translate(reason)
         case let .updateHost(_, minimum) where cloud:
             return L10n.fill(translate("Your cloud computer is updating to Codync {minimum} or newer; this app reconnects when it is done."),
                              ["minimum": minimum])
@@ -128,6 +134,14 @@ public enum UpdateNeededText {
             }
             return instructions ? "\(needs) \(translate(how(os: os)))" : needs
         }
+    }
+
+    /// A cloud computer whose update never landed (`BotStore.isCloudUpdateStalled`).
+    public static let cloudStalledTitle = "Your cloud computer didn't update"
+
+    public static func cloudStalled(minimum: String, translate: (String) -> String = { $0 }) -> String {
+        L10n.fill(translate("Your cloud computer hasn't moved to Codync {minimum} or newer yet. This app keeps trying; if it stays like this, use Report an issue in Settings."),
+                  ["minimum": minimum])
     }
 
     /// How to update Codync on a computer this app can't update; `cloud`: a Codync Cloud computer, which updates by itself.
@@ -203,13 +217,13 @@ public struct UpdateReminderCard: View {
     }
 
     public var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: Space.s12) {
             Image(systemName: "arrow.down.circle.fill")
                 .font(.title3.weight(.medium))
                 .symbolRenderingMode(.hierarchical)
                 .foregroundStyle(Palette.text)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Space.s6) {
                 Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
                 Text(detail)
                     .font(.footnote)
@@ -218,16 +232,16 @@ public struct UpdateReminderCard: View {
                 if let actionTitle {
                     Button(actionTitle, action: action)
                         .buttonStyle(.secondary)
-                        .padding(.top, 4)
+                        .padding(.top, Space.s4)
                 }
             }
             Spacer(minLength: 0)
             IconButton("Dismiss", systemImage: "xmark", action: dismiss)
-                .padding(.top, -6)
-                .padding(.trailing, -6)
+                .padding(.top, -Space.s6)
+                .padding(.trailing, -Space.s6)
         }
-        .padding(14)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(Space.s14)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         .accessibilityElement(children: .contain)
     }
 }
@@ -247,7 +261,7 @@ public struct AppUpdateReminder: View {
                                actionTitle: appUpdate == nil ? nil : L10n.tr("Update"),
                                action: { appUpdate?() },
                                dismiss: appUpdates.dismissApp)
-                .padding(.vertical, 4)
+                .padding(.vertical, Space.s4)
                 .transition(.opacity)
         }
     }

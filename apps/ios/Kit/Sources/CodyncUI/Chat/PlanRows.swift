@@ -4,10 +4,12 @@ import SwiftUI
 // The pieces a plan thread adds to the chat and to the thread page (docs/plans/plan-threads.md, "The plan thread").
 
 /// A notice that opens something of a plan's: in the bot's chat `Planning · …` and `Working from plan · …` (the plan
-/// thread), in a plan thread `Plan saved · v3 · …` (that version of the plan). Quiet, like any notice, with its icon.
+/// thread), in a plan thread `Plan saved · v3 · …` (that version of the plan); or the bot a `Created bot …` notice names.
+/// Quiet, like any notice, with its icon.
 struct PlanNoticeRow: View {
     let text: String
     let icon: String
+    var identifier = "plan-notice"
     let open: () -> Void
 
     var body: some View {
@@ -23,7 +25,7 @@ struct PlanNoticeRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScale())
-        .accessibilityIdentifier("plan-notice")
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -38,13 +40,13 @@ struct PlanContextFold: View {
             Text(verbatim: text)
                 .font(.subheadline)
                 .foregroundStyle(Palette.secondary)
-                .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .copyActions(text)
                 .transition(.opacity)
         } label: {
             Text(L10n.tr("From the chat")).font(.footnote.weight(.medium)).foregroundStyle(Palette.secondary)
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, Space.s6)
         .accessibilityIdentifier("plan-context")
     }
 }
@@ -71,7 +73,7 @@ struct PlanReadOnlyLine: View {
     }
 
     private var line: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s6) {
             WorkMark(status: task.status)
             Text(L10n.tr(WorkTask.planReadOnlyLine)).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(1)
         }
@@ -85,7 +87,7 @@ struct PlanButton: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 4) {
+            HStack(spacing: Space.s4) {
                 Image(systemName: "doc.text")
                 Text(verbatim: doc.label).font(.subheadline.weight(.medium)).monospacedDigit()
             }
@@ -104,7 +106,7 @@ struct PlanLinkLines: View {
     let open: (WorkTask) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Space.s2) {
             ForEach(links.working) { task in
                 line(PlanLinks.workingLine(task), icon: "arrow.turn.down.right", task: task)
             }
@@ -113,13 +115,13 @@ struct PlanLinkLines: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 6)
+        .padding(.horizontal, Space.s20)
+        .padding(.vertical, Space.s6)
     }
 
     private func line(_ text: String, icon: String, task: WorkTask) -> some View {
         Button { open(task) } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s6) {
                 Image(systemName: icon).font(.caption)
                 Text(verbatim: text).font(.footnote).lineLimit(1)
                 Spacer(minLength: 0)

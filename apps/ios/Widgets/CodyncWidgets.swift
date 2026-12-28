@@ -21,9 +21,7 @@ struct CodyncWidgets: WidgetBundle {
 private extension View {
     /// Widgets read the language the app saved in the shared App Group.
     func deviceLanguage() -> some View {
-        environment(\.locale, AppLanguage.locale(
-            preference: AppLanguage.preference(),
-            systemIsChinese: AppLanguage.systemIsChinese()))
+        environment(\.locale, AppFormat.locale)
     }
 }
 
@@ -79,8 +77,8 @@ struct BotsWidget: Widget {
                 .deviceLanguage()
                 .containerBackground(Palette.surface, for: .widget)
         }
-        .configurationDisplayName("Bots")
-        .description("Bots that need you, running tasks, and their current activity.")
+        .configurationDisplayName(L10n.tr("Bots"))
+        .description(L10n.tr("Bots that need you, running tasks, and their current activity."))
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
 }
@@ -93,12 +91,12 @@ struct BotsWidgetView: View {
         if !entry.paired {
             switch family {
             case .accessoryInline:
-                Text("Connect Codync to your computer")
+                Text(L10n.tr("Connect a computer"))
             case .accessoryCircular:
                 Image(systemName: "desktopcomputer")
-                    .accessibilityLabel("Connect Codync to your computer")
+                    .accessibilityLabel(L10n.tr("Connect a computer"))
             case .accessoryRectangular:
-                Label("Connect a computer", systemImage: "desktopcomputer")
+                Label(L10n.tr("Connect a computer"), systemImage: "desktopcomputer")
                     .font(.caption)
             default:
                 EmptyWidget(text: L10n.tr("Open Codync to pair with your computer."))
@@ -139,8 +137,8 @@ struct BotsTeamWidget: Widget {
             .deviceLanguage()
             .containerBackground(Palette.surface, for: .widget)
         }
-        .configurationDisplayName("Team")
-        .description("Four bots at a glance. Edit the widget to choose the computer and who sits in each spot.")
+        .configurationDisplayName(L10n.tr("Team"))
+        .description(L10n.tr("Four bots at a glance. Edit the widget to choose the computer and who sits in each spot."))
         .supportedFamilies([.systemSmall])
     }
 }
@@ -250,8 +248,8 @@ struct UrgentBotControl: ControlWidget {
                 Label(urgent.text, systemImage: urgent.symbol)
             }
         }
-        .displayName("Bots")
-        .description("The bot that needs you most. Tap to open it.")
+        .displayName(LocalizedStringResource(stringLiteral: L10n.tr("Bots")))
+        .description(LocalizedStringResource(stringLiteral: L10n.tr("The bot that needs you most. Tap to open it.")))
     }
 }
 
@@ -267,16 +265,16 @@ struct UrgentBot: Sendable {
     }
 
     init(_ entry: BotsEntry) {
-        guard entry.paired else { self.init(text: "Connect a computer", symbol: "desktopcomputer"); return }
-        guard let bot = entry.mostUrgent, bot.isBusyOutside else { self.init(text: "All quiet", symbol: "moon.zzz.fill"); return }
-        self.init(text: "\(bot.name): \(bot.widgetState.label)",
+        guard entry.paired else { self.init(text: L10n.tr("Connect a computer"), symbol: "desktopcomputer"); return }
+        guard let bot = entry.mostUrgent, bot.isBusyOutside else { self.init(text: L10n.tr("All quiet"), symbol: "moon.zzz.fill"); return }
+        self.init(text: "\(bot.name): \(L10n.tr(bot.widgetState.label))",
                   symbol: bot.needsYouOutside ? "hand.raised.fill" : "ellipsis.bubble.fill",
                   url: entry.links[bot.id] ?? UrgentBot.home)
     }
 }
 
 struct UrgentBotProvider: ControlValueProvider {
-    var previewValue: UrgentBot { UrgentBot(text: "Reviewer: Needs you", symbol: "hand.raised.fill") }
+    var previewValue: UrgentBot { UrgentBot(text: "Reviewer: \(L10n.tr("Needs you"))", symbol: "hand.raised.fill") }
 
     func currentValue() async throws -> UrgentBot { UrgentBot(.current) }
 }
@@ -285,7 +283,7 @@ private struct EmptyWidget: View {
     let text: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             CharacterAvatar(shape: "blob", color: "gray", size: 26, mood: .idle)
             Spacer(minLength: 0)
             Text(text).font(.caption).foregroundStyle(Palette.secondary)
@@ -362,8 +360,8 @@ struct UsageWidget: Widget {
                 .deviceLanguage()
                 .containerBackground(Palette.surface, for: .widget)
         }
-        .configurationDisplayName("Usage limits")
-        .description("Subscription limits your computer reports, for every provider.")
+        .configurationDisplayName(L10n.tr("Usage limits"))
+        .description(L10n.tr("Subscription limits your computer reports, for every provider."))
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
 }
@@ -393,9 +391,9 @@ struct UsageWidgetView: View {
             case .accessoryRectangular:
                 AccessoryWidgetCard(kind: .usage, family: .rectangular, usage: entry.usage).widgetAccentable()
             case .systemMedium:
-                HStack(alignment: .top, spacing: 18) {
+                HStack(alignment: .top, spacing: Space.s16) {
                     hero(top).frame(width: 118, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 9) {
+                    VStack(alignment: .leading, spacing: Space.s8) {
                         ForEach(Array(rest.prefix(4).enumerated()), id: \.offset) { _, item in bar(item) }
                         Spacer(minLength: 0)
                     }
@@ -403,26 +401,27 @@ struct UsageWidgetView: View {
             default:
                 VStack(alignment: .leading, spacing: 0) {
                     hero(top)
-                    Spacer(minLength: 6)
-                    VStack(alignment: .leading, spacing: 7) {
+                    Spacer(minLength: Space.s6)
+                    VStack(alignment: .leading, spacing: Space.s6) {
                         ForEach(Array(rest.prefix(2).enumerated()), id: \.offset) { _, item in bar(item) }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else if family == .accessoryInline || family == .accessoryCircular || family == .accessoryRectangular {
-            Text("No usage yet")
+            Text(L10n.tr("No usage yet"))
         } else {
             EmptyWidget(text: L10n.tr(SharedStore.activeContext.computers.isEmpty ? "Open Codync to pair with your computer." : "No usage reported yet."))
         }
     }
 
     private func hero(_ item: (provider: String, window: UsageWindow)) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Space.s2) {
             Text("\(item.provider) · \(L10n.tr(item.window.title))").font(.caption).foregroundStyle(Palette.secondary).lineLimit(1)
             Text(percent(item.window))
-                .font(.system(size: 34, weight: .semibold, design: .rounded))
+                .font(.system(.largeTitle, design: .rounded, weight: .semibold))
                 .monospacedDigit()
+                .fixedTextSize()
                 .foregroundStyle(item.window.percent >= 90 ? Palette.danger : Palette.text)
                 .minimumScaleFactor(0.7)
             resetLine(item.window).font(.caption2).foregroundStyle(Palette.tertiary).lineLimit(1)
@@ -430,10 +429,10 @@ struct UsageWidgetView: View {
     }
 
     private func bar(_ item: (provider: String, window: UsageWindow)) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             HStack {
                 Text("\(item.provider) \(L10n.tr(item.window.title))").lineLimit(1)
-                Spacer(minLength: 4)
+                Spacer(minLength: Space.s4)
                 Text(percent(item.window)).monospacedDigit()
             }
             .font(.caption2)
@@ -523,8 +522,8 @@ struct ProviderUsageWidget: Widget {
         AppIntentConfiguration(kind: "CodyncProviderUsage", intent: ProviderUsageIntent.self, provider: ProviderUsageTimeline()) { entry in
             ProviderUsageView(entry: entry)
         }
-        .configurationDisplayName("Provider usage")
-        .description("Session and weekly limits in a compact, easy-to-read card.")
+        .configurationDisplayName(L10n.tr("Provider usage"))
+        .description(L10n.tr("Session and weekly limits in a compact, easy-to-read card."))
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
@@ -536,7 +535,7 @@ struct ClaudeUsageWidget: Widget {
             ProviderUsageView(entry: entry)
         }
         .configurationDisplayName("Claude Code")
-        .description("Claude Code session and weekly usage limits.")
+        .description(L10n.tr("Claude Code session and weekly usage limits."))
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
@@ -547,7 +546,7 @@ struct CodexUsageWidget: Widget {
             ProviderUsageView(entry: entry)
         }
         .configurationDisplayName("Codex")
-        .description("Codex session and weekly usage limits.")
+        .description(L10n.tr("Codex session and weekly usage limits."))
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
@@ -624,19 +623,20 @@ struct BotLiveActivity: Widget {
                 // Centered under the camera, between the avatar and the orb, so nothing reaches
                 // the island's 44 pt corners (HIG: concentric margins, wrap around the camera).
                 DynamicIslandExpandedRegion(.center) {
-                    VStack(spacing: 3) {
-                        Text(context.attributes.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text)
-                        Text(state.caption).font(.system(size: 13)).foregroundStyle(state.captionTint)
+                    VStack(spacing: Space.s2) {
+                        Text(context.attributes.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
+                        Text(L10n.tr(state.caption)).font(.footnote).foregroundStyle(state.captionTint)
                             .contentTransition(.interpolate)
                     }
                     .lineLimit(1)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
+                    .fixedTextSize()
                     .animation(Motion.activityPhase, value: state)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     ActivityIslandFooter(state: state, startedAt: since(context), link: context.attributes.link)
-                        .padding(.horizontal, 4)
+                        .padding(.horizontal, Space.s4)
                 }
             } compactLeading: {
                 avatar(context, state: state, size: 20)
@@ -644,7 +644,7 @@ struct BotLiveActivity: Widget {
                 indicator(context, state: state, size: 20)
             } minimal: {
                 indicator(context, state: state, size: 20)
-                    .accessibilityLabel("\(context.attributes.name), \(state.title)")
+                    .accessibilityLabel("\(context.attributes.name), \(L10n.tr(state.title))")
             }
             .keylineTint(state.tint)
             .widgetURL(context.attributes.link ?? AppEnvironment.current.link("computers"))
@@ -675,7 +675,7 @@ struct BotLiveActivity: Widget {
             }
         }
         .animation(Motion.activityPhase, value: state.phase)
-        .accessibilityLabel(state.title)
+        .accessibilityLabel(L10n.tr(state.title))
     }
 
     /// While the bot works, the island's face plays its loop; otherwise it holds its mood.
@@ -727,6 +727,7 @@ struct WorkingBotFace: View {
     var body: some View {
         let shape = Self.shapes.contains(shape) ? shape : "blob"
         ZStack {
+            // design-value-ok: the ink of the bot's drawn dots
             TimerFrames(font: "CodyncBot-\(shape)-Ink", since: since, size: size).foregroundStyle(Palette.text.opacity(0.6))
             TimerFrames(font: "CodyncBot-\(shape)-Tint", since: since, size: size).foregroundStyle(AvatarPalette.color(color))
         }

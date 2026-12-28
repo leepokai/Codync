@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react'
 import appIcon from '../../../resources/icon.png'
 import { Button } from '../components/Controls'
-import { ModalHeader, Sheet } from '../components/Overlay'
+import { ModalHeader, Sheet, SheetBody } from '../components/Overlay'
 import { HStack, VStack } from '../components/Stack'
 import { Text } from '../components/Text'
 import { useTr } from '../lib/use-language'
@@ -27,7 +27,7 @@ export function InviteSheet({ open, icon, title, message, url, action, onAnswer 
     <Sheet open={open} onClose={() => onAnswer(false)} width={400} dismissOnDim>
       <VStack>
         <ModalHeader icon={icon} title={tr(title)} onClose={null} />
-        <VStack gap={16} className="invite-sheet-body">
+        <SheetBody gap={16}>
           <Text as="div" size="body" tone="secondary" className="invite-sheet-message">{tr(message)}</Text>
           <HStack gap={10}>
             <img src={appIcon} alt="" className="invite-sheet-app-icon" draggable={false} />
@@ -41,7 +41,7 @@ export function InviteSheet({ open, icon, title, message, url, action, onAnswer 
               {action}
             </Button>
           </HStack>
-        </VStack>
+        </SheetBody>
       </VStack>
     </Sheet>
   )

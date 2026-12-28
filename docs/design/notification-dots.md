@@ -1,7 +1,22 @@
+---
+description: Read before you change when a dot, a badge or a push shows that something is new, in any client.
+---
+
 # Notification dots
 
 How every client shows that something is new: one dot, no numbers. Agreed with the maintainer on 2026-11-30;
 [UI conventions](ui-conventions.md) points here.
+
+## Contents
+
+- [Who notifies](#who-notifies)
+- [The three dots](#the-three-dots)
+- [Cards that wait on you](#cards-that-wait-on-you)
+- [Where the dots are](#where-the-dots-are)
+- [Show bot threads' status](#show-bot-threads-status)
+- [Read state](#read-state)
+- [Push](#push)
+- [Protocol](#protocol)
 
 ## Who notifies
 
@@ -70,7 +85,16 @@ draw what the host says. A card is in one of three states: **waiting**, **answer
 | Open a plan thread? | No | A press only | A host restart |
 | Agent sign-in | The turn failed; the messages wait on the card | Signing in (anywhere), or Cancel | Never by itself, and a restart keeps it |
 | Folder trust ([folder trust](../features/folder-trust.md)) | The turn failed; the messages wait on the card | Trust or Not now (a press on any client, `y`/`n` in the terminal UI) | Never by itself (no 24-hour expiry), and a restart keeps it |
-| Password, login, connector or app request | No: the bot ends its turn | Filling it in | Cancel, or 24 hours unanswered (`connectionRequest.status: "expired"`, checked every ten minutes); a restart keeps it |
+| Password, login, connector or app request | No: the bot ends its turn | Filling it in | Cancel, its connector or app is removed (`market::requests::connector_removed`), or 24 hours unanswered (`connectionRequest.status: "expired"`, checked every ten minutes); a restart keeps it |
+
+Removing a connector cancels the requests that name it, and the requests to install it from the registry, which name
+only the registry's entry. An answer whose check still runs then no longer counts: the card stays cancelled and the
+bot isn't resumed (`market::requests::finish`). Limits:
+
+- A request to install the connector, or to connect its app, is cancelled although it could still be answered; a bot
+  that still needs it has to ask again.
+- One registry entry can be installed twice, run in different ways (hosted and as a package, say). Removing either
+  copy cancels the open requests to install that entry, though the other copy stays.
 
 A card in a plan thread counts on its bot (the bot's dot and the icon's number). A task row that needs the user names
 the card in the bot's chat it waits on (`work[].card`): its newest waiting card by task or thread, or, when that is a
@@ -139,17 +163,17 @@ The host is authoritative, and seen on one device is seen on all ([visible conve
 A client acknowledges what is on screen with `markRead {botId}`: a bot's id for its chat (as before), a thread bot's id
 for a thread. A thread's messages are read up to its thread bot's `read_rev`, as a chat's are (`Store::badge`); how it
 ended is seen once the user looks after it ended (`Task::read_at`). Clients acknowledge a thread on screen again when
-its row's dot is white or red, as they do a chat whose `unread` is above `waiting`. On screen means visible: a thread chat in a hidden tab (Android keeps every tab composed; iOS's `TabView` calls its `onDisappear`) acknowledges nothing until its tab shows again, and on the desktop neither does a chat or thread its panel covers (maximized, or a window too narrow for it beside), nor one an [artifact](../features/artifacts.md) is open over: there the panel or the artifact can stay over the conversation as long as the user works in it, an artifact even while they visit other conversations. A phone sheet and a terminal UI overlay still count as on screen: they are opened over the conversation for a moment and the conversation shows around or right after them (Android keeps the selected chat read under Full conversation on purpose). The terminal UI sends no receipt while offline, and one that failed again after 5 s, silently. A thread the user started whose end they haven't seen stays in its bot's `work` past the day and the 20 rows the wire otherwise lists, so its dot never goes unseen (until it moves to the older threads, a week after it ended); once seen it stays a day more, so every device gets the row without its dot before it leaves. The first start of a host with dots
+its row's dot is white or red, as they do a chat whose `unread` is above `waiting`. On screen means visible: a thread chat in a hidden tab (Android keeps every tab composed; iOS's `TabView` calls its `onDisappear`) acknowledges nothing until its tab shows again, and on the desktop neither does a chat or thread its panel covers (maximized, or a window too narrow for it beside), nor one an [artifact](../features/artifacts.md) is open over: there the panel or the artifact can stay over the conversation as long as the user works in it, an artifact even while they visit other conversations. A phone sheet and a terminal UI overlay still count as on screen: they are opened over the conversation for a moment and the conversation shows around or right after them. The terminal UI sends no receipt while offline, and one that failed again after 5 s, silently. A thread the user started whose end they haven't seen stays in its bot's `work` past the day and the 20 rows the wire otherwise lists, so its dot never goes unseen (until it moves to the older threads, a week after it ended); once seen it stays a day more, so every device gets the row without its dot before it leaves. The first start of a host with dots
 records `dots.since`; what came before it counts as seen.
 
 ## Push
 
 - **Amber and red always push**: a card waiting on the user (a bot-started thread's card through its bot's chat), a
   failed turn or a failed thread the user started.
-- **Levels** decide whether a push sounds or arrives silently, never whether it shows a dot: [levels](push-and-live-activity.md#levels).
+- **Levels** decide whether to send a push, never whether it shows a dot: [levels](push-and-live-activity.md#levels).
 - **One card, one push**: a turn that ends while the choice card it raised still waits doesn't also push that it is
-  done (`alert_skipped`).
-- **White** pushes for a bot's chat (its replies, as before) and for replies in threads the user started (silent at Important: `source` `thread`).
+  done (`alert_skipped`). Nor does a compaction Codync starts by itself.
+- **White** pushes for a bot's chat (its replies, as before) and for replies in threads the user started (only at All: `source` `thread`).
 - **Threads a bot started never push** (`push::notify` drops a box thread's alert unless the user started it), whatever *Show bot threads' status* says.
 - A thread's alert names its bot (`botId`) and the thread (`threadId`), and its sealed face is its bot's: tapping it
   opens the thread. It follows its bot's notifications setting (a thread has none of its own). A thread without a bot

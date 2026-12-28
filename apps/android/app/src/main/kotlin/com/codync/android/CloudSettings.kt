@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -109,10 +108,11 @@ internal fun cloudStateLabel(state: String): String = when {
  * the key down: [problem], nothing wakes or sleeps it until then); its menu, or a spinner while one of its actions runs. */
 @Composable private fun MachineRow(machine: CloudMachine, problem: String?, busy: Boolean, menu: () -> List<MenuItem>) {
     val stateInk = if (problem != null || machine.failed) Palette.danger else Palette.secondary
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         ProviderIcon(machine.provider, 20.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(machine.name, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+            // The app numbers the names it gives, at their end.
+            Text(machine.name, style = Type.body, color = Palette.text, maxLines = 2)
             Text(buildAnnotatedString {
                 append("${machine.providerName} · ${machine.region} · ")
                 withStyle(SpanStyle(color = stateInk)) { append(tr(problem ?: machine.stateLabel)) }

@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, appPage, attach, dropLoginProfile, openDetails, openPage, sandbox, signedInAccount, standInAgent } from './sandbox.ts'
+import { addAccount, api, appPage, attach, dropLoginProfile, finishStandInSignIn, loginProfileRow, openDetails, openLoginProfiles, openPage, sandbox, signedInAccount, standInAgent } from './sandbox.ts'
 
 // The scripted agent that fails with a usage limit while `<name>.limit` is in its folder (host/tests/fixtures/relay_agent.py).
 const relayAgent = resolve(__dirname, '../../../host/tests/fixtures/relay_agent.py')
@@ -41,6 +41,65 @@ test('a message every agent rested for waits for the reset, and Cancel calls the
   }
 })
 
+// Learning that an agent out of usage is signed in sends nothing before its limit resets; signing in to a fallback that
+// refused the turn as signed out sends it at once (docs/features/agent-fallback/resend-sign-in.md).
+test('a waiting message goes out early for a sign-in it needed, not for a check that finds its agent signed in', async () => {
+  test.setTimeout(120_000)
+  const { browser, page } = await attach()
+  const run = Date.now()
+  const bots: string[] = []
+  const profiles: string[] = []
+  const chat = page.getByRole('log', { name: 'Messages' })
+  const waiting = chat.getByText(/^Will resend at /)
+  const open = async (name: string) => {
+    await openPage(page, 'Bots')
+    await page.locator('.roster-row', { hasText: name }).click()
+  }
+  // A bot whose first message, `text`, waits for a reset; its name and its waiting notice.
+  const waits = async (kind: string, agent: object, text: string) => {
+    const name = `Resend ${kind} e2e ${run}`
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', { name, ...agent, connectors: [], skills: [], notify: false })
+    bots.push(bot.id)
+    writeFileSync(join(sandbox().home, 'bots', bot.id, 'workspace', 'primary.limit'), '')
+    await api(page, 'send', { botId: bot.id, text, clientNonce: `n-${name}` })
+    await open(name)
+    await expect(waiting).toBeVisible({ timeout: 30_000 })
+    return name
+  }
+  try {
+    await api(page, 'setAutoResend', { enabled: true })
+    const devin = await standInAgent(page, 'devin')
+    const signedIn = await signedInAccount(page, devin, 'E2E limited', (id) => profiles.push(id))
+    const signedOut = await addAccount(page, devin, (id) => profiles.push(id))
+
+    const limited = await waits('limited', { backend: devin.id, loginProfile: signedIn }, '[limit] Hello')
+    expect((await api<{ signedIn: boolean }>(page, 'agentAuth', { backend: devin.id, loginProfile: signedIn })).signedIn).toBe(true)
+    await api(page, 'refreshBackends', {})
+
+    const fallbacks = [{ backend: devin.id, loginProfile: signedOut }]
+    const command = `${fixtureCommand(relayAgent)} primary ${run}`
+    const refused = await waits('refused', { backend: 'custom', command, fallbacks }, '[needs sign-in] Hello')
+    await openLoginProfiles(page, devin)
+    await loginProfileRow(page, signedOut).getByRole('button', { name: 'Sign in' }).click()
+    await finishStandInSignIn(page)
+    await expect(loginProfileRow(page, signedOut)).toContainText('Signed in')
+    await open(refused)
+    await expect(chat.getByText(`Devin stand-in on ${signedOut}, signed in`)).toBeVisible({ timeout: 30_000 })
+    await expect(waiting).toHaveCount(0)
+    await page.screenshot({ path: 'test-results/fallback-resend-signed-in.png' })
+
+    // Sent too, it would have failed again by now, with a second notice.
+    await open(limited)
+    await expect(waiting).toHaveCount(1)
+    await expect(chat.getByText('Resent')).toHaveCount(0)
+    await page.screenshot({ path: 'test-results/fallback-resend-still-waits.png' })
+  } finally {
+    for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
+    for (const id of profiles) await dropLoginProfile(page, id).catch(() => {})
+    await browser.close()
+  }
+})
+
 // A thread whose every agent rests needs the user until the reset (`wait: limitReset`), with no card in the chat: its
 // row on Details opens its thread, which holds the notice and its Cancel (docs/features/work.md, Fallbacks and sign-in).
 test('a thread waiting for the reset needs you, and its row opens the thread with the notice', async () => {
@@ -66,6 +125,48 @@ test('a thread waiting for the reset needs you, and its row opens the thread wit
     await page.screenshot({ path: 'test-results/fallback-resend-thread.png' })
     await thread.getByRole('button', { name: 'Cancel' }).click()
     await expect(thread.getByText(/^Will resend at /)).toHaveCount(0)
+  } finally {
+    if (botId) {
+      await api(page, 'stopWork', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})
+
+// A provider error partway through a reply (#1592): the thread waits to send its message again with no clock, and the
+// new turn's clock starts at 0 instead of counting the minute it waited.
+test("a thread sent again after a provider's error counts the new turn, not the wait", async () => {
+  test.setTimeout(150_000) // the overloaded agent rests for a minute
+  const { browser, page } = await attach()
+  const name = `Resend clock e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    await api(page, 'setAutoResend', { enabled: true })
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      // An agent of this run's own (its last argument): one that failed within the hour rests longer than a minute.
+      name, backend: 'custom', command: `${fixtureCommand(relayAgent)} primary ${Date.now()}`, connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    const workspace = join(sandbox().home, 'bots', botId, 'workspace')
+    const failure = { code: -32603, message: 'Internal error: API Error: Server error mid-response', data: { errorKind: 'server_error' } }
+    writeFileSync(join(workspace, 'primary.error_once.json'), JSON.stringify(failure))
+    writeFileSync(join(workspace, 'primary.stuck'), '') // the turn after it goes on until it is stopped
+    await api(page, 'startThread', { botId, text: 'Tidy the docs' })
+
+    await page.locator('.roster-row', { hasText: name }).click()
+    const details = await openDetails(page, 'Details')
+    await details.locator('.work-row[data-work-status="needsYou"]', { hasText: 'Tidy the docs' }).locator('.work-row-open').click()
+    const thread = details.locator('.thread-chat')
+    await expect(thread.getByText(/^Will resend at /)).toBeVisible()
+    const line = thread.locator('.working-status')
+    await expect(line).toHaveText('Waiting to resend')
+    await page.screenshot({ path: 'test-results/fallback-resend-clock-waiting.png' })
+
+    await expect(line).toHaveText(/0:0\d$/, { timeout: 90_000 })
+    // The chat's capsule says the same of it: the task itself is over a minute old by now.
+    await expect(page.locator('.work-capsule')).toHaveText(/0:[0-5]\d$/)
+    await page.screenshot({ path: 'test-results/fallback-resend-clock-again.png' })
   } finally {
     if (botId) {
       await api(page, 'stopWork', { botId }).catch(() => {})

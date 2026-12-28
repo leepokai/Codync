@@ -34,7 +34,7 @@ async fn a_turn_the_agent_begins_by_itself_shows_in_the_bots_chat() {
     idle_after_prompt(&host, &bot, "run it in the background").await;
     let asks = &host.log(&bot, "calls.jsonl")[0]["asks"];
     assert_eq!(asks["codync"], json!({"ownTurns": true}), "a chat asks for its agent's own turns: {asks}");
-    assert!(asks["jetbrains"].is_null(), "and for no list of its background work: {asks}");
+    assert!(asks["jetbrains"].is_null(), "not for a prompt to go on with them, as a thread does: {asks}");
 
     wake(&host, &bot, "The tests passed.");
     common::eventually("the agent's own turn shows", WITHIN, async || shown(&host, &bot).await.len() == 2).await;
@@ -74,4 +74,28 @@ async fn stop_ends_a_turn_the_agent_began_by_itself() {
     let calls = host.log(&bot, "calls.jsonl");
     assert!(calls.iter().any(|c| c["cancel"] == "s1"), "the agent was told to stop: {calls:?}");
     idle_after_prompt(&host, &bot, "still there?").await;
+}
+
+/// Out of usage, the agent's own turn goes on with the bot's next agent, as a message's turn does: that one hears what
+/// was done and is asked for the outcome.
+#[tokio::test]
+async fn an_own_turn_out_of_usage_moves_the_chat_to_the_fallback() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Claude", "own_turn_agent.py", "").await;
+    let fallbacks = json!([{"backend": "codex", "command": common::fixture_command("relay_agent.py", "standin")}]);
+    host.call("updateBot", json!({"id": bot, "fallbacks": fallbacks})).await;
+    idle_after_prompt(&host, &bot, "run it in the background").await;
+
+    wake(&host, &bot, "limit");
+    common::eventually("the fallback answers", WITHIN, async || shown(&host, &bot).await.len() == 2).await;
+    assert_eq!(shown(&host, &bot).await, ["Started.", "standin answered"]);
+    let chat = entries(&host, &bot).await;
+    assert!(chat.iter().any(|e| e["data"]["agentSwitch"]["reason"] == "usageLimit"), "the chat says why: {chat:?}");
+    assert!(!chat.iter().any(|e| e["data"]["style"] == "error"), "and nothing failed: {chat:?}");
+    let log = host.log(&bot, "standin.jsonl");
+    let prompt = log.iter().find(|r| r["method"] == "session/prompt").expect("the fallback got a prompt");
+    let text = prompt["params"]["prompt"][0]["text"].as_str().expect("text is a string");
+    for heard in ["run it in the background", "report.txt", "began a turn by itself"] {
+        assert!(text.contains(heard), "{heard:?} isn't in {text}");
+    }
 }

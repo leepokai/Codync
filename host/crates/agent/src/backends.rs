@@ -18,20 +18,22 @@ mod catalog;
 mod codex_login;
 mod install_info;
 mod kimi;
+mod login_stamp;
 mod search_path;
 mod sign_in;
 mod workbuddy;
 pub use catalog::HARNESSES;
 pub(crate) use codex_login::codex_login;
 pub use install_info::install_info;
+pub(crate) use search_path::PATH_FIRST_VAR;
 #[cfg(any(test, feature = "test-support"))]
 pub use search_path::TestSearchPath;
 pub use search_path::{LoginPath, hydrate_path, on_path, which, which_in};
 pub use sign_in::{
     SignInCheck, agent_checks_off, apply_prompt_refusal, clear_prompt_refused, cli_signed_in, end_checks,
-    note_prompt_refused, refresh_sign_in, run_cli, run_cli_within, set_signed_in, signed_in,
+    note_prompt_refused, note_prompt_refused_at, refresh_sign_in, run_cli, run_cli_within, set_signed_in, signed_in,
 };
-pub use workbuddy::{move_saved_session_aside, session_proves_sign_in};
+pub use workbuddy::{SetAside, Settled, move_saved_session_aside, session_proves_sign_in};
 
 /// Variables a harness's process gets, whatever login it runs on.
 pub fn apply_process_env(id: &str, env: &mut Vec<(String, String)>) {
@@ -344,17 +346,20 @@ pub fn bins(backend: &str) -> &'static [&'static str] {
 pub fn exit_reason(backend: &str, stderr_tail: &str) -> Option<String> {
     let outdated = catalog::OUTDATED.iter().any(|(id, says)| *id == backend && stderr_tail.contains(says));
     match harness(backend).filter(|_| outdated) {
-        Some(h) => {
+        Some(Harness { name, install, .. }) => {
             // Codync's own npm: the computer may have no `npm` of its own.
-            let update = match h.install.filter(|i| matches!(i, Install::Npm(_))).and_then(Install::command) {
+            Some(match install.filter(|i| matches!(i, Install::Npm(_))).and_then(Install::command) {
                 // `Install::command` quotes for `cmd`: PowerShell would need `&` before a quoted path.
-                Some(install) => {
-                    let shell = if cfg!(windows) { " in Command Prompt" } else { "" };
-                    format!("Update it (run `{install}@latest`{shell} on this computer) and try again.")
-                }
-                None => "Update it and try again.".to_owned(),
-            };
-            Some(format!("The {} on this computer is too old to run in Codync. {update}", h.name))
+                Some(command) if cfg!(windows) => format!(
+                    "The {name} on this computer is too old to run in Codync. Update it (run `{command}@latest` in \
+                     Command Prompt on this computer) and try again."
+                ),
+                Some(command) => format!(
+                    "The {name} on this computer is too old to run in Codync. Update it (run `{command}@latest` on \
+                     this computer) and try again."
+                ),
+                None => format!("The {name} on this computer is too old to run in Codync. Update it and try again."),
+            })
         }
         None => acp::stderr_reason(stderr_tail),
     }

@@ -1,9 +1,19 @@
+---
+description: Read when you ask how the SwiftUI Mac app's chat scrolled and looked before the desktop app became Electron.
+---
+
 # macOS chat interaction
 
 The reference is the locally installed Grok Bot 0.66.0 desktop chat. Codync renders
 its own messages and actions in SwiftUI; it does not embed Electron or a web view.
 The scope is the transcript, bubbles, composer and inspector controls, not the
 roster, account pages or Grok-specific services.
+
+## Contents
+
+- [Scrolling](#scrolling)
+- [Appearance and controls](#appearance-and-controls)
+- [Platform scope and verification](#platform-scope-and-verification)
 
 ## Scrolling
 

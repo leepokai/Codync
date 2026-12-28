@@ -4,12 +4,15 @@ use crate::hub::Dot;
 use crate::store::{Badge, Limit, LimitKey, Scale};
 use serde::Deserialize;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use crate::agent::bot::CommandSource;
 use crate::agent::fallback::Reason;
 
+use super::super::l10n::{fill, tr};
 use super::model::{Mark, Status};
+use super::parties::{Answering, Party};
 use super::project_settings::ProjectSettings;
 use super::sandbox::BotSandbox;
 use super::tilde;
@@ -48,6 +51,8 @@ pub struct Bot {
     pub cwd: String,
     pub managed_workspace: bool,
     pub running_mode: Option<String>,
+    /// The running turn works in `running_mode` while the picked `mode` waits for the next one.
+    pub mode_waits: Option<super::permissions::ModeWaits>,
     /// The agent mode it works in, which alone says how it is approved (`codync_agent::modes`); none for the
     /// agent's default.
     pub mode: Option<String>,
@@ -75,6 +80,8 @@ pub struct Bot {
     /// Its own notification level; `None`: each device's.
     pub notification_level: Option<crate::store::NotificationLevel>,
     pub computer: bool,
+    /// It has a browser of its own.
+    pub browser: bool,
     /// It creates bots and changes any bot's setup (`chat::manage`); `None` from a host without it.
     pub manage_team: Option<bool>,
     /// `None`: the host has no per-bot network switches.
@@ -109,6 +116,9 @@ pub struct Bot {
     /// What Compact while idle runs (`idleCompactionVia`): the agent's own compact command, or `None` where it has none
     /// and Codync starts a new session with a summary.
     pub idle_compaction_via: Option<String>,
+    /// Compact while idle's time and size, with what the host says of them; `None` from a host without them, or where
+    /// the bot has no such switch.
+    pub idle_choices: Option<super::IdleChoices>,
     /// Keep the cache warm (`cacheWarming`): the agent's own keep-warm pings; `None` for an agent that sends none.
     pub cache_warming: Option<AgentSwitch>,
     /// Agents that carry on, in order, when its own can't answer (`agent::fallback`).
@@ -153,11 +163,19 @@ pub struct Bot {
     /// The one mark its row shows: amber while a card waits, else white while something is unread.
     pub dot: Option<Dot>,
     pub last_message: String,
+    /// The user wrote it: it begins with "You: ".
+    pub last_mine: bool,
     pub last_at: i64,
     /// A group chat: several bots and the user, no agent of its own.
     pub group: bool,
     /// The group is two bots' conversation: not listed, opened from the line in either one's chat.
     pub conversation: bool,
+    /// A conversation's sides in order, each named as the others may see it (a title the host hides never shows).
+    pub sides: Vec<Party>,
+    /// Who has a turn in the group now, or is still to answer there.
+    pub answering: Vec<Answering>,
+    /// The bot of each of a conversation's sides that is a thread, which no list shows.
+    pub threads: std::collections::HashMap<String, String>,
     /// The level a conversation's side session here runs at now (`allow`, `auto`, `ask`).
     pub level: Option<String>,
     /// A conversation's other side when it isn't a bot here: its id (its entries' author) and name.
@@ -248,6 +266,7 @@ fn strs(v: &Value) -> Vec<String> {
 /// A model an agent offers (`agentModels`), with its own settings.
 pub struct AgentModel {
     pub id: String,
+    /// Empty for the agent's own default ([`Self::title`]).
     pub name: String,
     pub options: Vec<ModelOption>,
     pub options_error: Option<String>,
@@ -283,6 +302,11 @@ impl ModelOption {
 }
 
 impl AgentModel {
+    /// What the model is called.
+    pub fn title(&self) -> Cow<'_, str> {
+        if self.name.is_empty() { tr("Default") } else { Cow::Borrowed(&self.name) }
+    }
+
     pub fn parse(v: &Value) -> Option<Self> {
         let pair = |v: &Value| {
             let id = v["id"].as_str()?.to_owned();
@@ -314,6 +338,17 @@ impl AgentModel {
 }
 
 impl Bot {
+    /// The bot of the side `id` of this conversation: itself, or a thread's.
+    pub fn side_bot<'a>(&'a self, id: &'a str) -> &'a str {
+        self.threads.get(id).map_or(id, String::as_str)
+    }
+
+    /// Whether the sides are of two bots, so a thread's title alone doesn't say whose it is. A group's members always are.
+    pub fn two_bots(&self) -> bool {
+        let first = self.members.first().map(|m| self.side_bot(m));
+        !self.conversation || self.peer.is_some() || self.members.iter().any(|m| Some(self.side_bot(m)) != first)
+    }
+
     /// An agent bot unless its agent said it has no Fast mode (an unknown one may: its first
     /// session settles it), or one that has it on (so it can be turned off).
     pub fn fast_shown(&self) -> bool {
@@ -341,7 +376,7 @@ impl Bot {
 
     /// Where it works, as the header shows it.
     pub fn folder(&self, home: &str) -> String {
-        self.work_folder().map_or_else(|| "own folder".to_owned(), |folder| tilde(folder, home))
+        self.work_folder().map_or_else(|| tr("Own folder").into_owned(), |folder| tilde(folder, home))
     }
 
     /// Whether `project` is one of its projects in a git repository.
@@ -354,6 +389,14 @@ impl Bot {
         Some(Self {
             id: v["id"].as_str()?.to_owned(),
             name: s("name"),
+            threads: v["conversation"]["threads"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|t| Some((t["id"].as_str()?.to_owned(), t["botId"].as_str()?.to_owned())))
+                .collect(),
+            sides: Party::all(&v["conversation"]["sides"]),
+            answering: v["answering"].as_array().into_iter().flatten().filter_map(Answering::parse).collect(),
             description: s("description"),
             color: v["avatarColor"].as_str().unwrap_or("blue").to_owned(),
             shape: v["avatarShape"].as_str().unwrap_or("blob").to_owned(),
@@ -362,6 +405,7 @@ impl Bot {
             cwd: s("cwd"),
             managed_workspace: v["managedWorkspace"] == true,
             running_mode: v["runningMode"].as_str().map(str::to_owned),
+            mode_waits: super::permissions::ModeWaits::parse(&v["modeWaits"]),
             mode: v["mode"].as_str().map(str::to_owned),
             model: v["model"].as_str().filter(|m| !m.is_empty()).map(str::to_owned),
             model_options: v["modelOptions"]
@@ -383,6 +427,7 @@ impl Bot {
             notify: v["notify"].as_bool().unwrap_or(true),
             notification_level: serde_json::from_value(v["notificationLevel"].clone()).ok(),
             computer: v["computer"].as_bool().unwrap_or(false),
+            browser: v["browser"].as_bool().unwrap_or(false),
             manage_team: v["manageTeam"].as_bool(),
             offered_to_network: v["offeredToNetwork"].as_bool(),
             reachable_by_assistants: v["reachableByAssistants"].as_bool(),
@@ -405,6 +450,7 @@ impl Bot {
             agent_compact_size: v["agentCompactSize"].as_u64(),
             idle_compaction: AgentSwitch::parse(v, "idleCompaction"),
             idle_compaction_via: v["idleCompactionVia"].as_str().map(str::to_owned),
+            idle_choices: super::IdleChoices::parse(v),
             cache_warming: AgentSwitch::parse(v, "cacheWarming"),
             fallbacks: serde_json::from_value(v["fallbacks"].clone()).unwrap_or_default(),
             self_fallbacks: v["selfFallbacks"].as_bool().unwrap_or(true),
@@ -452,6 +498,7 @@ impl Bot {
             waiting: v["waiting"].as_i64().unwrap_or(0),
             dot: chat_dot(v),
             last_message: s("lastMessage"),
+            last_mine: v["lastMine"] == true,
             last_at: v["lastAt"].as_i64().unwrap_or(0),
             group: v["kind"] == "group",
             conversation: v["conversation"].is_object(),
@@ -523,6 +570,14 @@ impl Bot {
     /// The other chat (a group) the running turn talks in, if it isn't this bot's own.
     pub fn away(&self) -> Option<&str> {
         self.working_chat.as_deref().filter(|c| *c != self.id)
+    }
+
+    /// Its newest message as the roster shows it: the user's own says so in the terminal's language.
+    pub fn last_line(&self) -> String {
+        match self.last_message.strip_prefix("You: ").filter(|_| self.last_mine) {
+            Some(text) => fill(&tr("You: {text}"), &[("text", text)]),
+            None => self.last_message.clone(),
+        }
     }
 
     /// What its chat shows: the chat's own status.
@@ -659,5 +714,14 @@ mod tests {
         assert_eq!([read("needsYou"), read("needsInput")], [Some(Status::NeedsYou); 2]);
         assert_eq!([read("failed"), read("error")], [Some(Status::Failed); 2]);
         assert_eq!([read("idle"), read("working"), read("napping")], [Some(Status::Idle), Some(Status::Working), None]);
+    }
+
+    #[test]
+    fn the_roster_says_who_wrote_the_last_message_in_the_terminals_language() {
+        crate::tui::l10n::set_language("zh-Hant");
+        let line = |bot: Value| Bot::parse(&bot).unwrap().last_line();
+        let mine = json!({"id": "b", "name": "Ada", "lastMessage": "You: Fix {text}", "lastMine": true});
+        assert_eq!(line(mine), "你：Fix {text}");
+        assert_eq!(line(json!({"id": "b", "name": "Ada", "lastMessage": "You: hi"})), "You: hi", "a bot's own words");
     }
 }

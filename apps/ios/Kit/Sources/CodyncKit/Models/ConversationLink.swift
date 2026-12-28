@@ -1,59 +1,81 @@
-/// The row a message of a conversation leaves in a chat or thread that is one of its sides: it opens the conversation
-/// (the group `id`).
+/// One round of a conversation, or work handed out, in a chat or thread that is a side of it: what its capsule says.
 public struct ConversationLink: Codable, Hashable, Sendable {
-    /// What it was when not just a message.
-    public enum Lead: String, Codable, Sendable {
-        /// A thread asked its bot.
-        case asked
-        /// The bot handed the thread its task.
-        case handedOut
+    /// Whose mark its capsule shows.
+    public enum Mark: Equatable, Sendable {
+        case thread
+        case bot(String)
     }
 
-    public var id: String
-    /// The other side.
+    /// The page it opens; nil for work whose page is gone or never was.
+    public var id: String?
+    /// The other side's name; the title of handed out work.
     public var name: String
-    /// queued | sent | completed | failed | cancelled
-    public var status: String
-    /// The other side began it.
-    public var incoming: Bool?
-    public var lead: Lead?
+    /// The bot on this computer whose mark the other side shows (a thread's is its bot's).
+    public var bot: String?
+    /// Each of the others on a page of three or more.
+    public var with: [Asked]?
+    /// The page is a group the user made: `name` is the group's.
+    public var group: Bool?
     /// The outside app whose thread the other side is.
     public var app: MCPSender?
+    public var topic: String?
+    /// The host's word (`RoundState`); one this app doesn't know isn't shown.
+    public var state: String?
+    /// allow | auto | ask
+    public var level: String?
+    /// Handed out work, not a talk.
+    public var work: Bool?
+    /// It brought a conclusion or an outcome here.
+    public var brought: Bool?
+    /// What came of it, when it has no page to open.
+    public var words: String?
 
-    public init(id: String, name: String, status: String, incoming: Bool? = nil, lead: Lead? = nil) {
+    public init(id: String?, name: String, bot: String? = nil, state: String? = nil, work: Bool? = nil, brought: Bool? = nil) {
         self.id = id
         self.name = name
-        self.status = status
-        self.incoming = incoming
-        self.lead = lead
+        self.bot = bot
+        self.state = state
+        self.work = work
+        self.brought = brought
     }
 
-    public var isOpen: Bool { status == "queued" || status == "sent" }
-    public var failed: Bool { status == "failed" || status == "cancelled" }
-}
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let old = OldHostLink(from: decoder)
+        id = try c.decodeIfPresent(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        bot = try c.decodeIfPresent(String.self, forKey: .bot)
+        with = try c.decodeIfPresent([Asked].self, forKey: .with)
+        group = try c.decodeIfPresent(Bool.self, forKey: .group)
+        app = try c.decodeIfPresent(MCPSender.self, forKey: .app)
+        topic = try c.decodeIfPresent(String.self, forKey: .topic)
+        state = try c.decodeIfPresent(String.self, forKey: .state) ?? old.state?.rawValue
+        level = try c.decodeIfPresent(String.self, forKey: .level)
+        work = try c.decodeIfPresent(Bool.self, forKey: .work)
+        brought = try c.decodeIfPresent(Bool.self, forKey: .brought)
+        words = try c.decodeIfPresent(String.self, forKey: .words)
+    }
 
-/// What a conversation settled on, under its capsule. `conversation` is empty for a report that came home alone.
-public struct Conclusion: Codable, Hashable, Sendable {
-    public var conversation: String
-    public var from: String
-    public var text: String
-    public var level: String
+    /// A talk that is over and brought nothing here goes into the one line such talks in a row fold into.
+    public var foldsAway: Bool { work != true && brought != true && state != RoundState.waiting.rawValue }
 
-    public init(conversation: String, from: String, text: String, level: String) {
-        self.conversation = conversation
-        self.from = from
-        self.text = text
-        self.level = level
+    /// The mark of the other side in a chat or thread of the bot `owner`: its bot's, or a thread's own where that bot is
+    /// the reader's, whose mark is all over the chat already. Nil for one that isn't on this computer. `botName`: a
+    /// bot's of this computer.
+    public func mark(owner: String, botName: (String) -> String?) -> Mark? {
+        let known = bot.flatMap(botName)
+        if work == true || (bot == owner && known != name) { return .thread }
+        return known == nil ? nil : bot.map(Mark.bot)
     }
 }
 
-/// The level held in a conversation, in the pickers' word and symbol.
-public enum ConversationLevel: String, Sendable {
-    case allow, auto, ask
+/// What a conversation or a turn is held to, in the pickers' word and symbol. None at Allow, the normal level, which is
+/// never written out, and for a word this app doesn't know.
+public enum HeldLevel: String, Sendable {
+    case auto, ask
 
     public var label: String {
         switch self {
-        case .allow: "Allow"
         case .auto: "Auto"
         case .ask: "Ask"
         }
@@ -61,70 +83,68 @@ public enum ConversationLevel: String, Sendable {
 
     public var symbol: String {
         switch self {
-        case .allow: "lock.open"
         case .auto: "checkmark.shield"
         case .ask: "hand.raised"
         }
     }
-}
 
-public extension Entry {
-    /// The conversation this notice leads to, nil for any other entry: a message of it, or what it settled on.
-    var conversationId: String? {
-        kind == "notice" ? data.conversation?.id ?? data.conclusion?.conversation : nil
+    /// `phrase` with the level's word in place of `{level}`.
+    public func fill(_ phrase: String) -> String {
+        L10n.fill(L10n.tr(phrase), ["level": L10n.tr(label)])
     }
 }
 
-/// What the capsule of a run of notices says: who, the level and how it stands, never what was said; and what it
-/// settled on.
+public extension Entry {
+    /// The conversation this entry is the capsule of; nil for one that isn't a notice or words the host put in a thread.
+    var conversationLink: ConversationLink? {
+        kind == "notice" || (kind == "user" && data.from == "host") ? data.conversation : nil
+    }
+}
+
+/// What a capsule says: who, what it is about, how it stands and what it is held to, never what was said.
 public struct ConversationCapsule: Equatable, Sendable {
-    /// What it says before the name, a phrase to fill with `count`.
-    public let lead: String
-    public let count: Int
     /// The other side, apart from `place`.
     public let name: String
     /// The computer it is on, when not this one.
     public let place: String?
     public let app: String?
-    /// How it stands, a phrase to look up; nil when there is nothing to say.
+    /// Those it names on a page of three or more, each with how it stands, and how many more there are.
+    public let several: [Asked]
+    public let more: Int
+    /// "3/5" where not all are named: how many have answered.
+    public let count: String?
+    public let topic: String?
+    /// How it stands, a phrase to look up.
     public let state: String?
+    /// A card on its page waits on the user.
     public let attention: Bool
-    /// A side works, with nothing waiting on the user: drawn as the orb, `state` its name.
-    public let working: Bool
+    /// The other side is at it, with nothing waiting on the user.
+    public let waiting: Bool
     public let failed: Bool
-    public let level: ConversationLevel?
-    public let conclusion: Conclusion?
+    public let level: HeldLevel?
 
-    /// `entries`: oldest first. `conversation`: the conversation itself, for its level and a card waiting on the user.
-    public init(_ entries: [Entry], conversation: Bot?) {
-        let links = entries.compactMap(\.data.conversation)
-        let handed = links.first { $0.lead == .handedOut }
-        let open = links.contains(where: \.isOpen)
-        let one = links.count == 1 ? links.first : nil
-        let asked = one?.lead == .asked
-        let incoming = one?.incoming ?? (one == nil)
-        conclusion = entries.last?.data.conclusion
-        count = links.count
-        let peer = conversation?.conversation?.peer
-        name = peer?.label ?? links.last?.name ?? conclusion?.from ?? ""
+    /// The most it names.
+    private static let names = 3
+
+    /// `page`: the conversation itself, for a card there that waits on the user.
+    public init(_ link: ConversationLink, page: Bot?) {
+        let round = link.state.flatMap(RoundState.init)
+        let peer = page?.conversation?.peer
+        name = peer?.label ?? link.name
         place = peer?.place
-        app = links.last?.app?.label
-        attention = open && (conversation?.waiting ?? 0) > 0
-        working = open && !attention
-        // Handed out work stands as its task does; else one message that failed is worth a look.
-        failed = handed?.failed ?? links.contains(where: \.failed)
-        lead = if handed != nil { "Handed out" } else if links.count > 1 { "{count} messages with" } else if asked {
-            incoming ? "Asked by" : "Asked"
-        } else { incoming ? "From" : "Messaged" }
-        state = if attention { "Waiting for you" } else if open { "Working" } else if failed { "Failed" } else if conclusion != nil {
-            "Settled"
-        } else if asked, !incoming, one?.status == "completed" { "Answered" } else { nil }
-        level = (conclusion?.level ?? conversation?.conversation?.level).flatMap(ConversationLevel.init)
-    }
-
-    /// Whether `entry` goes into the capsule `run` ends with: the same conversation's, until what it settled on closes it.
-    public static func joins(_ run: [Entry], _ entry: Entry) -> Bool {
-        guard let id = entry.conversationId, !id.isEmpty else { return false }
-        return run.first?.conversationId == id && run.last?.data.conclusion == nil
+        app = link.app?.label
+        topic = link.topic
+        attention = round == .waiting && (page?.waiting ?? 0) > 0
+        let with = link.with ?? []
+        several = Array(with.prefix(Self.names))
+        more = max(0, with.count - Self.names)
+        let answered = with.count { $0.stands != nil && $0.stands != .waiting }
+        count = more > 0 ? "\(answered)/\(with.count)" : nil
+        // Each of several says how it stands, so of all of them only what none of them says.
+        let said = !with.isEmpty && round != .stopped
+        waiting = round == .waiting && !attention && !said
+        failed = round == .failed
+        state = attention ? "Waiting for you" : said ? nil : round?.label
+        level = link.level.flatMap(HeldLevel.init)
     }
 }

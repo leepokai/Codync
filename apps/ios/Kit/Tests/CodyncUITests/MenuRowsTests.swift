@@ -18,11 +18,30 @@ import Testing
         #expect(MenuItem("Move", submenu: [MenuItem("A") {}]) != MenuItem("Move", submenu: [MenuItem("B") {}]))
     }
 
+    @Test func aRenderThatShowsTheSameRowsLeavesAnOpenMenuAlone() async {
+        let latest = LatestMenuRows()
+        latest.hold([MenuItem("Logs") {}, MenuItem("Move", submenu: [MenuItem("A") {}])])
+        await confirmation(expectedCount: 0) { updated in
+            withObservationTracking { _ = latest.shown } onChange: { updated() }
+            latest.hold([MenuItem("Logs") { print("newer") }, MenuItem("Move", submenu: [MenuItem("A") { print("newer A") }])])
+        }
+    }
+
+    @Test func aRowThatShowsSomethingElseUpdatesTheMenu() async {
+        let latest = LatestMenuRows()
+        latest.hold([MenuItem("Logs", selected: false) {}])
+        await confirmation { updated in
+            withObservationTracking { _ = latest.shown } onChange: { updated() }
+            latest.hold([MenuItem("Logs", selected: true) {}])
+        }
+        #expect(latest.shown == [MenuItem("Logs", selected: true) {}])
+    }
+
     @Test func aRowThatDidNotUpdateRunsItsNewestAction() {
         var ran: [String] = []
         let latest = LatestMenuRows()
-        _ = latest.holding([MenuItem("Logs") { ran.append("old") }, MenuItem("Move", submenu: [MenuItem("A") { ran.append("old A") }])])
-        _ = latest.holding([MenuItem("Logs") { ran.append("new") }, MenuItem("Move", submenu: [MenuItem("A") { ran.append("new A") }])])
+        latest.hold([MenuItem("Logs") { ran.append("old") }, MenuItem("Move", submenu: [MenuItem("A") { ran.append("old A") }])])
+        latest.hold([MenuItem("Logs") { ran.append("new") }, MenuItem("Move", submenu: [MenuItem("A") { ran.append("new A") }])])
         latest.run(MenuItem("Logs") {}, row: 0)
         latest.run(MenuItem("A") {}, row: 1, inSubmenu: 0)
         #expect(ran == ["new", "new A"])
@@ -31,7 +50,7 @@ import Testing
     @Test func aRowGoneFromTheMenuRunsNothing() {
         var ran = false
         let latest = LatestMenuRows()
-        _ = latest.holding([MenuItem("Logs") { ran = true }])
+        latest.hold([MenuItem("Logs") { ran = true }])
         latest.run(MenuItem("Logs") {}, row: 3)
         latest.run(MenuItem("Logs") {}, row: 0, inSubmenu: 3)
         #expect(!ran)
@@ -42,8 +61,8 @@ import Testing
         let stop = MenuItem("Stop") { ran.append("stop") }
         let first = MenuItem("First") { ran.append("first") }
         let latest = LatestMenuRows()
-        _ = latest.holding([MenuItem("Logs") {}, MenuItem("Restart") {}, stop, MenuItem("Move", submenu: [first])])
-        _ = latest.holding([
+        latest.hold([MenuItem("Logs") {}, MenuItem("Restart") {}, stop, MenuItem("Move", submenu: [first])])
+        latest.hold([
             MenuItem("Logs") {}, MenuItem("Start") {}, MenuItem("Remove") { ran.append("remove") },
             MenuItem("Move", submenu: [MenuItem("Second") { ran.append("second") }]),
         ])

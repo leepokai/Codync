@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { usedText, windowTitle, type UsageProvider, type UsageWindow } from '@shared/models'
 import { prefs, usePref } from '../../lib/prefs'
 import { usePixelRatio } from '../../lib/theme'
@@ -41,7 +42,7 @@ export function UsageMeter({ model }: { model: IslandModel }) {
   const spoken = reset ? line(reset) : ''
   const used = usedText(window.percent, tr)
   return (
-    <button
+    <Action
       className="island-meter"
       title={`${provider.name} · ${title} · ${used}${spoken ? ` · ${spoken}` : ''}`}
       aria-label={`${tr('Usage')}: ${provider.name} ${title} ${used}`}
@@ -52,7 +53,7 @@ export function UsageMeter({ model }: { model: IslandModel }) {
         <UsageBar percent={window.percent} tint={providerTintCSS(provider.id)} />
       </span>
       <span className="island-meter-value">{`${Math.round(window.percent)}%`}</span>
-    </button>
+    </Action>
   )
 }
 
@@ -80,18 +81,18 @@ export function UsageView({ model }: { model: IslandModel }) {
         <div key={provider.id} className="island-card island-usage">
           <div className="island-agent">
             <Mascot provider={provider} size={20} />
-            <span className="island-agent-name">{provider.name}</span>
+            <span className="truncate island-agent-name">{provider.name}</span>
           </div>
           {tightestLogin(provider).windows.slice(0, 3).map((w) => (
             <div key={w.id} className="island-usage-row">
-              <span className="island-usage-title">{tr(windowTitle(w))}</span>
+              <span className="truncate island-usage-title">{tr(windowTitle(w))}</span>
               {w.text ? (
-                <span className="island-usage-note">{w.text}</span>
+                <span className="truncate island-usage-note">{tr(w.text)}</span>
               ) : (
                 <>
                   <UsageBar percent={w.percent} tint={providerTintCSS(provider.id)} />
                   <span className="island-usage-value">{windowReading(w, tr)}</span>
-                  <span className="island-usage-reset">{line(resetDescription(w) ?? '')}</span>
+                  <span className="truncate island-usage-reset">{line(resetDescription(w) ?? '')}</span>
                 </>
               )}
             </div>

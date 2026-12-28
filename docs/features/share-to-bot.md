@@ -1,7 +1,19 @@
+---
+description: Read before you change what the phones' share sheets send to a bot, or when shared text or files don't arrive.
+---
+
 # Share to a bot
 
 Other apps' share sheets send text, links, pictures and files to a bot, on iPhone and Android. User manual:
 [sending messages](../../web/content/docs/conversations.mdx).
+
+## Contents
+
+- [The flow (both phones)](#the-flow-both-phones)
+- [iPhone](#iphone)
+- [Android](#android)
+- [Not affected](#not-affected)
+- [Not done](#not-done)
 
 ## The flow (both phones)
 

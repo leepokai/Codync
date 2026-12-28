@@ -30,6 +30,10 @@ export interface IslandBot {
   folder: string
   /** What it's doing, that it needs you, or its last message. */
   detail: string
+  /** When its chat's turn started (the host's clock, ms), while it runs. */
+  startedAt: number | null
+  /** The newest message of its chat when the bot wrote it, and when; null when the user did. */
+  reply: { text: string; at: number } | null
   /** Its latest tool calls, oldest first (only while it works). */
   steps: IslandStep[]
   /** Why it stopped, when it failed. */
@@ -51,6 +55,8 @@ export interface IslandPermission {
   bot: Pick<IslandBot, 'name' | 'shape' | 'color' | 'backend' | 'customIcon'>
   headline: string
   title: string
+  /** The request says more than fits here (a long command, a file's change, arguments): the chat shows it whole. */
+  more: boolean
   options: IslandOption[]
   /** The option on its way to the host. */
   answering: string | null
@@ -93,7 +99,12 @@ export type IslandTab = 'auto' | 'bots' | 'message' | 'usage'
 export interface IslandNotice {
   kind: 'finished' | 'failed'
   ref: string
+  /** When the turn that ended had started, if known. */
+  since: number | null
 }
+
+/** A chat as the island last saw it: what `transitions` compares with. */
+export type IslandTurn = Pick<IslandBot, 'chat' | 'startedAt'>
 
 /** How long a bot that just finished stays in the island. */
 export const FINISHED_MS = 5200
@@ -117,7 +128,7 @@ export const inTurn = (status: string) => status === 'working' || status === 'ne
 /** The bot is at work, in its chat or in the background: what the island shows and counts, as the tray does. */
 export const isActive = (b: Pick<IslandBot, 'status'>) => inTurn(b.status)
 export const isOpenMode = (mode: IslandMode) => mode !== 'hidden' && mode !== 'peek' && mode !== 'compact'
-/** Leaving the message tab hides its recording pill, so dictation still going there stops (keeping the words). */
+/** Leaving the message tab hides its dictation bar, so dictation still going there stops (keeping the words). */
 export const stopsDictation = (from: IslandTab, to: IslandTab, dictating: boolean) => dictating && from === 'message' && to !== 'message'
 
 export function islandMode(
@@ -139,15 +150,22 @@ export function islandMode(
   return summary.bots.some(isActive) ? 'overview' : 'empty'
 }
 
-/** Bots whose chat just ended its turn since `before` (their chats' last statuses by ref): done or failed. Never an
- * item's end: its report arrives as the bot's message, in a turn of the chat's own. */
-export function transitions(before: ReadonlyMap<string, string>, bots: IslandBot[]): IslandNotice[] {
+/** Bots whose chat just ended its turn since `before` (their chats by ref): done or failed. Never an item's end: its
+ * report arrives as the bot's message, in a turn of the chat's own. */
+export function transitions(before: ReadonlyMap<string, IslandTurn>, bots: IslandBot[]): IslandNotice[] {
   return bots.flatMap((b): IslandNotice[] => {
-    if (!inTurn(before.get(b.ref) ?? '')) return []
-    if (b.chat === 'idle') return [{ kind: 'finished', ref: b.ref }]
-    if (b.chat === 'failed') return [{ kind: 'failed', ref: b.ref }]
+    const turn = before.get(b.ref)
+    if (!turn || !inTurn(turn.chat)) return []
+    if (b.chat === 'idle') return [{ kind: 'finished', ref: b.ref, since: turn.startedAt }]
+    if (b.chat === 'failed') return [{ kind: 'failed', ref: b.ref, since: turn.startedAt }]
     return []
   })
+}
+
+/** What the bot said in the turn `notice` is about, or null when it said nothing there (it was stopped, or only
+ * reacted): an older message would read as a new one (#588). */
+export function noticeReply({ since }: IslandNotice, { reply }: Pick<IslandBot, 'reply'>): string | null {
+  return reply && since !== null && reply.at >= since ? reply.text : null
 }
 
 /** The bot in the big slot: one that needs you, else one working, else the first. */

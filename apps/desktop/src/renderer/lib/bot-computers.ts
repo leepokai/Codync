@@ -58,6 +58,8 @@ export interface ComputerRow {
 export interface BotComputers {
   /** This computer is in a network: without one there are no other computers to list. */
   inNetwork: boolean
+  /** This computer is a cloud computer, as it says; the account's own list says it too. */
+  cloud: boolean
   computers: ComputerRow[]
 }
 
@@ -120,6 +122,7 @@ export function parseBotComputers(raw: unknown): BotComputers {
   const rows = Array.isArray(answer.computers) ? answer.computers : []
   return {
     inNetwork: answer.inNetwork === true,
+    cloud: answer.cloud === true,
     computers: rows.flatMap((r) => {
       const row = record(r)
       if (typeof row.computer !== 'string' || !row.computer) return []
@@ -164,6 +167,17 @@ export const canChange = (row: ComputerRow) => {
 }
 
 type Translate = (text: string) => string
+
+/** What to know before a bot on cloud computer `home` gets access to another computer, in the words of that computer's
+ * own Allow card; `provider`: who runs it, when the account's list says. */
+export const cloudWarning = (home: string, provider: string | undefined, tr: Translate) =>
+  provider
+    ? fill(tr('{computer} is a cloud computer at {provider}. {provider} could use this access too, not only your bot: allow it only if you trust them.'), { computer: home, provider })
+    : fill(tr('{computer} is a cloud computer. Its provider could use this access too, not only your bot: allow it only if you trust them.'), { computer: home })
+
+/** Whether a change asks that computer for more: a toggle turned on, or its sandbox off. (Adding a folder asks in its own
+ * dialog, which carries the warning.) */
+export const asksMore = (change: ComputerChange) => !!(change.files || change.shell || change.screen) || change.sandbox === 'off'
 
 /** The row's status beside its name: Online, Away since 09:12 (Away when it never answered), or why it can't serve. */
 export function rowStatus(row: ComputerRow, tr: Translate, now: number): string {

@@ -71,10 +71,15 @@ async fn a_manager_creates_and_changes_bots_that_record_who_made_them() {
         notices(&hub, "lead"),
         [
             json!("Created bot Security Analyst"),
-            json!("Updated dev: hidden, instructions"),
-            json!("Updated lead: name, model")
+            json!("Updated dev: Hidden, Instructions"),
+            json!("Updated lead: Name, Model")
         ]
     );
+
+    // The line of the bot it made says which one, so the apps open its chat from there; a changed bot's doesn't.
+    let lines = hub.store.history("lead", i64::MAX, 20).unwrap();
+    let made_ids: Vec<_> = lines.iter().map(|e| e.data["createdBotId"].as_str()).collect();
+    assert_eq!(made_ids, [Some(id), None, None]);
 
     // Who made a bot is the host's record: a client's save can't rewrite it.
     hub.update_bot(&json!({"id": id, "createdBy": "dev"})).unwrap();
@@ -156,6 +161,17 @@ fn a_card_lists_the_routines_before_the_instructions() {
 /// #395: a manager sets a bot's model settings (effort…) the way it sets its model; a card shows them. Checking a
 /// value against the agent's model list (`acp::models::check_options`) starts the agent, so the calls here set them empty
 /// and the model they'd be checked against is picked by `model_after`.
+#[test]
+fn a_card_words_a_mode_as_the_settings_do() {
+    let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let said = |mode: Value| describe(&store, &Map::from_iter([("mode".to_owned(), mode)]), &[]);
+    assert_eq!(said(json!("auto")), "Mode: Auto");
+    assert_eq!(said(json!("ask")), "Mode: Ask me");
+    assert_eq!(said(json!("approveAll")), "Mode: Approve automatically");
+    assert_eq!(said(json!("acceptEdits")), "Mode: acceptEdits", "an agent's own keeps its id");
+    assert_eq!(said(Value::Null), "Mode: Default");
+}
+
 #[tokio::test]
 async fn a_manager_sets_a_bots_reasoning_effort() {
     let dir = std::env::temp_dir().join(format!("codync-manage-{}", uuid::Uuid::new_v4()));
@@ -284,12 +300,48 @@ async fn a_create_cut_off_after_the_save_finds_the_bot_it_made() {
         "cwd": dir.to_string_lossy(), "connectors": [], "skills": []}))
     .unwrap();
     let payload = json!({"cfg": cfg, "seen": writes::roster(&hub.store).unwrap(), "routines": [], "bot": "lead",
-        "caller": "lead"});
+        "caller": "lead", "handedOn": handed_on(&agent_bot(&hub, "lead").unwrap())});
     assert!(check_create(&hub, &payload).is_none(), "nothing made yet");
     execute_create(&hub, &payload).await.unwrap();
     let found = check_create(&hub, &payload).expect("found").unwrap();
     assert_eq!(found["bot"]["id"], json!(id));
     assert!(execute_create(&hub, &payload).await.is_err(), "never made twice");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The user changes the manager's settings while its card waits, then allows the card: what it may do now counts.
+#[tokio::test]
+async fn an_allowed_change_keeps_to_what_the_manager_may_do_by_then() {
+    let dir = std::env::temp_dir().join(format!("codync-manage-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let hub = hub(&dir);
+    let lead = agent_bot(&hub, "lead").unwrap();
+    let create = |name: &str| {
+        let id = uuid::Uuid::new_v4().to_string();
+        let cfg = BotConfig { id, name: name.into(), created_by: Some("lead".into()), ..lead.clone() };
+        json!({"cfg": cfg, "seen": writes::roster(&hub.store).unwrap(), "routines": [], "bot": "lead",
+            "caller": "lead", "handedOn": handed_on(&lead)})
+    };
+    let category = |e: anyhow::Error| crate::analytics::category(&e);
+
+    for (key, value) in [("connectors", json!([])), ("skills", json!(["review"])), ("mode", json!("plan"))] {
+        hub.update_bot(&json!({"id": "lead", key: value})).unwrap();
+        let refused = execute_create(&hub, &create("scout")).await.unwrap_err();
+        let said = format!("{refused:#}");
+        assert_eq!(category(refused), "stale", "{key}: {said}");
+        hub.update_bot(&json!({"id": "lead", "connectors": lead.connectors, "skills": lead.skills, "mode": lead.mode}))
+            .unwrap();
+    }
+    execute_create(&hub, &create("scout")).await.expect("nothing it hands on changed");
+
+    let (dev, asked) = (agent_bot(&hub, "dev").unwrap(), create("late"));
+    let rename = json!({"id": "dev", "name": "dev", "fields": {"name": "Renamed"}, "routines": [],
+        "seen": writes::Seen::of(&hub, &dev), "bot": "lead", "caller": "lead"});
+    hub.update_bot(&json!({"id": "lead", "manageTeam": false})).unwrap();
+    assert_eq!(category(execute_create(&hub, &asked).await.unwrap_err()), "not_allowed");
+    assert_eq!(category(execute_update(&hub, &rename).await.unwrap_err()), "not_allowed");
+    assert_eq!(agent_bot(&hub, "dev").unwrap().name, "dev");
+    assert!(hub.store.bots().unwrap().iter().all(|b| b.config.name != "late"), "no bot was made");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

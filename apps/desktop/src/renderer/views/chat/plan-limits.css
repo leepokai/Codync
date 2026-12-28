@@ -4,7 +4,7 @@
   width: 100%;
   max-width: var(--column);
   margin: 0 auto;
-  padding: 0 14px 6px;
+  padding: 0 var(--space-14) var(--space-6);
   justify-content: center;
 }
 .plan-limit {
@@ -23,7 +23,7 @@
 }
 .plan-limit-track {
   height: 5px;
-  background: rgba(var(--text-rgb), 0.12);
+  background: var(--field-strong);
 }
 .plan-limit-bar .progress-fill {
   background: var(--limit);
@@ -33,7 +33,7 @@
   top: -2px;
   bottom: -2px;
   width: 2px;
-  margin-left: -1px;
-  border-radius: 1px;
+  margin-left: calc(-0.5 * var(--space-2));
+  border-radius: var(--radius-pill);
   background: var(--secondary);
 }

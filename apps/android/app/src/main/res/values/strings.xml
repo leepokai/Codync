@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The texts Android reads from the package by itself (the widget picker, Quick Settings), each a phrase of the shared
+     catalogs: the build writes the other languages from there (`TranslatedStrings` in build.gradle.kts). -->
+<resources>
+    <string name="bots">Bots</string>
+    <string name="team">Team</string>
+    <string name="provider_usage">Provider usage</string>
+    <string name="usage_limits">Usage limits</string>
+    <string name="widget_loading">Open Codync for the latest report.</string>
+    <string name="widget_bots_description">Bots that need you, running tasks, and their current activity.</string>
+    <string name="widget_team_description">Four bots at a glance. Edit the widget to choose the computer and who sits in each spot.</string>
+    <string name="widget_provider_description">Session and weekly limits in a compact, easy-to-read card.</string>
+    <string name="widget_claude_description">Claude Code session and weekly usage limits.</string>
+    <string name="widget_codex_description">Codex session and weekly usage limits.</string>
+    <string name="widget_usage_description">Subscription limits your computer reports, for every provider.</string>
+</resources>

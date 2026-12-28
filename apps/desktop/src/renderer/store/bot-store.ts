@@ -23,7 +23,7 @@ import {
 import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
-import { OLD_MAX_THREADS, type ThreadModel, type ThreadOptions, type ThreadSetup } from '@shared/work'
+import { OLD_MAX_THREADS, type ThreadModel, type ThreadOptions, type ThreadSetup, type WorkTask } from '@shared/work'
 import { normalizePlanText, type PlanText } from '@shared/plans'
 import type { Login } from '@shared/fallbacks'
 import type { HostClient } from '../client/host-client'
@@ -36,6 +36,7 @@ import { noteActiveDay } from '../lib/use-kofi-ask'
 import { updatePayload } from './bot-draft'
 import { BotExport } from './bot-import'
 import { FileDownloads } from './file-downloads'
+import { BotLead } from './bot-lead'
 import { BotSections } from './bot-sections'
 import { DevServerCommands } from './dev-servers'
 import { RemoteComputerCalls } from './bot-computers'
@@ -43,6 +44,7 @@ import { BotSync, sleep } from './bot-sync'
 import { fileSize, filesToResend, type OutgoingFile } from './outgoing-files.ts'
 import { canRecall, canRecallStopped, refusalText, stopNotice, type RecallAnswer } from '@shared/recall'
 import { refilled } from '@shared/rewind'
+import { parseTaskWords, type TaskWords } from '@shared/task-words'
 
 export { builtInBackendName, type Connection } from './bot-mirror'
 
@@ -75,7 +77,16 @@ const CARD_PAGES = 5
  * `rev`, then live). Port of kit's `BotStore`.
  */
 export class BotStore extends BotSync {
+  conversationJump: { botId: string; entryId: string } | null = null
+
+  jumpToExchange(botId: string, entryId?: string) {
+    this.conversationJump = entryId ? { botId, entryId } : null
+    this.changed()
+  }
+
+
   readonly fileDownloads = new FileDownloads(() => this.changed())
+  readonly lead = new BotLead(() => this.bots, () => this.changed(), (op, undo) => this.perform(op, true, undo))
   readonly sections = new BotSections(() => this.bots, () => this.changed(), (op, undo) => this.perform(op, true, undo))
   readonly devServers = new DevServerCommands((op) => this.perform(op), (op) => this.withLink(op))
   /** A bot's other computers (`botComputers` and the calls that change them). */
@@ -208,6 +219,12 @@ export class BotStore extends BotSync {
    *  idle, else from its next turn. The host posts the chat line. */
   switchBack(botId: string, taskId?: string) {
     void this.perform((c) => c.call('switchBack', taskId ? { botId, taskId } : { botId }), true)
+  }
+
+  /** The picked mode that waits for the next turn is put in effect now: the running turn, the bot's chat's or with
+   *  `taskId` that thread's, stops and goes on in it. */
+  applyModeNow(botId: string, taskId?: string) {
+    void this.perform((c) => c.call('applyModeNow', taskId ? { botId, taskId } : { botId }))
   }
 
   /** What a bot's chat runs on, picked in its message box (`setChatModel`): it becomes the bot's own, the agent it ran
@@ -385,7 +402,7 @@ export class BotStore extends BotSync {
     return this.hello?.renameThreads === true
   }
 
-  /** A routine's run takes messages here like any thread (`hello.routineRunsTalk`). */
+  /** A routine's run takes messages here, and can be renamed, like any thread (`hello.routineRunsTalk`). */
   get routineRunsTalk() {
     return this.hello?.routineRunsTalk === true
   }
@@ -487,13 +504,25 @@ export class BotStore extends BotSync {
       .catch((e: unknown) => this.setError(errorText(e)))
   }
 
-  /** Whether the Threads page can show `botId`'s thread `taskId`: in the bot's work, else found among the older threads;
+  /** The thread of task `taskId` and its bot, whichever that is: in its work, or among the older threads held. */
+  threadOf(taskId: string): { bot: Bot; task: WorkTask } | undefined {
+    for (const bot of this.bots.values()) {
+      const task = bot.work.find((t) => t.id === taskId && t.thread)
+      if (task) return { bot, task }
+    }
+    const older = this.olderThreads.held(taskId)
+    const bot = older && this.bots.get(older.botId)
+    return bot && older.thread ? { bot, task: older } : undefined
+  }
+
+  /** Whether `botId`'s thread `taskId` can be shown (`threadOf`): in a bot's work, else found among the older threads;
    * one that is gone says so. */
   async findThread(botId: string, taskId: string): Promise<boolean> {
-    if (this.bots.get(botId)?.work.some((t) => t.id === taskId)) return true
+    if (this.threadOf(taskId)) return true
     try {
-      const found = this.hello?.threadKeepDays !== undefined && await this.olderThreads.find(taskId, async (before) =>
+      if (this.hello?.threadKeepDays !== undefined) await this.olderThreads.find(taskId, async (before) =>
         (await this.ready()).call('olderThreads', { botId, ...(before === undefined ? {} : { before }) }))
+      const found = !!this.threadOf(taskId)
       if (!found) this.setError(trNow('That thread is no longer here'))
       return found
     } catch (e) {
@@ -582,8 +611,9 @@ export class BotStore extends BotSync {
     })
   }
 
-  /** Has a queued message handled now (`steer`): the computer's update takes it out of the queue. One in a
-   *  `thread` is named by its bot and task, never by its own id. */
+  /** Has a queued message handled now (`steer`), or the answer a choice card waits with: the computer's update takes it
+   *  out of the queue, or the wait off its card. A message in a `thread` is named by its bot and task, never by its own
+   *  id. */
   steer(entry: Entry, thread?: ThreadRef) {
     this.answer(entry, 'steer', (c) => c.call('steer', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id }))
   }
@@ -620,7 +650,7 @@ export class BotStore extends BotSync {
       id: a.id, name: a.name, size: a.size, uploaded: true, data: attachmentCache.get(a.id) ?? new Uint8Array(),
     }))
     if (back.length) this.draftFiles.set(draftKey, [...back, ...this.draftFiles.get(draftKey)])
-    if (res.pasted?.length) this.recalledPasted.set(draftKey, [...(this.recalledPasted.get(draftKey) ?? []), ...res.pasted])
+    if (res.pasted?.length) this.composerDrafts.addPasted(draftKey, res.pasted)
     if (res.replyTo && !thread) restoreReply?.(res.replyTo)
     this.lastRecall = { draftKey, at: Date.now(), text, via }
   }
@@ -652,13 +682,6 @@ export class BotStore extends BotSync {
       this.refill(res, { draftKey, via: 'key', restoreReply })
     })
     return true
-  }
-
-  /** What was pasted into recalled messages now in draft `key`, taken for its next send. */
-  takeRecalledPasted(key: string): string[] {
-    const pasted = this.recalledPasted.get(key) ?? []
-    this.recalledPasted.delete(key)
-    return pasted
   }
 
   /** Takes back a queued message (`unqueue`): gone at once, back if the computer refuses. */
@@ -781,6 +804,26 @@ export class BotStore extends BotSync {
     this.patchBot(bot, { computer })
   }
 
+  /** Whether the bot has a browser of its own; the first one on has the computer download it. */
+  setBrowser(bot: Bot, browser: boolean) {
+    this.patchBot(bot, { browser })
+  }
+
+  /** The browser a bot of this computer can get; undefined before hello or on older hosts. */
+  get browser() {
+    return this.hello?.browser
+  }
+
+  /** Tries the browser's download again. */
+  installBrowser() {
+    void this.perform((c) => c.call('browserInstall', {}))
+  }
+
+  /** Deletes what the bot kept in its browser: sign-ins, cookies, downloads. */
+  deleteBrowserData(bot: Bot) {
+    void this.perform((c) => c.call('browserDeleteData', { botId: bot.id }))
+  }
+
   /** Whether the bot uses the memory all bots share. */
   setSharedMemory(bot: Bot, sharedMemory: boolean) {
     this.patchBot(bot, { sharedMemory })
@@ -794,17 +837,6 @@ export class BotStore extends BotSync {
   /** A memory setting of the bot's: Codync's own memory, remembering the person, or how dreaming runs. */
   setMemorySetting(bot: Bot, patch: Pick<Partial<BotDraft>, 'codyncMemory' | 'rememberPerson' | 'dreamAgent' | 'dreamModelRule' | 'dreamModels' | 'dreamIdleMinutes' | 'dreamBatch'>) {
     this.patchBot(bot, patch)
-  }
-
-  /** Makes `bot` the lead, in place of the one before; a refusal gives the star back. */
-  setLead(bot: Bot) {
-    const before = [...this.bots.values()].find((b) => b.lead)?.id
-    const show = (lead: string | undefined) => {
-      for (const [id, b] of this.bots) this.bots.set(id, { ...b, lead: id === lead })
-      this.changed()
-    }
-    show(bot.id)
-    void this.perform((c) => c.call('setLead', { botId: bot.id }), true, () => show(before))
   }
 
   /** Whether the chat uses the default project's agent settings: from its switch in settings, shown at once (a
@@ -933,6 +965,11 @@ export class BotStore extends BotSync {
     this.mergeThread(threadId, entries)
     this.changed()
     return entries
+  }
+
+  /** What `taskId` was handed out with and what was said about it since; `opened`: its details have just been opened. */
+  async taskWords(botId: string, taskId: string, opened: boolean): Promise<TaskWords> {
+    return parseTaskWords(await (await this.ready()).call('taskWords', { botId, taskId, opened }))
   }
 
   /** Plan thread `taskId`'s plan: the latest, or `version`, with every version listed. */

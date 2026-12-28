@@ -1,13 +1,14 @@
 import { test, expect, type Page } from '@playwright/test'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { animationsDone, api, attach, openDetails, openPage, rosterRow, setPref, sidePanel } from './sandbox.ts'
+import { animationsDone, api, attach, openDetails, openPage, planUnavailable, rosterRow, sandbox, setPref, sidePanel } from './sandbox.ts'
 
 // A bot's Sandbox section (docs/features/codync-sandbox.md): the Codync sandbox holds a bot that asks nothing to its
 // own folders and the added ones, a removed folder is closed again at its next turn, a limited network asks about a
 // domain that isn't listed, and outside apps' threads are
-// isolated until the user says twice they shouldn't be. Where this computer can't hold a bot (Windows, a runner
+// isolated until the user says twice they shouldn't be. A plan thread, always held, reads a picture sent into it and no
+// other thread's files. Where this computer can't hold a bot (Windows, a runner
 // without a sandbox) the choice is shown off, with the reason.
 
 const root = resolve(__dirname, '../../..')
@@ -219,6 +220,61 @@ test("a thread outside the bot's folders says why it stopped, and its button ope
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     rmSync(outside, { recursive: true, force: true })
     await openPage(page, 'Bots')
+    await browser.close()
+  }
+})
+
+test("a plan thread reads the picture sent into it, and never another thread's", async () => {
+  test.setTimeout(90_000)
+  const { browser, page } = await attach()
+  const name = `Plan files e2e ${Date.now()}`
+  let botId: string | undefined
+  /** Drops a small picture on the open plan thread's box. */
+  const dropPicture = () => page.locator('.thread-chat .composer').filter({ visible: true }).evaluate((box) => {
+    const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+    const data = new DataTransfer()
+    data.items.add(new File([Uint8Array.from(atob(pixel), (c) => c.charCodeAt(0))], 'shot.png', { type: 'image/png' }))
+    box.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }))
+  })
+  try {
+    const bot = await makeBot(page, name)
+    botId = bot.id
+    const unavailable = await planUnavailable(page, bot.id)
+    test.skip(!!unavailable, `this computer can't hold a plan thread: ${unavailable?.text}`)
+    await rosterRow(page, name).click()
+    const plan = async (topic: string) => {
+      const field = page.locator('.composer:not(.thread-chat .composer) .composer-input')
+      await field.fill(`/plan ${topic}`)
+      await field.press('Enter')
+      await page.locator('.chat-plan-notice', { hasText: `Planning · ${topic}` }).click()
+      await expect(thread).toContainText(topic)
+    }
+    const thread = page.locator('.thread-chat[data-work-thread]').filter({ visible: true })
+    const say = async (text: string) => {
+      const field = thread.locator('.composer-input')
+      await field.fill(text)
+      await field.press('Enter')
+    }
+
+    await plan('First plan')
+    await dropPicture()
+    await expect(thread.locator('.file-chips').getByRole('button', { name: 'Remove shot.png' })).toBeVisible()
+    await say('DO:attached:read DO:attached:write')
+    await expect(thread).toContainText('attached=read; attached=refused', { timeout: 30_000 })
+    await expect(thread.locator('.work-thread-mine .attachment-image-button img')).toBeVisible()
+    if (shots) await page.screenshot({ path: join(shots, 'desktop-plan-reads-picture.png') })
+
+    // The first plan's picture, by its path on the computer, from the second plan.
+    const { bot: { work } } = await api<{ bot: { work: { thread: string }[] } }>(page, 'updateBot', { id: bot.id })
+    const uploads = join(sandbox().home, 'bots', work[0].thread, 'uploads')
+    const picture = join(uploads, readdirSync(uploads)[0], 'shot.png')
+    expect(existsSync(picture)).toBe(true)
+    await plan('Second plan')
+    await say(`DO:read:${picture}`)
+    await expect(thread).toContainText('did: read=refused', { timeout: 30_000 })
+    if (shots) await page.screenshot({ path: join(shots, 'desktop-plan-other-thread-refused.png') })
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
   }
 })

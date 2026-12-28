@@ -71,13 +71,39 @@ fn usage_carries_claudes_rate_limit() {
 #[test]
 fn a_compaction_says_when_it_is_done_and_its_summary() {
     let going = event(json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": "in_progress"}));
-    assert_eq!(going, Event::Compaction(Compaction { id: "c1".into(), done: false, summary: None }));
+    assert_eq!(
+        going,
+        Event::Compaction(Compaction { id: "c1".into(), state: CompactionState::Running, ..Compaction::default() })
+    );
     let done = event(json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": "completed",
         "summary": [{"type": "text", "text": "the gist"}]}));
-    assert_eq!(done, Event::Compaction(Compaction { id: "c1".into(), done: true, summary: Some("the gist".into()) }));
+    assert_eq!(
+        done,
+        Event::Compaction(Compaction {
+            id: "c1".into(),
+            state: CompactionState::Done,
+            summary: Some("the gist".into()),
+            error: None
+        })
+    );
     let blank = event(json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": "completed",
         "summary": {"type": "text", "text": " "}}));
-    assert_eq!(blank, Event::Compaction(Compaction { id: "c1".into(), done: true, summary: None }));
+    assert_eq!(
+        blank,
+        Event::Compaction(Compaction { id: "c1".into(), state: CompactionState::Done, ..Compaction::default() })
+    );
+}
+
+#[test]
+fn a_failed_compaction_says_why() {
+    let update = json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": "failed", "summary": null,
+        "error": "fetch failed"});
+    let Event::Compaction(failed) = event(update) else { panic!("a compaction") };
+    assert_eq!((failed.state, failed.error.as_deref()), (CompactionState::Failed, Some("fetch failed")));
+    let cancelled = json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": "cancelled",
+        "error": null});
+    let Event::Compaction(cancelled) = event(cancelled) else { panic!("a compaction") };
+    assert_eq!((cancelled.state, cancelled.error), (CompactionState::Failed, None));
 }
 
 #[test]
@@ -143,6 +169,7 @@ fn a_subagents_calls_name_their_launch_and_the_launch_reports_its_totals() {
         tokens: Some(42310),
         tool_uses: Some(1),
         duration_ms: Some(6287),
+        ended: None,
     };
     assert_eq!(ended, (None, Some(totals)));
     // The Agent call's first and last updates say nothing about its subagent.
@@ -175,4 +202,51 @@ fn other_calls_say_nothing_about_subagents() {
         panic!("a tool call")
     };
     assert_eq!((call.parent, call.subagent), (None, None));
+}
+
+/// What `devin acp` 3000.17.16 sends for a subagent's work, trimmed.
+#[test]
+fn devins_calls_name_their_subagent_which_starts_and_ends_under_its_own_id() {
+    let Event::ToolStarted(call) = event(json!({"sessionUpdate": "tool_call", "toolCallId": "read:0#6c25fe",
+        "title": "Read notes.txt", "kind": "read", "_meta": {"cognition.ai/inferenceToolName": "read",
+            "cognition.ai/subagent_context": {"parentAgentId": "c2a2bd0d"}}}))
+    else {
+        panic!("a tool call")
+    };
+    assert_eq!((call.made_by.as_deref(), call.status, call.subagent), (Some("c2a2bd0d"), None, None));
+
+    let said = |status: &str, meta: Value| {
+        let Event::ToolUpdated(call) = event(json!({"sessionUpdate": "tool_call_update", "toolCallId": "c2a2bd0d",
+            "status": status, "_meta": meta}))
+        else {
+            panic!("a tool call's update")
+        };
+        assert_eq!((call.parent, call.made_by), (None, None));
+        call.subagent
+    };
+    let started = said(
+        "in_progress",
+        json!({"cognition.ai/subagent_started": {"agentId": "c2a2bd0d", "title": "Look around", "depth": 1,
+            "profile": "subagent_explore", "isBackground": false}}),
+    );
+    let explorer = Subagent {
+        id: Some("c2a2bd0d".into()),
+        kind: Some("subagent_explore".into()),
+        background: Some(false),
+        ..Subagent::default()
+    };
+    assert_eq!(started, Some(explorer));
+    let ends = |success: Value| {
+        let completed = json!({"agentId": "c2a2bd0d", "depth": 1, "success": success});
+        said("completed", json!({"cognition.ai/subagent_completed": completed})).and_then(|s| s.ended)
+    };
+    assert_eq!(ends(json!(true)), Some(SubagentEnd::Completed));
+    assert_eq!(ends(json!(false)), Some(SubagentEnd::Failed));
+    assert_eq!(ends(Value::Null), Some(SubagentEnd::Completed), "`success` is optional");
+    // Parked for a while, or the launch's own end: neither starts or ends a subagent.
+    assert_eq!(
+        said("in_progress", json!({"cognition.ai/subagent_paused": {"agentId": "c2a2bd0d", "paused": true}})),
+        None
+    );
+    assert_eq!(said("completed", json!({"cognition.ai/inferenceToolName": "run_subagent"})), None);
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { modeChoices, modeIcon } from './agent-mode.ts'
+import { heldLevel, modeChoices, modeIcon, modeWaitsOf } from './agent-mode.ts'
 import { withBackend } from './fallbacks.ts'
 import type { BotDraft } from './models.ts'
 
@@ -61,6 +61,21 @@ test('while the list loads only the current mode shows', () => {
   assert.equal(modeChoices('plan', null).selected.listed, false)
 })
 
+test('a mode the list lacks goes by the agent\'s own name of it while another one waits', () => {
+  const codex = { modes: [{ id: 'workspace', name: 'Default' }, { id: 'auto', name: 'Auto review' }] }
+  const custom = modeChoices('custom', codex, 'Custom')
+  assert.deepEqual([custom.selected.label, custom.selected.codync, custom.choices.length], ['Custom', false, 2])
+  assert.equal(modeChoices('workspace', codex, 'Default').selected.listed, true)
+  assert.equal(modeChoices('custom', null, 'Custom').selected.label, 'Custom', 'also before the list came')
+  assert.equal(modeChoices(null, codex, 'Ask me').selected.codync, true, "Codync's own keeps its name")
+})
+
+test('what waits reads as the host sends it, and as nothing from an older host', () => {
+  assert.deepEqual(modeWaitsOf({ name: 'Manual', next: 'auto' }), { name: 'Manual', next: 'auto' })
+  assert.deepEqual(modeWaitsOf({ name: 'Manual', next: null }), { name: 'Manual', next: null }, "the agent's default")
+  assert.deepEqual([modeWaitsOf(null), modeWaitsOf(undefined), modeWaitsOf('x')], [null, null, null])
+})
+
 test('each mode has its icon', () => {
   const icon = (id: string, label: string) => modeIcon({ id, label })
   assert.deepEqual(
@@ -70,6 +85,11 @@ test('each mode has its icon', () => {
     ['hand.raised', 'checkmark.shield', 'list.bullet.clipboard', 'eye', 'pencil', 'exclamationmark.shield', 'exclamationmark.shield',
       'exclamationmark.shield', 'shield'],
   )
+})
+
+test('only a level that holds something back has a word: Allow is the normal one', () => {
+  assert.deepEqual([heldLevel('auto')?.label, heldLevel('ask')?.label], ['Auto', 'Ask'])
+  assert.deepEqual([heldLevel('allow'), heldLevel(null), heldLevel(undefined), heldLevel('a level of a newer host')], [null, null, null, null])
 })
 
 test('another agent keeps the picked mode: one that lacks it runs its stand-in, never Auto for it', () => {

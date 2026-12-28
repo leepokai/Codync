@@ -5,9 +5,25 @@
 //! one) shows as Ask me, one in Codync's own the list lacks as that one, and one in another mode the list lacks as that
 //! mode's id: never as more careful than it is. While the list loads, only the bot's own shows.
 
-use super::super::l10n::tr;
+use super::super::l10n::{fill, tr};
 use super::{App, Form, Scope, cycle};
 use codync_agent::modes::{APPROVE, ASK, AUTO, BYPASS, Mode};
+
+/// What a running turn still works in while the mode the user picked waits for the next one (a bot's `modeWaits`, a
+/// thread's `permissions.waits`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModeWaits {
+    /// The agent's name of the mode it works in, which its list may lack.
+    pub name: String,
+    /// The mode that waits, by its id; none: the agent's default.
+    pub next: Option<String>,
+}
+
+impl ModeWaits {
+    pub fn parse(v: &serde_json::Value) -> Option<Self> {
+        Some(Self { name: v["name"].as_str()?.to_owned(), next: v["next"].as_str().map(str::to_owned) })
+    }
+}
 
 /// One Permissions choice: the mode it sets (`None`: a choice that keeps the bot's as it is).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,28 +110,42 @@ impl App {
         (choices, selected)
     }
 
-    /// What a thread's permissions show as, named as the agent it runs on lists its mode (a thread's page header).
-    pub fn permissions_shown_for(&self, bot_id: Option<&str>, p: &super::Permissions) -> String {
-        let (mut choices, selected) = self.choices_for(bot_id, &p.agent, p.login_profile.as_deref(), p.mode.as_deref());
+    /// What `mode` shows as, named as the agent it runs on lists it (the headers of a chat and of a thread's page).
+    pub fn mode_shown(
+        &self,
+        bot_id: Option<&str>,
+        backend: &str,
+        login_profile: Option<&str>,
+        mode: Option<&str>,
+    ) -> String {
+        let (mut choices, selected) = self.choices_for(bot_id, backend, login_profile, mode);
         choices.swap_remove(selected).label
+    }
+
+    /// [`Self::mode_shown`] for what a turn works in, with the mode that `waits` for the next one: "Manual · Accept edits
+    /// applies from the next turn".
+    pub fn turn_mode_shown(
+        &self,
+        bot_id: Option<&str>,
+        backend: &str,
+        login_profile: Option<&str>,
+        mode: Option<&str>,
+        waits: Option<&ModeWaits>,
+    ) -> String {
+        let Some(waits) = waits else { return self.mode_shown(bot_id, backend, login_profile, mode) };
+        let (mut choices, selected) = self.choices_for(bot_id, backend, login_profile, mode);
+        let now = choices.swap_remove(selected);
+        // One the list lacks goes by the agent's name of it, Codync's own by its own.
+        let codyncs = matches!(mode, None | Some(AUTO | ASK | APPROVE));
+        let now = if now.mode.is_some() || codyncs { now.label } else { waits.name.clone() };
+        let next = self.mode_shown(bot_id, backend, login_profile, waits.next.as_deref());
+        format!("{now} · {}", fill(&tr("{mode} applies from the next turn"), &[("mode", &next)]))
     }
 
     /// The choice `scope`'s setting shows as.
     pub fn mode_choice(&self, f: &Form, scope: Scope) -> ModeChoice {
         let (mut choices, selected) = self.mode_choices(f, scope);
         choices.swap_remove(selected)
-    }
-
-    /// What a bot's mode is called on its agent, as far as the list that came says.
-    pub fn mode_name<'a>(&'a self, backend: &str, login_profile: Option<&str>, id: &'a str) -> &'a str {
-        let Some(modes) = self.modes.get(&Self::model_key(backend, login_profile)) else { return id };
-        if let Some(mode) = modes.iter().find(|m| m.id == id) {
-            return &mode.name;
-        }
-        if matches!(id, AUTO | ASK | APPROVE) || modes.iter().all(|m| matches!(m.id.as_str(), ASK | APPROVE)) {
-            return id;
-        }
-        "Not available"
     }
 
     pub(super) fn cycle_mode(&mut self, f: &mut Form, scope: Scope, d: isize) {
@@ -156,7 +186,7 @@ mod tests {
         let auto = app.mode_choice(&f, Scope::Chat);
         assert_eq!((auto.label.as_str(), auto.note.as_deref()), ("Auto review", Some("Only ask for unsafe actions")));
         assert_eq!(labels(&app, &f), ["Auto review", "Read-only", "Full access"]);
-        assert_eq!(app.mode_name("codex", None, "read-only"), "Read-only");
+        assert_eq!(app.mode_shown(Some("b"), "codex", None, Some("read-only")), "Read-only");
         app.cycle_mode(&mut f, Scope::Chat, 1);
         assert_eq!(f.chat.mode.as_deref(), Some("read-only"));
         app.cycle_mode(&mut f, Scope::Chat, 1);

@@ -59,8 +59,8 @@ function SessionRow({ session: s }: { session: NetworkSession }) {
         aria-hidden={dot ? undefined : true}
       />
       <AgentIcon registry={s.registry} size={16} />
-      <VStack grow className="settings-stack">
-        <Text truncate title={s.title ?? undefined}>{s.title ?? s.address}</Text>
+      <VStack grow="words" className="settings-stack">
+        <Text truncate>{s.title ?? s.address}</Text>
         {detail ? <Text size="caption" tone="secondary" truncate>{detail}</Text> : null}
       </VStack>
     </HStack>

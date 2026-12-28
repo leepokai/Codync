@@ -16,6 +16,7 @@ mod memory;
 mod model;
 mod plans;
 mod remote_activity;
+pub mod rounds;
 mod schema;
 mod workspaces;
 
@@ -28,9 +29,9 @@ pub use entries::INTERRUPTED;
 pub use limits::{Limit, LimitKey, Limits, Scale};
 pub use model::{
     AVATAR_COLORS, AVATAR_SHAPES, BRAKE_PERCENTS, BRAKE_STEP, BotConfig, BotKind, BotRow, Conversation, DreamModelRule,
-    Entry, EntryKind, Fallback, GROUP_CHAT_PREFIX, Lane, MAX_THREADS, NotificationLevel, Peer, PeerRule, ProjectChoice,
-    THREAD_PREFIX, WorktreeMode, group_chat_member, is_group_chat_id, is_side_id, is_thread_side_id, message_text,
-    run_session_key,
+    Entry, EntryKind, Fallback, GROUP_CHAT_PREFIX, GroupOwner, Lane, MAX_THREADS, NotificationLevel, Peer, PeerRule,
+    ProjectChoice, THREAD_PREFIX, WorktreeMode, group_chat_member, is_group_chat_id, is_side_id, is_thread_side_id,
+    message_text, run_session_key,
 };
 pub use plans::Plan;
 pub use remote_activity::RemoteActivity;
@@ -87,30 +88,6 @@ impl Store {
         Ok(())
     }
 
-    /// Publish a side's conclusion and advance the exchange boundary together. Concurrent ends of the same
-    /// exchange may each publish their own conclusion, but each side publishes at most once.
-    pub(crate) fn save_conclusion(
-        &self,
-        settled: &str,
-        newest: i64,
-        pending: &str,
-        value: &impl serde::Serialize,
-        boundary: &str,
-    ) -> Result<bool> {
-        const ADVANCE: &str =
-            "INSERT INTO kv(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(v AS INTEGER) < ?2";
-        let value = serde_json::to_string(value)?;
-        let mut db = self.db.locked();
-        let tx = db.transaction()?;
-        if tx.execute(ADVANCE, params![settled, newest])? == 0 {
-            return Ok(false);
-        }
-        tx.execute("INSERT OR REPLACE INTO kv(k,v) VALUES(?1,?2)", params![pending, value])?;
-        tx.execute(ADVANCE, params![boundary, newest])?;
-        tx.commit()?;
-        Ok(true)
-    }
-
     /// Sets `k` to `new` only while it still holds `old`; answers whether it did.
     pub fn kv_replace(&self, k: &str, old: &str, new: &str) -> Result<bool> {
         Ok(self.db.locked().execute("UPDATE kv SET v = ?3 WHERE k = ?1 AND v = ?2", params![k, old, new])? == 1)
@@ -129,6 +106,11 @@ impl Store {
     pub fn kv_delete(&self, k: &str) -> Result<()> {
         self.db.locked().execute("DELETE FROM kv WHERE k = ?1", [k])?;
         Ok(())
+    }
+
+    /// Deletes `k` only while it still holds `value`; answers whether it did.
+    pub fn kv_take(&self, k: &str, value: &str) -> Result<bool> {
+        Ok(self.db.locked().execute("DELETE FROM kv WHERE k = ?1 AND v = ?2", params![k, value])? == 1)
     }
 
     /// Deletes every row whose value starts with `prefix`; returns how many went.

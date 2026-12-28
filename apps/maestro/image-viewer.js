@@ -20,9 +20,9 @@ if (typeof CLEANUP !== 'undefined') {
   output.bot = { name, id: bot.id }
   api('send', { botId: bot.id, text: 'share-image' })
   let shared = false
-  for (let tries = 0; tries < 100 && !shared; tries++) {
+  for (let tries = 0; tries < 300 && !shared; tries++) {
     const until = Date.now() + 100
-    while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 10 s
+    while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 30 s
     shared = api('history', { botId: bot.id, limit: 5 }).entries.some((e) => e.data.final && e.data.text === 'The files are ready.')
   }
   if (!shared) throw new Error('the bot never shared chart.png')

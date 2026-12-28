@@ -316,7 +316,10 @@ fn seconds(app: &App) -> f64 {
 /// A bot's face on one line, 2 cells: its character (4 × 4 dots), or a group's first two members' initials.
 pub(super) fn avatar(app: &App, b: &Bot) -> Line<'static> {
     if b.group {
-        let mut v: Vec<Span<'static>> = b.members.iter().take(2).map(|m| person(app, m)).collect();
+        // A thread's face is its bot's, there once for two of one bot.
+        let mut faces: Vec<&str> = b.members.iter().map(|m| b.side_bot(m)).collect();
+        faces.dedup();
+        let mut v: Vec<Span<'static>> = faces.into_iter().take(2).map(|m| person(app, m)).collect();
         v.resize(2, Span::raw(" "));
         return Line::from(v);
     }

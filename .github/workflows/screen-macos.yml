@@ -4,7 +4,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-# Release pull requests only, as every macOS job (docs/guides/test-stack.md#macos-only-on-release-pull-requests).
+# Release pull requests only, as every macOS job (docs/guides/test-stack/ci-jobs.md#macos-only-on-release-pull-requests).
 on:
   pull_request:
     branches: [main]

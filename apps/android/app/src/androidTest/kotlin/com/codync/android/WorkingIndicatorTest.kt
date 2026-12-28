@@ -8,15 +8,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.Entry
+import com.codync.android.design.Text
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -40,6 +41,27 @@ class WorkingIndicatorTest {
         compose.onNodeWithText("Terminal").performClick()
         compose.mainClock.advanceTimeBy(1000)
         compose.onNodeWithText("npm test").assertDoesNotExist()
+    }
+
+    /** More steps than the box holds: it opens on the newest and follows new ones, until the reader scrolls up. */
+    @Test fun longStepsOpenOnTheNewestAndFollowIt() {
+        compose.mainClock.autoAdvance = false
+        fun step(n: Int) = Entry("tool$n", 0, "bot", 1, "tool", n.toLong(), buildJsonObject { put("title", "step $n"); put("status", "completed") })
+        val steps = mutableStateOf((1..50).map(::step))
+        compose.setContent { Hosted { WorkingIndicator(Bot("bot", "Bot", status = "working", activity = "Terminal"), steps.value, details = true) } }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("Terminal").performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("step 50").assertIsDisplayed()
+        compose.runOnIdle { steps.value += step(51) }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("step 51").assertIsDisplayed()
+        compose.onNodeWithText("step 51").performTouchInput { swipeDown(startY = 0f, endY = 600f) }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("step 51").assertIsNotDisplayed()
+        compose.runOnIdle { steps.value += step(52) }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("step 52").assertIsNotDisplayed()
     }
 
     /** Claude's thinking text arrives as its thinking ends, so the activity unfolds before the turn has steps. */
@@ -161,6 +183,41 @@ class WorkingIndicatorTest {
         compose.waitForIdle()
         compose.runOnIdle { assertFalse(list.canScrollForward) }
         compose.onNodeWithText("Message 299").assertIsDisplayed()
+    }
+
+    /** What the reader opens in the newest row is read from its start, however long; closed again, the list is back at its end. */
+    @Test fun whatTheReaderOpensAtTheEndIsReadFromItsStart() {
+        compose.mainClock.autoAdvance = false
+        val newest = mutableStateOf(48.dp)
+        lateinit var list: LazyListState
+        lateinit var follow: Follow
+        compose.setContent {
+            Hosted {
+                list = rememberLazyListState()
+                follow = rememberFollowing(list, "message 0", "message 29", 1, working = false, bottom = 100.dp)
+                LazyColumn(Modifier.size(320.dp), state = list, contentPadding = PaddingValues(top = 60.dp, bottom = 100.dp)) {
+                    items(30) { Box(Modifier.height(if (it == 29) newest.value else 48.dp)) { Text("Message $it") } }
+                }
+            }
+        }
+        fun toggle(height: Dp) {
+            compose.runOnIdle { follow.toggled = true; newest.value = height }
+            compose.mainClock.advanceTimeBy(1000)
+            compose.waitForIdle()
+        }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.runOnIdle { assertFalse(list.canScrollForward) }
+        // Shorter than the room, it opens with the list still at its end.
+        toggle(100.dp)
+        compose.runOnIdle { assertFalse(list.canScrollForward); assertTrue(follow.following) }
+        toggle(600.dp)
+        compose.runOnIdle {
+            assertEquals(0, list.layoutInfo.visibleItemsInfo.last().offset)
+            assertFalse(follow.following)
+        }
+        toggle(48.dp)
+        compose.runOnIdle { assertFalse(list.canScrollForward); assertTrue(follow.following) }
     }
 
     /** A new last row, laid out under the message box, is glided to: the rows are seen moving up instead of jumping there. */

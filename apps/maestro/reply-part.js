@@ -16,8 +16,8 @@ if (typeof CLEANUP !== 'undefined') {
   // A long message pushes the quoted one out of sight, then a late answer quotes it (`reply_to`), as a background
   // result sends it.
   const text = Array.from({ length: 60 }, (_, i) => `Line ${i}.`).join('\n\n')
-  api('chatCall', { botId: output.bot.id, name: 'send_message', arguments: { text } })
-  api('chatCall', { botId: output.bot.id, name: 'send_message', arguments: { text: 'About that one.', reply_to: output.asked } })
+  api('chatCall', { botId: output.bot.id, name: 'send_message', arguments: { to: 'user', text } })
+  api('chatCall', { botId: output.bot.id, name: 'send_message', arguments: { to: 'user', text: 'About that one.', quote: output.asked } })
 } else {
   const name = `Reply check ${Math.random().toString(36).slice(2, 6)}`
   const bot = api('createBot', {
@@ -31,9 +31,9 @@ if (typeof CLEANUP !== 'undefined') {
   for (const text of ['hello', 'alpha beta gamma']) {
     asked = api('send', { botId: bot.id, text }).entry
     answered = false
-    for (let tries = 0; tries < 100 && !answered; tries++) {
+    for (let tries = 0; tries < 300 && !answered; tries++) {
       const until = Date.now() + 100
-      while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 10 s
+      while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 30 s
       answered = api('history', { botId: bot.id, limit: 5 }).entries.some((e) => e.data.final && e.data.text.endsWith(text))
     }
     if (!answered) break

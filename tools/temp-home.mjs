@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs a test command in a new, empty home folder, so no test reads or writes the real one (~/.codync's token, the
-// agents' logins, ~/.ssh): docs/guides/test-stack.md#tests-never-see-the-real-home.
+// agents' logins, ~/.ssh): docs/guides/test-stack/host-tests.md#tests-never-see-the-real-home.
 //
 //   node tools/temp-home.mjs <command> [args…]        e.g. node tools/temp-home.mjs cargo nextest run --workspace
 //
@@ -50,6 +50,14 @@ export function testEnv(env, home, real, platform = process.platform) {
   return out
 }
 
+/**
+ * What a new home has before anything runs in it: on Windows `AppData\\Local`, without which Chrome can't make its
+ * sandbox's profile, so its network process ends at each start and drops the pages being opened.
+ */
+export function furnish(home, platform = process.platform) {
+  if (platform === 'win32') mkdirSync(join(home, 'AppData', 'Local'), { recursive: true })
+}
+
 const main = () => {
   const [command, ...args] = process.argv.slice(2)
   if (!command) {
@@ -65,6 +73,7 @@ const main = () => {
     return 2
   }
   try {
+    furnish(home)
     const run = spawnSync(command, args, { stdio: 'inherit', env: testEnv(process.env, home, real), shell: process.platform === 'win32' })
     if (run.error) throw run.error
     return run.status ?? 1

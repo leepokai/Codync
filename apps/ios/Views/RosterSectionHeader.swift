@@ -17,7 +17,7 @@ struct RosterSectionHeader: View {
     private var shownDot: NotificationDot? { section.folded || moving ? section.dot : nil }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s6) {
             // The name gives way first: the count, dot and chevron keep their room.
             Text(section.name)
                 .font(.footnote.weight(.semibold))
@@ -27,7 +27,7 @@ struct RosterSectionHeader: View {
                 .font(.footnote)
                 .foregroundStyle(Palette.tertiary)
                 .layoutPriority(1)
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             // Fades however it changes: a message arriving while folded isn't animated by the store.
             ZStack {
                 if let shownDot { NotificationDotView(shownDot).transition(.opacity) }
@@ -41,8 +41,8 @@ struct RosterSectionHeader: View {
                 .accessibilityHidden(true)
         }
         // `ComputerSection`'s 14 + 6 points above and 2 + 6 below: about 46 points to tap.
-        .padding(.top, 20)
-        .padding(.bottom, 8)
+        .padding(.top, Space.s20)
+        .padding(.bottom, Space.s8)
         .contentShape(Rectangle())
         .onTapGesture(perform: toggle)
         .accessibilityElement(children: .ignore)
@@ -74,8 +74,8 @@ struct RosterBotsLabel: View {
             .font(.footnote.weight(.semibold))
             .foregroundStyle(Palette.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 20)
-            .padding(.bottom, 8)
+            .padding(.top, Space.s20)
+            .padding(.bottom, Space.s8)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -87,7 +87,7 @@ struct RosterStatusLabel: View {
     let count: Int
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s6) {
             Text(L10n.tr(group.title(bots: true)))
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Palette.secondary)
@@ -96,8 +96,8 @@ struct RosterStatusLabel: View {
                 .foregroundStyle(Palette.tertiary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 20)
-        .padding(.bottom, 8)
+        .padding(.top, Space.s20)
+        .padding(.bottom, Space.s8)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }

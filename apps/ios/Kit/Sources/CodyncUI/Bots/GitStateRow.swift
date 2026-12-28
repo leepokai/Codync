@@ -10,7 +10,7 @@ struct GitStateRow: View {
     private static let manual = URL(string: "https://codync.dev/docs/working-folders")
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             Text(L10n.tr(state.line))
                 .font(.caption)
                 .foregroundStyle(Palette.secondary)
@@ -21,8 +21,8 @@ struct GitStateRow: View {
                 openURL(manual)
             }
             // Its target in a row of the line's height, the glyph near the card's edge.
-            .padding(.vertical, -8)
-            .padding(.trailing, -8)
+            .padding(.vertical, -Space.s8)
+            .padding(.trailing, -Space.s8)
         }
         .accessibilityIdentifier("git-state")
     }

@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,7 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -46,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.FilePreview
 import com.codync.android.core.LinkState
 import com.codync.android.core.SharedFile
+import com.codync.android.core.fill
 import com.codync.android.design.*
 
 /** A shared file to preview, with the message that shared it. */
@@ -81,7 +80,7 @@ internal data class PreviewTarget(val entryId: String, val file: SharedFile)
     when (val current = loader.shown) {
         is PreviewState.Loading -> PreviewNotice {
             Spinner(24.dp)
-            Caption(tr("{received} of {size}").replace("{received}", formatBytes(current.received)).replace("{size}", formatBytes(file.size)))
+            Caption(fill(tr("{received} of {size}"), "received" to tr(formatBytes(current.received)), "size" to tr(formatBytes(file.size))))
         }
         is PreviewState.Failed -> PreviewNotice {
             Headline(tr("Couldn't open the file"))
@@ -100,8 +99,8 @@ internal data class PreviewTarget(val entryId: String, val file: SharedFile)
 }
 
 @Composable private fun PreviewNotice(content: @Composable () -> Unit) {
-    Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
+    Column(Modifier.padding(Space.s32), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.s12)) { content() }
 }
 
 @Composable private fun Headline(text: String) = Text(text, style = Type.headline, color = Palette.text, textAlign = TextAlign.Center)
@@ -129,8 +128,8 @@ internal data class PreviewTarget(val entryId: String, val file: SharedFile)
         val width = maxWidth
         val minRatio = constraints.maxWidth * zoom / MAX_PAGE_HEIGHT
         Box(Modifier.horizontalScroll(rememberScrollState())) {
-            LazyColumn(Modifier.width(width * zoom).fillMaxHeight(), contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(Modifier.width(width * zoom).fillMaxHeight(), contentPadding = PaddingValues(Space.s12),
+                verticalArrangement = Arrangement.spacedBy(Space.s12)) {
                 itemsIndexed(document.pages) { index, size -> PdfPage(document, index, size, pixels, minRatio, drawn, broken) }
             }
         }
@@ -147,7 +146,7 @@ private const val MAX_PAGE_HEIGHT = 60_000f
         value = document.render(index, pixels)?.asImageBitmap()
         if (value == null) broken() else drawn()
     }
-    Box(Modifier.fillMaxWidth().aspectRatio((size.width.toFloat() / size.height).coerceAtLeast(minRatio)).background(Color.White)) {
+    Box(Modifier.fillMaxWidth().aspectRatio((size.width.toFloat() / size.height).coerceAtLeast(minRatio)).background(Palette.white)) {
         page?.let { Image(it, contentDescription = "${index + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
     }
 }
@@ -155,7 +154,7 @@ private const val MAX_PAGE_HEIGHT = 60_000f
 /** The file's text as it is, selectable; nothing in it is rendered or run. */
 @Composable private fun TextLines(lines: List<String>) {
     SelectionContainer {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.s16)) {
             items(lines) { Text(it, style = Type.caption, fontFamily = FontFamily.Monospace, color = Palette.text) }
         }
     }

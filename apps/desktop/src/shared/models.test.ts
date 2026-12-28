@@ -43,7 +43,7 @@ test('the chat offers Fast mode until the agent says it has none, and while it i
   assert.equal(fastModeShown(normalizeBot({ id: 'g', kind: 'group', fastModeSupport: 'offered' })), false)
   const refused = normalizeBot({ id: 'b', fastMode: true, fastModeSupport: 'refused', fastModeIssue: 'requires extra usage' })
   assert.equal(fastModeState(refused), 'refused')
-  assert.match(fastModeRefusal(refused) ?? '', /requires extra usage/)
+  assert.match(fastModeRefusal(refused, (text) => text) ?? '', /requires extra usage/)
 })
 
 
@@ -114,4 +114,19 @@ test('the cache switches are read from the bot, and only its own go back in its 
   assert.equal(draft.cacheWarming, true)
   assert.ok(!('idleCompaction' in draftOf(older)) && !('cacheWarming' in draftOf(older)), 'none to a host without them')
   assert.ok(!('cacheWarming' in draftOf(normalizeBot({ id: 'b', backend: 'pi', cacheWarmingFrom: 'agent' }))), 'unknown, decided by the agent')
+})
+
+test("Compact while idle's time and size go back as they are, the recommended ones as null", () => {
+  const idleCompactionAdvice = {
+    time: { text: '55 minutes', reason: "Claude Code reports that this chat's cache lasts 1 hour.", past: [] },
+    size: { tokens: 100_000, reason: '', under: '' },
+    minutes: { min: 5, max: 1440, presets: [30, 60] },
+  }
+  const sent = (raw: Parameters<typeof normalizeBot>[0]) => {
+    const { idleCompactionAfter, idleCompactionSize } = draftOf(normalizeBot(raw))
+    return [idleCompactionAfter, idleCompactionSize]
+  }
+  assert.deepEqual(sent({ id: 'b', idleCompaction: true, idleCompactionAdvice, idleCompactionAfter: 120 }), [120, null])
+  assert.deepEqual(sent({ id: 'b', idleCompaction: true, idleCompactionFrom: 'agent', idleCompactionAdvice, idleCompactionSize: 200_000 }), [null, 200_000], "the user's own, whoever turned it on")
+  assert.deepEqual(sent({ id: 'b', idleCompaction: true }), [undefined, undefined], 'none to a host without them')
 })

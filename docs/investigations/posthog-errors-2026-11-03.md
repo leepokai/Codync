@@ -1,3 +1,7 @@
+---
+description: Read when a production error looks like one of the four fixed in 2.39.0, to see its cause and fix.
+---
+
 # PostHog error triage — 2026-11-03
 
 Four error signals in PostHog (project "Codync App", 649427), 2026-10-04 to 2026-11-03, traced to a

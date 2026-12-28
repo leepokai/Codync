@@ -18,7 +18,6 @@ import { pluginsFor } from './plugins'
 import { useTr } from '../../lib/use-language'
 import { ThreadLine } from '../chat/PermissionCard'
 
-
 /** A request's card in the chat: a folder to trust, or a connector, app, login, secret or agent to set up. */
 export function ConnectionRequestCard({ entry }: { entry: Entry }) {
   const request = entry.data.connectionRequest as unknown as ConnectionRequest
@@ -75,6 +74,8 @@ function SetupRequestCard({ entry, request }: { entry: Entry; request: Connectio
   }
 
   const pending = request.status === 'pending'
+  // An agent's sign-in card is the computer's own; on another the bot says why it asks.
+  const why = isAgent ? tr(entry.data.text ?? '') : entry.data.text
   return (
     // A thread's sign-in card: the task's row on the bot's Details finds it by this.
     <VStack gap={12} className="request-card">
@@ -82,7 +83,7 @@ function SetupRequestCard({ entry, request }: { entry: Entry; request: Connectio
         <RequestLogo request={request} />
         <VStack gap={2} grow>
           <Text size="body" weight="semibold" tone="text" truncate>{request.title}</Text>
-          {entry.data.text ? <Text size="subheadline" tone="secondary" lines={2} title={entry.data.text}>{entry.data.text}</Text> : null}
+          {why ? <Text size="subheadline" tone="secondary" lines={2}>{why}</Text> : null}
         </VStack>
         {pending ? (
           <HStack gap={6} className="request-card-trailing">
@@ -131,7 +132,7 @@ function RequestLogo({ request }: { request: ConnectionRequest }) {
   const store = useStore()
   if (request.kind === 'agent') {
     const backend = store.hello?.backends.find((b) => b.id === request.backend)
-    return <AgentTile registry={backend?.registry ?? request.backend} icon={26} tile={46} radius={12} />
+    return <AgentTile registry={backend?.registry ?? request.backend} icon={26} tile={46} />
   }
   if (request.kind === 'app') return <AppLogo url={request.logo} name={request.title} />
   // A login's site is a domain, or an app's name (no logo to find for that).

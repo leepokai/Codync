@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -86,13 +85,13 @@ internal object AppUpdates {
     val store by AppUpdates.store.collectAsState()
     val dismissed by AppUpdates.dismissed.collectAsState()
     val version = UpdateReminder.app(BuildConfig.VERSION_NAME, store, dismissed) ?: return
-    Row(modifier.fillMaxWidth().clip(RoundedRectangle(16.dp)).background(Palette.surface).padding(14.dp),
-        verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface).padding(Space.s14),
+        verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         Symbol("arrow.down.circle.fill", size = 22.dp, tint = Palette.text)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s6)) {
             Text(tr("Codync {version} is available").replace("{version}", version), style = Type.subheadline.semibold, color = Palette.text)
             Text(tr("You have {version}.").replace("{version}", APP_RELEASE), style = Type.footnote, color = Palette.secondary)
-            SecondaryButton("Update", Modifier.padding(top = 4.dp)) { AppUpdates.open(context) }
+            SecondaryButton("Update", Modifier.padding(top = Space.s4)) { AppUpdates.open(context) }
         }
         IconButton("Dismiss", "xmark") { AppUpdates.dismiss(context) }
     }

@@ -28,14 +28,27 @@ Adding your own service as a Codync Cloud provider? Email kevin@codync.dev about
 CI fails a PR into dev whose title isn't a Conventional Commit subject (`fix(host): keep the queue`, 72 characters
 at most).
 
-A `fix:` PR also runs the Prove check: its tests must fail without its fix (docs/guides/test-stack.md#the-prove-check).
+A `fix:` PR also runs the Prove check: its tests must fail without its fix (docs/guides/test-stack/ci-jobs.md#the-prove-check).
 When no test can show that, write a line `Prove: N/A: <why>` under Notes.
+
+That check reads the title only. A bug already on dev that you fix inside a feat, refactor or perf PR gets a `fix:` PR of
+its own; when it can't stand alone, add an Evidence row "Also fixes: <bug>" with the test that fails without the fix,
+or why no test can.
+
+A PR into dev that changes what a page of docs/features/ says also changes a page of the user manual that tells users the
+same (web/content/docs/); the Repository lint check names the pages to read. When nothing there has to change (it says so
+already, an internal detail, a typo), write a line `Manual: N/A: <what changed, and why users needn't read about it>`
+under Notes (docs/guides/user-docs.md#the-check).
+
+A PR into dev holds at most 1,500 changed lines of code (tests, docs and generated files don't count); a bigger change is
+several PRs, one after the other (docs/guides/after-code-change/splitting.md). When no part of it could merge alone, write
+a line `Size: N/A: <why>` under Notes.
 -->
 
 - [ ] Ran the change end to end on a real host plus every client it touches (not only builds and unit tests), headless where the tool allows
 - [ ] Ran the tests of what changed locally; the full checks pass in this PR's CI
 - [ ] UI change: the same change lands in iOS, Android, desktop and the terminal UI (or says which client is unaffected and why), with screenshots uploaded to this description (`gh pr edit --attach`, or paste), never committed to the repo
-- [ ] iPhone or Android change: lands in both apps and was checked on the iOS Simulator and the Android emulator
+- [ ] iPhone or Android change: lands in both apps and was checked on the iOS Simulator and the Android emulator (from a Mac: the link of the `tools/android-cloud.mjs` run)
 - [ ] Platform code, packaging or the desktop main process: tested on macOS, Linux and Windows (say which ran)
 - [ ] New feature: PostHog events added, docs (`docs/`, `web/content/docs/`) updated
 - [ ] Made with Claude Code: ran the `after-code-change` workflow (`.claude/workflows/after-code-change.js`) from the change's worktree and pasted its final report below
@@ -65,9 +78,10 @@ app, the other checks are green. A feature: the acceptance criteria written befo
 Store notes, one section per phone app: iPhone goes to the App Store when this PR ships in an
 iOS release, Android to Google Play when it ships in an Android release. One bullet per change
 that app's users can see, in both languages. Leave a section's bullets empty when its users
-can't see the change (host, desktop, CI, docs, or only the other phone app). A section for the
-version in apps/ios/WhatsNew.md or apps/android/WhatsNew.md takes precedence; a release with
-neither gets a generic "Bug fixes and improvements".
+can't see the change (host, desktop, CI, docs, or only the other phone app). The release branch
+writes apps/ios/WhatsNew.md and apps/android/WhatsNew.md from these bullets, so never add yours
+there (a pull request into dev that does fails). Keep a bullet to one short sentence: a whole
+release has 4000 characters per language on the App Store and 500 on Google Play.
 -->
 
 ### zh-Hant

@@ -16,7 +16,7 @@ pub mod input;
 pub mod portal;
 #[cfg(target_os = "linux")]
 pub mod session;
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 pub mod uia;
 
 /// The control with the keyboard focus.

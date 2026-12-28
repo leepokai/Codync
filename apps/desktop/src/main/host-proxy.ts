@@ -19,7 +19,7 @@ function isLoopback(url: string) {
 }
 
 async function call(baseURL: string, token: string, method: string, body: unknown, timeoutMs: number): Promise<unknown> {
-  if (!isLoopback(baseURL)) throw { status: 0, message: 'Not a loopback host.' } satisfies CallError
+  if (!isLoopback(baseURL)) throw { status: 0, message: 'Not a loopback host' } satisfies CallError
   let res: Response
   try {
     res = await fetch(`${baseURL}/api/${method}`, {
@@ -75,7 +75,7 @@ function stream(sender: WebContents, id: string, url: string, token: string) {
       idle = setTimeout(() => controller.abort(), 45_000)
     }
     try {
-      if (!isLoopback(url)) throw { status: 0, message: 'Not a loopback host.' }
+      if (!isLoopback(url)) throw { status: 0, message: 'Not a loopback host' }
       arm()
       const res = await fetch(url, {
         headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
@@ -101,8 +101,8 @@ function stream(sender: WebContents, id: string, url: string, token: string) {
     } catch (error) {
       const e = error as Partial<CallError>
       send('host:stream:end', controller.signal.aborted
-        ? { status: 0, message: "Can't reach your computer." }
-        : { status: e.status ?? 0, message: e.message ?? "Can't reach your computer." })
+        ? { status: 0, message: "Can't reach your computer. Is it on and connected to the internet?" }
+        : { status: e.status ?? 0, message: e.message ?? "Can't reach your computer. Is it on and connected to the internet?" })
     } finally {
       if (idle) clearTimeout(idle)
       if (open()) streams.delete(key)

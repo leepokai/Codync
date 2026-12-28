@@ -10,7 +10,6 @@ import { ErrorText } from './pieces'
 import { usePlugins } from './plugins'
 import { useTr } from '../../lib/use-language'
 
-
 /** The skill a details sheet shows: an installed one (`id`) or one from the catalog (`source`). */
 export type SkillRef = { name: string; description: string } & ({ id: string; source?: never } | ({ id?: never } & Pick<MarketSkill, 'source' | 'installedId'>))
 

@@ -39,12 +39,11 @@ tags! {
     PassedOn => "passed_on",
     /// What a thread reported when its task ended.
     TaskReport => "task_report",
-    /// A thread asking its bot's chat (`ask_chat`).
+    /// A thread asking its own bot.
     ThreadQuestion => "thread_question",
-    /// A thread answering its bot's chat.
     /// A message from another thread of the same bot.
     ThreadMessage => "thread_message",
-    /// Another bot's reply to `message_bot`.
+    /// Another bot's reply to `send_message`.
     BotReply => "bot_reply",
     /// What a side session concluded of its conversation, handed to its home session (`team::conclusion`).
     Conclusion => "conclusion",
@@ -54,6 +53,9 @@ tags! {
     GroupChat => "group_chat",
     /// One line of a group's room.
     RoomMessage => "room_message",
+    /// An earlier round of a conversation (`chat::rounds`): what was asked, and what its sides handed on. In a home,
+    /// what came of one of its talks or of work it handed out (`team::conclusion`).
+    Record => "record",
     /// A message from an outside app over MCP.
     OutsideApp => "outside_app",
     /// The files a message came with.

@@ -78,19 +78,19 @@ public struct MarketplaceView: View {
 
     private var page: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: Space.s32) {
                 header
                 searchField
                 if sizeClass == .compact {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: Space.s8) {
                         TabChoice(selection: $section, options: ExtensionSection.allCases.map { (id: $0, label: $0.title) })
                         sourceLine
                     }
                     tabBody
                 } else {
-                    HStack(alignment: .top, spacing: 20) {
+                    HStack(alignment: .top, spacing: Space.s20) {
                         extensionRail
-                        VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: Space.s12) {
                             sourceLine
                             tabBody.frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -100,8 +100,8 @@ public struct MarketplaceView: View {
                     Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger)
                 }
             }
-            .padding(.horizontal, 44)
-            .padding(.vertical, 20)
+            .padding(.horizontal, sizeClass == .compact ? Space.s20 : Space.s32)
+            .padding(.vertical, Space.s20)
             .frame(maxWidth: 980)
             .frame(maxWidth: .infinity)
         }
@@ -114,34 +114,32 @@ public struct MarketplaceView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Space.s16) {
             // Everything here lives on one computer; say which.
-            HStack(spacing: 10) {
+            HStack(spacing: Space.s10) {
                 ComputerBadge(model.computer, size: 32)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(L10n.tr("Extensions"))
-                        .font(.title2.weight(.semibold))
-                        .foregroundStyle(Palette.text)
-                    Text(model.hostName)
-                        .font(.subheadline)
-                        .foregroundStyle(Palette.secondary)
+                WordsRow {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(L10n.tr("Extensions"))
+                            .font(.title2.weight(.semibold))
+                            .foregroundStyle(Palette.text)
+                        Text(model.hostName)
+                            .font(.subheadline)
+                            .foregroundStyle(Palette.secondary)
+                            .lineLimit(1)
+                    }
+                } beside: {
+                    // Beside the title, in the room left of Close, so the list can fill the screen.
+                    Button { withAnimation(Motion.layout) { showCredentials = true } } label: {
+                        Label(L10n.tr("Credentials"), systemImage: "lock.shield")
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
                 }
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                Spacer(minLength: 8)
-                // Beside the title, in the room left of Close, so the list can fill the screen.
-                Button { withAnimation(Motion.layout) { showCredentials = true } } label: {
-                    Label(L10n.tr("Credentials"), systemImage: "lock.shield")
-                }
-                .buttonStyle(SecondaryButtonStyle())
-                .fixedSize()
-                .layoutPriority(1)
             }
-            .frame(maxWidth: .infinity)
             if installedCount > 0 {
                 Button { withAnimation(Motion.layout) { showInstalled = true } } label: {
-                    HStack(spacing: 8) {
-                        HStack(spacing: -8) {
+                    HStack(spacing: Space.s8) {
+                        HStack(spacing: -Space.s8) {
                             ForEach(Array(model.installedConnectors.prefix(3))) { c in
                                 ServiceLogo(website: nil, name: c.name, registryName: c.registryName, size: 26)
                             }
@@ -150,7 +148,7 @@ public struct MarketplaceView: View {
                                     .frame(width: 26, height: 26)
                             }
                         }
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: Space.s2) {
                             Text(L10n.tr("{count} installed").replacingOccurrences(of: "{count}", with: String(installedCount)))
                             Text(L10n.tr("Connectors & skills")).font(.caption)
                         }
@@ -162,7 +160,7 @@ public struct MarketplaceView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.top, 28)
+        .padding(.top, Space.s32)
     }
 
     /// One sentence for the open section, tucked under its tab.
@@ -174,7 +172,7 @@ public struct MarketplaceView: View {
     }
 
     private var searchField: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s10) {
             Image(systemName: "magnifyingglass").foregroundStyle(Palette.secondary)
             TextField(L10n.tr("Search agents, connectors and skills"), text: $search)
                 .textFieldStyle(.plain)
@@ -188,8 +186,9 @@ public struct MarketplaceView: View {
                 .accessibilityLabel(L10n.tr("Clear search"))
             }
         }
-        .padding(.horizontal, 14)
-        .frame(height: 38)
+        .padding(.horizontal, Space.s14)
+        .padding(.vertical, Space.s6)
+        .frame(minHeight: 38)
         .background(Palette.bubbleAgent, in: Capsule())
     }
 

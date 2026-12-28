@@ -21,7 +21,7 @@ struct ProjectAgentSettings: View {
         let groups = settings.groups(filter: query)
         CardSection("Project agent settings") {
             Toggle(isOn: Binding(get: { settings.isOn }, set: { model.setProjectSettings(bot, on: $0) })) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(L10n.tr("Use the project's agent settings in the chat")).foregroundStyle(Palette.text)
                     Text(verbatim: L10n.fill(L10n.tr("From {name}"), ["name": settings.project.folderName]))
                         .font(.caption).foregroundStyle(Palette.secondary).lineLimit(1).truncationMode(.middle)
@@ -88,15 +88,17 @@ private struct AgentHeading: View {
         Disclosure(isExpanded: $isExpanded) {
             EmptyView()
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.s8) {
                 AgentIcon(registry: model.agentRegistry(agent), size: 16)
-                Text(verbatim: model.backendName(agent)).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
-                Spacer(minLength: 8)
-                if !isExpanded {
-                    Text(verbatim: summary)
-                        .font(.caption).lineLimit(1)
-                        .foregroundStyle(groups.contains(where: \.hasProblem) ? Palette.attention : Palette.secondary)
-                        .transition(.opacity)
+                WordsRow(spacing: Space.s8) {
+                    Text(verbatim: model.backendName(agent)).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
+                } beside: {
+                    if !isExpanded {
+                        Text(verbatim: summary)
+                            .font(.caption)
+                            .foregroundStyle(groups.contains(where: \.hasProblem) ? Palette.attention : Palette.secondary)
+                            .transition(.opacity)
+                    }
                 }
             }
             .accessibilityAddTraits(.isHeader)
@@ -114,19 +116,21 @@ private struct ProjectFileGroup: View {
 
     var body: some View {
         Disclosure(isExpanded: $isExpanded) {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Space.s12) {
                 ForEach(group.files) { file in
                     ProjectFileRow(file: file).transition(.opacity)
                 }
             }
-            .padding(.top, 4)
+            .padding(.top, Space.s4)
         } label: {
-            HStack(spacing: 6) {
-                Text(L10n.tr(group.category.title)).foregroundStyle(Palette.text)
-                Text(verbatim: "\(group.files.count)").foregroundStyle(Palette.secondary)
-                Spacer(minLength: 8)
+            WordsRow(spacing: Space.s8) {
+                HStack(spacing: Space.s6) {
+                    Text(L10n.tr(group.category.title)).foregroundStyle(Palette.text)
+                    Text(verbatim: "\(group.files.count)").foregroundStyle(Palette.secondary)
+                }
+            } beside: {
                 Text(verbatim: summary)
-                    .font(.caption).lineLimit(1)
+                    .font(.caption)
                     .foregroundStyle(group.hasProblem ? Palette.attention : Palette.secondary)
             }
         }
@@ -145,7 +149,7 @@ private struct ProjectFileRow: View {
     let file: ProjectSettingsFile
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: Space.s2) {
             Text(verbatim: file.name).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.tail)
             if let status {
                 Text(verbatim: status).font(.caption).foregroundStyle(Palette.secondary)
@@ -162,7 +166,7 @@ private struct ProjectFileRow: View {
                     .font(.caption.monospaced()).foregroundStyle(Palette.secondary)
             }
             if let error = file.error {
-                Text(verbatim: error).font(.caption).foregroundStyle(Palette.danger)
+                Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

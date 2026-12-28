@@ -6,10 +6,13 @@ import Foundation
 public struct BotComputers: Decodable, Equatable, Sendable {
     /// This computer is in a network: without one its bots can't work on other computers.
     public var inNetwork: Bool
+    /// This computer is a cloud computer, as it says; the account's own list says it too.
+    public var cloud: Bool
     public var computers: [BotComputer]
 
-    public init(inNetwork: Bool, computers: [BotComputer]) {
+    public init(inNetwork: Bool, cloud: Bool = false, computers: [BotComputer]) {
         self.inNetwork = inNetwork
+        self.cloud = cloud
         self.computers = computers
     }
 
@@ -17,13 +20,25 @@ public struct BotComputers: Decodable, Equatable, Sendable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         inNetwork = (try? c.decodeIfPresent(Bool.self, forKey: .inNetwork)) ?? false
+        cloud = (try? c.decodeIfPresent(Bool.self, forKey: .cloud)) ?? false
         computers = ((try? c.decodeIfPresent([Lenient<BotComputer>].self, forKey: .computers)) ?? []).compactMap(\.value)
     }
 
-    private enum CodingKeys: String, CodingKey { case inNetwork, computers }
+    private enum CodingKeys: String, CodingKey { case inNetwork, cloud, computers }
 
     /// The computers a thread's folder may be on: those that let the bot work in their files.
     public var withFiles: [BotComputer] { computers.filter { $0.allowed?.files == true } }
+
+    /// What to know before a bot on cloud computer `home` gets access to another computer, in the words of that
+    /// computer's own Allow card; `provider`: who runs it, when the account's list says.
+    public static func cloudWarning(home: String, provider: String?) -> String {
+        guard let provider else {
+            return L10n.fill(L10n.tr("{computer} is a cloud computer. Its provider could use this access too, not only your bot: allow it only if you trust them."),
+                             ["computer": home])
+        }
+        return L10n.fill(L10n.tr("{computer} is a cloud computer at {provider}. {provider} could use this access too, not only your bot: allow it only if you trust them."),
+                         ["computer": home, "provider": provider])
+    }
 }
 
 /// Where the Computer page's Other computers stand.
@@ -269,6 +284,10 @@ public struct BotComputerChange: Encodable, Equatable, Sendable {
         self.sandbox = sandbox
         self.folders = folders
     }
+
+    /// Whether it asks that computer for more: a toggle turned on, or its sandbox off. (Adding a folder asks in its own
+    /// prompt, which carries the warning.)
+    public var asksMore: Bool { files == true || shell == true || screen == true || sandbox == .off }
 
     /// The Sandbox switch moved: off waits for Allow on that computer, back on applies at once.
     public static func sandbox(_ on: Bool, on row: BotComputer, botId: String) -> Self {

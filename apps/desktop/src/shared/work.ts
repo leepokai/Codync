@@ -2,13 +2,14 @@
 // number of its threads take tasks from it. The chat shows one capsule above the composer; the bot's Details lists
 // the tasks. A thread is where a task is worked, with its own session (`threads.ts` reads its transcript).
 
+import { modeWaitsOf, type ModeWaits } from './agent-mode.ts'
 import { compactCount } from './compact-count.ts'
 import { parseDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
 import { normalizePullRequest, type PullRequest } from './pull-request.ts'
 import { clockTime } from './clock-time.ts'
 import type { FallbackState } from './fallbacks.ts'
-import { botStatus, usedText, windowTitle, type Bot, type CompactionThreshold, type Entry, type FallbackReason } from './models.ts'
+import { botStatus, isShown, usedText, windowTitle, type Bot, type CompactionThreshold, type Entry, type FallbackReason } from './models.ts'
 import { isTold } from './threads.ts'
 import { isOpenPlan, isPlan, PLAN_OPEN_LINE, planFieldsOf, type PlanFields } from './plans.ts'
 
@@ -76,6 +77,9 @@ export interface WorkTask extends PlanFields {
   cutIn: boolean
   createdAt: number
   startedAt: number | null
+  /** Since when it does what `activity` says (its turn's start, or its background work's), the working line's clock:
+   * not `startedAt`, which counts the task's whole time (#1592). Absent while nothing runs, and from an older host. */
+  activeSince?: number
   endedAt: number | null
   /** What its thread reported, or why it failed. */
   result: string
@@ -120,9 +124,9 @@ export interface WorkTask extends PlanFields {
   pinned?: boolean
   /** How its thread is approved: the mode it works in on the agent it runs on (its bot's threads', or that agent's
    * stand-in for it; null: the agent's default), which its model panel changes (`setThreadOptions`); `own` when it keeps
-   * any of its mode, Fast mode and compaction of its own rather than following its bot's threads. Undefined from an
-   * older host. */
-  permissions?: { mode: string | null; own: boolean }
+   * any of its mode, Fast mode and compaction of its own rather than following its bot's threads; `waits` while its
+   * running turn works in `mode` and another one, picked since, waits for the next. Undefined from an older host. */
+  permissions?: { mode: string | null; own: boolean; waits?: ModeWaits }
   /** Its thread's Fast mode and compaction as it works now, the rest of its model panel's footer; undefined from a host
    * before `hello.threadOptions`. */
   fastMode?: boolean
@@ -135,6 +139,8 @@ export interface WorkTask extends PlanFields {
   /** How much of its plan the account its thread runs on has used: its header's ring. Undefined without a reading of
    * that plan, and from an older host. */
   plan?: PlanRing
+  /** How often something was said about it since it was handed out: its words (`taskWords`) are read again as it grows. */
+  later: number
   /** Who started it: the user (a thread without a bot, or one started with a bot), or a bot (its `add_task`, a
    * routine's run, another bot's request). Only the user's notify. `bot` from a host before dots. */
   origin: 'user' | 'bot'
@@ -252,10 +258,17 @@ function contextOf(raw: unknown): { context?: WorkContext } {
   return typeof used === 'number' && typeof size === 'number' && size > 0 ? { context: { used, size } } : {}
 }
 
-/** The user may rename it (`renameWork`): any thread, a routine's run too; not another bot's request, whose owner
- * named it. */
-export function canRename(task: WorkTask): boolean {
-  return task.source?.kind !== 'request'
+/** The user may rename it (`renameWork`): any thread but another bot's request, whose owner named it. A routine's run
+ * only where the host's routine runs take messages (`hello.routineRunsTalk`): an older host refuses to rename one. */
+export function canRename(task: Pick<WorkTask, 'source'>, routineRunsTalk: boolean): boolean {
+  switch (task.source?.kind) {
+    case 'routine':
+      return routineRunsTalk
+    case 'request':
+      return false
+    default:
+      return true
+  }
 }
 
 /** It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card. */
@@ -368,6 +381,7 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           cutIn: t.cutIn ?? false,
           createdAt: t.createdAt ?? 0,
           startedAt: t.startedAt ?? null,
+          ...(typeof t.activeSince === 'number' ? { activeSince: t.activeSince } : {}),
           endedAt: t.endedAt ?? null,
           result: t.result ?? '',
           // A source this app doesn't know reads as the bot's own.
@@ -396,6 +410,7 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           ...(isCompaction(t.compaction) ? { compaction: t.compaction } : {}),
           ...fallbackOf(t.fallback),
           ...planFieldsOf(t as Record<string, unknown>),
+          later: typeof t.later === 'number' ? t.later : 0,
           origin: t.origin === 'user' ? 'user' : 'bot',
           dot: t.origin === 'user' ? parseDot(t.dot) : null,
           // One this app doesn't know (a newer host's) is left out: the row says what it did before.
@@ -418,8 +433,9 @@ function cardOf(raw: unknown): Pick<WorkTask, 'card'> {
 /** A task's `permissions`, left out when absent or malformed (an older host). */
 function permissionsOf(raw: unknown): Pick<WorkTask, 'permissions'> {
   if (!raw || typeof raw !== 'object') return {}
-  const { mode, own } = raw as { mode?: unknown; own?: unknown }
-  return { permissions: { mode: typeof mode === 'string' && mode ? mode : null, own: own === true } }
+  const { mode, own, waits } = raw as { mode?: unknown; own?: unknown; waits?: unknown }
+  const waiting = modeWaitsOf(waits)
+  return { permissions: { mode: typeof mode === 'string' && mode ? mode : null, own: own === true, ...(waiting ? { waits: waiting } : {}) } }
 }
 
 /** A compaction threshold as the host sends it: a named one, or a size in tokens. */
@@ -474,12 +490,12 @@ function normalizeBackground(raw: unknown): BackgroundTask[] {
 
 /** The capsule over a thread's message box while its agent runs work in the background: what the one piece does, or
  * the names of several, since the oldest began. Null while nothing runs there. */
-export function backgroundLabel(task: WorkTask): { text: string; since: number } | null {
+export function backgroundLabel(task: WorkTask, tr: Translate): { text: string; since: number } | null {
   const [first] = task.background
   if (!first) return null
   const text = task.background.length === 1
-    ? [first.name, first.activity].filter(Boolean).join(' · ')
-    : task.background.map((t) => t.name).join(', ')
+    ? [tr(first.name), first.activity].filter(Boolean).join(' · ')
+    : task.background.map((t) => tr(t.name)).join(', ')
   return { text, since: first.startedAt }
 }
 
@@ -710,7 +726,8 @@ export interface CapsuleLabel {
   /** What leads it: a task waits on the user (the text starts with that), some task works, or all of them wait. */
   mark: 'needsYou' | 'working' | 'waiting'
   text: string
-  /** When the one working task started: the capsule's time. Null when it counts tasks instead. */
+  /** Since when the one working task does what `text` says (`activeSince`, not the task's whole time): the capsule's
+   * time. Null when nothing of it runs right now, and when it counts tasks instead. */
   since: number | null
   /** The one task a thread has, which the capsule's Stop stops; null with none or several. */
   stops: WorkTask | null
@@ -727,7 +744,7 @@ export function capsuleLabel(work: WorkTask[], tr: Translate): CapsuleLabel | nu
   }
   if (stops && waiting.length === 0) {
     const what = phaseWords(stops) ?? stops.activity
-    return { mark: 'working', text: what ? tr(what) : stops.title, since: stops.startedAt, stops }
+    return { mark: 'working', text: what ? tr(what) : stops.title, since: stops.activeSince ?? null, stops }
   }
   return { mark: live.length ? 'working' : 'waiting', text: workCounts(work, tr), since: null, stops }
 }
@@ -749,9 +766,17 @@ export function rosterLine(bot: { status: string; activity: string; work: WorkTa
 
 /** A bot's line outside the chat window (the tray menu, the notch island), in the roster row's order: it needs the
  * user, what its chat does, how many tasks work and wait, then its last message. Null with none of them. */
-export function summaryLine(bot: { status: string; activity: string; work: WorkTask[]; lastMessage?: string | null }, tr: Translate): string | null {
+export function summaryLine(bot: { status: string; activity: string; work: WorkTask[] } & LastMessage, tr: Translate): string | null {
   if (bot.status === 'needsYou') return tr('Needs your response')
-  return rosterLine(bot, tr)?.text ?? bot.lastMessage ?? null
+  return rosterLine(bot, tr)?.text ?? lastLine(bot, tr)
+}
+
+type LastMessage = { lastMessage?: string | null; lastMine?: boolean }
+
+/** A bot's newest message as a list shows it: the user's own says so in the app's language. */
+export function lastLine({ lastMessage, lastMine }: LastMessage, tr: Translate): string | null {
+  if (!lastMine || !lastMessage?.startsWith('You: ')) return lastMessage ?? null
+  return fill(tr('You: {text}'), { text: lastMessage.slice('You: '.length) })
 }
 
 /** A task's status in a word. */
@@ -825,7 +850,7 @@ export function taskLine(task: WorkTask, tr: Translate): string {
       return tr(phaseWords(task) ?? (task.activity || 'Working'))
     case 'failed':
     case 'stopped':
-      return task.result || tr(workStatusWord(task.status))
+      return tr(task.result || workStatusWord(task.status))
     case 'done':
       return tr(isOpenPlan(task) ? PLAN_OPEN_LINE : workStatusWord(task.status))
     default:
@@ -917,32 +942,30 @@ export function gitState(bot: { gitRepo: boolean; gitInstalled: boolean }): GitS
 }
 
 /** A thread's transcript as its panel shows it: what the host told the thread first (`told`, folded at the top), then
- * the rest in order, without the messages the user took back. What the thread `threadId` put in the bot's `chat` (a
- * file, a voice note, an artifact, a card, answered or not) joins the rest where it came. */
-export function threadEntries(entries: Entry[], chat: Entry[] = [], threadId = ''): { told: Entry | null; rest: Entry[] } {
-  const shown = entries.filter((e) => !e.data.removed)
-  // Another thread's message, an outside app's, or the chat's or another bot's answer is never what it was told first, even where the
-  // transcript starts with one.
-  const told = shown.find((e) => isTold(e) && !e.data.fromThread && !e.data.mcp && !e.data.relay && !e.data.botReply) ?? null
-  const shared = chat.filter((e) => e.data.thread?.id === threadId && !e.data.removed)
-  return { told, rest: byTime(cardsLast(shown.filter((e) => e !== told)), shared) }
+ * the rest in order, without what no view lists (`isShown`). What the thread `threadId` put in the bot's `chat` (a
+ * file, a voice note, an artifact, a card, answered or not) joins the rest where it came. The card the thread waits on
+ * (`waitingCard`, its task's `cardId` first) is the last row: the agent goes on after `request_decision`, and the card
+ * the user answers belongs at the bottom, by the message box. */
+export function threadEntries(entries: Entry[], chat: Entry[] = [], threadId = '', cardId?: string | null): { told: Entry | null; rest: Entry[] } {
+  const shown = entries.filter(isShown)
+  // Another thread's message, an outside app's, or the chat's or another bot's answer is never what it was told first, even where
+  // the transcript starts with one.
+  const told = shown.find((e) => isTold(e) && !e.data.fromThread && !e.data.mcp && !e.data.relay) ?? null
+  const own = shown.filter((e) => e !== told)
+  const shared = chat.filter((e) => e.data.thread?.id === threadId && isShown(e))
+  const waiting = waitingCard(own, shared, cardId)
+  const rest = byTime(own, shared)
+  return { told, rest: waiting ? [...rest.filter((e) => e !== waiting), waiting] : rest }
 }
 
-/** A plan thread's own choice cards still waiting for the user go after the other entries of the turn that posted them:
- * the agent may go on after `request_decision` (its words, steps and saved plans come later), and the card the user
- * answers belongs at the bottom, by the message box. An answered card stays where it is, before what its answer made
- * (the started notice, the `/start` message). Entries keep their order otherwise. */
-export function cardsLast(entries: Entry[]): Entry[] {
-  const isCard = (e: Entry) => e.kind === 'notice' && !!e.data.decision && e.data.status === 'pending'
-  const out: Entry[] = []
-  for (let i = 0; i < entries.length; ) {
-    let end = i + 1
-    while (end < entries.length && entries[end]!.turn === entries[i]!.turn) end++
-    const turn = entries.slice(i, end)
-    out.push(...turn.filter((e) => !isCard(e)), ...turn.filter(isCard))
-    i = end
-  }
-  return out
+const isPendingCard = (e: Entry) => e.kind === 'notice' && !!e.data.decision && e.data.status === 'pending' && !e.data.removed
+
+/** The choice card a thread waits on: its task's card (`cardId`) in the bot's `chat`, else the latest of its `own`
+ * transcript's (a plan thread's), while it is pending; a card taken back or answered is none. An answered card stays
+ * where it came, before what its answer made. */
+function waitingCard(own: Entry[], chat: Entry[], cardId?: string | null): Entry | null {
+  const task = cardId ? chat.find((e) => e.id === cardId && isPendingCard(e)) : undefined
+  return task ?? own.findLast(isPendingCard) ?? null
 }
 
 /** `own` and `shared`, each kept in its order, as one list in time order (`createdAt`); at the same moment `own` first. */

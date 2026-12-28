@@ -1,3 +1,7 @@
+---
+description: Read when Claude shows as signed in on Windows and isn't, to see how that was reproduced and fixed once.
+---
+
 # Claude reported signed in on Windows while signed out — 2026-10-20
 
 > Historical record of one investigation, not a current test result. How to test on Windows:

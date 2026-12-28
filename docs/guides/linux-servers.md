@@ -1,3 +1,7 @@
+---
+description: Read before you install or test the host on a Linux server or a cloud VM without a display.
+---
+
 # Running the host on a Linux server or cloud VM
 
 `codync-host` runs on any 64-bit Linux machine: a desktop, a home server, or a headless cloud VM (AWS, GCP, Azure, Hetzner, DigitalOcean…). It needs no display. Bots run on that machine and you message them from the iPhone, the desktop app or `codync-host tui`.

@@ -1,6 +1,6 @@
 // Checks tools/flaky-report.mjs: what it reads from each runner's log, and how it counts and ranks flaky tests.
 import assert from 'node:assert/strict'
-import { flakyIn, parseLog, rank, text } from './flaky-report.mjs'
+import { flakyIn, onGitHub, parseLog, rank, text } from './flaky-report.mjs'
 
 const job = (...lines) => ['2026-12-15T01:00:00.0000000Z Current runner version: 2.338.2', ...lines.map((l) => `2026-12-15T01:00:01.0000000Z ${l}`)].join('\n')
 
@@ -66,8 +66,12 @@ const ranked = rank([
 ])
 assert.deepEqual(ranked.map((t) => [t.suite, t.test, t.count, t.failed]), [['maestro', 'x', 2, 1], ['nextest', 't', 1, 0]])
 assert.deepEqual(ranked[0].runs.map((r) => r.url), ['u2', 'u1'])
-const report = text({ since: '2026-12-09', until: '2026-12-15', runsRead: 3, tests: ranked, skipped: { unfinished: 1, neverStarted: 0, fork: 2 }, unread: [{ conclusion: 'cancelled' }] }, 1)
+const report = text({ since: '2026-12-09', until: '2026-12-15', runsRead: 3, tests: ranked, skipped: { unfinished: 1, neverStarted: 0, fork: 2 }, unread: [{ conclusion: 'cancelled' }], notOnGitHub: [] }, 1)
 assert.match(report, /^Flaky tests in CI, 2026-12-09 to 2026-12-15 \(UTC\): 2 in 3 runs\n\n1\. 2× maestro: x\n   2 on a retry, 0 on a rerun; also failed for good in 1 runs/)
 assert.match(report, /… and 1 more \(--top\)\.\n\nNot covered: 1 runs still going, 0 never approved to start, 2 from forks \(--forks reads them\), 1 run attempts whose log couldn't be read \(1 of them cancelled\)\.$/)
+
+// A workflow merged to dev alone is unknown to GitHub, which answers 404 for its runs: it is left out, and named.
+assert.deepEqual(onGitHub(['host.yml', 'new-nightly.yml'], ['.github/workflows/host.yml', '.github/workflows/kit.yml']), [['host.yml'], ['new-nightly.yml']])
+assert.match(text({ runsRead: 0, tests: [], skipped: {}, unread: [], notOnGitHub: ['new-nightly.yml'] }, 1), /\nNo runs yet of new-nightly\.yml: /)
 
 console.log('flaky-report: ok')

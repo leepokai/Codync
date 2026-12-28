@@ -53,7 +53,7 @@ internal class HostCallLink(private val store: AppStore, private val call: Voice
             } catch (cancelled: CancellationException) { transcript.restore(lines); throw cancelled }
             catch (error: Exception) {
                 transcript.restore(lines)
-                buildJsonObject { put("error", error.message ?: "The computer didn't answer.") }
+                buildJsonObject { put("error", error.message ?: "The computer didn't answer.") } // interface-text-ok: the voice reads it
             }
         }
     }

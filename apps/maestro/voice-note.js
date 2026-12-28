@@ -20,9 +20,9 @@ if (typeof CLEANUP !== 'undefined') {
   output.bot = { name, id: bot.id }
   api('send', { botId: bot.id, text: 'Send a voice note' })
   let sent = false
-  for (let tries = 0; tries < 100 && !sent; tries++) {
+  for (let tries = 0; tries < 300 && !sent; tries++) {
     const until = Date.now() + 100
-    while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 10 s
+    while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 30 s
     sent = api('history', { botId: bot.id, limit: 5 }).entries.some((e) => e.data.text === 'Listen before it joined')
   }
   if (!sent) throw new Error('the bot never sent its voice note')

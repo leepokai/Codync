@@ -4,6 +4,7 @@
 use super::models::{TimedOut, models};
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
+use crate::market::vault;
 use crate::store::{Store, now_ms};
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -93,6 +94,8 @@ async fn fetch(
                 // Handled: the agent isn't installed, so it wasn't started.
                 Err(error) if error.is::<super::NotDownloaded>() => "not_installed",
                 Err(error) if error.is::<TimedOut>() => "timed_out",
+                // The agent's saved keys are in a vault the credential store kept shut, or nothing opened (#1370).
+                Err(error) if error.is::<vault::Locked>() => "vault_locked",
                 Err(_) => "failed",
             },
             "background": background,
@@ -142,7 +145,8 @@ fn keep(hub: &Hub, backend: &str, login_profile: Option<&str>, answer: &Result<V
 }
 
 /// Reads the lists of the logins the bots run on, when they aren't kept or are old, one at a time a little after the host
-/// starts: the first model panel on a computer opens with its list.
+/// starts: the first model panel on a computer opens with its list. One with saved keys is read only once something
+/// opened the vault ([`vault::is_open`]); until then its list is read as a panel asks for it.
 pub async fn warm(hub: Arc<Hub>) {
     if codync_agent::backends::agent_checks_off() {
         return;
@@ -161,10 +165,17 @@ pub async fn warm(hub: Arc<Hub>) {
         })
         .collect();
     for (backend, profile) in logins {
-        if !Kept::read(&hub.store, &backend, profile.as_deref()).is_some_and(|kept| kept.is_fresh()) {
+        let fresh = Kept::read(&hub.store, &backend, profile.as_deref()).is_some_and(|kept| kept.is_fresh());
+        if !fresh && !waits_for_vault(&hub.store, &backend, profile.as_deref()) {
             let _ = fetch(&hub, &backend, profile.as_deref(), true, read_agent).await;
         }
     }
+}
+
+/// Whether reading this login's list now would open the vault, which only something the user does may.
+fn waits_for_vault(store: &Store, backend: &str, login_profile: Option<&str>) -> bool {
+    // One that can't tell is read, and says why it couldn't be.
+    !vault::is_open(store) && super::launch_reads_vault(store, backend, login_profile).unwrap_or(false)
 }
 
 /// A login was just signed in (maybe to another account or plan): its kept list answers once more and is read again.
@@ -227,6 +238,7 @@ impl Kept {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::LockExt;
     use tokio::sync::broadcast::error::TryRecvError;
 
     /// Answers `test.answer` (none: signed out) and counts its reads in `test.reads`.
@@ -260,6 +272,18 @@ mod tests {
 
     async fn ask(hub: &Arc<Hub>, wanted: Wanted) -> Result<Value> {
         answer(hub, "claude", None, wanted, stand_in).await
+    }
+
+    /// The read at start is nobody's ask, so it brings up no keychain prompt.
+    #[test]
+    fn a_login_with_saved_keys_waits_at_start_until_something_opens_the_vault() {
+        let store = Store::open(std::path::Path::new(":memory:")).expect("memory store");
+        *store.secret_key.locked() = Some(zeroize::Zeroizing::new(vec![7; 32]));
+        vault::write(&store, "agent-env:codex", r#"{"HTTPS_PROXY":"http://proxy"}"#).expect("saved");
+        assert!(!waits_for_vault(&store, "codex", None), "it is open");
+        *store.secret_key.locked() = None;
+        assert!(waits_for_vault(&store, "codex", None));
+        assert!(!waits_for_vault(&store, "claude", None), "it has nothing in the vault");
     }
 
     #[test]

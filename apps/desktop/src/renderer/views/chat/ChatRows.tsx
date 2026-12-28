@@ -1,7 +1,12 @@
-import { AskingThread } from './AskingThread'
+import { Action } from '../../components/Primitives'
+import { ConclusionCard } from './ConclusionCards'
+import { RoundDivider } from './RoundDivider'
+import { HiddenThread, ThreadName } from './ThreadName'
+import { AnswerMark } from './AnswerMark'
+import { askedBy, twoBots } from './conversation-state'
 import { FileDownloadCard, VoiceNotePlayer } from './FileDownloadCard'
 import { ArtifactCard } from '../library/ArtifactCard'
-import { memo, useRef, useState } from 'react'
+import { memo, useContext, useRef, useState } from 'react'
 import { groupBotReactions, isGroup, isReplyable, quoteOf, voiceNoteOf, type Bot, type Entry, type ReplyQuote, type SharedFile } from '@shared/models'
 import { BotAvatar } from '../../components/Avatar'
 import { Button, IconButton, Spinner } from '../../components/Controls'
@@ -12,41 +17,47 @@ import { Text } from '../../components/Text'
 import { messagePreview } from '../../lib/message-preview'
 import { useTr } from '../../lib/use-language'
 import { analytics } from '../../store/analytics'
+import { appFormat } from '@shared/app-format'
 import { fill } from '@shared/fill'
 import { avatarColor } from '../../lib/theme'
 import { useStore as useLiveStore, useStoreRef as useStore } from '../../store/context'
 import { QUICK_REACTIONS, type BotStore } from '../../store/bot-store'
 import { AttachmentList } from './Attachments'
+import { sentText } from './requests'
 import { messageCopyItems, textCopyItem, type MessageMenu } from './use-image-actions'
 import { callLength, relativeTime } from './chat-items'
 import { downloadItem } from './file-card'
 import { MarkdownText } from './Markdown'
 import { useSelectedPart, useSelectionAtMenu } from './selected-part'
 import { DecisionCard } from './DecisionCard'
-import { SentText } from './CommandText'
+import { InThread, SentText } from './CommandText'
 import { FailedSendLine, failedDeleteItem } from './FailedSendLine'
 import { rewindable } from '@shared/rewind'
 import { REWIND_ACTION, rewindItem } from './rewind'
 import { answerLine, offerOf } from '../bots/project-settings'
 import { PermissionCard, ThreadLine } from './PermissionCard'
+import { isSettledRequest } from './requests'
 import { ConnectionRequestCard } from '../marketplace/ConnectionRequestCard'
 import { AgentSwitchNotice, HandoffNotice, SwitchDivider } from './HandoffNotice'
 import { ModelFallbackNotice, ResendNotice } from './FallbackNotices'
 import { PlanThreadNotice } from './PlanNotice'
 import { GroupTaskMessage } from './GroupTaskMessage'
+import { FoldLine } from './FoldLine'
+import { MessageFold, type Fold } from './MessageFold'
+import { Nested, StepRow } from './StepRow'
+import { nestedSteps } from './steps'
 import { groupTaskOf } from '@shared/group-task'
+import { ReplyAuthor } from './reply-author'
 
 export function reactionPick(store: BotStore, entry: Entry): ReactionPick {
   return { emoji: QUICK_REACTIONS, chosen: entry.data.reactions ?? [], toggle: (e) => store.react(entry, e) }
 }
 
 /** One chat-visible entry, with what can be done to it. */
-export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrace, onReply, onRewind, openAgent, openArtifact }: {
+export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply, onRewind, openAgent, openArtifact }: {
   entry: Entry
   groupStart: boolean
   chat: Bot | null
-  /** Opens what the bot did for a message; absent where a card is shown outside the chat. */
-  openTrace?: () => void
   /** Quotes this message in the composer, or the part of it that is selected; absent where the computer can't take replies. */
   onReply?: (quote: ReplyQuote) => void
   /** Asks to rewind the chat to one of the user's messages; absent where the chat can't be rewound (a group, an older computer). */
@@ -58,11 +69,14 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
 }) {
   const store = useStore()
   const selected = useSelectedPart()
+  const [expanded, setExpanded] = useState(false)
+  const foldable = !!chat?.conversation && entry.data.foldable
   const reply = onReply && isReplyable(entry) ? () => onReply(quoteOf(entry, store.hostSupported ? selected.part() : '')) : undefined
   switch (entry.kind) {
     case 'user':
       return (
         <VStack align="flex-end" gap={4} className={groupStart ? 'chat-row group-start' : 'chat-row'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
+          {chat?.conversation ? <Text size="caption" tone="secondary">{relativeTime.time(entry.createdAt)}</Text> : null}
           <UserBubble entry={entry} reply={reply} rewind={onRewind && rewindable(entry) ? () => onRewind(entry) : undefined} />
           <ReactionsRow entry={entry} />
         </VStack>
@@ -70,8 +84,8 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
     case 'agent':
       return (
         <VStack align="flex-start" gap={4} className={groupStart ? 'chat-row group-start' : 'chat-row'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
-          {chat && isGroup(chat) && groupStart ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
-          <AgentBubble entry={entry} openTrace={openTrace} reply={reply} openArtifact={openArtifact} />
+          {chat && isGroup(chat) && groupStart ? <MessageHead chat={chat} entry={entry} /> : null}
+          <AgentBubble entry={entry} reply={reply} openArtifact={openArtifact} fold={foldable ? { expanded, toggle: () => setExpanded(!expanded) } : undefined} />
           <VStack gap={4} className={chat && isGroup(chat) ? 'chat-row-indent' : undefined}>
             <ReactionsRow entry={entry} />
           </VStack>
@@ -79,14 +93,16 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
       )
     case 'permission':
       return (
-        <VStack gap={4} className="chat-row group-start">
-          {chat && isGroup(chat) ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
+        <VStack gap={4} className={isSettledRequest(entry) ? 'chat-row step' : 'chat-row group-start'}>
+          {chat && isGroup(chat) ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} owned={twoBots(chat)} /> : null}
           <LivePermission entry={entry} />
         </VStack>
       )
     default:
       if (entry.kind === 'notice' && entry.data.decision) return <div className="chat-row group-start"><LiveDecision entry={entry} /></div>
       if (entry.data.connectionRequest) return <div className="chat-row group-start"><ConnectionRequestCard entry={entry} /></div>
+      if (entry.data.round) return <div className="chat-row notice"><RoundDivider round={entry.data.round} /></div>
+      if (entry.data.conclusion) return <div className="chat-row notice"><ConclusionCard conclusion={entry.data.conclusion} /></div>
       if (entry.data.newSession) return <div className="chat-row notice"><SessionDivider text={entry.data.text ?? 'New session'} /></div>
       if (entry.data.handoff) return <div className="chat-row notice"><HandoffNotice entry={entry} card={entry.data.handoff} /></div>
       if (entry.data.agentSwitch) {
@@ -107,29 +123,80 @@ function LivePermission({ entry }: { entry: Entry }) {
   return <PermissionCard entry={entry} hostName={store.hostName} answering={store.answering.get(entry.id) ?? null} respond={(o) => store.respond(entry, o)} result={result?.data} />
 }
 
-/** The user's press on a choice card, or their own words, on its way to the computer. */
+/** The user's press on a choice card, or their own words, on its way to the computer (in a thread, a message to that
+ * thread: a card in its transcript carries the thread's own id, which is no bot to send to), and the answer the agent has
+ * yet to read, handed over now. */
 function LiveDecision({ entry }: { entry: Entry }) {
   const store = useLiveStore()
+  const inThread = useContext(InThread)
   return (
     <DecisionCard
       entry={entry}
       answering={store.answering.get(entry.id) ?? null}
       respond={(option) => store.decide(entry, option)}
-      reply={(text) => store.send(text, entry.botId)}
+      reply={(text) => (inThread ? store.sendToThread(inThread.thread, inThread.threadId, text) : store.send(text, entry.botId))}
+      sendNow={() => store.steer(entry)}
     />
   )
 }
 
-/** Who wrote a message: their avatar and name in their color, or `name` for a bot on another computer; then, in a
- * conversation, the thread of theirs that wrote it (`from`), which isn't a bot of its own. */
-export function AuthorLabel({ botId, name, from }: { botId?: string | null; name?: string; from?: Entry['data']['fromThread'] }) {
+/** Over a bot's message in a group and on a page: who wrote it, whom it asks, each with how its answer stands until it is
+ * there, and when. */
+function MessageHead({ chat, entry: { data, createdAt } }: { chat: Bot; entry: Entry }) {
+  const tr = useTr()
+  const store = useLiveStore()
+  const peer = chat.conversation?.peer
+  const asked = askedBy(chat, data)
+  return (
+    <HStack gap={8} wrap={asked.length > 0} className="conversation-speaker">
+      <AuthorLabel botId={data.author} from={data.fromThread} name={peer?.id === data.author ? peer?.name : undefined} owned={twoBots(chat)} />
+      {asked.length ? <Text size="subheadline" tone="tertiary">→</Text> : null}
+      {asked.map(({ id, bot, name, state }) => {
+        const side = store.bots.get(bot ?? '')
+        return (
+          <HStack as="span" key={id} gap={4} className="asked-side">
+            {side ? <BotAvatar bot={side} size={18} animated={false} /> : null}
+            <Text size="subheadline" weight="medium" tone="secondary" truncate style={side ? { color: avatarColor(side.avatarColor) } : undefined}>{name ?? tr('A deleted bot')}</Text>
+            {state === 'answered' ? null : <AnswerMark state={state} />}
+          </HStack>
+        )
+      })}
+      {data.fromChat ? <Text size="caption" tone="tertiary">{tr('From main chat')}</Text> : null}
+      <Text size="caption" tone="secondary">{relativeTime.time(createdAt)}</Text>
+    </HStack>
+  )
+}
+
+/** What led to the answer above it, as one line that opens in place. */
+export function StepsLine({ steps }: { steps: Entry[] }) {
+  const tr = useTr()
+  const count = steps.length
+  return (
+    <FoldLine
+      leading
+      label={count === 1 ? tr('1 step') : fill(tr('{count} steps'), { count: String(count) })}
+      onOpen={() => analytics.track({ event: 'conversation_unfolded', what: 'steps', count })}
+    >
+      {nestedSteps(steps).map(({ entry, depth }) => <Nested key={entry.id} depth={depth}><StepRow entry={entry} /></Nested>)}
+    </FoldLine>
+  )
+}
+
+/** Who wrote a message: their avatar and name in their color, or `name` for a bot on another computer. A thread (`from`)
+ * is named by its title under its bot's avatar, with its bot's name after it where `owned`: a page with two bots'. */
+export function AuthorLabel({ botId, name, from, owned = true }: { botId?: string | null; name?: string; from?: Entry['data']['fromThread']; owned?: boolean }) {
   const store = useStore()
   const bot = store.bots.get(botId ?? '') ?? store.bots.get(from?.botId ?? '')
+  const style = bot ? { color: avatarColor(bot.avatarColor) } : undefined
   return (
     <HStack gap={8} className="author-label">
       {bot ? <BotAvatar bot={bot} size={26} animated={false} /> : null}
-      <Text size="subheadline" weight="medium" tone="secondary" truncate style={bot ? { color: avatarColor(bot.avatarColor) } : undefined}>{store.authorName(bot?.id ?? botId, name)}</Text>
-      {from ? <AskingThread from={from} /> : null}
+      {from && !from.titleHidden ? <ThreadName from={from} owner={owned ? bot?.name : undefined} style={style} /> : (
+        <>
+          <Text size="subheadline" weight="medium" tone="secondary" truncate style={style}>{store.authorName(bot?.id ?? botId, name)}</Text>
+          {from ? <HiddenThread from={from} /> : null}
+        </>
+      )}
     </HStack>
   )
 }
@@ -141,25 +208,16 @@ export function AuthorLabel({ botId, name, from }: { botId?: string | null; name
 export function QuoteRow({ quote, className, jumps = false }: { quote: ReplyQuote; className?: string; jumps?: boolean }) {
   const tr = useTr()
   const jump = (from: HTMLElement) => analytics.track({ event: 'quote_opened', found: showMessage(from, quote.id) })
-  const press = jumps
-    ? {
-        role: 'button',
-        tabIndex: 0,
-        title: tr('Show the quoted message'),
-        onClick: (e: React.MouseEvent<HTMLDivElement>) => jump(e.currentTarget),
-        onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
-          if (e.key !== 'Enter' && e.key !== ' ') return
-          e.preventDefault()
-          jump(e.currentTarget)
-        },
-      }
-    : {}
-  return (
-    <HStack gap={6} className={className ?? 'bubble-quote'} {...press}>
+  const style = className ?? 'bubble-quote'
+  const content = (
+    <>
       <Icon name="text.bubble" size={12} color="var(--secondary)" />
       <Text size="footnote" tone="secondary" truncate grow>{`“${messagePreview(quote.text)}”`}</Text>
-    </HStack>
+    </>
   )
+  return jumps
+    ? <Action className={style} title={tr('Show the quoted message')} onClick={(e) => jump(e.currentTarget)}>{content}</Action>
+    : <HStack gap={6} className={style}>{content}</HStack>
 }
 
 /**
@@ -211,10 +269,9 @@ function SessionDivider({ text }: { text: string }) {
   )
 }
 
-const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-
 export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () => void; rewind?: () => void }) {
   const store = useStore()
+  const tr = useTr()
   const [hovering, setHovering] = useState(false)
   const status = entry.data.status
   // A message that didn't go is deleted from its menu, not from a button under it.
@@ -222,7 +279,7 @@ export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () 
   // A picture here has the same menu as the bubble: reactions and Reply, its own copy items in place of Copy.
   const menu: MessageMenu = { items: () => [...(reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []), ...deletes()], reactions: reactionPick(store, entry) }
   return (
-    <div className="message user" title={fullDate.format(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
+    <div className="message user" title={appFormat.dateTime(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
       <div className="message-body">
         {entry.data.attachments?.length ? <AttachmentList attachments={entry.data.attachments} botId={entry.botId} menu={menu} /> : null}
         {entry.data.text || entry.data.replyTo ? (
@@ -230,7 +287,7 @@ export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () 
             className="bubble user selectable"
             reactions={reactionPick(store, entry)}
             items={(selection) => [
-              textCopyItem(entry.data.text, selection),
+              textCopyItem(sentText(entry.data, tr), selection),
               ...(reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []),
               ...(rewind ? [rewindItem(rewind)] : []),
               ...deletes(),
@@ -264,23 +321,43 @@ function UserStatus({ entry, hovering }: { entry: Entry; hovering: boolean }) {
 }
 
 /** `plain` is a message read outside its chat (a reply in a thread): only Copy and a file's own actions, no
- * reactions, Reply or what it did. */
-export function AgentBubble({ entry, openTrace, reply, openArtifact, plain = false }: { entry: Entry; openTrace?: () => void; reply?: () => void; openArtifact?: (artifactId: string) => void; plain?: boolean }) {
+ * reactions or Reply. */
+export function AgentBubble({ entry, reply, openArtifact, plain = false, fold }: {
+  entry: Entry
+  reply?: () => void
+  openArtifact?: (artifactId: string) => void
+  plain?: boolean
+  /** A long message in a conversation between bots: folded to its first lines inside the bubble. */
+  fold?: Fold
+}) {
   const store = useStore()
   const [hovering, setHovering] = useState(false)
   const voiceNote = voiceNoteOf(entry.data)
   const reactions = plain ? undefined : reactionPick(store, entry)
   const rest = (): MenuItem[] => [
     ...(reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []),
-    ...(openTrace ? [{ title: 'Show what it did', icon: 'list.bullet', action: openTrace }] : []),
   ]
-  // A shared picture has the same menu as the bubble: reactions, Reply and what it did, its own items in place of Copy.
+  // A shared picture has the same menu as the bubble: reactions and Reply, its own items in place of Copy.
   // A voice note's player keeps the message's Copy (its text), as on the phones.
   const menu: MessageMenu = { items: rest, reactions }
   const download = (file: SharedFile) => downloadItem(store.fileDownloads.states.get(file.id), () => store.fileDownloads.toggle(store.client, entry.id, file))
   const groupTask = groupTaskOf(entry.data.groupTask)
+  const content = entry.data.artifact ? (
+    <ArtifactCard botId={entry.botId} card={entry.data.artifact} open={() => openArtifact?.(entry.data.artifact!.id)} />
+  ) : voiceNote ? (
+    <>
+      <VoiceNotePlayer entry={entry} file={voiceNote} menu={{ ...menu, items: () => [...messageCopyItems(store, entry), ...rest()] }} />
+      <MarkdownText text={entry.data.text ?? ''} findable />
+    </>
+  ) : entry.data.files?.length ? (
+    <div className="file-message-cards">{entry.data.files.map((file) => <FileDownloadCard key={file.id} entry={entry} file={file} menu={menu} />)}</div>
+  ) : groupTask ? (
+    <GroupTaskMessage task={groupTask} />
+  ) : (
+    <MarkdownText text={entry.data.text ?? ''} findable />
+  )
   return (
-    <div className="message agent" title={fullDate.format(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
+    <div className="message agent" title={appFormat.dateTime(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
       {/* The message the bot answers (`reply_to`), above its bubble. */}
       {entry.data.replyTo ? <QuoteRow quote={entry.data.replyTo} className="bubble-quote agent-quote" jumps /> : null}
       <div className="message-body">
@@ -289,22 +366,11 @@ export function AgentBubble({ entry, openTrace, reply, openArtifact, plain = fal
           reactions={reactions}
           items={(selection) => [...messageCopyItems(store, entry, selection), ...(voiceNote ? [download(voiceNote)] : []), ...rest()]}
         >
-          {entry.data.artifact ? (
-            <ArtifactCard botId={entry.botId} card={entry.data.artifact} open={() => openArtifact?.(entry.data.artifact!.id)} />
-          ) : voiceNote ? (
-            <>
-              <VoiceNotePlayer entry={entry} file={voiceNote} menu={{ ...menu, items: () => [...messageCopyItems(store, entry), ...rest()] }} />
-              <MarkdownText text={entry.data.text ?? ''} findable />
-            </>
-          ) : entry.data.files?.length ? (
-            <div className="file-message-cards">{entry.data.files.map((file) => <FileDownloadCard key={file.id} entry={entry} file={file} menu={menu} />)}</div>
-          ) : groupTask ? (
-            <GroupTaskMessage task={groupTask} />
-          ) : (
-            <MarkdownText text={entry.data.text ?? ''} findable />
-          )}
+          <ReplyAuthor.Provider value={entry.data.author ?? entry.botId}>
+            {fold ? <MessageFold fold={fold}>{content}</MessageFold> : content}
+          </ReplyAuthor.Provider>
         </Bubble>
-        {reactions ? <MessageActions className="trailing" visible={hovering} reactions={reactions} reply={reply} trace={openTrace} copy={messageCopyItems(store, entry)} /> : null}
+        {reactions ? <MessageActions className="trailing" visible={hovering} reactions={reactions} reply={reply} copy={messageCopyItems(store, entry)} /> : null}
       </div>
       <ThreadLine entry={entry} />
     </div>
@@ -389,12 +455,12 @@ export function ReactionsRow({ entry }: { entry: Entry }) {
   return (
     <HStack align="stretch" gap={4}>
       {mine.map((emoji) => (
-        <button key={emoji} className="press reaction-chip" title={fill(tr('Remove {emoji}'), { emoji })} aria-label={fill(tr('Remove reaction {emoji}'), { emoji })} onClick={() => store.react(entry, emoji)}>
+        <Action key={emoji} className="press reaction-chip" title={fill(tr('Remove {emoji}'), { emoji })} aria-label={fill(tr('Remove reaction {emoji}'), { emoji })} onClick={() => store.react(entry, emoji)}>
           <Text size="body">{emoji}</Text>
-        </button>
+        </Action>
       ))}
       {theirs.map(({ emoji, bots }) => {
-        const label = `${bots.map((b) => b.name).join(', ')} reacted ${emoji}`
+        const label = fill(tr('{names} reacted {emoji}'), { names: bots.map((b) => b.name).join(', '), emoji })
         return (
           <HStack key={`bots-${emoji}`} gap={4} className="reaction-chip" title={label} aria-label={label} role="img">
             <Text size="body">{emoji}</Text>
@@ -412,14 +478,13 @@ export function ReactionsRow({ entry }: { entry: Entry }) {
   )
 }
 
-/** Compact actions beside the bubble: a reaction strip, reply, rewind (the user's own), and more (copy, what it did). */
-function MessageActions({ visible, className, reactions, reply, rewind, trace, copy, last = [] }: {
+/** Compact actions beside the bubble: a reaction strip, reply, rewind (the user's own), Copy and any extra actions. */
+function MessageActions({ visible, className, reactions, reply, rewind, copy, last = [] }: {
   visible: boolean
   className: string
   reactions: ReactionPick
   reply?: () => void
   rewind?: () => void
-  trace?: () => void
   /** What its Copy is (`copyItems`). */
   copy: MenuItem[]
   /** Last in its More menu (a failed message's Delete), so the keyboard reaches what the right-click menu has. */
@@ -429,23 +494,32 @@ function MessageActions({ visible, className, reactions, reply, rewind, trace, c
   const [menu, setMenu] = useState<'reactions' | 'more' | null>(null)
   const smile = useRef<HTMLButtonElement>(null)
   const more = useRef<HTMLButtonElement>(null)
-  const shown = visible || menu !== null
+  const direct = copy.length === 1 ? copy[0] : undefined
+  const extra = direct ? last : [...copy, ...last]
+  const [focused, setFocused] = useState(false)
+  const shown = visible || focused || menu !== null
   return (
-    <div className={`message-actions ${className} ${shown ? 'shown' : ''}`} aria-hidden={!shown}>
-      <button ref={smile} className="message-action" title={tr('Add reaction')} aria-label={tr('Add reaction')} onClick={() => setMenu('reactions')}>
+    <div
+      className={`message-actions ${className} ${shown ? 'shown' : ''}`}
+      // Only where the keyboard put it: a clicked button keeps the focus after the pointer left the message.
+      onFocus={(event) => setFocused(event.target.matches(':focus-visible'))}
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false) }}
+    >
+      <Action ref={smile} className="message-action" title={tr('Add reaction')} aria-label={tr('Add reaction')} onClick={() => setMenu('reactions')}>
         <Icon name="face.smiling" size={14} />
-      </button>
+      </Action>
       {reply ? <IconButton title="Reply" icon="arrowshape.turn.up.left" size={26} onClick={reply} /> : null}
       {rewind ? <IconButton {...REWIND_ACTION} size={26} onClick={rewind} /> : null}
-      <button ref={more} className="message-action" title={tr('More message actions')} aria-label={tr('More message actions')} onClick={() => setMenu('more')}>
+      {direct ? <IconButton title={direct.title} icon="square.on.square" size={26} onClick={direct.action} /> : null}
+      {extra.length ? <Action ref={more} className="message-action" title={tr('More message actions')} aria-label={tr('More message actions')} onClick={() => setMenu('more')}>
         <Icon name="ellipsis" size={14} />
-      </button>
+      </Action> : null}
       <AnchoredMenu open={menu === 'reactions'} onClose={() => setMenu(null)} anchor={smile} items={() => []} reactions={reactions} />
       <AnchoredMenu
         open={menu === 'more'}
         onClose={() => setMenu(null)}
         anchor={more}
-        items={() => [...copy, ...(trace ? [{ title: 'Show what it did', icon: 'list.bullet', action: trace }] : []), ...last]}
+        items={() => extra}
       />
     </div>
   )

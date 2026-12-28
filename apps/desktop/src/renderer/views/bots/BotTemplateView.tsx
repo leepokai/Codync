@@ -1,9 +1,11 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useMemo, useState } from 'react'
 import type { BotDraft } from '@shared/models'
 import { Icon } from '../../components/Icon'
 import { ModalHeader } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { ScrollPage } from '../../components/PageFrame'
 import { encodeTemplate } from '../../lib/bot-template'
 import { useTr } from '../../lib/use-language'
 import './bots.css'
@@ -33,7 +35,7 @@ export function BotTemplateView({ draft }: { draft: BotDraft }) {
   return (
     <VStack className="bot-template">
       <ModalHeader icon="square.on.square" title={tr(`Create template`)} subtitle={draft.name} />
-      <VStack gap={16} className="bot-template-body scroll-edges">
+      <ScrollPage gap={16} className="bot-template-body">
         <Text size="body" tone="secondary">{tr(`Copy this bot’s settings to reuse as a template. Conversation history and conversation ID are excluded.`)}</Text>
         <div className="bot-template-code">
           <pre className="selectable">
@@ -42,12 +44,12 @@ export function BotTemplateView({ draft }: { draft: BotDraft }) {
         </div>
         <HStack gap={8}>
           <Text size="caption" tone="secondary" grow>{tr(`Includes workspace preferences and agent configuration.`)}</Text>
-          <button className="press bot-template-copy" onClick={copy}>
+          <Action className="press bot-template-copy" onClick={copy}>
             <Icon key={copied ? 'checkmark' : 'square.on.square'} name={copied ? 'checkmark' : 'square.on.square'} size={13} weight="semibold" className="fade-in" />
             {tr(copied ? 'Copied' : 'Copy template')}
-          </button>
+          </Action>
         </HStack>
-      </VStack>
+      </ScrollPage>
     </VStack>
   )
 }

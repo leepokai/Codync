@@ -364,7 +364,7 @@ for (const [what, args] of [['a PR not in items', { items: 'pr 1', mergePr: [2] 
   check(await run(args, pr).then(() => false, (e) => /mergePr/.test(e.message)), `${what} is refused`)
 }
 // The closing comments are the ones the guide shows, with the judge's sentence in its place.
-const guide = readFileSync(new URL('../../docs/guides/issue-pr-review.md', import.meta.url), 'utf8').replace(/^> ?/gm, '').replace(/\s+/g, ' ')
+const guide = readFileSync(new URL('../../docs/guides/issue-pr-review/outside-pull-requests.md', import.meta.url), 'utf8').replace(/^> ?/gm, '').replace(/\s+/g, ' ')
 x = await run('pr 78', { ...listing, 'judge:': { ...read, ours: { ...ours, worth: false } } })
 const asked = await run('issue 79', { ...pr, 'judge:': feature })
 const declined = asked.results[0].drafts.find(saysNotPlanned)

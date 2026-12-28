@@ -1,18 +1,23 @@
 //! `remote_copy`: a file or a folder from one computer to another, the home computer (no `computer`) or one the bot
 //! may use. Files go one at a time: read whole from where they are (a `get` streams one), written in pieces where
 //! they go (a `put` takes one), each landing at once when its last piece arrives. The home computer's side goes
-//! through the same file ops, so its private places stay out of reach there too.
+//! through the same file ops, so its private places stay out of reach there too, and a sandboxed bot's copy reads and
+//! changes only what its sandbox lets the bot itself.
 
 use super::computers::{self, Row};
-use super::files::{self, Answer, Fence, OpError, PIECE};
+use super::files::{self, Answer, Data, Fence, OpError, PIECE};
 use super::grants::Grant;
 use super::paths;
 use crate::hub::Hub;
 use crate::network::calls::{self, Ask, Cancelling, Op};
+use crate::sandbox;
+use anyhow::Context as _;
 use base64::Engine;
 use codync_network::{CallError, Frame};
+use codync_sandbox::Policy;
 use serde_json::{Value, json};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
 
@@ -45,8 +50,8 @@ fn error(text: impl Into<String>) -> Value {
     json!({"content": [{"type": "text", "text": text.into()}], "isError": true})
 }
 
-/// `remote_copy {from: {computer?, path}, to: {computer?, path}}`, for `owner`.
-pub async fn run(hub: &Hub, owner: &str, session: &str, args: &Value) -> Value {
+/// `remote_copy {from: {computer?, path}, to: {computer?, path}}`, for chat `bot` of `owner`.
+pub async fn run(hub: &Hub, bot: &str, owner: &str, session: &str, args: &Value) -> Value {
     let (from, to) = match (place(hub, owner, &args["from"]), place(hub, owner, &args["to"])) {
         (Ok(from), Ok(to)) => (from, to),
         (Err(e), _) | (_, Err(e)) => return e,
@@ -54,10 +59,14 @@ pub async fn run(hub: &Hub, owner: &str, session: &str, args: &Value) -> Value {
     if matches!((&from.side, &to.side), (Side::Home, Side::Home)) {
         return error("both ends are this computer: copy with your own tools");
     }
-    let copier = Copier { hub, caller: computers::caller(hub, owner, session) };
+    let held = match held(hub, bot).await {
+        Ok(held) => held,
+        Err(why) => return error(format!("{why:#}")),
+    };
+    let copier = Copier { hub, caller: computers::caller(hub, owner, session), held };
     match copier.copy(&from, &to).await {
-        Ok((files, bytes)) => json!({"content": [{"type": "text",
-            "text": format!("copied {files} file(s), {bytes} bytes, from {} to {}", from.named(), to.named())}]}),
+        Ok(Copied { files, bytes, left_out }) => json!({"content": [{"type": "text", "text": format!(
+            "copied {files} file(s), {bytes} bytes, from {} to {}{left_out}", from.named(), to.named())}]}),
         Err(why) => error(format!("copying {} to {}: {why}", from.named(), to.named())),
     }
 }
@@ -76,27 +85,62 @@ fn place(hub: &Hub, owner: &str, given: &Value) -> Result<Place, Value> {
     Ok(Place { side, path: path.to_owned() })
 }
 
+/// What holds the home computer's side of a copy for chat `bot`: its sandbox, none where it runs without one.
+async fn held(hub: &Hub, bot: &str) -> anyhow::Result<Option<Arc<Policy>>> {
+    let cfg = hub.store.bot(bot)?.context("unknown bot")?.config;
+    Ok(sandbox::copier(&hub.store, &cfg).await?.map(Arc::new))
+}
+
+/// What a file op does to the home computer's file it names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Does {
+    Read,
+    Change,
+}
+
+impl Does {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Change => "change",
+        }
+    }
+}
+
 /// The home computer's side of a copy: the same fence as a grant of `root` alone.
 fn home_grant(root: &Path) -> Grant {
     let folder = paths::real(root).to_string_lossy().into_owned();
     Grant { files: true, folders: vec![folder], ..Grant::default() }
 }
 
-/// Runs a file op on the home computer, as another computer's would.
-async fn home_op(root: &Path, op: fn(&Fence, &Value) -> Result<Answer, OpError>, args: Value) -> Result<Value, String> {
-    let grant = home_grant(root);
-    let done = tokio::task::spawn_blocking(move || op(&Fence::new(&grant), &args)).await;
-    match done {
-        Ok(Ok(answer)) => Ok(answer.result),
-        Ok(Err(OpError::Refused(_, why))) => Err(why),
-        Ok(Err(OpError::Failed(e))) => Err(format!("{e:#}")),
-        Err(e) => Err(e.to_string()),
+/// What a copy moved, and a sentence on what it left out (empty when it left nothing).
+#[derive(Debug)]
+struct Copied {
+    files: usize,
+    bytes: u64,
+    left_out: String,
+}
+
+/// Tells the agent what `listed` (a `list`'s answer) left out of the folder (a single file leaves nothing out).
+fn left_out(listed: &Value) -> String {
+    let left = &listed["leftOut"];
+    let first: Vec<&str> = left["first"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let count = left["count"].as_u64().unwrap_or(0);
+    if count == 0 {
+        return String::new();
     }
+    let more = if count > first.len() as u64 { ", …" } else { "" };
+    format!(
+        ". Left out {count} git-ignored entries, links or .git: {}{more}. Copy any you need but .git by its own path",
+        first.join(", ")
+    )
 }
 
 struct Copier<'a> {
     hub: &'a Hub,
     caller: codync_network::Caller,
+    /// The sandbox of the bot it is for ([`held`]).
+    held: Option<Arc<Policy>>,
 }
 
 impl Copier<'_> {
@@ -105,10 +149,32 @@ impl Copier<'_> {
         calls::ask(self.hub, &row.computer, ask).await.map(|(v, _)| v).map_err(|e| e.to_string())
     }
 
-    /// Copies every file `from` holds to `to`: how many and how many bytes.
-    async fn copy(&self, from: &Place, to: &Place) -> Result<(usize, u64), String> {
+    /// Runs a file op on the home computer, as another computer's would, where the bot's sandbox lets it.
+    async fn at_home(
+        &self,
+        root: &str,
+        does: Does,
+        op: fn(&Fence, &Value) -> Result<Answer, OpError>,
+        args: Value,
+    ) -> Result<Answer, String> {
+        let (grant, held) = (home_grant(Path::new(root)), self.held.clone());
+        let done = tokio::task::spawn_blocking(move || op(&Fence { held, ..Fence::new(&grant) }, &args)).await;
+        match done.map_err(|e| e.to_string())? {
+            Ok(answer) => Ok(answer),
+            Err(OpError::Refused(refusal, why)) => {
+                if refusal == paths::Refusal::Sandbox {
+                    crate::analytics::remote_copy_held(self.hub, does);
+                }
+                Err(why)
+            }
+            Err(OpError::Failed(e)) => Err(format!("{e:#}")),
+        }
+    }
+
+    /// Copies the files `from` lists to `to`.
+    async fn copy(&self, from: &Place, to: &Place) -> Result<Copied, String> {
         let listed = match &from.side {
-            Side::Home => home_op(Path::new(&from.path), files::list, json!({"path": from.path})).await?,
+            Side::Home => self.at_home(&from.path, Does::Read, files::list, json!({"path": from.path})).await?.result,
             Side::Remote(row) => self.ask(row, Op::List, json!({"path": from.path})).await?,
         };
         let files: Vec<(String, u64)> = listed["files"]
@@ -139,7 +205,7 @@ impl Copier<'_> {
             sink.finish().await?;
             bytes += sink.offset;
         }
-        Ok((files.len(), bytes))
+        Ok(Copied { files: files.len(), bytes, left_out: left_out(&listed) })
     }
 
     /// Reads file `source` on `from`'s side into `sink`.
@@ -147,11 +213,12 @@ impl Copier<'_> {
         match &from.side {
             Side::Home => {
                 // The same check a home `get` makes: inside the copied folder, nothing private.
-                let checked = home_op(Path::new(&from.path), files::get, json!({"path": source})).await?;
-                if checked["size"].as_u64() != Some(size) {
+                let checked = self.at_home(&from.path, Does::Read, files::get, json!({"path": source})).await?;
+                let Data::File(path) = checked.data else { return Err(format!("{source} isn't a file")) };
+                if checked.result["size"].as_u64() != Some(size) {
                     return Err(format!("{source} changed while it was copied"));
                 }
-                let mut file = tokio::fs::File::open(source).await.map_err(|e| e.to_string())?;
+                let mut file = crate::opened::stream(path).await.map_err(|e| format!("{e:#}"))?;
                 let mut buf = vec![0; PIECE];
                 loop {
                     let n = file.read(&mut buf).await.map_err(|e| e.to_string())?;
@@ -224,7 +291,9 @@ impl Sink<'_> {
 
     async fn send(&self, args: Value) -> Result<Value, String> {
         match &self.to.side {
-            Side::Home => home_op(Path::new(&self.to.path), files::put, args).await,
+            Side::Home => {
+                self.copier.at_home(&self.to.path, Does::Change, files::put, args).await.map(|answer| answer.result)
+            }
             Side::Remote(row) => self.copier.ask(row, Op::Put, args).await,
         }
     }
@@ -253,10 +322,10 @@ mod tests {
         std::fs::create_dir_all(from.join("web")).expect("made");
         std::fs::write(from.join("big.bin"), &big).expect("written");
         std::fs::write(from.join("web/index.html"), "<p>hi</p>").expect("written");
-        let copier = Copier { hub: &hub, caller: computers::caller(&hub, "lead", "") };
+        let copier = Copier { hub: &hub, caller: computers::caller(&hub, "lead", ""), held: None };
         let place = |p: &Path| Place { side: Side::Home, path: p.to_string_lossy().into_owned() };
-        let (files, bytes) = copier.copy(&place(&from), &place(&to)).await.expect("copied");
-        assert_eq!((files, bytes), (2, big.len() as u64 + 9));
+        let copied = copier.copy(&place(&from), &place(&to)).await.expect("copied");
+        assert_eq!((copied.files, copied.bytes, copied.left_out.as_str()), (2, big.len() as u64 + 9, ""));
         assert_eq!(std::fs::read(to.join("big.bin")).expect("read"), big);
         assert_eq!(std::fs::read_to_string(to.join("web/index.html")).expect("read"), "<p>hi</p>");
         let partial = std::fs::read_dir(&to)
@@ -267,12 +336,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_copy_of_a_folder_that_isnt_there_fails_instead_of_copying_nothing() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let copier = Copier { hub: &hub, caller: computers::caller(&hub, "lead", ""), held: None };
+        let place = |p: &Path| Place { side: Side::Home, path: p.to_string_lossy().into_owned() };
+        let from = folder().join("missing");
+        let why = copier.copy(&place(&from), &place(&folder().join("copy"))).await.expect_err("nothing to copy");
+        assert!(why.contains("missing"), "{why}");
+    }
+
+    /// Links are followed before the sandbox is asked, and `..` never names a way out of the copied folder.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_sandboxed_bots_copy_stays_where_its_sandbox_lets_it() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let base = folder();
+        for dir in ["given", "open", "hidden", "other"] {
+            std::fs::create_dir_all(base.join(dir)).expect("made");
+        }
+        std::fs::write(base.join("given/a.txt"), "a").expect("written");
+        std::fs::write(base.join("hidden/key"), "key").expect("written");
+        std::os::unix::fs::symlink(base.join("hidden/key"), base.join("given/link")).expect("linked");
+        std::os::unix::fs::symlink(base.join("other"), base.join("open/link")).expect("linked");
+        let policy =
+            Policy::default().write(base.join("open")).lock(base.join("open/.envrc")).hide(base.join("hidden"));
+        let held = Some(Arc::new(policy));
+        let copier = Copier { hub: &hub, caller: computers::caller(&hub, "lead", ""), held };
+        let copy = async |from: &str, to: &str| {
+            let place = |p: &str| Place { side: Side::Home, path: format!("{}/{p}", base.display()) };
+            copier.copy(&place(from), &place(to)).await.map(|c| c.files)
+        };
+        assert_eq!(copy("given/a.txt", "open/new/a.txt").await, Ok(1));
+        for (from, says) in [
+            ("hidden/key", "sandbox can read"),
+            ("given/link", "sandbox can read"),
+            ("hidden", "sandbox can read"),
+            ("given/../hidden/key", "without `..`"),
+        ] {
+            let why = copy(from, "open/key").await.expect_err(from);
+            assert!(why.contains(says), "{from}: {why}");
+        }
+        for to in ["other/a.txt", "open/link/a.txt", "open/.envrc", "open/../other/a.txt"] {
+            assert!(copy("given/a.txt", to).await.is_err(), "{to}");
+        }
+        assert!(!base.join("open/key").exists() && !base.join("open/.envrc").exists());
+        assert_eq!(std::fs::read_dir(base.join("other")).expect("listed").count(), 0, "nothing left there");
+        std::fs::remove_dir_all(base).expect("cleaned");
+    }
+
+    #[test]
+    fn a_copy_says_what_it_left_out() {
+        assert_eq!(left_out(&json!({"files": []})), "", "a single file");
+        let said = left_out(&json!({"leftOut": {"count": 3, "first": [".env", "dist"]}}));
+        assert!(said.contains("3 git-ignored entries") && said.contains(".env, dist, …"), "{said}");
+    }
+
+    #[tokio::test]
     async fn a_copy_between_two_places_here_is_left_to_the_agents_own_tools() {
         let hub = crate::chat::calls::context::tests::hub();
         let args = json!({"from": {"path": "/a"}, "to": {"path": "/b"}});
-        let answer = run(&hub, "lead", "", &args).await;
+        let answer = run(&hub, "lead", "lead", "", &args).await;
         assert_eq!(answer["isError"], true);
-        let mixed = run(&hub, "lead", "", &json!({"from": {"path": "vps:/a"}, "to": {"path": "/b"}})).await;
+        let mixed = run(&hub, "lead", "lead", "", &json!({"from": {"path": "vps:/a"}, "to": {"path": "/b"}})).await;
         assert!(mixed["content"][0]["text"].as_str().is_some_and(|t| t.contains("names a computer")), "{mixed}");
     }
 }

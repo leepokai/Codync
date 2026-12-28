@@ -14,40 +14,39 @@ import org.junit.Test
 
 class MessageMenuTest {
     @Test fun `a picture's message menu has Copy image and Copy name where Copy was`() {
-        val menu = MessageMenu(ReactionPick(emptyList(), emptyList()) {}, reply = {}, trace = {})
-        assertEquals(listOf("Copy image", "Copy name", "Reply", "Show what it did"), menu.items(imageCopyItems({}, {})).map { it.title })
+        val menu = MessageMenu(ReactionPick(emptyList(), emptyList()) {}, reply = {})
+        assertEquals(listOf("Copy image", "Copy name", "Reply"), menu.items(imageCopyItems({}, {})).map { it.title })
     }
 
-    @Test fun `in the viewer Reply and Show what it did close it first`() {
+    @Test fun `in the viewer Reply closes it first`() {
         val done = mutableListOf<String>()
-        val menu = MessageMenu(ReactionPick(emptyList(), emptyList()) {}, reply = { done += "reply" }, trace = { done += "trace" })
+        val menu = MessageMenu(ReactionPick(emptyList(), emptyList()) {}, reply = { done += "reply" })
         val items = menu.items(imageCopyItems({ done += "copy" }, {}), leave = { done += "close" })
         items.forEach { it.action() }
-        assertEquals(listOf("copy", "close", "reply", "close", "trace"), done)
+        assertEquals(listOf("copy", "close", "reply"), done)
     }
 
     @Test fun `a message's text offers Select Text right after Copy`() {
         val opened = mutableListOf<String>()
-        val menu = MessageMenu(ReactionPick(emptyList(), emptyList()) {}, reply = {}, trace = {}, selectText = { opened += "select" })
+        val menu = MessageMenu(ReactionPick(emptyList(), emptyList()) {}, reply = {}, selectText = { opened += "select" })
         val items = menu.textItems(MenuItem("Copy") {}, listOf(MenuItem("Download") {}))
-        assertEquals(listOf("Copy", "Select Text", "Download", "Reply", "Show what it did"), items.map { it.title })
+        assertEquals(listOf("Copy", "Select Text", "Download", "Reply"), items.map { it.title })
         items[1].action()
         assertEquals(listOf("select"), opened)
         // A picture's menu has none, nor a row that doesn't offer it.
-        assertEquals(listOf("Copy image", "Copy name", "Reply", "Show what it did"), menu.items(imageCopyItems({}, {})).map { it.title })
-        val plain = MessageMenu(ReactionPick(emptyList(), emptyList()) {}, reply = null, trace = null)
+        assertEquals(listOf("Copy image", "Copy name", "Reply"), menu.items(imageCopyItems({}, {})).map { it.title })
+        val plain = MessageMenu(ReactionPick(emptyList(), emptyList()) {}, reply = null)
         assertEquals(listOf("Copy"), plain.textItems(MenuItem("Copy") {}).map { it.title })
     }
 
-    @Test fun `Select Text goes where Reply does on a message with text of its own`() {
+    @Test fun `every message with text of its own offers Select Text, also where it takes no reply`() {
         fun entry(text: String, artifact: Boolean = false) = Entry("e", 1, "b", rev = 1, kind = "agent", data = buildJsonObject {
             put("text", text); put("final", true)
             if (artifact) put("artifact", buildJsonObject { put("id", "a1"); put("title", "Plan") })
         })
-        assertTrue(MessageMenu.offersSelectText(entry("Step one."), replyable = true))
-        assertFalse(MessageMenu.offersSelectText(entry("Step one."), replyable = false))
-        assertFalse(MessageMenu.offersSelectText(entry("  "), replyable = true))
-        assertFalse(MessageMenu.offersSelectText(entry("Plan", artifact = true), replyable = true))
+        assertTrue(MessageMenu.offersSelectText(entry("Step one.")))
+        assertFalse(MessageMenu.offersSelectText(entry("  ")))
+        assertFalse(MessageMenu.offersSelectText(entry("Plan", artifact = true)))
     }
 
     @Test fun `Select Text waits for the computer's hello`() {
@@ -55,10 +54,5 @@ class MessageMenuTest {
         assertTrue(host(VersionMismatch.MIN_HOST).supportsReplyPart)
         assertFalse(host(null).supportsReplyPart)
         assertFalse("a host below MIN_HOST would drop the part", host("2.48.0").supportsReplyPart)
-    }
-
-    @Test fun `a sent message has no Show what it did`() {
-        val menu = MessageMenu(ReactionPick(emptyList(), emptyList()) {}, reply = {}, trace = null)
-        assertEquals(listOf("Copy image", "Copy name", "Reply"), menu.items(imageCopyItems({}, {})).map { it.title })
     }
 }

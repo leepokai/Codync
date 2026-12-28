@@ -1,13 +1,14 @@
 package com.codync.android
 
+import android.icu.text.DisplayContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -65,7 +66,7 @@ private const val ACCOUNT_ROWS = 3
         when (load) {
             McpLoad.Loading -> row { McpSkeleton() }
             McpLoad.Failed -> row {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                     Text(tr("Couldn't load this login's connectors."), Modifier.weight(1f), style = Type.footnote, color = Palette.danger)
                     LinkButton("Refresh", style = Type.footnote, action = refresh)
                 }
@@ -107,10 +108,10 @@ private fun CardRows.sharedRows(shared: List<McpServer>, revealed: String?, togg
 
 private fun CardRows.footerRow(load: McpLoad.Loaded, refresh: () -> Unit) {
     row {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s6), itemVerticalAlignment = Alignment.CenterVertically) {
                 if (load.status.checkedAt > 0) {
-                    Text(tr("Checked {time}").replace("{time}", relativeDate(load.status.checkedAt)) + " ·", style = Type.caption, color = Palette.tertiary)
+                    Text(tr("Checked {time}").replace("{time}", appFormat().ago(load.status.checkedAt, DisplayContext.CAPITALIZATION_FOR_MIDDLE_OF_SENTENCE)) + " ·", style = Type.caption, color = Palette.tertiary)
                 }
                 if (load.refreshing) Spinner(12.dp) else LinkButton("Refresh", style = Type.caption, color = Palette.secondary, action = refresh)
             }
@@ -122,14 +123,15 @@ private fun CardRows.footerRow(load: McpLoad.Loaded, refresh: () -> Unit) {
 private fun CardRows.serverRow(server: McpServer, key: String, revealed: String?, toggle: (String) -> Unit) {
     val hasReason = server.reason.isNotBlank()
     row(onClick = if (hasReason) ({ toggle(key) }) else null) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(server.name, Modifier.weight(1f), style = Type.subheadline.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+            WordsRow(gap = Space.s10, words = {
+                Text(server.name, style = Type.subheadline.semibold, color = Palette.text, maxLines = 1)
+            }) {
                 val (label, color) = stateText(server.state)
-                Text(tr(label), style = Type.footnote, color = color, maxLines = 1)
+                Text(tr(label), style = Type.footnote, color = color)
             }
             if (server.detail.isNotBlank()) Text(server.detail, style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (hasReason && revealed == key) Text(server.reason, style = Type.caption, color = Palette.secondary)
+            if (hasReason && revealed == key) Text(tr(server.reason), style = Type.caption, color = Palette.secondary)
         }
     }
 }
@@ -143,7 +145,7 @@ private fun CardRows.serverRow(server: McpServer, key: String, revealed: String?
 }
 
 @Composable private fun McpSkeleton() {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s14)) {
         repeat(3) { Box(Modifier.size(if (it == 1) 140.dp else 190.dp, 12.dp).clip(Capsule()).background(Palette.bubbleAgent)) }
     }
 }

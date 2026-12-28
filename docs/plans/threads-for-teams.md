@@ -1,9 +1,21 @@
+---
+description: "Read before you bring reply threads back for the team plan: what they were and where their code is."
+---
+
 # Threads, kept for the team plan
 
 Reply threads (Slack's "reply in thread") gave way to quote replies in 2.20.1: a reply is now a
 message in the chat that quotes the one it answers ([groups and replies](../features/groups-and-replies.md)).
 The team plan may bring threads back, so this page records what they were and where their code is. The word
 now names something else: a [thread](../features/work.md) is where a bot does a task away from its chat.
+
+## Contents
+
+- [Getting the code back](#getting-the-code-back)
+- [What threads were](#what-threads-were)
+- [Session fork, as it was implemented](#session-fork-as-it-was-implemented)
+- [Where it lived (at `ecc955018da2`)](#where-it-lived-at-ecc955018da2)
+- [Worth reusing for teams](#worth-reusing-for-teams)
 
 ## Getting the code back
 

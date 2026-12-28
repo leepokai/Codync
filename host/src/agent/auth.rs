@@ -14,6 +14,7 @@
 //!   environment on every launch (on a Codync Cloud computer, provider keys through its keeper: `proxied`).
 
 use crate::LockExt;
+use crate::hub::Hub;
 use crate::keeper::client::Grants;
 use crate::remote::managed::is_managed;
 use crate::store::Store;
@@ -25,7 +26,7 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc;
 
@@ -143,6 +144,18 @@ pub(crate) fn env_without(store: &Store, slot: &str, skip: &[&str]) -> Result<(V
     Ok((env, grants))
 }
 
+/// The variables saved for `backend`, for a sign-in check of its default login (`None`: some are, in a vault that is
+/// closed or can't be read).
+pub fn saved_vars(store: &Store, backend: &str) -> Option<Vec<(String, String)>> {
+    match visible(store, &env_slot(backend)) {
+        Ok(vars) => Some(vars.into_iter().collect()),
+        Err(e) => {
+            tracing::info!(backend, error = format!("{e:#}"), "checking the sign-in without the saved variables");
+            None
+        }
+    }
+}
+
 /// One saved value its agent reads as is (a folder, such as `CODEX_HOME`); never a proxied key.
 pub fn saved_value(store: &Store, backend: &str, name: &str) -> Result<Option<String>> {
     slot_value(store, &env_slot(backend), name)
@@ -193,18 +206,17 @@ pub fn launch_reads_vault(store: &Store, backend: &str, login_profile: Option<&s
         || crate::agent::login_profiles::reads_vault(store, backend, login_profile))
 }
 
-/// Whether [`launch_env`] sets variable `name`, answered from the saved names alone (no vault, no grant).
-pub fn launch_sets(store: &Store, backend: &str, login_profile: Option<&str>, name: &str) -> bool {
-    !launch_sets_of(store, backend, login_profile, &[name]).is_empty()
+/// Opens the vault where [`launch_env`] reads it: a restarted host keeps it closed until something opens it, and an
+/// agent with saved keys can't start before (#1370).
+pub async fn open_vault(hub: &Arc<Hub>, backend: &str, login_profile: Option<&str>) -> Result<()> {
+    if launch_reads_vault(&hub.store, backend, login_profile)? {
+        crate::market::vault::unlock(hub.clone()).await?;
+    }
+    Ok(())
 }
 
-/// Which of `names` [`launch_env`] sets, as [`launch_sets`] answers for each, the saved names read once.
-pub fn launch_sets_of<'a>(
-    store: &Store,
-    backend: &str,
-    login_profile: Option<&str>,
-    names: &[&'a str],
-) -> Vec<&'a str> {
+/// Which of `names` [`launch_env`] sets, answered from the saved names alone (no vault, no grant), read once.
+pub fn launch_sets<'a>(store: &Store, backend: &str, login_profile: Option<&str>, names: &[&'a str]) -> Vec<&'a str> {
     let saved = saved_env(store, backend).unwrap_or_default();
     let in_saved = |name: &str| saved.iter().any(|k| k == name);
     let own = crate::agent::login_profiles::vars(store, backend, login_profile);
@@ -259,11 +271,7 @@ pub fn not_downloaded(error: &anyhow::Error) -> bool {
 
 async fn checked(store: &Store, backend: &str, fetch: Fetch) -> Result<Value> {
     let mut status = probe(store, backend, fetch).await?;
-    // Where a session proves nothing, a check that can't tell keeps what the last sign-in showed.
-    if status.signed_in.is_none() && !backends::session_proves_sign_in(backend) {
-        status.signed_in = backends::signed_in(backend);
-    }
-    status.signed_in = backends::apply_prompt_refusal(backend, status.signed_in);
+    status.signed_in = settled(backend, status.signed_in, &saved_vars(store, backend).unwrap_or_default()).await;
     backends::set_signed_in(backend, status.signed_in);
     CHECKED.locked().insert(backend.to_owned(), status.clone());
     let mut v = serde_json::to_value(&status)?;
@@ -271,6 +279,14 @@ async fn checked(store: &Store, backend: &str, fetch: Fetch) -> Result<Value> {
     // Codync's own sign-in command (phone-friendly device flows where the CLI has one).
     v["login"] = json!(backends::login_available(backend));
     Ok(v)
+}
+
+/// What a check that found `probe` shows, on the variables `env` saved for `backend`.
+async fn settled(backend: &str, probe: Option<bool>, env: &[(String, String)]) -> Option<bool> {
+    // Only what the agent said ends a refusal, so the remembered answer comes after it.
+    let status = backends::apply_prompt_refusal(backend, probe, env).await;
+    // Where a session proves nothing, a check that can't tell keeps what the last sign-in showed.
+    if status.is_none() && !backends::session_proves_sign_in(backend) { backends::signed_in(backend) } else { status }
 }
 
 async fn probe(store: &Store, backend: &str, fetch: Fetch) -> Result<Status> {
@@ -370,6 +386,41 @@ mod tests {
         // No report and no CLI check: it can't tell, and still opens no session.
         assert_eq!(login_without_session(&reports, &mut rx, "x", &[]).await, ControlFlow::Break(None));
         assert_eq!(login_without_session(&json!({}), &mut rx, "x", &[]).await, ControlFlow::Continue(()));
+    }
+
+    #[tokio::test]
+    async fn a_check_that_cant_tell_leaves_a_refused_login_signed_out() {
+        // As a prompt refused for auth leaves it.
+        backends::set_signed_in("workbuddy", Some(false));
+        backends::note_prompt_refused("workbuddy", &[]);
+        assert_eq!(settled("workbuddy", None, &[]).await, Some(false), "what the last sign-in showed");
+        assert_eq!(settled("workbuddy", Some(true), &[]).await, Some(false), "still the login that was refused");
+        backends::clear_prompt_refused("workbuddy");
+        assert_eq!(settled("workbuddy", Some(true), &[]).await, Some(true));
+        backends::set_signed_in("workbuddy", None);
+    }
+
+    /// The `WorkBuddy` app reads the same file: a sign-in that never came about must not sign it out (#369).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_failed_sign_in_leaves_workbuddys_saved_session_in_place() {
+        crate::agent::init_runtime();
+        if backends::launch_candidates("workbuddy").is_ok_and(|found| !found.is_empty()) {
+            return; // the real app is here: its sign-in would open a browser
+        }
+        let home = dirs::home_dir().unwrap();
+        // This writes the file WorkBuddy's login is in, so never in the real home.
+        assert_eq!(std::env::var_os("CODYNC_TEST_HOME").as_deref(), Some(home.as_os_str()), "run by temp-home.mjs");
+        let base = if cfg!(target_os = "macos") { "Library/Application Support" } else { ".local/share" };
+        let dir = home.join(base).join("CodeBuddyExtension/Data/Public/auth");
+        std::fs::create_dir_all(&dir).unwrap();
+        let live = dir.join("workbuddy-desktop.info");
+        std::fs::write(&live, "session").unwrap();
+        let hub = crate::chat::calls::context::tests::hub();
+        assert!(authenticate(&hub, "workbuddy", "browser").await.is_err(), "WorkBuddy isn't installed");
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        assert_eq!(left, ["workbuddy-desktop.info"]);
+        assert_eq!(std::fs::read_to_string(&live).unwrap(), "session");
     }
 
     #[test]

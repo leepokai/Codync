@@ -105,6 +105,32 @@ assert gate.ci([gone, prove_run(second, "SKIPPED", "37:37", name="other")], {sec
 for conclusion in sorted(gate.FAILED - {"CANCELLED"}):
     assert gate.ci([prove_run(first, conclusion, "37:09", name="proven"), skip], {second}) == ("fail", ["proven"]), conclusion
 
+# PR validation reads the title and description its event carried (#1503: failed, the description fixed, passed, and the
+# gate stayed red until the next push): its newest run on the head is the answer, also over an older one rerun after it.
+def validation(run, conclusion, done, name="validation"):
+    return prove_run(run, conclusion, done, name=name, workflow="PR validation")
+
+
+for conclusion in sorted(gate.FAILED):
+    old = validation(51187048687, conclusion, "31:20")
+    assert gate.ci([old]) == ("fail", ["validation"]), conclusion
+    assert gate.ci([old, validation(51189042537, "SUCCESS", "53:10")]) == ("pass", []), conclusion
+    assert gate.ci([{**old, "completedAt": "2026-12-15T04:59:00Z"}, validation(51189042537, "SUCCESS", "53:10")]) == ("pass", []), conclusion
+    # A newer run that failed is red, whatever an older one said; one still going is waited for.
+    assert gate.ci([validation(51187048687, "SUCCESS", "31:20"), validation(51189042537, conclusion, "53:10")]) == ("fail", ["validation"]), conclusion
+    assert gate.ci([old, validation(51189042537, "", "53:10")])[0] == "pending", conclusion
+    # Another job's success says nothing about this one.
+    assert gate.ci([old, validation(51189042537, "SUCCESS", "53:10", name="outside-files")]) == ("fail", ["validation"]), conclusion
+# The repository lint reads the description too (its `manual-behind` takes a reason there).
+lint = prove_run(1, "FAILURE", "31:20", name="lint", workflow="Repository lint")
+assert gate.ci([lint]) == ("fail", ["lint"])
+assert gate.ci([lint, prove_run(2, "SUCCESS", "31:40", name="lint", workflow="Repository lint")]) == ("pass", [])
+assert gate.ci([lint, prove_run(2, "FAILURE", "31:40", name="lint", workflow="Repository lint")]) == ("fail", ["lint", "lint"])
+# The newest run's three jobs after a cancelled one: `to-dev` is skipped on every pull request but Dependabot's into main.
+jobs = ("validation", "outside-files", "to-dev")
+assert gate.ci([validation(1, "CANCELLED", "31:20", name=n) for n in jobs]
+               + [validation(2, "SKIPPED" if n == "to-dev" else "SUCCESS", "31:40", name=n) for n in jobs], {2}) == ("pass", [])
+
 # A release pull request needs the iPhone's macOS checks and the upstream agent check passed; one into dev never waits for them.
 kit = {"__typename": "CheckRun", "workflowName": "iOS Kit", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}
 shards = [{**kit, "workflowName": "iOS e2e", "name": f"iPhone simulator · {i} of 3"} for i in (1, 2, 3)]
@@ -176,17 +202,18 @@ for body, by in ((GREPTILE_P1, "greptile-apps"), (CODEX_P1, "chatgpt-codex-conne
     assert why(thread(body, (ME, "Fixed in 1a2b3c4: guard"), by=by)) == []
     assert why(thread(body, (ME, "False positive: a.py:3 checks it"), by=by)) == []
 assert why(thread(GREPTILE_P1, (ME, "Fixed in the next push")))[0].startswith("no reply starting")
-# The Claude review's threads, exactly as tools/claude-review.py writes them: a P1 ends fixed or shown wrong, a
-# pre-existing bug (not the change's) needs a reply and the resolve. Its nits are no thread but lines of the review
-# that marks the commit, which the gate never reads, so they hold no merge.
+# The Claude review's threads, exactly as tools/claude-review.py writes them: a P1 ends fixed or shown wrong; a P2 and
+# a pre-existing bug (not the change's) hold the merge until each has a reply, the fix or why not, and is resolved. Its
+# nits are no thread but lines of the review that marks the commit, which the gate never reads, so they hold no merge.
 spec = importlib.util.spec_from_file_location("review", pathlib.Path(__file__).with_name("claude-review.py"))
 review = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(review)
 claude = lambda severity: review.text({"severity": severity, "trigger": "t", "body": "b"})
 assert why(thread(claude("P1"), (ME, "won't fix, rare"), by="github-actions"))[0].startswith("no reply starting")
 assert why(thread(claude("pre_existing"), (ME, "filed #1"), by="github-actions")) == []
-assert [f["severity"] for f in gate.unhandled([thread(claude(s), by="github-actions") for s in ("pre_existing", "P1")], [])] == ["P1", "P2"]
-nits = review.summary([{"severity": "nit", "path": "a.rs", "line": 9, "trigger": "t", "body": "b"}], "a" * 40, "x", 1, True)
+assert why(thread(claude("P2"), (ME, "stays: the host answers within a second, a.rs:9"), by="github-actions")) == []
+assert [f["severity"] for f in gate.unhandled([thread(claude(s), by="github-actions") for s in ("pre_existing", "P2", "P1")], [])] == ["P1", "P2", "P2"]
+nits = review.summary([{"severity": "nit", "path": "a.rs", "line": 9, "trigger": "t", "body": "b"}], "a" * 40, "x", 1)
 assert "1 nit(s) below" in nits and gate.unhandled([], [{"user": {"login": "github-actions[bot]"}, "body": nits,
                                                          "html_url": "https://x/pull/1#pullrequestreview-1"}]) == []
 found = gate.unhandled([thread(GREPTILE_P2), thread(CODEX_P1, by="chatgpt-codex-connector")], [])
@@ -212,6 +239,17 @@ assert gate.unhandled([], [comment(f"{gate.OUTSIDE}\nsomething new")])[0]["url"]
 assert gate.unhandled([], [comment(outside["body"], "someone")]) == []
 
 
+# Screens CI found changed are named until a person says why these very changes were made; the newest pictures count.
+CI_USER = "github-actions[bot]"
+listed = comment("<!-- ui-screenshots desktop:0123456789ab android:ba9876543210 -->\n### Desktop", CI_USER)
+assert gate.unexplained([]) == [] == gate.unexplained([comment("<!-- ui-screenshots -->\nNo screen changed.", CI_USER)])
+assert gate.unexplained([listed]) == ["android", "desktop"]
+assert gate.unexplained([listed, comment("<!-- ui-screenshots-explained desktop:0123456789ab -->\nWhy", ME)]) == ["android"]
+assert gate.unexplained([listed, comment("<!-- ui-screenshots-explained desktop:aaaaaaaaaaaa android:ba9876543210 -->", ME)]) == ["desktop"]
+assert gate.unexplained([comment(listed["body"], ME), listed, comment("<!-- ui-screenshots-explained desktop:0123456789ab -->", CI_USER)]) == ["android", "desktop"]
+assert gate.unexplained([comment("quoted: <!-- ui-screenshots desktop:0123456789ab -->", CI_USER)]) == []
+
+
 def codex(status, login="chatgpt-codex-connector[bot]"):
     return comment('<!-- codex-review-state:v1 {"code_review":{"status":"%s"}} -->' % status, login)
 
@@ -224,17 +262,17 @@ assert not gate.codex_pending([codex("running"), codex("completed")])
 assert not gate.codex_pending([codex("failed")])
 
 now = datetime.datetime(2026, 1, 1, 12, tzinfo=datetime.timezone.utc)
-assert gate.waited_out([{"created_at": "2026-01-01T11:59:00Z"}, {"created_at": "2026-01-01T11:00:00Z"}], now)
-assert not gate.waited_out([{"created_at": "2026-01-01T11:45:00Z"}], now)
-assert not gate.waited_out([], now)
+assert gate.waited_out("2026-01-01T11:00:00Z", now)
+assert not gate.waited_out("2026-01-01T11:45:00Z", now)
+assert not gate.waited_out(None, now)
 
 # Sensitive paths need 5/5 into dev; a release into main keeps 4/5.
 for path in (".github/workflows/host.yml", "host/crates/agent/.github/workflows/ci.yml", "cloud/src/index.ts",
              "relay/src/fcm.ts", "host/src/remote/crypto.rs", "apps/desktop/src/main/channel/crypto.ts",
              "apps/ios/Kit/Sources/CodyncKit/Client/RelayCrypto.swift", "host/src/agent/auth/proxied.rs",
              "host/crates/agent/src/acp/auth.rs", "host/src/market/oauth/device.rs", "host/src/market/vault.rs",
-             "tools/pr-gate.py", "tools/untrusted-vm.py", "tools/pr-security-scan.py", "docs/guides/security-check.md",
-             "tools/security-scan.py", "tools/semgrep/capabilities.yml", ".semgrepignore", ".gitleaks.toml",
+             "tools/pr-gate.py", "tools/untrusted-vm.py", "tools/pr-security-scan.py", "docs/guides/security-check.md", "docs/guides/security-check/outside-code.md",
+             "tools/security-scan.py", "tools/swift-plugins.json", "tools/trust-swift-plugins.py", "tools/semgrep/capabilities.yml", ".semgrepignore", ".gitleaks.toml",
              ".env.production.example", "apps/ios/NotificationService/NotificationService.swift", ".greptile/config.json", "REVIEW.md",
              "apps/android/core/src/main/kotlin/com/codync/android/core/EncryptedChannel.kt"):
     assert gate.sensitive([path]) == [path], path
@@ -246,7 +284,7 @@ assert gate.min_score("main", ["cloud/x"]) == 4
 
 base = {"head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "awaiting_approval": [], "missing": [],
         "approved": [], "proven": False, "require_proven": False, "require_score": False, "greptile": {"score": 4, "commit": head, "current": True, "out_of_credits": None}, "min_score": 4, "unhandled": [],
-        "codex_pending": False, "waited_out": False, "title_problems": [], "deferred": [], "labeled": False}
+        "codex_pending": False, "waited_out": False, "title_problems": [], "base_problem": None, "deferred": [], "labeled": False}
 
 
 def decided(**change):
@@ -334,7 +372,7 @@ exit1 = note("Process completed with exit code 1.")
 # A job that stopped downloading or installing, before its tests ran, is infrastructure: a rerun may clear it.
 for name in ("Set up job", "Install the emulator and system image", "Install Maestro", "Install the stand-ins' tools",
              "Run actions/checkout@v4", "Run actions/download-artifact@v4", "Run android-actions/setup-android@9fc6c4e",
-             "Run gradle/actions/setup-gradle@ed40850", "Run sdkmanager \"platforms;android-37.0\"",
+             "Run gradle/actions/setup-gradle@ed40850", "Run sdkmanager \"platforms;android-37.2\"",
              "Use Google's Maven Central mirror"):
     assert gate.kind(steps(name), [exit1]) == "infra", name
 # A failed download inside the build step shows only in the annotation tools/ci-gradle.sh leaves.
@@ -388,7 +426,7 @@ assert gate.earlier_failures([{"id": 5, "name": "Claude review", "run_attempt": 
 def final_gh(labels, posted, rollup=None):
     def fake(*args):
         if args[:2] == ("pr", "view"):
-            return {"headRefOid": head, "baseRefName": "dev", "title": "feat(host): keep x", "mergeable": "MERGEABLE",
+            return {"headRefOid": head, "headRefName": "feat/x", "baseRefName": "dev", "title": "feat(host): keep x", "mergeable": "MERGEABLE",
                     "labels": [{"name": n} for n in labels],
                     "statusCheckRollup": rollup or [{**ok, "workflowName": "codync-host"}, pending_final]}
         if args[:3] == ("api", "-X", "POST"):
@@ -396,11 +434,11 @@ def final_gh(labels, posted, rollup=None):
             return {}
         if args[0] == "api" and "actions/runs?head_sha=" in args[1]:
             return [{"id": 1, "name": "codync-host", "status": "completed", "conclusion": "success",
-                     "created_at": "2026-12-20T00:00:00Z", "run_attempt": 1}]
+                     "created_at": "2026-12-20T00:00:00Z", "run_attempt": 1, "event": "push", "head_branch": "dev"}]
         if args[:2] == ("api", "--paginate") and "/comments" in args[3]:
             return [[summary(5, head), codex("completed")]]
         if args[:2] == ("api", "graphql"):
-            return [{"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": []},
+            return [{"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": []}, "rebased": {"nodes": []},
                                                           "reviewThreads": {"nodes": []}}}}}]
         if args[:2] == ("api", "--paginate") and "/files" in args[3]:
             return [[{"filename": "host/src/x.rs"}]]
@@ -586,8 +624,9 @@ assert gate.head_since(dated, "fix/x", ["2026-12-20T14:30:00Z"]) == "2026-12-20T
 assert gate.head_since(dated[:2], "fix/x", ["2026-12-20T14:30:00Z"]) is None
 
 
-def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notice,), status="COMPLETED", checks=()):
-    """state() of a green pull request against a fake GitHub; `repository` is every comment in it, or an error."""
+def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notice,), status="COMPLETED", checks=(), workflows=("CI",), rebased=(), runs=None):
+    """state() of a green pull request against a fake GitHub; `repository` is every comment in it, or an error, `runs`
+    the head's workflow runs (started()) instead of one of each of `workflows`."""
     def answer(*args):
         path = next((a for a in args if a == "graphql" or a.startswith("repos/")), "")
         if args[:2] == ("pr", "view"):
@@ -596,14 +635,17 @@ def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notic
         if "/collaborators/" in path:
             return {"permission": "admin"}
         if "/actions/runs?" in path:
-            return [{"id": 1, "name": "CI", "status": "completed", "conclusion": "success", "run_attempt": 1, **started(HEAD_AT, branch="feat/x")}]
+            return [{"id": i, "name": name, "status": "completed", "conclusion": "success", "run_attempt": 1, **run}
+                    for i, (name, run) in enumerate([("CI", r) for r in runs] if runs else
+                                                    [(w, started(HEAD_AT, branch="feat/x")) for w in workflows], 1)]
         if "/issues/comments?" in path:
             assert status == "COMPLETED", "read the repository while checks still run"
             if isinstance(repository, Exception):
                 raise repository
             return list(repository)
         if path == "graphql":
-            return [{"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": []}, "reviewThreads": {"nodes": []}}}}}]
+            return [{"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": []}, "rebased": {"nodes": [{"createdAt": at} for at in rebased]},
+                                                          "reviewThreads": {"nodes": []}}}}}]
         if "/files?" in path:
             return [[{"filename": p} for p in paths]]
         if "/issues/5/comments" in path:
@@ -618,6 +660,35 @@ s = gated()
 assert s["ready"] and s["greptile"]["out_of_credits"] == {
     "reason": "credits_used_up", "url": notice["html_url"], "since": notice["created_at"]}, s
 assert s["greptile"]["note"].startswith("Merging aaaaaaa without a Greptile score: its credits are used up") and notice["html_url"] in s["greptile"]["note"]
+# A part of a chain opens into the part before it: green there, it still merges nowhere, and the final run never starts
+# (Claude, Greptile and Prove run only into dev). Its next push is never refused: no reviewer is at work on it.
+s = gated("feat/part-1")
+assert not s["ready"] and s["settled"] and gate.exit_code(s) == 1 and "gh pr edit <n> --base dev" in s["base_problem"], s
+assert gate.holding(s) == "base" and not gate.busy({**s, "ci": "pending"})
+assert decided(base_problem="x", deferred=["Android e2e"]) == (False, True, 1)
+# Pointed at dev after its checks ran against the other base, it needs a push; checks that ran since then count.
+s = gated(rebased=["2026-12-20T23:00:00Z"])
+assert not s["ready"] and "merge origin/dev in and push" in s["base_problem"], s
+assert gated(rebased=["2026-12-20T01:00:00Z"])["ready"]
+# The wait for a silent reviewer starts with the pull request, not with a run dispatched on its commit before it opened
+# (tools/android-cloud.mjs beside the walk): Codex, still reading, is waited for.
+def minutes_ago(minutes, event="pull_request"):
+    at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=minutes)
+    return started(at.strftime("%Y-%m-%dT%H:%M:%SZ"), event, "feat/x")
+
+
+reading = {**said("", "20T14:00:00", gate.CODEX), **codex("running")}
+s = gated(comments=[reading], runs=[minutes_ago(45, "workflow_dispatch"), minutes_ago(5)])
+assert not s["waited_out"] and not s["ready"] and not s["settled"] and gate.busy(s), s
+s = gated(comments=[reading], runs=[minutes_ago(50, "workflow_dispatch"), minutes_ago(45)])
+assert s["waited_out"] and s["ready"], s
+changed_screens = [comment("<!-- ui-screenshots desktop:0123456789ab -->", CI_USER)]
+s = gated(comments=changed_screens, workflows=("CI", "UI screenshots"))
+assert s["ready"] and s["pictures"] == ["desktop"]
+# Every change a picture can show taken back: CI draws nothing on this head, so nobody could explain the older list.
+assert gated(comments=changed_screens)["pictures"] == []
+# A release gathers changes whose own pull requests said why.
+assert gated("main", comments=changed_screens, workflows=("CI", "UI screenshots"))["pictures"] == []
 # A sensitive path may merge too, and `sensitive` still names it (after-code-change's local reviewer reads it then).
 s = gated(paths=("tools/pr-gate.py",))
 assert s["ready"] and s["sensitive"] == ["tools/pr-gate.py"] and s["min_score"] == 5
@@ -740,6 +811,11 @@ for change, code_want, want in (({}, 0, "GATE ready pr=934 head=aaaaaaa ci=pass 
     gate.judge(s)
     code, out, *_ = watched([s])
     assert code == code_want and out.startswith(want), out
+# Changed screens nobody has explained are named in the line, and the gate passes all the same.
+s = {**base, "pr": 934, "head": head, "failing": [], "failing_jobs": [], "pictures": ["android", "desktop"]}
+gate.judge(s)
+code, out, *_ = watched([s])
+assert code == 0 and " pictures=unexplained:android,desktop details=" in out, out
 # --hold: a settled verdict waits once for an event (a reviewer's answer), then is checked again; the hold also caps an
 # unsettled wait.
 clock = [0.0]
@@ -829,6 +905,8 @@ with tempfile.TemporaryDirectory() as scratch:
         assert "no time left" in (gate.DETAILS / "t-job1.log").read_text() and len(calls) == 2
     finally:
         gate.subprocess.run, gate.STOP = saved_run, None
+# A last check that hangs until STOP still leaves time to print the verdict inside the shell call's 5 minutes.
+assert gate.BUDGET + gate.LOG_ROOM <= 300 - 15, (gate.BUDGET, gate.LOG_ROOM)
 # Quotes in a check name can't close the field.
 assert gate.quoted('a "b"\nc') == "\"a 'b' c\""
 

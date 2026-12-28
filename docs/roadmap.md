@@ -1,3 +1,7 @@
+---
+description: Read before you choose what to build next, or when you ask whether something fits the product's direction.
+---
+
 # Roadmap
 
 Direction agreed with the owner: **personal agent first, multiplayer AI later**, 2026-11-13. Reviewed 2026-12-04:
@@ -9,6 +13,12 @@ Detailed plans live in [plans/](plans/); current behavior lives in [features/](f
 Move completed plans to [archive/](archive/README.md) and update corresponding feature docs.
 Each stage and track below lists what has landed since the last review (with the feature page that describes it),
 what is in progress and what is next.
+
+## Contents
+
+- [Product stages](#product-stages)
+- [Four continuous technical tracks](#four-continuous-technical-tracks)
+- [Maintenance and execution](#maintenance-and-execution)
 
 ## Product stages
 
@@ -162,8 +172,8 @@ cloud computers and makes them one destination of stage 2, so the product order 
 - **Reliability and recovery**: durable work across sleep, provider outages, expired snapshots and failed updates.
 - **Providers**: another adapter only after the above works on Boat and a concrete need asks for it.
 
-Exists today: bring-your-own-cloud on Boat and InstaBox (released in 2.43.1) and E2B (2.59.0, with machines already in the
-provider account added as they are: [providers](plans/codync-cloud-providers.md)), the host's own idle decision with
+Exists today: bring-your-own-cloud on Boat and InstaBox (released in 2.43.1) E2B (2.59.0, with machines already in the
+provider account added as they are: [providers](plans/codync-cloud-providers.md)) and boxd (2026-12-25), the host's own idle decision with
 relay wakes, day-10 backups and restore, the keeper with proxied secrets, cloud-owned soft and hard updates, `cloud_*`
 analytics events, and isolated cloud e2e runs ([Codync Cloud](plans/codync-cloud.md),
 [cloud computer testing](guides/cloud-computer-testing.md)). Since 2026-11-13: step-by-step setup in one sheet and a

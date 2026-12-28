@@ -92,7 +92,7 @@ async fn update_custom_connector(store: &crate::store::Store, id: &str, b: &Valu
         let c = all.iter_mut().find(|c| c.id == id).ok_or_else(|| EditFailure::Conflict.error("Unknown connector"))?;
         // The check can take a minute: a save in between means it didn't prove what would be saved now.
         if *c != before {
-            let why = format!("{} changed while it was being checked: try again", before.name);
+            let why = format!("{} changed while it was being checked. Try again.", before.name);
             return Err(EditFailure::Conflict.error(why));
         }
         let public = after.public();
@@ -121,7 +121,7 @@ fn edited(before: &Connector, b: &Value) -> Result<Connector> {
     }
     if let Some(command) = text(b, "command")? {
         if command.is_empty() {
-            bail!("give a command");
+            bail!("Enter a command.");
         }
         c.command = Some(command);
     }
@@ -223,7 +223,7 @@ mod tests {
         let store = store_with(std::slice::from_ref(&saved));
         let oversized = "x".repeat(MAX_CREDENTIAL_BYTES + 1);
         for (b, why) in [
-            (json!({"command": " "}), "give a command"),
+            (json!({"command": " "}), "Enter a command."),
             (json!({"command": 42}), "`command` is a string"),
             (json!({"args": 42}), "`args` are strings"),
             (json!({"args": [1]}), "`args` are strings"),
@@ -284,7 +284,7 @@ mod tests {
                 (Err(refused), Ok(_)) => (refused, &other),
                 (first, second) => panic!("one edit lands and one is refused: {first:?}, {second:?}"),
             };
-            assert!(refused.to_string().contains("try again"), "{refused}");
+            assert!(refused.to_string().contains("changed while it was being checked"), "{refused}");
             assert_eq!(category(&refused), "conflict");
             let expected = edited(&saved, landed).expect("a valid edit");
             assert_eq!(connectors(&store).expect("read"), [expected], "only the checked edit is saved");

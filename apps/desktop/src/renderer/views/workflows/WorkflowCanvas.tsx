@@ -146,7 +146,8 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
 
   const onKey = (event: React.KeyboardEvent) => {
     const field = event.target instanceof HTMLElement && event.target.closest('input, textarea')
-    if (event.key === 'Escape') {
+    // As it is pressed: the Escape that closed a field's menu is let go in the field, which has the focus back by then.
+    if (event.key === 'Escape' && event.type === 'keydown') {
       setQuery(null)
       setMenu(null)
       return
@@ -189,9 +190,11 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
     if (!next) setQuery(null)
   }
   const onContextMenu = (event: ReactMouseEvent) => {
-    event.preventDefault()
     const target = event.target instanceof Element ? event.target : null
-    if (target?.closest('[data-node], [data-edge], button, input, textarea, .workflow-tools, .workflow-zoom, .workflow-minimap, .workflow-search, .workflow-empty, .workflow-chrome-back')) return
+    // A text field keeps its own menu (`TextMenu`).
+    if (target?.closest('input, textarea')) return
+    event.preventDefault()
+    if (target?.closest('[data-node], [data-edge], button, .workflow-tools, .workflow-zoom, .workflow-minimap, .workflow-search, .workflow-empty, .workflow-chrome-back')) return
     setCanvasMenu({ x: event.clientX, y: event.clientY, at: world(event) })
   }
   const canvasItems = (): MenuItem[] => [
@@ -479,7 +482,7 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
           }} />
         </div>
       ) : null}
-      {hint ? <div className="workflow-banner"><Text size="caption">{hint}</Text></div> : null}
+      {hint ? <div className="workflow-banner"><Text size="caption">{tr(hint)}</Text></div> : null}
       {chrome && folded ? (
         <div className="workflow-zoom">
           <WorkflowTip label="Tools">

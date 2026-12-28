@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 /// room, and a hot cache makes reading the history cheap.
 const TURN_END_CAP: u64 = 200_000;
 /// A size the user sets is a multiple of this...
-const STEP: u64 = 10_000;
+pub(super) const STEP: u64 = 10_000;
 /// ...at least this: the summary and the opening alone take some 20k, so less would compact every few turns...
 const MIN_TOKENS: u64 = 50_000;
 /// ...and leaves this much of the window to the compaction turn: its prompt and a summary of about 20k.
@@ -93,10 +93,20 @@ impl Threshold {
         }
     }
 
+    /// A size the user chose as a window of `window` tokens takes it (0, not known yet: as it is).
+    pub(super) fn held(tokens: u64, window: u64) -> u64 {
+        if window == 0 { tokens } else { Self::Tokens(tokens).trigger(window).unwrap_or(tokens) }
+    }
+
+    /// [`Threshold::Early`]'s [`trigger`](Self::trigger).
+    pub(super) fn early(window: u64) -> u64 {
+        (window / 4 * 3).min(TURN_END_CAP)
+    }
+
     /// The context use that compacts a conversation in a window of `window` tokens at the end of a turn; `None` when
     /// the user turned that off. A window too small for a size gets Early's.
     pub(super) fn trigger(self, window: u64) -> Option<u64> {
-        let early = (window / 4 * 3).min(TURN_END_CAP);
+        let early = Self::early(window);
         let max = max_tokens(window);
         match self {
             Self::Early => Some(early),

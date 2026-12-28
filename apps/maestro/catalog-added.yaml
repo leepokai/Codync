@@ -3,8 +3,7 @@
 # connectors share the rule, and a skill needs no keys). The script adds the skill through the host first.
 # The phone must already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes),
 # so run it apart from `welcome`; it needs the host online to reach the skills catalog.
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags extensions \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+#   node tools/maestro-run.mjs --flows catalog-added.yaml
 appId: com.pokai.Codync.ios.dev
 tags:
   - extensions

@@ -1,4 +1,4 @@
-# The upstream check (docs/guides/test-stack.md#upstream-agents): every computer running Codync takes an adapter's
+# The upstream check (docs/guides/test-stack/upstream-agents.md): every computer running Codync takes an adapter's
 # new ACP registry version within a day, so each day this runs the scripted scenarios (a shell command and its
 # permission card, a refusal, Stop in each phase of a turn, an MCP tool, a restart; more for Claude Code) on each
 # adapter in tools/agent-upstream/accepted.json whose registry version moved, and on each agent Codync runs from its own
@@ -7,7 +7,7 @@
 # Claude routine. Pull requests that change the check or the host's agent code run every agent, and so does each push to
 # a release branch: that run is the release gate's agent check (tools/pr-gate.py RELEASE_CHECKS), so no release runs it
 # on a computer that lacks some agents' CLIs (docs/guides/development.md#github-releases). Cursor, which no mock can
-# stand in for, runs one real turn on its cheapest model in a job of its own (`cursor`), the only one given its key.
+# stand in for, runs one real turn on a model its plan includes in a job of its own (`cursor`), the only one given its key.
 name: agent-upstream
 
 on:
@@ -15,7 +15,7 @@ on:
     - cron: "23 5 * * *"
   # Reproducing or proving an agent bug on a branch, with the runner's latest CLIs and no agent installed on a
   # computer of ours: `gh workflow run agent-upstream.yml --ref <branch> -f only=<backend> -f scenario=<name>[,<name>...]`
-  # (docs/guides/test-stack.md#real-agents).
+  # (docs/guides/test-stack/real-agents.md).
   workflow_dispatch:
     inputs:
       only:
@@ -89,15 +89,23 @@ jobs:
       - working-directory: tools/agent-upstream
         run: npm ci
       # A harness the host knows by name runs only when its CLI is on the computer: the latest of each, from npm where it
-      # ships there, else by the install script of the host's catalog (host/crates/agent/src/backends/catalog.rs).
+      # ships there, else by the install script of the host's catalog (host/crates/agent/src/backends/catalog.rs). Each
+      # script is downloaded before it runs, not piped: a download that fails is tried again, and then fails this step
+      # with its address, instead of leaving the agent out and failing its scenarios (#1542).
       - name: Install the agents' CLIs
         run: |
+          script() { curl -fsSL --retry 5 --retry-all-errors --max-time 60 -o "$RUNNER_TEMP/$1-install.sh" "$2" || { echo "::error::$1's install script didn't download: $2"; return 1; }; }
           npm install -g @anthropic-ai/claude-code @openai/codex @github/copilot @earendil-works/pi-coding-agent @deepseek-ai/dsh @xai-official/grok @google/gemini-cli @qwen-code/qwen-code @kilocode/cli @moonshot-ai/kimi-code cline
-          curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash
-          curl -fsSL https://omp.sh/install | sh -s -- --binary
-          curl -fsSL https://opencode.ai/install | bash
-          curl -fsSL https://hermes-agent.nousresearch.com/install.sh -o /tmp/hermes-install.sh && bash /tmp/hermes-install.sh < /dev/null
-          curl -fsSL https://antigravity.google/cli/install.sh | bash
+          script goose https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh
+          CONFIGURE=false bash "$RUNNER_TEMP/goose-install.sh"
+          script omp https://omp.sh/install
+          sh "$RUNNER_TEMP/omp-install.sh" --binary
+          script opencode https://opencode.ai/install
+          bash "$RUNNER_TEMP/opencode-install.sh"
+          script hermes https://hermes-agent.nousresearch.com/install.sh
+          bash "$RUNNER_TEMP/hermes-install.sh" < /dev/null
+          script antigravity https://antigravity.google/cli/install.sh
+          bash "$RUNNER_TEMP/antigravity-install.sh"
           for dir in "$HOME/.local/bin" "$HOME/.opencode/bin" "$HOME/.hermes/bin"; do echo "$dir" >> "$GITHUB_PATH"; done
       # uv for the registry's Python agents (fast-agent, minion-code), which the step below installs as a host does.
       - if: (!inputs.only || inputs.only == 'pi') && (!inputs.scenario || contains(format(',{0},', inputs.scenario), ',npm-build,'))
@@ -145,8 +153,59 @@ jobs:
         working-directory: host
         run: cargo test -p codync-agent --lib -- --ignored --nocapture real_registry_builds_start_from_their_install
 
+  # Claude Code on Windows as each of its installers leaves it: npm's `claude.cmd`, which takes no argument with a line
+  # break and at most 8,191 characters of them, and its own installer's `claude.exe` (at most 32,767).
+  claude-windows:
+    name: claude-windows (${{ matrix.install }})
+    needs: final
+    if: needs.final.outputs.run == 'true' && ((!inputs.only && !inputs.scenario) || inputs.only == 'claude')
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        install: [npm, native]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust (rust-toolchain.toml)
+        working-directory: host
+        run: rustup toolchain install
+      # zizmor's cache-poisoning: as in check, it restores only what the scheduled run on main saved.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: host # zizmor: ignore[cache-poisoning] -- see the comment above the step
+          shared-key: agent-upstream-windows
+          save-if: false
+      - name: Build the host
+        working-directory: host
+        run: cargo build --bin codync-host
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - working-directory: tools/agent-upstream
+        run: npm ci
+      - name: Install Claude Code from npm
+        if: matrix.install == 'npm'
+        run: npm install -g @anthropic-ai/claude-code
+      - name: Install Claude Code with its own installer
+        if: matrix.install == 'native'
+        run: |
+          irm https://claude.ai/install.ps1 | iex
+          "$env:USERPROFILE\.local\bin" >> $env:GITHUB_PATH
+      - name: Which Claude Code runs
+        run: (Get-Command claude -All).Source; claude --version
+      - name: The scenarios on it
+        shell: bash
+        working-directory: tools/agent-upstream
+        env:
+          SCENARIO: ${{ inputs.scenario || 'turn,mcp,instructions,resume' }}
+        run: node check.mjs "$GITHUB_WORKSPACE/host/target/debug/codync-host.exe" --only claude --scenario "$SCENARIO"
+
   # Cursor's one real turn (accepted.json `real`): aimock can't stand in for Cursor's own RPC, so it calls the model on the
-  # account behind CURSOR_API_KEY, pinned to the cheapest model. Only this job has the agent-upstream environment, and
+  # account behind CURSOR_API_KEY, pinned to one its plan includes. Only this job has the agent-upstream environment, and
   # only its last step sees the key, so none of the other agents' CLIs (check, above) ever runs beside it.
   cursor:
     needs: final
@@ -192,9 +251,10 @@ jobs:
       - name: Install the Cursor CLI
         if: env.FORK != 'true'
         run: |
-          curl -fsS https://cursor.com/install | bash
+          curl -fsSL --retry 5 --retry-all-errors --max-time 60 -o "$RUNNER_TEMP/cursor-install.sh" https://cursor.com/install
+          bash "$RUNNER_TEMP/cursor-install.sh"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      # A missing or refused key fails with what to renew (accepted.json `renew`, docs/guides/test-stack.md#real-agents).
+      # A missing or refused key fails with what to renew (accepted.json `renew`, docs/guides/test-stack/real-agents.md#cursors-real-turn-in-ci).
       - name: Cursor's real turn
         if: env.FORK != 'true'
         working-directory: tools/agent-upstream
@@ -206,7 +266,7 @@ jobs:
 
   # Leaves the issue alone while one is open, so a breakage starts the fixing routine once.
   report:
-    needs: [check, registry-builds-windows, cursor]
+    needs: [check, registry-builds-windows, claude-windows, cursor]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
@@ -223,5 +283,5 @@ jobs:
             gh issue comment "$open" --body "Still failing: $RUN"
           else
             gh issue create --label agent-upstream --title "The upstream agent check fails" \
-              --body "The daily upstream check failed: $RUN (docs/guides/test-stack.md#upstream-agents)."
+              --body "The daily upstream check failed: $RUN (docs/guides/test-stack/upstream-agents.md)."
           fi

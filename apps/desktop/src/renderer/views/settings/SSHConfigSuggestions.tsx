@@ -48,7 +48,7 @@ export function SSHConfigSuggestions({ add }: { add: (host: string) => void }) {
             <IconSlot width={22} tone="secondary">
               <Icon name="terminal" size={13} />
             </IconSlot>
-            <VStack grow className="settings-stack">
+            <VStack grow="words" className="settings-stack">
               <Text size="callout" weight="medium">{h.alias}</Text>
               <Text size="caption" tone="secondary">
                 {[h.hostname && `${h.user ? `${h.user}@` : ''}${h.hostname}`, tr('In your SSH config')].filter(Boolean).join(' · ')}

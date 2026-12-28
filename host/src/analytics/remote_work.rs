@@ -5,6 +5,7 @@ use super::{Event, capture};
 use crate::hub::Hub;
 use crate::network::calls::{CallOutcome, Op};
 use crate::remote_work::Served;
+use crate::remote_work::copy::Does;
 use crate::remote_work::grants::{ANY_BOT, Changed, Grant, Sandbox};
 use crate::remote_work::home::Mixed;
 use serde_json::json;
@@ -19,13 +20,14 @@ pub fn remote_call(hub: &Hub, op: Op, outcome: Result<(), CallOutcome>, took: Du
 }
 
 /// Another computer's call answered here; `failure` says why one was refused (`no_grant`, `outside_folder`,
-/// `private`, `not_full`).
+/// `private`, `not_full`), or that its answer was too large to send (`answer_too_large`).
 pub fn remote_call_served(hub: &Hub, op: Op, served: Served, failure: Option<&str>, sandboxed: bool) {
     let p = json!({"op": op.as_str(), "outcome": served.as_str(), "failure": failure, "sandboxed": sandboxed});
     capture(hub, Event::RemoteCallServed, p.as_object().cloned().unwrap_or_default());
 }
 
-/// A grant here set, changed or revoked: what it gives now and gave before, and how many folders.
+/// A grant here set, changed or revoked: what it gives now and gave before, how many folders, and whether its computer is
+/// a cloud computer.
 pub fn remote_grant_changed(hub: &Hub, changed: &Changed) {
     if changed.before == changed.after {
         return;
@@ -40,8 +42,34 @@ pub fn remote_grant_changed(hub: &Hub, changed: &Changed) {
         "before": gives(changed.before.as_ref()),
         "allBots": after.or(changed.before.as_ref()).is_some_and(|g| g.bot == ANY_BOT),
         "folders": after.map_or(0, |g| g.folders.len()),
+        "cloud": after.is_some_and(|g| crate::network::cloud::of(hub, &g.network, &g.computer_id).is_some()),
     });
     capture(hub, Event::RemoteGrantChanged, p.as_object().cloned().unwrap_or_default());
+}
+
+/// Why an allowed grant request gave nothing.
+#[derive(Clone, Copy)]
+pub enum GrantRefused {
+    /// A folder on its card leads elsewhere by then.
+    FolderMoved,
+    /// Its card is from before an update, and doesn't say where the folders really are.
+    OldCard,
+}
+
+/// The user allowed a grant request and nothing was given.
+pub fn remote_grant_refused(hub: &Hub, why: GrantRefused) {
+    let reason = match why {
+        GrantRefused::FolderMoved => "folder_moved",
+        GrantRefused::OldCard => "old_card",
+    };
+    let p = json!({"reason": reason});
+    capture(hub, Event::RemoteGrantRefused, p.as_object().cloned().unwrap_or_default());
+}
+
+/// A group another of the user's computers owns asked for a turn of a bot here.
+pub fn group_remote_turn_served(hub: &Hub, outcome: crate::chat::group::across::Served) {
+    let p = json!({"outcome": outcome.as_str()});
+    capture(hub, Event::GroupRemoteTurnServed, p.as_object().cloned().unwrap_or_default());
 }
 
 /// The user turned the sandbox of a bot's commands here off or back on (`allBots`: a computer's `*` grant).
@@ -54,6 +82,18 @@ pub fn remote_sandbox_changed(hub: &Hub, now: Sandbox, all_bots: bool) {
 pub fn remote_path_mixed(hub: &Hub, kind: Mixed) {
     let p = json!({"kind": kind.as_str()});
     capture(hub, Event::RemotePathMixed, p.as_object().cloned().unwrap_or_default());
+}
+
+/// A bot's sandbox kept a copy's side on this computer from being read or changed.
+pub fn remote_copy_held(hub: &Hub, does: Does) {
+    let p = json!({"does": does.as_str()});
+    capture(hub, Event::RemoteCopyHeld, p.as_object().cloned().unwrap_or_default());
+}
+
+/// Another computer's answer named `count` folders that aren't plain paths.
+pub fn remote_folders_dropped(hub: &Hub, count: usize) {
+    let p = json!({"count": count});
+    capture(hub, Event::RemoteFoldersDropped, p.as_object().cloned().unwrap_or_default());
 }
 
 /// A thread started on a folder on another computer (`remote_work::folder::enter`).

@@ -64,7 +64,7 @@ pub(super) fn put(hub: &Hub, bot: &str, old: &[Task], left: &[Task]) -> Result<(
     let rows: Vec<_> = old
         .iter()
         .filter_map(|task| {
-            let data = serde_json::to_string(&Task { report: None, ..task.clone() }).ok()?;
+            let data = serde_json::to_string(&Task { report: None, earlier: Vec::new(), ..task.clone() }).ok()?;
             Some((task.id.clone(), task.thread.clone(), task.ended_at.unwrap_or_else(now_ms), data))
         })
         .collect();
@@ -150,6 +150,11 @@ pub(crate) fn thread(store: &Store, bot: &str, id: &str) -> Option<BotConfig> {
 /// `bot`'s archived task `id`.
 pub(super) fn task(store: &Store, bot: &str, id: &str) -> Option<Task> {
     read(&store.archived_task(bot, id).ok().flatten()?)
+}
+
+/// `bot`'s task `id`, in its box or the archive.
+pub(super) fn find(store: &Store, bot: &str, id: &str) -> Option<Task> {
+    tasks::load(store, bot).into_iter().find(|t| t.id == id).or_else(|| task(store, bot, id))
 }
 
 /// The archived task `thread` worked last, of `bot`'s.
@@ -317,7 +322,7 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
             let own_approval = tasks::keeps_own(&task, &own);
             let runs_on = on.as_ref().map(|on| on.agent.clone());
             let plan = super::plan::row_fields(&hub.store, &task, status);
-            let mut row = tasks::row(task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
+            let mut row = tasks::row(&task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
             if let Some(fields) = row.as_object_mut() {
                 fields.extend(plan);
             }
@@ -449,7 +454,14 @@ mod tests {
     #[test]
     fn a_plan_whose_question_card_waits_needs_you_and_is_not_marked_open() {
         let hub = ended_plan(&[]);
-        hub.set_runtime(THREAD, |rt| rt.status = crate::hub::BotStatus::NeedsYou);
+        let data = crate::chat::decision::card(
+            "Which branch?",
+            &["main".into(), "dev".into()],
+            None,
+            crate::chat::decision::Answers::OptionsOnly,
+        );
+        // Its turn is over and its actor stopped with it, so no runtime says that it waits.
+        hub.add_entry(&Lane::main(THREAD), EntryKind::Notice, 1, &data).expect("a card");
         let cfg = hub.store.bot("b1").expect("read").expect("a bot").config;
         let row = &tasks::wire(&hub, &cfg)[0];
         assert_eq!(

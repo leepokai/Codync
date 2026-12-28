@@ -1,6 +1,8 @@
 // What a scenario drives one agent's host with (`t` in scenarios.mjs): bots, messages sent and stopped, permission
 // cards answered, and the transcript and bot state read back.
 
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { textOf } from "./model.mjs";
 
 // sleep-ok: the interval of the deadline polls below and in check.mjs, and the one window `stop-queued` checks nothing runs in.
@@ -15,13 +17,15 @@ export const STOP_LIMIT_SECONDS = 8;
 /** Throws unless the turn `answer` ended as it should, saying the notices of `entries`. */
 export function completed(answer, entries = []) {
   if (answer.status === "completed") return;
-  const notices = entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? JSON.stringify(e.data));
+  // `send --json` has the turn's own notices, which say why it failed where the caller read no entries.
+  const notices = entries.length ? entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? JSON.stringify(e.data)) : (answer.notices ?? []);
   throw new Error(`the turn ended ${answer.status} (${answer.stopReason}): ${answer.reply || answer.error || ""} ${notices.join(" / ")}`);
 }
 
 /** The tools for `backend`'s host: `request` calls it (path, fetch init), `send` runs `codync-host send` on it (args,
- * callback), `asked` holds every request's mark and model the mock saw. */
-export function driver({ request, send, asked, backend, mode, home, model }) {
+ * callback), `asked` holds the mark, model and text (`raw`) of every request the mock, on `url`, saw, and `data` is the
+ * host's own folder. */
+export function driver({ request, send, asked, backend, mode, home, data, url, model }) {
   const api = async (method, body = {}) => {
     const response = await request(`/api/${method}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const text = await response.text();
@@ -32,6 +36,8 @@ export function driver({ request, send, asked, backend, mode, home, model }) {
     api,
     backend,
     home,
+    /** The mock's address, for a bot whose command has the agent speak another wire to it. */
+    url,
     /** A real agent's pinned model (accepted.json `model`). */
     model,
     sleep,
@@ -43,6 +49,8 @@ export function driver({ request, send, asked, backend, mode, home, model }) {
     /** Whether a request of `mark`'s turn reached the model. */
     asked: (mark) => asked.some((r) => r.mark === mark),
     requests: (mark) => asked.filter((r) => r.mark === mark),
+    /** Every request the model got so far, whatever its mark. */
+    everyRequest: () => asked,
     /** Waits until `check` holds, polling every `every` ms, for at most `seconds`. */
     async until(check, what, every = 500, seconds = 60) {
       // sleep-ok: the poll interval of a loop that ends on `check` or its deadline.
@@ -65,8 +73,13 @@ export function driver({ request, send, asked, backend, mode, home, model }) {
     },
     /** Has the agent downloaded and answering, so no scenario's time limit counts its download. */
     async installed() {
-      const answer = await t.send((await t.bot()).id, "CODYNC-WARM: hello", INSTALL_TIMEOUT_SECONDS).done;
-      if (answer.status !== "completed") throw new Error(`${backend} didn't answer its first message: ${answer.status} ${answer.error ?? ""}`);
+      const bot = await t.bot();
+      const answer = await t.send(bot.id, "CODYNC-WARM: hello", INSTALL_TIMEOUT_SECONDS).done;
+      try {
+        completed(answer, await t.history(bot.id));
+      } catch (error) {
+        throw new Error(`${backend} didn't answer its first message: ${error.message}`);
+      }
     },
     /** Waits until the bot works on nothing. */
     idle: (botId) => t.until(async () => (await t.state(botId))?.status === "idle", "the bot to be idle"),
@@ -95,15 +108,15 @@ export function driver({ request, send, asked, backend, mode, home, model }) {
       }
       return bot;
     },
-    /** Answers each permission card of `botId` with its option of `kind` (allow_once, reject_once), as a user would;
-     * `done` says how many it answered. */
-    answerCards(botId, kind) {
+    /** Answers each permission card of `botId` with its option of `kind` (allow_once, reject_once), as a user would, or
+     * only the cards whose tool (the card's `tool`: server, name) `which` picks; `done` says how many it answered. */
+    answerCards(botId, kind, which = () => true) {
       let running = true;
       const answered = new Set();
       const done = (async () => {
         while (running) {
           const entries = await t.history(botId).catch(() => []);
-          for (const card of entries.filter((e) => e.kind === "permission" && e.data.status === "pending" && !answered.has(e.id))) {
+          for (const card of entries.filter((e) => e.kind === "permission" && e.data.status === "pending" && !answered.has(e.id) && which(e.data.tool))) {
             const option = card.data.options.find((o) => o.kind === kind);
             if (!option) throw new Error(`the permission card has no ${kind} option: ${JSON.stringify(card.data.options)}`);
             await api("respondPermission", { entryId: card.id, optionId: option.optionId });
@@ -129,6 +142,19 @@ export function driver({ request, send, asked, backend, mode, home, model }) {
       if (seconds > STOP_LIMIT_SECONDS) throw new Error(`the stopped turn took ${seconds.toFixed(1)} s to end (the host's kill, not the agent)`);
       await t.idle(botId);
       return `stopped in ${seconds.toFixed(1)} s`;
+    },
+    /** The bot's chat as if its user had left it `minutes` ago, which *Compact while idle* goes by: moved back in the
+     * record the running host keeps in its store. */
+    leftAlone(botId, minutes) {
+      const store = new DatabaseSync(path.join(data, "codync.db"), { timeout: 10_000 });
+      try {
+        const { changes } = store
+          .prepare("UPDATE kv SET v = json_set(v, '$.lastTurn', CAST(? AS INTEGER)) WHERE k LIKE ?")
+          .run(Date.now() - minutes * 60_000, `compaction.${botId}.%`);
+        if (!changes) throw new Error("the host keeps no record of the chat's conversation");
+      } finally {
+        store.close();
+      }
     },
     /** The next turn after a stop gets its answer. */
     async nextTurn(botId) {

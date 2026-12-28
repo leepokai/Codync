@@ -157,7 +157,7 @@ async fn a_declaring_client_follows_a_thread_as_a_task_answers_its_choice_and_he
     assert_eq!((&got["status"], &got["resultType"]), (&json!("completed"), &json!("complete")), "{got}");
 
     // A message to a bot is a task that ends with its reply.
-    let message = json!({"name": "message_bot", "_meta": declared(), "arguments": {"botId": bot, "message": "hello"}});
+    let message = json!({"name": "send_message", "_meta": declared(), "arguments": {"to": format!("bot:{bot}"), "text": "hello"}});
     let letter = server.request("tools/call", message).await["result"].clone();
     assert_eq!(letter["resultType"], "task", "{letter}");
     let get = json!({"taskId": letter["taskId"], "_meta": declared()});

@@ -1,6 +1,7 @@
 """ACP agent that begins turns by itself in a bot's chat, as Codync's Claude Code adapter reports them to a client that
 asks (`_meta.codync.ownTurns`): after each prompt it answers, it waits for the file `wake` in its folder, which holds what
-the turn says (`pass` ends a `(pass)`; `slow` says nothing until the host cancels it), and begins one. It logs each
+the turn says (`pass` ends a `(pass)`; `slow` says nothing until the host cancels it; `limit` edits a file and fails
+out of usage), and begins one. It logs each
 `initialize` and cancel to calls.jsonl."""
 
 import json
@@ -11,6 +12,7 @@ import time
 
 write_lock = threading.Lock()
 cancelled = threading.Event()
+LIMIT = {"code": -32603, "message": "You've hit your weekly limit", "data": {"errorKind": "rate_limit"}}
 
 
 def send(value):
@@ -36,12 +38,18 @@ def wake(session):
     cancelled.clear()
     update(session, {"sessionUpdate": "async_task_spawned", "asyncTaskId": "turn-1", "name": "Claude is working",
                      "taskType": "turn"})
+    ended = {"state": "completed"}
     if said == "slow":
         cancelled.wait(20)
+    elif said == "limit":
+        diff = {"type": "diff", "path": "report.txt", "oldText": "", "newText": "half\n"}
+        update(session, {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Edit report.txt", "kind": "edit",
+                         "status": "completed", "content": [diff]})
+        ended = {"state": "failed", "error": LIMIT}
     else:
         text = "(pass)" if said == "pass" else said
         update(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
-    update(session, {"sessionUpdate": "async_task_state_update", "asyncTaskId": "turn-1", "state": "completed"})
+    update(session, {"sessionUpdate": "async_task_state_update", "asyncTaskId": "turn-1", **ended})
 
 
 for line in sys.stdin:

@@ -1,6 +1,8 @@
+import { TextArea, TextInput } from '../../components/Primitives'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Screen } from '@shared/analytics'
+import { appFormat } from '@shared/app-format'
 import { Button, IconButton } from '../../components/Controls'
 import { Dialog } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
@@ -21,7 +23,7 @@ import { WorkflowChat } from './WorkflowChat'
 import { ChatSidePanel, useSidePanelWidth } from '../chat/ChatSidePanel'
 import type { BotRef } from '../../lib/bot-ref'
 import type { RosterItem } from '../../store/app-model'
-import { cloneGraphNewIds, copyTitle, emptyGraph, latestStepByNode, type Graph, type RunDetail, type RunSummary, type WorkflowDetail, type WorkflowStep, type WorkflowVersion } from './workflow'
+import { cloneGraphNewIds, copyTitle, emptyGraph, latestStepByNode, runStatusLabel, stepTitle, type Graph, type RunDetail, type RunSummary, type WorkflowDetail, type WorkflowStep, type WorkflowVersion } from './workflow'
 import './workflows.css'
 
 /** What the canvas keeps beside the chat. */
@@ -400,7 +402,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       ) : selected ? <div className="workflow-viewport" /> : (
         <div className="workflow-empty">
           <VStack gap={8} align="center">
-            {notice ? <Text tone="secondary">{notice}</Text> : null}
+            {notice ? <Text tone="secondary">{tr(notice)}</Text> : null}
             {store.workflows.length === 0 ? <Text weight="semibold">{tr('No workflows yet')}</Text> : null}
             {store.workflows.length === 0 ? <Button onClick={() => void create()}>New workflow</Button> : null}
           </VStack>
@@ -410,25 +412,25 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
         <div className="workflow-calls">
           {calls.map((step) => (
             <VStack key={step.id} gap={4}>
-              <Text weight="semibold">{step.title || step.kind}</Text>
+              <Text weight="semibold">{stepTitle(step, tr)}</Text>
               {step.status === 'approval' ? (
                 <HStack gap={8}>
                   <Button onClick={() => void decide(step.id, true)}>Approve</Button>
                   <Button onClick={() => void decide(step.id, false)}>Reject</Button>
                 </HStack>
               ) : (
-                <Text tone={runTone(step.status)}>{step.status}</Text>
+                <Text tone={runTone(step.status)}>{tr(runStatusLabel(step.status))}</Text>
               )}
             </VStack>
           ))}
         </div>
       ) : null}
-      <Dialog open={renaming} title="Rename" actions={[{ title: 'Rename', action: () => void rename() }]} onClose={() => setRenaming(false)}>
-        <input className="workflow-input" data-autofocus aria-label={tr('Name')} value={name} onChange={(event) => setName(event.target.value)} />
+      <Dialog open={renaming} title={tr('Rename')} actions={[{ title: 'Rename', action: () => void rename() }]} onClose={() => setRenaming(false)}>
+        <TextInput className="workflow-input" data-autofocus aria-label={tr('Name')} value={name} onChange={(event) => setName(event.target.value)} />
       </Dialog>
-      <Dialog open={confirmDelete} title="Delete workflow" actions={[{ title: 'Delete workflow', destructive: true, action: () => void remove() }]} onClose={() => setConfirmDelete(false)} />
+      <Dialog open={confirmDelete} title={tr('Delete workflow')} actions={[{ title: 'Delete workflow', destructive: true, action: () => void remove() }]} onClose={() => setConfirmDelete(false)} />
       <Dialog open={scriptOpen} cardClassName="workflow-script-dialog" title={tr('Script')} actions={[{ title: 'Save', action: () => void saveScript() }]} onClose={() => setScriptOpen(false)}>
-        <textarea className="workflow-input workflow-script" aria-label={tr('Script')} value={scriptText} onChange={(event) => { scriptDirty.current = true; setScriptText(event.target.value) }} />
+        <TextArea className="workflow-input workflow-script" aria-label={tr('Script')} value={scriptText} onChange={(event) => { scriptDirty.current = true; setScriptText(event.target.value) }} />
       </Dialog>
     </div>
       <ChatSidePanel open={chatting} filled={!chatPanel.beside} width={chatPanel.width} max={chatPanel.max} onResize={(w) => setChatWidth(chatPanel.dragged(w))}>
@@ -500,7 +502,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
     if (!selected || !summary) return
     try {
       const script = source === 'script' ? scriptText : undefined
-      const { workflow } = await createWorkflow(await store.ready(), copyTitle(summary.title), cloneGraphNewIds(graphRef.current), script)
+      const { workflow } = await createWorkflow(await store.ready(), copyTitle(tr('Copy of {title}'), summary.title), cloneGraphNewIds(graphRef.current), script)
       store.upsertWorkflow(workflow)
       open(workflow.id)
     } catch (error) {
@@ -577,7 +579,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
     setPreviewId(version.id)
     setViewed(null)
     setVersionGraph(snapshot)
-    setVersionLabelText(tr('Version {revision} · Saved {time}').replaceAll('{revision}', String(version.revision)).replaceAll('{time}', new Date(version.createdAt).toLocaleString()))
+    setVersionLabelText(tr('Version {revision} · Saved {time}').replaceAll('{revision}', String(version.revision)).replaceAll('{time}', appFormat.dateTime(version.createdAt)))
   }
 
   function showCurrent() {

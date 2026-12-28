@@ -8,6 +8,7 @@ import com.codync.android.core.HostRoute
 import com.codync.android.core.LinkState
 import com.codync.android.core.Pairing
 import com.codync.android.core.VersionMismatch
+import com.codync.android.core.WebHost
 import com.codync.android.core.isTerminal
 import java.io.IOException
 
@@ -21,7 +22,13 @@ private val LinkState.unauthorized get() = this is LinkState.Failed && status ==
 private val AppState.cloud get() = cloudHosting
 
 /** A cloud computer below this app's `MIN_HOST` moves to the host it needs by itself, so nobody has to update it. */
-internal val AppState.cloudUpdating: Boolean get() = mismatch is VersionMismatch.UpdateHost && cloud != null
+internal val AppState.awaitsCloudUpdate: Boolean get() = mismatch is VersionMismatch.UpdateHost && cloud != null
+
+/** The cloud is moving this computer to the host this app needs, and its update hasn't taken longer than it should. */
+internal val AppState.cloudUpdating: Boolean get() = awaitsCloudUpdate && !cloudUpdateStalled
+
+/** The cloud's update of this computer never landed: the card says so instead of spinning for good. */
+internal val AppState.cloudUpdateStuck: Boolean get() = awaitsCloudUpdate && cloudUpdateStalled
 
 private val AppState.updateWord get() = if (cloudUpdating) "Updating…" else "Needs update"
 
@@ -64,11 +71,11 @@ internal val AppState.unreachable: Boolean get() =
  * refusal), which a retry can't fix. */
 internal val AppState.canReconnect: Boolean get() = unreachable && !connection.unauthorized && (connection as? LinkState.Failed)?.refusal == null
 
-/** One short line for the computer's connection, next to its name (iOS `BotStore.statusText`). */
-internal fun statusText(state: AppState): String = if (state.isUpdating) "Updating…" else when (val link = state.connection) {
+/** One short line for the computer's connection, next to its name (iOS `BotStore.statusText`); [day] writes when it was last seen. */
+internal fun statusText(state: AppState, day: (Long) -> String): String = if (state.isUpdating) "Updating…" else when (val link = state.connection) {
     is LinkState.Ready -> if (state.mismatch != null) state.updateWord else "Online"
     LinkState.Connecting -> "Connecting…"
-    is LinkState.ComputerOffline -> if (state.isWaking) "Waking the computer…" else state.cloud?.offlineText ?: link.lastSeenAt?.let { "Offline · seen ${RelativeTime.day(it)}" } ?: "Offline"
+    is LinkState.ComputerOffline -> if (state.isWaking) "Waking the computer…" else state.cloud?.offlineText ?: link.lastSeenAt?.let { "Offline · seen ${day(it)}" } ?: "Offline"
     is LinkState.Failed -> when {
         link.unauthorized -> link.message
         state.mismatch != null -> "Needs update"
@@ -77,8 +84,8 @@ internal fun statusText(state: AppState): String = if (state.isUpdating) "Updati
 }
 
 /** The status line in Computer management: one that's offline while its new identity is around says so. */
-internal fun computerStatusText(state: AppState, stale: Boolean): String =
-    if (stale && !state.connection.unauthorized) "Older copy of this computer · ${statusText(state)}" else statusText(state)
+internal fun computerStatusText(state: AppState, stale: Boolean, day: (Long) -> String): String =
+    if (stale && !state.connection.unauthorized) "Older copy of this computer · ${statusText(state, day)}" else statusText(state, day)
 
 /** A word for the link: the computer filter's rows and the chat header. */
 internal fun connectionLabel(state: AppState): String = when (val link = state.connection) {
@@ -102,12 +109,11 @@ internal fun connectionDescription(state: AppState): String {
 
 /** Host of a private relay, or null when this is an official Codync cloud (those stay "Cloudflare"). */
 internal fun relayHost(cloud: String?): String? {
-    if (cloud.isNullOrBlank()) return null
-    val uri = runCatching { java.net.URI(cloud.trim()) }.getOrNull() ?: return null
-    // `URI.host` keeps an IPv6 address's brackets.
-    val name = uri.host?.lowercase() ?: return null
-    if ((name == "api.codync.dev" || name == "dev-api.codync.dev") && uri.port == -1) return null
-    return if (uri.port > 0) "$name:${uri.port}" else name
+    val host = cloud?.let(WebHost::of) ?: return null
+    if ((host.name == "api.codync.dev" || host.name == "dev-api.codync.dev") && host.port == null) return null
+    // `WebHost` drops an IPv6 address's brackets; the other clients keep them.
+    val shown = if (':' in host.name) "[${host.name}]" else host.name
+    return host.port?.let { "$shown:$it" } ?: shown
 }
 
 /** The route after a bot count in Computer management (iOS `RelayCopy.detailSuffix`). */

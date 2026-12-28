@@ -86,8 +86,12 @@ pub async fn run(hub: Arc<Hub>) {
                 () = &mut session => Ok(()),
                 r = config.changed() => {
                     // Every channel reconnects on this change (`channel::serve`) and reads the new
-                    // address from `hello`. Phones on this relay need it to stay up while they do.
-                    let _ = timeout(MOVE_GRACE, &mut session).await;
+                    // address from `hello`. Phones on this relay need it to stay up while they do. At the
+                    // same address (a cloud computer that woke) there is nothing to learn, and the phone that
+                    // woke it waits for the new connection.
+                    if cloud::current(&hub.store).as_ref() != Some(&address) {
+                        let _ = timeout(MOVE_GRACE, &mut session).await;
+                    }
                     r
                 }
             }
@@ -377,6 +381,13 @@ fn dead_event(hub: &Hub, address: &cloud::Address, after: &str) {
     crate::analytics::capture(hub, crate::analytics::Event::RelayConnectionDead, properties);
 }
 
+/// `relay_link_rate_limited`: the relay closed a device's link for sending too much at once.
+fn rate_limited_event(hub: &Hub, address: &cloud::Address) {
+    let properties = json!({"relay": address.kind});
+    let properties = properties.as_object().cloned().unwrap_or_default();
+    crate::analytics::capture(hub, crate::analytics::Event::RelayLinkRateLimited, properties);
+}
+
 /// A state pull on the current connection; success lets account devices in. A private relay
 /// has no accounts: nothing is pulled, so its empty grant list never removes an account device,
 /// and those devices stay out, as with the cloud off, until the Codync cloud renews them.
@@ -546,6 +557,10 @@ impl Session {
                 if let Some(link) = v["link"].as_str() {
                     self.links.remove(link);
                     self.outs.remove(link);
+                    if v["code"] == RATE_LIMITED {
+                        tracing::warn!(link, "the relay closed a device's link: it sent too much at once");
+                        rate_limited_event(&self.hub, &self.address);
+                    }
                 }
             }
             "mbox.item" => {

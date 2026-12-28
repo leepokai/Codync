@@ -37,7 +37,7 @@ The iPhone app and the terminal UI show whether access is set up and point you t
 
 Remote screen is on by default on macOS, and on Linux when a graphical session (Wayland or X11) is running. On a headless Linux server it stays off.
 
-To change it, use the menu bar or tray menu on the computer: **Remote screen → Enable remote screen**. Only the computer itself can switch it on; a phone can't. Codync remembers your choice.
+To change it, use the menu bar or tray menu on the computer: **Remote screen → Enable remote screen**. Only the computer itself can switch it on; a phone can't. Codync remembers your choice. If you hid the menu bar icon on a Mac, first turn **Show in menu bar** back on in **Settings → General → System**.
 
 ## View and control your screen from the iPhone
 
@@ -100,7 +100,7 @@ to start the picture. It streams only while the tab is open, and stops while the
 touches Codync for 5 minutes, the picture and the full screen pause and show "Paused. Click to continue." ("Paused. Tap to continue." on a phone); click or tap
 to pick up where you were. On the desktop app, the
 computer the app runs on has no picture: its screen is the one in front of you. The terminal UI's **Computer** page (press `O`
-on the bot) shows the computer, **Use the computer** and what the computer can do, without a picture.
+on the bot) shows the computer, **Use the computer**, what the computer can do and the bot's [Browser](/docs/bot-browser), without a picture.
 
 Under it, **Other computers** lists your other computers in the same network that the bot may work on, and lets you turn each one on for the bot: files, commands and that computer's screen. See [other computers](/docs/other-computers).
 
@@ -113,7 +113,7 @@ Turn on **Use the computer** for the bot. It's off by default.
 
 On a Mac, remote screen must be on (with its permissions set up) for bots to use the computer. Everywhere else the two are separate: turning remote screen off only stops people from watching, and a bot with **Use the computer** on keeps working. On Linux with GNOME, KDE or another Wayland desktop, share the screen once in Computer access first.
 
-Before 2.65.0, turning remote screen off also stopped bots on GNOME and KDE. If it was off when you updated, Codync turned **Use the computer** off for your bots there and told you in their chats. Turn it on again for the bots that should work.
+Before 2.66.0, turning remote screen off also stopped bots on GNOME and KDE. If it was off when you updated, Codync turned **Use the computer** off for your bots there and told you in their chats. Turn it on again for the bots that should work.
 
 ### What a bot can do
 
@@ -151,7 +151,9 @@ While a bot uses the computer, the **Computer** button in its chat pulses. Tap i
 
 When a bot needs to sign in to a website or app, it can ask you with a card in the chat. Enter **Username or email** and **Password or op:// reference**, then **Save**. You can also add them under **Extensions → Credentials → Sign-ins**.
 
-The bot then types the sign-in into the page itself and never sees the password. Codync types only when the focused page belongs to that site (or one of its subdomains), or the front app has that name, and it types a password only into a password field. Sign-ins are encrypted on the computer like [connector credentials](/docs/connectors-and-skills).
+The bot then types the sign-in into the page itself and never sees the password. Codync types a website's sign-in only into a page of that site (or one of its subdomains; a site saved with a port, like `10.0.0.1:8006`, only on that port), an app's sign-in only into the app of that name, and a password only into a password field. Sign-ins are encrypted on the computer like [connector credentials](/docs/connectors-and-skills).
+
+On Linux, Codync sees which page that is only when the browser shows it to accessibility tools. With X11 or Sway, Firefox does. Chrome, Edge and other browsers built on Chromium do when they are started with `--force-renderer-accessibility`. With GNOME, also run `gsettings set org.gnome.desktop.interface toolkit-accessibility true` once and restart the browser. Otherwise Codync types nothing and tells the bot why.
 
 Password prompts in a terminal (such as `sudo` or `ssh`) aren't covered.
 

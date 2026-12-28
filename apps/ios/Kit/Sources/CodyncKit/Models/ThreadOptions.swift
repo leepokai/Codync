@@ -16,9 +16,9 @@ public struct ThreadOptions: Codable, Hashable, Sendable {
         self.follow = follow
     }
 
-    /// As `task`'s thread works now.
+    /// As `task`'s thread works now, or will from its next turn.
     public init(_ task: WorkTask) {
-        self.init(mode: task.permissions?.mode, fastMode: task.fastMode, compaction: task.compaction)
+        self.init(mode: task.permissions?.picked, fastMode: task.fastMode, compaction: task.compaction)
     }
 
     /// Back to its bot's threads' settings.

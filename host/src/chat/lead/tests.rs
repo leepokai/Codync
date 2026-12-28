@@ -117,6 +117,41 @@ async fn the_lead_is_made_once_with_its_check_in_and_is_the_users_to_change() {
 }
 
 #[tokio::test]
+async fn a_lead_gives_up_the_role_and_a_restart_makes_no_new_one() {
+    let f = Fixture::new();
+    // The user's own bot leads a computer whose first lead was never made.
+    let bot = |name: &str| f.hub.create_bot(f.cfg(name)).unwrap()["id"].as_str().unwrap().to_owned();
+    let (lead, other) = (bot("Boss"), bot("Other"));
+    set(&f.hub, &lead).unwrap();
+    assert!(remove(&f.hub, &lead).unwrap());
+    assert_eq!(id(&f.hub.store).unwrap(), None);
+    ensure(&f.hub).await.unwrap();
+    assert_eq!(id(&f.hub.store).unwrap(), None, "the host makes no lead the user didn't want");
+    f.hub.update_bot(&json!({"id": lead, "hidden": true})).expect("it is a bot like any other");
+
+    set(&f.hub, &other).unwrap();
+    assert!(!remove(&f.hub, &lead).unwrap(), "it no longer led");
+    assert_eq!(id(&f.hub.store).unwrap().as_deref(), Some(other.as_str()), "a lead picked meanwhile stays");
+    assert!(remove(&f.hub, "gone").is_err(), "an unknown bot");
+    f.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_hosts_own_lead_gives_up_the_role_and_keeps_its_check_in() {
+    let f = Fixture::new();
+    let lead = make(&f.hub, f.cfg(NAME)).unwrap();
+    let check_in = f.hub.store.kv_get(CHECK_IN_KEY).unwrap();
+    remove(&f.hub, &lead).unwrap();
+    assert_eq!(f.hub.store.kv_get(CHECK_IN_KEY), Some(check_in), "the check-in is still known");
+    assert_eq!(f.hub.routines.list(&lead)["routines"][0]["enabled"], true, "and keeps running");
+    let shown = crate::chat::context::render(&f.hub.store, &f.hub.store.bot(&lead).unwrap().unwrap().config);
+    assert!(!shown.contains(BRIEF));
+    ensure(&f.hub).await.unwrap();
+    assert_eq!(id(&f.hub.store).unwrap(), None);
+    f.shutdown().await;
+}
+
+#[tokio::test]
 async fn check_ins_wait_while_the_plan_is_nearly_used_up() {
     let f = Fixture::new();
     let lead = make(&f.hub, f.cfg(NAME)).unwrap();
@@ -142,6 +177,7 @@ async fn check_ins_wait_while_the_plan_is_nearly_used_up() {
         }],
         services: Vec::new(),
     };
+    f.hub.run_built_in_schedules();
     f.hub.update_usage(|usage| *usage = used(40.0));
     assert!(!check_in_waits(&f.hub, &routine, &lead, &scheduled));
     f.hub.update_usage(|usage| *usage = used(90.0));
@@ -151,6 +187,18 @@ async fn check_ins_wait_while_the_plan_is_nearly_used_up() {
     assert!(check_in_waits(&f.hub, &routine, &lead, &scheduled));
     assert!(!check_in_waits(&f.hub, &routine, &lead, &test), "a test run the user asked for still runs");
     assert!(!check_in_waits(&f.hub, "another", &lead, &scheduled), "the user's own routines still run");
+    f.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_tests_host_checks_in_only_when_asked() {
+    let f = Fixture::new();
+    let lead = make(&f.hub, f.cfg(NAME)).unwrap();
+    let routine = f.hub.routines.list(&lead)["routines"][0]["id"].as_str().unwrap().to_owned();
+    let (scheduled, test) = (json!({"source": "schedule"}), json!({"source": "test"}));
+    assert!(check_in_waits(&f.hub, &routine, &lead, &scheduled));
+    assert!(!check_in_waits(&f.hub, &routine, &lead, &test), "a run someone asked for");
+    assert!(!check_in_waits(&f.hub, "another", &lead, &scheduled), "a routine someone made");
     f.shutdown().await;
 }
 

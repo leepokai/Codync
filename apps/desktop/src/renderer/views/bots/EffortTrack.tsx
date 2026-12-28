@@ -1,5 +1,7 @@
+import { Option, Options } from '../../components/Choices'
 import { useState, type CSSProperties, type PointerEvent } from 'react'
 import type { ModelOption } from '@shared/agent-models'
+import { useTr } from '../../lib/use-language'
 
 /** Where the first and last steps' centers sit from the track's ends (half a step in from its padding). */
 const INSET = 13
@@ -9,6 +11,7 @@ const INSET = 13
  * A drag picks each step it passes once; the knob follows it before the pick comes back.
  */
 export function EffortTrack({ option, chosen, onPick }: { option: ModelOption; chosen: string | undefined; onPick: (id: string) => void }) {
+  const tr = useTr()
   const steps = option.values
   const [dragged, setDragged] = useState<number | null>(null)
   const at = dragged ?? Math.max(0, steps.findIndex((v) => v.id === chosen))
@@ -23,10 +26,11 @@ export function EffortTrack({ option, chosen, onPick }: { option: ModelOption; c
     onPick(step.id)
   }
   return (
-    <div
+    <Options
       className="model-effort"
-      role="radiogroup"
-      aria-label={option.name}
+      value={chosen ?? ''}
+      onValueChange={onPick}
+      label={tr(option.name)}
       style={{ '--at': at / (steps.length - 1), '--inset': `${INSET}px` } as CSSProperties}
       onPointerDown={(e) => {
         if (e.button !== 0) return
@@ -42,10 +46,10 @@ export function EffortTrack({ option, chosen, onPick }: { option: ModelOption; c
       <span className="model-effort-knob" />
       {steps.map((v) => (
         // The pointer picks on the track; a click here is the keyboard's (Space or Enter).
-        <button key={v.id} role="radio" aria-checked={v.id === chosen} title={v.name} className="model-effort-step" onClick={(e) => (e.detail === 0 ? onPick(v.id) : undefined)}>
+        <Option key={v.id} value={v.id} title={tr(v.name)} className="model-effort-step">
           <span className="model-effort-dot" />
-        </button>
+        </Option>
       ))}
-    </div>
+    </Options>
   )
 }

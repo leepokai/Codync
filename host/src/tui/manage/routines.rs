@@ -5,8 +5,9 @@ use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
 use super::super::app::{App, BotWork, Confirm, ConfirmAct, Editor, Overlay};
+use super::super::l10n::{fill, tr};
 use super::when::{complete_zone, parse_when, when_text};
-use super::{DetailRow, DetailsPage, Page, Reply, RoutineField, RoutineForm, ctrl, newline, s};
+use super::{DetailRow, DetailsPage, Page, Reply, RoutineField, RoutineForm, Scroll, ctrl, newline, s};
 use crate::routines::local_zone;
 
 impl App {
@@ -36,13 +37,17 @@ impl App {
         // A key of the picked item's own comes first.
         l = match self.work_key(l, k) {
             Ok(page) => return page,
-            Err(l) => l,
+            Err(l) => *l,
         };
         let bot = l.bot.clone();
         // Its own copy: the keys below change the app.
         let of = self.bots.get(&bot).cloned();
         let work = BotWork::of(of.as_ref());
         let n = l.rows(work).len();
+        if l.scroll.rows_key(&mut l.cursor, n, k) {
+            self.more_older(&mut l, n);
+            return Some(Overlay::Details(l));
+        }
         match (k.code, l.picked(work)) {
             (KeyCode::Esc | KeyCode::Char('q' | 'R'), _) => return None,
             // The row stays until the host answers: a cancel that failed leaves a follow-up that still happens.
@@ -53,11 +58,6 @@ impl App {
             (KeyCode::Enter | KeyCode::Char('e' | ' ' | 'r' | 'w' | 'W'), Some(DetailRow::FollowUp(_))) => {
                 self.flash("A follow-up is the bot's own: x cancels it");
             }
-            (KeyCode::Down | KeyCode::Char('j'), _) => {
-                l.cursor = (l.cursor + 1).min(n.saturating_sub(1));
-                self.more_older(&mut l, n);
-            }
-            (KeyCode::Up | KeyCode::Char('k'), _) => l.cursor = l.cursor.saturating_sub(1),
             (KeyCode::Char('n'), _) => {
                 self.overlays.push(Overlay::Details(l));
                 self.overlays.push(Overlay::Routine(Box::new(RoutineForm {
@@ -112,7 +112,7 @@ impl App {
             }
             (KeyCode::Char('r'), Some(DetailRow::Routine(r))) => {
                 self.sheet("runRoutine", json!({"botId": bot, "id": r["id"]}), Reply::Routines(bot.clone()));
-                self.flash(&format!("Running {} now", s(r, "name")));
+                self.flash(&format!("{}: {}", tr("Running"), s(r, "name")));
             }
             (KeyCode::Char('w' | 'W'), Some(DetailRow::Routine(r))) if !has_webhook(r) => {
                 self.flash("Only a routine that runs on a webhook has a URL and key");
@@ -122,11 +122,12 @@ impl App {
             }
             (KeyCode::Char('W'), Some(DetailRow::Routine(r))) => {
                 let c = Confirm {
-                    title: format!("Replace the webhook key of {}?", s(r, "name")),
+                    title: format!("{}: {}", s(r, "name"), tr("Replace the key?")),
                     detail: "Senders using the current key stop working.".into(),
                     note: "The new one is copied in a curl command.".into(),
-                    button: "Replace",
+                    button: "Replace key",
                     act: ConfirmAct::RotateRoutineKey(bot, s(r, "id")),
+                    scroll: Scroll::default(),
                 };
                 self.overlays.push(Overlay::Details(l));
                 self.overlays.push(Overlay::Confirm(c));
@@ -134,11 +135,12 @@ impl App {
             }
             (KeyCode::Char('x'), Some(DetailRow::Routine(r))) => {
                 let c = Confirm {
-                    title: format!("Delete the routine {}?", s(r, "name")),
+                    title: fill(&tr("Delete {name}?"), &[("name", &s(r, "name"))]),
                     detail: "It stops running.".into(),
                     note: "What it already posted stays in the chat.".into(),
                     button: "Delete",
                     act: ConfirmAct::DeleteRoutine(bot, s(r, "id")),
+                    scroll: Scroll::default(),
                 };
                 self.overlays.push(Overlay::Details(l));
                 self.overlays.push(Overlay::Confirm(c));
@@ -181,7 +183,7 @@ impl App {
         }
         let (name, instruction) = (f.name.text.trim(), f.instruction.text.trim());
         if name.is_empty() || instruction.is_empty() {
-            f.error = Some("A routine needs a name and what to do.".into());
+            f.error = Some("Enter a name and instruction above to save.".into());
             return;
         }
         let triggers = if f.when.text.trim().is_empty() && !f.original.is_null() {
@@ -246,7 +248,7 @@ impl RoutineForm {
 }
 
 /// A routine with a webhook (or event) trigger, which has a URL and key.
-fn has_webhook(r: &Value) -> bool {
+pub(in crate::tui) fn has_webhook(r: &Value) -> bool {
     r["triggers"].as_array().into_iter().flatten().any(|t| matches!(t["type"].as_str(), Some("webhook" | "event")))
 }
 

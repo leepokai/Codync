@@ -3,6 +3,7 @@
 //! keep one memory for all their sessions that can't be turned off. Claude Code is also switched through its
 //! session settings (`autoMemoryEnabled`, `autoDreamEnabled`), which the app sends with its session.
 
+use crate::user_config::overlay;
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -90,17 +91,6 @@ pub(crate) fn edit(path: &Path, change: impl FnOnce(&mut Value)) -> Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     std::fs::write(path, serde_json::to_string_pretty(&current)?).with_context(|| format!("writing {}", path.display()))
-}
-
-fn overlay(target: &mut Value, settings: &Value) {
-    match (target, settings) {
-        (Value::Object(target), Value::Object(settings)) => {
-            for (key, value) in settings {
-                overlay(target.entry(key.clone()).or_insert(Value::Null), value);
-            }
-        }
-        (target, value) => *target = value.clone(),
-    }
 }
 
 #[cfg(test)]

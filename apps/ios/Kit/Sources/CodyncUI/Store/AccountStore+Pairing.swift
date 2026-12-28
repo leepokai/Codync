@@ -41,6 +41,21 @@ extension AccountStore {
         return computer
     }
 
+    /// A pairing link opened from outside the app (a page, a message, the Camera app) pairs only once the user says so.
+    /// One question at a time: a second link never changes the one on screen.
+    public func askToPair(_ pairing: Pairing) {
+        guard !retired, pairingLink == nil else { return }
+        pairingLink = pairing
+    }
+
+    /// Ends the question. Returns the link's pairing when the answer is to pair.
+    public func answerPairingLink(_ answer: AnalyticsEvent.PairingLinkAnswer) -> Pairing? {
+        guard let asked = pairingLink else { return nil }
+        pairingLink = nil
+        Analytics.shared.capture(.pairingLinkAnswered(answer))
+        return answer == .pair ? asked : nil
+    }
+
     public static let noCertificate = CloudError(status: 0, code: "noCertificate",
                                                  message: "Connect to the internet to pair, so Codync can confirm your account.")
     public static let noDirectAddress = CloudError(status: 0, code: "noDirectAddress",

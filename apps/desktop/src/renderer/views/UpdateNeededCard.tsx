@@ -23,6 +23,7 @@ export function UpdateNeededCard() {
   const host = store.hostName
   // The cloud updates a cloud computer on its own: this app's version asks for it.
   if (store.isCloudUpdating) return <UpdateNotice title={updateNeededText.title(mismatch, host, true)} detail={updateNeededText.detail(mismatch, host, null, false, true)} button={null} updating />
+  if (store.isCloudUpdateStalled) return <UpdateNotice title={updateNeededText.cloudStalledTitle()} detail={updateNeededText.cloudStalled(mismatch.minimum)} button={null} />
   const offer = mismatch.kind === 'updateHost' ? store.hostUpdateOffer : null
   // This app updates itself (its download and restart, as in Settings); on macOS and Windows this
   // computer's own host is put back on the app's bundled copy. Any other computer that can update
@@ -52,7 +53,7 @@ export function AppFloorCard() {
   const updates = useUpdates()
   const tr = useTr()
   if (!floor.message) return null
-  return <UpdateNotice title={tr('Update this app')} detail={floor.message} button={updates && <UpdateButton updates={updates} kind="primary" />} />
+  return <UpdateNotice title={tr('Update this app')} detail={tr(floor.message)} button={updates && <UpdateButton updates={updates} kind="primary" />} />
 }
 
 function UpdateNotice({ title, detail, button, updating = false }: { title: string; detail: string; button: ReactNode; updating?: boolean }) {

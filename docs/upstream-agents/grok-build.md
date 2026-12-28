@@ -1,3 +1,7 @@
+---
+description: Read when a bot on Grok Build misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # Grok Build
 
 Rules: [README](README.md).

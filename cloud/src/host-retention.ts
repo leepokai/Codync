@@ -1,3 +1,4 @@
+import { compareVersions } from "./app-versions";
 import type { Env } from "./index";
 
 const channel = "https://dev-releases.codync.dev";
@@ -25,7 +26,7 @@ async function latestVersion(bucket: R2Bucket): Promise<string> {
 
 async function history(bucket: R2Bucket) {
   const versions = new Map<string, { count: number; published: number }>();
-  const publishing = new Set<string>();
+  const publishing = new Map<string, number>();
   let cursor: string | undefined;
   do {
     const page: R2Objects = await bucket.list({ prefix: "download/v", cursor });
@@ -33,7 +34,7 @@ async function history(bucket: R2Bucket) {
       const match = /^download\/v(\d+\.\d+\.\d+)\/([^/]+)$/.exec(object.key);
       if (!match) continue;
       const [, version, name] = match;
-      if (name === ".host-publishing") publishing.add(version);
+      if (name === ".host-publishing") publishing.set(version, object.uploaded.getTime());
       if (!files.has(name) || !object.size) continue;
       const entry = versions.get(version) ?? { count: 0, published: 0 };
       entry.count++;
@@ -42,8 +43,25 @@ async function history(bucket: R2Bucket) {
     }
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
-  return [...versions].filter(([version, entry]) => entry.count === files.size && !publishing.has(version))
+  const releases = [...versions].filter(([version, entry]) => entry.count === files.size && !publishing.has(version))
     .sort((a, b) => b[1].published - a[1].published);
+  return { releases, versions, publishing };
+}
+
+// Reconcile even when there is nothing to remove: older catalog rows can outlive a manual cleanup.
+// Read minApp from the retained builds, since the periodic sync might never have seen a short-lived latest.
+async function reconcile(env: Env, bucket: R2Bucket, kept: Set<string>, latest: string) {
+  const rows = [];
+  for (const version of kept) {
+    if (compareVersions(version, latest) > 0) continue;
+    const file = await bucket.get(`download/v${version}/codync-host-compat.json`);
+    const data = await file?.json<{ version: string; minApp: string }>();
+    if (data?.version !== version || typeof data.minApp !== "string" || !/^\d+\.\d+\.\d+$/.test(data.minApp)) {
+      throw new Error("invalid retained host compatibility");
+    }
+    rows.push(env.DB.prepare("INSERT INTO host_releases(version, min_app) VALUES (?, ?)").bind(version, data.minApp));
+  }
+  await env.DB.batch([env.DB.prepare("DELETE FROM host_releases"), ...rows]);
 }
 
 /** host.yml announces a publication before checking these leases. Each invocation owns only its own lease. */
@@ -55,15 +73,25 @@ export async function trimDevHosts(env: Env): Promise<void> {
   const lease = "host-sweeps/" + crypto.randomUUID();
   await bucket.put(lease, "active");
   try {
-    const releases = await history(bucket);
-    if (releases.length <= 3) return;
+    const { releases, versions, publishing } = await history(bucket);
     const latest = await latestVersion(bucket);
     if (!releases.some(([version]) => version === latest)) throw new Error("incomplete latest dev host");
-    const threshold = releases[2][1].published;
-    for (const [version, { published }] of releases.slice(3)) {
-      if (version === latest || published === threshold) continue;
+    const threshold = releases[2]?.[1].published ?? 0;
+    const kept = new Set(releases.filter(([, entry]) => entry.published >= threshold).map(([version]) => version));
+    kept.add(latest);
+    await reconcile(env, bucket, kept, latest);
+
+    // A publish job lasts at most 50 minutes. Keep even failed attempts until three newer
+    // successful builds exist. Leave the zero-byte marker for a retry to own and clear.
+    const abandonedBefore = Math.min(threshold, Date.now() - 86_400_000);
+    for (const [version, entry] of versions) {
+      if (kept.has(version)) continue;
+      const started = publishing.get(version);
+      if (started === undefined && entry.count !== files.size) continue;
+      if (started !== undefined && Math.max(started, entry.published) >= abandonedBefore) continue;
       const prefix = `download/v${version}/`;
-      if (await bucket.head(prefix + ".host-publishing")) continue;
+      const marker = await bucket.head(prefix + ".host-publishing");
+      if (marker?.uploaded.getTime() !== started) continue;
       await bucket.delete([...files].map(file => prefix + file));
       console.log("Removed old dev host", version);
     }

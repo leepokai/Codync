@@ -9,7 +9,7 @@ const platforms = ["linux-arm64", "linux-x86_64", "macos-arm64", "macos-x86_64"]
 
 async function publish(version: string, latest = false) {
   const prefix = latest ? "latest/download/" : `download/v${version}/`;
-  await bucket.put(prefix + "codync-host-compat.json", JSON.stringify({ version }));
+  await bucket.put(prefix + "codync-host-compat.json", JSON.stringify({ version, minApp: "1.2.3" }));
   await bucket.put(prefix + "install.sh", "installer");
   for (const platform of platforms) {
     const stem = "codync-host-" + platform;
@@ -61,4 +61,29 @@ it("never deletes when a latest manifest points elsewhere and releases the lease
   await expect(run()).rejects.toThrow("inconsistent");
   expect((await bucket.list({ prefix: "download/" })).objects).toHaveLength(72);
   expect((await bucket.list({ prefix: "host-sweeps/" })).objects).toHaveLength(0);
+});
+
+it("rebuilds the update catalog even after a manual trim, preserving each retained minimum app", async () => {
+  await env.DB.prepare("INSERT OR REPLACE INTO host_releases VALUES ('2.0.0', '1.0.0')").run();
+  for (const v of ["2.1.0", "2.2.0", "2.3.0"]) await publish(v);
+  await publish("2.3.0", true);
+  await bucket.put("download/v2.2.0/codync-host-compat.json", JSON.stringify({ version: "2.2.0", minApp: "1.9.0" }));
+  await run();
+  const rows = await env.DB.prepare("SELECT version, min_app FROM host_releases ORDER BY version").raw();
+  expect(rows).toEqual([["2.1.0", "1.2.3"], ["2.2.0", "1.9.0"], ["2.3.0", "1.2.3"]]);
+});
+
+it("expires a failed upload after a day and three newer successes without deleting its retry marker", async () => {
+  await bucket.put("download/v2.0.0/.host-publishing", "");
+  await bucket.put("download/v2.0.0/install.sh", "partial");
+  for (const v of ["2.1.0", "2.2.0", "2.3.0"]) await publish(v);
+  await publish("2.3.0", true);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2 * 86_400_000);
+  try {
+    await run();
+    expect(await bucket.head("download/v2.0.0/install.sh")).toBeNull();
+    expect(await bucket.head("download/v2.0.0/.host-publishing")).not.toBeNull();
+  } finally {
+    clock.mockRestore();
+  }
 });

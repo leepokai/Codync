@@ -5,7 +5,8 @@ import { completed } from "./driver.mjs";
 const script = `export const meta = {name:"Check", description:"Check workflow functions"}
 const items = await pipeline([2,1], v => v+1, (prev,item,index) => prev+item+index);
 const errors = await parallel([() => { throw new Error("draft") }, () => 5]);
-const methods = [typeof setTimeout, typeof console, typeof Set, typeof Map];
+const unchanged = await pipeline([7]);
+const methods = [unchanged[0], typeof setTimeout, typeof console, typeof Set, typeof Map];
 return "TRACE-" + [items.join("-"), errors[0] === null ? "null" : "fail", errors[1], args.sample, ...methods].join("-");`;
 const args = { sample: 42 };
 

@@ -15,7 +15,6 @@ function parallel(steps) {
 async function pipeline(items, ...stages) {
   if (!Array.isArray(items)) throw "The pipeline didn't get a list"
   if (items.length > MAX_PARALLEL) throw "Too many steps at once"
-  if (!stages.length) throw "The pipeline didn't get a list"
   // One chain per item. The returned array alone waits for every chain.
   return Promise.all(items.map(async (item, index) => {
     let value = item

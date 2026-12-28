@@ -54,7 +54,7 @@ struct BrowserView: View {
                     .accessibilityIdentifier("browser-page")
             } else if frame?.open == false {
                 Text(L10n.tr("The browser is closed.")).font(.callout).foregroundStyle(Palette.secondary)
-            } else {
+            } else if frame?.dialog == nil {
                 Spinner(size: 18).accessibilityLabel(L10n.tr("Loading"))
             }
             if isOpen, let question = frame?.dialog {

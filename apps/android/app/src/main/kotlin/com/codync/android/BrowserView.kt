@@ -68,7 +68,7 @@ import com.kyant.shapes.RoundedRectangle
             when {
                 open && session.picture != null -> BrowserCanvas(session, mine && frame.dialog == null, keyboard)
                 frame?.open == false -> Text(tr("The browser is closed."), style = Type.callout, color = Palette.secondary)
-                else -> Spinner(18.dp)
+                frame?.dialog == null -> Spinner(18.dp)
             }
             PageQuestion(frame?.dialog.takeIf { open }, mine) { session.send(listOf(it)) }
         }

@@ -20,7 +20,7 @@ import java.util.Base64
 internal class BrowserSession(private val id: String, private val store: AppStore, private val scope: CoroutineScope) {
     var frame by mutableStateOf<BrowserFrame?>(null)
         private set
-    /** The last picture, which stays until the next comes, and the page's own size. */
+    /** The last picture, which stays until the tab has another, or none, and the page's own size. */
     var picture by mutableStateOf<Pair<ImageBitmap, ScreenSize>?>(null)
         private set
     /** The last answer didn't come. */
@@ -40,8 +40,9 @@ internal class BrowserSession(private val id: String, private val store: AppStor
                 val next = WireJson.decodeFromJsonElement<BrowserFrame>(store.callHost("browserFrame", buildJsonObject { put("botId", id); put("after", after) }))
                 lost = false
                 frame = next
-                next.picture?.let { new -> decode(new.jpeg)?.let { picture = it to ScreenSize(new.width, new.height) } }
                 val unchanged = next.number == after
+                val new = next.picture
+                if (new != null) decode(new.jpeg)?.let { picture = it to ScreenSize(new.width, new.height) } else if (!unchanged) picture = null
                 after = next.number
                 if (next.open) {
                     if (unchanged) delay(SAME_MILLIS)

@@ -12,7 +12,7 @@ import UIKit
     let id: String
     private let model: BotStore
     private(set) var frame: BrowserFrame?
-    /// The last picture, which stays until the next comes.
+    /// The last picture, which stays until the tab has another, or none.
     private(set) var picture: (image: UIImage, page: CGSize)?
     /// The last answer didn't come.
     private(set) var lost = false
@@ -34,8 +34,12 @@ import UIKit
                 let next = try await model.withLink { try await $0.browserFrame(botId: id, after: after) }
                 lost = false
                 frame = next
-                if let new = next.picture, let image = await UIImage(data: new.jpeg)?.byPreparingForDisplay() { picture = (image, new.size) }
                 let unchanged = next.number == after
+                if let new = next.picture {
+                    if let image = await UIImage(data: new.jpeg)?.byPreparingForDisplay() { picture = (image, new.size) }
+                } else if !unchanged {
+                    picture = nil
+                }
                 after = next.number ?? 0
                 if next.open {
                     if unchanged { try? await Task.sleep(for: Self.same) }

@@ -5,6 +5,7 @@
 import * as api from "./api";
 import { ApiError, type Ctx } from "./api";
 import { checkAppFloor, parseApp } from "./app-versions";
+import { macDownload, trimDevMac } from "./mac-releases";
 import { trimDevHosts } from "./host-retention";
 import { idleAccountsCron } from "./idle-accounts";
 import type { ComputerRelay } from "./relay";
@@ -165,6 +166,9 @@ export default {
     const requestId = req.headers.get("cf-ray") ?? crypto.randomUUID();
     try {
       const url = new URL(req.url);
+      if (url.pathname === "/download/macos/Codync-Dev.dmg" && ["GET", "HEAD"].includes(req.method)) {
+        return await macDownload(env);
+      }
       // An app below an emergency floor is told to update before anything else.
       checkAppFloor(env, parseApp(req.headers.get("Codync-App")));
       for (const [method, pattern, handler] of routes) {
@@ -187,7 +191,7 @@ export default {
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
     if (controller.cron === RELEASE_GATE_CRON) await nudgeReleaseGate(env);
     else if (controller.cron === SWEEP_CRON) await api.sweep(env, Date.now());
-    else if (controller.cron === HOST_RETENTION_CRON) await trimDevHosts(env);
+    else if (controller.cron === HOST_RETENTION_CRON) await Promise.all([trimDevHosts(env), trimDevMac(env)]);
     else if (controller.cron === IDLE_ACCOUNTS_CRON) await idleAccountsCron(env, Date.now());
     else throw new Error(`unknown cron ${controller.cron}`);
   },

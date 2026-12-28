@@ -1,0 +1,155 @@
+name: Dev Mac release
+on:
+  push:
+    branches: [dev]
+    paths:
+      - 'apps/desktop/**'
+      - 'apps/shared/Config/dev.plist'
+      - 'apps/project.yml'
+      - 'apps/screen-macos/**'
+      - 'apps/speech-apple/**'
+      - 'apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/**'
+      - 'apps/ios/Kit/Sources/CodyncUI/Resources/ArtifactPage/**'
+      - 'apps/ios/Kit/Sources/CodyncKit/Resources/Languages/**'
+      - 'host/**'
+      - 'packaging/cua-driver/**'
+      - 'tools/*dev-mac*'
+      - '.github/workflows/release-dev-macos.yml'
+
+permissions:
+  contents: read
+concurrency:
+  group: dev-mac-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'leepokai/Codync'
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install Rust (host/rust-toolchain.toml)
+        working-directory: host
+        run: rustup toolchain install
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+        working-directory: host
+      - name: Build Dev for Apple silicon and Intel
+        working-directory: apps/desktop
+        env:
+          CODYNC_HOST_PROFILE: release
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate --spec ../project.yml
+          npm ci
+          npm run icons
+          node tools/account-config.mjs dev
+          node tools/native-host.mjs dev --universal
+          node tools/native-screen.mjs dev
+          node tools/native-speech.mjs
+          ./node_modules/.bin/electron-vite build
+      - name: Install Apple certificate
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          KEYCHAIN_FILE=$RUNNER_TEMP/app-signing.keychain-db
+          KEYCHAIN_PASSWORD=$(openssl rand -base64 32)
+          echo "$APPLE_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_FILE"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_FILE"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_FILE"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_FILE"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_FILE"
+          security list-keychain -d user -s "$KEYCHAIN_FILE"
+          unlink "$RUNNER_TEMP/certificate.p12"
+      - name: Sign the standalone app
+        working-directory: apps/desktop
+        run: ./node_modules/.bin/electron-builder --mac --config tools/distributed-dev.cjs --publish never
+      - name: Notarize and staple the app and installer
+        working-directory: apps/desktop
+        env:
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: bash ../../tools/sign-dev-mac.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dev-mac-${{ github.run_attempt }}
+          path: |
+            apps/desktop/Codync-Dev.dmg
+            apps/desktop/Codync-Dev.zip
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  launch:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dev-mac-${{ github.run_attempt }}
+          path: apps/desktop
+      - name: Launch the signed app alongside stable before publishing
+        working-directory: apps/desktop
+        run: |
+          npm ci --ignore-scripts
+          node tools/verify-dev-mac.mjs --candidate
+
+  publish:
+    needs: launch
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dev-mac-${{ github.run_attempt }}
+      - name: Publish immutable assets and signed Dev feed
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.DEV_RELEASES_R2_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DEV_RELEASES_R2_SECRET }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          DEV_MAC_UPDATE_SIGNING_KEY: ${{ secrets.DEV_MAC_UPDATE_SIGNING_KEY }}
+        run: node tools/publish-dev-mac.mjs
+
+  verify:
+    needs: publish
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Verify public installer and exercise the installed updater on a clean Mac
+        working-directory: apps/desktop
+        run: |
+          npm ci --ignore-scripts
+          node tools/verify-dev-mac.mjs

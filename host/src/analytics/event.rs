@@ -376,6 +376,7 @@ pub enum Event {
     WorkflowScriptSaveFailed,
     /// Creation of a workflow file (outcome only).
     WorkflowFileCreated,
+    WorkflowFileMoved,
     /// A script step's reply didn't match its schema (`asked`: `once`, so its bot is asked again, or `again`, so the
     /// step failed).
     WorkflowStepMismatched,
@@ -1122,6 +1123,7 @@ impl Event {
             Self::RoutineScheduleUnreadable => "routine_schedule_unreadable",
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
+            Self::WorkflowFileMoved => "workflow_file_moved",
             Self::WorkflowFileCreated => "workflow_file_created",
             Self::WorkflowScriptSaveFailed => "workflow_script_save_failed",
             Self::WorkflowStepMismatched => "workflow_step_mismatched",

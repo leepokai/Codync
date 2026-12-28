@@ -57,3 +57,8 @@ export const fetchWorkflowRun = (client: HostClient, runId: string) => client.ca
 
 export const rotateWorkflowWebhook = (client: HostClient, id: string, nodeId: string) =>
   client.call<{ secret: string }>('rotateWorkflowWebhook', { id, nodeId })
+
+export const workflowProjects = (client: HostClient) => client.call<{ projects: string[] }>('workflowProjects')
+
+export const moveWorkflowFile = (client: HostClient, id: string, baseRevision: number, project: string | null) =>
+  client.call('moveWorkflowFile', { id, baseRevision, project })

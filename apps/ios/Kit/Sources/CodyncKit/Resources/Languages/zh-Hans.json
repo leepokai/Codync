@@ -4427,7 +4427,8 @@
   "{name} on {computer} takes part now.": "{computer} 上的 {name} 已加入。",
   "{name} isn't allowed into this group on {computer}, so it was taken out.": "{computer} 没有允许 {name} 加入这个群聊，因此已移出。",
   "{name} on {computer} couldn't join: {error}": "{computer} 上的 {name} 无法加入：{error}",
-  "{name} on {computer} left the network, so it was taken out.": "{computer} 上的 {name} 已离开网络，因此已移出。",
+  "{name} was taken out: {computer} left your account or the network.": "{name} 已移出：{computer} 已离开你的账户或网络。",
   "{name} got no turn: {computer} is away.": "{computer} 不在线，这次跳过了 {name}。",
-  "Waiting for your approval on {computer}": "正在 {computer} 上等你批准"
+  "Waiting for your approval on {computer}": "正在 {computer} 上等你批准",
+  "{computer} left your account or the network before this was allowed.": "允许之前，{computer} 已经离开你的账户或网络。"
 }

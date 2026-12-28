@@ -2,12 +2,14 @@
 //! and the group gets a row here with that bot. The card says what comes with it. At which level the bot works there is
 //! no setting of its own: it is what this computer's access rules give the owner's computer, read at each turn.
 
-use super::{About, Caller, allowed, done, named, read, remove, row_of, rule, same_group, side_id};
+use super::{About, Caller, done, is_gone, named, read, remove, row_of, row_with, rows, rule, same_group, side_id};
 use crate::LockExt;
 use crate::access::Level;
 use crate::actions::{self, Gate, Kind};
 use crate::chat::team::conversation;
 use crate::hub::Hub;
+use crate::network;
+use crate::remote::own_computers;
 use crate::remote_work::requests::visible;
 use crate::store::{ActionRow, ActionState, BotConfig, BotKind, GroupOwner};
 use anyhow::{Context, Result, bail, ensure};
@@ -75,12 +77,12 @@ pub fn asked(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Value> {
     ensure!(!name.is_empty() && !wanted.about.group.is_empty(), "a group has a name and an id");
     let _one = CHANGING.locked();
     let owner = caller.owner(&wanted.about.group);
-    let standing = standing(hub, &owner, &bot.id)?;
+    let mut standing = standing(hub, &owner, &bot.id)?;
     match standing {
         Standing::Allowed => renamed(hub, &owner, &name)?,
         Standing::Declined | Standing::Out if wanted.ask => {
             put_up(hub, &bot, &Card { owner, name, member: bot.id.clone() })?;
-            return Ok(told(Standing::Pending, &bot));
+            standing = Standing::Pending;
         }
         _ => {}
     }
@@ -98,7 +100,7 @@ fn shown(name: &str) -> String {
 }
 
 fn standing(hub: &Hub, owner: &GroupOwner, bot: &str) -> Result<Standing> {
-    if row_of(&hub.store, owner)?.is_some_and(|row| row.members.iter().any(|m| m == bot)) {
+    if row_with(&hub.store, owner, bot)?.is_some() {
         return Ok(Standing::Allowed);
     }
     let up = |state| Ok::<_, anyhow::Error>(cards(hub, state)?.iter().any(|(_, card)| card.is_for(owner, bot)));
@@ -129,9 +131,9 @@ fn put_up(hub: &Arc<Hub>, bot: &BotConfig, card: &Card) -> Result<()> {
         bail!("{MAX_WAITING} requests are waiting on that computer already. Allow or decline some there first.");
     }
     let computer = &owner.computer;
-    let cloud = crate::network::cloud::of(hub, &owner.network, &owner.key);
+    let cloud = network::cloud::of(hub, &owner.network, &owner.key);
     let says = [
-        cloud.map(|cloud| crate::network::cloud::warning(&cloud, computer)),
+        cloud.map(|cloud| network::cloud::warning(&cloud, computer)),
         Some(format!("{} gets the group's messages and answers them, working on this computer.", bot.name)),
         Some(format!("Its answers go to {computer}, which keeps the group. Its own chat stays here.")),
         Some(format!("What it may do for them is up to this computer's access rules for {computer}.")),
@@ -160,6 +162,8 @@ pub fn join(hub: &Hub, payload: &Value) -> Result<Value> {
     let _one = CHANGING.locked();
     let there = hub.store.bot(&member)?.is_some_and(|row| !row.deleted);
     ensure!(there, "The bot was deleted before this was allowed.");
+    let its_own = own_computers::is_own(hub, &owner.key) && network::has(hub, &owner.network, &owner.key);
+    ensure!(its_own, "{} left your account or the network before this was allowed.", owner.computer);
     let mut row = match row_of(&hub.store, &owner)? {
         Some(row) => row,
         None => new_row(hub, owner, &name)?,
@@ -215,7 +219,7 @@ pub fn left(hub: &Hub, caller: &Caller, args: &Value) -> Result<Value> {
             actions::withdraw(hub, &row, "it was taken out of the group");
         }
     }
-    let Ok((mut row, bot)) = allowed(hub, caller, &about) else { return Ok(done()) };
+    let Ok(Some(mut row)) = row_with(&hub.store, &owner, &bot.id) else { return Ok(done()) };
     row.members.retain(|member| *member != bot.id);
     if row.members.is_empty() {
         remove(hub, &row.id);
@@ -228,6 +232,26 @@ pub fn left(hub: &Hub, caller: &Caller, args: &Value) -> Result<Value> {
         super::files::forget(&bot, &row.id);
     }
     Ok(done())
+}
+
+/// The groups of computers that left the account or their network ([`is_gone`]) go, with what runs for them, and the
+/// cards that ask for one. Back again, it has to ask again.
+pub fn prune(hub: &Hub) {
+    let _one = CHANGING.locked();
+    if let Err(error) = drop_gone(hub) {
+        tracing::warn!(error = format!("{error:#}"), "couldn't look for groups whose computer left");
+    }
+}
+
+fn drop_gone(hub: &Hub) -> Result<()> {
+    let gone = |owner: &GroupOwner| is_gone(hub, &owner.network, &owner.key);
+    for (row, _) in cards(hub, ActionState::Pending)?.iter().filter(|(_, card)| gone(&card.owner)) {
+        actions::withdraw(hub, row, "the group's computer left");
+    }
+    for row in rows(&hub.store)?.iter().filter(|row| row.owned_by.as_ref().is_some_and(gone)) {
+        remove(hub, &row.id);
+    }
+    Ok(())
 }
 
 /// What the rules here let the group's computer do with `bot`, refused where they don't let it write to it, and where

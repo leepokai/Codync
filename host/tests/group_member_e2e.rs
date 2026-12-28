@@ -235,3 +235,24 @@ async fn deleting_the_groups_row_ends_what_it_may_do() {
     })
     .await;
 }
+
+/// The laptop is taken out of the network while Reviewer works for its group and a card for Coder waits.
+#[tokio::test]
+async fn a_computer_that_leaves_the_network_takes_its_group_along() {
+    let (desk, reviewer, laptop) = in_group().await;
+    desk.able_bot("Coder").await;
+    laptop.call("group_join", json!({"group": "g2", "bot": "coder", "ask": true})).await.expect("asked");
+    let asked = card(&desk).await;
+    script(&desk, &reviewer, &json!([{"when": "Look at A", "hold": true, "say": "Not reached."}]));
+    laptop.turn("t1", "allow", "Look at A").await.expect("taken");
+    common::eventually("the turn began", FLOW, async || !prompts(&desk, &reviewer).is_empty()).await;
+    desk.call("networkRemove", json!({"computer": "laptop"})).await;
+    common::eventually("the group's row goes and what ran for it stops", FLOW, async || {
+        let idle = |bots: &Value| bots.as_array().expect("bots").iter().all(|b| b["status"] == "idle");
+        row(&desk).await.is_none() && idle(&desk.snapshot().await["bots"])
+    })
+    .await;
+    let sync = desk.snapshot().await;
+    let card = sync["entries"].as_array().expect("entries").iter().find(|e| e["id"] == asked["id"]).expect("the card");
+    assert_eq!(card["data"]["status"], "cancelled", "nothing to allow any more: {card}");
+}

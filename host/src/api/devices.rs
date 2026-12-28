@@ -61,6 +61,10 @@ const LOCAL_ONLY: &[&str] = &[
     "remoteCall",
     "routineCall",
     "workflowCall",
+    "workflowProjects",
+    "moveWorkflowFile",
+    "previewWorkflowFile",
+    "approveWorkflowFile",
     "awaitAction",
     // A project MCP server Codync runs for a bot (`codync-host mcp project`) telling it didn't start.
     "projectMcpFailed",

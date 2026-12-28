@@ -22,6 +22,35 @@ An approval step waits until someone accepts or rejects it. Rejecting stops the 
 
 A script replay runs in `codync-host workflow-script`. The parent kills it after two seconds. The child caps its address space, and boa stops a loop, a deep call, or a deep stack. `RegExp` and the string methods that take one are not available. The host's `match()` is the linear matcher. The replay does not hold the workflow gate.
 
+## Where a definition lives
+
+By default the computer keeps one editable file per workflow at `workflows/<id>.js` in its data folder. The id survives a rename.
+A `// @codync-canvas` line holds the layout, triggers, edges and fields the script alone cannot recover. The rest is
+the JavaScript shown in the editor. The owner id limits access through tools. It never chooses the folder.
+
+The desktop on that computer can move the file into a registered project at `.codync/workflows/<id>.js`
+or back. Only a local client can call `workflowProjects` and `moveWorkflowFile`. A move checks the revision and
+approved digest, creates the destination without replacing a file, verifies both copies and removes the source.
+A private transfer record survives a crash until the new location and revision commit together. Moving pauses
+automatic triggers. Bot permissions, versions, secrets and runs stay on the computer. No Git command runs.
+The phone, remote desktop and terminal list the location without offering the local desktop's file operation.
+
+The serving host upgrades older databases at takeover (schema 27). It records a private version, writes the file without
+overwriting a different one, reads the file back and compares both graph and script before clearing the old definition.
+Unresolved exports stay paused with their original data and retry at takeover. Move a conflicting file aside first.
+A missing creator keeps its original tool restrictions. An already migrated file that disappears is never regenerated.
+
+Schema 28 converts the [script format](../design/workflow-script-format.md) at takeover. Older open runs are marked failed and need a manual retry. A script that can't be converted stays intact and paused, with the reason in `fileProblem`. Review and save a valid script before enabling it.
+
+SQLite keeps the file digest, permissions, revision, trigger state, bot references, secrets, versions and execution
+snapshots. During a save, a pending marker and the prior file cover the gap between publishing the new bytes and committing
+their digest. A restart or read settles an interrupted write. Keep the data directory together when backing it up.
+
+A changed file blocks new runs, including webhooks and schedules. The local user's `previewWorkflowFile` checks the
+script and shows its graph, digest and revision. `approveWorkflowFile` takes that digest and `baseRevision`, checks
+both again and saves the reviewed script with fresh canvas metadata. The apps have no review control yet. Neither method is a bot tool. Existing runs use
+their own snapshots.
+
 ## Who can change a script
 
 A workflow a person creates has no owner bot. The workflows tools do not list, read, save or run it. A workflow a bot creates stores that bot as `owner_bot_id` and starts enabled, on the `triggers` the bot gave it, or only by hand when it gave none. `list_workflows` and `read_workflow` return that bot's workflows only. `save_workflow` and `run_workflow` wait on an approval card even when the bot's mode asks nothing (Bypass permissions, Full access, `approveAll`). The card is a stored action (`host/src/actions/`): it outlives a host restart, a save checks its `baseRevision` when it runs, and a run's request key, made before the card, keeps one approval from starting two runs. Every `agent()` in a bot-saved script names that same bot. Starting a script step checks the bot id again, so `const run = agent; await run("other-bot", ...)` does not start the other bot. Another bot's workflow is reached with `send_message` to `bot:<id>`, which asks that bot to use its own `run_workflow`.
@@ -32,9 +61,9 @@ A workflow a person creates has no owner bot. The workflows tools do not list, r
 
 The host keeps the last 50 versions. The first save of a revision is a version; another save within five minutes does not add one.
 
-Deleting a workflow deletes its nodes, edges, versions, triggers, secrets, receipts, runs and steps explicitly. SQLite foreign keys are off.
+Deleting a workflow leaves an externally modified file alone. Otherwise it removes the approved file and deletes its nodes, edges, versions, triggers, secrets, receipts, runs and steps explicitly. SQLite foreign keys are off.
 
-Deleting a bot clears that bot from workflow nodes and bumps the graph revision, so an open editor conflicts on the next save instead of writing the stale bot back.
+Deleting a bot pauses workflows it owns or that name it in the node index and bumps their revisions. The file and original access restrictions stay in place. Choose another executor before resuming.
 
 ## Events
 

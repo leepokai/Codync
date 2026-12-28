@@ -270,6 +270,10 @@ pub enum Event {
     BrowserStarted,
     BrowserClosed,
     BrowserRefused,
+    BrowserWatched,
+    BrowserTakenOver,
+    BrowserHandedBack,
+    BrowserUserAsked,
     BrowserDataDeleted,
     /// An agent that runs either on its own CLI or on the registry build started for a bot, a one-shot, the model
     /// list or a sign-in (Antigravity: `agy acp` or the `antigravity-acp` build): `agent`, `server`
@@ -374,6 +378,10 @@ pub enum Event {
     /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
     /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
     WorkflowScriptSaveFailed,
+    WorkflowScriptSubmitted,
+    /// Creation of a workflow file (outcome only).
+    WorkflowFileCreated,
+    WorkflowFileMoved,
     /// A script step's reply didn't match its schema (`asked`: `once`, so its bot is asked again, or `again`, so the
     /// step failed).
     WorkflowStepMismatched,
@@ -881,6 +889,10 @@ pub enum Event {
     RemoteGrantRefused,
     /// A group another of the user's computers owns asked for a turn of a bot here (`chat::group::across`): `outcome`.
     GroupRemoteTurnServed,
+    /// A bot of another computer was put in a group here, or left it (`chat::group::across::members`): `what`.
+    GroupRemoteMember,
+    /// The turn of a bot of another computer in a group here ended (`chat::rounds::away`): `outcome`.
+    GroupRemoteTurn,
     /// The user turned the sandbox of a bot's commands here off or back on (`remote_work`): `sandbox`, `allBots`.
     RemoteSandboxChanged,
     /// A `remote` tool call mixed up the two computers (`remote_work::home`): `kind`.
@@ -1072,6 +1084,10 @@ impl Event {
             Self::BrowserStarted => "browser_started",
             Self::BrowserClosed => "browser_closed",
             Self::BrowserRefused => "browser_refused",
+            Self::BrowserWatched => "browser_watched",
+            Self::BrowserTakenOver => "browser_taken_over",
+            Self::BrowserHandedBack => "browser_handed_back",
+            Self::BrowserUserAsked => "browser_user_asked",
             Self::BrowserDataDeleted => "browser_data_deleted",
             Self::AgentServerStarted => "agent_server_started",
             Self::MemoryNotice => "memory_notice",
@@ -1113,6 +1129,9 @@ impl Event {
             Self::RoutineScheduleUnreadable => "routine_schedule_unreadable",
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
+            Self::WorkflowFileMoved => "workflow_file_moved",
+            Self::WorkflowFileCreated => "workflow_file_created",
+            Self::WorkflowScriptSubmitted => "workflow_script_submitted",
             Self::WorkflowScriptSaveFailed => "workflow_script_save_failed",
             Self::WorkflowStepMismatched => "workflow_step_mismatched",
             Self::WorkflowRunEmpty => "workflow_run_empty",
@@ -1341,6 +1360,8 @@ impl Event {
             Self::RemoteGrantChanged => "remote_grant_changed",
             Self::RemoteGrantRefused => "remote_grant_refused",
             Self::GroupRemoteTurnServed => "group_remote_turn_served",
+            Self::GroupRemoteMember => "group_remote_member",
+            Self::GroupRemoteTurn => "group_remote_turn",
             Self::RemoteSandboxChanged => "remote_sandbox_changed",
             Self::RemotePathMixed => "remote_path_mixed",
             Self::RemoteCopyHeld => "remote_copy_held",

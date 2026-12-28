@@ -156,6 +156,8 @@ export interface ComputerRow {
   online: number;
   last_seen_at: number | null;
   claimed_at: number | null;
+  /** Its keys in its codync-networks, as JSON (`network-keys.ts`). */
+  network_keys: string;
 }
 
 /** Sig(host): the signing key names the computer; it must be registered and not blocked. */
@@ -249,6 +251,15 @@ export async function notify(env: Env, computerId: string, blocked: Blocked[] = 
   return tell(env, computerId, blocked, false);
 }
 
+/** `notify` for each of `user`'s computers but `except`: something of the account's changed, which their state lists. */
+export async function notifyAccount(env: Env, user: string | null, except?: string): Promise<void> {
+  if (!user) return;
+  const { results } = await env.DB.prepare("SELECT id FROM computers WHERE owner_user_id = ? AND status = 'active'")
+    .bind(user)
+    .all<{ id: string }>();
+  await Promise.all(results.filter((r) => r.id !== except).map((r) => notify(env, r.id)));
+}
+
 /** `notify` for news the computer has to answer (an access request): a sleeping cloud computer is woken for it. */
 export async function notifyAwake(env: Env, computerId: string): Promise<void> {
   return tell(env, computerId, [], true);
@@ -268,8 +279,10 @@ async function tell(env: Env, computerId: string, blocked: Blocked[], wake: bool
   }
 }
 
-/** Removes a computer from its account: grants revoked, pending requests cancelled, sockets closed. */
+/** Removes a computer from its account: grants revoked, pending requests cancelled, sockets closed. The account's other
+ * computers hear that it is no longer one of theirs. */
 export async function unclaim(env: Env, id: string, actor: string, now: number): Promise<void> {
+  const owner = await env.DB.prepare("SELECT owner_user_id AS user FROM computers WHERE id = ?").bind(id).first<{ user: string | null }>();
   const { stmts, blocks } = await revokeGrants(env, "g.computer_id = ?", [id], "unclaimed", now);
   await env.DB.batch([
     ...stmts,
@@ -280,6 +293,7 @@ export async function unclaim(env: Env, id: string, actor: string, now: number):
     audit(env, actor, "computer.unclaim", id, "ok", now),
   ]);
   await notify(env, id, blocks.get(id));
+  await notifyAccount(env, owner?.user ?? null, id);
 }
 
 

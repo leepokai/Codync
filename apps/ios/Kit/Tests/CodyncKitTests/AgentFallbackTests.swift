@@ -457,6 +457,19 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
     #expect(follow.keys.sorted() == ["follow"])
 }
 
+@Test func aThreadsModeThatWaitsIsWhatItsFooterChangesFrom() throws {
+    let task = { (json: String) in try JSONDecoder().decode(WorkTask.self, from: Data(json.utf8)) }
+    let row = try task(#"{"id": "a", "status": "working", "permissions": {"mode": "default", "waits": {"name": "Manual", "next": "auto"}}}"#)
+    #expect(row.permissions == WorkTask.Permissions(mode: "default", waits: ModeWaits(name: "Manual", next: "auto")))
+    let saved = ThreadOptions(row)
+    #expect(saved.mode == "auto")
+    var back = saved
+    back.mode = row.permissions?.mode
+    #expect(back.changes(from: saved)?.mode == "default", "picking the running mode back is sent: nothing waits any more")
+    let unset = try task(#"{"id": "a", "status": "working", "permissions": {"mode": "auto", "waits": {"name": "Auto", "next": null}}}"#)
+    #expect(unset.permissions?.picked == nil, "the agent's default waits")
+}
+
 @Test func threadSettingsCarryTheirOwnOptionsCopiedFromTheChatAndShowTheChatsUntilSet() throws {
     let saved = try bot(#"""
     {"id":"b","backend":"claude","mode":"plan","fastMode":true,"compaction":"early","threadAgent":null,"threadFallbacks":[]}

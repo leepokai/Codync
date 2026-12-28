@@ -80,6 +80,7 @@ export const iosSimulator = {
         : 'The iPhone simulator needs a Mac with Xcode. This computer tests on the Android emulator (tools/android-emulator.mjs).'
     }
   },
+  refusal: () => null,
   exists: (simulator) => named(simulator).length > 0,
   serialOf: (simulator) => named(simulator).find(runs)?.udid ?? null,
   start: startSimulator,

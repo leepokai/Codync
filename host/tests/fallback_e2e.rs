@@ -172,6 +172,36 @@ async fn a_move_past_an_agent_that_cant_start_is_told_once_from_the_first_agent(
     assert_eq!(lines[0]["data"]["agentSwitch"]["from"], "custom");
 }
 
+/// #785: a fallback whose registry build couldn't be installed ended the turn, with the agents after it never asked.
+#[tokio::test]
+async fn a_fallback_that_cant_be_installed_passes_the_turn_on() {
+    let home = std::env::temp_dir().join(format!("codync-memory-e2e-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&home).expect("the host's folder");
+    // Its download is refused unread, as it isn't HTTPS.
+    let build = json!({"archive": "http://127.0.0.1:9/broken.tar.gz", "cmd": "broken"});
+    let platforms =
+        ["darwin-aarch64", "darwin-x86_64", "linux-aarch64", "linux-x86_64", "windows-aarch64", "windows-x86_64"];
+    let binary: serde_json::Map<_, _> = platforms.map(|p| (p.to_owned(), build.clone())).into_iter().collect();
+    let broken =
+        json!({"id": "broken-agent", "name": "Broken", "version": "1.0.0", "distribution": {"binary": binary}});
+    std::fs::write(home.join("registry.json"), json!({"agents": [broken]}).to_string()).expect("the saved registry");
+    // The registry can't be downloaded, so the saved one stays.
+    let host = Host::start_in(home, &[("HTTPS_PROXY", "http://127.0.0.1:9".as_ref())]).await;
+    let bot =
+        json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let fallbacks = json!([{"backend": "broken-agent"}, {"backend": "codex", "command": agent("standin")}]);
+    host.call("updateBot", json!({"id": bot, "fallbacks": fallbacks})).await;
+    std::fs::write(host.workspace(&bot).join("primary.limit"), "").expect("the primary is out of usage");
+
+    host.reply(&bot, "Fix the login tests").await;
+    let reply = wait_for(&host, &bot, "reply", |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    assert_eq!(reply["data"]["text"], "standin answered");
+    let resting = bot_value(&host, &bot).await["resting"].clone();
+    let broken = resting.as_array().expect("resting is a list").iter().find(|r| r["agent"] == "broken-agent");
+    assert_eq!(broken.map(|r| &r["reason"]), Some(&json!("notStarting")), "{resting}");
+}
+
 /// A bot that skips an agent another bot found out of usage says so, though that rest ends while the next agent starts.
 #[tokio::test]
 async fn a_move_past_a_resting_agent_keeps_its_reason_while_the_next_one_starts() {

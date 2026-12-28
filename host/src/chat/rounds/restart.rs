@@ -75,7 +75,7 @@ pub(super) fn take_up(hub: &Arc<Hub>) -> Result<()> {
             // That only work is left, where the turn that was to hear so never began.
             question.under_way.as_ref().is_some_and(|so_far| !so_far.told)
         } else {
-            !matches!(question.back, Back::Computer { .. })
+            !matches!(question.back, Back::Computer { .. } | Back::Group { .. })
         };
         if news {
             ask::tell(hub, question);
@@ -197,7 +197,7 @@ fn is_closed(hub: &Hub, question: &Question) -> bool {
         row.is_some_and(|row| work::external::of_thread(&hub.store, &row.config).is_some())
     };
     let asked_by_app = match &question.back {
-        Back::Computer { .. } | Back::Mailbox { .. } => return false,
+        Back::Computer { .. } | Back::Mailbox { .. } | Back::Group { .. } => return false,
         Back::Home { home, .. } => of_app(home),
     };
     question.via != Via::OwnThread

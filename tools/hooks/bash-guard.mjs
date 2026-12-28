@@ -10,11 +10,14 @@
 //   (about 182k tokens a wake on 83 threads, 2026-12-15) for a few hundred bytes of news.
 // - No foreground call holds the agent for more than 4 minutes: a workflow step's or subagent's prompt cache lives 5,
 //   so after a longer one its whole context is written again. tools/run-long.py waits in pieces, stopping nothing.
+// - Android is built and tested in cloud CI, never on a Mac (tools/android-here.mjs). Said here, before Gradle's Java
+//   starts: apps/android/settings.gradle.kts refuses too, and leaves an idle one behind.
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { SWITCH, androidRefusal } from '../android-here.mjs'
 
 // The messages name the tools by full path: a bot's Bash calls stay in its own folder, which has no tools/.
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
@@ -449,6 +452,26 @@ export const skipsPackageChecks = (command) => {
   return null
 }
 
+/** What of Android a program starts, Gradle or an emulator, or null: asking its version or its list, or stopping it, starts nothing. */
+const androidStartedBy = ({ name, args }) => {
+  if (name === 'gradlew' && args.some((arg) => !/^(--?(stop|status|version|v|help|h))$/.test(arg))) return 'Gradle'
+  if (name === 'emulator' && args.some((arg) => arg.startsWith('-avd') || arg.startsWith('@'))) return 'The Android emulator'
+  return null
+}
+/** Why `command` would run Android on a Mac, or null. `env` and `os` are the computer's. */
+export const androidOnMac = (command, { env = process.env, os = process.platform } = {}) => {
+  let exported
+  for (const program of programs(command)) {
+    if (program.name === 'export') exported = program.args.map((arg) => arg.match(ASSIGNMENT)).find((set) => set?.[1] === SWITCH)?.[2] ?? exported
+    const started = androidStartedBy(program)
+    if (!started) continue
+    const own = program.vars[SWITCH] ?? exported
+    const refusal = androidRefusal(started, { env: own === undefined ? env : { ...env, [SWITCH]: own }, os })
+    if (refusal) return refusal.replace('tools/android-cloud.mjs', tool('android-cloud.mjs'))
+  }
+  return null
+}
+
 const SECONDS = { '': 1, s: 1, m: 60, h: 3600, d: 86400 }
 /** The seconds a `sleep`'s arguments add up to (`30`, `1m`, `0.5h`). */
 const sleepSeconds = (args) => args.reduce((sum, arg) => {
@@ -551,7 +574,7 @@ const shellSyntax = (command) => {
   return null
 }
 
-const CHECKS = [[desktopStop, 'Use a sandbox PID for a test build.'], [shellSyntax, 'Keep the same action and permissions.'], [selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [skipsPackageChecks, TRUST_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [pollsCi, WAIT_FIX], [holdsTooLong, LONG_FIX]]
+const CHECKS = [[desktopStop, 'Use a sandbox PID for a test build.'], [shellSyntax, 'Keep the same action and permissions.'], [selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [skipsPackageChecks, TRUST_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [androidOnMac, 'The iPhone simulator and the desktop app stay on this Mac.'], [pollsCi, WAIT_FIX], [holdsTooLong, LONG_FIX]]
 
 const main = () => {
   let input

@@ -15,6 +15,7 @@ import {
   effectiveStatus,
   key,
   notify,
+  notifyAccount,
   notifyAwake,
   oneOf,
   optStr,
@@ -225,6 +226,8 @@ export async function finishClaim(c: Ctx, userId: string, claimId: string, b: Bo
   }
   await audit(c.env, userId, "computer.claim", computerId, "ok", t).run();
   await notify(c.env, computerId);
+  // The account's other computers count it as one of the user's own from now on (`network-keys.ts`).
+  await notifyAccount(c.env, userId, computerId);
   return { computer: computerView(row!) };
 }
 

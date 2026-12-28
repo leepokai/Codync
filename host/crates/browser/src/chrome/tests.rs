@@ -23,7 +23,7 @@ fn only_cookies_that_end_with_the_browser_are_kept_beside_it() {
 async fn a_program_that_ends_at_once_is_a_failure_to_start() {
     let profile = std::env::temp_dir().join(format!("codync-browser-{}", uuid::Uuid::new_v4()));
     let program = std::env::current_exe().unwrap();
-    let error = Chrome::start(&program, &profile).await.err().unwrap();
+    let error = Chrome::start(&program, &profile, &profile).await.err().unwrap();
     assert_eq!(Failure::of(&error), Some(Failure::WontStart));
     std::fs::remove_dir_all(profile).unwrap();
 }

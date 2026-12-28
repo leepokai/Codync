@@ -174,6 +174,9 @@ impl App {
                             self.reload_details(&bot);
                         }
                     }
+                    if let Some(news) = self.news.get_mut(&bot) {
+                        news.insert(e.seq);
+                    }
                     self.entries.entry(bot).or_default().insert(e.seq, e);
                 }
             }

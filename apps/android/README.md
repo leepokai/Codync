@@ -8,6 +8,10 @@ motion and the Liquid Glass look), built from the iOS sources in
 
 ## Build
 
+On a Mac, Android is built and tested in cloud CI, and Gradle refuses to start from a shell there (Android Studio
+may): [Android in the cloud](../../docs/guides/test-stack/android-in-the-cloud.md). The commands here are for Linux,
+Windows and CI, and for `--gradle '<tasks>'` of `tools/android-cloud.mjs`.
+
 Use JDK 21, Android SDK 37.2 (`platforms;android-37.2`) and Build Tools 37.0.0. Set `JAVA_HOME` and
 `ANDROID_HOME`, or set `sdk.dir` in ignored `local.properties`.
 
@@ -74,7 +78,7 @@ which backend the app will use.
 
 Run `codync-host pair` on the computer and scan its code or paste the resulting
 `codync://pair` link (`codync-dev://pair` for Codync Dev, which pairs only with a
-development host). Setup shows the Mac and Linux install paths, as on iOS. Pairing links
+development host). A link opened from outside the app asks first. Setup shows the Mac and Linux install paths, as on iOS. Pairing links
 and one-time codes remain in memory. Account login discovers computers; each
 host must still approve access.
 
@@ -148,8 +152,8 @@ host (`.github/workflows/android-e2e.yml`): the instrumented suite through
 and the tests `tools/ci-android-instrumented-skip.txt` lists skipped, and every Maestro flow CI can run on six emulators
 ([phones in CI](../../docs/guides/test-stack/phones-in-ci.md)).
 
-Use the worktree's own [test emulator](../../docs/guides/dev-app.md#worktree-sandboxes)
-for ordinary instrumentation: it includes local reset and
+On a branch, `node tools/android-cloud.mjs --instrumented <Class>` runs one of them. On Linux and Windows use
+the worktree's own [test emulator](../../docs/guides/dev-app.md#worktree-sandboxes) for ordinary instrumentation: it includes local reset and
 credential fixtures. Do not run it against a personal phone's
 saved accounts. Mutating live suites require `fixtureComputerId` matching an
 isolated fake-agent host. Shared vectors come from

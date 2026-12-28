@@ -20,7 +20,7 @@ pub fn remote_call(hub: &Hub, op: Op, outcome: Result<(), CallOutcome>, took: Du
 }
 
 /// Another computer's call answered here; `failure` says why one was refused (`no_grant`, `outside_folder`,
-/// `private`, `not_full`).
+/// `private`, `not_full`), or that its answer was too large to send (`answer_too_large`).
 pub fn remote_call_served(hub: &Hub, op: Op, served: Served, failure: Option<&str>, sandboxed: bool) {
     let p = json!({"op": op.as_str(), "outcome": served.as_str(), "failure": failure, "sandboxed": sandboxed});
     capture(hub, Event::RemoteCallServed, p.as_object().cloned().unwrap_or_default());
@@ -64,6 +64,12 @@ pub fn remote_grant_refused(hub: &Hub, why: GrantRefused) {
     };
     let p = json!({"reason": reason});
     capture(hub, Event::RemoteGrantRefused, p.as_object().cloned().unwrap_or_default());
+}
+
+/// A group another of the user's computers owns asked for a turn of a bot here.
+pub fn group_remote_turn_served(hub: &Hub, outcome: crate::chat::group::across::Served) {
+    let p = json!({"outcome": outcome.as_str()});
+    capture(hub, Event::GroupRemoteTurnServed, p.as_object().cloned().unwrap_or_default());
 }
 
 /// The user turned the sandbox of a bot's commands here off or back on (`allBots`: a computer's `*` grant).

@@ -62,8 +62,9 @@ export type TerminalKind = 'setup' | 'shell'
 /** How a paste into a terminal ended: typed into it, nothing on the clipboard, not taken by the computer, or its key pressed and no
  * paste came (#1634: Ctrl+V went to the program as a control character). */
 export type TerminalPasteOutcome = 'done' | 'empty' | 'failed' | 'ignored'
-/** Why an SSH computer isn't connected: it doesn't answer, a computer that had codync-host no longer runs it, or it never had it. */
-export type SSHProblem = 'unreachable' | 'host_missing' | 'not_installed'
+/** Why an SSH computer isn't connected: it doesn't answer, ssh kept running but nothing came through its tunnel in time (#1538), a
+ * computer that had codync-host no longer runs it, or it never had it. */
+export type SSHProblem = 'unreachable' | 'tunnel_silent' | 'host_missing' | 'not_installed'
 /** Why a sign-in names no post-quantum key exchange: this computer's ssh has none, or didn't say which it has. */
 export type SSHKexGap = 'unsupported' | 'unanswered'
 /** Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request. */
@@ -168,7 +169,11 @@ export type AnalyticsEvent =
   | { event: 'requests_opened'; count: number }
   /** A routine's line in the chat was opened; `count`: how many runs it stands for. */
   | { event: 'routine_notice_opened'; count: number }
+  /** A manager's `Created bot …` line was clicked, which opens the new bot's chat. */
+  | { event: 'created_bot_opened' }
   | { event: 'routine_runs_shown'; on: boolean }
+  /** The Mac's menu bar icon was shown or hidden (Settings › General › System). */
+  | { event: 'menu_bar_icon_shown'; on: boolean }
   /** A bot's fallbacks (or its threads') were put in another order in its settings form. */
   | { event: 'fallback_reordered'; via: 'drag' | 'keyboard' }
   /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat. */
@@ -234,11 +239,16 @@ export type AnalyticsEvent =
   | { event: 'settings_undo_preserved' }
   /** An IME composition in the notch's message field started over before it ended: a late re-render broke it (#761). */
   | { event: 'island_composition_reset' }
+  /** A bot's turn ended without a message of its own, and the notch's card left out the chat's older one (#588). */
+  | { event: 'island_old_reply_left_out' }
   /** A message's right-click (or hover) Copy: the text selected in it, or the whole message (#758: it ignored the selection). */
   | { event: 'message_copied'; part: 'selection' | 'whole' }
   /** A row of a text field's right-click menu was picked: which, never the text. `failed`: the field was gone, or the
    * dictionary refused the word. */
   | { event: 'text_menu_used'; action: TextMenuAction; outcome: 'done' | 'failed' }
+  /** Another agent's or login's models were looked at in a conversation's model panel: one was picked, or the panel closed
+   * without a change (#1605: looking alone used to switch). */
+  | { event: 'agent_browsed'; outcome: 'picked' | 'left' }
   /** A paste into an agent's setup terminal or the user's shell, never its text. */
   | { event: 'terminal_pasted'; terminal: TerminalKind; outcome: TerminalPasteOutcome }
   /** Linux: the spelling dictionary's download failed (its first failure), or worked on a later try. */

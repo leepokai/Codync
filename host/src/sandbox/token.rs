@@ -54,7 +54,7 @@ impl Grant {
         // `awaitAction`: what one of its own calls did, after the host restarted under it.
         let servers = matches!(
             method,
-            "chatCall" | "memoryCall" | "computerCall" | "computerTools" | "mcpListing" | "awaitAction"
+            "chatCall" | "memoryCall" | "computerCall" | "computerTools" | "browserCall" | "mcpListing" | "awaitAction"
         );
         match self.kind {
             // It only reads on the user's other computers (`remote_work::home`); an app's thread, which lists those tools

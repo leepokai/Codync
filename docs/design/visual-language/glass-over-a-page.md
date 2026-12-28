@@ -16,7 +16,7 @@ app's theme, and their glass holds enough of the app's own ground for the app's 
 The page still glows through, and on the phones it bends at the edge; with the system's Reduce transparency on, the
 desktop's glass is solid (`--composer-fill`). What the chat's box has in `tertiary` (its placeholder, the desktop's
 model name) is `secondary` there. Any other glass over content the app doesn't color does the same; glass over the app's
-own screens stays the plain one.
+own screens stays the plain one. When a phone's glass is [light](light-glass.md), it is light here too.
 
 ## The header
 

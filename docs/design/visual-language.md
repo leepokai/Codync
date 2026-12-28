@@ -36,6 +36,7 @@ rules (which control, which menu) are in [UI conventions](ui-conventions.md).
 | Error, destructive | `danger` (red): error text only. `danger-fill` is the ground of a destructive confirm button and, on the phones, of what ends a call or a turn at once: one red in both themes, on which white words read. `danger-tint` lies behind an error in the conversation, nowhere else |
 | What must not follow the theme | `white`, `black`, `shade`: paper under a QR code or a web page, a knob, a screen and what lies on a picture |
 | Glass over a page with colors of its own | `glass`: [glass over a page](visual-language/glass-over-a-page.md) |
+| Glass on a phone that saves battery or draws slowly | nearly solid, by itself: [light glass](visual-language/light-glass.md) |
 | Identity | the bot's own color, on its avatar only; an agent's brand colors, on its logo only ([agent logos](#agent-logos)) |
 
 No green or blue in UI chrome (diff `added`/`removed` and a pull request's state glyph, `--pr-*`, excepted), no gradients (an agent's own logo excepted), no status dots beside every row, no
@@ -196,14 +197,14 @@ across the whole chat. A sign-in's card stays a small form, up to 400.
 
 ## The conversation capsule
 
-A pill 28 tall, `field` fill, no line, at the transcript's left edge: the one row that stands for what two sides said to each
-other ([contents](../features/conversations.md#capsule)). Words in `footnote`, `secondary`; the other side's name
+Center each 28-point pill in the transcript, even in a run. Its `field` fill has no border. Each pill represents one
+round ([contents](../features/conversations.md#capsule)). Words in `footnote`, `secondary`; the other side's name
 semibold in `text`, and after it what the round is about in `text`. Waiting is a word and the thinking orb, waiting on the user words in `attention` and the amber orb, failed in `danger` with a warning mark.
 Held below Allow, the level is there too, a symbol and a word in `secondary`: `checkmark.shield` Auto, `hand.raised` Ask.
 Allow is the normal level, so a view that only shows the level leaves it out; one where it is chosen lists it. The capsule
-is always one line with nothing under it: too long, the topic is cut first, then the name, never how it
+normally fits on one line. At large text sizes the status can wrap. Cut the topic first, then the name, never how it
 stands, the level or the chevron. The chevron is `chevron.right`; `chevron.down`, which flips, where what came of it
-opens in place. Folded talks are one quiet line, `footnote` in `secondary`, whose `chevron.right`
+opens in place. Folded rounds share a centered line, `footnote` in `secondary`, whose `chevron.right`
 turns down as they open under it. In the conversation's header the same capsule is larger. It is
 not the [command capsule](#slash-commands), which is smaller and stands in text.
 

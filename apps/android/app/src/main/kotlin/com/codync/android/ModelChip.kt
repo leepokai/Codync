@@ -62,7 +62,7 @@ import java.io.IOException
     }
     val step = bot.agentStep
     ModelChipLabel(agentRegistry(state, running.login.backend), modelChipName(state, store, running.login, running.model), enabled = online, fallback = step != null,
-        back = step?.headBack == true) { open = true }
+        back = step?.headBack == true, waits = bot.modeWaits?.let { modeWaitsLine(it, state.modelLists[modelListKey(running.login.backend, running.login.loginProfile)]) }) { open = true }
     CodyncSheet(open, { open = false }) {
         val notes = buildList {
             bot.restOf(if (state.picksChatModel) pick.login else draft.login)?.let { add(tr(it.line(appFormat().clock(it.until))) to Palette.secondary) }
@@ -74,14 +74,15 @@ import java.io.IOException
             ModelPanel(state, store, backend = pick.login.backend, loginProfile = pick.login.loginProfile, model = pick.model.id,
                 options = pick.model.options, choose = { model, options -> pick = pick.copy(model = ThreadSetup.Model.of(model, options)); failed = null },
                 fast = draft.fastMode ?: false, setFast = { on -> draft = draft.copy(fastMode = on) }, bot = bot,
-                seats = readySeats(state, pick.login), pickSeat = { pick = pick.picked(it); failed = null }, notes = notes,
+                seats = readySeats(state, pick.login), pickModel = { login, model -> pick = ThreadPick(login, model); failed = null }, notes = notes,
                 mode = if (draft.mode == bot.mode) bot.runningMode ?: draft.mode else draft.mode, setMode = { mode -> draft = draft.copy(mode = mode) },
                 compaction = compactionControl(draft, bot, backendName(state, bot.backend)) { draft = it },
-                status = { ChatFallbackStatus(bot, state, store) { open = false } }, seatNote = seatNotes(bot),
+                status = { ChatFallbackStatus(bot, state, store) { open = false } },
+                waiting = bot.modeWaits?.let { WaitingMode(it, applyModeKey(bot.id) in state.busy) { open = false; store.applyModeNow(bot.id) } }, seatNote = seatNotes(bot),
                 locked = if (step == null) null else LOCKED_SETTINGS, botId = bot.id)
         } else ModelPanel(state, store, backend = draft.backend, loginProfile = draft.loginProfile, model = draft.model, options = draft.modelOptions,
             choose = { model, options -> draft = draft.copy(model = model, modelOptions = options) }, fast = draft.fastMode ?: false,
-            setFast = { draft = draft.copy(fastMode = it) }, bot = bot, seats = readySeats(state, draft.login), pickSeat = { draft = draft.withAgent(it) },
+            setFast = { draft = draft.copy(fastMode = it) }, bot = bot, seats = readySeats(state, draft.login), pickModel = { login, model -> draft = draft.withAgent(login).copy(model = model.id, modelOptions = model.options) },
             notes = notes, mode = draft.mode, setMode = { draft = draft.copy(mode = it) },
             compaction = compactionControl(draft, bot, backendName(state, bot.backend)) { draft = it }, seatNote = seatNotes(bot),
             botId = bot.id)
@@ -98,13 +99,15 @@ import java.io.IOException
 
 /**
  * The model chip itself: the agent's logo ([registry]) and [model] (null: the agent's default), with ↪ while it runs on a
- * [fallback] and a dot once the login it left is [back]; [open] opens its picker.
+ * [fallback], a dot once the login it left is [back] and a clock while a picked mode [waits] for the next turn; [open]
+ * opens its picker.
  */
 @Composable internal fun ModelChipLabel(registry: String, model: String?, modifier: Modifier = Modifier, enabled: Boolean = true,
-    fallback: Boolean = false, back: Boolean = false, open: () -> Unit) {
+    fallback: Boolean = false, back: Boolean = false, waits: String? = null, open: () -> Unit) {
     val label = tr("Model")
     ChipLabel(modifier.clip(Capsule()).clickable(enabled = enabled, role = Role.Button, onClick = open).semantics { contentDescription = label }) {
         if (fallback) FallbackMark(back)
+        waits?.let { Symbol("clock", size = 11.dp, tint = Palette.secondary, contentDescription = it) }
         AgentIcon(registry, 14.dp)
         Text(model ?: tr("Default"), Modifier.goneWithoutRoom(whole = model == null), style = Type.subheadline, color = Palette.secondary, maxLines = 1)
     }

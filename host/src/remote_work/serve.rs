@@ -21,6 +21,10 @@ use tokio::io::AsyncReadExt;
 /// How long the answer of a call that changed something is kept for a retry of it.
 const KEEP_ANSWER: Duration = Duration::from_mins(10);
 
+/// What the calling agent reads when an op's result is too large to send.
+// interface-text-ok: the agent that called gets it
+const TOO_LARGE: &str = "it ran, but its answer is too large to send: ask for less (a smaller folder, fewer matches)";
+
 /// The grant an op needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Needs {
@@ -34,7 +38,8 @@ enum Needs {
 
 fn needs(op: Op) -> Needs {
     match op {
-        Op::Grants | Op::Revoke | Op::Request | Op::Granted | Op::ScreenRelease => Needs::Nothing,
+        // A group's never get here: `network::calls` hands them to `chat::group::across`.
+        Op::Grants | Op::Revoke | Op::Request | Op::Granted | Op::ScreenRelease | Op::Group(_) => Needs::Nothing,
         Op::ScreenTools | Op::Screen => Needs::Screen,
         Op::Jobs => Needs::Some,
         Op::Read
@@ -62,8 +67,20 @@ enum Outcome {
     Done(Answer),
     Refused(&'static str, String),
     Failed(String),
+    /// It ran, and its result is larger than an answer carries.
+    TooLarge,
     /// The caller went away (a `bash` it cancelled or lost): nothing to send.
     Gone,
+}
+
+impl Outcome {
+    /// This, or `TooLarge` when the network would drop the call instead of carrying its result.
+    fn sendable(self) -> Self {
+        match self {
+            Self::Done(answer) if answer.result.to_string().len() > codync_network::MAX_RESULT => Self::TooLarge,
+            other => other,
+        }
+    }
 }
 
 impl From<OpError> for Outcome {
@@ -101,7 +118,7 @@ pub async fn serve(hub: &Arc<Hub>, op: Op, incoming: Incoming) {
         op == Op::Bash && grant.as_ref().is_some_and(|g| jobs::isolation(g.sandbox) == jobs::Isolation::Sandboxed);
     let outcome = match refusal(op, grant.as_ref(), &owner.bot) {
         Some(outcome) => outcome,
-        None => run(hub, op, &network, &owner, grant.unwrap_or_default(), &mut call).await,
+        None => run(hub, op, &network, &owner, grant.unwrap_or_default(), &mut call).await.sendable(),
     };
     let quiet = op == Op::Grants
         || op == Op::Granted
@@ -113,6 +130,7 @@ pub async fn serve(hub: &Arc<Hub>, op: Op, incoming: Incoming) {
     let (served, failure, target) = match &outcome {
         Outcome::Done(answer) => (Served::Ok, None, answer.target.as_str()),
         Outcome::Refused(failure, _) => (Served::Refused, Some(*failure), ""),
+        Outcome::TooLarge => (Served::Failed, Some("answer_too_large"), ""),
         Outcome::Failed(_) | Outcome::Gone => (Served::Failed, None, ""),
     };
     if !quiet {
@@ -123,6 +141,7 @@ pub async fn serve(hub: &Arc<Hub>, op: Op, incoming: Incoming) {
     let (data, answer) = match outcome {
         Outcome::Done(Answer { result, data, .. }) => (data, Ok(result)),
         Outcome::Refused(_, why) | Outcome::Failed(why) => (Data::None, Err(why)),
+        Outcome::TooLarge => (Data::None, Err(TOO_LARGE.to_owned())),
         Outcome::Gone => return,
     };
     if changes(op) {
@@ -198,6 +217,8 @@ async fn run(hub: &Arc<Hub>, op: Op, network: &str, owner: &Owner, grant: Grant,
                 Err(error) => Outcome::Failed(format!("{error:#}")),
             }
         }
+        // interface-text-ok: nobody reads it, as no such call gets here
+        Op::Group(_) => Outcome::Failed("a group's call isn't answered here".to_owned()),
         Op::ScreenRelease => answered(super::screen::release(hub, owner, &args).map(|()| json!({}))),
         Op::Worktree => {
             let inside = if args["action"] == "add" {
@@ -282,6 +303,13 @@ async fn send(mut call: IncomingCall, data: Data, answer: Result<Value, String>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_result_too_large_to_send_is_told_apart() {
+        let done = |size: usize| Outcome::Done(Answer::of(json!({"found": "x".repeat(size)}), "")).sendable();
+        assert!(matches!(done(100 * 1024), Outcome::Done(_)));
+        assert!(matches!(done(codync_network::MAX_RESULT), Outcome::TooLarge));
+    }
 
     #[test]
     fn an_op_needs_its_own_grant() {

@@ -16,7 +16,7 @@ import kotlinx.serialization.json.put
 // Pairing and the links notifications, widgets and other apps open.
 
 /**
- * Pairs with the computer in a `codync://pair` link: scanned or pasted ([PairedVia.Qr]) or opened from outside ([PairedVia.Link]).
+ * Pairs with the computer in a `codync://pair` link: scanned or pasted ([PairedVia.Qr]), or opened from outside and agreed to ([PairedVia.Link]).
  * A short code typed from the computer ([Pairing.shortCode]) is turned into its link by the cloud first.
  */
 internal fun AccountStore.pair(text: String, via: PairedVia) {
@@ -53,13 +53,41 @@ internal fun AccountStore.pair(text: String, via: PairedVia) {
             }
         } catch (error: CancellationException) { throw error }
         catch (error: Exception) {
-            val failed = AnalyticsEvent.PairingFailed.of(error)
-            Analytics.capture(failed)
-            mutableState.update { it.copy(pairingUnreachable = failed.reason == PairingFailure.Unreachable || failed.reason == PairingFailure.Timeout) }
-            showError(error)
+            pairingFailed(error)
         }
         finally { mutableState.update { it.copy(pairing = false, pairingCheck = null) } }
     }
+}
+
+/** Records why pairing failed and shows it. */
+private fun AccountStore.pairingFailed(error: Exception) {
+    val failed = AnalyticsEvent.PairingFailed.of(error)
+    Analytics.capture(failed)
+    mutableState.update { it.copy(pairingUnreachable = failed.reason == PairingFailure.Unreachable || failed.reason == PairingFailure.Timeout) }
+    showError(error)
+}
+
+/**
+ * A pairing link opened from outside the app (a page, a message, the camera app) pairs only once the user says so (iOS
+ * `AccountStore.askToPair`). It asks once the account has loaded: loading another one drops the question.
+ */
+internal fun AccountStore.askToPair(link: String) {
+    linkJob?.cancel()
+    linkJob = viewModelScope.launch {
+        // Offline, the account may not load in time: the question then stands over the one that is there.
+        withTimeoutOrNull(30_000) { activated() } ?: state.first { !it.loading }
+        try {
+            val asked = PairingLink(link, Pairing.parse(link, BuildConfig.URL_SCHEME))
+            mutableState.update { it.asking(asked) }
+        } catch (error: PairingProblem) { pairingFailed(error) }
+    }
+}
+
+/** The answer to [askToPair]'s question. */
+internal fun AccountStore.answerPairingLink(answer: PairingLinkAnswer) {
+    val asked = mutableState.getAndUpdate { it.copy(pairingLink = null) }.pairingLink ?: return
+    Analytics.capture(AnalyticsEvent.PairingLinkAnswered(answer))
+    if (answer == PairingLinkAnswer.Pair) pair(asked.link, PairedVia.Link)
 }
 
 /**

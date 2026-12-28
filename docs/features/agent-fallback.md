@@ -265,7 +265,7 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   A move to another folder (the chat only, not a thread) or a switch of model on the same login, a bot's or a
   thread's, whose actor holds a session (`changed_in_place`), its agent process running or not, owes the same recap
   with no line: the agent starts again in a new session (`restart_agent`). It is told as the same agent moved to the
-  folder or model it's on now (`Recap.change`: `Folder`, `Model`) when the login it left takes it; a handoff already
+  folder or model it's on now (`Recap.change`: `Folder`, `Model`, Cline's `Mode`) when the login it left takes it; a handoff already
   owed carries it as it is, and a switch of login before the next message adds the line as above. A thread without a
   bot (`plain`) hears that recap before the user's words too, without the `search_history` pointer its agent has no
   tool for. A thread with no actor only saves the new model (`setThreadModel`): its next start reopens the saved

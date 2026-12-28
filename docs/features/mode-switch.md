@@ -18,9 +18,10 @@ pick while a turn runs
 ## In the host
 
 - `Actor::mode_changed` (`host/src/agent/bot/modes/waits.rs`) handles the pick: `Cmd::Reconfigure` calls it for the bot's own chat, for a thread that follows its bot, and for a thread whose own permissions changed. It works out where the new mode would have the session work (`aim`, over the same `modes/pick.rs` every turn's start uses), and switches the session where the agent can take it.
-- The mode waits when the agent takes none mid-turn (`codync_agent::modes::reaches_running_turn`), refuses, or doesn't answer within 10 s, and when the pick crosses Antigravity's Turbo, which is a launch flag. An agent that never answered may work in either mode: the freer one is said.
+- The mode waits when the agent takes none mid-turn (`codync_agent::modes::reaches_running_turn`), refuses, or doesn't answer within 10 s, and when the pick crosses Antigravity's Turbo, which is a launch flag. On an agent that lists no modes nothing waits: Codync answers its requests by the pick. An agent that never answered may work in either mode: the freer one is said.
 - `Runtime::mode_waits` holds the mode the turn works in meanwhile. The bot's row then has its id as `runningMode`, with `modeWaits: {name, next}`; a task's row has it as `permissions.mode`, with `permissions.waits: {name, next}`. The name is the agent's own of the mode the turn works in, for one the clients' list lacks (Codex's Custom); `next` is the id of the mode that waits. `mode` stays the user's pick. It clears when the turn ends, when the agent takes the mode after all, or when the user picks the old one back. An agent that leaves the bot's mode by itself (Claude Code leaving Plan) makes nothing wait: the next turn stays where the agent went.
 - A turn the agent begins by itself (after background work) on a session still in the mode before switches first, as a running turn does.
+- A turn that outlives its host keeps waiting: the next host switches it, or says again that the mode waits (`agent/bot/adopt.rs`).
 - Under a [network ceiling](codync-network.md#ceilings-auto-and-ask) the turn stays in the mode the ceiling holds it to, whatever is picked, so nothing waits.
 - What Codync asks for by itself (a dev server, a team change) follows the picked mode at once: that is Codync's own card, not the agent's.
 
@@ -59,6 +60,14 @@ A chat's and a thread's model panel, wherever it changes permissions, on every c
 
 On the phones a thread's footer is a draft over its row: it changes from `permissions.picked` (the mode that waits, else the one it works in), so a pick isn't shown as in effect once the row says it waits (`ThreadModelChip`).
 
+Code: desktop `views/bots/mode-menu.ts` and `ModelPicker.tsx`; iPhone `WaitingMode` (`CodyncUI/Chat/RunChip.swift`); Android `WaitingMode` and `ModeWaitsRow` (`FallbackStatus.kt`); terminal `host/src/tui/app/apply_mode.rs` and `App::turn_mode_shown` (`permissions.rs`).
+
+Differences and limits:
+
+- After **Stop and apply now** the panel closes on the desktop and Android, and stays open on the iPhone, as after Switch back.
+- The terminal's header is one line, so a window of about 130 columns cuts the end of "applies from the next turn"; the key hint `V stop and apply now` still says it.
+- An app from before `modeWaits` shows the mode the turn works in and nothing about the one that waits, so a pick seems to go back until that app is updated.
+
 Events: `mode_switched_in_turn`, `mode_applied_now` ([analytics events](../reference/analytics-events.md)).
 
 ## Agents that keep a session's mode
@@ -76,11 +85,11 @@ Whether a switch reaches the running turn, as each real agent did it in the upst
 | Gemini CLI 0.74.1, Kimi Code | at once | default and YOLO both ways; Gemini into Plan too |
 | Antigravity (`agy` and the 1.6.2 registry build) | at once, but [Turbo](marketplace.md#agent-modes) at the next turn | default and Accept edits both ways |
 | OpenCode 2.6.7, oh-my-pi | at once | build (default) and Plan both ways |
-| Pi, Grok Build, DeepSeek Harness | at once | Codync's own *Ask me* and *Approve automatically*, which the host answers by |
+| Pi, Grok Build, DeepSeek Harness | at once | Codync's own *Ask me* and *Approve automatically*, which the host answers by; any other agent that lists no modes works the same way in the host, not run in the scenario |
 | Codex | Default to Auto review at once, back from the next step; any other pair at the next turn ([Codex](#codex)) | Default and Auto review both ways, Read-only with Auto review and with Full access both ways |
 | Hermes, Kilo 7.8.32 | next turn | each keeps its turn as it began |
 | Cline 3.0.77 | next turn | it answers a switch without using it, in later turns too: the host [opens a new session](#agents-that-keep-a-sessions-mode) |
 | Goose 1.64.0 | next turn | not told apart: both modes it offers ask |
-| Every other agent, custom commands | next turn | not checked: Cursor, Amp, Devin, Junie, Cortex Code, CodeBuddy and the rest aren't in that scenario |
+| Every other agent and custom command that lists modes | next turn | not checked: Cursor, Amp, Devin, Junie, Cortex Code, CodeBuddy and the rest aren't in that scenario |
 
 An agent goes into `TAKE_MODE_MID_TURN` (`host/crates/agent/src/modes.rs`) only once the scenario saw it, so an unchecked one is said to wait: at worst it is already in the new mode.

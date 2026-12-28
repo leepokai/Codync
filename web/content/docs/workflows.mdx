@@ -4,11 +4,22 @@ A workflow belongs to the computer, not to one bot. One run can call more than o
 
 ## Local files
 
-Each workflow has one JavaScript file in the computer’s Codync data folder, under `workflows/<id>.js`.
+Each workflow starts with one JavaScript file in the computer’s Codync data folder, under `workflows/<id>.js`.
 Renaming it or deleting a bot keeps the file in place. If a step loses its bot, choose a replacement before running it.
 Use the Codync editor for changes. The apps cannot yet approve outside edits. If a file changes or goes missing,
 new runs stop, including schedules and webhooks. Save any outside edits separately and restore the original file
-from your backup. Back up the entire Codync data folder so files, permissions and history stay together.
+from your backup. Back up the Codync data folder and any linked files together.
+
+## Move a workflow into a project
+
+In **Workflows**, look below the workflow name for **This computer** or the project name.
+On the computer that holds the workflow, open it in the desktop app, click **Link to project…** under the
+title and choose a project. Check the destination before you confirm. Anyone with access to the project folder
+can read the script and its canvas information. Keep secrets out of the file.
+
+Codync moves one file to `.codync/workflows/<id>.js`. It leaves history and permissions on this computer
+and makes no Git commit. Click the project name to see the path or choose **Move back to this computer**.
+After either move, turn the workflow back on when you want schedules and webhooks to resume.
 
 ## Open workflows
 

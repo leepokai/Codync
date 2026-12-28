@@ -236,6 +236,73 @@ fn removing_a_bot_pauses_its_workflow_without_touching_external_edits() {
     assert_eq!(fs::read_to_string(file).unwrap(), "// unfinished");
 }
 
+fn register_project(db: &Store, project: &Home) -> String {
+    let root = dunce::canonicalize(&project.0).unwrap().to_str().unwrap().to_owned();
+    db.save_bot(
+        &serde_json::from_value(
+            serde_json::json!({"id":"dev","name":"Dev","backend":"claude","cwd":root,"projects":[root]}),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    root
+}
+
+#[test]
+fn linking_moves_one_script_and_keeps_access_and_history_across_restart() {
+    let home = Home::new();
+    let project = Home::new();
+    let db = home.open();
+    let root = register_project(&db, &project);
+    let id = store::create(&db, "Test", None, None, Some("dev")).unwrap();
+    store::save(&db, &id, 1, &default_graph()).unwrap();
+    let versions = store::versions(&db, &id).unwrap();
+    let local = home.folder().join(format!("{id}.js"));
+    let file = project.0.join(".codync/workflows").join(format!("{id}.js"));
+    let data = fs::read(&local).unwrap();
+    super::location::transfer(&db, &id, 2, Some(&root)).unwrap();
+    assert_eq!(store::load(&db, &id).unwrap().unwrap().0["enabled"], false);
+    assert_eq!(fs::read(&file).unwrap(), data);
+    assert!(!local.exists());
+    drop(db);
+    let db = home.open();
+    assert_eq!(store::versions(&db, &id).unwrap(), versions);
+    assert_eq!(store::owner(&db, &id).unwrap().as_deref(), Some("dev"));
+    let script = body(r#"  await output({target:"notify", text:"project"})"#);
+    store::save_script(&db, &id, 3, Some(&script), None).unwrap();
+    assert!(fs::read_to_string(&file).unwrap().ends_with(&script));
+    assert!(!local.exists());
+    super::location::transfer(&db, &id, 4, None).unwrap();
+    assert!(!file.exists());
+    assert!(fs::read_to_string(&local).unwrap().ends_with(&script));
+    assert_eq!(store::load(&db, &id).unwrap().unwrap().0["revision"], 5);
+}
+
+#[test]
+fn a_move_never_replaces_an_existing_file_or_ignores_edits() {
+    let home = Home::new();
+    let project = Home::new();
+    let db = home.open();
+    let root = register_project(&db, &project);
+    let id = store::create(&db, "Test", None, None, None).unwrap();
+    let local = home.folder().join(format!("{id}.js"));
+    let file = project.0.join(".codync/workflows").join(format!("{id}.js"));
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, "existing").unwrap();
+    assert!(super::location::transfer(&db, &id, 1, Some(&root)).is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "existing");
+    assert!(local.exists());
+    fs::remove_file(&file).unwrap();
+    assert!(super::location::transfer(&db, &id, 2, Some(&root)).is_err());
+    assert!(!file.exists());
+    super::location::transfer(&db, &id, 1, Some(&root)).unwrap();
+    fs::write(&file, "external").unwrap();
+    assert!(store::load(&db, &id).is_err());
+    assert!(super::location::transfer(&db, &id, 2, None).is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "external");
+    assert!(!local.exists());
+}
+
 #[test]
 fn metadata_changes_and_removal_keep_an_unreviewed_script_untouched() {
     let home = Home::new();
@@ -316,4 +383,116 @@ fn takeover_converts_approved_files_once_and_pauses_ambiguous_scripts() {
     db.take_over().unwrap();
     assert_eq!(store::load(&db, &ids[0].0).unwrap().unwrap().0, first);
     assert_eq!(store::load(&db, &ids[1].0).unwrap().unwrap().0, second);
+}
+
+#[test]
+fn a_move_recovers_after_publication_and_after_removing_the_source() {
+    for removed in [false, true] {
+        let home = Home::new();
+        let project = Home::new();
+        let db = home.open();
+        let root = register_project(&db, &project);
+        let id = store::create(&db, "Test", None, None, None).unwrap();
+        let local = home.folder().join(format!("{id}.js"));
+        let destination = project.0.join(".codync/workflows").join(format!("{id}.js"));
+        fs::create_dir_all(destination.parent().unwrap()).unwrap();
+        db.with_immediate(|tx| {
+            tx.execute("INSERT INTO workflow_transfers SELECT workflow_id,NULL,?2,digest,'.stage' FROM workflow_files WHERE workflow_id=?1", rusqlite::params![id, root])?;
+            Ok(())
+        }).unwrap();
+        fs::copy(&local, &destination).unwrap();
+        if removed {
+            fs::remove_file(&local).unwrap();
+        }
+        drop(db);
+        let db = home.open();
+        for _ in 0..2 {
+            super::cleanup(&db);
+            assert_eq!(store::load(&db, &id).unwrap().unwrap().0["revision"], 2);
+            assert!(!local.exists());
+            assert!(destination.exists());
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_project_link_cannot_redirect_the_move_through_a_symlink() {
+    let home = Home::new();
+    let project = Home::new();
+    let other = Home::new();
+    let db = home.open();
+    let root = register_project(&db, &project);
+    let id = store::create(&db, "Test", None, None, None).unwrap();
+    std::os::unix::fs::symlink(&other.0, project.0.join(".codync")).unwrap();
+    assert!(super::location::transfer(&db, &id, 1, Some(&root)).is_err());
+    assert!(home.folder().join(format!("{id}.js")).exists());
+    assert!(!other.folder().exists());
+}
+
+#[test]
+fn losing_a_project_does_not_prevent_removal_or_other_file_cleanup() {
+    let home = Home::new();
+    let project = Home::new();
+    let db = home.open();
+    let root = register_project(&db, &project);
+    let linked = store::create(&db, "Linked", None, None, None).unwrap();
+    super::location::transfer(&db, &linked, 1, Some(&root)).unwrap();
+    let moved = project.0.join("offline");
+    fs::rename(project.0.join(".codync"), &moved).unwrap();
+    db.with_immediate(|tx| {
+        tx.execute("INSERT INTO workflow_published VALUES(?1)", [&linked])?;
+        Ok(())
+    })
+    .unwrap();
+    let other = store::create(&db, "Other", None, None, None).unwrap();
+    store::remove(&db, &other).unwrap();
+    assert!(!home.folder().join(format!("{other}.js")).exists());
+    store::remove(&db, &linked).unwrap();
+    assert_eq!(store::list(&db).unwrap(), Vec::<serde_json::Value>::new());
+    assert!(moved.join("workflows").join(format!("{linked}.js")).is_file());
+    db.with_immediate(|tx| {
+        for table in
+            ["workflow_projects", "workflow_files", "workflow_published", "workflow_retired", "workflow_transfers"]
+        {
+            assert!(!tx.prepare(&format!("SELECT 1 FROM {table} WHERE workflow_id=?1"))?.exists([&linked])?);
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn upgrade_changes_only_approved_project_files_in_place() {
+    let home = Home::new();
+    let project = Home::new();
+    let db = home.open();
+    let root = register_project(&db, &project);
+    let mut paths = Vec::new();
+    for _ in 0..2 {
+        let id = store::create(&db, "Review", None, None, None).unwrap();
+        db.with_immediate(|tx| {
+            tx.execute("UPDATE workflows SET source='script' WHERE id=?1", [&id])?;
+            super::write(tx, &id, &super::Definition {
+                graph: default_graph(),
+                script: "export const meta = {name:'Review'}\nexport default async function ({args}) {return args.input;}".into(),
+                source: "script".into(),
+            })
+        }).unwrap();
+        super::cleanup(&db);
+        super::location::transfer(&db, &id, 1, Some(&root)).unwrap();
+        paths.push((project.0.join(".codync/workflows").join(format!("{id}.js")), id));
+    }
+    fs::write(&paths[1].0, "// external edit").unwrap();
+    db.kv_set("schema", "27").unwrap();
+    db.take_over().unwrap();
+    super::cleanup(&db);
+    let converted = fs::read_to_string(&paths[0].0).unwrap();
+    assert!(converted.contains("return args.input;"));
+    assert!(!converted.contains("export default"));
+    assert_eq!(fs::read_to_string(&paths[1].0).unwrap(), "// external edit");
+    assert!(store::load(&db, &paths[1].1).is_err());
+    for (_, id) in paths {
+        assert!(!home.folder().join(format!("{id}.js")).exists());
+    }
 }

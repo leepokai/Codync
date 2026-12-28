@@ -148,6 +148,24 @@ impl Workflows {
         }
     }
 
+    pub fn move_file(&self, hub: &Hub, id: &str, base: i64, to: Option<&str>) -> Result<Value> {
+        let _gate = self.gate.locked();
+        let moved = super::definitions::location::transfer(&hub.store, id, base, to);
+        let outcome = match &moved {
+            Ok(_) if to.is_some() => "linked",
+            Ok(_) => "local",
+            Err(error) if error.is::<std::io::Error>() => "io",
+            Err(_) => "refused",
+        };
+        let props = serde_json::Map::from_iter([("outcome".to_owned(), outcome.into())]);
+        crate::analytics::capture(hub, crate::analytics::Event::WorkflowFileMoved, props);
+        let answer = moved?;
+        self.changed();
+        hub.update_keep_awake();
+        emit(hub, "graph", id, &json!({}));
+        Ok(answer)
+    }
+
     pub fn review_file(&self, hub: &Hub, id: &str, approval: Option<(&str, i64)>) -> Result<Value> {
         let _gate = self.gate.locked();
         let answer = store::review_file(&hub.store, id, approval)?;
@@ -211,6 +229,13 @@ impl Workflows {
         let _gate = self.gate.locked();
         let mut workflows = store::list(&hub.store)?;
         workflows.retain(|row| !row.is_null());
+        hub.store.with_immediate(|tx| {
+            for row in &mut workflows {
+                let id = row["id"].as_str().context("missing workflow id")?;
+                row["location"] = super::definitions::location::describe(tx, id)?;
+            }
+            Ok(())
+        })?;
         Ok(json!({"workflows": workflows}))
     }
 
@@ -471,7 +496,11 @@ fn emit_run(hub: &Hub, workflow: &str, run_id: &str) {
 }
 
 fn summary(hub: &Hub, id: &str) -> Result<Value> {
-    hub.store.with_immediate(|tx| store::metadata(tx, id))?.context("This workflow was deleted")
+    hub.store.with_immediate(|tx| {
+        let mut row = store::metadata(tx, id)?.context("This workflow was deleted")?;
+        row["location"] = super::definitions::location::describe(tx, id)?;
+        Ok(row)
+    })
 }
 
 fn count_script(hub: &Hub, result: Result<&'static str, &anyhow::Error>) {
@@ -503,6 +532,7 @@ fn detail(hub: &Hub, id: &str, reveal: bool) -> Result<Value> {
         let [title, stored] = ["title", "script"].map(|key| summary[key].as_str().unwrap_or(""));
         summary["script"] = json!(super::script::current(title, &graph, stored));
     }
+    summary["location"] = hub.store.with_immediate(|tx| super::definitions::location::describe(tx, id))?;
     summary["graph"] = serde_json::to_value(&graph)?;
     summary["editMode"] = json!(match mode {
         EditMode::Outline => "outline",

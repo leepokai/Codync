@@ -20,6 +20,7 @@ async function showsTheApp(): Promise<boolean> {
 // A few runs within a minute leave the window down, as it should: the reloads in a row count (renderer-recovery.ts).
 test('a window whose page crashed loads it again', async () => {
   test.skip(process.platform === 'linux', 'Fails on Linux: the app doesn\'t come back from the crash and every later spec loses it (seen in CI under Xvfb).')
+  test.skip(process.platform === 'darwin' && !process.env.CI, 'Leaves a macOS crash report and its "quit unexpectedly" window. CI\'s Macs and Windows run it; CI=1 runs it here.')
   const { browser, page } = await attach()
   const crashed = page.waitForEvent('crash')
   const cdp = await page.context().newCDPSession(page)

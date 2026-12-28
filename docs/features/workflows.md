@@ -24,9 +24,16 @@ A script replay runs in `codync-host workflow-script`. The parent kills it after
 
 ## Where a definition lives
 
-One computer keeps one editable file per workflow at `workflows/<id>.js` in its data folder. The id survives a rename.
+By default the computer keeps one editable file per workflow at `workflows/<id>.js` in its data folder. The id survives a rename.
 A `// @codync-canvas` line holds the layout, triggers, edges and fields the script alone cannot recover. The rest is
 the JavaScript shown in the editor. The owner id limits access through tools. It never chooses the folder.
+
+The desktop on that computer can move the file into a registered project at `.codync/workflows/<id>.js`
+or back. Only a local client can call `workflowProjects` and `moveWorkflowFile`. A move checks the revision and
+approved digest, creates the destination without replacing a file, verifies both copies and removes the source.
+A private transfer record survives a crash until the new location and revision commit together. Moving pauses
+automatic triggers. Bot permissions, versions, secrets and runs stay on the computer. No Git command runs.
+The phone, remote desktop and terminal list the location without offering the local desktop's file operation.
 
 The serving host upgrades older databases at takeover (schema 27). It records a private version, writes the file without
 overwriting a different one, reads the file back and compares both graph and script before clearing the old definition.

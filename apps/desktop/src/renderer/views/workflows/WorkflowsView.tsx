@@ -13,11 +13,12 @@ import { WindowBarSlots } from '../WindowBar'
 import { useTr } from '../../lib/use-language'
 import { useScreenViewed } from '../../store/analytics'
 import { useStore } from '../../store/context'
-import { createWorkflow, deleteWorkflow, fetchWorkflow, fetchWorkflowRun, renameWorkflow, restoreWorkflowVersion, retryWorkflowStep, runWorkflowStep, saveWorkflowGraph, saveWorkflowScript, setWorkflowEnabled, startWorkflowRun, stopWorkflowRun, stopWorkflowStep, decideWorkflowStep, workflowRuns, workflowVersion, workflowVersions } from './api'
+import { moveWorkflowFile, createWorkflow, deleteWorkflow, fetchWorkflow, fetchWorkflowRun, renameWorkflow, restoreWorkflowVersion, retryWorkflowStep, runWorkflowStep, saveWorkflowGraph, saveWorkflowScript, setWorkflowEnabled, startWorkflowRun, stopWorkflowRun, stopWorkflowStep, decideWorkflowStep, workflowRuns, workflowVersion, workflowVersions } from './api'
 import { UndoStack } from './history'
 import { isWorkflowPinned, pinWorkflow } from './pins'
 import { GraphSaver, type FlushResult } from './save'
 import { WorkflowCanvas } from './WorkflowCanvas'
+import { WorkflowLocation } from './WorkflowLocation'
 import { WorkflowHud } from './WorkflowHud'
 import { WorkflowChat } from './WorkflowChat'
 import { ChatSidePanel, useSidePanelWidth } from '../chat/ChatSidePanel'
@@ -342,6 +343,16 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       {bar.end && selected && store.buildsWorkflowsInThreads ? createPortal(<IconButton title={chatting ? 'Hide chat' : 'Show chat'} icon="sidebar.right" size={28} onClick={() => setChatOpen(!chatOpen)} />, bar.end) : null}
       {chrome || !selected ? (
       <WorkflowHud
+        location={ready && summary?.location && !previewId ? <WorkflowLocation key={summary.id} location={summary.location}
+          fail={error => setNotice(error instanceof Error ? error.message : String(error))}
+          move={async project => {
+            if ((await settle()) !== 'ok' || !saver.current) return
+            const current = saver.current
+            const client = await store.ready()
+            await moveWorkflowFile(client, summary.id, current.revision, project)
+            const { workflow } = await fetchWorkflow(client, summary.id)
+            if (saver.current === current && !dirtyRef.current) adopt(workflow)
+          }} /> : null}
         title={summary?.title ?? ''}
         enabled={summary?.enabled ?? true}
         graph={ready ? shown : null}

@@ -592,6 +592,7 @@ impl Store {
                 created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);",
         )?;
         c.execute_batch(crate::workflows::definitions::TABLES)?;
+        c.execute_batch(crate::workflows::definitions::location::TABLES)?;
         c.execute_batch(super::archive::TABLES)?;
         c.execute_batch(super::plans::TABLES)?;
         c.execute_batch(super::remote_activity::TABLES)?;

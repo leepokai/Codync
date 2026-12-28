@@ -3,7 +3,8 @@
 use super::{Hub, patch, projects, sections, validate};
 use crate::LockExt;
 use crate::agent::bot::Cmd;
-use crate::store::BotConfig;
+use crate::chat::group::across;
+use crate::store::{BotConfig, RemoteMember};
 use anyhow::{Result, anyhow, bail};
 use codync_agent::native::claude::launch_files;
 use serde_json::{Value, json};
@@ -60,11 +61,13 @@ impl Hub {
             crate::chat::naming::PLACEHOLDER.clone_into(&mut cfg.name);
         }
         if cfg.is_group() {
-            cfg.members = crate::chat::group::valid_members(&self.store, &cfg.id, &cfg.members)?;
+            self.settle_members(&mut cfg, &[])?;
             // The same bots again: open the group they already share (Grok Bot's rule).
-            if let Some(existing) = crate::chat::group::with_members(&self.store, &cfg.members)? {
+            if let Some(existing) = crate::chat::group::with_members(&self.store, &cfg.members, &cfg.remote_members)? {
                 return Ok(self.bot_value(&existing).unwrap_or(Value::Null));
             }
+        } else {
+            cfg.remote_members.clear();
         }
         let closed = !cfg.reachable_by_assistants && !cfg.plain && !cfg.is_thread();
         {
@@ -99,6 +102,7 @@ impl Hub {
             }
             crate::market::agent_sign_in::ask_before_first_message(self, &cfg);
         }
+        across::members::changed(self, &[], &cfg);
         self.emit_bot(&cfg.id);
         crate::usage::bots_changed(self);
         Ok(self.bot_value(&cfg.id).unwrap_or(Value::Null))
@@ -125,6 +129,14 @@ impl Hub {
         self.apply_bot_patch(patch, check, Source::Host)
     }
 
+    /// Makes the members a client sent for the group `cfg` ready to save over `before`, its bots of other computers.
+    fn settle_members(&self, cfg: &mut BotConfig, before: &[RemoteMember]) -> Result<()> {
+        across::members::settle(self, cfg, before)?;
+        let others = !cfg.remote_members.is_empty();
+        cfg.members = crate::chat::group::valid_members(&self.store, &cfg.id, &cfg.members, others)?;
+        Ok(())
+    }
+
     fn apply_bot_patch(
         self: &Arc<Self>,
         patch: &Value,
@@ -142,14 +154,17 @@ impl Hub {
             cfg.conversation.clone_from(&row.config.conversation);
             // Nor is whose group it is: only the host makes one another computer owns, once the user allowed it.
             cfg.owned_by.clone_from(&row.config.owned_by);
+            // Only a group of this computer's has bots of others.
+            let remote = std::mem::take(&mut cfg.remote_members);
             if cfg.conversation.is_some() {
                 if cfg.members != row.config.members || cfg.name != row.config.name || !cfg.is_group() {
                     return Err(anyhow!("a conversation between two bots can't be renamed or have its bots changed"));
                 }
             } else if row.config.owned_by.is_some() {
-                crate::chat::group::across::keep(&mut cfg, &row.config);
+                across::keep(&mut cfg, &row.config);
             } else if cfg.is_group() {
-                cfg.members = crate::chat::group::valid_members(&self.store, &cfg.id, &cfg.members)?;
+                cfg.remote_members = remote;
+                self.settle_members(&mut cfg, &row.config.remote_members)?;
             }
             // Only the host makes the box of threads without a bot (`chat::work::plain`).
             cfg.plain = row.config.plain;
@@ -183,6 +198,10 @@ impl Hub {
         // A bot taken out of a group loses its group chat there.
         for gone in before.members.iter().filter(|m| !cfg.members.contains(m)) {
             crate::chat::group::chats::forget(self, &id, gone);
+        }
+        across::members::changed(self, &before.remote_members, &cfg);
+        if cfg.name != before.name {
+            across::members::renamed(self, &cfg);
         }
         if !cfg.is_group() {
             if crate::chat::memory::shared(&cfg) != crate::chat::memory::shared(&before) {
@@ -312,7 +331,8 @@ impl Hub {
                 crate::chat::group::chats::forget(self, id, member);
             }
             crate::chat::rounds::forget(self, id);
-            crate::chat::group::across::over(self, id);
+            across::members::disbanded(self, &row.config);
+            across::over(self, id);
         }
         // A group chat's member lists it in `groupChats` while it works: the member goes out without it.
         let member = if row.config.is_group_chat() { row.config.thread_of.clone() } else { None };

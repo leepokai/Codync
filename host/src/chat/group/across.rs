@@ -1,19 +1,21 @@
 //! A group with bots of several of the user's computers (docs/plans/remote-computers-and-groups/groups.md). The computer
 //! it was made on owns it: it has the transcript and says whose turn it is. Here is the side of a computer whose bots
-//! take part: which it let in ([`joining`]), and the turns the owner gives them ([`turns`]).
+//! take part: which it let in ([`joining`]), and the turns the owner gives them ([`turns`]). The owner's is in
+//! [`members`], and in its rounds, which give turns to bots here and elsewhere alike (`chat::rounds::away`).
 //!
 //! A group's row here (`BotConfig::owned_by`) names the owner and the bots it was let have, and is itself that
 //! permission. Every call is checked against it, and that it comes from one of the user's own computers, by the key the
 //! connection proved and never by a name.
 
 mod joining;
+pub mod members;
 mod prompt;
 #[cfg(test)]
 mod tests;
 mod turns;
 
 use crate::hub::Hub;
-use crate::network::calls::Incoming;
+use crate::network::{self, calls::Incoming};
 use crate::remote::own_computers;
 use crate::remote_work::requests::visible;
 use crate::store::{BotConfig, GroupOwner, PeerRule, Store};
@@ -22,7 +24,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-pub use joining::{join, prune};
+pub use joining::join;
 pub use turns::{Served, Turns};
 
 /// What the owner of a group asks a computer whose bot takes part.
@@ -94,6 +96,9 @@ pub async fn serve(hub: &Arc<Hub>, op: Op, incoming: Incoming) {
 }
 
 async fn answer(hub: &Arc<Hub>, op: Op, caller: &Caller, args: &Value) -> Result<Value> {
+    if op == Op::Join && own_computers::is_switched_off(hub, &caller.key) {
+        return joining::off(args);
+    }
     ensure!(
         own_computers::is_own(hub, &caller.key),
         "only computers in the same Codync account can share a group: sign in to the same account on both"
@@ -196,6 +201,19 @@ pub fn over(hub: &Hub, row: &str) {
     for page in crate::chat::team::conversation::with_peer(&hub.store, &side_id(row)) {
         remove(hub, &page.id);
     }
+}
+
+/// A computer left the account or a network, or this one did: the groups it owned go here, and its bots leave the groups
+/// of this one.
+pub fn prune(hub: &Hub) {
+    joining::prune(hub);
+    members::prune(hub);
+}
+
+/// Whether the computer with `key` left this one's account or `network`. The account's list, not `is_own`: with the
+/// cloud only switched off, the computers are still the user's.
+fn is_gone(hub: &Hub, network: &str, key: &str) -> bool {
+    !own_computers::is_listed(hub, key) || !network::has(hub, network, key)
 }
 
 fn remove(hub: &Hub, id: &str) {

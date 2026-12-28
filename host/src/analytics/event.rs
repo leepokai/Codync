@@ -887,6 +887,10 @@ pub enum Event {
     RemoteGrantRefused,
     /// A group another of the user's computers owns asked for a turn of a bot here (`chat::group::across`): `outcome`.
     GroupRemoteTurnServed,
+    /// A bot of another computer was put in a group here, or left it (`chat::group::across::members`): `what`.
+    GroupRemoteMember,
+    /// The turn of a bot of another computer in a group here ended (`chat::rounds::away`): `outcome`.
+    GroupRemoteTurn,
     /// The user turned the sandbox of a bot's commands here off or back on (`remote_work`): `sandbox`, `allBots`.
     RemoteSandboxChanged,
     /// A `remote` tool call mixed up the two computers (`remote_work::home`): `kind`.
@@ -1351,6 +1355,8 @@ impl Event {
             Self::RemoteGrantChanged => "remote_grant_changed",
             Self::RemoteGrantRefused => "remote_grant_refused",
             Self::GroupRemoteTurnServed => "group_remote_turn_served",
+            Self::GroupRemoteMember => "group_remote_member",
+            Self::GroupRemoteTurn => "group_remote_turn",
             Self::RemoteSandboxChanged => "remote_sandbox_changed",
             Self::RemotePathMixed => "remote_path_mixed",
             Self::RemoteCopyHeld => "remote_copy_held",

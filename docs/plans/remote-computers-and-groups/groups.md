@@ -4,7 +4,7 @@ description: Read when building or changing a group that has bots of another com
 
 # Groups across computers
 
-**Status: approved (decisions of 2026-12-19), being built** as part B of [other computers](../remote-computers-and-groups.md), in the [parts](#the-parts) below: part 1 of 8 is **Built**, and users see nothing of it yet. Brought up to date on 2026-12-28 with how groups answer since [conversations](../../features/conversations.md): in rounds, several at once, one summing up. The decisions stand; what changed is how they are built ([what changed](#what-changed-since-the-first-plan)).
+**Status: approved (decisions of 2026-12-19), being built** as part B of [other computers](../remote-computers-and-groups.md), in the [parts](#the-parts) below, which say what is **Built**; users see nothing of it before the last. Brought up to date on 2026-12-28 with how groups answer since [conversations](../../features/conversations.md): in rounds, several at once, one summing up. The decisions stand; what changed is how they are built ([what changed](#what-changed-since-the-first-plan)).
 
 A group's members are bots of one computer today ([groups and replies](../../features/groups-and-replies.md)). Only the conversation of two bots crosses computers.
 
@@ -107,14 +107,15 @@ On the owner: `group_remote_member` (`added`, `allowed`, `declined`, `removed`) 
 
 Each is a pull request of at most 1,500 lines of code that works alone. Nothing is offered to users before the last one: the host lists no other computer's bots for groups until then.
 
-1. **Own computers** (**Built**): the cloud and the host know which computers of a network are in the account ([network keys](../../reference/remote-relay/network-keys.md), with its [limits](../../reference/remote-relay/network-keys.md#limits)). `networkStatus` says it as `own`; nothing checks it at a call yet, which the next parts do.
-2. **The member's computer**: joining with its Allow card, the group's row, turns and their limit.
+1. **Own computers** (**Built**): the cloud and the host know which computers of a network are in the account ([network keys](../../reference/remote-relay/network-keys.md), with its [limits](../../reference/remote-relay/network-keys.md#limits)). `networkStatus` says it as `own`.
+2. **The member's computer** (**Built**): joining with its Allow card, the group's row, turns and their limit.
 3. **The owner**: remote members in the rounds, waiting for them, away and restarts.
-4. **Reading and writing** from a member's computer, with its queue.
-5. **Files and pictures** in such a group, both ways.
-6. **Desktop and terminal UI**.
-7. **iPhone and Android**.
-8. **Turned on**: site, manual, dashboards, the walk on two hosts, and this page moved to `docs/features/`.
+4. **Reading** on a member's computer, through the owner.
+5. **Writing** from a member's computer, with its queue.
+6. **Files and pictures** in such a group, both ways.
+7. **Desktop and terminal UI**.
+8. **iPhone and Android**.
+9. **Turned on**: site, manual, dashboards, the walk on two hosts, and this page moved to `docs/features/`.
 
 ## What changed since the first plan
 

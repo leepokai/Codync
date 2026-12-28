@@ -2,7 +2,7 @@
 //! and the group gets a row here with that bot. The card says what comes with it. At which level the bot works there is
 //! no setting of its own: it is what this computer's access rules give the owner's computer, read at each turn.
 
-use super::{About, Caller, allowed, done, named, read, remove, row_of, rule, side_id};
+use super::{About, Caller, allowed, done, named, read, remove, row_of, rule, same_group, side_id};
 use crate::LockExt;
 use crate::access::Level;
 use crate::actions::{self, Gate, Kind};
@@ -61,11 +61,8 @@ struct Card {
 }
 
 impl Card {
-    fn is_for(&self, caller: &Caller, group: &str, bot: &str) -> bool {
-        self.owner.key == caller.key
-            && self.owner.network == caller.network
-            && self.owner.group == group
-            && self.member == bot
+    fn is_for(&self, owner: &GroupOwner, bot: &str) -> bool {
+        same_group(&self.owner, owner) && self.member == bot
     }
 }
 
@@ -77,16 +74,11 @@ pub fn asked(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Value> {
     let name = shown(&wanted.name);
     ensure!(!name.is_empty() && !wanted.about.group.is_empty(), "a group has a name and an id");
     let _one = CHANGING.locked();
-    let standing = standing(hub, caller, &wanted.about.group, &bot.id)?;
+    let owner = caller.owner(&wanted.about.group);
+    let standing = standing(hub, &owner, &bot.id)?;
     match standing {
-        Standing::Allowed => renamed(hub, caller, &wanted.about.group, &name)?,
+        Standing::Allowed => renamed(hub, &owner, &name)?,
         Standing::Declined | Standing::Out if wanted.ask => {
-            let owner = GroupOwner {
-                network: caller.network.clone(),
-                key: caller.key.clone(),
-                computer: caller.computer.clone(),
-                group: wanted.about.group,
-            };
             put_up(hub, &bot, &Card { owner, name, member: bot.id.clone() })?;
             return Ok(told(Standing::Pending, &bot));
         }
@@ -105,11 +97,11 @@ fn shown(name: &str) -> String {
     visible(name).split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_NAME).collect()
 }
 
-fn standing(hub: &Hub, caller: &Caller, group: &str, bot: &str) -> Result<Standing> {
-    if row_of(&hub.store, caller, group)?.is_some_and(|row| row.members.iter().any(|m| m == bot)) {
+fn standing(hub: &Hub, owner: &GroupOwner, bot: &str) -> Result<Standing> {
+    if row_of(&hub.store, owner)?.is_some_and(|row| row.members.iter().any(|m| m == bot)) {
         return Ok(Standing::Allowed);
     }
-    let up = |state| Ok::<_, anyhow::Error>(cards(hub, state)?.iter().any(|(_, card)| card.is_for(caller, group, bot)));
+    let up = |state| Ok::<_, anyhow::Error>(cards(hub, state)?.iter().any(|(_, card)| card.is_for(owner, bot)));
     Ok(if up(ActionState::Pending)? || up(ActionState::Approved)? || up(ActionState::Executing)? {
         Standing::Pending
     } else if up(ActionState::Denied)? || up(ActionState::Expired)? {
@@ -168,8 +160,7 @@ pub fn join(hub: &Hub, payload: &Value) -> Result<Value> {
     let _one = CHANGING.locked();
     let there = hub.store.bot(&member)?.is_some_and(|row| !row.deleted);
     ensure!(there, "The bot was deleted before this was allowed.");
-    let caller = Caller { network: owner.network.clone(), key: owner.key.clone(), computer: owner.computer.clone() };
-    let mut row = match row_of(&hub.store, &caller, &owner.group)? {
+    let mut row = match row_of(&hub.store, &owner)? {
         Some(row) => row,
         None => new_row(hub, owner, &name)?,
     };
@@ -199,12 +190,11 @@ fn save(hub: &Hub, row: &BotConfig) -> Result<()> {
 }
 
 /// The group's row goes by what the group and its computer are called now.
-fn renamed(hub: &Hub, caller: &Caller, group: &str, name: &str) -> Result<()> {
-    let mut row = row_of(&hub.store, caller, group)?.context("that group is gone")?;
-    let owner = row.owned_by.as_mut().context("that group is gone")?;
-    if row.name != name || owner.computer != caller.computer {
+fn renamed(hub: &Hub, owner: &GroupOwner, name: &str) -> Result<()> {
+    let mut row = row_of(&hub.store, owner)?.context("that group is gone")?;
+    if row.name != name || row.owned_by.as_ref() != Some(owner) {
         name.clone_into(&mut row.name);
-        owner.computer.clone_from(&caller.computer);
+        row.owned_by = Some(owner.clone());
         save(hub, &row)?;
     }
     Ok(())
@@ -216,8 +206,9 @@ pub fn left(hub: &Hub, caller: &Caller, args: &Value) -> Result<Value> {
     let about: About = read(args)?;
     let _one = CHANGING.locked();
     let bot = named(hub, &about.bot)?;
+    let owner = caller.owner(&about.group);
     for (row, card) in cards(hub, ActionState::Pending)? {
-        if card.is_for(caller, &about.group, &bot.id) {
+        if card.is_for(&owner, &bot.id) {
             actions::withdraw(hub, &row, "it was taken out of the group");
         }
     }

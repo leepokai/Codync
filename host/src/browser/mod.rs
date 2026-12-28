@@ -149,15 +149,16 @@ impl Browsers {
 
 /// Tells apps what bot `bot`'s browser shows now; none when it is closed.
 fn show(hub: &Hub, bot: &str, open: Option<&Open>) {
-    let mut shown: Vec<Value> = Vec::new();
-    for (id, on) in open.iter().flat_map(|open| &open.conversations) {
-        let Some((open, (_, url))) = open.and_then(|open| Some((open, open.chrome.board().front(&on.address)?))) else {
-            continue;
+    let tabs_of = |open: &Open| -> Vec<Value> {
+        let tab = |(id, on): (&String, &Arc<Conversation>)| {
+            let (_, url) = open.chrome.board().front(&on.address)?;
+            let site = reqwest::Url::parse(&url).ok().and_then(|url| url.host_str().map(str::to_owned));
+            let asks = on.card.locked().is_some();
+            Some(json!({"botId": id, "site": site, "control": user::holder(open, id), "asks": asks}))
         };
-        let site = reqwest::Url::parse(&url).ok().and_then(|url| url.host_str().map(str::to_owned));
-        let asks = on.card.locked().is_some();
-        shown.push(json!({"botId": id, "site": site, "control": user::who(open, id), "asks": asks}));
-    }
+        open.conversations.iter().filter_map(tab).collect()
+    };
+    let mut shown = open.map(tabs_of).unwrap_or_default();
     shown.sort_by(|a, b| a["botId"].as_str().cmp(&b["botId"].as_str()));
     let before = {
         let mut all = hub.browsers.open.locked();

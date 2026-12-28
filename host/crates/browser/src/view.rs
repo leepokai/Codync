@@ -307,17 +307,15 @@ impl View {
     /// Shows `tab` while it is in front and someone looks.
     async fn cast(&self, tab: &str, changes: &mut watch::Receiver<u64>) -> Result<()> {
         let mut events = self.board.events();
-        let attached =
-            self.board.call(None, "Target.attachToTarget", json!({"targetId": tab, "flatten": true})).await?;
-        let session = attached["sessionId"].as_str().context("no session")?.to_owned();
+        let session = attach(&self.board, tab).await?;
         let result = self.cast_on(&session, tab, &mut events, changes).await;
         self.change(|shown| {
             shown.on = None;
             shown.dialog = None;
             shown.picture = None;
         });
-        // The pictures end with it; a tab that closed took it along.
-        let _ = self.board.call(None, "Target.detachFromTarget", json!({"sessionId": session})).await;
+        // The pictures end with it.
+        detach(&self.board, &session).await;
         result
     }
 
@@ -385,6 +383,17 @@ impl View {
     }
 }
 
+/// A session of the host's own on `target`.
+async fn attach(board: &Switchboard, target: &str) -> Result<String> {
+    let attached = board.call(None, "Target.attachToTarget", json!({"targetId": target, "flatten": true})).await?;
+    Ok(attached["sessionId"].as_str().context("no session")?.to_owned())
+}
+
+async fn detach(board: &Switchboard, session: &str) {
+    // A tab that closed took it along.
+    let _ = board.call(None, "Target.detachFromTarget", json!({"sessionId": session})).await;
+}
+
 /// Empties every password field of the browser, as the bot gets it back: a page keeps what was typed and not sent.
 pub async fn forget_passwords(board: &Switchboard) -> Result<()> {
     let targets = board.call(None, "Target.getTargets", json!({})).await?;
@@ -402,23 +411,23 @@ async fn forget_on(board: &Switchboard, target: &str) -> Result<()> {
     const EMPTY: &str = "for (const field of document.querySelectorAll(\
         'input[type=password], input[autocomplete~=current-password], input[autocomplete~=new-password]')) {\
         if (field.value) { field.value = ''; field.dispatchEvent(new Event('input', {bubbles: true})); } }";
-    let attached = board.call(None, "Target.attachToTarget", json!({"targetId": target, "flatten": true})).await?;
-    let session = attached["sessionId"].as_str().context("no session")?;
+    let session = attach(board, target).await?;
+    let on = Some(session.as_str());
     let emptied = async {
-        let tree = board.call(Some(session), "Page.getFrameTree", json!({})).await?;
+        let tree = board.call(on, "Page.getFrameTree", json!({})).await?;
         let mut trees = vec![&tree["frameTree"]];
         while let Some(tree) = trees.pop() {
             trees.extend(tree["childFrames"].as_array().into_iter().flatten());
             // A world of its own, where nothing the page changed is in the way.
             let world = json!({"frameId": tree["frame"]["id"], "worldName": "codync"});
-            let world = board.call(Some(session), "Page.createIsolatedWorld", world).await?;
+            let world = board.call(on, "Page.createIsolatedWorld", world).await?;
             let run = json!({"expression": EMPTY, "contextId": world["executionContextId"]});
-            board.call(Some(session), "Runtime.evaluate", run).await?;
+            board.call(on, "Runtime.evaluate", run).await?;
         }
         anyhow::Ok(())
     };
     let emptied = emptied.await;
-    let _ = board.call(None, "Target.detachFromTarget", json!({"sessionId": session})).await;
+    detach(board, &session).await;
     emptied
 }
 

@@ -193,7 +193,7 @@ impl Switchboard {
         self.changed();
     }
 
-    pub fn held(&self) -> bool {
+    fn held(&self) -> bool {
         self.held.load(Ordering::SeqCst)
     }
 
@@ -443,10 +443,10 @@ impl Switchboard {
             };
             // What only follows a tab is asked of every tab; the rest, of the one it is on.
             if !while_held
-                && let Some(tab) = tab.clone().filter(|tab| state.tabs.contains_key(tab))
-                && state.fronts.get(path) != Some(&tab)
+                && let Some(tab) = tab.as_ref().filter(|tab| state.tabs.contains_key(*tab))
+                && state.fronts.get(path) != Some(tab)
             {
-                let path = path.clone();
+                let (path, tab) = (path.clone(), tab.clone());
                 state.fronts.insert(path, tab);
                 self.changed();
             }
@@ -551,17 +551,12 @@ impl State {
         self.tabs.get(&tab.target_id).is_some_and(|tab| tab.path == path)
     }
 
-    /// A tab opened from one of a client's is that client's too. Whether it is one not seen before.
-    fn adopt(&mut self, tab: &TargetInfo) -> bool {
-        let Some(path) = tab.opener_id.as_ref().and_then(|opener| self.tabs.get(opener)).map(|tab| tab.path.clone())
-        else {
-            return false;
-        };
-        let new = !self.tabs.contains_key(&tab.target_id);
-        if new {
-            self.tabs.insert(tab.target_id.clone(), Tab { path, url: String::new() });
+    /// A tab opened from one of a client's is that client's too.
+    fn adopt(&mut self, tab: &TargetInfo) {
+        let opener = tab.opener_id.as_ref().and_then(|opener| self.tabs.get(opener));
+        if let Some(path) = opener.map(|opener| opener.path.clone()) {
+            self.tabs.entry(tab.target_id.clone()).or_insert_with(|| Tab { path, url: String::new() });
         }
-        new
     }
 
     /// Keeps up with what Chrome tells the host of its tabs; whether that changed what is in front. A tab a page

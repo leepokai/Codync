@@ -381,9 +381,9 @@ async fn the_user_sees_a_conversations_tab_and_works_in_it() {
     act(json!({"type": "key", "key": "Backspace"})).await;
     assert_ne!(view.next(seen).await.number, seen, "the page changed");
     assert_eq!(read("document.querySelector('input').value").await, "hunte2");
-    let scroll = json!("document.body.style.background = 'red'; 1");
+    let paint = "document.body.style.background = 'red'; 1";
     board.hold(false);
-    all_ok(&run(&open[1].0, &[&["eval", scroll.as_str().unwrap()]]).await);
+    all_ok(&run(&open[1].0, &[&["eval", paint]]).await);
     board.hold(true);
     assert_ne!(open[1].1.next(other).await.number, other, "a tab behind another is shown too");
 

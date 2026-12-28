@@ -72,7 +72,9 @@ pub(crate) async fn frame(hub: &Hub, id: &str, after: u64) -> Result<Value> {
     // It may have closed or changed hands meanwhile.
     let now = on_open(hub, id, async |_, open, on| {
         let url = open.chrome.board().front(&on.address).map(|(_, url)| url).filter(|url| url != "about:blank");
-        Ok(json!({"open": true, "number": shown.number, "control": who(open, id), "dialog": shown.dialog, "url": url}))
+        Ok(
+            json!({"open": true, "number": shown.number, "control": holder(open, id), "dialog": shown.dialog, "url": url}),
+        )
     });
     let Some(mut frame) = now.await? else { return Ok(closed()) };
     if let Some(picture) = shown.picture.filter(|_| shown.number != after) {
@@ -81,13 +83,21 @@ pub(crate) async fn frame(hub: &Hub, id: &str, after: u64) -> Result<Value> {
     Ok(frame)
 }
 
-/// Who has the browser, for whoever looks at `id`'s tab.
-pub(super) fn who(open: &Open, id: &str) -> &'static str {
+/// Who has the browser, for whoever looks at one conversation's tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Holder {
+    Bot,
+    User,
+    /// The user, in another conversation of the bot.
+    Elsewhere,
+}
+
+pub(super) fn holder(open: &Open, id: &str) -> Holder {
     match &open.control {
-        None => "bot",
-        Some(control) if control.conversation == id => "user",
-        // The user, in another conversation of the bot.
-        Some(_) => "elsewhere",
+        None => Holder::Bot,
+        Some(control) if control.conversation == id => Holder::User,
+        Some(_) => Holder::Elsewhere,
     }
 }
 
@@ -96,7 +106,7 @@ pub(crate) async fn input(hub: &Hub, id: &str, inputs: &Value) -> Result<()> {
     // Never the reader's own words, which quote what was typed.
     let inputs: Vec<Input> = serde_json::from_value(inputs.clone()).map_err(|_| anyhow::anyhow!("unknown input"))?;
     let on = on_open(hub, id, async |_, open, on| {
-        ensure!(who(open, id) == "user", "Take over first.");
+        ensure!(holder(open, id) == Holder::User, "Take over first.");
         Ok(on.clone())
     });
     let on = on.await?.context(NOT_OPEN)?;

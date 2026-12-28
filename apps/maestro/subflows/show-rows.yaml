@@ -1,6 +1,6 @@
-# Brings a bot's details page from the row FIRST down to the row LAST (the same one, for one row) onto the screen, clear
-# of what floats over the page, so a tap lands on the row. For a switch that adds a row when it's on, LAST is the row
-# under it.
+# Brings a bot's details page, or one opened from it, from the row FIRST down to the row LAST (the same one, for one
+# row) onto the screen, clear of what floats over the page, so a tap lands on the row. For a switch that adds a row when
+# it's on, LAST is the row under it. A flow that centers such a row itself fails `maestro-centered-row` (repo-lint).
 # - iPhone: the page's tabs stay pinned above it. Maestro's `centerElement` swipes once more, 60% of the screen, which can
 #   leave a row it first saw at the bottom behind those tabs, where the tap picks one (usage-guard.yaml opened Library,
 #   GitHub's Mac, 2026-12-22). So it stops where FIRST shows, then lifts the page a little at a time until LAST does.

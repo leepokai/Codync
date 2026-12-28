@@ -69,3 +69,9 @@
 .computer-tab-open:hover .computer-tab-expand {
   opacity: 1;
 }
+
+/* How a bot's own browser is, under its switch. */
+.computer-tab-browser-line {
+  min-height: 24px;
+  padding: 0 var(--space-14) var(--space-12);
+}

@@ -480,13 +480,15 @@ pub fn list_connectors(store: &crate::store::Store) -> Result<Value> {
     Ok(json!({"items": items}))
 }
 
-pub fn remove_connector(store: &crate::store::Store, id: &str) -> Result<()> {
-    update_connectors(store, |all| {
+/// Removes connector `id`, and gives back the registry's name of it, when it came from there.
+pub fn remove_connector(store: &crate::store::Store, id: &str) -> Result<Option<String>> {
+    let registry = update_connectors(store, |all| {
+        let registry = all.iter().find(|c| c.id == id).and_then(|c| c.registry_name.clone());
         all.retain(|c| c.id != id);
-        Ok(())
+        Ok(registry)
     })?;
     super::health::clear(store, id);
-    Ok(())
+    Ok(registry)
 }
 
 #[cfg(test)]

@@ -70,7 +70,7 @@ test("a bot's chat shows the plan limits of the login it runs on, with the week'
     profile = added.loginProfile.id
     markSignedIn(profile)
     await api(page, 'renameLoginProfile', { backend: 'claude', loginProfile: profile, name: 'Work' }) // lists the login among the readings
-    await statusline(profile, 91, 40, 45, 3 * 24)
+    await statusline(profile, 91, 40, 45, 3 * 24 - 1) // an hour off the day boundary: the screen's clock ticks by the minute
     await api(page, 'updateBot', { id: botId, loginProfile: profile })
     await expect(values.nth(0)).toHaveText('91%')
     await expect(values.nth(1)).toHaveText('40%')

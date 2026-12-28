@@ -3,8 +3,9 @@ name: Android e2e
 # The Android app's end-to-end tests on GitHub's machines (docs/guides/test-stack/phones-in-ci.md): the instrumented
 # suite and every Maestro flow CI can run (apps/maestro), on emulators each with a host of its own, for every pull
 # request and push to dev that touches the phones, their flows or the host. The nightly run is android-e2e-nightly.yml,
-# which calls this file. CI is where Android is checked for a change developed on a Mac
-# (docs/guides/test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os); the iPhone's side is ios-e2e.yml.
+# which calls this file. CI is where Android is built and checked for a change developed on a Mac: before its pull
+# request too, when tools/android-cloud.mjs starts this on its branch with the flows and tests the change picks, and
+# only those run (docs/guides/test-stack/android-in-the-cloud.md). The iPhone's side is ios-e2e.yml.
 on:
   pull_request:
     # labeled: the ready-to-merge label starts a pull request's final run (final-run.yml).
@@ -58,13 +59,27 @@ on:
     secrets:
       CODYNC_CLERK_SECRET_KEY:
         required: false
+  # With no input, everything; with any, only what they name (tools/android-cloud.mjs fills them in).
   workflow_dispatch:
+    inputs:
+      flows:
+        description: "Maestro flows, comma-separated: queue.yaml,tasks.yaml"
+        type: string
+        default: ""
+      instrumented:
+        description: "Instrumented tests: all, or Class,Class#method"
+        type: string
+        default: ""
+      gradle:
+        description: "Gradle: all (android.yml's unit tests, build and lint), or tasks"
+        type: string
+        default: ""
 
-# A newer push to the same pull request supersedes the run in progress; runs on dev each finish. Another label's run
-# (which runs nothing) has a group of its own, so it never cancels one.
+# A newer push to the same pull request supersedes the run in progress, and so does a newer manual run of the same branch;
+# runs on dev each finish. Another label's run (which runs nothing) has a group of its own, so it never cancels one.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'ready-to-merge' && format('-{0}', github.run_id) || '' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["refs/heads/dev", "refs/heads/main"]'), github.ref)) }}
 
 permissions:
   contents: read
@@ -84,16 +99,19 @@ jobs:
       statuses: write
       pull-requests: write
 
-  # The app and its instrumented tests are built once for every emulator job: a plugin repository that doesn't answer
-  # failed one shard in three when each built its own, and the build's daemons took memory the emulator needed.
-  android-build:
+  # Which emulator jobs run, and on which commit. A job of its own, so the app and the host build side by side after it.
+  plan:
     needs: final
     if: needs.final.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
     outputs:
       sha: ${{ steps.commit.outputs.sha }}
       jobs: ${{ steps.jobs.outputs.jobs }}
+      whole: ${{ env.WHOLE }}
+    env:
+      # 'true' unless a manual run named what it wants.
+      WHOLE: ${{ !inputs.flows && !inputs.instrumented && !inputs.gradle }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -112,7 +130,34 @@ jobs:
         id: jobs
         env:
           BURN_IN: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && '1' || '' }}
-        run: node tools/ci-burn-in.mjs android --shards 6 --times flow-times.json ${BURN_IN:+--burn-in}
+          FLOWS: ${{ inputs.flows }}
+        run: |
+          if [ "$WHOLE" = true ]; then
+            node tools/ci-burn-in.mjs android --shards 6 --times flow-times.json ${BURN_IN:+--burn-in}
+          else
+            node tools/ci-burn-in.mjs android --flows "$FLOWS" --times flow-times.json
+          fi
+
+  # android.yml's build, unit tests and lint, when a manual run asks for them: a pull request starts that workflow itself.
+  gradle:
+    needs: final
+    if: needs.final.outputs.run == 'true' && inputs.gradle != ''
+    uses: ./.github/workflows/android.yml
+    with:
+      tasks: ${{ inputs.gradle != 'all' && inputs.gradle || '' }}
+
+  # The app and its instrumented tests are built once for every emulator job: a plugin repository that doesn't answer
+  # failed one shard in three when each built its own, and the build's daemons took memory the emulator needed.
+  android-build:
+    needs: plan
+    if: needs.plan.outputs.whole == 'true' || inputs.flows != '' || inputs.instrumented != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.sha }}
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -153,14 +198,15 @@ jobs:
   # The host the Maestro shards pair with, built once (debug, as a sandbox runs it) on the dependency cache
   # rust-cache.yml saves on dev for the host tests; this job only reads it.
   host:
-    needs: android-build
+    needs: plan
+    if: needs.plan.outputs.jobs != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ needs.android-build.outputs.sha }}
+          ref: ${{ needs.plan.outputs.sha }}
       - name: Install Rust (host/rust-toolchain.toml)
         working-directory: host
         run: rustup toolchain install
@@ -181,7 +227,8 @@ jobs:
 
   # apps/android/app/src/androidTest on an emulator: the Live* suites skip themselves (they need a fixture host).
   android-instrumented:
-    needs: android-build
+    needs: [plan, android-build]
+    if: needs.plan.outputs.whole == 'true' || inputs.instrumented != ''
     # Linux has KVM for the emulator; GitHub's arm64 macOS runners have no nested virtualization.
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -189,7 +236,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ needs.android-build.outputs.sha }}
+          ref: ${{ needs.plan.outputs.sha }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-e2e-apks
@@ -213,6 +260,7 @@ jobs:
       - name: Instrumented tests on an emulator
         env:
           APKS: ${{ runner.temp }}/apks
+          TESTS: ${{ inputs.instrumented != 'all' && inputs.instrumented || '' }}
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 36
@@ -229,9 +277,10 @@ jobs:
           script: |
             adb logcat > "$RUNNER_TEMP/logcat.txt" 2>&1 &
             tools/ci-android-no-error-dialog.sh
-            tools/ci-android-instrumented.sh "$APKS/debug/app-debug.apk" "$APKS/androidTest/debug/app-debug-androidTest.apk" "$RUNNER_TEMP/instrumented.txt"
+            tools/ci-android-instrumented.sh "$APKS/debug/app-debug.apk" "$APKS/androidTest/debug/app-debug-androidTest.apk" "$RUNNER_TEMP/instrumented.txt" "$TESTS"
+      # Also from a run of chosen tests that passed: android-cloud.mjs brings it back.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: ${{ failure() || (!cancelled() && needs.plan.outputs.whole != 'true') }}
         with:
           name: android-e2e-instrumented
           path: |
@@ -242,7 +291,7 @@ jobs:
   android:
     # "Android emulator · 3 of 6" or "Android emulator · burn-in 1 of 1" on the checks page.
     name: Android emulator · ${{ matrix.name }}
-    needs: [android-build, host]
+    needs: [plan, android-build, host]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -253,12 +302,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.android-build.outputs.jobs) }}
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ needs.android-build.outputs.sha }}
+          ref: ${{ needs.plan.outputs.sha }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -312,8 +361,8 @@ jobs:
         env:
           FLOWS: ${{ matrix.args }} --results ${{ runner.temp }}/maestro-results.jsonl
           APK: ${{ runner.temp }}/apks/debug/app-debug.apk
-          # Empty on a fork's pull request, which skips the flow that needs an account.
-          CODYNC_CLERK_SECRET_KEY: ${{ matrix.id == '1' && secrets.CODYNC_CLERK_SECRET_KEY || '' }}
+          # Empty on a fork's pull request and in a run of chosen flows, which skip the flow that needs an account.
+          CODYNC_CLERK_SECRET_KEY: ${{ matrix.id == '1' && needs.plan.outputs.whole == 'true' && secrets.CODYNC_CLERK_SECRET_KEY || '' }}
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 36
@@ -344,6 +393,7 @@ jobs:
             adb install "$APK"
             adb logcat > "$RUNNER_TEMP/logcat.txt" 2>&1 &
             tools/ci-e2e-flows.sh $FLOWS
+            adb shell dumpsys gfxinfo com.pokai.Codync.android.dev > "$RUNNER_TEMP/gfxinfo.txt" || true
             if [ -n "$CODYNC_CLERK_SECRET_KEY" ]; then tools/ci-e2e-account.sh --results "$RUNNER_TEMP/maestro-results.jsonl"; fi
       # The failed flows on the checks page, without opening the log; also when the emulator died or the job timed out.
       - name: Summary
@@ -362,15 +412,17 @@ jobs:
           CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
         run: |
           if [ -n "$CODYNC_CLERK_SECRET_KEY" ]; then node apps/desktop/tools/ci-account-cleanup.mjs "ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-android"; fi
-      # Also when a flow failed only its first try: nothing else shows what made it fail.
+      # Also when a flow failed only its first try: nothing else shows what made it fail. And from a run of chosen flows,
+      # whose pictures (`takeScreenshot`) and frame times (gfxinfo) someone asked for.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ failure() || steps.summary.outputs.failed == 'true' }}
+        if: ${{ failure() || steps.summary.outputs.failed == 'true' || (!cancelled() && needs.plan.outputs.whole != 'true') }}
         with:
           name: android-e2e-shard-${{ matrix.id }}
           # Maestro's folder per run (each flow's commands, its screenshots, the screen when it failed), the emulator's
           # log and the host's.
           path: |
             ${{ runner.temp }}/logcat.txt
+            ${{ runner.temp }}/gfxinfo.txt
             ~/.maestro/tests
             ~/.codync-dev-*/host.log
           include-hidden-files: true
@@ -385,17 +437,18 @@ jobs:
           overwrite: true
           retention-days: 7
 
-  # What the next runs split by (docs/guides/test-stack/ci-jobs.md#phone-shards-that-end-together). Pull requests only read it.
+  # What the next runs split by (docs/guides/test-stack/ci-jobs.md#phone-shards-that-end-together). Pull requests only read
+  # it, and a run of a few chosen flows would push a whole one out of the few it keeps.
   times:
-    needs: [android-build, android]
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.android-build.result == 'success' }}
+    needs: [plan, android-build, android]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.plan.outputs.whole == 'true' && needs.android-build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ needs.android-build.outputs.sha }}
+          ref: ${{ needs.plan.outputs.sha }}
       - name: Fetch the last runs' flow times
         env:
           GH_TOKEN: ${{ github.token }}

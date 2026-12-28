@@ -410,6 +410,9 @@ export class BotSync extends BotMirror {
       case 'name':
         this.setHostName(event.name)
         break
+      case 'browser':
+        this.showBrowser(event.browser)
+        break
       case 'autoOrder':
         this.showAutoOrder(event.enabled)
         break

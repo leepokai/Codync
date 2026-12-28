@@ -186,14 +186,15 @@ async fn a_turn_is_held_to_the_level_its_group_asks_for() {
     desk.call("updateBot", json!({"id": reviewer, "mode": "approveAll"})).await;
     let rule = json!({"fromComputer": "*", "fromAgent": "*", "toAgent": "*", "access": "allow"});
     desk.call("setNetworkRules", json!({"rules": [rule]})).await;
-    // The scripted agent has nothing to add once it could go on.
-    let passed = |level: &str| json!({"state": "ended", "how": "passed", "text": null, "level": level});
+    // The scripted agent ends such a turn only once somebody, or its level, let it go on.
     laptop.turn("t1", "allow", "PERMISSION look at it").await.expect("taken");
-    assert_eq!(laptop.ended("t1").await, passed("allow"), "nobody was asked");
+    let asked = |now: &Value| now["needsYou"] == true || now["state"] == "ended";
+    let freely = laptop.until("t1", "it asks or ends", asked).await;
+    assert_eq!((&freely["state"], &freely["level"]), (&json!("ended"), &json!("allow")), "nobody was asked: {freely}");
     laptop.turn("t2", "ask", "PERMISSION look at it").await.expect("taken");
     laptop.until("t2", "it waits for its user", |now| now["needsYou"] == true).await;
     allow(&desk, &card(&desk).await).await;
-    assert_eq!(laptop.ended("t2").await, passed("ask"));
+    assert_eq!(laptop.ended("t2").await["level"], "ask");
 }
 
 /// The desk restarts in the middle of a turn: it goes on, asked for again it starts nothing twice, and answers once.

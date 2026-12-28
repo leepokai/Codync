@@ -25,6 +25,8 @@ pub enum Event {
     HostRestartedStuck,
     /// The relay stopped answering, or taking data, on a connection that looked open (`after`, `relay`).
     RelayConnectionDead,
+    /// The relay closed a device's link for sending more than it allows in 10 s (`relay`).
+    RelayLinkRateLimited,
     /// `host.log` passed its 10 MB while the host ran and moved to `host.log.1` (`logging::rotate_loop`).
     HostLogRotated,
     /// The host answered its own probe over 5 s late, once per run: it can't keep up with its bots
@@ -921,6 +923,7 @@ impl Event {
             Self::HostLoginStartFailed => "host_login_start_failed",
             Self::HostRestartedStuck => "host_restarted_stuck",
             Self::RelayConnectionDead => "relay_connection_dead",
+            Self::RelayLinkRateLimited => "relay_link_rate_limited",
             Self::HostLogRotated => "host_log_rotated",
             Self::HostFellBehind => "host_fell_behind",
             Self::DatabaseUpgraded => "database_upgraded",

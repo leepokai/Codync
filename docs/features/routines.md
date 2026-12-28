@@ -87,7 +87,7 @@ A routine has an OR list of triggers:
   `github`, `origin`, `microsoftTeams`, `linear`, `sentry`, `pagerduty`, and `email`.
 
 For example, Sunday at 14:20 in Taipei is `20 14 * * 0` with `Asia/Taipei`.
-The host computes and displays the next occurrence. Calendar parsing uses
+The host computes and displays the next occurrence and [words the schedule](routines/schedule-wording.md). Calendar parsing uses
 [Croner](https://docs.rs/croner/5/croner/) 5, with chrono-tz for named zones.
 
 Every cron goes through one parser, `parse_cron` in `host/src/routines/schedule.rs`, which keeps reading what

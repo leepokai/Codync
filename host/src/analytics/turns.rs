@@ -416,7 +416,7 @@ pub fn network_wait(hub: &Hub, state: NetworkWait) {
     capture(hub, Event::NetworkWait, obj(p));
 }
 
-fn obj(v: Value) -> serde_json::Map<String, Value> {
+pub(super) fn obj(v: Value) -> serde_json::Map<String, Value> {
     match v {
         Value::Object(map) => map,
         _ => serde_json::Map::new(),
@@ -459,6 +459,9 @@ pub enum Carried {
     Move,
     /// A new session after the user switched the bot's model: the conversation so far, told as its own.
     Model,
+    /// A new session in the mode the user picked, which the one before couldn't take: the conversation so far, told as
+    /// its own.
+    Mode,
     /// A session it had before: what happened since it left.
     CatchUp,
     /// A new session after the user rewound the chat: the conversation up to that point, told as its own.
@@ -967,6 +970,12 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
     if let Some(f) = e.downcast_ref::<Failure>() {
         let kind = match f.kind {
             FailureKind::NotSetUp => "not_installed",
+            // Its download from the ACP registry, or Node.js's, failed (#783).
+            FailureKind::InstallFailed if e.chain().any(|cause| cause.downcast_ref::<reqwest::Error>().is_some()) => {
+                "download"
+            }
+            // `agent_build_installed` says at which step.
+            FailureKind::InstallFailed => "install_failed",
             FailureKind::Timeout => "timeout",
             FailureKind::Exited if codync_agent::registry::fast_agent_entry_missing(e) => "fast_agent_entry_missing",
             FailureKind::Exited => "exited",
@@ -1005,8 +1014,7 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
         if cause.downcast_ref::<std::io::Error>().is_some() {
             return ("io", None);
         }
-        // An HTTP request of the host's own failed while starting the agent: its download from the ACP registry, or
-        // Node.js's (#783).
+        // An HTTP request of the host's own failed while starting the agent.
         if cause.downcast_ref::<reqwest::Error>().is_some() {
             return ("download", None);
         }
@@ -1154,7 +1162,11 @@ mod tests {
         assert_eq!(code(&spawn.expect_err("failed")), ("io", None));
         let request = reqwest::Client::new().get("not a url").build().expect_err("not a url");
         let download = Err::<(), _>(request).context("downloading agent.zip for an-agent");
+        let download = download.context(Failure::new(FailureKind::InstallFailed, "installing an-agent"));
         assert_eq!(code(&download.expect_err("failed")), ("download", None));
+        let checksum = anyhow::anyhow!("download checksum mismatch for an-agent")
+            .context(Failure::new(FailureKind::InstallFailed, "installing an-agent"));
+        assert_eq!(code(&checksum.context("starting")), ("install_failed", None));
         let rpc_error = |code, message: &str, kind: Option<&str>| {
             anyhow::Error::new(RpcError { code, message: message.into(), kind: kind.map(Into::into) })
         };

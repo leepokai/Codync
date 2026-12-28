@@ -19,10 +19,13 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.codync.android.core.AgentModels
 import com.codync.android.core.Bot
 import com.codync.android.core.FallbackPhrase
 import com.codync.android.core.FallbackShort
 import com.codync.android.core.Login
+import com.codync.android.core.ModeChoice
+import com.codync.android.core.ModeWaits
 import com.codync.android.core.Resting
 import com.codync.android.core.WorkTask
 import com.codync.android.core.fallbackNames
@@ -60,6 +63,20 @@ internal class StatusAction(val title: String, val run: () -> Unit)
     }
 }
 
+/** A mode picked while a turn runs that the turn didn't take ([waits]): it waits for the next one, unless the turn is stopped
+ *  to go on in it now ([apply]; [busy] while that is under way). */
+internal class WaitingMode(val waits: ModeWaits, val busy: Boolean, val apply: () -> Unit)
+
+/** "Accept edits applies from the next turn", the mode named as the agent's list ([catalog]) has it. */
+@Composable internal fun modeWaitsLine(waits: ModeWaits, catalog: AgentModels?): String =
+    fill(tr("{mode} applies from the next turn"), "mode" to ModeChoice.choices(waits.next, catalog).second.shownLabel())
+
+/** The model menu's row for [waiting], with Stop and apply now (iOS `WaitingMode.row`). */
+@Composable internal fun ModeWaitsRow(state: AppState, waiting: WaitingMode, catalog: AgentModels?) {
+    val line = modeWaitsLine(waiting.waits, catalog)
+    ModelStatusRow(state, line, line, null, null, listOf(StatusAction(tr("Stop and apply now"), waiting.apply)), waiting.busy, symbol = "clock")
+}
+
 /** The login a fallback stands in for, as the status row draws it: its agent's icon with its login profile's initials
  *  ([badge]), dimmed until it's [back]. */
 internal class StatusHead(val backend: String, val badge: String?, val back: Boolean)
@@ -78,15 +95,16 @@ internal fun statusHead(state: AppState, login: Login, back: Boolean): StatusHea
  * The first row of a model menu on a fallback or a thread's own pick (iOS `RunStatusRow`): the login it stands in for
  * ([head]; its whole sentence, [line], is what it says to accessibility), [text] in short ("Usage limit") with its quieter
  * end ([detail]: "Resets 3:00 PM"), then its [actions] (Switch back, Follow the bot), under them where they leave the words
- * too little room; [busy] while one is under way.
+ * too little room; [busy] while one is under way. [symbol] leads a row about something else than a login.
  */
 @Composable internal fun ModelStatusRow(state: AppState, line: String, text: String, detail: String?, head: StatusHead?, actions: List<StatusAction>,
-    busy: Boolean) {
+    busy: Boolean, symbol: String? = null) {
     val tertiary = Palette.tertiary
     Row(Modifier.padding(start = Space.s12, end = Space.s12, top = Space.s12).fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(Radius.xl))
         .background(Palette.surface).padding(start = Space.s14, end = Space.s6, top = Space.s4, bottom = Space.s4),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         head?.let { StatusHeadIcon(state, it, line) }
+        symbol?.let { Symbol(it, size = 13.dp, tint = Palette.secondary) }
         WordsRow(Modifier.weight(1f), gap = Space.s8, words = {
             Text(buildAnnotatedString {
                 append(text)

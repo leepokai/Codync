@@ -34,7 +34,7 @@ python3 tools/run-long.py -- 'node tools/android-cloud.mjs --tags smoke,tasks --
 
 ## What comes back
 
-`build/android-cloud/<run>/` holds one folder per artifact: Maestro's folder of every flow (its report, each `takeScreenshot`, the screen at a failure), logcat, the host's log, the instrumentation output.
+`build/android-cloud/<run>/` holds one folder per artifact: Maestro's folder of every flow (its report, each `takeScreenshot`, the screen at a failure), logcat, the host's log, the instrumentation output. An `--all` run brings back only the folders of jobs where something failed, and each flow's result.
 
 - **To see a screen**, add `- takeScreenshot: <name>` to the flow that reaches it. The app's screens in both themes and every language are also [drawn without an emulator](../ui-screenshots.md#in-ci) on each pull request into `dev`.
 - **Drawing speed can't be measured there**: `gfxinfo.txt` counts the app's frames, but two runs of the same app and flows gave 833 frames with a median of 89 ms and 695 with 150 ms (2026-12-28). The emulator draws in software, on a runner of varying speed.
@@ -64,6 +64,8 @@ CODYNC_ANDROID_HERE='<which of the two, and why>' node tools/android-emulator.mj
 ```
 
 It is for that one command and is printed with it. An emulator started this way closes when its flows end, with the agent that started it, and an hour after its boot at the latest (`--minutes=<n>` for another time).
+
+Unverified, since neither an emulator nor Gradle was started on a Mac for it (2026-12-28): that an emulator closes after its flows and with its agent (its time limit is tested with a stand-in for the emulator), the refusal in `settings.gradle.kts`, and that Android Studio still syncs.
 
 A release needs neither: CI builds, signs and uploads the Android app.
 

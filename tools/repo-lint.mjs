@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { changedFiles } from './after-code-change/plan.mjs'
 import { docsLinks, docsPages, LINE_LIMIT, LONG_PAGES, TOKEN_LIMIT } from './docs-pages.mjs'
+import { docsPlans } from './docs-plans.mjs'
 import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
 import { interfaceText } from './interface-text.mjs'
 import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
@@ -41,6 +42,11 @@ export const CHECKS = [
     name: 'docs-links',
     run: (src) => docsLinks(src),
     message: 'Point the link or mention at the page and heading that hold the text now (a moved section: `git log -S"<its heading>" -- docs`), and give a page no other leads to a row in the table of the page above it (docs/guides/writing-docs.md).',
+  },
+  {
+    name: 'docs-plans',
+    run: (src) => docsPlans(src),
+    message: 'A plan has one shape: `status` and `updated` in its frontmatter, then the sections Goal, Decided, Parts, Open decisions and Not doing; built or dropped, it moves to docs/archive/. `node tools/docs-plans.mjs --new <name> "<Title>"` starts one, `--archive <name> built|dropped` moves one with its links, `--index` writes the lists (docs/guides/writing-docs/plans.md).',
   },
   {
     name: 'manual-map',
@@ -675,7 +681,7 @@ const source = (cwd, staged, base, description, branch) => {
     branch,
     /** What the change is compared with: the files that differ (deleted ones too), the path a file had at `base` before it
      * moved, whether it differs now, its text there when it does, and any text there; `undefined` for one it lacks.
-     * `lines`: each changed file with how many of its lines did. */
+     * `lines`: each changed file with how many of its lines did; `date`: the day it was committed. */
     base: base && {
       paths: () => [...differing().keys()],
       pathOf: (file) => differing().get(file) ?? file,
@@ -683,6 +689,7 @@ const source = (cwd, staged, base, description, branch) => {
       before: (file) => (differing().has(file) ? atBase(differing().get(file)) : undefined),
       read: (file) => atBase(file),
       lines: () => changedFiles(cwd, base),
+      date: () => git(['show', '-s', '--format=%cs', base]).trim(),
     },
     /**
      * `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. A `-P` pattern

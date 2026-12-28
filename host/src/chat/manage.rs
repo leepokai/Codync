@@ -324,7 +324,7 @@ pub(crate) async fn execute_create(hub: &Arc<Hub>, payload: &Value) -> Result<Va
         })
         .await??
     };
-    notice(hub, &caller.id, &format!("Created bot {name}"));
+    notice(hub, &caller.id, &json!({"text": format!("Created bot {name}"), "createdBotId": created}));
     Ok(json!({"bot": setup(hub, &agent_bot(hub, &created)?), "routines": saved}))
 }
 
@@ -426,7 +426,7 @@ pub(crate) async fn execute_update(hub: &Arc<Hub>, payload: &Value) -> Result<Va
         changed.push("Routines".into());
     }
     if !changed.is_empty() {
-        notice(hub, &caller.id, &format!("Updated {name}: {}", changed.join(", ")));
+        notice(hub, &caller.id, &json!({"text": format!("Updated {name}: {}", changed.join(", "))}));
     }
     Ok(json!({"bot": setup(hub, &agent_bot(hub, &id)?), "routines": saved}))
 }
@@ -656,9 +656,9 @@ fn save_routines(hub: &Arc<Hub>, bot: &str, routines: &[Value]) -> Vec<Value> {
 }
 
 /// A line in the managing bot's chat, where it works now.
-fn notice(hub: &Hub, bot: &str, text: &str) {
+fn notice(hub: &Hub, bot: &str, data: &Value) {
     let lane = hub.runtime(bot).lane.unwrap_or_else(|| Lane::main(bot));
-    hub.add_entry(&lane, EntryKind::Notice, hub.store.max_turn(bot), &json!({"text": text}));
+    hub.add_entry(&lane, EntryKind::Notice, hub.store.max_turn(bot), data);
 }
 
 #[cfg(test)]

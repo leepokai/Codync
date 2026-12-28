@@ -4403,8 +4403,10 @@
   "The cache may be gone, so the summary may cost more.": "キャッシュが切れて、要約の費用が高くなることがあります。",
   "Below {size}, a summary costs more than it saves.": "{size} 未満では、要約の費用が節約できる分を上回ります。",
   "Nothing to add": "補足なし",
-  "1 more talk": "ほか 1 件のやり取り",
-  "{count} more talks": "ほか {count} 件のやり取り",
+  "1 more round": "ほか 1 ラウンド",
+  "{count} more rounds": "ほか {count} ラウンド",
+  "Collapse 1 round": "1 ラウンドを折りたたむ",
+  "Collapse {count} rounds": "{count} ラウンドを折りたたむ",
   "Carries the last round's record": "前回のやり取りの記録を引き継ぎ",
   "Carries the last {count} rounds' records": "前回までの {count} 件の記録を引き継ぎ",
   "Brief": "指示",
@@ -4449,5 +4451,10 @@
   "Chrome needs system libraries this computer doesn't have. Codync's guide lists them.": "Chrome に必要なシステムライブラリがこのコンピューターにありません。Codync のガイドに一覧があります。",
   "Chrome's own protection can't run on this computer. Codync's guide says how to allow it.": "Chrome 自体の保護機能がこのコンピューターで動作しません。許可する方法は Codync のガイドにあります。",
   "The browser didn't start.": "ブラウザが起動しませんでした。",
-  "Look at the page": "ページを見る"
+  "Look at the page": "ページを見る",
+  "Stopping to apply the new permissions…": "新しい権限を適用するため停止中…",
+  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "エージェントが元のセッションを再開できず、新しい権限で続けられなかったため、ここで停止しました。続けるにはメッセージを送ってください。",
+  "{mode} applies from the next turn": "{mode} は次のターンから適用されます",
+  "Stop and apply now": "停止して今すぐ適用",
+  "Apply permissions now": "権限を今すぐ適用"
 }

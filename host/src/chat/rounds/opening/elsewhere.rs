@@ -4,7 +4,7 @@
 
 use super::{FROM_GROUP, LINE_CHARS, Past, TALK, Told};
 use crate::chat::group::across::files::Named;
-use crate::chat::group::{self, WITHHELD};
+use crate::chat::group::{self, HISTORY_LINES, WITHHELD};
 use crate::chat::team::{conclusion, conversation};
 use crate::hub::Hub;
 use crate::store::rounds::Round;
@@ -25,6 +25,30 @@ pub(super) fn how(name: &str) -> String {
     )
 }
 
+/// The messages `told`'s turn answers.
+fn asked<'a>(told: &Told<'a>) -> &'a [String] {
+    told.question.map_or(told.words, |question| std::slice::from_ref(&question.entry))
+}
+
+/// `lines`, before which `before` more were said, with what the turn answers in its place however much was said since:
+/// its computer takes no turn without it. It reads the newest [`HISTORY_LINES`], so the oldest others give way.
+pub(super) fn with_asked(hub: &Hub, told: &Told<'_>, mut lines: Vec<Entry>, mut before: i64) -> (Vec<Entry>, i64) {
+    let asked = asked(told);
+    let missing = asked.iter().filter(|id| lines.iter().all(|e| e.id != **id));
+    let missing: Vec<Entry> = missing.filter_map(|id| hub.store.entry(id)).collect();
+    if missing.is_empty() {
+        return (lines, before);
+    }
+    before -= i64::try_from(missing.len()).unwrap_or(i64::MAX);
+    lines.extend(missing);
+    lines.sort_by_key(|e| e.seq);
+    while lines.len() > usize::try_from(HISTORY_LINES).unwrap_or(usize::MAX) {
+        lines.remove(lines.iter().position(|e| !asked.contains(&e.id)).unwrap_or(0));
+        before += 1;
+    }
+    (lines, before.max(0))
+}
+
 /// What `told`'s side reads of `lines`, before which `before` more were said. `rounds`: the page's before this one.
 pub(super) fn data(
     hub: &Hub,
@@ -34,15 +58,10 @@ pub(super) fn data(
     rounds: &[Round],
     past: &mut Past,
 ) -> String {
-    let asks = |e: &Entry| match told.question {
-        Some(question) => question.entry == e.id,
-        None => told.words.contains(&e.id),
-    };
-    let asked_missing = told.question.filter(|question| lines.iter().all(|e| e.id != question.entry));
-    let asked_missing = asked_missing.and_then(|question| hub.store.entry(&question.entry));
+    let asks = |e: &Entry| asked(told).contains(&e.id);
     let mut withheld = 0;
     let mut messages: Vec<Value> = Vec::new();
-    for e in lines.iter().chain(&asked_missing) {
+    for e in lines {
         let hold = (e.seq <= told.round.since && !asks(e)).then(|| past.hold_of(hub, rounds, e));
         let reads = group::covers(hold, e);
         withheld += usize::from(!reads);
@@ -61,7 +80,7 @@ pub(super) fn data(
         !goes
     });
     // Where the turn stands among what that computer shows of the group.
-    let at = lines.iter().chain(&asked_missing).filter(|e| asks(e)).map(|e| e.seq).max().unwrap_or(told.round.since);
+    let at = lines.iter().filter(|e| asks(e)).map(|e| e.seq).max().unwrap_or(told.round.since);
     let panel = told.words.last().and_then(|words| told.round.panel(words));
     let with: Vec<Value> = group::members(hub, told.talk)
         .iter()

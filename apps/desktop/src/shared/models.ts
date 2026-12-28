@@ -934,6 +934,8 @@ export interface EntryData {
   task?: string | null
   /** notice: what was said on a realtime call, oldest first. */
   transcript?: CallLine[]
+  /** notice in a manager's chat (`Created bot …`): the new bot, whose chat it opens (host 2.66.2+). */
+  createdBotId?: string
   /** notice in a bot's chat: the plan thread it opens (`Planning · …`, `Working from plan · …`). */
   planThread?: { id: string; title: string }
   /** user: the first message of a plan thread opened from the chat carries the chat's last messages, as plain text. */

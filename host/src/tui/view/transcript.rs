@@ -425,7 +425,7 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
                 format!("{} · {}", e.notice_text(), keys("F try again"))
             } else if e.continues() {
                 format!("{} · {}", e.notice_text(), keys("F continue"))
-            } else if e.plan_thread().is_some() {
+            } else if e.plan_thread().is_some() || app.opens_bot(e).is_some() {
                 format!("{} · {}", e.notice_text(), keys("↵ open"))
             } else {
                 e.notice_text()
@@ -464,6 +464,7 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
                 || e.adds_fallback()
                 || e.opens_sandbox()
                 || e.plan_thread().is_some()
+                || app.opens_bot(e).is_some()
             {
                 out.messages.push((e.id.clone(), from, out.lines.len()));
             }

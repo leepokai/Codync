@@ -299,6 +299,9 @@ public struct ChatView: View {
         case .entry(let e, let groupStart):
             if e.kind == "notice", let id = e.data.routineId {
                 RoutineNoticeRow(entry: e) { openRoutine(id) }
+            } else if let made = createdBot(e) {
+                PlanNoticeRow(text: L10n.tr(e.data.text ?? ""), icon: "text.bubble", identifier: "created-bot-notice") { openCreated(made) }
+                    .padding(.top, Space.s10)
             } else {
                 ChatRow(entry: e, groupStart: groupStart, chat: bot,
                         // An update card takes the composer's place, so there's nothing to reply with.
@@ -316,6 +319,16 @@ public struct ChatView: View {
                     .equatable()
             }
         }
+    }
+
+    /// The new bot a manager's `Created bot …` line opens, while it is still here.
+    private func createdBot(_ e: Entry) -> Bot? {
+        e.kind == "notice" ? e.data.createdBotId.flatMap(model.bot) : nil
+    }
+
+    private func openCreated(_ made: Bot) {
+        Analytics.shared.capture(.createdBotOpened)
+        model.selection = made.id
     }
 
     /// A bot's own chat on a computer that rewinds: the user's messages offer going back to them.

@@ -11,7 +11,6 @@ import { updateFailure, type AppUpdateStage } from '../shared/update-failure'
 import { isMainEnvironment } from './account'
 import { identity } from './environment'
 import { prefs, type HostController } from './host-controller'
-
 import { isMacBuild } from '../shared/mac-release'
 import { MacDevProvider } from './mac-provider'
 
@@ -197,7 +196,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     this.track({ event: 'app_update_failed', stage, error: updateFailure(error), manual: this.userInitiated || this.installWhenDownloaded })
   }
 
-  /** Checks daily; the minute of slack keeps the hourly timer from skipping a day. */
+  /** A minute of slack keeps the hourly timer from skipping a due check. */
   private scheduled() {
     if (!this.state.autoCheck || this.state.checking || this.state.staged) return
     if (this.state.lastCheck && Date.now() - this.state.lastCheck < (macDev ? 1 : 24) * 3600_000 - 60_000) return
@@ -236,8 +235,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
   }
 
   /**
-   * The release GitHub marks latest, which the release gate gives only to one the App Store's
-   * iPhone app works with (docs/reference/compatibility.md).
+   * Production follows GitHub latest. Distributed Dev follows its verified Mac feed.
    */
   private available(info: UpdateInfo) {
     this.checked({ availableVersion: info.version })

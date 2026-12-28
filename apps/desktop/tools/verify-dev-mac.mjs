@@ -37,10 +37,7 @@ const bundle = () => exec('/usr/libexec/PlistBuddy', '-c', 'Print :CFBundleVersi
 const before = bundle()
 const child = spawn(app + '/Contents/MacOS/Codync Dev', ['--remote-debugging-port=9431', '--use-mock-keychain'], { stdio: 'inherit' })
 child.unref()
-await execFileReady()
-async function execFileReady() {
-  exec('curl', '--retry', '12', '--retry-delay', '1', '--retry-connrefused', '-fsS', 'http://127.0.0.1:9431/json/version')
-}
+exec('curl', '--retry', '12', '--retry-delay', '1', '--retry-connrefused', '-fsS', 'http://127.0.0.1:9431/json/version')
 const browser = await chromium.connectOverCDP('http://127.0.0.1:9431', { timeout: 60_000 })
 const context = browser.contexts()[0]
 const page = context.pages()[0] ?? await context.waitForEvent('page')

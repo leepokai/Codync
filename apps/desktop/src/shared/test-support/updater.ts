@@ -1,3 +1,4 @@
+import { isMacBuild } from '../mac-release.ts'
 import { EventEmitter } from 'node:events'
 import path from 'node:path'
 import type { AnalyticsEvent } from '../analytics.ts'
@@ -16,7 +17,7 @@ interface UpdatesInstance extends EventEmitter {
 
 type ShipIt = { request: boolean; job: 'none' | 'idle' | 'running' }
 
-export function updaterFixture(options: { packaged?: boolean; main?: boolean; prefs?: Record<string, unknown>; shipIt?: ShipIt } = {}) {
+export function updaterFixture(options: { version?: string; packaged?: boolean; main?: boolean; prefs?: Record<string, unknown>; shipIt?: ShipIt } = {}) {
   const calls = { check: 0, download: 0, install: 0, prepare: 0, resume: 0, quit: 0 }
   // macOS's installer job: whether its update request exists, and its launchd state.
   const shipIt = { ...(options.shipIt ?? { request: true, job: 'idle' }), removed: 0 }
@@ -50,13 +51,14 @@ export function updaterFixture(options: { packaged?: boolean; main?: boolean; pr
     isPackaged: options.packaged ?? true,
     quit: () => { calls.quit++ },
     getPath: () => '/Applications/Codync.app/Contents/MacOS/Codync',
-    getVersion: () => '2.11.2',
+    getVersion: () => options.version ?? '2.11.2',
   })
   const handlers = new Map<string, (...args: unknown[]) => unknown>()
   const ipc = Object.assign(new EventEmitter(), {
     handle: (name: string, fn: (...args: unknown[]) => unknown) => handlers.set(name, fn),
   })
   const updater = Object.assign(new EventEmitter(), {
+    setFeedURL: (feed: { provider: string }) => preferences.set('feed', feed.provider),
     autoDownload: true,
     autoInstallOnAppQuit: false,
     checkForUpdates: async () => { calls.check++; updater.emit('checking-for-update'); await behavior.check() },
@@ -85,8 +87,10 @@ export function updaterFixture(options: { packaged?: boolean; main?: boolean; pr
     'node:path': path,
     electron: { app, ipcMain: ipc, shell: { openPath: async (target: string) => { opened.push(target); return '' } }, BrowserWindow: { getFocusedWindow: () => behavior.focused }, powerMonitor: { getSystemIdleTime: () => behavior.idleSeconds } },
     'electron-updater': { autoUpdater: updater },
+    './mac-provider': { MacDevProvider: class {} },
+    '../shared/mac-release': { isMacBuild },
     './account': { isMainEnvironment: () => options.main ?? true },
-    './environment': { identity: { appId: 'com.pokai.Codync' } },
+    './environment': { identity: { environment: options.main === false ? 'dev' : 'main', appId: 'com.pokai.Codync' } },
     '../shared/update-failure': updateFailure,
     './host-controller': { prefs: { get: (key: string) => preferences.get(key), set: (key: string, value: unknown) => preferences.set(key, value) } },
   }, {

@@ -331,15 +331,16 @@ mod tests {
         let end = error.downcast_ref::<ChildEnd>().copied().expect("a ChildEnd");
         assert_eq!(end.code(), "crashed");
         #[cfg(unix)]
-        assert_eq!(end, ChildEnd::Crashed { signal: Some(6) });
+        assert_eq!(end, ChildEnd::Crashed { signal: Some(libc::SIGKILL) });
     }
 
-    /// Ends itself with SIGABRT on Unix without reading stdin; exits 3 on Windows.
+    /// Ends itself with SIGKILL on Unix without reading stdin; exits 3 on Windows. A signal macOS keeps no crash report
+    /// for: SIGABRT left one, with its "quit unexpectedly" window, at every run.
     fn crasher() -> std::process::Command {
         #[cfg(unix)]
         {
             let mut command = std::process::Command::new("/bin/sh");
-            command.args(["-c", "kill -ABRT $$"]);
+            command.args(["-c", "kill -KILL $$"]);
             command
         }
         #[cfg(windows)]

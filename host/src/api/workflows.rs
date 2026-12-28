@@ -30,6 +30,17 @@ pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<Contr
 
 fn dispatch(hub: &Arc<Hub>, method: &str, b: Value) -> Result<ControlFlow<Value, Value>> {
     let answer = match method {
+        "workflowProjects" => crate::workflows::definitions::location::choices(&hub.store)?,
+        "moveWorkflowFile" => hub.workflows.move_file(
+            hub,
+            str_arg(&b, "id")?,
+            b["baseRevision"].as_i64().context("baseRevision is required")?,
+            match b.get("project") {
+                Some(Value::Null) => None,
+                Some(Value::String(path)) => Some(path.as_str()),
+                _ => anyhow::bail!("project is required"),
+            },
+        )?,
         "previewWorkflowFile" => hub.workflows.review_file(hub, str_arg(&b, "id")?, None)?,
         "approveWorkflowFile" => hub.workflows.review_file(
             hub,

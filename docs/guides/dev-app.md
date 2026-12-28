@@ -95,6 +95,8 @@ Secrets for running the project locally live in git-ignored env files at the mai
 | macOS Screen helper identifier | `com.pokai.Codync.screen` | `com.pokai.Codync.dev.screen` |
 | Host credential key (Keychain / Secret Service service) | `dev.codync.credentials` | `dev.codync.development.credentials` |
 
+For a [distributed Mac build](development/releases.md#dev-mac-distribution), CI signs the universal Dev host and app with Developer ID. Local and distributed Dev share their Dev identity and data, so choose one per Mac. Both can run beside production.
+
 On macOS, `native-host.mjs dev` signs the host with the Apple Development certificate when this Mac has it, so Keychain keeps trusting Codync Dev's host across rebuilds. After the first signed build it asks one last time for an existing key: choose **Always Allow**. Without the certificate the host stays ad hoc signed, and Keychain asks again after each rebuild.
 
 The iPhone extensions inherit the parent environment. Electron Dev stores its browser session, account credentials and SSH profiles under its own `Codync Dev` user-data directory. SSH host-key storage and orphan-tunnel cleanup are also separate. Dev never installs production updates and does not rewrite the shared Claude Code status line.

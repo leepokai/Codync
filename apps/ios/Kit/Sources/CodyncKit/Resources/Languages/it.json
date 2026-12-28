@@ -1,4 +1,9 @@
 {
+  "Link to project…": "Collega al progetto…",
+  "Move back to this computer": "Riporta su questo computer",
+  "No projects": "Nessun progetto",
+  "Move workflow": "Sposta flusso di lavoro",
+  "Only this file moves. Codync won’t commit it to Git.": "Viene spostato solo questo file. Codync non esegue il commit in Git.",
   "Here": "Qui",
   "New worktree": "Nuovo worktree",
   " (optional)": " (opzionale)",

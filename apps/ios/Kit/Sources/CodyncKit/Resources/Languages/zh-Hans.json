@@ -1,4 +1,9 @@
 {
+  "Link to project…": "关联到项目…",
+  "Move back to this computer": "移回这台电脑",
+  "No projects": "没有项目",
+  "Move workflow": "移动工作流",
+  "Only this file moves. Codync won’t commit it to Git.": "只会移动这个文件。Codync 不会自动提交到 Git。",
   "Here": "这里",
   "New worktree": "新的 worktree",
   "About usage analytics": "关于用量分析",

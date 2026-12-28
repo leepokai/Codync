@@ -1,4 +1,9 @@
 {
+  "Link to project…": "프로젝트에 연결…",
+  "Move back to this computer": "이 컴퓨터로 다시 이동",
+  "No projects": "프로젝트 없음",
+  "Move workflow": "워크플로 이동",
+  "Only this file moves. Codync won’t commit it to Git.": "이 파일만 이동합니다. Codync는 Git에 커밋하지 않습니다.",
   "Here": "여기",
   "New worktree": "새 worktree",
   "About usage analytics": "사용량 분석 정보",

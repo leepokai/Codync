@@ -74,6 +74,7 @@ import kotlinx.coroutines.CancellationException
         } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s24)) {
             state.workflowMessage?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
+            shown.location?.let { Text(it.project ?: tr("This computer"), style = Type.caption, color = Palette.secondary) }
             val count = stepCount(shown.graph)
             if (count > 0) Text(tr("{count} steps").replace("{count}", count.toString()), style = Type.footnote, color = Palette.secondary)
             val names = state::workflowBotName

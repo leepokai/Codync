@@ -1,4 +1,9 @@
 {
+  "Link to project…": "プロジェクトにリンク…",
+  "Move back to this computer": "このコンピュータに戻す",
+  "No projects": "プロジェクトなし",
+  "Move workflow": "ワークフローを移動",
+  "Only this file moves. Codync won’t commit it to Git.": "このファイルだけを移動します。Codync は Git にコミットしません。",
   "Here": "ここ",
   "New worktree": "新しい worktree",
   "About usage analytics": "使用状況分析について",

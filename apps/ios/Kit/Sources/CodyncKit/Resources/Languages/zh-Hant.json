@@ -1,4 +1,9 @@
 {
+  "Link to project…": "連結到專案…",
+  "Move back to this computer": "移回這台電腦",
+  "No projects": "沒有專案",
+  "Move workflow": "移動工作流程",
+  "Only this file moves. Codync won’t commit it to Git.": "只會移動這個檔案。Codync 不會自動提交到 Git。",
   "Here": "這裡",
   "New worktree": "新的 worktree",
   "About usage analytics": "關於用量分析",

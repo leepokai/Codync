@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { moveComputerTo } from './app-model.ts'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, d1, hostStore, openPage, rosterRow, sandbox, typeMessage, withPrefs } from './sandbox.ts'
+import { api, attach, d1, hostBinary, hostStore, openPage, rosterRow, sandbox, typeMessage, withPrefs } from './sandbox.ts'
 import { secondHost } from './second-host.ts'
 
 // A group with a bot of another of the user's computers (docs/plans/remote-computers-and-groups/groups.md), from both
@@ -40,7 +40,7 @@ async function twoComputers(run: (sides: Sides) => Promise<void>) {
     const here = await moveComputerTo(page, USER)
     undo.push(here.restore)
     const known = d1('SELECT id FROM computers').map((row) => (row as { id: string }).id)
-    const laptop = await secondHost({ CODYNC_CLOUD_URL: url, CODYNC_DEVICE_CERT_KEY: certPub, CODYNC_GROUPS_ACROSS: '1' })
+    const laptop = await secondHost(hostBinary(), { CODYNC_CLOUD_URL: url, CODYNC_DEVICE_CERT_KEY: certPub, CODYNC_GROUPS_ACROSS: '1' })
     undo.push(laptop.stop)
     await expect.poll(laptop.answers, { timeout: 30_000 }).toBe(true)
     const enrolled = () => d1('SELECT id FROM computers').map((row) => (row as { id: string }).id).find((id) => !known.includes(id))

@@ -1,10 +1,11 @@
 import { chromium, errors, expect, test, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
+import { binaryOn, listener, localD1 } from './host-process.ts'
 import { SANDBOX_PREFIX, sandboxName } from '../src/shared/dev-sandbox.ts'
 import type { HostSnapshot } from '../src/shared/ipc.ts'
 
@@ -111,32 +112,15 @@ export async function withUsageShown(page: Page, id: string, shown: boolean) {
 }
 
 /** Runs `sql` on the sandbox's own local cloud (`npm run dev -- --local-cloud`, or a branch that changes cloud/). */
-export function d1(sql: string): unknown[] {
-  const out = execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--env', 'local', '--persist-to', join(sandbox().home, 'cloud/wrangler'), '--json', '--command', sql], { cwd: join(root, 'cloud'), encoding: 'utf8' })
-  return (JSON.parse(out.slice(out.indexOf('['))) as { results: unknown[] }[]).flatMap((r) => r.results)
-}
+export const d1 = (sql: string): unknown[] => localD1(join(root, 'cloud'), sandbox().home, sql)
 
 /** The note a frozen host leaves in the sandbox (its pid), so a spec stopped by its timeout before it thawed the host
  * doesn't leave it frozen for every later one: the next `attach()` thaws it. */
 const frozenNote = () => join(sandbox().home, 'e2e-frozen-host')
 
-/** The process listening on TCP `port`: `lsof`, or on Windows `netstat`'s owning PID column. */
-function listener(port: number) {
-  if (process.platform !== 'win32') return Number(execFileSync('lsof', ['-t', '-sTCP:LISTEN', `-iTCP:${port}`], { encoding: 'utf8' }).trim())
-  // "  TCP    0.0.0.0:19300    0.0.0.0:0    LISTENING    4242"
-  const row = execFileSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8' })
-    .split(/\r?\n/)
-    .map((line) => line.trim().split(/\s+/))
-    .find((cols) => cols[3] === 'LISTENING' && cols[1]?.endsWith(`:${port}`))
-  if (!row) throw new Error(`Nothing listens on port ${port}.`)
-  return Number(row[4])
-}
-
 /** The binary the sandbox host runs from, for a bot on one of Codync's own adapters (`agent-native`). Not on Windows. */
 export function hostBinary() {
-  const pid = listener(sandbox().port)
-  if (process.platform === 'linux') return realpathSync(`/proc/${pid}/exe`)
-  return execFileSync('ps', ['-o', 'comm=', '-p', String(pid)], { encoding: 'utf8' }).trim()
+  return binaryOn(sandbox().port)
 }
 
 /**

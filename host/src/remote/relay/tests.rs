@@ -683,6 +683,20 @@ impl RelayPhone {
 }
 
 #[tokio::test]
+async fn a_link_the_relay_closed_for_sending_too_much_is_counted() {
+    let hub = temp_hub();
+    let key = phone_key(&hub);
+    let mut p = Box::pin(RelayPhone::open(&hub, key, "L1")).await;
+    Box::pin(p.hello(&hub)).await;
+    p.session.on_message(&json!({"t": "close", "link": "L0"}).to_string()).await.unwrap();
+    p.session.on_message(&json!({"t": "close", "link": "L1", "code": 4008}).to_string()).await.unwrap();
+    assert!(!p.session.links.contains_key("L1"), "the link is gone");
+    let sent = hub.analytics.take_events();
+    let limited = sent.iter().filter(|e| e["event"] == "relay_link_rate_limited").count();
+    assert_eq!(limited, 1, "a device that left by itself isn't counted: {sent:?}");
+}
+
+#[tokio::test]
 async fn an_overflowed_link_reconnects_and_resumes_from_its_rev() {
     let hub = temp_hub();
     let key = phone_key(&hub);

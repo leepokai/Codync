@@ -162,7 +162,7 @@ fn who(write: Option<&Write>) -> &str {
     write.map_or(SOMEONE, |w| w.who.as_str())
 }
 
-fn stale(what: &str, outcome: &str, again: &str) -> anyhow::Error {
+pub(super) fn stale(what: &str, outcome: &str, again: &str) -> anyhow::Error {
     Refused::error(
         "stale",
         format!(

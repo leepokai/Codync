@@ -42,5 +42,6 @@ pub use roster::Role;
 pub use rules::{Access, Rule};
 pub use types::{Address, Connector, Letter, Message, Peer, Refused, Sent};
 pub use wire::{
-    Agent, AgentKind, Caller, CloudMember, InviteInfo, MAX_ADDRESS, MAX_ARGS, MAX_BODY, MAX_CHUNK, read_invite,
+    Agent, AgentKind, Caller, CloudMember, InviteInfo, MAX_ADDRESS, MAX_ARGS, MAX_BODY, MAX_CHUNK, MAX_RESULT,
+    read_invite,
 };

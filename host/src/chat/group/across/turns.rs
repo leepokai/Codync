@@ -1,0 +1,226 @@
+//! The turns another computer's group gives a bot here. Each is a question on a page of that bot and the group
+//! (`chat::team::conversation`), as one from an agent on another computer is, so what it hands out, asks on and puts to
+//! the user goes as it does there, also over a restart. The owner names each turn, so asking for one again starts
+//! nothing twice, and then asks how it stands ([`wait`]).
+
+use super::prompt::Wanted;
+use super::{About, Caller, allowed, done, joining, read, rule, side_id};
+use crate::LockExt;
+use crate::access::stricter;
+use crate::analytics;
+use crate::chat::group::chats;
+use crate::chat::rounds::{self, Ask, Progress};
+use crate::chat::team::conversation::{self, Side};
+use crate::chat::team::{limit, runs};
+use crate::hub::{BotStatus, Hub};
+use crate::store::rounds::{Back, Lead, Levels, Question, Reason, State, Via};
+use anyhow::{Result, anyhow, ensure};
+use codync_network::Access;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// The most turns a group gets here in [`WINDOW`]: nothing here says how often its owner asks.
+const MAX_TURNS: usize = 60;
+const WINDOW: Duration = Duration::from_hours(1);
+/// How long [`wait`] waits for news before it says how things stand anyway: under the 30 s a call has.
+const LONGEST: Duration = Duration::from_secs(20);
+/// How often it looks meanwhile. A turn's activity changes with every event of its agent; this is often enough to read.
+const LOOKS: Duration = Duration::from_millis(500);
+/// The longest id of a turn, which its owner makes.
+const MAX_ID: usize = 64;
+
+/// When each group had its last turns here, by its row.
+#[derive(Default)]
+pub struct Turns(Mutex<HashMap<String, VecDeque<Instant>>>);
+
+impl Turns {
+    /// Counts a turn of group `row` at `now`, unless it had as many as it may.
+    fn takes(&self, row: &str, now: Instant) -> bool {
+        let mut all = self.0.locked();
+        all.retain(|_, turns| turns.back().is_some_and(|last| now.duration_since(*last) < WINDOW));
+        let turns = all.entry(row.to_owned()).or_default();
+        while turns.front().is_some_and(|first| now.duration_since(*first) >= WINDOW) {
+            turns.pop_front();
+        }
+        let takes = turns.len() < MAX_TURNS;
+        if takes {
+            turns.push_back(now);
+        }
+        takes
+    }
+}
+
+/// What became of a turn asked for here, as analytics counts it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Served {
+    Taken,
+    Limited,
+    Refused,
+}
+
+impl Served {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Taken => "taken",
+            Self::Limited => "limited",
+            Self::Refused => "refused",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Asked {
+    #[serde(flatten)]
+    about: About,
+    id: String,
+    /// The level the owner's round is held to.
+    level: Access,
+    /// How many handoffs led to it.
+    #[serde(default)]
+    hops: u8,
+    #[serde(flatten)]
+    wanted: Wanted,
+}
+
+/// A turn that was asked for before.
+#[derive(Deserialize)]
+struct Named {
+    #[serde(flatten)]
+    about: About,
+    id: String,
+    /// What the last answer said, for [`wait`]: it waits until something is different.
+    #[serde(default)]
+    seen: Value,
+}
+
+/// Gives the bot its turn: `{taken}`, or `{limited}` where the group had its turns for now.
+pub fn turn(hub: &Hub, caller: &Caller, args: &Value) -> Result<Value> {
+    let served = take(hub, caller, args);
+    let outcome = served.as_ref().copied().unwrap_or(Served::Refused);
+    analytics::group_remote_turn_served(hub, outcome);
+    Ok(match served? {
+        Served::Limited => json!({"limited": true}),
+        _ => json!({"taken": true}),
+    })
+}
+
+fn take(hub: &Hub, caller: &Caller, args: &Value) -> Result<Served> {
+    let Asked { about, id, level, hops, wanted } = read(args)?;
+    let (row, bot) = allowed(hub, caller, &about)?;
+    ensure!((1..=MAX_ID).contains(&id.len()) && wanted.asks_something(), "a turn has an id and something to answer");
+    if let Some(question) = hub.store.question(&id)? {
+        ensure!(is_of(&question, &row.id, &bot.id), "that turn's id is taken");
+        return Ok(Served::Taken);
+    }
+    // What the network calls that computer now, by which the rules name it.
+    let owner = caller.owner(&about.group);
+    let held = stricter(level, joining::level(hub, &owner, &bot)?.ceiling());
+    limit::rounds(hub, &bot, hops).map_err(|why| anyhow!(why))?;
+    runs(hub, &bot)?;
+    if !hub.group_turns.takes(&row.id, Instant::now()) {
+        return Ok(Served::Limited);
+    }
+    // interface-text-ok: a name; a conversation shows its two parts (`peer`) in the app's words
+    let name = format!("{} on {}", row.name, owner.computer);
+    let (side, rule) = (side_id(&row.id), rule(&owner));
+    let group = Side::Peer { id: &side, name: &name, rule: &rule };
+    let page = conversation::between(hub, &bot, group)?;
+    let ask = Ask {
+        id: &id,
+        page: &page.id,
+        from: group,
+        to: Side::Bot(&bot),
+        name: &bot.name,
+        // What is said in the group is the owner's to keep: the page only says that it is this bot's turn.
+        text: &format!("@{}", bot.name),
+        via: Via::ToBot,
+        lead: Some(Lead::Words { prompt: wanted.prompt(&bot.name, &row.name, &owner.computer, held) }),
+        back: Back::Group { row: row.id.clone() },
+        signed: None,
+        place: None,
+        serves: None,
+        hops,
+        levels: Levels::of_others(level),
+        waiter: None,
+        letter: None,
+        cap: None,
+    };
+    rounds::ask(hub, &ask)?;
+    Ok(Served::Taken)
+}
+
+/// Whether `question` is a turn of `bot` in the group whose row is `row`.
+fn is_of(question: &Question, row: &str, bot: &str) -> bool {
+    matches!(&question.back, Back::Group { row: of } if of == row) && question.recipient == bot
+}
+
+/// The turn a call names, of the caller's group and the bot it names.
+fn named(hub: &Hub, caller: &Caller, named: &Named) -> Result<Question> {
+    let (row, bot) = allowed(hub, caller, &named.about)?;
+    let question = hub.store.question(&named.id)?.filter(|question| is_of(question, &row.id, &bot.id));
+    question.ok_or_else(|| anyhow!("no such turn here"))
+}
+
+/// How a turn stands, once that is different from what the owner has `seen`, or after a while.
+pub async fn wait(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Value> {
+    let asked: Named = read(args)?;
+    let until = Instant::now() + LONGEST;
+    loop {
+        // Read again each time: the user may take the bot out meanwhile.
+        let now = stands(hub, &named(hub, caller, &asked)?)?;
+        if now != asked.seen || Instant::now() >= until {
+            return Ok(now);
+        }
+        tokio::time::sleep(LOOKS).await;
+    }
+}
+
+/// `{state: working, activity, needsYou}`, `{state: underWay, text, level}`: only work it handed out is left, or
+/// `{state: ended, how, text, level}`.
+fn stands(hub: &Hub, question: &Question) -> Result<Value> {
+    Ok(match rounds::progress(hub, question)? {
+        Progress::Turn => {
+            let runtime = hub.runtime(&chats::id(&question.page, &question.recipient));
+            let waits = runtime.status == BotStatus::NeedsYou;
+            json!({"state": "working", "activity": runtime.activity, "needsYou": waits})
+        }
+        Progress::UnderWay => {
+            let said = question.under_way.as_ref().and_then(|so_far| so_far.said.as_deref());
+            json!({"state": "underWay", "text": said, "level": question.level()})
+        }
+        Progress::Over => {
+            let (how, text) = match question.state {
+                State::Answered => ("answered", question.answer.as_deref()),
+                State::Failed if question.reason == Some(Reason::Stopped) => ("stopped", question.why()),
+                State::Failed => ("failed", question.why()),
+                State::Passed | State::Waiting => ("passed", None),
+            };
+            json!({"state": "ended", "how": how, "text": text, "level": question.level()})
+        }
+    })
+}
+
+/// The user stopped the group: what the bot does for it ends, as a Stop on its page ends it.
+pub fn stop(hub: &Hub, caller: &Caller, args: &Value) -> Result<Value> {
+    let question = named(hub, caller, &read(args)?)?;
+    rounds::stop(hub, &question.page);
+    Ok(done())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_group_gets_sixty_turns_an_hour_and_each_group_its_own() {
+        let turns = Turns::default();
+        let start = Instant::now();
+        assert!((0..MAX_TURNS).all(|_| turns.takes("a", start)));
+        assert!(!turns.takes("a", start + WINDOW / 2), "one more within the hour");
+        assert!(turns.takes("b", start + WINDOW / 2), "another group");
+        assert!(turns.takes("a", start + WINDOW), "the first ones are over an hour ago");
+    }
+}

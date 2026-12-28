@@ -120,6 +120,12 @@ extension BotStore {
         perform(replay: true) { try await $0.switchBack(botId, taskId: taskId) }
     }
 
+    /// The mode that waits for `botId`'s next turn (or its task `taskId`'s) applies now (`applyModeNow`). Not replayed:
+    /// by then it may be another turn.
+    public func applyModeNow(_ botId: String, taskId: String? = nil) {
+        perform { try await $0.applyModeNow(botId, taskId: taskId) }
+    }
+
     /// The scheduled resend (`Resend`) of `botId`'s chat doesn't go.
     public func cancelResend(_ botId: String) { perform(replay: true) { try await $0.cancelResend(botId) } }
 
@@ -418,6 +424,24 @@ extension BotStore {
         d.computer = computer
         bots[bot.id]?.computer = computer
         perform(replay: true) { _ = try await $0.updateBot(d) }
+    }
+
+    /// Whether the bot has a browser of its own; the first one on has the computer download it.
+    public func setBrowser(_ bot: Bot, _ browser: Bool) {
+        var d = BotDraft(bot)
+        d.browser = browser
+        bots[bot.id]?.browser = browser
+        perform(replay: true) { _ = try await $0.updateBot(d) }
+    }
+
+    /// Tries the browser's download again.
+    public func installBrowser() {
+        perform { try await $0.installBrowser() }
+    }
+
+    /// Deletes what the bot kept in its browser: sign-ins, cookies, downloads.
+    public func deleteBrowserData(_ bot: Bot) {
+        perform { try await $0.deleteBrowserData(botId: bot.id) }
     }
 
     /// Whether the bot uses the memory all bots share.

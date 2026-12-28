@@ -11,6 +11,14 @@ extension HostClient {
         let _: Empty = try await call("switchBack", body)
     }
 
+    /// The picked mode that waits for the next turn is put in effect now: the running turn, the bot's chat's or with
+    /// `taskId` that thread's, stops and goes on in it.
+    public func applyModeNow(_ botId: String, taskId: String? = nil) async throws {
+        var body = ["botId": botId]
+        body["taskId"] = taskId
+        let _: Empty = try await call("applyModeNow", body)
+    }
+
     /// The bot chat's message box pick (`hello.chatModel`): it becomes the bot's own agent, login and model, the one it
     /// ran on moves to the front of its fallbacks, the picked login's rest ends, and an idle bot moves to it now.
     public func setChatModel(botId: String, pick: ThreadPick) async throws -> Bot {

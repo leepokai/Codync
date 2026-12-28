@@ -233,8 +233,8 @@ the bus, so it needs no proxy. `busctl` (sd-bus) can't talk through the proxy; l
 **The MCP token.** Codync's MCP servers run inside, so they can't read `~/.codync/token` (it is hidden). The host
 gives each sandboxed plan thread's servers a token of their own (`CODYNC_TOKEN`, an HMAC of the host's token, so it
 survives a restart and nothing is stored), bound to that thread and allowed only `chatCall`, `memoryCall`,
-`computerCall`, `computerTools` and `awaitAction`, always as that thread (`api::http`, `scoped`). The host refuses a plan thread the
-writes among them itself (its `chat` tools are the plan tools, `edit_memory`, the computer's actions). With it an
+`computerCall`, `computerTools`, `browserCall` and `awaitAction`, always as that thread (`api::http`, `scoped`). The host refuses a plan thread the
+writes among them itself (its `chat` tools are the plan tools, `edit_memory`, the computer's and the browser's actions). With it an
 agent can't call `updateBot` or act as another bot.
 
 **Outside apps' threads** (built 2026-12-15): a thread an app starts below Allow runs under `Profile::AppThread`, the
@@ -433,7 +433,7 @@ without the host. `hello.sandbox` says what this computer holds (`support`, `gap
 | Windows | No: a bot's own folder is in Codync's data folder, where PowerShell can't start inside the container (`data_folder`). The choice is disabled with the reason. Outside apps' threads in a project of their own are isolated |
 
 **Known limits**: the [network's](#a-bots-network), and these. The sandbox holds the bot's own processes, so what it asks others to
-do happens outside: the computer's screen tools, tools on another computer (`remote_copy` is checked here), connectors, and messages to a bot that
+do happens outside: the computer's screen tools, [its browser](../plans/bot-browser.md#security), tools on another computer (`remote_copy` is checked here), connectors, and messages to a bot that
 isn't sandboxed. `git init` in a listed folder's top is refused, since `.git/config` and `.git/hooks` are locked there.
 Hooks of a repository nested below a listed folder's top aren't locked. The threads of outside apps without a bot have no
 settings page, and keep the default. On Linux a sandboxed agent stops with the host, mid-turn too, since the host puts

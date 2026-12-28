@@ -22,11 +22,6 @@ const WAITS: Duration = Duration::from_hours(24);
 /// Requests waiting at once, from every computer.
 const MAX_WAITING: usize = 20;
 
-/// Whether `row` is a grant request's (they belong to no turn: a turn ending leaves them waiting).
-pub fn is_request(kind: &str) -> bool {
-    kind == Kind::RemoteGrant.as_str()
-}
-
 /// Whether `bot` can be a bot's address name, as `network::handles` makes them: letters, digits, `-` and `_`. The calling
 /// computer says it, and the card repeats it, so nothing else gets that far; `*` (every bot) is only the user's to give.
 pub fn is_address_name(bot: &str) -> bool {
@@ -48,7 +43,7 @@ fn shown(real: &[String]) -> Vec<String> {
 }
 
 /// `text` with a mark for every character that wouldn't show.
-fn visible(text: &str) -> String {
+pub fn visible(text: &str) -> String {
     text.chars().map(|c| if codync_network::is_unseen(c) { '\u{fffd}' } else { c }).collect()
 }
 
@@ -202,7 +197,7 @@ fn detail(wanted: &Allowed, on_card: &[String], computer: &str, cloud: Option<&C
 /// The grant requests waiting here.
 fn waiting(hub: &Hub) -> Vec<crate::store::ActionRow> {
     let pending = hub.store.actions_in(ActionState::Pending).unwrap_or_default();
-    pending.into_iter().filter(|row| is_request(&row.kind)).collect()
+    pending.into_iter().filter(|row| row.kind == Kind::RemoteGrant.as_str()).collect()
 }
 
 /// What `computer_id`'s bot `bot` asked for here and waits on, if anything.

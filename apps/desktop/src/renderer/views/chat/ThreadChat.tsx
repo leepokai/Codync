@@ -24,7 +24,7 @@ import { multiView } from '@shared/panel-layout'
 import { buildChat, type ChatItem } from './chat-items'
 import { ChatSidePanel, useSidePanel } from './ChatSidePanel'
 import { SideChat } from './ChatView'
-import { ConversationCapsule, MoreTalks } from './ConversationCapsule'
+import { ConversationCapsule, MoreRounds } from './ConversationCapsule'
 import { DetailsPanel } from './DetailsPanel'
 import { OpenBeside, panelOpener } from './panel-opener'
 import { panelKind } from './panel-views'
@@ -151,7 +151,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
     if (it.kind === 'separator') return <TimeSeparator date={it.date} />
     if (it.kind === 'requests') return <div className="chat-row step"><RequestRun entries={it.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={bot} />} /></div>
     if (it.kind === 'conversation') return <div className="chat-row step"><ConversationCapsule owner={bot.id} entry={it.entry} /></div>
-    if (it.kind === 'talks') return <div className="chat-row step"><MoreTalks owner={bot.id} entries={it.entries} /></div>
+    if (it.kind === 'talks') return <div className="chat-row step"><MoreRounds owner={bot.id} entries={it.entries} /></div>
     const e = it.entry
     const start = it.kind === 'entry' && it.groupStart
     const cls = start ? 'chat-row group-start' : 'chat-row'

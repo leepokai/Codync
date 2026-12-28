@@ -8,7 +8,7 @@ import {
 
 /** `status` is the chat's; `background`: its box holds work, so outside its chat it works. */
 const bot = (ref: string, status: BotStatus, background = false): IslandBot => ({
-  ref, name: ref, shape: 'blob', color: 'blue', status: background && !inTurn(status) ? 'working' : status, chat: status, backend: 'Claude Code', folder: 'site', detail: '', steps: [], error: null,
+  ref, name: ref, shape: 'blob', color: 'blue', status: background && !inTurn(status) ? 'working' : status, chat: status, backend: 'Claude Code', folder: 'site', detail: '', startedAt: null, reply: null, steps: [], error: null,
 })
 const card = (entryId: string): IslandPermission => ({
   ref: 'c/a', entryId, bot: { name: 'a', shape: 'blob', color: 'blue', backend: 'Claude Code' }, headline: 'Wants to run a command', title: 'ls', more: false, options: [], answering: null,
@@ -27,8 +27,8 @@ test('closed, the island hides, peeks under the pointer and stays thin while bot
 test('open, it shows what needs you first, then the bots', () => {
   assert.equal(islandMode(summary([bot('a', 'working')]), state({ open: true })), 'overview')
   assert.equal(islandMode(summary([bot('a', 'idle')]), state({ open: true })), 'empty')
-  assert.equal(islandMode(summary([bot('a', 'idle')]), state({ open: true, notice: { kind: 'finished', ref: 'a' } })), 'finished')
-  assert.equal(islandMode(summary([bot('a', 'idle')]), state({ open: true, tab: 'bots', notice: { kind: 'finished', ref: 'a' } })), 'empty')
+  assert.equal(islandMode(summary([bot('a', 'idle')]), state({ open: true, notice: { kind: 'finished', ref: 'a', since: null } })), 'finished')
+  assert.equal(islandMode(summary([bot('a', 'idle')]), state({ open: true, tab: 'bots', notice: { kind: 'finished', ref: 'a', since: null } })), 'empty')
   assert.equal(islandMode(summary([bot('a', 'working')]), state({ open: true, tab: 'message' })), 'message')
   assert.equal(islandMode(summary([bot('a', 'working')], [card('e1')]), state({ open: true, tab: 'usage' })), 'usage')
 })
@@ -44,9 +44,10 @@ test('an approval opens the island until it is put off, and opening shows it aga
 })
 
 test('a bot that stops working is done, or failed when it ended in an error', () => {
-  const before = new Map<string, string>([['a', 'working'], ['b', 'idle'], ['c', 'needsYou'], ['d', 'working']])
+  const turn = (chat: BotStatus) => ({ chat, startedAt: 5 })
+  const before = new Map([['a', turn('working')], ['b', turn('idle')], ['c', turn('needsYou')], ['d', turn('working')]])
   const after = [bot('a', 'idle'), bot('b', 'idle'), bot('c', 'failed'), bot('d', 'working'), bot('e', 'idle')]
-  assert.deepEqual(transitions(before, after), [{ kind: 'finished', ref: 'a' }, { kind: 'failed', ref: 'c' }])
+  assert.deepEqual(transitions(before, after), [{ kind: 'finished', ref: 'a', since: 5 }, { kind: 'failed', ref: 'c', since: 5 }])
 })
 
 test('a bot whose chat is idle while an item works counts as working, and its item ending is not a done', () => {
@@ -56,10 +57,10 @@ test('a bot whose chat is idle while an item works counts as working, and its it
   assert.equal(islandMode(summary([background]), state({ open: true })), 'overview')
   assert.equal(focusOf([bot('b', 'idle'), background])?.ref, 'a')
   // Chat idle + 1 working item → chat idle + no items: the report's own turn is what ends in a done.
-  assert.deepEqual(transitions(new Map([['a', 'idle']]), [bot('a', 'idle')]), [])
+  assert.deepEqual(transitions(new Map([['a', { chat: 'idle', startedAt: null }]]), [bot('a', 'idle')]), [])
   assert.equal(islandMode(summary([bot('a', 'idle')]), state()), 'hidden')
   // The chat's turn ending is a done as before, whether or not an item still works.
-  assert.deepEqual(transitions(new Map([['a', 'working']]), [background]), [{ kind: 'finished', ref: 'a' }])
+  assert.deepEqual(transitions(new Map([['a', { chat: 'working', startedAt: 5 }]]), [background]), [{ kind: 'finished', ref: 'a', since: 5 }])
 })
 
 test('the big slot goes to the bot that needs you, the rest to the side', () => {

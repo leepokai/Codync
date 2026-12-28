@@ -220,3 +220,18 @@ fn a_conflicting_destination_pauses_only_that_workflow_and_never_changes_its_own
     assert_eq!(restored.1, prior.1);
     assert_eq!(store::versions(&db, &first).unwrap().len(), 1);
 }
+
+#[test]
+fn removing_a_bot_pauses_its_workflow_without_touching_external_edits() {
+    let home = Home::new();
+    let db = home.open();
+    let id = store::create(&db, "Test", None, None, Some("dev")).unwrap();
+    let file = home.folder().join(format!("{id}.js"));
+    fs::write(&file, "// unfinished").unwrap();
+    assert_eq!(store::clear_bot(&db, "dev").unwrap(), vec![id.clone()]);
+    assert_eq!(store::owner(&db, &id).unwrap().as_deref(), Some("dev"));
+    let listed = store::list_owned(&db, "dev").unwrap();
+    assert_eq!(listed[0]["enabled"], false);
+    assert_eq!(listed[0]["revision"], 2);
+    assert_eq!(fs::read_to_string(file).unwrap(), "// unfinished");
+}

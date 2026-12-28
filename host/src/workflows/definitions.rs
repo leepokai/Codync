@@ -191,11 +191,14 @@ fn recover(dir: &Dir, file: &str, approved: &str) -> Result<()> {
     let (old, next) = journal.split_once(':').context("Unreadable workflow recovery journal")?;
     if next != approved && dir.try_exists(&previous)? {
         verify(dir, &previous, old)?;
-        if dir.try_exists(file)? {
+        if dir.try_exists(file)? && digest_of(&bytes(dir, file)?) != old {
             verify(dir, file, next)?;
             dir.remove_file(file)?;
         }
-        dir.hard_link(&previous, dir, file)?;
+        if !dir.try_exists(file)? {
+            dir.hard_link(&previous, dir, file)?;
+        }
+        verify(dir, file, old)?;
         sync(dir)?;
     }
     if dir.try_exists(&previous)? {
@@ -214,9 +217,10 @@ pub(super) fn write(tx: &Transaction<'_>, id: &str, definition: &Definition) -> 
         recover(&dir, &file, &old)?;
         verify(&dir, &file, &old)?;
         if old != digest {
-            publish(&dir, &format!(".{file}.pending"), format!("{old}:{digest}").as_bytes())?;
             tx.execute("INSERT OR IGNORE INTO workflow_published VALUES(?1)", [id])?;
             let previous = format!(".{file}.previous");
+            ensure!(!dir.try_exists(&previous)?, "This workflow was edited somewhere else");
+            publish(&dir, &format!(".{file}.pending"), format!("{old}:{digest}").as_bytes())?;
             dir.rename(&file, &dir, &previous)?;
             if let Err(error) = verify(&dir, &previous, &old) {
                 dir.hard_link(&previous, &dir, &file)?;

@@ -161,7 +161,8 @@ pub fn save(store: &Store, id: &str, base: i64, graph: &Graph) -> Result<Saved> 
         }
         let revision = current + 1;
         let kept = due_dates(tx, id)?;
-        let script = if source == "script" { script_of(tx, id)?.0 } else { super::script::generate(&title, graph) };
+        let stored = definitions::read(tx, id)?;
+        let script = if source == "script" { stored.script } else { super::script::generate(&title, graph) };
         tx.execute("UPDATE workflows SET revision = ?2, updated_at = ?3 WHERE id = ?1", params![id, revision, now])?;
         write_graph(tx, id, graph, now, &kept, &script)?;
         maybe_version(tx, id, revision, VersionKind::Auto, graph, now)?;
@@ -251,6 +252,8 @@ fn write_script(
     if current != base {
         return Ok(Saved::Conflict);
     }
+    let indexed = tx.prepare("SELECT 1 FROM workflow_files WHERE workflow_id=?1")?.exists([id])?;
+    anyhow::ensure!(indexed, "This workflow was edited somewhere else");
     let revision = current + 1;
     tx.execute(
         "UPDATE workflows SET revision = ?2, source = ?3, title = COALESCE(?4, title), updated_at = ?5 WHERE id = ?1",
@@ -306,32 +309,20 @@ pub fn remove(store: &Store, id: &str) -> Result<()> {
     })
 }
 
-/// A deleted bot leaves the step in place, with no bot chosen.
+/// Losing an executor must not rewrite a script or grant access to its replacement.
 pub fn clear_bot(store: &Store, bot: &str) -> Result<Vec<String>> {
-    change(store, |tx| {
+    store.with_immediate(|tx| {
         let ids: Vec<String> = tx
-            .prepare("SELECT DISTINCT workflow_id FROM workflow_nodes WHERE bot_id = ?1")?
+            .prepare(
+                "SELECT id FROM workflows WHERE owner_bot_id=?1 OR id IN
+                (SELECT workflow_id FROM workflow_nodes WHERE bot_id=?1)",
+            )?
             .query_map([bot], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
-        tx.execute(
-            "UPDATE workflow_nodes SET bot_id = NULL, fields_json = json_remove(fields_json, '$.botId') WHERE bot_id = ?1",
-            [bot],
-        )?;
         let now = now_ms();
         for id in &ids {
-            let mut def = definitions::read(tx, id)?;
-            for node in &mut def.graph.nodes {
-                if node_bot(node) == Some(bot) {
-                    node.fields.remove("botId");
-                }
-            }
-            if def.source == "graph" {
-                let title: String = tx.query_row("SELECT title FROM workflows WHERE id=?1", [id], |r| r.get(0))?;
-                def.script = super::script::generate(&title, &def.graph);
-            }
-            definitions::write(tx, id, &def)?;
             tx.execute(
-                "UPDATE workflows SET revision = revision + 1, updated_at = ?2 WHERE id = ?1",
+                "UPDATE workflows SET enabled=0,revision=revision+1,updated_at=?2 WHERE id=?1",
                 params![id, now],
             )?;
         }

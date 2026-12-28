@@ -4,7 +4,7 @@ description: Read before you change sign-in, account switching, pairing links or
 
 # Accounts, device approval and SSH
 
-The iOS app uses the official ClerkKit SDK (1.8.1). The desktop app talks to Clerk's
+The iOS app uses the official ClerkKit SDK (1.8.2). The desktop app talks to Clerk's
 Frontend API directly, the way ClerkKit does on native apps (`apps/desktop/src/main/account.ts`):
 a device token kept sealed with Electron `safeStorage`, OAuth in the system browser.
 The device token and the cloud device key (`cloud.ts`) are only kept sealed (`sealed-file.ts`, the async

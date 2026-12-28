@@ -390,7 +390,7 @@ a menu (`setThreadOptions {botId, taskId, mode?, fastMode?, compaction?, follow?
   the threads' agent (`work::follow`), and a change of Fast mode alone there is `applied: "thread"`.
 
 The thread switches at once, as a change of the bot's reaches it (`Cmd::Reconfigure`: a running turn from its next
-tool call where the agent can). Refused: a plan thread (`read_only`; its footer reads Read only). Event: `thread_options_set` (`mode`, `fastMode`, `compaction` kind, `follow`,
+tool call where the agent can; else the row's `permissions.waits` says which mode [waits](mode-switch.md)). Refused: a plan thread (`read_only`; its footer reads Read only). Event: `thread_options_set` (`mode`, `fastMode`, `compaction` kind, `follow`,
 `applied`).
 
 ## How a thread's session begins

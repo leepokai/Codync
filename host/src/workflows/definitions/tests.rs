@@ -312,7 +312,7 @@ fn takeover_converts_approved_files_once_and_pauses_ambiguous_scripts() {
     assert!(
         store::save_script(&db, &ids[1].0, second["revision"].as_i64().unwrap(), None, Some(&default_graph())).is_err()
     );
-    assert!(store::set_enabled(&db, &ids[1].0, true).is_err());
+    assert_eq!(store::set_enabled(&db, &ids[1].0, true).unwrap_err().to_string(), "line 3: computed bot id");
     db.take_over().unwrap();
     assert_eq!(store::load(&db, &ids[0].0).unwrap().unwrap().0, first);
     assert_eq!(store::load(&db, &ids[1].0).unwrap().unwrap().0, second);

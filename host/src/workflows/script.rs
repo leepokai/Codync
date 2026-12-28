@@ -515,6 +515,17 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn bot_references_must_be_direct_and_unambiguous() {
+        for source in [
+            "const run = agent; return run('test', {bot:'a'});",
+            "return agent('test', {bot:'a', bot:'b'});",
+            "return agent('test', {bot:args.input});",
+        ] {
+            assert!(agent_ids(&body(source)).is_err());
+        }
+    }
+
+    #[test]
     fn awaited_calls_keep_their_order() {
         let script = "export const meta = { name: \"N\", description: \"\" }\n  const a = await agent(\"first\", { bot: \"a\", required: true });\n  const b = await agent(\"second\", { bot: \"b\", required: true });\n  await output({ target: \"chat\", bot: \"a\", text: a });\n  return \"\"\n";
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };

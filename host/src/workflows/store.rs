@@ -277,19 +277,19 @@ pub fn rename(store: &Store, id: &str, title: &str) -> Result<()> {
 }
 
 pub fn set_enabled(store: &Store, id: &str, enabled: bool) -> Result<()> {
-    if enabled
-        && store.with_immediate(|tx| {
-            Ok(tx.prepare("SELECT 1 FROM workflow_upgrades WHERE workflow_id=?1")?.exists([id])?)
-        })?
-    {
-        bail!("This workflow is paused");
-    }
-    let changed = store.with_immediate(|tx| {
-        Ok(tx.execute(
-            "UPDATE workflows SET enabled = ?2, updated_at = ?3 WHERE id = ?1",
-            params![id, i64::from(enabled), now_ms()],
-        )?)
-    })?;
+    let changed =
+        store.with_immediate(|tx| {
+            if enabled && let Some(reason) = tx.query_row(
+            "SELECT COALESCE(problem, 'This workflow is paused') FROM workflow_upgrades WHERE workflow_id=?1",
+            [id], |r| r.get::<_,String>(0)
+        ).optional()? {
+            bail!("{reason}");
+        }
+            Ok(tx.execute(
+                "UPDATE workflows SET enabled = ?2, updated_at = ?3 WHERE id = ?1",
+                params![id, i64::from(enabled), now_ms()],
+            )?)
+        })?;
     if changed == 0 {
         bail!("This workflow was deleted");
     }

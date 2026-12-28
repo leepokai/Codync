@@ -123,7 +123,16 @@ fn replay_child(hub: &Hub, run_id: &str) -> Result<ReplayBody> {
     }
     let calls = load_calls(&hub.store, run_id)?;
     let script = rewrite(&row.script)?;
-    match interpret(script, row.payload, calls) {
+    let interpreted = interpret(script, row.payload, calls).and_then(|host| {
+        if host.fresh.iter().any(|f| f.kind == "agent") {
+            let declared = super::script::agent_ids(&row.script)?;
+            if host.fresh.iter().any(|f| f.kind == "agent" && !declared.contains(&f.bot)) {
+                bail!("Choose a bot for this step");
+            }
+        }
+        Ok(host)
+    });
+    match interpreted {
         Ok(host) => Ok(ReplayBody::Ready(host)),
         Err(error) => {
             if let Some(end) = error.downcast_ref::<ChildEnd>() {

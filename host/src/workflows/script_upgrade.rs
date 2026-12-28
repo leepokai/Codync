@@ -162,6 +162,16 @@ return pipeline([a], (v,i)=>i);"#);
         assert!(convert(&format!("{};", old("return 42;"))).unwrap().contains("return 42;"));
     }
     #[test]
+    fn template_prompts_preserve_nested_expressions_and_literal_text() {
+        let s = old("return agent('dev', `🦀 ${args.input}, ${`nested ${({x:1}).x}`} agent('x','y')`);");
+        let new = convert(&s).unwrap();
+        assert!(
+            new.contains("`🦀 ${args.input}, ${`nested ${({x:1}).x}`} agent('x','y')`, { bot: 'dev', required: true }")
+        );
+        let nested = convert(&old("return `answer ${await agent('dev', args.input)}`;")).unwrap();
+        assert!(nested.contains("bot: 'dev', required: true"));
+    }
+    #[test]
     fn aliases_and_computed_ids_are_reported_instead_of_guessed() {
         for body in ["const run=agent;return run('dev','x');", "return agent(args.input,'x');"] {
             assert!(convert(&old(body)).unwrap_err().to_string().contains("line 3"));

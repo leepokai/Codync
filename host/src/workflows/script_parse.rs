@@ -424,6 +424,7 @@ impl Forbid<'_> {
 
     fn expr(&mut self, expr: &Expression) -> Result<()> {
         match expr {
+            Expression::Identifier(id) if self.text(id.sym()) == "agent" => bail!("call agent directly"),
             Expression::Identifier(id) => self.ident(*id),
             Expression::RegExpLiteral(_) => Err(unavailable("RegExp")),
             Expression::ArrayLiteral(array) => {
@@ -518,7 +519,9 @@ impl Forbid<'_> {
                 return Err(unavailable(&name));
             }
         }
-        self.expr(call.function())?;
+        if !matches!(call.function(), Expression::Identifier(id) if self.text(id.sym()) == "agent") {
+            self.expr(call.function())?;
+        }
         for arg in call.args() {
             self.expr(arg)?;
         }

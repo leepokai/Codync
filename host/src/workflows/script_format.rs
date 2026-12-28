@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result, ensure};
 use boa_interner::Interner;
 use boa_parser::{Lexer, lexer::token::TokenKind, source::ReadChar};
 
-struct Chars<'a>(std::str::Chars<'a>);
+struct Chars<'a>(std::iter::Chain<std::option::IntoIter<char>, std::str::Chars<'a>>);
 
 impl ReadChar for Chars<'_> {
     fn next_char(&mut self) -> std::io::Result<Option<u32>> {
@@ -22,7 +22,11 @@ pub(super) struct Part<'a> {
 }
 
 pub(super) fn tokens(source: &str) -> impl Iterator<Item = Result<Part<'_>>> {
-    let mut lexer = Lexer::new(Chars(source.chars()));
+    let mut lexer = Lexer::new(Chars(None.into_iter().chain(source.chars())));
+    let mut origin = 0;
+    let mut line_offset = 0;
+    let mut braces: Vec<bool> = Vec::new();
+    let mut continuation = false;
     let mut interner = Interner::default();
     // Boa uses UTF-16 offsets, including both units of a supplementary code point.
     let mut offsets = Vec::with_capacity(source.len() + 1);
@@ -36,17 +40,40 @@ pub(super) fn tokens(source: &str) -> impl Iterator<Item = Result<Part<'_>>> {
                 Ok(t) => t?,
                 Err(_) => return Some(Err(anyhow::anyhow!(INVALID))),
             };
-            match token.kind() {
-                TokenKind::LineTerminator => continue,
-                TokenKind::TemplateMiddle(_) | TokenKind::RegularExpressionLiteral(..) => {
-                    return Some(Err(anyhow::anyhow!(INVALID)));
-                }
-                _ => {}
-            }
             let span = token.linear_span();
-            let start = offsets.get(span.start().pos()).copied()?;
-            let end = offsets.get(span.end().pos()).copied()?;
-            return Some(Ok(Part { text: &source[start..end], start, end, line: token.start_group().line_number() }));
+            let start = offsets.get(origin + span.start().pos()).copied()?;
+            let end = offsets.get(origin + span.end().pos()).copied()?;
+            let line = line_offset + token.start_group().line_number();
+            let raw = &source[start..end];
+            // Treat a template as a group so commas in substitutions cannot
+            // split an argument. Still visit every expression inside it.
+            let text = match token.kind() {
+                TokenKind::LineTerminator => continue,
+                TokenKind::RegularExpressionLiteral(..) => return Some(Err(anyhow::anyhow!(INVALID))),
+                TokenKind::TemplateMiddle(_) => {
+                    braces.push(true);
+                    if std::mem::take(&mut continuation) { "," } else { "[" }
+                }
+                TokenKind::TemplateNoSubstitution(_) if continuation => {
+                    continuation = false;
+                    "]"
+                }
+                _ if raw == "{" => {
+                    braces.push(false);
+                    raw
+                }
+                _ if raw == "}" && braces.pop() == Some(true) => {
+                    // Boa keeps the template-tail lexer private. Starting a new
+                    // template at this brace consumes the same number of units.
+                    origin += span.start().pos();
+                    line_offset = line - 1;
+                    lexer = Lexer::new(Chars(Some('`').into_iter().chain(source[end..].chars())));
+                    continuation = true;
+                    continue;
+                }
+                _ => raw,
+            };
+            return Some(Ok(Part { text, start, end, line }));
         }
     })
 }

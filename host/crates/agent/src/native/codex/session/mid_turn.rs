@@ -115,7 +115,7 @@ mod tests {
     /// begins an item, `answer` ends the model's answer, `helper` is a subagent at work.
     fn told(before: &[&str], after: &[&str]) -> Vec<Option<&'static str>> {
         let mut turn = MidTurn::default();
-        let mut saw = |turn: &mut MidTurn, what: &str| turn.saw("item/started", what != "helper", what == "answer");
+        let saw = |turn: &mut MidTurn, what: &str| turn.saw("item/started", what != "helper", what == "answer");
         for what in before {
             saw(&mut turn, what);
         }

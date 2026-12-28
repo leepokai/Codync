@@ -1,0 +1,129 @@
+---
+description: Read when building or changing a group that has bots of another computer, for who owns it, how a member's turn travels, where the transcript is, what waits while a computer is away, and the parts it is built in.
+---
+
+# Groups across computers
+
+**Status: approved (decisions of 2026-12-19), being built** as part B of [other computers](../remote-computers-and-groups.md), in the [parts](#the-parts) below: part 1 of 8 is **Built**, and users see nothing of it yet. Brought up to date on 2026-12-28 with how groups answer since [conversations](../../features/conversations.md): in rounds, several at once, one summing up. The decisions stand; what changed is how they are built ([what changed](#what-changed-since-the-first-plan)).
+
+A group's members are bots of one computer today ([groups and replies](../../features/groups-and-replies.md)). Only the conversation of two bots crosses computers.
+
+## Contents
+
+- [What is decided](#what-is-decided)
+- [Words](#words)
+- [How it works](#how-it-works)
+- [Safety](#safety)
+- [Away, restarts, limits](#away-restarts-limits)
+- [In the apps](#in-the-apps)
+- [Analytics](#analytics)
+- [The parts](#the-parts)
+- [What changed since the first plan](#what-changed-since-the-first-plan)
+
+## What is decided
+
+1. Bots of several computers can be in one group. The computer it was made on **owns** it: it keeps the transcript and runs whose turn it is. Any computer can make one; none is the master.
+2. Only the user's **own** computers: in the same Codync account and the same codync-network. Computers in no account are left out (decision 11), and other people's computers are not planned.
+3. **One copy** of the transcript, on the owner (decision 12). The other computers read it through the owner and store none of it, so there the group can't be read while the owner is away.
+4. The members' computers can write there: the user in their apps, and their bots. While the owner is away, what was written waits on that computer, where the user can delete it.
+5. A computer is asked once per group and bot before its bot takes part.
+6. Permission cards stay on the computer where the agent runs. The owner's group says who waits for one, and where.
+7. A group's turns don't count against the limit on letters between two bots. They count against the group's own limits and against 60 turns an hour for each group on the member's computer (decision 8).
+
+## Words
+
+| Word | Means |
+| --- | --- |
+| Owner | The computer the group was made on |
+| Member's computer | One whose bot is in a group another computer owns |
+| Remote member | That bot, as the owner sees it: `reviewer@desk` |
+| Its row | The group in the lists of the member's computer: a name, the owner and what waits to be sent; no messages |
+
+## How it works
+
+All of it goes over calls ([A.2](../remote-computers-and-groups.md#a2-transport-a-call-on-codync-network)), not letters: a call is answered or fails at once, so nothing waits in an outbox behind the user's back, and the letters' limits stay as they are for bots that write to each other.
+
+### Which computers are the user's own
+
+A host tells the cloud the public keys it has in its networks (`POST /v1/host/network-keys`), and its state (`GET /v1/host/state`) lists the keys of the account's other computers. A computer is the user's own when the key its connection proved is on that list. Both sides check it at every call. The list is kept, so it holds with the cloud unreachable, and goes with the account.
+
+### Joining
+
+The owner asks the member's computer (`groupJoin`), which puts an Allow card in the chat of the bot that is asked. The owner shows "waiting for desk" and gives that member no turn until then. Allowed, the member's computer keeps that (group, owner's key, bot) and makes the group's row; the owner learns it with its next look (`groupState`). Declining takes the member out again. The level the bot works at there isn't a setting of its own: it is what that computer's access rules already give the owner's computer, read again at every turn.
+
+### A member's turn
+
+1. The owner's round gives a remote member its turn like any other side: tagged, next in line, or asked by another member. Several answer at once, and the last one tagged sums up.
+2. Instead of a fork here, the owner calls `groupTurn` with **data, not a prompt**: the group's name, who takes part, up to 24 of the newest messages (a bot's cut at 2,000 characters, 64 KiB in all, the oldest dropped first), which of them it is to answer, whether others answer at the same time, and the level the round is held to.
+3. The member's computer checks the caller and the permission, builds the prompt itself, and asks its bot on a page of its own between that bot and the group, as it does for a question from another computer. So work handed out, further questions, cards and restarts behave as they do there. Its own chat never leaves the computer: only the answer does.
+4. The owner waits with `groupWait`, which answers as soon as there is news: working and on what, waiting for an approval, or the end. The answer goes into the transcript as the member's.
+5. When the answer is "under way" (the bot handed out work), the owner ends that turn with what was said so far. The result comes later as a message of the bot's ([writing](#writing-from-a-members-computer)).
+
+Each turn starts from the newest messages, as a local member's first turn in a round does. For older ones the bot has `search_history` with the group's address, which reads them from the owner.
+
+### Reading on a member's computer
+
+The member's host keeps one call open to the owner for each group (`groupFollow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row and forgets them. `history` for that row is a call too. Nothing is written to the database, and the apps keep these messages out of their own saved copy.
+
+### Writing from a member's computer
+
+What the user or the bot writes there goes into a queue in that host's database, then to the owner (`groupPost`), in order and with an id, so a call that is repeated adds nothing twice. The owner stores it as the user's ("from desk") or the bot's, and the round goes on as for a message written there. Until the owner has it, it shows as "Waiting for laptop" with Delete.
+
+## Safety
+
+- The caller is the computer whose key the connection proved, never a name it writes. Every call checks that it is the user's own, and that this group and bot were allowed.
+- The member's computer builds the prompt and marks the group's words as a conversation it was given. What the owner sends is data.
+- A turn runs at the stricter of the member's computer's rule for the owner and the level the owner's round is held to. The answer carries that level back.
+- An owner that is a cloud computer, or a member on one, is said to be one where it is allowed: its provider can read what is said there.
+- A bot that writes from a member's computer can write only into a group it was allowed into, and only as itself.
+- Taking out the member, deleting the group on either side, leaving the network or the account ends it: the row goes, the permission with it, and what runs is stopped.
+
+## Away, restarts, limits
+
+| When | What happens |
+| --- | --- |
+| The owner is away | No turn runs. On the members' computers the group can't be read and says so; what is written waits, and goes first once the owner is back |
+| A member's computer is away at its turn | It is passed over, with a line "Reviewer on desk is away". Its next turn shows the newest messages anyway |
+| It goes away during its turn | The owner asks again for 2 minutes, then the turn failed as above. If it answers later, that comes as a late message |
+| A turn takes over 10 minutes | The next side speaks meanwhile, as for a local member |
+| Either host restarts | The turn has an id made of its round and message: the owner asks for it again, and the member's computer goes on with it or says how it ended |
+| Over 60 turns an hour for the group | That computer refuses, and the group says so |
+| An older Codync on the other computer | It can't be added, and the app says to update it |
+
+## In the apps
+
+The same on the desktop, iPhone, Android and in the terminal UI:
+
+- The group editor lists the bots of the user's other computers under each computer's name. One that has to be allowed yet, or whose computer is away, says so on its row.
+- On a member's computer the group stands in the list as "Launch · on laptop". Its name and members are changed on the owner.
+- While the owner is away the chat shows that instead of the messages, and what waits to be sent, each with Delete.
+- An app that reaches the owner too shows the group once, as the owner has it.
+
+## Analytics
+
+On the owner: `group_remote_member` (`added`, `allowed`, `declined`, `removed`) and `group_remote_turn` (`answered`, `passed`, `failed`, `late`, `away`, `refused`, `limited`). On the member's computer: `group_remote_turn_served`, `group_remote_post` (`from`: `user`, `bot`; `outcome`: `delivered`, `queued`, `deleted`, `refused`) and `group_remote_read` (`ok`, `owner_away`, `failed`). Never names or words.
+
+## The parts
+
+Each is a pull request of at most 1,500 lines of code that works alone. Nothing is offered to users before the last one: the host lists no other computer's bots for groups until then.
+
+1. **Own computers** (**Built**): the cloud and the host know which computers of a network are in the account ([network keys](../../reference/remote-relay/network-keys.md), with its [limits](../../reference/remote-relay/network-keys.md#limits)). `networkStatus` says it as `own`; nothing checks it at a call yet, which the next parts do.
+2. **The member's computer**: joining with its Allow card, the group's row, turns and their limit.
+3. **The owner**: remote members in the rounds, waiting for them, away and restarts.
+4. **Reading and writing** from a member's computer, with its queue.
+5. **Files and pictures** in such a group, both ways.
+6. **Desktop and terminal UI**.
+7. **iPhone and Android**.
+8. **Turned on**: site, manual, dashboards, the walk on two hosts, and this page moved to `docs/features/`.
+
+## What changed since the first plan
+
+| First plan | Now | Why |
+| --- | --- | --- |
+| The owner's `run` and `speakers` give turns one after another | The [rounds](../../features/conversations/rounds.md) do | They were rewritten |
+| A turn is a letter (`meta.group`) | A call, then waiting for it | Letters wait a day for a computer that is away; a turn must not |
+| The member's tags give others a turn | It asks them with `send_message` | No bot's tag does any more |
+| A session per group that goes on | A fresh one each round | So do local members' |
+| A restart ends the turn in flight | It goes on | Rounds go on after a restart now |
+| The permission is a rule with its own level | The permission alone; the level is the access rule's | One place to set a level |
+| The card is in the lead bot's chat | In the chat of the bot that is asked | It is that bot that will work |

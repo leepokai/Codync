@@ -12,6 +12,7 @@ pub mod discovery;
 pub mod identity;
 pub mod managed;
 pub mod network_invites;
+pub mod own_computers;
 pub mod owner;
 pub mod pairing_requests;
 pub mod push;

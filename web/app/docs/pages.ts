@@ -113,6 +113,11 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
         description: "See and control your computer's screen from your iPhone, and let bots use the apps on your computer.",
       },
       {
+        slug: "bot-browser",
+        title: "A bot's browser",
+        description: "Give a bot a web browser of its own, with its own sign-ins, on your computer.",
+      },
+      {
         slug: "other-computers",
         title: "Other computers",
         description:

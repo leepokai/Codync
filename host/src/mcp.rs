@@ -29,8 +29,19 @@ const WAIT_REPLY: Duration = Duration::from_secs(crate::chat::team::mailbox::WAI
 
 /// Codync's own MCP servers, by the name a session knows each by (`Actor::mcp_servers` picks the ones a bot gets). No
 /// other server of the session (a project's, `agent::project_settings`) takes one of these names.
-pub(crate) const BUILTIN_SERVERS: [&str; 10] =
-    ["connectors", "chat", "team", "manage", "memory", "routines", "workflows", "computer", "composio", "remote"];
+pub(crate) const BUILTIN_SERVERS: [&str; 11] = [
+    "connectors",
+    "chat",
+    "team",
+    "manage",
+    "memory",
+    "routines",
+    "workflows",
+    "computer",
+    "browser",
+    "composio",
+    "remote",
+];
 
 /// The `codync-host mcp` subcommand that serves built-in server `name`: its own name, but `remote`'s
 /// (`mcp remote` is a remote connector's).
@@ -59,6 +70,8 @@ pub enum Server {
     Routines,
     Workflows,
     Computer,
+    /// The bot's own browser.
+    Browser,
     Team,
     Manage,
     Memory,
@@ -126,6 +139,9 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
         }
         // Listed by the host: they depend on this computer's driver.
         Server::Computer => ("codync-computer", INSTRUCTIONS.to_owned(), Value::Null),
+        Server::Browser => {
+            ("codync-browser", crate::browser::tools::INSTRUCTIONS.to_owned(), crate::browser::tools::tools())
+        }
         Server::Routines => ("codync-routines", crate::routines::INSTRUCTIONS.to_owned(), crate::routines::tools()),
         Server::Workflows => {
             ("codync-workflows", crate::workflows::INSTRUCTIONS.to_owned(), crate::workflows::tool_list())
@@ -442,6 +458,7 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
         Server::Workflows => ("workflowCall", crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(30)),
         // A computer call may first wait for the computer lock.
         Server::Computer => ("computerCall", crate::screen::WAIT + Duration::from_mins(1)),
+        Server::Browser => ("browserCall", crate::browser::tools::TIMEOUT),
         // Starting a dev server may wait on an approval card, then for its port.
         Server::Chat if params["name"] == crate::dev_servers::START => {
             ("chatCall", crate::chat::own_action::APPROVAL_TIMEOUT + Duration::from_secs(25))
@@ -487,10 +504,10 @@ async fn send(port: u16, token: &str, server: Server, params: &Value, mut body: 
             match r.json::<Value>().await {
                 Ok(v) if ok => {
                     return match server {
-                        Server::Computer | Server::RemoteWork if v["isError"] == true => {
+                        Server::Computer | Server::Browser | Server::RemoteWork if v["isError"] == true => {
                             json!({"content": v["content"], "isError": true})
                         }
-                        Server::Computer | Server::RemoteWork => json!({"content": v["content"]}),
+                        Server::Computer | Server::Browser | Server::RemoteWork => json!({"content": v["content"]}),
                         // A task (the Tasks extension) is the call's whole answer.
                         Server::Network if v["resultType"] == "task" => v,
                         Server::Chat

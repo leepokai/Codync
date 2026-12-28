@@ -218,6 +218,12 @@ function registerIPC(tray: Tray) {
     tray.hostChanged()
     return visible
   })
+  ipcMain.handle('app:showInMenuBar', () => tray.shown)
+  ipcMain.handle('app:setShowInMenuBar', (_e, on: boolean) => {
+    tray.setShown(on)
+    void track(host, { event: 'menu_bar_icon_shown', on })
+    return tray.shown
+  })
   ipcMain.handle('app:launchAtLogin', () => launchAtLogin())
   ipcMain.handle('app:setLaunchAtLogin', (_e, on: boolean) => {
     const set = setLaunchAtLogin(on)

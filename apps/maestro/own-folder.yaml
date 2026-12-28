@@ -28,9 +28,11 @@ onFlowComplete:
     timeout: 10000
 - tapOn: "${output.bot.name}, view details"
 - tapOn: "Settings"
-- scrollUntilVisible:
-    element: "(?s)Bot's folder.*"
-    centerElement: true
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "(?s)Bot's folder.*"
+      LAST: "(?s)Bot's folder.*"
 - assertVisible: "(?s)Projects.*"
 - assertNotVisible: "Worktree mode.*"
 - takeScreenshot: own-folder-settings

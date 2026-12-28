@@ -516,6 +516,10 @@ pub enum Reported {
     RoutineRunsShown {
         on: bool,
     },
+    /// Settings → General → System → Show in menu bar was switched on a Mac: off hides the desktop app's icon there.
+    MenuBarIconShown {
+        on: bool,
+    },
     /// A bot's fallbacks (or its threads') were put in another order in its settings form: how.
     FallbackReordered {
         via: ReorderVia,
@@ -2005,6 +2009,7 @@ mod tests {
                 Event::NotificationsBlocked,
             ),
             (json!({"event": "routine_runs_shown", "app": "tui", "on": false}), Event::RoutineRunsShown),
+            (json!({"event": "menu_bar_icon_shown", "app": "desktop", "on": false}), Event::MenuBarIconShown),
             (json!({"event": "fallback_reordered", "app": "desktop", "via": "keyboard"}), Event::FallbackReordered),
             (
                 json!({"event": "join_offer_answered", "app": "desktop", "outcome": "kept_out"}),

@@ -4427,7 +4427,8 @@
   "{name} on {computer} takes part now.": "{computer}의 {name}이(가) 이제 참여합니다.",
   "{name} isn't allowed into this group on {computer}, so it was taken out.": "{computer}에서 {name}의 이 그룹 참여가 허용되지 않아 제외되었습니다.",
   "{name} on {computer} couldn't join: {error}": "{computer}의 {name}이(가) 참여하지 못했습니다: {error}",
-  "{name} on {computer} left the network, so it was taken out.": "{computer}의 {name}이(가) 네트워크를 떠나 제외되었습니다.",
+  "{name} was taken out: {computer} left your account or the network.": "{computer}이(가) 계정 또는 네트워크에서 나가 {name}이(가) 제외되었습니다.",
   "{name} got no turn: {computer} is away.": "{computer}이(가) 자리에 없어 {name}의 차례를 건너뛰었습니다.",
-  "Waiting for your approval on {computer}": "{computer}에서 승인을 기다리는 중"
+  "Waiting for your approval on {computer}": "{computer}에서 승인을 기다리는 중",
+  "{computer} left your account or the network before this was allowed.": "허용하기 전에 {computer}이(가) 계정 또는 네트워크에서 나갔습니다."
 }

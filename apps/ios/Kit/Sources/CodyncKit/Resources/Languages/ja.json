@@ -4427,7 +4427,8 @@
   "{name} on {computer} takes part now.": "{computer} の {name} が参加しました。",
   "{name} isn't allowed into this group on {computer}, so it was taken out.": "{computer} で {name} のこのグループへの参加が許可されていないため、外されました。",
   "{name} on {computer} couldn't join: {error}": "{computer} の {name} は参加できませんでした: {error}",
-  "{name} on {computer} left the network, so it was taken out.": "{computer} の {name} はネットワークから抜けたため、外されました。",
+  "{name} was taken out: {computer} left your account or the network.": "{computer} がアカウントまたはネットワークから外れたため、{name} は外されました。",
   "{name} got no turn: {computer} is away.": "{computer} が不在のため、{name} の番は飛ばされました。",
-  "Waiting for your approval on {computer}": "{computer} であなたの承認を待っています"
+  "Waiting for your approval on {computer}": "{computer} であなたの承認を待っています",
+  "{computer} left your account or the network before this was allowed.": "許可する前に、{computer} がアカウントまたはネットワークから外れました。"
 }

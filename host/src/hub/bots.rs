@@ -68,6 +68,8 @@ impl Hub {
             if let Some(existing) = crate::chat::group::with_members(&self.store, &cfg.members, &cfg.remote_members)? {
                 return Ok(self.bot_value(&existing).unwrap_or(Value::Null));
             }
+        } else {
+            cfg.remote_members.clear();
         }
         let closed = !cfg.reachable_by_assistants && !cfg.plain && !cfg.is_thread();
         {
@@ -141,6 +143,10 @@ impl Hub {
             let mut cfg = patch::patched(&row.config, patch)?;
             // A conversation is its two sides: they and its name aren't the user's to change.
             cfg.conversation.clone_from(&row.config.conversation);
+            // Nor is whose group it is: only the host makes one another computer owns, once the user allowed it.
+            cfg.owned_by.clone_from(&row.config.owned_by);
+            // Only a group of this computer's has bots of others.
+            let remote = std::mem::take(&mut cfg.remote_members);
             if cfg.conversation.is_some() {
                 if cfg.members != row.config.members || cfg.name != row.config.name || !cfg.is_group() {
                     return Err(anyhow!("a conversation between two bots can't be renamed or have its bots changed"));
@@ -148,7 +154,7 @@ impl Hub {
             } else if row.config.owned_by.is_some() {
                 across::keep(&mut cfg, &row.config);
             } else if cfg.is_group() {
-                cfg.owned_by = None;
+                cfg.remote_members = remote;
                 across::members::settle(self, &mut cfg, &row.config.remote_members)?;
                 let others = !cfg.remote_members.is_empty();
                 cfg.members = crate::chat::group::valid_members(&self.store, &cfg.id, &cfg.members, others)?;

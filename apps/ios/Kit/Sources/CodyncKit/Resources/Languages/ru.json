@@ -4427,7 +4427,6 @@
   "{name} on {computer} takes part now.": "{name} на {computer} теперь участвует.",
   "{name} isn't allowed into this group on {computer}, so it was taken out.": "На {computer} не разрешено участие {name} в этой группе, поэтому бот удалён из неё.",
   "{name} on {computer} couldn't join: {error}": "{name} на {computer} не удалось добавить: {error}",
-  "{name} on {computer} left the network, so it was taken out.": "{name} на {computer} больше не в сети, поэтому бот удалён из группы.",
   "{name} got no turn: {computer} is away.": "{name} пропускает ход: {computer} недоступен.",
   "Waiting for your approval on {computer}": "Ждёт вашего одобрения на {computer}",
   "{computer} is away": "{computer} недоступен",
@@ -4441,5 +4440,7 @@
   "Allow it on {computer}": "Разрешите на {computer}",
   "{computer} has this group and is away. Its messages show again once it's back, and what you write goes then.": "Эта группа хранится на {computer}, а он недоступен. Сообщения снова появятся, когда он вернётся, и тогда же уйдёт то, что вы напишете.",
   "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.": "Эта группа хранится на {computer}, и сейчас он ею не делится. Обновите там Codync и войдите в один аккаунт на обоих.",
-  "This group is on {computer}: change it there.": "Эта группа на {computer}: измените её там."
+  "This group is on {computer}: change it there.": "Эта группа на {computer}: измените её там.",
+  "{name} was taken out: {computer} left your account or the network.": "{name} удалён из группы: {computer} покинул ваш аккаунт или сеть.",
+  "{computer} left your account or the network before this was allowed.": "{computer} покинул ваш аккаунт или сеть до того, как это разрешили."
 }

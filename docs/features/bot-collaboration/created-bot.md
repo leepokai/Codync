@@ -6,7 +6,7 @@ description: Read when you change the "Created bot …" line in a manager's chat
 When a bot that [manages the team](../bot-collaboration.md) creates one, its chat says "Created bot Security Analyst".
 That line opens the new bot's own chat, where the user most often goes next.
 
-The host puts the new bot's id on the notice as `createdBotId`, next to its `text` (`chat/manage.rs`, host 2.66.2+). An
+The host puts the new bot's id on the notice as `createdBotId`, next to its `text` (`chat/manage.rs`, host 2.67.0+). An
 app that doesn't know the field, or a line from an older host, shows the words alone.
 
 | Client | How it opens |

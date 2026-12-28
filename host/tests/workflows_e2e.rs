@@ -668,3 +668,28 @@ return await agent("Read", { bot:"BOT" });"#;
     let done = wait_done(&host, &runs[1]).await;
     assert_eq!(done["run"]["output"], "next answered", "{done}");
 }
+
+#[tokio::test]
+async fn workflow_model_names_apply_after_restart_without_running_the_script() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    let starter=host.call("createBot",json!({"name":"Starter","backend":"custom","command":common::fixture_command("relay_agent.py","preview"),"connectors":[],"notify":false})).await;
+    let id = &starter["bot"]["id"];
+    let table = host.call("workflowModelNames", json!({})).await;
+    assert_eq!(table["modelNames"]["opus"]["id"], "claude");
+    host.call("setWorkflowModelNames", json!({"modelNames":{"opus":{"id":"custom","model":"test-local"}}})).await;
+    host.restart(|_| {}).await;
+    let script = r#"export const meta = {name:"Preview"}
+await agent("Read", {model:"opus", label:"review"})
+await agent("Check", {bot:"missing"})
+return await agent("Finish")"#;
+    let preview = host.call("previewWorkflowExecution", json!({"starter":id,"script":script})).await;
+    let steps = &preview["steps"];
+    assert_eq!(steps[0]["source"], "mapping", "{preview}");
+    assert_eq!(steps[0]["chain"][0]["model"], "test-local");
+    assert!(steps[1]["problem"].is_string());
+    assert_eq!(steps[2]["source"], "default");
+    assert!(!preview.to_string().contains("relay_agent.py"));
+}

@@ -2,7 +2,7 @@
 //! and the group gets a row here with that bot. The card says what comes with it. At which level the bot works there is
 //! no setting of its own: it is what this computer's access rules give the owner's computer, read at each turn.
 
-use super::{About, Caller, allowed, done, named, read, remove, row_of, rule, same_group, side_id};
+use super::{About, Caller, done, named, read, remove, row_of, row_with, rule, same_group, side_id};
 use crate::LockExt;
 use crate::access::Level;
 use crate::actions::{self, Gate, Kind};
@@ -75,12 +75,12 @@ pub fn asked(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Value> {
     ensure!(!name.is_empty() && !wanted.about.group.is_empty(), "a group has a name and an id");
     let _one = CHANGING.locked();
     let owner = caller.owner(&wanted.about.group);
-    let standing = standing(hub, &owner, &bot.id)?;
+    let mut standing = standing(hub, &owner, &bot.id)?;
     match standing {
         Standing::Allowed => renamed(hub, &owner, &name)?,
         Standing::Declined | Standing::Out if wanted.ask => {
             put_up(hub, &bot, &Card { owner, name, member: bot.id.clone() })?;
-            return Ok(json!({"state": Standing::Pending, "bot": bot.id}));
+            standing = Standing::Pending;
         }
         _ => {}
     }
@@ -93,7 +93,7 @@ fn shown(name: &str) -> String {
 }
 
 fn standing(hub: &Hub, owner: &GroupOwner, bot: &str) -> Result<Standing> {
-    if row_of(&hub.store, owner)?.is_some_and(|row| row.members.iter().any(|m| m == bot)) {
+    if row_with(&hub.store, owner, bot)?.is_some() {
         return Ok(Standing::Allowed);
     }
     let up = |state| Ok::<_, anyhow::Error>(cards(hub, state)?.iter().any(|(_, card)| card.is_for(owner, bot)));
@@ -207,7 +207,7 @@ pub fn left(hub: &Hub, caller: &Caller, args: &Value) -> Result<Value> {
             actions::withdraw(hub, &row, "it was taken out of the group");
         }
     }
-    let Ok((mut row, bot)) = allowed(hub, caller, &about) else { return Ok(done()) };
+    let Ok(Some(mut row)) = row_with(&hub.store, &owner, &bot.id) else { return Ok(done()) };
     row.members.retain(|member| *member != bot.id);
     if row.members.is_empty() {
         remove(hub, &row.id);

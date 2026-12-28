@@ -125,10 +125,15 @@ fn row_of(store: &Store, owner: &GroupOwner) -> Result<Option<BotConfig>> {
     Ok(rows(store)?.into_iter().find(|row| row.owned_by.as_ref().is_some_and(its)))
 }
 
+/// The row here of `owner`'s group, where `bot` was let into it.
+fn row_with(store: &Store, owner: &GroupOwner, bot: &str) -> Result<Option<BotConfig>> {
+    Ok(row_of(store, owner)?.filter(|row| row.members.iter().any(|member| member == bot)))
+}
+
 /// The row and the bot that `about` names, where the user let that bot into `caller`'s group.
 fn allowed(hub: &Hub, caller: &Caller, about: &About) -> Result<(BotConfig, BotConfig)> {
     let bot = named(hub, &about.bot)?;
-    let row = row_of(&hub.store, &caller.owner(&about.group))?.filter(|row| row.members.contains(&bot.id));
+    let row = row_with(&hub.store, &caller.owner(&about.group), &bot.id)?;
     let row = row.ok_or_else(|| anyhow!("{} isn't allowed into that group on this computer", bot.name))?;
     Ok((row, bot))
 }

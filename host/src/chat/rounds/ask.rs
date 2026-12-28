@@ -828,10 +828,14 @@ pub fn progress(hub: &Hub, question: &Question) -> Result<Progress> {
         return Ok(Progress::Over);
     }
     let open = hub.store.open_questions()?;
-    if hub.rounds.locked().coming(hub, &open, question, &[]) != Coming::Work {
+    let pages = hub.rounds.locked();
+    if pages.coming(hub, &open, question, &[]) != Coming::Work {
         return Ok(Progress::Turn);
     }
-    let _pages = hub.rounds.locked();
+    // Whoever asks looks again and again: only the first time has anything to save.
+    if question.under_way.as_ref().is_some_and(|so_far| so_far.told) {
+        return Ok(Progress::UnderWay);
+    }
     hub.change_rounds(|c| {
         // It may have ended just now, which the next look finds.
         let Some(mut question) = c.question(&question.id)?.filter(Question::waits) else { return Ok(Progress::Turn) };

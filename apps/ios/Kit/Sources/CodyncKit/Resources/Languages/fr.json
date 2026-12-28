@@ -4468,6 +4468,7 @@
   "You have it. {name} waits until you hand it back.": "Vous avez la main. {name} attend que vous la rendiez.",
   "{name} is using it. Take over to click and type.": "{name} l'utilise. Prenez la main pour cliquer et écrire.",
   "You have it in another chat of {name}. Take over to use it here.": "Vous avez la main dans une autre discussion de {name}. Prenez la main pour l'utiliser ici.",
+  "A terminal can't show the page. Open it in the Codync app.": "Un terminal ne peut pas afficher la page. Ouvrez-la dans l'app Codync.",
   "Hand back": "Rendre la main",
   "Close the browser": "Fermer le navigateur",
   "Open the browser": "Ouvrir le navigateur",

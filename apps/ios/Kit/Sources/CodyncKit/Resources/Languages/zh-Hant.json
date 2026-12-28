@@ -4468,6 +4468,7 @@
   "You have it. {name} waits until you hand it back.": "現在由你操作。{name} 會等你交還。",
   "{name} is using it. Take over to click and type.": "{name} 正在使用。接手後就能點按和輸入。",
   "You have it in another chat of {name}. Take over to use it here.": "你正在 {name} 的另一個對話中操作。接手後即可在這裡使用。",
+  "A terminal can't show the page. Open it in the Codync app.": "終端無法顯示頁面。請在 Codync App 中打開。",
   "Hand back": "交還",
   "Close the browser": "關閉瀏覽器",
   "Open the browser": "打開瀏覽器",

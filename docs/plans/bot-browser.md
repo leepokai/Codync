@@ -136,4 +136,4 @@ Each takes a `botId`, a bot's or a thread's: `browserFrame {after}` (the next pi
 - **A switchboard instead of the ports it comes with.** They have no password; closing them is what lets the bot stay signed in to anything.
 - **Off keeps the sign-ins**, so turning it on again goes on where it was. *Delete browser data* in the same place removes them.
 - **No new notification.** A bot that needs the user in the browser asks with a choice card, which notifies as any does.
-- **The terminal UI doesn't draw the page**: it shows the site and who is in control, and hands back or closes.
+- **The terminal UI doesn't draw the page**, which its Computer page says: it shows the site and who is in control, and hands back or closes.

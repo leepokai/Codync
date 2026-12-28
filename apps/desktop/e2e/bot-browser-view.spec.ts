@@ -31,6 +31,7 @@ test('the user signs in on the page a bot asks them to, and the bot goes on', as
     writeFileSync(join(bot.cwd, 'script.json'), JSON.stringify([
       { when: 'soup', say: 'The shop needs you to sign in.', calls: [['browser', 'navigate', { url }], ['browser', 'ask_user', { reason: 'Please sign in to the shop.', done: 'Done', cannot: 'Not now' }]] },
       { when: 'Done', say: 'Signed in. Ordering now.', calls: [['browser', 'read', {}]] },
+      { when: 'aside', say: 'Looking there too.', calls: [['browser', 'navigate', { url }]] },
     ]))
     await openPage(page, 'Bots')
     await rosterRow(page, name).click()
@@ -58,7 +59,14 @@ test('the user signs in on the page a bot asks them to, and the bot goes on', as
     await expect(page.getByText('Signed in. Ordering now.').last()).toBeVisible()
     await expect(capsule).not.toContainText('Needs you')
     await capsule.click()
-    await page.getByRole('dialog').getByRole('button', { name: 'Close the browser' }).click()
+
+    // Taken over in a thread of the bot, it is the user's there.
+    await api(page, 'startThread', { botId, text: 'Look aside' })
+    const inThread = async () => (await state()).open?.find((open) => open.botId !== bot.id)
+    await expect.poll(inThread).toBeTruthy()
+    await api(page, 'browserControl', { botId: (await inThread())!.botId, take: true })
+    await expect(view.getByText(`You have it in another chat of ${name}. Take over to use it here.`)).toBeVisible()
+    await view.getByRole('button', { name: 'Close the browser' }).click()
     await expect(page.getByRole('dialog').getByText('The browser is closed.')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(capsule).toHaveCount(0)

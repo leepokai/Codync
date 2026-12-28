@@ -67,6 +67,8 @@ fn own_rows(app: &App, bot: &str) -> Vec<Shown> {
             rows.push(Shown::text(format!("    {state}"), style));
         } else if let Some(open) = browser::open(&app.browser, bot) {
             rows.push(Shown::text(format!("    {}", browser::place(open)), t.secondary));
+            let unseen = tr("A terminal can't show the page. Open it in the Codync app.");
+            rows.push(Shown::text(format!("    {unseen}"), t.secondary));
         }
     }
     rows
@@ -169,6 +171,7 @@ pub(super) mod tests {
         app.browser = json!({"supported": true, "setup": {"state": "ready"}, "open": [open]});
         let asks = shown(&app, &page);
         assert!(asks.contains("shop.test · Needs you") && !asks.contains("h hand back"), "{asks}");
+        assert!(asks.contains("A terminal can't show the page. Open it in the Codync app."), "{asks}");
         open["control"] = "user".into();
         app.browser["open"] = json!([open]);
         let yours = shown(&app, &page);

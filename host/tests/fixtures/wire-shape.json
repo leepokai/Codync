@@ -213,6 +213,7 @@
     "event:entry(notice).entry.botId": "string",
     "event:entry(notice).entry.createdAt": "number",
     "event:entry(notice).entry.data": "object",
+    "event:entry(notice).entry.data.createdBotId": "string",
     "event:entry(notice).entry.data.projectSettings": "string",
     "event:entry(notice).entry.data.projectSettingsAnswer": "string",
     "event:entry(notice).entry.data.routineId": "string",

@@ -32,7 +32,9 @@ impl Desk {
         hub.rounds.hold();
         own_computers::have_for_test(&hub, &[LAPTOP, "bb"]);
         saved::save(&hub.store, &[saved::Saved::new("home".into(), "home".into(), Connector::Private)]).unwrap();
-        let bots = [bot("r", "Reviewer", "/tmp"), bot("c", "Coder", "/tmp")];
+        // A bot is only saved with a folder that exists, and Windows has no /tmp.
+        let folder = std::env::temp_dir().display().to_string();
+        let bots = [bot("r", "Reviewer", &folder), bot("c", "Coder", &folder)];
         hub.network.name_for_test(&bots);
         for bot in &bots {
             hub.store.save_bot(bot).unwrap();

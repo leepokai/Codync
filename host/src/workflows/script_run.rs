@@ -168,9 +168,16 @@ pub(super) struct Engine {
     result: Option<JsPromise>,
 }
 
+impl Drop for Engine {
+    fn drop(&mut self) {
+        // Promise resolvers are Boa GC roots. Release them before the realm
+        // and its thread-local collector, including on replay drift.
+        HOST.with(|host| *host.borrow_mut() = Host::default());
+    }
+}
+
 impl Engine {
     pub(super) fn start(script: &str, payload: String) -> Result<Self> {
-        HOST.with(|host| *host.borrow_mut() = Host::default());
         let mut context = Context::builder().build().map_err(|e| anyhow::anyhow!("{e}"))?;
         let mut limits = RuntimeLimits::default();
         limits.set_loop_iteration_limit(SCRIPT_LOOP_LIMIT);
@@ -184,10 +191,11 @@ impl Engine {
         context
             .register_global_property(js_string!("args"), args, Attribute::all())
             .map_err(|e| anyhow::anyhow!("{e}"))?;
-        let value = context.eval(Source::from_bytes(script.as_bytes())).map_err(|e| message_of(&e))?;
+        let mut engine = Self { context, result: None };
+        let value = engine.context.eval(Source::from_bytes(script.as_bytes())).map_err(|e| message_of(&e))?;
 
-        let result = value.as_object().and_then(|object| JsPromise::from_object(object.clone()).ok());
-        Ok(Self { context, result })
+        engine.result = value.as_object().and_then(|object| JsPromise::from_object(object.clone()).ok());
+        Ok(engine)
     }
 
     fn settle(&mut self, call: WorkerCall) -> Result<()> {
@@ -967,6 +975,16 @@ mod tests {
             let applied = saved_over(&script, &canvas);
             assert_eq!(applied.source == "graph", DRAWN.contains(&written), "{written}: {script}");
         }
+    }
+
+    #[test]
+    fn unfinished_promises_are_released_before_the_engine_goes_away() {
+        let engine = Engine::start("approval('wait')", String::new()).unwrap();
+        assert_eq!(super::HOST.with(|host| host.borrow().pending.len()), 1);
+        drop(engine);
+        assert_eq!(super::HOST.with(|host| host.borrow().pending.len()), 0);
+        assert!(Engine::start("approval('wait'); throw 'failed'", String::new()).is_err());
+        assert_eq!(super::HOST.with(|host| host.borrow().pending.len()), 0);
     }
 
     #[test]

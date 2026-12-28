@@ -46,6 +46,7 @@ npm test
 
 // #819: Arabic and Hebrew read from the right, block by block, while English and code around them read from the left.
 test('a message in Arabic reads from the right, and its English and code from the left', async () => {
+  test.setTimeout(120_000)
   const { browser, page } = await attach()
   const run = Date.now()
   const name = `Right to left e2e ${run}`
@@ -56,9 +57,9 @@ test('a message in Arabic reads from the right, and its English and code from th
     botId = (await echoBot(page, name)).id
     await api(page, 'updateBot', { id: botId, skills: [skillId] })
     await rosterRow(page, name).click()
-    // A bot writes in its chat once it has a session: its answer to a first message.
+    // A bot writes in its chat once it has a session: its answer to a first message, which covers its agent's start too.
     await api(page, 'send', { botId, text: 'hello' })
-    await expect(page.locator('.bubble.agent')).toHaveCount(1)
+    await expect(page.locator('.bubble.agent')).toHaveCount(1, { timeout: 45_000 })
     await api(page, 'chatCall', { botId, name: 'send_message', arguments: { to: 'user', text: reply } })
     const bubble = page.locator('.bubble.agent', { hasText: 'In English' })
     await expect(bubble).toHaveCount(1)

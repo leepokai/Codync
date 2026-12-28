@@ -17,6 +17,9 @@ import sys
 if "login" in sys.argv[1:]:
     sys.exit(1)
 
+# Windows reads a pipe in its ANSI code page, which turns a `”` of the host's instructions into a lone surrogate.
+sys.stdin.reconfigure(encoding="utf-8")
+
 
 def write(message):
     sys.stdout.write(json.dumps(message) + "\n")

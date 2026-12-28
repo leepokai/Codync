@@ -60,10 +60,15 @@ impl Process {
                 return Err(ChildEnd::TooMuch.into());
             }
             if reply.is_empty() || written.is_err() {
-                if let Some(status) = child.try_wait()?
-                    && !status.success()
-                {
-                    return Err(ChildEnd::crashed(status).into());
+                // EOF can precede the exit status. Give the OS a bounded chance to report the signal.
+                for _ in 0..20 {
+                    if let Some(status) = child.try_wait()? {
+                        if !status.success() {
+                            return Err(ChildEnd::crashed(status).into());
+                        }
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(1));
                 }
                 written?;
                 read?;
@@ -282,6 +287,15 @@ mod tests {
     use std::time::Duration;
 
     const WALL: Duration = Duration::from_secs(30);
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unresponsive_child_is_reaped_at_the_slice_deadline() {
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args(["-c", "exec sleep 30"]);
+        let error = exchange(command, &[], Duration::from_millis(50)).expect_err("deadline");
+        assert_eq!(error.downcast_ref::<ChildEnd>(), Some(&ChildEnd::TimedOut));
+    }
 
     #[test]
     fn a_long_child_reply_is_read_while_it_runs() {

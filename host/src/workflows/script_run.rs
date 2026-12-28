@@ -44,11 +44,11 @@ pub fn replay(hub: &Hub, run_id: &str) -> Result<()> {
         let _gate = hub.workflows.enter();
         replay_commit(hub, run_id, outcome)
     };
-    if committed.is_err() || !matches!(load_run(&hub.store,run_id),Ok(Some(r)) if run_open(&r.status)) {
+    if !matches!(committed, Ok(Lifetime::Keep)) {
         hub.workflows.children.forget(run_id);
     }
     drop(claim);
-    committed
+    committed.map(|_| ())
 }
 
 /// One replay at a time. Dropping this releases the run so the next replay can start.
@@ -111,20 +111,25 @@ fn replay_child(hub: &Hub, run_id: &str) -> Result<ReplayBody> {
     }
 }
 
-fn replay_commit(hub: &Hub, run_id: &str, outcome: Result<ReplayBody>) -> Result<()> {
+enum Lifetime {
+    Keep,
+    Release,
+}
+
+fn replay_commit(hub: &Hub, run_id: &str, outcome: Result<ReplayBody>) -> Result<Lifetime> {
     let body = outcome?;
-    let Some(row) = load_run(&hub.store, run_id)? else { return Ok(()) };
+    let Some(row) = load_run(&hub.store, run_id)? else { return Ok(Lifetime::Release) };
     if !run_open(&row.status) {
-        return Ok(());
+        return Ok(Lifetime::Release);
     }
     match body {
-        ReplayBody::Idle => Ok(()),
+        ReplayBody::Idle => Ok(Lifetime::Release),
         ReplayBody::Failed(error) => {
             finish(hub, &row, "failed", Some(&error), None)?;
             hub.emit_workflow(
                 json!({"type": "workflow", "change": "run", "workflowId": row.workflow, "runId": run_id}),
             );
-            Ok(())
+            Ok(Lifetime::Release)
         }
         ReplayBody::Ready(host) => apply(hub, &row, &host),
     }
@@ -466,7 +471,7 @@ fn script_request(canonical: &str, step: &str, taken: bool) -> String {
     if taken { format!("{canonical}:{step}") } else { canonical.to_owned() }
 }
 
-fn apply(hub: &Hub, run: &RunInfo, host: &WorkerReply) -> Result<()> {
+fn apply(hub: &Hub, run: &RunInfo, host: &WorkerReply) -> Result<Lifetime> {
     let mut effects = Effects { agents: Vec::new(), pushes: Vec::new() };
     let now = now_ms();
     let mut output_error: Option<String> = None;
@@ -538,20 +543,24 @@ fn apply(hub: &Hub, run: &RunInfo, host: &WorkerReply) -> Result<()> {
         );
     }
     let failed = host.fatal.clone().or(output_error);
-    if let Some(status) = waiting(&hub.store, &run.id)? {
+    let lifetime = if let Some(status) = waiting(&hub.store, &run.id)? {
         set_status(hub, &run.id, &status)?;
+        Lifetime::Keep
     } else if let Some(message) = failed {
         finish(hub, run, "failed", Some(&message), None)?;
+        Lifetime::Release
     } else if host.pending {
         // Another step settled while the child ran. Its replay owns the next slice.
         set_status(hub, &run.id, "running")?;
+        Lifetime::Keep
     } else {
         finish(hub, run, "done", None, host.output.as_deref())?;
-    }
+        Lifetime::Release
+    };
     run::dispatch_agents(hub, &effects);
     run::dispatch_pushes(hub, &effects);
     hub.emit_workflow(json!({"type": "workflow", "change": "run", "workflowId": run.workflow, "runId": run.id}));
-    Ok(())
+    Ok(lifetime)
 }
 
 fn waiting(store: &crate::store::Store, run_id: &str) -> Result<Option<String>> {

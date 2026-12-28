@@ -286,6 +286,13 @@ impl Network {
     pub fn bot_for(&self, handle: &str) -> Option<String> {
         self.handles.locked().bot(handle)
     }
+
+    /// Takes in `node` as the network called `name`, for a test.
+    #[cfg(test)]
+    pub fn join_for_test(&self, name: &str, node: Node) {
+        let slot = Slot { id: name.into(), name: name.into(), connector: Connector::Private, node: Arc::new(node) };
+        self.slots.locked().push(slot);
+    }
 }
 
 /// What follows the `@` of a cloud assistant's address. Never a computer's: one called `cloud` is `x@cloud.<network>`.
@@ -420,6 +427,7 @@ fn take_in(
     publish(hub);
     tokio::spawn(crate::chat::team::remote::listen(hub.clone(), slot.id.clone(), left, inbox));
     calls::serve(hub, &slot);
+    crate::remote::own_computers::changed(hub);
     tracing::info!(network = slot.name, computer = slot.node.name().as_deref().unwrap_or("(none yet)"), "network on");
     slot
 }

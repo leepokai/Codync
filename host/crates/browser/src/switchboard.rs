@@ -110,6 +110,8 @@ struct State {
     /// The secret path of each address given out, and the folder its client's uploads come from.
     addresses: HashMap<String, PathBuf>,
     tabs: HashMap<String, Tab>,
+    /// Whose each closed tab was, as the path's clients hear of its end after the host does.
+    ended: HashMap<String, String>,
     /// The tab the client of each path used last.
     fronts: HashMap<String, String>,
 }
@@ -178,6 +180,7 @@ impl Switchboard {
             state.fronts.remove(path);
             let theirs = state.tabs.iter().filter(|(_, tab)| tab.path == path).map(|(id, _)| id.clone()).collect();
             state.tabs.retain(|_, tab| tab.path != path);
+            state.ended.retain(|_, of| of != path);
             theirs
         };
         self.changed();
@@ -215,6 +218,13 @@ impl Switchboard {
     /// How many tabs the client of `address` has.
     pub fn tabs(&self, address: &str) -> usize {
         self.state().tabs.values().filter(|tab| tab.path == path_of(address)).count()
+    }
+
+    /// The clients' sessions on pages, where the host may answer what a page asks.
+    pub(crate) fn sessions(&self) -> Vec<String> {
+        let state = self.state();
+        let on_pages = state.sessions.iter().filter(|(_, (_, tab))| tab.is_some());
+        on_pages.map(|(session, _)| session.clone()).collect()
     }
 
     /// Opens a blank tab, which the client of `address` finds as its own.
@@ -548,7 +558,8 @@ impl State {
             return false;
         };
         self.adopt(&tab);
-        self.tabs.get(&tab.target_id).is_some_and(|tab| tab.path == path)
+        let owner = self.tabs.get(&tab.target_id).map(|tab| &tab.path).or_else(|| self.ended.get(&tab.target_id));
+        owner == Some(&path)
     }
 
     /// A tab opened from one of a client's is that client's too.
@@ -563,7 +574,11 @@ impl State {
     /// opened comes to the front while the user has the browser, as in theirs.
     fn followed(&mut self, event: &str, params: &RawValue, held: bool) -> bool {
         match (event, serde_json::from_str(params.get())) {
-            ("Target.targetDestroyed", Ok(Told::Gone(gone))) => self.tabs.remove(&gone.target_id).is_some(),
+            ("Target.targetDestroyed", Ok(Told::Gone(gone))) => {
+                let Some(tab) = self.tabs.remove(&gone.target_id) else { return false };
+                self.ended.insert(gone.target_id, tab.path);
+                true
+            }
             ("Target.targetCreated" | "Target.targetInfoChanged", Ok(Told::Info { target_info: told })) => {
                 self.adopt(&told);
                 let created = event == "Target.targetCreated";

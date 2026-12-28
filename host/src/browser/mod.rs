@@ -96,8 +96,8 @@ struct Conversation {
     looked: Mutex<Option<Instant>>,
     /// Held while what the user did is done, so it stays in order.
     typing: tokio::sync::Mutex<()>,
-    /// The card that asks the user to do something here, and what it calls being done.
-    card: Mutex<Option<(String, String)>>,
+    /// What asks the user to do something here.
+    card: Mutex<Option<user::Card>>,
 }
 
 /// Why a browser closed; the `reason` of `browser_closed`.
@@ -282,7 +282,8 @@ async fn sweep(hub: Weak<Hub>, bot: String, mut changes: tokio::sync::watch::Rec
         if let Some(control) = &now.control
             && now.conversations.get(&control.conversation).is_none_or(|c| unseen(c, user::AWAY))
         {
-            user::hand_back(&hub, &bot, now, user::HandedBack::Away).await;
+            // Tried again at the next look; the tabs close when they rest too long.
+            let _ = user::hand_back(&hub, &bot, now, user::HandedBack::Away).await;
         }
         let resting = |c: &Conversation| c.turn.try_lock().is_ok_and(|last| last.elapsed() > IDLE) && unseen(c, IDLE);
         let rested: Vec<String> =

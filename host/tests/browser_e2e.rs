@@ -13,6 +13,16 @@ const PAGE: &str = "<title>Shop</title><h1>Hello</h1><label>Name<input id=n></la
 
 const LOGIN: &str = "<title>Sign in</title><form method=post action=/in><input type=password name=pw></form>";
 const PASSWORD: &str = "correct-horse-9";
+/// A sign-in made of web components.
+const SHADOW: &str = "<title>Shadow</title><div id=host></div><script>host.attachShadow({mode: 'open'}).innerHTML = \
+                      '<div></div><input type=password>'; host.shadowRoot.querySelector('div').attachShadow({mode: 'open'})\
+                      .innerHTML = '<input type=password>'</script>";
+/// Enter has it ask something, which holds the page.
+const ALERT: &str = "<title>Alert</title><input type=password \
+                     onkeydown=\"if (event.key == 'Enter') setTimeout(() => alert('Wrong password'))\">";
+/// Enter has it never answer again.
+const STUCK: &str = "<title>Stuck</title><input type=password \
+                     onkeydown=\"if (event.key == 'Enter') setTimeout(() => { for (;;); }, 200)\">";
 
 /// A page, `/menu` to download, and `/login`, which knows whoever sends [`PASSWORD`]; its address.
 async fn site() -> String {
@@ -35,6 +45,9 @@ async fn site() -> String {
                     Some("/menu") => "soup".to_owned(),
                     Some("/who") if request.contains("sid=1") => "<h1>Known</h1>".to_owned(),
                     Some("/login") => LOGIN.to_owned(),
+                    Some("/shadow") => SHADOW.to_owned(),
+                    Some("/alert") => ALERT.to_owned(),
+                    Some("/stuck") => STUCK.to_owned(),
                     Some("/in") if request.contains(&format!("pw={PASSWORD}")) => {
                         "<title>In</title><script>document.cookie='sid=1;max-age=9999'</script>".to_owned()
                     }
@@ -219,6 +232,11 @@ async fn a_card_the_user_answers_without_taking_over_no_longer_asks_for_them() {
         shown(&host, &bot).await["asks"] == false
     })
     .await;
+    // Nor does it take the browser from them later.
+    host.call("browserControl", json!({"botId": bot, "take": true})).await;
+    let reading = says(&host, &bot, "evaluate", json!({"script": "document.title"}));
+    assert!(tokio::time::timeout(Duration::from_secs(3), reading).await.is_err(), "the bot waits for them");
+    assert_eq!(shown(&host, &bot).await["control"], "user");
 }
 
 #[tokio::test]
@@ -305,4 +323,55 @@ async fn what_the_user_was_still_typing_stops_when_the_bot_gets_the_browser_back
     let typed = json!({"script": "document.querySelector('input').value.length"});
     let typed = says(&host, &bot, "evaluate", typed).await;
     assert!(typed.contains("\n0\n"), "{typed}");
+}
+
+#[tokio::test]
+async fn a_password_left_in_a_web_component_is_gone_when_the_bot_gets_the_browser_back() {
+    let Some(host) = host().await else { return };
+    let (site, bot) = (site().await, host.bot("Mika", "echo").await);
+    turn_on(&host, &bot).await;
+    host.call("browserOpen", json!({"botId": bot})).await;
+    acts(&host, &bot, json!([{"type": "go", "url": format!("{site}/shadow")}])).await;
+    let field = json!([{"type": "key", "key": "Tab"}, {"type": "text", "text": PASSWORD}]);
+    acts(&host, &bot, field.clone()).await;
+    acts(&host, &bot, field).await;
+    host.call("browserControl", json!({"botId": bot, "take": false})).await;
+    let left = "const root = host.shadowRoot; const inner = root.querySelector('div').shadowRoot; \
+                document.title + [root, inner].map(r => r.querySelector('input').value.length)";
+    let left = says(&host, &bot, "evaluate", json!({"script": left})).await;
+    assert!(left.contains("Shadow0,0"), "{left}");
+}
+
+#[tokio::test]
+async fn a_password_left_on_a_page_that_asks_something_is_gone_when_the_bot_gets_the_browser_back() {
+    let Some(host) = host().await else { return };
+    let (site, bot) = (site().await, host.bot("Mika", "echo").await);
+    turn_on(&host, &bot).await;
+    says(&host, &bot, "navigate", json!({"url": format!("{site}/alert")})).await;
+    host.call("browserControl", json!({"botId": bot, "take": true})).await;
+    acts(&host, &bot, json!([{"type": "key", "key": "Tab"}, {"type": "text", "text": PASSWORD}])).await;
+    acts(&host, &bot, json!([{"type": "key", "key": "Enter"}])).await;
+    common::eventually("the page asks", Duration::from_secs(10), async || {
+        host.call("browserFrame", json!({"botId": bot})).await["dialog"]["text"] == "Wrong password"
+    })
+    .await;
+    host.call("browserControl", json!({"botId": bot, "take": false})).await;
+    let left = json!({"script": "document.title + document.querySelector('input').value.length"});
+    let left = says(&host, &bot, "evaluate", left).await;
+    assert!(left.contains("Alert0"), "{left}");
+}
+
+#[tokio::test]
+async fn a_page_that_keeps_a_password_is_closed_before_the_bot_gets_the_browser_back() {
+    let Some(host) = host().await else { return };
+    let (site, bot) = (site().await, host.bot("Mika", "echo").await);
+    turn_on(&host, &bot).await;
+    host.call("browserOpen", json!({"botId": bot})).await;
+    acts(&host, &bot, json!([{"type": "go", "url": format!("{site}/stuck")}, {"type": "key", "key": "Tab"}])).await;
+    acts(&host, &bot, json!([{"type": "text", "text": PASSWORD}, {"type": "key", "key": "Enter"}])).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    host.call("browserControl", json!({"botId": bot, "take": false})).await;
+    assert!(says(&host, &bot, "navigate", json!({"url": site})).await.contains("Title: Shop"));
+    let tabs = says(&host, &bot, "tabs", json!({"action": "list"})).await;
+    assert!(!tabs.contains("/stuck"), "{tabs}");
 }

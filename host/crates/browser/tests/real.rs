@@ -390,7 +390,7 @@ async fn the_user_sees_a_conversations_tab_and_works_in_it() {
     act(json!({"type": "text", "text": "F"})).await;
     assert_eq!(view.next(0).await.dialog.unwrap().text, "Sure?");
     act(json!({"type": "dialog", "accept": true})).await;
-    forget_passwords(board).await.unwrap();
+    forget_passwords(board, std::slice::from_ref(view)).await.unwrap();
     assert_eq!(read("document.querySelector('input').value").await, "", "a password that wasn't sent is gone");
 
     act(json!({"type": "go", "url": format!("{site}/?again")})).await;

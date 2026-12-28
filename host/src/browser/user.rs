@@ -31,6 +31,9 @@ pub(super) struct Control {
     ends: watch::Sender<()>,
 }
 
+/// The card that asks the user to do something in a conversation's tab, and what it calls being done.
+pub(super) type Card = (String, String);
+
 /// Why the bot has its browser again; the `by` of `browser_handed_back`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -144,8 +147,7 @@ async fn act(on: &Conversation, inputs: Vec<Input>) -> Result<()> {
 pub(crate) async fn control(hub: &Arc<Hub>, id: &str, take: bool) -> Result<()> {
     let done = on_open(hub, id, async |bot, open, on| {
         if !take {
-            hand_back(hub, bot, open, HandedBack::User).await;
-            return Ok(());
+            return hand_back(hub, bot, open, HandedBack::User).await;
         }
         *on.looked.locked() = Some(Instant::now());
         open.chrome.board().hold(true);
@@ -154,6 +156,10 @@ pub(crate) async fn control(hub: &Arc<Hub>, id: &str, take: bool) -> Result<()> 
             crate::analytics::capture(hub, Event::BrowserTakenOver, p);
         }
         if holder(open, id) != Holder::User {
+            // One they answered before doesn't give the browser back now.
+            if !asks(hub, on) {
+                *on.card.locked() = None;
+            }
             let since = open.control.as_ref().map_or_else(Instant::now, |control| control.since);
             open.control = Some(Control { conversation: id.to_owned(), since, ends: watch::Sender::default() });
         }
@@ -163,24 +169,40 @@ pub(crate) async fn control(hub: &Arc<Hub>, id: &str, take: bool) -> Result<()> 
     done.await?.context(NOT_OPEN)
 }
 
-/// The bot has its browser again, and hears it when it had asked for the user.
-pub(super) async fn hand_back(hub: &Arc<Hub>, bot: &str, open: &mut Open, by: HandedBack) {
-    let Some(Control { conversation, since, ends }) = open.control.take() else { return };
-    drop(ends);
-    let on = open.conversations.get(&conversation);
+/// The card that is over once the browser goes back: one the user went away from still asks for them.
+pub(super) fn settled(card: &mut Option<Card>, by: HandedBack) -> Option<Card> {
+    if by == HandedBack::Away { None } else { card.take() }
+}
+
+/// The bot has its browser again, and hears it when it had asked for the user. While a page may still hold a password,
+/// it stays the user's, and this is an error.
+pub(super) async fn hand_back(hub: &Arc<Hub>, bot: &str, open: &mut Open, by: HandedBack) -> Result<()> {
+    let Some(control) = &mut open.control else { return Ok(()) };
+    // The one before goes, which stops what they were still doing.
+    control.ends = watch::Sender::default();
+    let since = control.since;
+    let on = open.conversations.get(&control.conversation);
     if let Some(on) = on {
         // Once nothing of theirs is under way, no field fills again after it is emptied.
         drop(on.typing.lock().await);
     }
-    if let Err(error) = forget_passwords(open.chrome.board()).await {
-        tracing::warn!("browser: couldn't empty every password field: {error:#}");
+    let views: Vec<_> = open.conversations.values().map(|on| on.view.clone()).collect();
+    if let Err(error) = forget_passwords(open.chrome.board(), &views).await
+        && open.chrome.running()
+    {
+        tracing::warn!(error = format!("{error:#}"), "couldn't empty every password field of a bot's browser");
+        bail!(
+            "The browser can't go back to the bot yet: a page doesn't answer, and may still hold a password. Try \
+             again, or close the browser."
+        );
     }
+    open.control = None;
     open.chrome.board().hold(false);
     let mut p = Map::new();
     p.insert("by".into(), json!(by));
     p.insert("seconds".into(), since.elapsed().as_secs().into());
     crate::analytics::capture(hub, Event::BrowserHandedBack, p);
-    let card = on.and_then(|on| on.card.locked().take());
+    let card = on.and_then(|on| settled(&mut on.card.locked(), by));
     if let Some((card, done)) = card.filter(|_| by == HandedBack::User) {
         let hub = hub.clone();
         tokio::spawn(async move {
@@ -191,6 +213,7 @@ pub(super) async fn hand_back(hub: &Arc<Hub>, bot: &str, open: &mut Open, by: Ha
         });
     }
     show(hub, bot, Some(open));
+    Ok(())
 }
 
 /// Waits while the user has the browser of `id`'s bot, or says so when they take long.
@@ -204,8 +227,7 @@ pub(super) async fn wait(hub: &Arc<Hub>, id: &str) -> Result<()> {
             let Some(control) = &open.control else { return Ok(()) };
             let card = open.conversations.get(&control.conversation).and_then(|on| on.card.locked().clone());
             if card.is_some_and(|(card, _)| decision::pending_card(&hub.store, &card).is_err()) {
-                hand_back(hub, &bot, open, HandedBack::Card).await;
-                return Ok(());
+                return hand_back(hub, &bot, open, HandedBack::Card).await;
             }
             open.chrome.board().changes()
         };

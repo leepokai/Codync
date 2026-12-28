@@ -394,24 +394,78 @@ async fn detach(board: &Switchboard, session: &str) {
     let _ = board.call(None, "Target.detachFromTarget", json!({"sessionId": session})).await;
 }
 
-/// Empties every password field of the browser, as the bot gets it back: a page keeps what was typed and not sent.
-pub async fn forget_passwords(board: &Switchboard) -> Result<()> {
+/// How long one page may take to be emptied, or to be gone once it is closed.
+const EMPTIED: Duration = Duration::from_secs(3);
+/// How long a question may take to go.
+const DISMISSED: Duration = Duration::from_secs(1);
+
+/// Empties every password field of the browser, as the bot gets it back: a page keeps what was typed and not sent. A
+/// question that holds a page is dismissed, and a page that still can't be emptied is closed; an error says that one
+/// may still hold what was typed. `views` are those of the browser's tabs.
+pub async fn forget_passwords(board: &Switchboard, views: &[Arc<View>]) -> Result<()> {
+    let mut left = pages(board).await?;
+    // Twice, as a page may ask something else, or load another, meanwhile.
+    for _ in 0..2 {
+        dismiss(board, views).await;
+        let emptied = left.into_iter().map(|target| async move {
+            let done = tokio::time::timeout(EMPTIED, forget_on(board, &target)).await;
+            (!matches!(done, Ok(Ok(())))).then_some(target)
+        });
+        left = futures_util::future::join_all(emptied).await.into_iter().flatten().collect();
+        if left.is_empty() {
+            return Ok(());
+        }
+    }
+    let close = |id: &String| {
+        let id = id.clone();
+        // One that is gone already is what was wanted.
+        async move { board.call(None, "Target.closeTarget", json!({"targetId": id})).await.ok() }
+    };
+    let closed = async {
+        futures_util::future::join_all(left.iter().map(close)).await;
+        // Chrome answers before a tab is gone.
+        while pages(board).await?.iter().any(|page| left.contains(page)) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        anyhow::Ok(())
+    };
+    tokio::time::timeout(EMPTIED, closed).await.context("a page neither answers nor closes")?
+}
+
+/// Every page there is. Frames of another site are targets of their own.
+async fn pages(board: &Switchboard) -> Result<Vec<String>> {
     let targets = board.call(None, "Target.getTargets", json!({})).await?;
-    let pages = targets["targetInfos"].as_array().into_iter().flatten();
-    // Frames of another site are targets of their own.
+    let pages = targets["targetInfos"].as_array().context("no list of pages")?.iter();
     let pages = pages.filter(|t| t["type"] == "page" || t["type"] == "iframe");
-    let emptied = pages.filter_map(|t| t["targetId"].as_str()).map(|id| async move {
-        // One that a question of its own holds doesn't answer.
-        tokio::time::timeout(Duration::from_secs(3), forget_on(board, id)).await?
+    Ok(pages.filter_map(|t| t["targetId"].as_str()).map(str::to_owned).collect())
+}
+
+/// Dismisses the questions pages ask. Chrome takes that only on a session that was there when the page asked.
+async fn dismiss(board: &Switchboard, views: &[Arc<View>]) {
+    let own = views.iter().filter_map(|view| Some(view.shown.borrow().on.as_ref()?.session.clone()));
+    let answers = own.chain(board.sessions()).map(|session| async move {
+        let no = board.call(Some(&session), "Page.handleJavaScriptDialog", json!({"accept": false}));
+        // Most have no question, which is an error.
+        let _ = tokio::time::timeout(DISMISSED, no).await;
     });
-    // One that failed, such as a tab closing just now, keeps no other from being emptied.
-    futures_util::future::join_all(emptied).await.into_iter().collect()
+    futures_util::future::join_all(answers).await;
 }
 
 async fn forget_on(board: &Switchboard, target: &str) -> Result<()> {
-    const EMPTY: &str = "for (const field of document.querySelectorAll(\
-        'input[type=password], input[autocomplete~=current-password], input[autocomplete~=new-password]')) {\
-        if (field.value) { field.value = ''; field.dispatchEvent(new Event('input', {bubbles: true})); } }";
+    // All emptied before the page hears of any, as it may ask something then.
+    const EMPTY: &str = "(() => {
+        const passwords = 'input[type=password], input[autocomplete~=current-password], ' +
+            'input[autocomplete~=new-password]';
+        const roots = [document], filled = [];
+        while (roots.length) {
+            for (const element of roots.pop().querySelectorAll('*')) {
+                if (element.shadowRoot) roots.push(element.shadowRoot);
+                if (element.matches(passwords) && element.value) filled.push(element);
+            }
+        }
+        for (const field of filled) field.value = '';
+        for (const field of filled) field.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
+    })()";
     let session = attach(board, target).await?;
     let on = Some(session.as_str());
     let emptied = async {
@@ -423,7 +477,8 @@ async fn forget_on(board: &Switchboard, target: &str) -> Result<()> {
             let world = json!({"frameId": tree["frame"]["id"], "worldName": "codync"});
             let world = board.call(on, "Page.createIsolatedWorld", world).await?;
             let run = json!({"expression": EMPTY, "contextId": world["executionContextId"]});
-            board.call(on, "Runtime.evaluate", run).await?;
+            let ran = board.call(on, "Runtime.evaluate", run).await?;
+            ensure!(ran["exceptionDetails"].is_null(), "the page's fields couldn't be emptied");
         }
         anyhow::Ok(())
     };

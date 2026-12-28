@@ -11,6 +11,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::sync::watch;
 
 /// The browser goes back to the bot this long after the user last looked.
 pub(super) const AWAY: Duration = Duration::from_mins(5);
@@ -26,6 +27,8 @@ pub(super) struct Control {
     /// The conversation they took it over in.
     pub(super) conversation: String,
     since: Instant,
+    /// Gone with their control, which stops what they were still doing.
+    ends: watch::Sender<()>,
 }
 
 /// Why the bot has its browser again; the `by` of `browser_handed_back`.
@@ -59,6 +62,7 @@ async fn on_open<T>(
 }
 
 const NOT_OPEN: &str = "The browser isn't open.";
+const NOT_THEIRS: &str = "Take over first.";
 
 /// `browserFrame`: what there is to see in `id`'s tab once it isn't picture `after` any more.
 pub(crate) async fn frame(hub: &Hub, id: &str, after: u64) -> Result<Value> {
@@ -101,15 +105,24 @@ pub(super) fn holder(open: &Open, id: &str) -> Holder {
     }
 }
 
-/// `browserInput`: what the user does in `id`'s tab, one after another, while they have the browser.
+/// `browserInput`: what the user does in `id`'s tab, one after another, while they have the browser. What isn't done
+/// when it goes back to the bot never is: the bot could read it.
 pub(crate) async fn input(hub: &Hub, id: &str, inputs: &Value) -> Result<()> {
     // Never the reader's own words, which quote what was typed.
     let inputs: Vec<Input> = serde_json::from_value(inputs.clone()).map_err(|_| anyhow::anyhow!("unknown input"))?;
     let on = on_open(hub, id, async |_, open, on| {
-        ensure!(holder(open, id) == Holder::User, "Take over first.");
-        Ok(on.clone())
+        let control = open.control.as_ref().filter(|control| control.conversation == id).context(NOT_THEIRS)?;
+        Ok((on.clone(), control.ends.subscribe()))
     });
-    let on = on.await?.context(NOT_OPEN)?;
+    let (on, mut ends) = on.await?.context(NOT_OPEN)?;
+    tokio::select! {
+        biased;
+        _ = ends.changed() => bail!(NOT_THEIRS),
+        done = act(&on, inputs) => done,
+    }
+}
+
+async fn act(on: &Conversation, inputs: Vec<Input>) -> Result<()> {
     // In the order they came, also when the next ones come before these are done.
     let _one = on.typing.lock().await;
     *on.looked.locked() = Some(Instant::now());
@@ -135,8 +148,10 @@ pub(crate) async fn control(hub: &Arc<Hub>, id: &str, take: bool) -> Result<()> 
             let p = Map::from_iter([("asked".to_owned(), on.card.locked().is_some().into())]);
             crate::analytics::capture(hub, Event::BrowserTakenOver, p);
         }
-        let since = open.control.as_ref().map_or_else(Instant::now, |control| control.since);
-        open.control = Some(Control { conversation: id.to_owned(), since });
+        if holder(open, id) != Holder::User {
+            let since = open.control.as_ref().map_or_else(Instant::now, |control| control.since);
+            open.control = Some(Control { conversation: id.to_owned(), since, ends: watch::Sender::default() });
+        }
         show(hub, bot, Some(open));
         Ok(())
     });
@@ -145,16 +160,22 @@ pub(crate) async fn control(hub: &Arc<Hub>, id: &str, take: bool) -> Result<()> 
 
 /// The bot has its browser again, and hears it when it had asked for the user.
 pub(super) async fn hand_back(hub: &Arc<Hub>, bot: &str, open: &mut Open, by: HandedBack) {
-    let Some(control) = open.control.take() else { return };
+    let Some(Control { conversation, since, ends }) = open.control.take() else { return };
+    drop(ends);
+    let on = open.conversations.get(&conversation);
+    if let Some(on) = on {
+        // Once nothing of theirs is under way, no field fills again after it is emptied.
+        drop(on.typing.lock().await);
+    }
     if let Err(error) = forget_passwords(open.chrome.board()).await {
         tracing::warn!("browser: couldn't empty every password field: {error:#}");
     }
     open.chrome.board().hold(false);
     let mut p = Map::new();
     p.insert("by".into(), json!(by));
-    p.insert("seconds".into(), control.since.elapsed().as_secs().into());
+    p.insert("seconds".into(), since.elapsed().as_secs().into());
     crate::analytics::capture(hub, Event::BrowserHandedBack, p);
-    let card = open.conversations.get(&control.conversation).and_then(|on| on.card.locked().take());
+    let card = on.and_then(|on| on.card.locked().take());
     if let Some((card, done)) = card.filter(|_| by == HandedBack::User) {
         let hub = hub.clone();
         tokio::spawn(async move {

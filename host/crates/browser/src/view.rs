@@ -404,7 +404,8 @@ pub async fn forget_passwords(board: &Switchboard) -> Result<()> {
         // One that a question of its own holds doesn't answer.
         tokio::time::timeout(Duration::from_secs(3), forget_on(board, id)).await?
     });
-    futures_util::future::try_join_all(emptied).await.map(|_| ())
+    // One that failed, such as a tab closing just now, keeps no other from being emptied.
+    futures_util::future::join_all(emptied).await.into_iter().collect()
 }
 
 async fn forget_on(board: &Switchboard, target: &str) -> Result<()> {

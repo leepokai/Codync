@@ -19,7 +19,8 @@ actions(id TEXT PRIMARY KEY, bot TEXT, call TEXT UNIQUE, kind TEXT, version INTE
 ```
 
 - **State machine:** `pending → approved → executing → done`, or `pending → denied`, or `pending → expired`, or
-  `approved | executing → failed`. Each transition is one `UPDATE … WHERE state = <from>`, in the same transaction
+  `approved | executing → failed` (`pending → failed` only when its card can't be posted). Each transition is one
+  `UPDATE … WHERE state = <from>`, in the same transaction
   as the card entry it changes, so two hosts (or a double tap) can't both move it.
 - **Which actions.** Codync's own approvals: starting a dev server, a team change (`create_bot`, `update_bot`), and a
   workflow's save, create or run. A workflow's always asks, whatever the mode. Two
@@ -51,7 +52,8 @@ actions(id TEXT PRIMARY KEY, bot TEXT, call TEXT UNIQUE, kind TEXT, version INTE
     ([why](../../plans/host-handoff-state.md#decided)).
 - **Deadline.** The row's `deadline` is wall-clock time, 270 s (`APPROVAL_TIMEOUT`, under Codex's 300 s call limit)
   from the call's start, and stays that across a restart. When it passes with the row `pending`, the row and its card
-  expire and the call says so. A turn that ends expires its bot's pending rows too, and one the user stops denies them.
+  expire and the call says so. A request from another computer has no call to answer: it waits 24 hours, over any
+  restart. A turn that ends expires its bot's pending rows too, and one the user stops denies them.
 - **The level is stored, never re-derived.** A row whose `access` word can't be read fails instead of running. A
   restart never approves anything: only the user's press moves a row to `approved`.
 - **The agent's own permission requests and questions** stay with the shim, which sends them again to the next host
@@ -72,7 +74,7 @@ row, an unreadable one, or no host back within 10 minutes): the agent is stopped
 
 | Card or action state | Restart or crash, agent kept | Clean restart, take-over fails | Crash, take-over fails |
 | --- | --- | --- | --- |
-| Codync approval `pending` | stays open; the bridge's `awaitAction` gets the answer | expires: "the host restarted and the call ended" | expires, same reason |
+| Codync approval `pending` | stays open; the bridge's `awaitAction` gets the answer | expires: "the host restarted and the call ended"; one from another computer stays open | same |
 | Codync approval `approved` (not run yet) | runs once; the bridge gets the result | runs once; the result stays in the row | runs once |
 | Codync approval `executing` | checked by its key: `done`, or `failed` "interrupted by a host restart; check before retrying" | same | same |
 | Agent's permission request | the same card stays open and is bound to the re-sent request | expires | expires |

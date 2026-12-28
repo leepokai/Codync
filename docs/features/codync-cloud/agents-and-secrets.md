@@ -45,7 +45,7 @@ For a proxied one a client gets a grant, `http://127.0.0.1:19230/t/<token>`. The
 - only the methods an API takes go through, so no `TRACE` echoes the key;
 - redirects are returned, not followed, so a key never follows one;
 - answers are streamed;
-- an OAuth access token is refreshed by the keeper a minute before it expires, and once on a 401. A sign-in that can't be renewed is dropped, and the host shows it as signed out.
+- an OAuth access token is refreshed by the keeper a minute before it expires (one with no refresh token is left alone until it has), and once on a 401. A sign-in that can't be renewed is dropped, and the host shows it as signed out.
 
 ## Which secrets are which
 

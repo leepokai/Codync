@@ -18,7 +18,7 @@ idea came from the provider (#1019); this is our own version.
   answer was cut off before saying, which the driver reads as "unknown, try again", never as done. A request that only
   reads is a POST too, so it says so (`HttpRequest.reads`): a read that works doesn't clear a problem about writes.
 - boxd's docs suggest its SDK where a gRPC-Web library exists. The drivers send nothing themselves and have no
-  dependencies, and eight calls need a few numbers and strings, so `grpc-web.ts` reads and writes just those.
+  dependencies, and the few calls need a few numbers and strings, so `grpc-web.ts` reads and writes just those.
 - Codes: 16 is a refused key, 5 a machine that isn't there, 8 a limit, 9 a precondition; the text tells a missing
   payment method, spent credits and a taken name apart (`BY_TEXT`).
 

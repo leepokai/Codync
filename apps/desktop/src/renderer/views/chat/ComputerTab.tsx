@@ -21,9 +21,9 @@ import { usePauseWhenIdle } from '../screen/use-idle-pause'
 import { screenComputer, useScreenSession, useVideo, useViewSize, useWindowShown } from '../screen/use-screen-session'
 import './computer-tab.css'
 
-/** The computer the bot lives on: how it is, a live look at its screen (watch the bot, click to take over), and whether
- * the bot may use it and whether it has a browser of its own; then the user's other computers it may work on. This computer's own screen is right here, so it
- * has no picture. */
+/** The computer the bot lives on: how it is, a live look at its screen (watch the bot, click to take over), whether
+ * the bot may use it and whether it has a browser of its own; then the user's other computers it may work on. This
+ * computer's own screen is right here, so it has no picture. */
 export function ComputerTab({ bot }: { bot: Bot }) {
   const tr = useTr()
   const app = useApp()

@@ -1,7 +1,8 @@
 //! A bot's Computer page: the computer it lives on (the host this terminal is attached to) and whether it may use it,
 //! then the user's other computers it may work on (`botComputers`). The cursor picks a line; the keys act on the
 //! computer it belongs to: Space its switch, `f` / `s` / `u` Files, Shell, Use the computer, `a` adds a folder, `x`
-//! removes a folder or stops a job. On this computer `b` is the bot's own browser. The apps' live picture of the screen isn't here: a terminal can't draw it.
+//! removes a folder or stops a job. On this computer `b` / `t` / `d` are the bot's own browser: its switch, trying a
+//! failed download again, deleting its data. The apps' live picture of the screen isn't here: a terminal can't draw it.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};

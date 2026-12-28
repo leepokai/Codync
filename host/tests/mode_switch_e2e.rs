@@ -166,6 +166,41 @@ async fn codexs_running_turn_shows_default_only_once_it_asks_the_user() {
     shows(&host, &bot, "agent-full-access", false).await;
 }
 
+/// Auto review picked back while Default was still on its way into the turn: Codex hears of it, so the turn doesn't
+/// come into Default later by itself.
+#[tokio::test]
+async fn auto_review_picked_back_before_default_took_stays_for_codexs_turn() {
+    if python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = codex_bot(&host, "crates/agent/tests/fixtures/codex_shell.py").await;
+    let pick = async |mode| host.call("updateBot", json!({"id": bot, "mode": mode})).await;
+    let tools = async || entries(&host, &bot).await.iter().filter(|e| e["kind"] == "tool").count();
+    let say = async |text| {
+        let sent = host.call("send", json!({"botId": bot, "text": text})).await;
+        host.call("steer", json!({"botId": bot, "entryId": sent["entry"]["id"]})).await;
+    };
+    pick("workspace").await;
+    host.call("send", json!({"botId": bot, "text": "start build\nhang"})).await;
+    eventually("the turn runs", SOON, async || tools().await == 1).await;
+
+    pick("auto").await;
+    pick("workspace").await;
+    shows(&host, &bot, "auto", true).await;
+    pick("auto").await;
+    shows(&host, &bot, "auto", false).await;
+    let reviewers = host.log(&bot, "reviewers.jsonl");
+    let reviewers: Vec<_> = reviewers.iter().map(|r| &r["approvalsReviewer"]).collect();
+    assert_eq!(reviewers, ["auto_review", "user", "auto_review"], "Codex reviews for the user again");
+    // Steps later, when Default would have been in effect.
+    say("answer\nstart test\nanswer").await;
+    eventually("the turn went on", SOON, async || tools().await == 2).await;
+    say("start more").await;
+    eventually("the turn went on", SOON, async || tools().await == 3).await;
+    shows(&host, &bot, "auto", false).await;
+}
+
 /// A card Codex opened in Default is the user's to answer, also once the turn is in Auto review.
 #[tokio::test]
 async fn a_card_codex_opened_stays_when_its_running_turn_takes_auto_review() {

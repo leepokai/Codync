@@ -72,6 +72,9 @@ impl Actor {
         let Some(sid) = self.turn_session.clone().filter(|_| self.turn.is_some()) else { return };
         let Some(aimed) = self.aimed(&sid) else { return };
         let reaches = codync_agent::modes::reaches_running_turn(&self.cfg.backend);
+        if aimed == Aim::Same && reaches && self.hub.runtime(&self.cfg.id).mode_waits.is_some() {
+            self.keep_mode(&sid).await;
+        }
         let went = if aimed == Aim::NextTurn || (aimed != Aim::Same && !reaches) {
             MidTurn::NextTurn
         } else {
@@ -100,6 +103,28 @@ impl Actor {
             _ => None,
         };
         self.note_mode_waits(maybe.as_deref());
+    }
+
+    /// The user picked the mode the running turn works in while another waited: the agent is asked for it again, since
+    /// the one that waited may be on its way into the turn (Codex's Default, in effect steps after it is asked for).
+    async fn keep_mode(&mut self, sid: &str) {
+        let Some(conn) = self.conn.as_ref().filter(|conn| !conn.turbo) else { return };
+        let Some(modes) = conn.modes.get(sid) else { return };
+        let Some(id) = modes.current.clone() else { return };
+        let (method, params) = super::mode_request(sid, modes.config_id.as_deref(), &id);
+        match tokio::time::timeout(MID_TURN_SWITCH, self.session_request(method, params)).await {
+            Ok(Ok(_)) => {}
+            // The turn never left the mode: there was nothing to call off.
+            Ok(Err(error)) if codync_agent::acp::takes_mode_next_turn(&error) => {}
+            Ok(Err(error)) => {
+                tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't keep the running turn's mode");
+                approvals_sync_failed(&self.hub, ApprovalsStage::Switch);
+            }
+            Err(_) => {
+                tracing::warn!(bot = %self.cfg.id, "the agent didn't answer that the running turn keeps its mode");
+                approvals_sync_failed(&self.hub, ApprovalsStage::Switch);
+            }
+        }
     }
 
     /// Whether the turn's session works in its mode for good ([`codync_agent::modes::fixed_at_first_prompt`]).

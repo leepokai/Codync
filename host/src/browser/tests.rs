@@ -94,6 +94,15 @@ async fn a_bot_without_the_switch_or_with_a_held_network_has_no_browser() {
     assert!(refusal(json!({"plan": true}), "click").await.starts_with("A plan thread may open and read pages"));
 }
 
+#[test]
+fn a_card_the_user_went_away_from_is_still_there_to_answer() {
+    let asked = ("card".to_owned(), "Done".to_owned());
+    let mut card = Some(asked.clone());
+    assert_eq!(user::settled(&mut card, user::HandedBack::Away), None);
+    assert_eq!(user::settled(&mut card, user::HandedBack::User), Some(asked));
+    assert_eq!(card, None);
+}
+
 /// Links are followed before the sandbox is asked, on the way in and on the way out.
 #[cfg(unix)]
 #[test]

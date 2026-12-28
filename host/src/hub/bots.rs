@@ -531,7 +531,7 @@ mod tests {
         let routine = json!({"name": "Check", "instruction": "x", "triggers": [{"type": "interval", "seconds": 1800}]});
         let saved = hub.routines.save(hub, &id, &routine).expect("routine");
         let script = format!(
-            "export const meta = {{ name: \"W\", description: \"\" }}\nexport default async function ({{ agent, args }}) {{\n  const a = await agent(\"{id}\", args.input);\n  return \"\"\n}}\n"
+            "export const meta = {{ name: \"W\", description: \"\" }}\n  const a = await agent(args.input, {{ bot: \"{id}\", required: true }});\n  return \"\"\n"
         );
         hub.workflows.create(hub, "W", None, Some(&script), None, None).expect("workflow");
         assert_eq!(steps_of(dir, &id), 1);

@@ -264,6 +264,7 @@ fn field_label(f: &Form, field: Field) -> &'static str {
         Field::Notify => "Notifications",
         Field::NotifyLevel => "Notification level",
         Field::Computer => "Use computer",
+        Field::Browser => "Browser",
         Field::Team => "Manage team",
         Field::Network => "Network",
         Field::Assistants => "Assistants",
@@ -467,6 +468,8 @@ fn said(app: &App, f: &Form, field: Field) -> Option<Said> {
         Field::Computer => {
             Said::new(switch(f.computer)).noted(Some(super::computer_access::status(&app.screen, app.online)))
         }
+        Field::Browser if app.browser.is_null() => Said::new(newer()),
+        Field::Browser => Said::new(switch(f.browser)).noted(super::browser::state(&app.browser).filter(|_| f.browser)),
         Field::Team => Said::new(f.manage_team.map_or_else(newer, switch)),
         Field::Network => {
             let apart = f.offered_to_network.is_some() && app.network["joined"] != true;
@@ -515,6 +518,7 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             Some(why) => return Some((why, t.amber)),
             None => tr("Faster replies for more usage, on models that offer it (Claude Code, Codex)").into_owned(),
         },
+        Field::Browser if !app.browser.is_null() => super::browser::note(&app.browser),
         Field::Computer => tr("Set up on the computer: Codync → Settings → Computer access").into_owned(),
         Field::Fallbacks => tr("If {agent} runs out of usage or can't answer, the bot carries on with the next one. Chat, memory and workspace carry over.")
             .replace("{agent}", agent_name),
@@ -720,6 +724,7 @@ fn form_keys(f: &Form) -> &'static str {
         | Field::Notify
         | Field::NotifyLevel
         | Field::Computer
+        | Field::Browser
         | Field::Team
         | Field::Network
         | Field::Assistants => "←→ change · tab next",

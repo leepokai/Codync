@@ -68,6 +68,8 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var skills: [String]
     /// The bot can see and operate the computer's desktop (the built-in `computer` tools).
     public var computer: Bool
+    /// The bot has a browser of its own on its computer (the built-in `browser` tools). Nil from an older host.
+    public var browser: Bool?
     /// The bot can create bots (which can too) and change any bot's setup (the built-in `manage` tools). Nil from an older host.
     public var manageTeam: Bool?
     /// Other computers in the user's networks list this bot and may message it. Nil from an older host.
@@ -377,6 +379,7 @@ extension Bot {
         skills = try c.decodeIfPresent([String].self, forKey: .skills) ?? []
         // The name of its computer on a bot of another one (`RemoteBot`), which reads it itself.
         computer = (try? c.decodeIfPresent(Bool.self, forKey: .computer)) ?? false
+        browser = try c.decodeIfPresent(Bool.self, forKey: .browser)
         manageTeam = try c.decodeIfPresent(Bool.self, forKey: .manageTeam)
         offeredToNetwork = try c.decodeIfPresent(Bool.self, forKey: .offeredToNetwork)
         reachableByAssistants = try c.decodeIfPresent(Bool.self, forKey: .reachableByAssistants)

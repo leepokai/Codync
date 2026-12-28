@@ -4441,5 +4441,10 @@
   "Chrome needs system libraries this computer doesn't have. Codync's guide lists them.": "A questo computer mancano librerie di sistema necessarie a Chrome. La guida di Codync le elenca.",
   "Chrome's own protection can't run on this computer. Codync's guide says how to allow it.": "La protezione propria di Chrome non può funzionare su questo computer. La guida di Codync spiega come consentirla.",
   "The browser didn't start.": "Il browser non si è avviato.",
-  "Look at the page": "Guarda la pagina"
+  "Look at the page": "Guarda la pagina",
+  "Stopping to apply the new permissions…": "Interruzione per applicare le nuove autorizzazioni…",
+  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "L'agente non è riuscito a riprendere la sua sessione per continuare con le nuove autorizzazioni, quindi si è fermato qui. Invia un messaggio per continuare.",
+  "{mode} applies from the next turn": "{mode} si applica dal prossimo turno",
+  "Stop and apply now": "Interrompi e applica ora",
+  "Apply permissions now": "Applica i permessi ora"
 }

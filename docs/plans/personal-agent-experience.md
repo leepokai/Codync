@@ -40,13 +40,13 @@ A user keeps one personal bot for daily tasks, enters a project for coding work,
 
 | Part | State | Pull request |
 |---|---|---|
-| [A. Audit and decide](#a-audit-and-decide): the design is made, its [last questions](../archive/bots-projects-threads.md) are open; no audit of the four clients is on record | building | |
+| [A. Audit and decide](#a-audit-and-decide): the design is made ([bots, projects and threads](../archive/bots-projects-threads.md)); no audit of the four clients is on record | building | |
 | [B. One vertical flow](#b-implement-one-vertical-flow): threads and projects are in the four clients; the scenarios haven't been walked end to end | building | |
 | [C. Harden and expand](#c-harden-and-expand) | open | |
 
 ## Open decisions
 
-None here. The questions the design left open are in [bots, projects and threads](../archive/bots-projects-threads.md).
+None.
 
 ## Not doing
 

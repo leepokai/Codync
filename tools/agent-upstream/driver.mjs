@@ -49,6 +49,8 @@ export function driver({ request, send, asked, backend, mode, home, data, url, m
     /** Whether a request of `mark`'s turn reached the model. */
     asked: (mark) => asked.some((r) => r.mark === mark),
     requests: (mark) => asked.filter((r) => r.mark === mark),
+    /** Every request the model got so far, whatever its mark. */
+    everyRequest: () => asked,
     /** Waits until `check` holds, polling every `every` ms, for at most `seconds`. */
     async until(check, what, every = 500, seconds = 60) {
       // sleep-ok: the poll interval of a loop that ends on `check` or its deadline.

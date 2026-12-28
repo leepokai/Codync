@@ -4441,5 +4441,10 @@
   "Chrome needs system libraries this computer doesn't have. Codync's guide lists them.": "這臺電腦缺少 Chrome 需要的系統程式庫。Codync 的說明文件列出了需要哪些。",
   "Chrome's own protection can't run on this computer. Codync's guide says how to allow it.": "Chrome 自己的保護機制無法在這臺電腦上執行。Codync 的說明文件有開啟的方法。",
   "The browser didn't start.": "瀏覽器沒有啟動。",
-  "Look at the page": "看網頁"
+  "Look at the page": "看網頁",
+  "Stopping to apply the new permissions…": "正在停下來套用新的許可權…",
+  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "agent 沒辦法接回原本的會話，用新的許可權繼續，所以停在這裡。傳一則訊息就能繼續。",
+  "{mode} applies from the next turn": "{mode} 從下一輪開始生效",
+  "Stop and apply now": "停下並立即套用",
+  "Apply permissions now": "立即套用許可權"
 }

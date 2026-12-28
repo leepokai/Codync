@@ -16,6 +16,7 @@ Every code change of our own goes through this, from the moment it is written. I
 
 ## Contents
 
+- [Terminology](#terminology)
 - [Evidence](#evidence)
 - [UI screenshots](#ui-screenshots)
 - [Running it](#running-it)
@@ -29,6 +30,15 @@ Every code change of our own goes through this, from the moment it is written. I
 - [Sources](#sources)
 - [Time limits](#time-limits)
 - [Stopping processes](#stopping-processes)
+
+## Terminology
+
+Check terms the diff touches against [shared names](../architecture/file-structure.md#names) and the feature's
+**Names**. Compare code identifiers, UI labels, docs and manual by meaning, including what counts measure.
+Three [rounds](../features/conversations.md#names) can share one conversation.
+
+Fix stale docs. Return code or UI mismatches to the writer for correction, tests and another pass before merge.
+Even without edits, cite the definition, code or label and result, or explain why no term applies.
 
 ## Evidence
 
@@ -97,7 +107,8 @@ The simplify, e2e, docs and review-settling agents run on Opus. The simplify age
 
 ## Review rounds and the final gate
 
-After the pull request opens, two loops take it to the merge: reviews round after round, one push a round, with CI's fast jobs only, then the final gate, which runs the slow jobs once on the settled head. [Pull request loops](pr-loops.md) is the model the workflow follows: its diagram and reasons, which jobs run when, the host tests run here before each push, how a failure at the final gate is handled, and which script decides each step.
+[Pull request loops](pr-loops.md) explains the review rounds (one push each), host tests before each push,
+fast CI, the final run of slow jobs on the settled head and how the gate handles failures.
 
 ## The reviewers
 

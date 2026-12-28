@@ -46,4 +46,6 @@ Cloudflare Worker settings, set by an operator for a security fix or a critical 
 - `HOST_FLOOR` with `HOST_FLOOR_REASON`. A cloud computer below it gets a forced order: the cron tells awake ones within 15 minutes, a sleeping one reads it when it next connects. It may still register, since its order comes with its state. A self-hosted computer below it is refused at registration (`426 hostUpdateRequired` with the reason), and its host then looks for an update at once (`update_soon`).
 - `APP_FLOOR_IOS`, `APP_FLOOR_ANDROID` and `APP_FLOOR_DESKTOP` with `APP_FLOOR_REASON`. An app below its platform's floor gets `426 appUpdateRequired` on every request and shows *Update this app*.
 
+Whoever sets one also tells the affected users by push and email: nothing sends that by itself.
+
 Prefer a fix that keeps compatibility, so that only hosts move. Raise an app floor only when the app itself is affected or the fix can't be compatible.

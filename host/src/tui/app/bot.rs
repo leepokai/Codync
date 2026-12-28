@@ -51,6 +51,8 @@ pub struct Bot {
     pub cwd: String,
     pub managed_workspace: bool,
     pub running_mode: Option<String>,
+    /// The running turn works in `running_mode` while the picked `mode` waits for the next one.
+    pub mode_waits: Option<super::permissions::ModeWaits>,
     /// The agent mode it works in, which alone says how it is approved (`codync_agent::modes`); none for the
     /// agent's default.
     pub mode: Option<String>,
@@ -403,6 +405,7 @@ impl Bot {
             cwd: s("cwd"),
             managed_workspace: v["managedWorkspace"] == true,
             running_mode: v["runningMode"].as_str().map(str::to_owned),
+            mode_waits: super::permissions::ModeWaits::parse(&v["modeWaits"]),
             mode: v["mode"].as_str().map(str::to_owned),
             model: v["model"].as_str().filter(|m| !m.is_empty()).map(str::to_owned),
             model_options: v["modelOptions"]

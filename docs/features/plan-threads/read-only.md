@@ -55,10 +55,10 @@ outside a turn (a background subagent) is cancelled, as a thread's is where the 
 | `reason` | When |
 | --- | --- |
 | `agent` | The agent runs its tools outside its own process tree, in a shared daemon, hub or IDE the sandbox can't hold (`footprint::sandbox_gap`: Hermes, Cline, Devin, Amp, Junie, Cortex Code) |
-| `computer` | The sandbox can't run here (`sandbox::support`): Windows with the host outside the signed-in session (a service, SSH), Linux with neither bubblewrap nor Landlock 3, a home folder inside a temporary folder, `CODYNC_SANDBOX=off` |
+| `computer` | The sandbox can't run here (`sandbox::support`): Windows with the host outside the signed-in session (a service, SSH), Linux with neither bubblewrap nor Landlock 3, a home folder inside a temporary folder, `CODYNC_SANDBOX=off`; also an agent whose sign-in may be in the keyring, where bubblewrap can't filter the session bus (`codync_sandbox::keyring_gap`) |
 | `temp_folder` | The folder is inside a temporary folder and the sandbox can't hide the original from a copy (Linux Landlock, Windows MXC); a plan thread already on a copy is judged the same way, and one working in the temporary folder itself (opened in place by an older host) gets no turn on any computer, since the sandbox leaves temporary folders writable (`sandbox::Start::InPlace`, checked again as the agent starts) |
-| `agent_folder` | The folder is inside one the agent writes (its `CODEX_HOME`, say, read from its saved launch variables: `footprint::FOLDER_VARS`) |
 | `data_folder` | Windows: the folder is inside Codync's data folder (a bot's own folder), which MXC hides, so PowerShell can't work in it |
+| `agent_folder` | The folder is inside one the agent writes (its `CODEX_HOME`, say, read from its saved launch variables: `footprint::FOLDER_VARS`) |
 
 The host checks it when a plan thread opens (`plan_open_refused` `reason: unavailable`), before each of its turns
 (an agent switched to, a thread from another computer, a sandbox gone: the turn doesn't start), when its agent is

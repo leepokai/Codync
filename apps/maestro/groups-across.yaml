@@ -18,7 +18,6 @@ tags:
     visible: "laptop"
     timeout: 30000
 - tapOn: "${ADA}"
-- hideKeyboard
 - scrollUntilVisible:
     element: "${REX}"
     centerElement: true

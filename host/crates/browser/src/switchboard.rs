@@ -112,8 +112,18 @@ struct State {
     tabs: HashMap<String, Tab>,
     /// Whose each closed tab was, as the path's clients hear of its end after the host does.
     ended: HashMap<String, String>,
-    /// The tab the client of each path used last.
-    fronts: HashMap<String, String>,
+    /// The tabs the client of each path used, the last one last: when that closes, the one before it is in front again.
+    fronts: HashMap<String, Vec<String>>,
+    /// The question each tab asks now, as a client's session on it was told.
+    questions: HashMap<String, Question>,
+}
+
+/// What a page asks. Chrome takes the answer only on a session that was there when it asked.
+#[derive(Clone, Debug)]
+pub(crate) struct Question {
+    pub(crate) session: String,
+    /// The event's.
+    pub(crate) params: Value,
 }
 
 struct Tab {
@@ -209,8 +219,9 @@ impl Switchboard {
     /// The tab the client of `address` is on, and the page it shows.
     pub fn front(&self, address: &str) -> Option<(String, String)> {
         let (state, path) = (self.state(), path_of(address));
-        let front = state.fronts.get(path).and_then(|id| state.tabs.get_key_value(id));
-        // Whichever is left when that one closed.
+        let mut used = state.fronts.get(path).into_iter().flatten().rev();
+        let front = used.find_map(|id| state.tabs.get_key_value(id));
+        // One that nobody used yet.
         let (id, tab) = front.or_else(|| state.tabs.iter().find(|(_, tab)| tab.path == path))?;
         Some((id.clone(), tab.url.clone()))
     }
@@ -227,11 +238,16 @@ impl Switchboard {
         on_pages.map(|(session, _)| session.clone()).collect()
     }
 
+    /// What `tab` asks now.
+    pub(crate) fn question(&self, tab: &str) -> Option<Question> {
+        self.state().questions.get(tab).cloned()
+    }
+
     /// Opens a blank tab, which the client of `address` finds as its own.
     pub async fn open_tab(&self, address: &str) -> Result<()> {
         let made = self.call(None, "Target.createTarget", json!({"url": "about:blank"})).await?;
         let id = made["targetId"].as_str().context("no tab")?.to_owned();
-        self.state().opened(id, path_of(address).to_owned());
+        self.state().opened(id, path_of(address).to_owned(), true);
         self.changed();
         Ok(())
     }
@@ -325,7 +341,8 @@ impl Switchboard {
                     && let Some(tab) = heard.result.and_then(|result| field(result, "targetId"))
                 {
                     if state.addresses.contains_key(path) {
-                        state.opened(tab, path.clone());
+                        // One the bot had asked for before the user took over opens behind theirs.
+                        state.opened(tab, path.clone(), !self.held());
                         self.changed();
                     } else {
                         // Its address was retired while it opened.
@@ -380,6 +397,9 @@ impl Switchboard {
             } else {
                 state.sessions.remove(&child);
             }
+        }
+        if state.asked_on(event, session, heard.params) {
+            self.changed();
         }
         if let ("Target.targetCreated" | "Target.targetInfoChanged" | "Target.targetDestroyed", Some(params)) =
             (event, heard.params)
@@ -454,10 +474,10 @@ impl Switchboard {
             // What only follows a tab is asked of every tab; the rest, of the one it is on.
             if !while_held
                 && let Some(tab) = tab.as_ref().filter(|tab| state.tabs.contains_key(*tab))
-                && state.fronts.get(path) != Some(tab)
+                && state.fronts.get(path).and_then(|used| used.last()) != Some(tab)
             {
                 let (path, tab) = (path.clone(), tab.clone());
-                state.fronts.insert(path, tab);
+                state.bring_front(&path, tab);
                 self.changed();
             }
             state.asked.insert(ours, Asked::Client { client, id, while_held, about });
@@ -545,10 +565,32 @@ impl State {
         serde_json::value::to_raw_value(&all).expect("a value is JSON")
     }
 
-    /// The tab `id` is of the client of `path`, which is on it now.
-    fn opened(&mut self, id: String, path: String) {
-        self.fronts.insert(path.clone(), id.clone());
+    /// The tab `id` is of the client of `path`, which is on it now when it is `in_front`.
+    fn opened(&mut self, id: String, path: String, in_front: bool) {
+        if in_front {
+            self.bring_front(&path, id.clone());
+        }
         self.tabs.entry(id).or_insert_with(|| Tab { path, url: String::new() });
+    }
+
+    fn bring_front(&mut self, path: &str, tab: String) {
+        let used = self.fronts.entry(path.to_owned()).or_default();
+        used.retain(|id| *id != tab);
+        used.push(tab);
+    }
+
+    /// Keeps up with what the page of a client's `session` asks; whether that changed.
+    fn asked_on(&mut self, event: &str, session: &str, params: Option<&RawValue>) -> bool {
+        let Some(tab) = self.sessions.get(session).and_then(|(_, tab)| tab.clone()) else { return false };
+        match event {
+            "Page.javascriptDialogOpening" => {
+                let params = params.and_then(|p| serde_json::from_str(p.get()).ok()).unwrap_or_default();
+                self.questions.insert(tab, Question { session: session.to_owned(), params });
+                true
+            }
+            "Page.javascriptDialogClosed" => self.questions.remove(&tab).is_some(),
+            _ => false,
+        }
     }
 
     /// Whether what happened to a tab is this client's business.
@@ -576,6 +618,10 @@ impl State {
         match (event, serde_json::from_str(params.get())) {
             ("Target.targetDestroyed", Ok(Told::Gone(gone))) => {
                 let Some(tab) = self.tabs.remove(&gone.target_id) else { return false };
+                self.questions.remove(&gone.target_id);
+                if let Some(used) = self.fronts.get_mut(&tab.path) {
+                    used.retain(|id| *id != gone.target_id);
+                }
                 self.ended.insert(gone.target_id, tab.path);
                 true
             }
@@ -583,11 +629,12 @@ impl State {
                 self.adopt(&told);
                 let created = event == "Target.targetCreated";
                 let Some(tab) = self.tabs.get_mut(&told.target_id) else { return false };
-                if held && created {
-                    self.fronts.insert(tab.path.clone(), told.target_id);
-                }
                 let moved = tab.url != told.url;
                 tab.url = told.url;
+                if held && created {
+                    let path = tab.path.clone();
+                    self.bring_front(&path, told.target_id);
+                }
                 moved || (held && created)
             }
             _ => false,
@@ -606,6 +653,8 @@ impl State {
     fn forget(&mut self, client: u64) {
         self.clients.remove(&client);
         self.sessions.retain(|_, (owner, _)| *owner != client);
+        let sessions = &self.sessions;
+        self.questions.retain(|_, question| sessions.contains_key(&question.session));
         // A tab it asked for still opens, and is its address's or nobody's.
         self.asked.retain(|_, asked| match asked {
             Asked::Client { client: of, about, .. } => *of != client || matches!(about, About::NewTab(_)),

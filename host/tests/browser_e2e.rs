@@ -18,6 +18,8 @@ const SHADOW: &str = "<title>Shadow</title><div id=host></div><script>host.attac
                       '<div></div><input type=password>'; host.shadowRoot.querySelector('div').attachShadow({mode: 'open'})\
                       .innerHTML = '<input type=password>'; host.addEventListener('input', event => { \
                       if (event.composedPath()[0].value) document.title += '+' })</script>";
+/// Shows what is typed in plain letters, as the eye beside a password does.
+const PLAIN: &str = "<title>Plain</title><input type=text name=userPassword>";
 /// Enter has it ask something, which holds the page.
 const ALERT: &str = "<title>Alert</title><input type=password \
                      onkeydown=\"if (event.key == 'Enter') setTimeout(() => alert('Wrong password'))\">";
@@ -48,6 +50,7 @@ async fn site() -> String {
                     Some("/who") if request.contains("sid=1") => "<h1>Known</h1>".to_owned(),
                     Some("/login") => LOGIN.to_owned(),
                     Some("/shadow") => SHADOW.to_owned(),
+                    Some("/plain") => PLAIN.to_owned(),
                     Some("/alert") => ALERT.to_owned(),
                     Some("/stuck") => STUCK.to_owned(),
                     Some("/in") if request.contains(&format!("pw={PASSWORD}")) => {
@@ -347,6 +350,43 @@ async fn a_password_left_in_a_web_component_is_gone_when_the_bot_gets_the_browse
                 document.title + [root, inner].map(r => r.querySelector('input').value.length)";
     let left = says(&host, &bot, "evaluate", json!({"script": left})).await;
     assert!(left.contains("Shadow++0,0"), "{left}");
+}
+
+#[tokio::test]
+async fn a_password_left_in_plain_letters_is_gone_when_the_bot_gets_the_browser_back() {
+    let Some(host) = host().await else { return };
+    let (site, bot) = (site().await, host.bot("Mika", "echo").await);
+    turn_on(&host, &bot).await;
+    takes_over_at(&host, &bot, format!("{site}/plain")).await;
+    acts(&host, &bot, json!([{"type": "key", "key": "Tab"}, {"type": "text", "text": PASSWORD}])).await;
+    host.call("browserControl", json!({"botId": bot, "take": false})).await;
+    let left = json!({"script": "document.title + document.querySelector('input').value.length"});
+    let left = says(&host, &bot, "evaluate", left).await;
+    assert!(left.contains("Plain0"), "{left}");
+}
+
+#[tokio::test]
+async fn a_bot_cant_go_back_to_a_page_the_user_left_a_password_on() {
+    let Some(host) = host().await else { return };
+    let (site, bot) = (site().await, host.bot("Mika", "echo").await);
+    turn_on(&host, &bot).await;
+    // Sent, then not sent, then not sent and shown in plain letters.
+    for (page, sends) in [("login", true), ("login", false), ("plain", false)] {
+        takes_over_at(&host, &bot, format!("{site}/{page}")).await;
+        acts(&host, &bot, json!([{"type": "key", "key": "Tab"}, {"type": "text", "text": PASSWORD}])).await;
+        let leave = if sends { json!({"type": "key", "key": "Enter"}) } else { json!({"type": "go", "url": site}) };
+        acts(&host, &bot, json!([leave])).await;
+        common::eventually("the user is elsewhere", Duration::from_secs(10), async || {
+            let url = host.call("browserFrame", json!({"botId": bot})).await["url"].to_string();
+            !url.contains(page) && url.contains(&site)
+        })
+        .await;
+        host.call("browserControl", json!({"botId": bot, "take": false})).await;
+        does(&host, &bot, "history", json!({"action": "back"})).await;
+        let left = json!({"script": "location.pathname + ' ' + document.querySelector('input')?.value"});
+        let left = says(&host, &bot, "evaluate", left).await;
+        assert!(!left.contains(page) && !left.contains(PASSWORD), "{page}: {left}");
+    }
 }
 
 #[tokio::test]

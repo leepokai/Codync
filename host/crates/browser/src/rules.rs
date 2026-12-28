@@ -30,8 +30,10 @@ const DOMAINS: [&str; 19] = [
 const BROWSER: [&str; 3] = ["Browser.getVersion", "Browser.getWindowForTarget", "Browser.setContentsSize"];
 
 /// Refused inside an allowed domain: `sendMessageToTarget` wraps a request these rules would not see, and the others
-/// open a way around the switchboard, choose where downloads go, or break the browser for everyone on it.
-const REFUSED: [&str; 7] = [
+/// tell what the user sent in a form, open a way around the switchboard, choose where downloads go, or break the
+/// browser for everyone on it.
+const REFUSED: [&str; 8] = [
+    "Network.getRequestPostData",
     "Page.crash",
     "Page.setDownloadBehavior",
     "Target.attachToBrowserTarget",

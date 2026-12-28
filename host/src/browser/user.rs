@@ -67,13 +67,18 @@ async fn on_open<T>(
 const NOT_OPEN: &str = "The browser isn't open.";
 const NOT_THEIRS: &str = "Take over first.";
 
+/// The user looks at `on` now.
+fn look(hub: &Hub, on: &Conversation) {
+    if on.looked.locked().replace(Instant::now()).is_none_or(|last| last.elapsed() > LOOKED_AWAY) {
+        crate::analytics::capture(hub, Event::BrowserWatched, Map::new());
+    }
+}
+
 /// `browserFrame`: what there is to see in `id`'s tab once it isn't picture `after` any more.
 pub(crate) async fn frame(hub: &Hub, id: &str, after: u64) -> Result<Value> {
     let closed = || json!({"open": false});
     let Some(on) = on_open(hub, id, async |_, _, on| Ok(on.clone())).await? else { return Ok(closed()) };
-    if on.looked.locked().replace(Instant::now()).is_none_or(|last| last.elapsed() > LOOKED_AWAY) {
-        crate::analytics::capture(hub, Event::BrowserWatched, Map::new());
-    }
+    look(hub, &on);
     let shown = on.view.next(after).await;
     *on.looked.locked() = Some(Instant::now());
     // It may have closed or changed hands meanwhile.
@@ -149,7 +154,7 @@ pub(crate) async fn control(hub: &Arc<Hub>, id: &str, take: bool) -> Result<()> 
         if !take {
             return hand_back(hub, bot, open, HandedBack::User).await;
         }
-        *on.looked.locked() = Some(Instant::now());
+        look(hub, on);
         open.chrome.board().hold(true);
         if open.control.is_none() {
             let p = Map::from_iter([("asked".to_owned(), asks(hub, on).into())]);

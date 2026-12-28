@@ -11,6 +11,7 @@ use codync_browser::view::{View, forget_passwords};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_tungstenite::tungstenite::Message;
@@ -338,6 +339,102 @@ async fn a_file_a_page_hands_out_is_kept_for_the_bot() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// The next picture of `view` that isn't `before`.
+async fn picture(view: &Arc<View>, before: &str) -> String {
+    let another = async {
+        let mut seen = 0;
+        loop {
+            let shown = view.next(seen).await;
+            match shown.picture {
+                Some(picture) if picture.jpeg != before => return picture.jpeg.clone(),
+                _ => seen = shown.number,
+            }
+        }
+    };
+    tokio::time::timeout(LIMIT, another).await.expect("another picture")
+}
+
+#[tokio::test]
+async fn the_user_answers_what_a_page_asked_before_they_looked_and_sees_a_crashed_page_again() {
+    let Some(browser) = browser().await else { return };
+    let (Place { root, uploads }, site) = (place(), site().await);
+    let chrome = Chrome::start(&browser.chrome, &root.join("profile"), &root.join("down")).await.unwrap();
+    let board = chrome.board();
+    let address = board.address(uploads).unwrap();
+    let session = Session::open(&browser.agent_browser, &root.join("s"), "a", &address).await.unwrap();
+    let ask = "setTimeout(() => { document.title = 'Said ' + confirm('Sure?') }); 1";
+    all_ok(&run(&session, &[&["open", &site], &["eval", ask]]).await);
+    board.hold(true);
+    let view = View::new(board.clone(), address.clone());
+    let act = async |input: Value| view.act(serde_json::from_value(input).unwrap()).await;
+    let asked = async { while view.next(0).await.dialog.is_none_or(|dialog| dialog.text != "Sure?") {} };
+    tokio::time::timeout(LIMIT, asked).await.expect("the question");
+    act(json!({"type": "dialog", "accept": true})).await.unwrap();
+    picture(&view, "").await;
+    board.hold(false);
+    assert_eq!(run(&session, &[&["eval", "document.title"]]).await[0]["result"]["result"], "Said true");
+
+    let tab = json!({"targetId": board.front(&address).unwrap().0, "flatten": true});
+    let on = board.call(None, "Target.attachToTarget", tab).await.unwrap()["sessionId"].as_str().unwrap().to_owned();
+    // A page that crashed doesn't answer.
+    let _ = tokio::time::timeout(Duration::from_secs(1), board.call(Some(&on), "Page.crash", json!({}))).await;
+    let gone = async {
+        while view.next(0).await.picture.is_some() {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(LIMIT, gone).await.expect("no picture of a page that is gone");
+    board.hold(true);
+    act(json!({"type": "reload"})).await.unwrap();
+    picture(&view, "").await;
+    session.close().await;
+    chrome.close().await;
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn a_tab_that_closes_gives_way_to_the_one_the_user_was_on() {
+    let Some(browser) = browser().await else { return };
+    let (Place { root, uploads }, site) = (place(), site().await);
+    let chrome = Chrome::start(&browser.chrome, &root.join("profile"), &root.join("down")).await.unwrap();
+    let board = chrome.board();
+    let address = board.address(uploads).unwrap();
+    let session = Session::open(&browser.agent_browser, &root.join("s"), "a", &address).await.unwrap();
+    all_ok(&run(&session, &[&["open", &site]]).await);
+    for n in 1..6 {
+        all_ok(&run(&session, &[&["tab", "new", &format!("{site}/?{n}")]]).await);
+    }
+    let wide = "document.querySelector('a[target]').style = 'position:fixed;inset:0'; 1";
+    all_ok(&run(&session, &[&["tab", "t3"], &["eval", wide]]).await);
+    let was = board.front(&address).unwrap();
+    assert!(was.1.ends_with("/?2"), "{was:?}");
+    board.hold(true);
+    let view = View::new(board.clone(), address.clone());
+    picture(&view, "").await;
+    for phase in ["down", "up"] {
+        let press = json!({"type": "pointer", "phase": phase, "x": 0.5, "y": 0.5});
+        view.act(serde_json::from_value(press).unwrap()).await.unwrap();
+    }
+    let front = async |is: bool| {
+        while (board.front(&address).unwrap().0 == was.0) != is {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(LIMIT, front(false)).await.expect("the new tab in front");
+    view.act(serde_json::from_value(json!({"type": "back"})).unwrap()).await.unwrap();
+    tokio::time::timeout(LIMIT, async {
+        while board.tabs(&address) > 6 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the new tab closed");
+    assert_eq!(board.front(&address), Some(was));
+    session.close().await;
+    chrome.close().await;
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// Two tab sets are watched at once; the user signs in on one, and what they typed and didn't send is gone after.
 #[tokio::test]
 async fn the_user_sees_a_conversations_tab_and_works_in_it() {
@@ -369,8 +466,8 @@ async fn the_user_sees_a_conversations_tab_and_works_in_it() {
                 document.querySelector('input').onkeydown = e => { if (e.key == 'F') confirm('Sure?') }; 1";
     read(page).await;
     // Another conversation's picture moves on meanwhile.
-    let other = open[1].1.next(0).await.number;
-    let seen = view.next(0).await.number;
+    let other = picture(&open[1].1, "").await;
+    let seen = picture(view, "").await;
     for phase in ["down", "up"] {
         act(json!({"type": "pointer", "phase": phase, "x": 0.5, "y": 0.5})).await;
     }
@@ -379,13 +476,14 @@ async fn the_user_sees_a_conversations_tab_and_works_in_it() {
     }
     act(json!({"type": "key", "key": "ArrowLeft"})).await;
     act(json!({"type": "key", "key": "Backspace"})).await;
-    assert_ne!(view.next(seen).await.number, seen, "the page changed");
+    picture(view, &seen).await;
     assert_eq!(read("document.querySelector('input').value").await, "hunte2");
     let paint = "document.body.style.background = 'red'; 1";
     board.hold(false);
     all_ok(&run(&open[1].0, &[&["eval", paint]]).await);
     board.hold(true);
-    assert_ne!(open[1].1.next(other).await.number, other, "a tab behind another is shown too");
+    // A tab behind another is shown too.
+    picture(&open[1].1, &other).await;
 
     act(json!({"type": "text", "text": "F"})).await;
     assert_eq!(view.next(0).await.dialog.unwrap().text, "Sure?");

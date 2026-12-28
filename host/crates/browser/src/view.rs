@@ -3,7 +3,7 @@
 
 use crate::LockExt;
 use crate::rules;
-use crate::switchboard::{Event, Switchboard};
+use crate::switchboard::{Event, Question, Switchboard};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -61,6 +61,14 @@ pub struct Dialog {
     /// `alert`, `confirm`, `prompt` or `beforeunload`.
     pub kind: String,
     pub text: String,
+}
+
+impl Dialog {
+    /// The one that event `params` tells of.
+    fn of(params: &Value) -> Self {
+        let text = |key: &str| params[key].as_str().unwrap_or_default().chars().take(1000).collect();
+        Self { kind: text("type"), text: text("message") }
+    }
 }
 
 /// What the user does. Places are parts of the picture, from 0 to 1.
@@ -306,17 +314,59 @@ impl View {
 
     /// Shows `tab` while it is in front and someone looks.
     async fn cast(&self, tab: &str, changes: &mut watch::Receiver<u64>) -> Result<()> {
+        if let Some(question) = self.board.question(tab) {
+            self.show_question(question, tab, changes).await;
+            self.clear();
+            return Ok(());
+        }
         let mut events = self.board.events();
         let session = attach(&self.board, tab).await?;
-        let result = self.cast_on(&session, tab, &mut events, changes).await;
+        let result = tokio::select! {
+            result = self.cast_on(&session, tab, &mut events, changes) => result,
+            // Then it never answers this session.
+            () = self.asks_first(tab) => Ok(()),
+        };
+        self.clear();
+        // The pictures end with it.
+        detach(&self.board, &session).await;
+        result
+    }
+
+    fn clear(&self) {
         self.change(|shown| {
             shown.on = None;
             shown.dialog = None;
             shown.picture = None;
         });
-        // The pictures end with it.
-        detach(&self.board, &session).await;
-        result
+    }
+
+    /// Shows what `tab` asked before the view came to it: a new session sees nothing of such a page.
+    async fn show_question(&self, question: Question, tab: &str, changes: &mut watch::Receiver<u64>) {
+        let Question { session, params } = question;
+        self.change(|shown| {
+            shown.on = Some(On { tab: tab.to_owned(), session: session.clone() });
+            shown.dialog = Some(Dialog::of(&params));
+        });
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        while self.watched()
+            && self.board.question(tab).is_some_and(|now| now.session == session)
+            && self.board.front(&self.address).is_some_and(|(front, _)| front == tab)
+        {
+            tokio::select! {
+                _ = changes.changed() => {}
+                _ = tick.tick() => {}
+                () = self.board.closed() => return,
+            }
+        }
+    }
+
+    /// Resolves when `tab` asks something before its session is there for the user.
+    async fn asks_first(&self, tab: &str) {
+        let mut changes = self.board.changes();
+        while self.shown.borrow().on.is_some() || self.board.question(tab).is_none() {
+            // The board lives as long as this view.
+            let _ = changes.changed().await;
+        }
     }
 
     async fn cast_on(
@@ -331,16 +381,24 @@ impl View {
         self.ask(on, "Page.bringToFront", json!({})).await?;
         self.ask(on, "Emulation.setFocusEmulationEnabled", json!({"enabled": true})).await?;
         let how = json!({"format": "jpeg", "quality": QUALITY, "maxWidth": SIDE, "maxHeight": SIDE});
-        self.ask(on, "Page.startScreencast", how).await?;
+        self.ask(on, "Page.startScreencast", how.clone()).await?;
         self.change(|shown| shown.on = Some(On { tab: tab.to_owned(), session: session.to_owned() }));
         let mut tick = tokio::time::interval(Duration::from_secs(1));
-        while self.watched() {
+        // A question stays with the session that heard it, also while nobody looks.
+        while self.watched() || self.shown.borrow().dialog.is_some() {
             tokio::select! {
                 event = events.recv() => match event {
-                    Ok(event) if event.session.as_deref() == on => self.heard(event, on).await?,
-                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Ok(event) if event.session.as_deref() != on => {}
+                    // A page that crashed shows again once it is loaded again.
+                    Ok(event) if event.method == "Inspector.targetReloadedAfterCrash" => {
+                        self.ask(on, "Page.startScreencast", how.clone()).await?;
+                    }
+                    Ok(event) => self.heard(event, on).await?,
+                    // A picture may be among what was missed, and Chrome waits until it is answered.
+                    Err(broadcast::error::RecvError::Lagged(_)) => return Ok(()),
                     Err(broadcast::error::RecvError::Closed) => bail!("the browser has closed"),
                 },
+                () = self.board.closed() => bail!("the browser has closed"),
                 _ = changes.changed() => {
                     if self.board.front(&self.address).is_none_or(|(front, _)| front != tab) {
                         return Ok(());
@@ -365,10 +423,9 @@ impl View {
                 self.ask(on, "Page.screencastFrameAck", json!({"sessionId": params["sessionId"]})).await?;
             }
             "Page.javascriptDialogOpening" => {
-                let text = |key: &str| params[key].as_str().unwrap_or_default().chars().take(1000).collect();
-                let dialog = Dialog { kind: text("type"), text: text("message") };
-                self.change(|shown| shown.dialog = Some(dialog));
+                self.change(|shown| shown.dialog = Some(Dialog::of(&params)));
             }
+            "Inspector.targetCrashed" => self.change(|shown| shown.picture = None),
             "Page.javascriptDialogClosed" => self.change(|shown| shown.dialog = None),
             _ => {}
         }
@@ -399,7 +456,8 @@ const EMPTIED: Duration = Duration::from_secs(3);
 /// How long a question may take to go.
 const DISMISSED: Duration = Duration::from_secs(1);
 
-/// Empties every password field of the browser, as the bot gets it back: a page keeps what was typed and not sent. A
+/// Empties every password field of the browser, as the bot gets it back: a page keeps what was typed and not sent. The
+/// pages before it go from its history, where they are kept as the user left them. A
 /// question that holds a page is dismissed, and a page that still can't be emptied is closed; an error says that one
 /// may still hold what was typed. `views` are those of the browser's tabs.
 pub async fn forget_passwords(board: &Switchboard, views: &[Arc<View>]) -> Result<()> {
@@ -407,16 +465,16 @@ pub async fn forget_passwords(board: &Switchboard, views: &[Arc<View>]) -> Resul
     // Twice, as a page may ask something else, or load another, meanwhile.
     for _ in 0..2 {
         dismiss(board, views).await;
-        let emptied = left.into_iter().map(|target| async move {
-            let done = tokio::time::timeout(EMPTIED, forget_on(board, &target)).await;
-            (!matches!(done, Ok(Ok(())))).then_some(target)
+        let emptied = left.into_iter().map(|(target, frame)| async move {
+            let done = tokio::time::timeout(EMPTIED, forget_on(board, &target, frame)).await;
+            (!matches!(done, Ok(Ok(())))).then_some((target, frame))
         });
         left = futures_util::future::join_all(emptied).await.into_iter().flatten().collect();
         if left.is_empty() {
             return Ok(());
         }
     }
-    let close = |id: &String| {
+    let close = |(id, _): &(String, bool)| {
         let id = id.clone();
         // One that is gone already is what was wanted.
         async move { board.call(None, "Target.closeTarget", json!({"targetId": id})).await.ok() }
@@ -432,12 +490,12 @@ pub async fn forget_passwords(board: &Switchboard, views: &[Arc<View>]) -> Resul
     tokio::time::timeout(EMPTIED, closed).await.context("a page neither answers nor closes")?
 }
 
-/// Every page there is. Frames of another site are targets of their own.
-async fn pages(board: &Switchboard) -> Result<Vec<String>> {
+/// Every page there is, and whether it is a frame: those of another site are targets of their own.
+async fn pages(board: &Switchboard) -> Result<Vec<(String, bool)>> {
     let targets = board.call(None, "Target.getTargets", json!({})).await?;
     let pages = targets["targetInfos"].as_array().context("no list of pages")?.iter();
     let pages = pages.filter(|t| t["type"] == "page" || t["type"] == "iframe");
-    Ok(pages.filter_map(|t| t["targetId"].as_str()).map(str::to_owned).collect())
+    Ok(pages.filter_map(|t| Some((t["targetId"].as_str()?.to_owned(), t["type"] == "iframe"))).collect())
 }
 
 /// Dismisses the questions pages ask. Chrome takes that only on a session that was there when the page asked.
@@ -451,11 +509,13 @@ async fn dismiss(board: &Switchboard, views: &[Arc<View>]) {
     futures_util::future::join_all(answers).await;
 }
 
-async fn forget_on(board: &Switchboard, target: &str) -> Result<()> {
+async fn forget_on(board: &Switchboard, target: &str, frame: bool) -> Result<()> {
     // All emptied before the page hears of any, as it may ask something then.
     const EMPTY: &str = "(() => {
         const passwords = 'input[type=password], input[autocomplete~=current-password], ' +
-            'input[autocomplete~=new-password]';
+            'input[autocomplete~=new-password], ' +
+            // One the page shows in plain letters keeps its name.
+            ['name', 'id'].flatMap(by => ['password', 'passwd', 'pwd'].map(word => `input[${by}*=${word} i]`)).join();
         const roots = [document], filled = [];
         while (roots.length) {
             for (const element of roots.pop().querySelectorAll('*')) {
@@ -479,6 +539,9 @@ async fn forget_on(board: &Switchboard, target: &str) -> Result<()> {
             let run = json!({"expression": EMPTY, "contextId": world["executionContextId"]});
             let ran = board.call(on, "Runtime.evaluate", run).await?;
             ensure!(ran["exceptionDetails"].is_null(), "the page's fields couldn't be emptied");
+        }
+        if !frame {
+            board.call(on, "Page.resetNavigationHistory", json!({})).await?;
         }
         anyhow::Ok(())
     };

@@ -110,10 +110,10 @@ private struct CommandCapsuleHook: UIViewRepresentable {
         for word in words {
             let lines = Self.lines(of: word.range, on: textView)
             rects += lines
-            // Over the `/` itself: in a line read from the right it stands past the name's end.
-            if let command = word.command, let first = lines.first,
-               let slash = Self.lines(of: NSRange(location: word.range.location, length: 1), on: textView).first {
-                symbols.append((command, CGRect(x: slash.minX + CapsuleShape.padding, y: first.midY - CapsuleShape.icon / 2,
+            if let command = word.command, let first = lines.first {
+                // Over the `/`, which in a line read from the right is the capsule's right end.
+                let x = Self.slashPastName(of: word.range, on: textView)?.minX ?? first.minX + CapsuleShape.padding
+                symbols.append((command, CGRect(x: x, y: first.midY - CapsuleShape.icon / 2,
                                                 width: CapsuleShape.icon, height: CapsuleShape.icon)))
             }
         }
@@ -193,21 +193,30 @@ private struct CommandCapsuleHook: UIViewRepresentable {
         }
     }
 
+    private static func range(_ from: Int, _ length: Int, in view: UITextView) -> UITextRange? {
+        guard let start = view.position(from: view.beginningOfDocument, offset: from),
+              let end = view.position(from: start, offset: length) else { return nil }
+        return view.textRange(from: start, to: end)
+    }
+
+    /// The `/` of a word in a line read from the right, where it stands on the right of its name; nil in any other.
+    private static func slashPastName(of word: NSRange, on view: UITextView) -> CGRect? {
+        guard let slash = range(word.location, 1, in: view).map(view.firstRect),
+              let end = range(NSMaxRange(word) - 1, 1, in: view).map(view.firstRect),
+              slash.minX > end.minX, abs(slash.midY - end.midY) < slash.height / 2 else { return nil }
+        return slash
+    }
+
     /// Where a word stands in the text view, one rect per line it takes. The left padding is inside its widened `/`; the
     /// right edge is worked out from the last glyph, since a selection rect holds only part of the width added after it.
     private static func lines(of word: NSRange, on view: UITextView) -> [CGRect] {
-        func range(_ from: Int, _ length: Int) -> UITextRange? {
-            guard let start = view.position(from: view.beginningOfDocument, offset: from),
-                  let end = view.position(from: start, offset: length) else { return nil }
-            return view.textRange(from: start, to: end)
-        }
         let last = NSMaxRange(word) - 1
-        guard let whole = range(word.location, word.length), let end = range(last, 1) else { return [] }
+        guard let whole = range(word.location, word.length, in: view), let end = range(last, 1, in: view) else { return [] }
         var rects = view.selectionRects(for: whole).map(\.rect).filter { $0.width > 0 && $0.height > 0 }
-        // In a line read from the right the `/` stands past the name's end, in a rect of its own: one capsule holds both.
-        if let slash = range(word.location, 1).map(view.firstRect), slash.minX > view.firstRect(for: end).minX,
-           rects.allSatisfy({ abs($0.midY - slash.midY) < slash.height / 2 }) {
-            return [rects.reduce(slash) { $0.union($1) }]
+        // The name's last character is widened, which is the gap before the symbol over the `/`.
+        if let slash = slashPastName(of: word, on: view), rects.allSatisfy({ abs($0.midY - slash.midY) < slash.height / 2 }) {
+            let left = (rects.map(\.minX).min() ?? slash.minX) - Space.s2
+            return [CGRect(x: left, y: slash.minY, width: slash.minX + CapsuleShape.icon + CapsuleShape.padding - left, height: slash.height)]
         }
         if let tail = rects.indices.last {
             let font = view.textStorage.attribute(.font, at: last, effectiveRange: nil) as? UIFont ?? .preferredFont(forTextStyle: .body)

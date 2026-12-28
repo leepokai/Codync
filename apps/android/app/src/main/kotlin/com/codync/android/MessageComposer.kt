@@ -457,7 +457,8 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
                 textStyle = Type.body.copy(color = Palette.text).readsItsOwnWay, cursorBrush = SolidColor(Palette.accent),
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8), onTextLayout = { capsuleLayer.layout = it }, scrollState = capsuleLayer.scroll,
                 outputTransformation = capsuleLayer.look(marks),
-                decorator = { input -> Box(capsuleLayer.drawn(marks, Palette.field)) {
+                // The text takes the box's whole width, so one read from the right starts at its right edge.
+                decorator = { input -> Box(capsuleLayer.drawn(marks, Palette.field), propagateMinConstraints = true) {
                     // Over an artifact's page the quietest ink doesn't read.
                     if (text.text.isEmpty()) Text(placeholder, style = Type.body, color = if (fold == null) Palette.tertiary else Palette.secondary,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)

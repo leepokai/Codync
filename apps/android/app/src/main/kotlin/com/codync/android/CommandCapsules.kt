@@ -122,8 +122,8 @@ internal data class CommandMark(val range: IntRange, val command: SlashCommand)
 /** Each paragraph reads the way its first letter does: Arabic and Hebrew from the right. */
 internal val TextStyle.readsItsOwnWay: TextStyle get() = copy(textDirection = TextDirection.Content)
 
-/** A capsule's fill behind [range] of [result], scrolled up by [scrolled]: from its `/`'s slot to the padding past its last glyph,
- *  one on each line a word longer than a line takes. */
+/** A capsule's fill behind [range] of [result], scrolled up by [scrolled]: from its `/`'s slot to the padding past the name's other end
+ *  (its left one in a line read from the right), one on each line a word longer than a line takes. */
 private fun DrawScope.capsuleFill(result: TextLayoutResult, range: IntRange, scrolled: Int, fill: Color) {
     val first = result.getLineForOffset(range.first)
     val last = result.getLineForOffset(range.last)
@@ -132,11 +132,13 @@ private fun DrawScope.capsuleFill(result: TextLayoutResult, range: IntRange, scr
     for (line in first..last) {
         // Every letter's place: in a line read from the right, the word's first isn't its leftmost.
         val boxes = (maxOf(range.first, result.getLineStart(line))..minOf(range.last, result.getLineEnd(line) - 1)).map(result::getBoundingBox)
-        val left = boxes.minOfOrNull { it.left } ?: continue
-        val right = boxes.maxOf { it.right }
+        if (boxes.isEmpty()) continue
+        val padding = CapsuleShape.padding.toPx()
+        val left = boxes.minOf { it.left } - if (boxes.first().left > boxes.last().left) padding else 0f
+        val width = boxes.maxOf { it.right } - boxes.minOf { it.left } + padding
         val top = result.getLineTop(line) + inset - scrolled
         val height = result.getLineBottom(line) - result.getLineTop(line) - 2 * inset
-        drawRoundRect(fill, Offset(left, top), Size(right - left + CapsuleShape.padding.toPx(), height), CornerRadius(CapsuleShape.radius.toPx()))
+        drawRoundRect(fill, Offset(left, top), Size(width, height), CornerRadius(CapsuleShape.radius.toPx()))
     }
 }
 

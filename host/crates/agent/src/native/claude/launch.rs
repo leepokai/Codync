@@ -47,6 +47,9 @@ pub fn args(id: &str, start: Start<'_>, params: &Value, bypass_allowed: bool) ->
         args.push("--exclude-dynamic-system-prompt-sections".to_owned());
     }
     let options = &meta["claudeCode"]["options"];
+    if options["outputSchema"].is_object() {
+        args.extend(["--json-schema".to_owned(), options["outputSchema"].to_string()]);
+    }
     if let Some(tools) = options["tools"].as_array() {
         let names: Vec<&str> = tools.iter().filter_map(Value::as_str).collect();
         args.extend(["--tools".to_owned(), names.join(",")]);
@@ -164,6 +167,16 @@ mod tests {
         let args = args("s2", Start::Fork("s1"), &json!({"cwd": "/w"}), false);
         let flags = ["--resume", "s1", "--fork-session", "--session-id", "s2"];
         assert!(args.windows(flags.len()).any(|w| w == flags));
+    }
+
+    #[test]
+    fn only_the_requested_session_has_a_schema() {
+        let schema = json!({"type":"object","properties":{"ok":{"type":"boolean"}}});
+        let params = json!({"_meta":{"claudeCode":{"options":{"outputSchema":schema}}}});
+        let constrained = args("first", Start::New, &params, false);
+        let encoded = schema.to_string();
+        assert!(constrained.windows(2).any(|pair| pair[0] == "--json-schema" && pair[1] == encoded));
+        assert!(!args("next", Start::New, &json!({}), false).iter().any(|s| s == "--json-schema"));
     }
 
     #[test]

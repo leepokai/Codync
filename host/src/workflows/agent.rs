@@ -62,7 +62,7 @@ pub fn begin(hub: &Hub, step_id: &str) -> Result<Option<Prepared>> {
     if row.8 == "script" {
         let bot = row.7.trim();
         if super::worker::begin(hub, bot, step_id)? {
-            let prompt = if row.9 >= 2 { ask_again(&row.1, &row.12, &row.10, &row.13) } else { row.1.clone() };
+            let prompt = script_prompt(&row.1, row.9, &row.12, &row.10, &row.13);
             return Ok(Some(Prepared {
                 lane: Lane::main(bot),
                 prompt: frame_prompt(hub, &row.11, bot, &row.5, &prompt, "", true),
@@ -81,7 +81,7 @@ pub fn begin(hub: &Hub, step_id: &str) -> Result<Option<Prepared>> {
             run::fail_step(hub, step_id, "The step didn't include a prompt")?;
             return Ok(None);
         }
-        let prompt = if row.9 >= 2 { ask_again(&row.1, &row.12, &row.10, &row.13) } else { row.1.clone() };
+        let prompt = script_prompt(&row.1, row.9, &row.12, &row.10, &row.13);
         let prompt = frame_prompt(hub, &row.11, bot, &row.5, &prompt, "", true);
         let lane = Lane::main(bot);
         let turn = hub.store.max_turn(bot) + 1;
@@ -116,6 +116,34 @@ pub fn begin(hub: &Hub, step_id: &str) -> Result<Option<Prepared>> {
     let prompt = frame_prompt(hub, &row.11, &bot, &row.5, task, incoming, false);
     let _ = turn;
     Ok(Some(Prepared { lane, prompt, timeout: STEP_TIMEOUT }))
+}
+
+/// The native adapters can constrain an object. Other shapes use the prompt
+/// and the same host validator. Keep large schemas off the command line.
+pub fn output_schema(hub: &Hub, step: &str) -> Result<Option<serde_json::Value>> {
+    let raw: Option<String> = hub.store.with_immediate(|tx| {
+        Ok(tx
+            .query_row(
+                "SELECT schema_json FROM workflow_steps WHERE id=?1 AND status='running' AND schema_json<>''",
+                [step],
+                |row| row.get(0),
+            )
+            .optional()?)
+    })?;
+    let Some(raw) = raw.filter(|s| s.len() <= 8192) else { return Ok(None) };
+    let schema: serde_json::Value = serde_json::from_str(&raw)?;
+    Ok((schema["type"] == "object").then_some(schema))
+}
+
+// interface-text-ok: the agent reads it
+fn script_prompt(step: &str, pass: i64, reply: &str, why: &str, schema: &str) -> String {
+    if pass >= 2 {
+        ask_again(step, reply, why, schema)
+    } else if schema.is_empty() {
+        step.to_owned()
+    } else {
+        format!("{step}\n\nReply with only the JSON value matching this schema:\n{schema}")
+    }
 }
 
 /// Asks for a script step again whose `reply` didn't match its `schema`, and `why`. It says all of it, whoever answers:
@@ -300,6 +328,15 @@ mod tests {
     use super::{frame_prompt, refuses_other_bot};
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::prompt::{Element, Tag};
+
+    #[test]
+    fn a_fallback_receives_the_schema_even_on_the_first_attempt() {
+        let schema = r#"{"type":"integer"}"#;
+        assert_eq!(super::script_prompt("Read", 1, "", "", ""), "Read");
+        assert!(super::script_prompt("Read", 1, "", "", schema).contains(schema));
+        let retry = super::script_prompt("Read", 2, "abc", "expected integer", schema);
+        assert!(retry.contains("abc") && retry.contains("expected integer") && retry.contains(schema));
+    }
 
     #[test]
     fn a_steps_prompt_keeps_its_task_and_trigger_apart() {

@@ -240,6 +240,11 @@ async fn a_step_asked_again_tells_the_next_agent_the_step_the_reply_and_what_was
     })
     .await;
     assert_eq!((&detail["run"]["status"], &detail["run"]["output"]), (&json!("done"), &json!("found 3")), "{detail}");
+    let first = host.log(&bot, "primary.jsonl");
+    let sent = first.iter().find(|r| r["method"] == "session/prompt").unwrap();
+    let task = sent["params"]["prompt"][0]["text"].as_str().unwrap();
+    assert!(task.contains("count") && task.contains("number"), "{task}");
+    assert!(sent["params"].get("_meta").is_none());
     let answers: i64 = db.query_row("SELECT COUNT(*) FROM observed_answers", [], |r| r.get(0)).unwrap();
     assert_eq!(answers, 1, "only the corrected answer settles the step");
     let log = host.log(&bot, "standin.jsonl");

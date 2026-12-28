@@ -38,7 +38,7 @@ By default, six workflow agents can work at once on this computer. Runs take tur
 
 Dynamic scripts can run several times at once. Each run keeps its own inputs, approvals and timers.
 Pass a JSON value in `args` to `run_workflow`, or use `input` for text. A timer keeps its deadline after restart.
-An agent with a JSON Schema has up to five attempts to answer. Keep references inside the schema file.
+An agent with a JSON Schema has up to five attempts to answer. Every agent gets the schema in its instructions. Codex and Claude Code also receive object schemas up to 8 KiB through their native controls. Codync checks the answer even if the agent changes. Keep references inside the schema file.
 
 ## Open workflows
 

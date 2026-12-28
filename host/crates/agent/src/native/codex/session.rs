@@ -245,7 +245,7 @@ impl Session {
     }
 
     /// Runs one turn on `prompt` and answers as `session/prompt` does; `/compact` compacts the thread instead.
-    pub async fn prompt(&self, prompt: &Value) -> Result<Value, RpcError> {
+    pub async fn prompt(&self, prompt: &Value, schema: &Value) -> Result<Value, RpcError> {
         if self.ended.load(Ordering::Acquire) {
             return Err(RpcError::new(INTERNAL_ERROR, "The Codex session has ended."));
         }
@@ -262,7 +262,7 @@ impl Session {
             self.acp.request("thread/compact/start", json!({"threadId": self.id})).await
         } else {
             let sent = std::mem::take(&mut *self.changed.lock().await);
-            let mut params = self.turn_params(&self.input(prompt).await, &sent);
+            let mut params = Self::turn_params(&self.id, &self.input(prompt).await, &sent, schema);
             // A per-turn override cannot leak into another model or a resumed thread.
             {
                 let config = self.config.lock().await;
@@ -306,8 +306,11 @@ impl Session {
     }
 
     /// `turn/start`'s params, with what the client `changed` since the last turn (Codex keeps it for later turns).
-    fn turn_params(&self, input: &Value, changed: &Changes) -> Value {
-        let mut params = json!({"threadId": self.id, "input": input});
+    fn turn_params(id: &str, input: &Value, changed: &Changes, schema: &Value) -> Value {
+        let mut params = json!({"threadId": id, "input": input});
+        if schema.is_object() {
+            params["outputSchema"] = schema.clone();
+        }
         for (key, value) in changed.mode.as_ref().and_then(Value::as_object).into_iter().flatten() {
             params[key] = value.clone();
         }
@@ -822,6 +825,14 @@ fn turn_usage(before: &Value, after: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_schema_is_only_sent_on_the_turn_that_requests_it() {
+        let schema = json!({"type":"object"});
+        let turn = |value| Session::turn_params("one", &json!([]), &Changes::default(), value);
+        assert_eq!(turn(&schema)["outputSchema"], schema);
+        assert!(turn(&Value::Null).get("outputSchema").is_none());
+    }
 
     #[test]
     fn a_turns_usage_is_what_the_threads_totals_grew_by() {

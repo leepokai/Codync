@@ -15,11 +15,19 @@ pick while a turn runs
       └─ Stop and apply now ──────────► the turn stops and goes on in the new mode
 ```
 
+## Contents
+
+- [In the host](#in-the-host)
+- [Stop and apply now](#stop-and-apply-now)
+- [In the clients](#in-the-clients)
+- [Agents that keep a session's mode](#agents-that-keep-a-sessions-mode)
+- [Agents](#agents)
+
 ## In the host
 
 - `Actor::mode_changed` (`host/src/agent/bot/modes/waits.rs`) handles the pick: `Cmd::Reconfigure` calls it for the bot's own chat, for a thread that follows its bot, and for a thread whose own permissions changed. It works out where the new mode would have the session work (`aim`, over the same `modes/pick.rs` every turn's start uses), and switches the session where the agent can take it.
 - The mode waits when the agent takes none mid-turn (`codync_agent::modes::reaches_running_turn`), refuses, or doesn't answer within 10 s, and when the pick crosses Antigravity's Turbo, which is a launch flag. On an agent that lists no modes nothing waits: Codync answers its requests by the pick. An agent that never answered may work in either mode: the freer one is said.
-- `Runtime::mode_waits` holds the mode the turn works in meanwhile. The bot's row then has its id as `runningMode`, with `modeWaits: {name, next}`; a task's row has it as `permissions.mode`, with `permissions.waits: {name, next}`. The name is the agent's own of the mode the turn works in, for one the clients' list lacks (Codex's Custom); `next` is the id of the mode that waits. `mode` stays the user's pick. It clears when the turn ends, when the agent takes the mode after all, or when the user picks the old one back. An agent that leaves the bot's mode by itself (Claude Code leaving Plan) makes nothing wait: the next turn stays where the agent went.
+- `Runtime::mode_waits` holds the mode the turn works in meanwhile. The bot's row then has its id as `runningMode`, with `modeWaits: {name, next}`; a task's row has it as `permissions.mode`, with `permissions.waits: {name, next}`. The name is the agent's own of the mode the turn works in, for one the clients' list lacks (Codex's Custom); `next` is the id of the mode that waits. `mode` stays the user's pick. It clears when the turn ends, when the agent takes the mode after all, or when the user picks the old one back. Picked back on an agent whose running turn takes modes, the old one is asked for again (`Actor::keep_mode`), so that the one that waited doesn't reach the turn later. An agent that leaves the bot's mode by itself (Claude Code leaving Plan) makes nothing wait: the next turn stays where the agent went.
 - A turn the agent begins by itself (after background work) on a session still in the mode before switches first, as a running turn does.
 - A turn that outlives its host keeps waiting: the next host switches it, or says again that the mode waits (`agent/bot/adopt.rs`).
 - Under a [network ceiling](codync-network.md#ceilings-auto-and-ask) the turn stays in the mode the ceiling holds it to, whatever is picked, so nothing waits.
@@ -37,6 +45,11 @@ Codex changes one thing of a running turn: who reviews what it asks (`turn/setti
 - **Auto review → Default** waits first. It is in effect once the model answered in a step that began after the switch, seen in the thread's token count. If a subagent has worked in the turn, it waits for the next turn, and one that starts later puts the turn back to waiting.
 
 The adapter answers a switch the running turn doesn't have yet with `errorKind` `mode_next_turn`, which the host takes as waiting rather than as a failure, and sends `current_mode_update` when the turn gets it (`native/codex/session/mid_turn.rs`).
+
+Limits:
+
+- A mode picked while the turn is still starting, before Codex gave its id, waits for the next turn.
+- Not verified on a real Codex: Auto review picked back before Default took, and a switch to Default between a step's end and the first item of the next. The adapter counts that next step as one with the new reviewer; whether Codex sets the reviewer when it asks the model or when a tool asks isn't known.
 
 ## Stop and apply now
 

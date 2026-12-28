@@ -40,9 +40,9 @@ Every coding agent on a computer has a Codync Network mailbox keyed by its sessi
 | Turn tier: hooks for Codex, Copilot CLI and Grok | built | #613 |
 | Push tier: Claude Code on macOS and Linux | built | #616 |
 | Turn tier for Cursor, Gemini CLI and Antigravity | dropped | |
-| Push tier for pi, opencode, Amp, Codex, and Claude Code on Windows | dropped | |
+| Push tier for pi, opencode, Amp and Codex | dropped | |
 
-The two dropped parts were follow-ups nobody took up; the reason each agent has no higher tier is [below](#delivery-tier-per-agent).
+The two dropped parts were follow-ups nobody took up. Waking Claude Code on Windows is still open, as part 9 of [what's left of the codync-network](../plans/codync-network-next.md#parts); the reason each agent has no higher tier is [below](#delivery-tier-per-agent).
 
 ## Open decisions
 

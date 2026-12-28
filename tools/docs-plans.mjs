@@ -211,7 +211,8 @@ None yet.
 `
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 << 20 })
-const tracked = (...paths) => git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...paths).split('\0').filter((file) => file && existsSync(file))
+/** `--deduplicate`: a file in a merge conflict is in git's index once for each side. */
+const tracked = (...paths) => git('ls-files', '-z', '--deduplicate', '--cached', '--others', '--exclude-standard', '--', ...paths).split('\0').filter((file) => file && existsSync(file))
 /** The files that name `text`; git answers no match with exit 1. */
 const naming = (text) => {
   try {

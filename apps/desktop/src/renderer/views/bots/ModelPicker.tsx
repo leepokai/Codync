@@ -1,11 +1,11 @@
 import { FilterInput, FilterList, Result, Results } from '../../components/FilterList'
 import { Option, Options } from '../../components/Choices'
 import { Action, ToolRow, ToggleAction } from '../../components/Primitives'
-import { Fragment, useContext, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { AgentIcon } from '../../components/AgentIcon'
 import { Button, DropdownMenu, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { AnchoredPanel, type MenuItem } from '../../components/Menu'
+import { AnchoredPanel } from '../../components/Menu'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
@@ -14,7 +14,9 @@ import { EffortTrack } from './EffortTrack'
 import { effortLevel, effortSelection, findChoices, modelChoices, type ModelOption } from '@shared/agent-models'
 import type { ModelPick } from '@shared/models'
 import { CompactionMenu, CustomValueDialog, compactionShown, type Compaction, type Typing } from './CompactionMenu'
-import type { AgentModelsState } from './agent-models'
+import { analytics } from '../../store/analytics'
+import { useAgentModels, type AgentModelsState } from './agent-models'
+import type { useModeMenu } from './mode-menu'
 import type { Seat } from './seats'
 import './model-picker.css'
 
@@ -46,8 +48,10 @@ export interface PickerStatus {
  * approved (right). Another model starts without settings.
  * `trigger`: a quiet chip in a message box's row, or a full-width row in a settings card, which also shows `modes`'
  * current mode, as the phones' Agent row does.
+ * `browses` (a conversation's): another login in the rail only shows its models, and what runs changes once one of them
+ * is picked, since a change ends the agent's session (#1605); a settings form takes the login at once.
  */
-export function ModelPicker({ backend, model, models, set, fast, seats, modes, readOnly = false, compaction, locked = null, status, trigger = 'chip', startOpen = false, taken = [], children }: {
+export function ModelPicker({ backend, model, models, set, fast, seats, modes, readOnly = false, compaction, locked = null, status, trigger = 'chip', startOpen = false, taken = [], browses = false, children }: {
   backend: string
   model: ModelPick
   models: AgentModelsState
@@ -57,7 +61,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   /** What it may run on, the rail's. */
   seats: Seat[]
   /** How it is approved, as the footer's menu. */
-  modes?: { items: () => MenuItem[]; label: string; icon: string }
+  modes?: ReturnType<typeof useModeMenu>
   /** Its permissions are Read only, not a choice (a plan thread): the footer says so in the place of `modes`. */
   readOnly?: boolean
   /** When the chat is summarized (the bot's `compaction`), as the footer's middle menu, where the agent has it. */
@@ -72,6 +76,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   startOpen?: boolean
   /** Models that can't be picked here ('' the agent's default): the chain's other steps run them on this login. */
   taken?: string[]
+  browses?: boolean
   /** Under the model's settings: notes and fields of the place it's in (a custom command, why it rests). */
   children?: ReactNode
 }) {
@@ -83,13 +88,27 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   /** A value of the footer's compaction menu, while its dialog is open. */
   const [typing, setTyping] = useState<Typing | null>(null)
   const anchor = useRef<HTMLButtonElement>(null)
-  const { value, selected, options, modelOptions } = modelChoices(models.catalog, model.id, tr)
+  /** `picked`: one of its models was, and the seat turns on once what runs has changed. */
+  const [browsing, setBrowsing] = useState<{ seat: string; picked: boolean } | null>(null)
+  /** The login whose models show instead of the running one's, until one is picked or the panel closes. */
+  const browsed = seats.find((s) => s.key === browsing?.seat && !s.on) ?? null
+  const browsedModels = useAgentModels(browsed?.backend ?? null, browsed?.loginProfile)
+  // Picked, it runs: moving off it later (Switch back) doesn't bring its models up again.
+  const onSeat = seats.find((s) => s.on)
+  const arrived = onSeat !== undefined && onSeat.key === browsing?.seat
+  useEffect(() => { if (arrived) setBrowsing(null) }, [arrived])
+  const running = modelChoices(models.catalog, model.id, tr)
+  /** What the list shows: the browsed login's models, none of them in use. */
+  const list = browsed
+    ? { backend: browsed.backend, models: browsedModels, value: null, options: modelChoices(browsedModels.catalog, null, tr).options }
+    : { backend, models, value: running.value, options: running.options }
+  const { value, options } = list
   const chosen = (o: ModelOption) => model.options[o.id] ?? o.default ?? o.values[0]?.id
-  const effort = modelOptions.find(isEffort) ?? null
-  const rest = modelOptions.filter((o) => o !== effort)
+  const effort = running.modelOptions.find(isEffort) ?? null
+  const rest = browsed ? [] : running.modelOptions.filter((o) => o !== effort)
   /** Why the model shows no settings, when the computer couldn't read them. */
-  const optionsError = selected?.optionsError
-  const modelName = options.find((o) => o.id === value)?.label ?? value
+  const optionsError = browsed ? undefined : running.selected?.optionsError
+  const modelName = running.options.find((o) => o.id === running.value)?.label ?? running.value
   const effortShown = effort ? effort.values[effortLevel(effort, model.options[effort.id])] : undefined
   const effortName = effortShown ? tr(effortShown.name) : null
   const pick = (o: ModelOption, id: string) => set({ id: model.id, options: { ...model.options, [o.id]: id } })
@@ -102,15 +121,28 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
     set({ id: model.id, options: level === undefined ? others : { ...others, [o.id]: level } })
   }
   const isTaken = (id: string) => taken.includes(id === 'default' ? '' : id)
-  const choose = (id: string) => (id === value || isTaken(id) ? undefined : set({ id: id || null, options: {} }))
+  const choose = (id: string) => {
+    if (id === value || isTaken(id)) return
+    if (!browsed) return set({ id: id || null, options: {} })
+    // The model it runs, on another login of its agent, keeps its settings.
+    browsed.pick({ id: id || null, options: browsed.backend === backend && id === running.value ? model.options : {} })
+    setBrowsing({ seat: browsed.key, picked: true })
+    analytics.track({ event: 'agent_browsed', outcome: 'picked' })
+  }
+  const browse = (seat: Seat) => {
+    setQuery('')
+    setBrowsing(seat.on ? null : { seat: seat.key, picked: false })
+  }
   const close = () => {
+    if (browsed && !browsing?.picked) analytics.track({ event: 'agent_browsed', outcome: 'left' })
     setOpen(false)
     setQuery('')
+    setBrowsing(null)
   }
   const typed = query.trim()
   const found = findChoices(options, typed)
   // An agent that lists no models of its own runs one named by its ID: what is typed is offered as one.
-  const listed = (models.catalog?.models.length ?? 0) > 0
+  const listed = (list.models.catalog?.models.length ?? 0) > 0
   const custom = typed && !isTaken(typed) && !options.some((o) => o.id === typed || o.label === typed) ? typed : null
   const jump = (e: KeyboardEvent) => {
     const at = (e.metaKey || e.ctrlKey) && /^[1-9]$/.test(e.key) ? found[Number(e.key) - 1] : undefined
@@ -119,13 +151,12 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
     choose(at.id)
   }
   const check = <Icon name="checkmark" size={10} weight="semibold" color="var(--text)" />
-  const onSeat = seats.find((s) => s.on)
   const seatName = onSeat?.name ?? store.backendName(backend)
   // The rail's `+` adds a login profile of an agent that has them, else another agent.
-  const adds = store.hello?.backends.find((b) => b.id === backend)?.loginProfiles ? 'login' : 'agent'
-  const running = [modelName, effortName].filter(Boolean).join(' · ')
+  const adds = store.hello?.backends.find((b) => b.id === list.backend)?.loginProfiles ? 'login' : 'agent'
+  const runningName = [modelName, effortName].filter(Boolean).join(' · ')
   // The chip names a login beside the agent's default one too: what runs is that login's.
-  const chipText = [onSeat?.login, running].filter(Boolean).join(' · ')
+  const chipText = [onSeat?.login, runningName].filter(Boolean).join(' · ')
   const toggle = () => (open ? close() : setOpen(true))
   return (
     <>
@@ -134,15 +165,16 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
           <AgentIcon registry={store.agentRegistry(backend)} size={12} />
           {status?.fallback ? <span className="model-picker-mark fade-in"><Icon name="arrow.turn.down.right" size={9} color="var(--secondary)" title={status.line} /></span> : null}
           <Text size="caption" tone="secondary" truncate="first">{chipText}</Text>
+          {modes?.waits ? <span className="model-picker-mark fade-in"><Icon name="clock" size={9} color="var(--secondary)" title={modes.waits.line} /></span> : null}
           {status?.back ? <span className="model-picker-back fade-in" role="img" aria-label={tr('Recovered')} title={status.line} /> : null}
           <Icon name="chevron.down" size={8} color="var(--tertiary)" className="thread-option-more" />
         </Action>
       ) : (
-        <Action ref={anchor} className="model-picker-field" title={`${seatName} · ${running}${modes ? `\n${tr('Permissions')}: ${modes.label}` : ''}`} aria-label={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
+        <Action ref={anchor} className="model-picker-field" title={`${seatName} · ${runningName}${modes ? `\n${tr('Permissions')}: ${modes.label}` : ''}`} aria-label={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
           <AgentIcon registry={store.agentRegistry(backend)} size={14} />
           {/* An agent without a seat here is one word, or the app's own two (Custom agent). */}
           <Text tone="text" truncate={onSeat !== undefined}>{seatName}</Text>
-          <Text tone="secondary" truncate className="model-picker-field-running">{running}</Text>
+          <Text tone="secondary" truncate className="model-picker-field-running">{runningName}</Text>
           {fast?.on ? <Icon name="bolt" size={11} title={tr('Fast mode')} /> : null}
           {/* The mode the panel's footer sets, kept in view however long the model's name: Settings shows where
               permissions are (#1102). */}
@@ -171,10 +203,17 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
             {status.actions.map((a) => <Button key={a.title} kind="secondary" className="model-picker-status-action" onClick={() => { close(); a.action() }}>{a.title}</Button>)}
           </div>
         ) : null}
+        {modes?.waits ? (
+          <div className="model-picker-status model-picker-mode-waits">
+            <Icon name="clock" size={12} color="var(--secondary)" />
+            <Text size="caption" tone="secondary" className="model-picker-status-text">{modes.waits.line}</Text>
+            <Button kind="secondary" className="model-picker-status-action" onClick={() => { close(); modes.waits?.apply() }}>{tr('Stop and apply now')}</Button>
+          </div>
+        ) : null}
         <div className="model-picker-columns" onKeyDown={jump}>
           <ToolRow vertical className="model-picker-rail" aria-label={tr('Agent')}>
             {seats.map((s) => (
-              <ToggleAction key={s.key} className={`model-picker-agent ${s.note ? ' resting' : ''}`} title={s.note ? `${s.name} · ${s.note}` : s.name} aria-label={s.name} pressed={s.on} disabled={s.disabled} onClick={() => (s.on ? undefined : s.pick())}>
+              <ToggleAction key={s.key} className={`model-picker-agent ${s.note ? ' resting' : ''}`} title={s.note ? `${s.name} · ${s.note}` : s.name} aria-label={s.name} pressed={browsed ? s === browsed : s.on} disabled={s.disabled} onClick={() => (browses ? browse(s) : s.on ? undefined : s.pick())}>
                 <AgentIcon registry={store.agentRegistry(s.backend)} size={18} />
                 {s.badge ? <span className="model-picker-badge">{s.badge}</span> : null}
               </ToggleAction>
@@ -183,9 +222,9 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
             {openExtensions ? (
               <Action className="model-picker-agent model-picker-add" title={tr(adds === 'login' ? 'Add login profile' : 'Add agent')} aria-label={tr(adds === 'login' ? 'Add login profile' : 'Add agent')}
                 onClick={() => {
-                  const activeLogin = seats.find((s) => s.on)?.loginProfile ?? null
+                  const activeLogin = (browsed ?? onSeat)?.loginProfile ?? null
                   close()
-                  openExtensions(store.computer.id, adds === 'login' ? { section: 'logins', agent: backend, loginProfile: activeLogin } : { section: 'agents' })
+                  openExtensions(store.computer.id, adds === 'login' ? { section: 'logins', agent: list.backend, loginProfile: activeLogin } : { section: 'agents' })
                 }}>
                 <Icon name="plus" size={13} color="var(--secondary)" />
               </Action>
@@ -200,14 +239,14 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
                 <Icon name="magnifyingglass" size={12} color="var(--tertiary)" />
                 <FilterInput autoFocus placeholder={tr('Search models')} aria-label={tr('Search models')} />
                 {/* The agent's models are still coming from the computer; or asked for again. */}
-                {models.loading ? <Spinner size={12} /> : <IconButton title={models.failure ? 'Retry model list' : 'Refresh model list'} icon="arrow.clockwise" size={20} onClick={models.reload} />}
+                {list.models.loading ? <Spinner size={12} /> : <IconButton title={list.models.failure ? 'Retry model list' : 'Refresh model list'} icon="arrow.clockwise" size={20} onClick={list.models.reload} />}
               </label>
               <Results className="model-picker-list" aria-label={tr('Model')}>
                 {found.map((o, i) => (
                   <Fragment key={o.id}>
                     {o.provider && o.provider !== found[i - 1]?.provider ? <Text as="div" size="caption" tone="tertiary" truncate className="model-picker-provider">{o.provider}</Text> : null}
                     <Result value={o.id} aria-label={o.provider ? `${o.name}, ${o.provider}` : undefined} className="model-picker-row" disabled={o.id !== value && isTaken(o.id)} title={o.id !== value && isTaken(o.id) ? tr('Already in this list') : undefined}>
-                      <AgentIcon registry={store.agentRegistry(backend)} size={14} />
+                      <AgentIcon registry={store.agentRegistry(list.backend)} size={14} />
                       <Text size="callout" tone="text" truncate>{o.name}</Text>
                       {o.id === value ? check : null}
                       <span className="model-picker-space" />
@@ -223,16 +262,16 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
                     <Text size="caption" tone="tertiary">{tr('Model ID')}</Text>
                   </Result>
                 ) : null}
-                {models.loading || (found.length && listed) || custom ? null : (
+                {list.models.loading || (found.length && listed) || custom ? null : (
                   <Text as="div" size="caption" tone="tertiary" className="model-picker-empty">
-                    {tr(models.failure ?? (listed ? 'No results' : "This agent doesn't advertise a model list. Leave Default or enter a model ID."))}
+                    {tr(list.models.failure ?? (listed ? 'No results' : "This agent doesn't advertise a model list. Leave Default or enter a model ID."))}
                   </Text>
                 )}
               </Results>
             </FilterList>
             {/* Under the models, the effort: its name and level over a track of steps whose knob slides, the steps up
                 to it filled with a fine dot grid; then the model's other settings, each its name and a menu of values. */}
-            {effort && effort.values.length > 1 ? (
+            {effort && !browsed && effort.values.length > 1 ? (
               <div className="model-picker-effort">
                 <div className="model-picker-effort-head">
                   <Text size="caption" tone="secondary">{tr(effort.name)}</Text>
@@ -254,6 +293,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
               </DropdownMenu>
             ))}
             {optionsError ? <div className="model-picker-extra"><Text size="caption" tone="attention">{tr(optionsError)}</Text></div> : null}
+            {browsed ? <div className="model-picker-extra"><Text size="caption" tone="secondary">{tr('Pick a model to switch to {name}.').replaceAll('{name}', () => browsed.name)}</Text></div> : null}
             {children ? <div className="model-picker-extra">{children}</div> : null}
           </div>
         </div>

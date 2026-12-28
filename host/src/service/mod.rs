@@ -7,18 +7,19 @@
 //! through `spawn_blocking`.
 
 use anyhow::{Context, Result};
-use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 mod addresses;
 pub use addresses::{addresses, interface_addresses, is_tailscale, public_addresses};
 pub mod bind;
+mod keep_awake;
+pub use keep_awake::KeepAwake;
 
 #[cfg(unix)]
 mod unix;
@@ -152,57 +153,6 @@ pub fn lock_host() -> Result<std::fs::File> {
     fs2::FileExt::try_lock_exclusive(&file)
         .context("another codync-host is already running for this data directory")?;
     Ok(file)
-}
-
-/// Holds a sleep inhibitor while any bot is working.
-#[derive(Default)]
-pub struct KeepAwake(Option<Child>);
-
-impl KeepAwake {
-    pub fn set(&mut self, on: bool) {
-        match (on, self.0.is_some()) {
-            (true, false) => {
-                let pid = std::process::id().to_string();
-                let child = if cfg!(target_os = "macos") {
-                    Command::new("caffeinate").args(["-i", "-w", &pid]).stdout(Stdio::null()).spawn()
-                } else if cfg!(windows) {
-                    // The request lasts as long as the PowerShell holding it.
-                    let script = format!(
-                        "$k = Add-Type -Name P -Namespace W -PassThru -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern uint SetThreadExecutionState(uint f);'; $null = $k::SetThreadExecutionState(0x80000001); Wait-Process -Id {pid}"
-                    );
-                    let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-                    Command::new("powershell")
-                        .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &B64.encode(utf16)])
-                        .stdout(Stdio::null())
-                        .stderr(Stdio::null())
-                        .spawn()
-                } else {
-                    Command::new("systemd-inhibit")
-                        .args([
-                            "--what=sleep:idle",
-                            "--who=Codync",
-                            "--why=A bot is working or a routine is scheduled",
-                            "--mode=block",
-                            "sleep",
-                            "infinity",
-                        ])
-                        .stdout(Stdio::null())
-                        .stderr(Stdio::null())
-                        .spawn()
-                };
-                self.0 = child
-                    .map_err(|error| tracing::warn!(error = format!("{error:#}"), "can't keep the machine awake"))
-                    .ok();
-            }
-            (false, true) => {
-                if let Some(mut c) = self.0.take() {
-                    let _ = c.kill();
-                    let _ = c.wait();
-                }
-            }
-            _ => {}
-        }
-    }
 }
 
 pub fn host_name() -> String {

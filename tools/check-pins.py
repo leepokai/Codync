@@ -98,6 +98,7 @@ TOOLS = (
     Tool("google/osv-scanner", SECURITY, r"/osv-scanner/releases/download/v([\d.]+)/"),
     Tool("semgrep/semgrep", SECURITY, r"\bsemgrep==([\d.]+)"),
     Tool("zizmorcore/zizmor", SECURITY, r"\bzizmor==([\d.]+)"),
+    Tool("vercel-labs/agent-browser", "host/crates/browser/src/pins.json", r'"agentBrowser": "([\d.]+)"'),
     Tool("openai/codex", ".github/workflows/issue-triage.yml", r"\bcodex-version: ([\d.]+)", "rust-"),
 )
 

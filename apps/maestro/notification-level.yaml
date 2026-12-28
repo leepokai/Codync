@@ -82,10 +82,11 @@ onFlowComplete:
 - tapOn: "${output.bot.name}.*"
 - tapOn: "${output.bot.name}, view details"
 - tapOn: "Settings"
-- scrollUntilVisible:
-    element: "Notification level"
-    centerElement: true
-    timeout: 60000
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "Notification level"
+      LAST: "Follow device"
 - tapOn: "Follow device"
 - tapOn: "Important.*"
 - assertVisible: "Important"

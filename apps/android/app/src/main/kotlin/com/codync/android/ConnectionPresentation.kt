@@ -8,6 +8,7 @@ import com.codync.android.core.HostRoute
 import com.codync.android.core.LinkState
 import com.codync.android.core.Pairing
 import com.codync.android.core.VersionMismatch
+import com.codync.android.core.WebHost
 import com.codync.android.core.isTerminal
 import java.io.IOException
 
@@ -108,12 +109,11 @@ internal fun connectionDescription(state: AppState): String {
 
 /** Host of a private relay, or null when this is an official Codync cloud (those stay "Cloudflare"). */
 internal fun relayHost(cloud: String?): String? {
-    if (cloud.isNullOrBlank()) return null
-    val uri = runCatching { java.net.URI(cloud.trim()) }.getOrNull() ?: return null
-    // `URI.host` keeps an IPv6 address's brackets.
-    val name = uri.host?.lowercase() ?: return null
-    if ((name == "api.codync.dev" || name == "dev-api.codync.dev") && uri.port == -1) return null
-    return if (uri.port > 0) "$name:${uri.port}" else name
+    val host = cloud?.let(WebHost::of) ?: return null
+    if ((host.name == "api.codync.dev" || host.name == "dev-api.codync.dev") && host.port == null) return null
+    // `WebHost` drops an IPv6 address's brackets; the other clients keep them.
+    val shown = if (':' in host.name) "[${host.name}]" else host.name
+    return host.port?.let { "$shown:$it" } ?: shown
 }
 
 /** The route after a bot count in Computer management (iOS `RelayCopy.detailSuffix`). */

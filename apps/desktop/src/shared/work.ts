@@ -2,6 +2,7 @@
 // number of its threads take tasks from it. The chat shows one capsule above the composer; the bot's Details lists
 // the tasks. A thread is where a task is worked, with its own session (`threads.ts` reads its transcript).
 
+import { modeWaitsOf, type ModeWaits } from './agent-mode.ts'
 import { compactCount } from './compact-count.ts'
 import { parseDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
@@ -123,9 +124,9 @@ export interface WorkTask extends PlanFields {
   pinned?: boolean
   /** How its thread is approved: the mode it works in on the agent it runs on (its bot's threads', or that agent's
    * stand-in for it; null: the agent's default), which its model panel changes (`setThreadOptions`); `own` when it keeps
-   * any of its mode, Fast mode and compaction of its own rather than following its bot's threads. Undefined from an
-   * older host. */
-  permissions?: { mode: string | null; own: boolean }
+   * any of its mode, Fast mode and compaction of its own rather than following its bot's threads; `waits` while its
+   * running turn works in `mode` and another one, picked since, waits for the next. Undefined from an older host. */
+  permissions?: { mode: string | null; own: boolean; waits?: ModeWaits }
   /** Its thread's Fast mode and compaction as it works now, the rest of its model panel's footer; undefined from a host
    * before `hello.threadOptions`. */
   fastMode?: boolean
@@ -432,8 +433,9 @@ function cardOf(raw: unknown): Pick<WorkTask, 'card'> {
 /** A task's `permissions`, left out when absent or malformed (an older host). */
 function permissionsOf(raw: unknown): Pick<WorkTask, 'permissions'> {
   if (!raw || typeof raw !== 'object') return {}
-  const { mode, own } = raw as { mode?: unknown; own?: unknown }
-  return { permissions: { mode: typeof mode === 'string' && mode ? mode : null, own: own === true } }
+  const { mode, own, waits } = raw as { mode?: unknown; own?: unknown; waits?: unknown }
+  const waiting = modeWaitsOf(waits)
+  return { permissions: { mode: typeof mode === 'string' && mode ? mode : null, own: own === true, ...(waiting ? { waits: waiting } : {}) } }
 }
 
 /** A compaction threshold as the host sends it: a named one, or a size in tokens. */
@@ -724,7 +726,8 @@ export interface CapsuleLabel {
   /** What leads it: a task waits on the user (the text starts with that), some task works, or all of them wait. */
   mark: 'needsYou' | 'working' | 'waiting'
   text: string
-  /** When the one working task started: the capsule's time. Null when it counts tasks instead. */
+  /** Since when the one working task does what `text` says (`activeSince`, not the task's whole time): the capsule's
+   * time. Null when nothing of it runs right now, and when it counts tasks instead. */
   since: number | null
   /** The one task a thread has, which the capsule's Stop stops; null with none or several. */
   stops: WorkTask | null
@@ -741,7 +744,7 @@ export function capsuleLabel(work: WorkTask[], tr: Translate): CapsuleLabel | nu
   }
   if (stops && waiting.length === 0) {
     const what = phaseWords(stops) ?? stops.activity
-    return { mark: 'working', text: what ? tr(what) : stops.title, since: stops.startedAt, stops }
+    return { mark: 'working', text: what ? tr(what) : stops.title, since: stops.activeSince ?? null, stops }
   }
   return { mark: live.length ? 'working' : 'waiting', text: workCounts(work, tr), since: null, stops }
 }

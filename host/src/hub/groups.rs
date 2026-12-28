@@ -60,6 +60,10 @@ impl Hub {
             };
             if left {
                 crate::chat::group::chats::forget(self, &group, id);
+                if crate::chat::group::across::is_left_empty(&self.store, &group) {
+                    self.delete_bot(&group)?;
+                    continue;
+                }
                 self.emit_bot(&group);
             }
         }

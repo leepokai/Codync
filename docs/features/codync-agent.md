@@ -276,7 +276,7 @@ a channel of `Incoming`:
   there, and an agent the crate doesn't know counts as reading any. Three quirks are
   facts here too: `never_ends_refused_turns` (OpenCode before 2), `drops_servers` (OpenCode 2.x) and
   `answers_early_stops_late` (Kilo).
-- **Failures by kind**: `FailureKind` (`NotSetUp`, `Timeout`, `Exited`, `NoModel`, `ModeMissing`, `StartRace`) is a
+- **Failures by kind**: `FailureKind` (`NotSetUp`, `InstallFailed`, `Timeout`, `Exited`, `NoModel`, `ModeMissing`, `StartRace`) is a
   type so analytics count a failure without its text. `RpcError` carries the adapter's own category in one form
   whatever the adapter calls it (`data.errorKind`, as Codync's own adapters send Claude Code's and Codex's,
   CodeBuddy's `data.category`), kept only when it is an identifier. From those:
@@ -383,7 +383,7 @@ this: [a login that stops working](marketplace/stopped-login.md).
   work, for 30 s at most: models not reached are listed without settings (`settingsUnread`). Cursor lists them only through its own `cursor/list_available_models`, and names a variant
   `model[effort=high,fast=true]` (`cursor_variant`). `check_options` refuses a setting the model doesn't list. In
   the apps: [model selection](marketplace.md#model-selection).
-- **Fast mode** (`config.rs`): Claude's (`fast`) and Codex's (`fast-mode`) session option, a boolean or an on/off
+- **Fast mode** (`config.rs`): Claude’s `fast` or an adapter’s `fast-mode` session option, a boolean or an on/off
   select. `fast_mode_refusal` reads why the agent turned it off by itself, which Claude's adapter puts only in the
   option's description; `FastModeSupport` is what a bot's agent says about it. In the apps:
   [Fast mode](marketplace.md#fast-mode).
@@ -545,7 +545,7 @@ without a model turn. `session` starts it, does the handshake, runs the work and
 timeout. Two uses: the account's plan windows (`usage/codex.rs`) and `move_to_section`, which files a session in a
 named section of Codex's own apps (made when there is none; `false` from a Codex older than sections), used by
 `agent/bot/codex_section.rs`. A new session or fork joins **Codync** on its first streamed text, thought or tool
-call, with successful turn completion as a fallback. A resumed session stays where the user put it.
+call (or turn completion, retrying transient errors; [Codex](../upstream-agents/codex.md)). A resumed session stays where the user put it.
 
 ## Surviving a host restart
 

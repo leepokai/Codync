@@ -25,7 +25,7 @@ struct WorkCapsule: View {
                         .font(.subheadline)
                         .foregroundStyle(Palette.text)
                         .lineLimit(1)
-                    if let since = work.solo?.startedAt {
+                    if let since = work.capsuleSince {
                         Text(Date(milliseconds: since), style: .timer)
                             .font(.footnote.monospacedDigit())
                             .foregroundStyle(Palette.tertiary)

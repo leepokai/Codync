@@ -123,7 +123,10 @@ for raw in sys.stdin:
         lists = (params.get("capabilities") or {}).get("experimentalApi", False)
     elif method in ("thread/start", "thread/resume", "thread/fork"):
         result = {"thread": {"id": "t1", "turns": []}, "model": "gpt", "approvalPolicy": "on-request"}
-    elif method in ("model/list", "skills/list"):
+    elif method == "model/list":
+        result = {"data": [{"id": "gpt", "model": "gpt", "displayName": "GPT",
+                            "serviceTiers": [{"id": "priority", "name": "Fast"}]}]}
+    elif method == "skills/list":
         result = {"data": []}
     elif method.startswith(TERMINALS):
         if not lists:
@@ -134,6 +137,9 @@ for raw in sys.stdin:
             continue
         result = terminals(method.removeprefix(TERMINALS), params)
     elif method == "turn/start":
+        if params["input"][0].get("text") == "record speed":
+            with open("speed.json", "w", encoding="utf-8") as speed:
+                json.dump(params.get("serviceTierForTurn"), speed)
         result = {"turn": {"id": "turn-1", "status": "inProgress"}}
     write({"id": rid, "result": result})
     if method == "turn/start":

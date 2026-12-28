@@ -256,6 +256,9 @@ struct BotSettingsForm: View {
                               isOn: Binding(get: { draft.computer ?? false }, set: { draft.computer = $0 }))
                         .disabled(screen.computerUseImpossible && draft.computer != true)
                 }
+                if let browser = model.hello?.browser, !inDetails {
+                    BrowserSwitch(browser: browser, isOn: Binding(get: { draft.browser ?? false }, set: { draft.browser = $0 }))
+                }
                 // Only from a host that has it (its bots say).
                 if model.bots.values.contains(where: { $0.manageTeam != nil }) {
                     SwitchRow("Manage the team", detail: "Let this bot create bots and change any bot's setup, its own included. The bots it creates can too.",

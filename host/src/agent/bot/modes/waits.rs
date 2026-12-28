@@ -106,7 +106,7 @@ impl Actor {
     }
 
     /// The user picked the mode the running turn works in while another waited: the agent is asked for it again, since
-    /// the one that waited may be on its way into the turn (Codex's Default, in effect steps after it is asked for).
+    /// the one that waited may be on its way into the turn (Codex's Default, which its next step takes).
     async fn keep_mode(&mut self, sid: &str) {
         let Some(conn) = self.conn.as_ref().filter(|conn| !conn.turbo) else { return };
         let Some(modes) = conn.modes.get(sid) else { return };

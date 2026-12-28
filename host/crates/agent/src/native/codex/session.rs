@@ -24,8 +24,6 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 
 mod mid_turn;
 
-use mid_turn::MidTurn;
-
 /// A `session/cancel` this soon before its `session/prompt` was meant for it: the two cross on their way in.
 const CANCEL_CROSSING: Duration = Duration::from_secs(1);
 
@@ -75,8 +73,6 @@ pub struct Session {
     /// The running turn's id.
     turn: Mutex<Option<String>>,
     waiting: Mutex<Option<oneshot::Sender<Ended>>>,
-    /// A change of mode the running turn is taking.
-    mid_turn: Mutex<MidTurn>,
     cancelled: AtomicBool,
     /// When a cancel came with no turn running: the prompt it crossed with answers `cancelled`.
     early_cancel: Mutex<Option<Instant>>,
@@ -159,7 +155,6 @@ impl Session {
             changed: Mutex::default(),
             turn: Mutex::default(),
             waiting: Mutex::default(),
-            mid_turn: Mutex::default(),
             cancelled: AtomicBool::new(false),
             early_cancel: Mutex::default(),
             totals: Mutex::default(),
@@ -258,7 +253,6 @@ impl Session {
         }
         let (tx, rx) = oneshot::channel();
         self.cancelled.store(false, Ordering::Release);
-        *self.mid_turn.lock().await = MidTurn::default();
         *self.waiting.lock().await = Some(tx);
         let before = self.totals.lock().await.clone();
         #[cfg(unix)]
@@ -288,7 +282,6 @@ impl Session {
         }
         let ended = rx.await;
         self.turn.lock().await.take();
-        *self.mid_turn.lock().await = MidTurn::default();
         #[cfg(unix)]
         if self.cancelled.load(Ordering::Acquire)
             && let Some(kept) = &commands_before
@@ -566,14 +559,9 @@ impl Session {
     }
 
     async fn said(&self, reader: &mut Reader, line: Value) {
-        let mut answered = false;
-        if line["method"] == "thread/tokenUsage/updated" && line["params"]["threadId"] == *self.id {
-            let total = line["params"]["tokenUsage"]["total"].clone();
-            // Codex repeats the count with each reading of its limits.
-            let before = std::mem::replace(&mut *self.totals.lock().await, total.clone());
-            answered = before != total;
+        if line["method"] == "thread/tokenUsage/updated" {
+            *self.totals.lock().await = line["params"]["tokenUsage"]["total"].clone();
         }
-        self.note_step(&line, answered).await;
         // Before any request after this line is asked: Codex starts an MCP call before asking to approve it.
         self.mcp_calls.lock().await.saw(&line);
         if let Some(commands) = &self.commands

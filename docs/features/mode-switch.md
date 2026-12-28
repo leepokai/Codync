@@ -39,18 +39,18 @@ A side session in a group or a conversation follows the same code. Its row isn't
 
 ### Codex
 
-Codex changes one thing of a running turn: who reviews what it asks (`turn/settings/update`, from 0.170), which is all that Default and Auto review differ in. Its next step takes the new reviewer. The step under way keeps the old one, and so may a subagent. Every other pair differs in the sandbox or in whether it asks, so it waits for the next turn, as every switch does on an older Codex.
+Codex changes one thing of a running turn: who reviews what it asks (`turn/settings/update`, from 0.170), which is all that Default and Auto review differ in. A step (one answer of the model with the tools it calls) keeps the reviewer it began with, so the next one takes the new reviewer, and a subagent may keep the old one. Every other pair differs in the sandbox or in whether it asks, so it waits for the next turn, as every switch does on an older Codex.
 
 - **Default → Auto review** is in effect at once. Until the step under way ends, Codex may still ask the user: more careful than shown, never less.
-- **Auto review → Default** waits first. It is in effect once the model answered in a step that began after the switch, seen in the thread's token count. If a subagent has worked in the turn, it waits for the next turn, and one that starts later puts the turn back to waiting.
+- **Auto review → Default** is asked of Codex too, which asks the user from its next step, but it is said to wait for the next turn. Codex tells no client when a step begins or who reviews it, and one step can ask the model more than once, so its answers don't show it either: only the turn's end proves that nothing is reviewed for the user any more. *Stop and apply now* is the way to be sure at once.
 
-The adapter answers a switch the running turn doesn't have yet with `errorKind` `mode_next_turn`, which the host takes as waiting rather than as a failure, and sends `current_mode_update` when the turn gets it (`native/codex/session/mid_turn.rs`).
+The adapter answers a switch the running turn surely has only later with `errorKind` `mode_next_turn`, which the host takes as waiting rather than as a failure (`native/codex/session/mid_turn.rs`).
 
 Limits:
 
 - A mode picked while the turn is still starting, before Codex gave its id, waits for the next turn.
 - A Codex older than 0.170 was checked only as a scripted `app-server` that refuses the request.
-- Not verified on a real Codex: Auto review picked back before Default took, and a switch to Default between a step's end and the first item of the next. The adapter counts that next step as one with the new reviewer; whether Codex sets the reviewer when it asks the model or when a tool asks isn't known.
+- Not verified on a real Codex: Auto review picked back while Default waits.
 
 ## Stop and apply now
 
@@ -101,7 +101,7 @@ Whether a switch reaches the running turn, as each real agent did it in the upst
 | Antigravity (`agy` and the 1.6.2 registry build) | at once, but [Turbo](marketplace.md#agent-modes) at the next turn | default and Accept edits both ways |
 | OpenCode 2.6.7, oh-my-pi | at once | build (default) and Plan both ways |
 | Pi, Grok Build, DeepSeek Harness | at once | Codync's own *Ask me* and *Approve automatically*, which the host answers by; any other agent that lists no modes works the same way in the host, not run in the scenario |
-| Codex | Default to Auto review at once, back from the next step; any other pair at the next turn ([Codex](#codex)) | Default and Auto review both ways, Read-only with Auto review and with Full access both ways |
+| Codex | Default to Auto review at once; back, it asks from its next step and is said to wait for the next turn; any other pair at the next turn ([Codex](#codex)) | Default and Auto review both ways, Read-only with Auto review and with Full access both ways |
 | Hermes, Kilo 7.8.32 | next turn | each keeps its turn as it began |
 | Cline 3.0.77 | next turn | it answers a switch without using it, in later turns too: the host [opens a new session](#agents-that-keep-a-sessions-mode) |
 | Goose 1.64.0 | next turn | not told apart: both modes it offers ask |

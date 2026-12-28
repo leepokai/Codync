@@ -538,7 +538,7 @@ const WRITES = ["antigravity", "goose", "hermes", "omp", "opencode"];
 const JUDGED = { claude: ["auto"] };
 // Switches tried besides those from the agent's asking mode: Codex changes only who reviews.
 const ALSO = { codex: [["workspace", "auto"], ["auto", "workspace"]] };
-// Those the running turn takes from its next step: they wait first, and the second command comes a step later.
+// Those the running turn takes from its next step though the host says they wait: Codex never says when it has them.
 const NEXT_STEP = { codex: ["auto -> workspace"] };
 
 /** A mode picked while a turn runs: what the host says of it (in effect, or waiting for the next turn) is what the turn

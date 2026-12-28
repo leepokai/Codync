@@ -3,7 +3,7 @@ import { chmodSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { agents, api, attach, hostBinary, jsonLines, NO_STAND_INS, useEnglish } from './sandbox.ts'
 
-// Codex's running turn takes Auto review at once, and Default only once nothing of it is reviewed by Codex any more
+// Codex's running turn takes Auto review at once, and is said to be in Default only once it ended
 // (docs/features/mode-switch.md#codex). The bot runs on a scripted app-server that does what the lines of a message say
 // (host/crates/agent/tests/fixtures/codex_shell.py).
 const root = resolve(__dirname, '../../..')
@@ -74,32 +74,29 @@ test("Codex's running turn takes Auto review at once and Default once it asks th
     await expect.poll(reviewers).toEqual(['auto_review'])
     await expect(waits).toHaveCount(0)
 
-    // The step under way is still reviewed by Codex, so the turn isn't said to ask yet.
+    // The step under way is still reviewed by Codex, so the turn isn't said to ask.
     await pick('Default')
     await expect(waits).toContainText('Default applies from the next turn')
     await expect(permissions).toContainText('Auto review')
     await page.screenshot({ path: test.info().outputPath('codex-default-waits.png') })
 
-    // Picked back before Default took: Codex hears of it, and the turn stays in Auto review steps later.
+    // Picked back while Default waits: Codex hears of it.
     await pick('Auto review')
     await expect(waits).toHaveCount(0)
     await expect.poll(reviewers).toEqual(['auto_review', 'user', 'auto_review'])
-    await say('answer\nstart test\nanswer\nstart more')
-    await expect.poll(commands).toBe(3)
-    await expect(permissions).toContainText('Auto review')
-    await expect(waits).toHaveCount(0)
 
-    // Left to wait, Default is in effect once a step that began after the switch answered.
+    // Left to wait, Default waits however far the turn goes on.
     await pick('Default')
     await expect(waits).toContainText('Default applies from the next turn')
-    await say('answer\nstart last\nanswer')
-    await expect(permissions).toContainText('Default')
-    await expect(waits).toHaveCount(0)
+    await say('start test')
+    await expect.poll(commands).toBe(2)
+    await expect(waits).toContainText('Default applies from the next turn')
+    await expect(permissions).toContainText('Auto review')
 
     // Another sandbox waits for a new turn, and Stop and apply now goes on in it.
     await pick('Full access')
     await expect(waits).toContainText('Full access applies from the next turn')
-    await expect(permissions).toContainText('Default')
+    await expect(permissions).toContainText('Auto review')
     await page.screenshot({ path: test.info().outputPath('codex-full-access-waits.png') })
     await waits.getByRole('button', { name: 'Stop and apply now' }).click()
     await expect.poll(async () => (await history()).filter((e) => e.kind === 'agent' && e.data.final).at(-1)?.data.text, { timeout: 40_000 }).toBe('ok')

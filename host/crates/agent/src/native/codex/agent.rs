@@ -265,13 +265,6 @@ mod tests {
             answer["error"]["data"]["errorKind"].as_str().map_or(Ok(()), |kind| Err(kind.to_owned()))
         }
 
-        /// Has the running turn do what `text` says, until the thread is said to be in a mode: which.
-        async fn mode_after(&mut self, text: &str) -> String {
-            self.call("_session/steering", saying(text)).await;
-            let line = self.until(|line| line["params"]["update"]["sessionUpdate"] == "current_mode_update").await;
-            line["params"]["update"]["currentModeId"].as_str().unwrap_or_default().to_owned()
-        }
-
         /// What the client heard of background tasks since it last asked, each as its id and what became of it.
         fn told(&mut self) -> Vec<String> {
             let updates = std::mem::take(&mut self.updates);
@@ -386,19 +379,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_running_turn_takes_auto_review_at_once_and_default_from_a_later_step() {
+    async fn a_running_turn_takes_auto_review_at_once_and_is_said_to_ask_only_at_the_next() {
         let next_turn = Err(crate::acp::MODE_NEXT_TURN.to_owned());
         let mut host = working_in_default("").await;
         assert_eq!(host.mode("agent").await, Ok(()));
         for mode in ["read-only", "agent-full-access", "workspace"] {
             assert_eq!(host.mode(mode).await, next_turn, "{mode}");
         }
-        assert_eq!(host.mode_after("answer\nstart test\nanswer").await, "workspace");
-        assert_eq!(host.mode_after("silent helper").await, "agent", "a subagent may still be reviewed by Codex");
+        assert_eq!(host.mode("agent").await, Ok(()), "picked back before it took");
         let asked = std::fs::read_to_string(host.folder.join("reviewers.jsonl")).unwrap();
         let asked: Vec<Value> = asked.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
         let to = |reviewer| json!({"threadId": "t1", "turnId": "turn-1", "approvalsReviewer": reviewer});
-        assert_eq!(asked, [to("auto_review"), to("user")], "nothing is asked of Codex that it can't change");
+        assert_eq!(
+            asked,
+            [to("auto_review"), to("user"), to("auto_review")],
+            "nothing is asked of Codex that it can't change"
+        );
     }
 
     #[tokio::test]

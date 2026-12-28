@@ -177,10 +177,6 @@ impl Actor {
             modes.current = id.map(str::to_owned);
             if self.turn_session.as_deref() == Some(sid) {
                 self.publish_modes(sid);
-                // The running turn was not put in the picked mode, and may have come into it or left it by itself.
-                if self.turn.is_some() && !self.mode_is_set(Some(sid)) {
-                    self.note_mode_waits(None);
-                }
             }
         }
     }

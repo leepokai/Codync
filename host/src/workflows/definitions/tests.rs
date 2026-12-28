@@ -74,7 +74,7 @@ fn a_failed_upgrade_retries_without_losing_the_original_or_rotating_the_hook() {
     assert_eq!(store::published_hooks(&db).pop().unwrap().key, hook.key);
     assert_eq!(store::owner(&db, &personal).unwrap(), None);
     assert_eq!(store::list_owned(&db, "dev").unwrap().len(), 1);
-    assert!(store::list_owned(&db, "other").unwrap().is_empty());
+    assert_eq!(store::list_owned(&db, "other").unwrap(), Vec::<serde_json::Value>::new());
     db.with_immediate(|tx| {
         assert!(tx.query_row(
             "SELECT script_text='' AND strokes_json='[]' FROM workflows WHERE id=?1",
@@ -107,7 +107,7 @@ fn a_saved_script_and_its_canvas_survive_restart_restore_and_delete() {
     store::restore_saved(&db, &id, 3, &saved.graph, &saved.script, &saved.source).unwrap();
     assert_eq!(store::load(&db, &id).unwrap().unwrap().0["script"], script);
     store::remove(&db, &id).unwrap();
-    assert!(home.files().is_empty());
+    assert_eq!(home.files(), Vec::<PathBuf>::new());
 }
 
 #[test]
@@ -138,7 +138,7 @@ fn an_owner_cannot_redirect_a_save_into_another_folder() {
     for owner in ["dev", "other"] {
         assert!(store::create(&db, "Test", None, None, Some(owner)).is_err());
     }
-    assert!(store::list(&db).unwrap().is_empty());
+    assert_eq!(store::list(&db).unwrap(), Vec::<serde_json::Value>::new());
     assert!(fs::read_dir(other).unwrap().next().is_none());
 }
 
@@ -183,4 +183,40 @@ fn a_transaction_failure_after_publication_recovers_the_previous_script() {
     db.take_over().unwrap();
     assert_eq!(store::load(&db, &id).unwrap().unwrap(), old);
     assert_eq!(home.files().len(), 1);
+}
+
+#[test]
+fn a_conflicting_destination_pauses_only_that_workflow_and_never_changes_its_owner() {
+    let home = Home::new();
+    let db = home.open();
+    let first = store::create(&db, "Same", None, None, Some("missing")).unwrap();
+    let second = store::create(&db, "Same", None, None, None).unwrap();
+    let file = home.folder().join(format!("{first}.js"));
+    let prior = store::load(&db, &first).unwrap().unwrap();
+    let node = &prior.1.nodes[0];
+    db.with_immediate(|tx| {
+        tx.execute("DELETE FROM workflow_files WHERE workflow_id=?1", [&first])?;
+        tx.execute("UPDATE workflows SET script_text=?2 WHERE id=?1", [&first, prior.0["script"].as_str().unwrap()])?;
+        tx.execute(
+            "UPDATE workflow_nodes SET fields_json=?2,x=?3,y=?4 WHERE workflow_id=?1",
+            rusqlite::params![first, serde_json::to_string(&node.fields)?, node.at.x, node.at.y],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    db.kv_set("schema", "26").unwrap();
+    fs::write(&file, "keep me").unwrap();
+    db.take_over().unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "keep me");
+    assert!(store::load(&db, &first).is_err());
+    assert!(store::load(&db, &second).unwrap().unwrap().0["enabled"].as_bool().unwrap());
+    assert_eq!(store::list_owned(&db, "missing").unwrap()[0]["enabled"], false);
+    fs::rename(&file, home.0.join("held.js")).unwrap();
+    db.take_over().unwrap();
+    assert_eq!(store::owner(&db, &first).unwrap().as_deref(), Some("missing"));
+    assert_eq!(store::owner(&db, &second).unwrap(), None);
+    let restored = store::load(&db, &first).unwrap().unwrap();
+    assert_eq!(restored.0["enabled"], false);
+    assert_eq!(restored.1, prior.1);
+    assert_eq!(store::versions(&db, &first).unwrap().len(), 1);
 }

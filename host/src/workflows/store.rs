@@ -319,19 +319,17 @@ pub fn clear_bot(store: &Store, bot: &str) -> Result<Vec<String>> {
         )?;
         let now = now_ms();
         for id in &ids {
-            {
-                let mut def = definitions::read(tx, id)?;
-                for node in &mut def.graph.nodes {
-                    if node_bot(node) == Some(bot) {
-                        node.fields.remove("botId");
-                    }
+            let mut def = definitions::read(tx, id)?;
+            for node in &mut def.graph.nodes {
+                if node_bot(node) == Some(bot) {
+                    node.fields.remove("botId");
                 }
-                if def.source == "graph" {
-                    let title: String = tx.query_row("SELECT title FROM workflows WHERE id=?1", [id], |r| r.get(0))?;
-                    def.script = super::script::generate(&title, &def.graph);
-                }
-                definitions::write(tx, id, &def)?;
             }
+            if def.source == "graph" {
+                let title: String = tx.query_row("SELECT title FROM workflows WHERE id=?1", [id], |r| r.get(0))?;
+                def.script = super::script::generate(&title, &def.graph);
+            }
+            definitions::write(tx, id, &def)?;
             tx.execute(
                 "UPDATE workflows SET revision = revision + 1, updated_at = ?2 WHERE id = ?1",
                 params![id, now],
@@ -347,9 +345,8 @@ pub fn load(store: &Store, id: &str) -> Result<Option<(Value, Graph)>> {
 
 fn load_tx(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<Option<(Value, Graph)>> {
     let Some(mut summary) = metadata(tx, id)? else { return Ok(None) };
-    let Definition { graph, script, source } = definitions::read(tx, id)?;
+    let Definition { graph, script, .. } = definitions::read(tx, id)?;
     summary["script"] = script.into();
-    summary["source"] = source.into();
     Ok(Some((summary, graph)))
 }
 
@@ -577,25 +574,21 @@ fn write_graph(
 ) -> Result<()> {
     let source = tx.query_row("SELECT source FROM workflows WHERE id=?1", [id], |r| r.get(0))?;
     definitions::write(tx, id, &Definition { graph: graph.clone(), script: script.to_owned(), source })?;
-    let keep: Vec<String> = graph.nodes.iter().map(|n| n.id.clone()).collect();
-    tx.execute("DELETE FROM workflow_webhook_secrets WHERE workflow_id = ?1 AND node_id NOT IN (SELECT value FROM json_each(?2))", params![id, serde_json::to_string(&keep)?])?;
+    let keep = serde_json::to_string(&graph.nodes.iter().map(|n| &n.id).collect::<Vec<_>>())?;
+    tx.execute("DELETE FROM workflow_webhook_secrets WHERE workflow_id = ?1 AND node_id NOT IN (SELECT value FROM json_each(?2))", params![id, keep])?;
     tx.execute(
         "DELETE FROM workflow_triggers WHERE workflow_id = ?1 AND node_id NOT IN (SELECT value FROM json_each(?2))",
-        params![id, serde_json::to_string(&keep)?],
+        params![id, keep],
     )?;
-    tx.execute("DELETE FROM workflow_edges WHERE workflow_id = ?1", [id])?;
-    tx.execute(
-        "DELETE FROM workflow_nodes WHERE workflow_id = ?1 AND node_id NOT IN (SELECT value FROM json_each(?2))",
-        params![id, serde_json::to_string(&keep)?],
-    )?;
+    tx.execute("DELETE FROM workflow_nodes WHERE workflow_id=?1", [id])?;
     for (position, node) in graph.nodes.iter().enumerate() {
         let bot = node_bot(node);
         if bot.is_some() || node.kind == NodeKind::Trigger {
-            tx.execute("INSERT INTO workflow_nodes(workflow_id,node_id,position,kind,bot_id,x,y,locked,fields_json)
-                VALUES(?1,?2,?3,?4,?5,0,0,0,'{}') ON CONFLICT(workflow_id,node_id) DO UPDATE SET position=?3,kind=?4,bot_id=?5",
-                params![id,node.id,i64::try_from(position)?,node.kind.as_str(),bot])?;
-        } else {
-            tx.execute("DELETE FROM workflow_nodes WHERE workflow_id=?1 AND node_id=?2", params![id, node.id])?;
+            tx.execute(
+                "INSERT INTO workflow_nodes(workflow_id,node_id,position,kind,bot_id,x,y,locked,fields_json)
+                VALUES(?1,?2,?3,?4,?5,0,0,0,'{}')",
+                params![id, node.id, i64::try_from(position)?, node.kind.as_str(), bot],
+            )?;
         }
         if node.kind == NodeKind::Trigger {
             sync_trigger(tx, id, node, now, kept_due)?;

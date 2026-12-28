@@ -1,0 +1,35 @@
+[package]
+name = "codync-browser"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+description = "A browser a coding agent drives: Chrome for Testing on a private pipe, shared by agent-browser and a live view"
+license = "Apache-2.0"
+# Built only as part of the host.
+publish = false
+
+[dependencies]
+anyhow = "1.0.104"
+futures-util = "0.3"
+getrandom = "0.4"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1.0.151", features = ["raw_value"] }
+sha2 = "0.11.0"
+tokio = { version = "1.53.1", features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
+tokio-tungstenite = "0.29"
+tracing = "0.1.44"
+uuid = { version = "1.26.1", features = ["v4"] }
+zip = { version = "9.2.0", default-features = false, features = ["deflate"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation"] }
+
+[dev-dependencies]
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "test-util"] }
+
+[lints]
+workspace = true

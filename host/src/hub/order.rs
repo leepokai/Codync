@@ -70,7 +70,7 @@ impl Hub {
 
     /// A new bot goes on top once the user has arranged the roster; until then it stays at 0,
     /// so recent activity keeps ordering everything.
-    pub(super) fn new_bot_position(&self) -> Result<i64> {
+    pub(crate) fn new_bot_position(&self) -> Result<i64> {
         let bots = self.store.bots()?;
         let arranged = bots.iter().any(|b| !b.deleted && b.config.position != 0);
         Ok(if arranged { top_position(&bots, None).unwrap_or(0) - 1 } else { 0 })

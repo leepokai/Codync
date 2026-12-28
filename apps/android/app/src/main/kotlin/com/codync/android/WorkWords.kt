@@ -30,7 +30,8 @@ internal data class CapsuleLabel(
     /** Its mark, as a task's: one needs the user, else one works, else they all wait. */
     val mark: WorkStatus,
     val text: String,
-    /** When the one working task started: the capsule's time. Null when it counts tasks instead. */
+    /** Since when the one working task does what [text] says ([WorkTask.activeSince], not the task's whole time): the
+     *  capsule's time. Null when nothing of it runs right now, and when it counts tasks instead. */
     val since: Long?,
     /** The one task a thread has, which the capsule's Stop stops; null with none or several. */
     val stops: WorkTask?,
@@ -46,7 +47,7 @@ internal fun capsuleLabel(work: List<WorkTask>, tr: (String) -> String): Capsule
         live.any { it.status == WorkStatus.NeedsYou } ->
             CapsuleLabel(WorkStatus.NeedsYou, listOf(tr("Needs you"), workCounts(work, tr)).filter(String::isNotEmpty).joinToString(" · "), null, stops)
         stops != null && waiting == 0 ->
-            CapsuleLabel(WorkStatus.Working, (phaseWords(stops) ?: stops.activity.ifEmpty { null })?.let(tr) ?: stops.title, stops.startedAt, stops)
+            CapsuleLabel(WorkStatus.Working, (phaseWords(stops) ?: stops.activity.ifEmpty { null })?.let(tr) ?: stops.title, stops.activeSince, stops)
         else -> CapsuleLabel(if (live.isEmpty()) WorkStatus.Waiting else WorkStatus.Working, workCounts(work, tr), null, stops)
     }
 }

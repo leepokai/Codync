@@ -64,6 +64,8 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var skills: [String]
     /// The bot can see and operate the computer's desktop (the built-in `computer` tools).
     public var computer: Bool
+    /// The bot has a browser of its own on its computer (the built-in `browser` tools). Nil from an older host.
+    public var browser: Bool?
     /// The bot can create bots (which can too) and change any bot's setup (the built-in `manage` tools). Nil from an older host.
     public var manageTeam: Bool?
     /// Other computers in the user's networks list this bot and may message it. Nil from an older host.
@@ -140,6 +142,8 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// Where the running turn talks: the bot's own chat, or a group.
     public var workingChat: String?
     public var runningMode: String?
+    /// The running turn works in `runningMode` while the picked `mode` waits for the next one.
+    public var modeWaits: ModeWaits?
     /// The fallback it runs on; nil on its own agent.
     public var agentStep: AgentStep?
     /// Agents of its chain resting now.
@@ -370,6 +374,7 @@ extension Bot {
         connectors = try c.decodeIfPresent([String].self, forKey: .connectors) ?? []
         skills = try c.decodeIfPresent([String].self, forKey: .skills) ?? []
         computer = try c.decodeIfPresent(Bool.self, forKey: .computer) ?? false
+        browser = try c.decodeIfPresent(Bool.self, forKey: .browser)
         manageTeam = try c.decodeIfPresent(Bool.self, forKey: .manageTeam)
         offeredToNetwork = try c.decodeIfPresent(Bool.self, forKey: .offeredToNetwork)
         reachableByAssistants = try c.decodeIfPresent(Bool.self, forKey: .reachableByAssistants)
@@ -407,6 +412,7 @@ extension Bot {
         answering = (try? c.decodeIfPresent([Answering].self, forKey: .answering)) ?? []
         workingChat = try c.decodeIfPresent(String.self, forKey: .workingChat)
         runningMode = try c.decodeIfPresent(String.self, forKey: .runningMode)
+        modeWaits = try? c.decodeIfPresent(ModeWaits.self, forKey: .modeWaits)
         agentStep = try? c.decodeIfPresent(AgentStep.self, forKey: .agentStep)
         resting = (try? c.decodeIfPresent([AgentRest].self, forKey: .resting)) ?? []
         agentCommands = (try? c.decodeIfPresent([AgentCommand].self, forKey: .agentCommands)) ?? []

@@ -9,11 +9,13 @@ struct ModeMenu: View {
     @Binding var mode: String?
     /// The agent's model list; nil while it loads.
     let catalog: AgentModels?
+    /// What the agent calls `mode`, where its list may lack it.
+    var name: String?
     /// An outlined pill, as a settings row's value (`ChoicePicker`).
     var outlined = false
 
     var body: some View {
-        let (all, selected) = ModeChoice.choices(mode: mode, catalog: catalog)
+        let (all, selected) = ModeChoice.choices(mode: mode, catalog: catalog, name: name)
         DropdownMenu {
             all.map { choice in
                 MenuItem(choice.shownLabel, icon: choice.icon, selected: choice.id == selected.id, verbatim: true, detail: choice.shownNote) {
@@ -39,9 +41,11 @@ struct ModeValue: View {
     let mode: String?
     /// The bot's own agent's model list; nil while it loads.
     let catalog: AgentModels?
+    /// What the agent calls `mode`, where its list may lack it.
+    var name: String?
 
     var body: some View {
-        let selected = ModeChoice.choices(mode: mode, catalog: catalog).selected
+        let selected = ModeChoice.choices(mode: mode, catalog: catalog, name: name).selected
         PanelChipLabel(icon: selected.icon, value: selected.shownLabel, chevron: false)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(L10n.tr("Permissions"))

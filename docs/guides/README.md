@@ -6,6 +6,7 @@ description: Read to find the guide for a job such as building, testing, reviewi
 | When you | Read |
 |---|---|
 | Build, install, restart, run checks, release | [Development](development.md) |
+| Publish a second private iPhone install site | [iOS OTA mirror](ios-ota-mirror.md) |
 | Run Codync Dev beside production, or a worktree's sandbox | [Codync Dev](dev-app.md) |
 | Want faster builds in a new worktree | [Build cache](build-cache.md), [Xcode build cache](xcode-build-cache.md) |
 | Write or refactor code | [Clean code](clean-code.md), [host logging levels](logging.md) |
@@ -21,6 +22,7 @@ description: Read to find the guide for a job such as building, testing, reviewi
 | Ship app and host updates | [Updates](updates.md) |
 | Configure dev and main, or deploy the services | [Environments and deployment](environments-and-deployment.md) |
 | Add or change a page in `docs/` | [Writing docs](writing-docs.md) |
+| Write, change, finish or drop a plan | [Writing plans](writing-docs/plans.md) |
 | Change something users see (the codync.dev manual) | [User docs](user-docs.md) |
 | Add or change interface text | [Interface languages](localization.md) |
 | Style the desktop app | [Desktop styles](desktop-styles.md) |

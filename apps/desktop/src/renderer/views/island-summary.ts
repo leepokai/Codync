@@ -62,6 +62,8 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     backend: store.backendName(bot.backend),
     folder: folderName(bot, trNow),
     detail: botDetail(bot),
+    startedAt: bot.startedAt ?? null,
+    reply: bot.lastMessage && !bot.lastMine ? { text: bot.lastMessage, at: bot.lastAt } : null,
     steps: isWorking(bot)
       ? entries.filter((e) => e.kind === 'tool').slice(-STEPS).map((e) => ({ title: toolTitle(e.data, trNow) ?? (e.data.title || trNow('Use a tool')), kind: e.data.toolKind ?? 'other' }))
       : [],

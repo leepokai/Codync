@@ -4,6 +4,7 @@
 mod activity;
 mod analytics;
 mod avatar;
+pub(super) mod browser;
 mod buffer;
 mod chat;
 pub(super) mod computer_access;

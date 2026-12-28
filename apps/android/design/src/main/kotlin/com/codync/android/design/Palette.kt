@@ -23,6 +23,8 @@ object Palette {
     val bubbleAgent: Color @Composable @ReadOnlyComposable get() = pair(0xF0F0F0, 0x1C1C1C)
     /** The app's own ground in the glass over a page that needn't follow its theme (an artifact's): in the dark a step above [background], so the glass floats on a dark page too. */
     val glass: Color @Composable @ReadOnlyComposable get() = pair(0xFFFFFF, 0x1C1C1C)
+    /** Light glass's own ground: in the dark a step above the buttons that lie on it. */
+    val lightGlass: Color @Composable @ReadOnlyComposable get() = pair(0xFFFFFF, 0x262626)
     val bubbleUser: Color @Composable @ReadOnlyComposable get() = pair(0xE2E2E2, 0x363636)
     val border: Color @Composable @ReadOnlyComposable get() = pair(0xE6E6E6, 0x262626)
     val text: Color @Composable @ReadOnlyComposable get() = pair(0x141414, 0xF2F2F2)

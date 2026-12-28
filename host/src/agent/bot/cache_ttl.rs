@@ -174,6 +174,7 @@ impl Actor {
             cfg.fast_mode,
             cfg.connectors,
             cfg.computer,
+            cfg.browser,
             cfg.manage_team,
             crate::chat::context::epoch(store, cfg.owner(), session),
             compactions

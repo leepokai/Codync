@@ -4403,8 +4403,10 @@
   "The cache may be gone, so the summary may cost more.": "Кэш может истечь, и сжатие обойдётся дороже.",
   "Below {size}, a summary costs more than it saves.": "Ниже {size} сжатие стоит больше, чем экономит.",
   "Nothing to add": "Нечего добавить",
-  "1 more talk": "Ещё 1 разговор",
-  "{count} more talks": "Ещё разговоров: {count}",
+  "1 more round": "Ещё 1 раунд",
+  "{count} more rounds": "Ещё раундов: {count}",
+  "Collapse 1 round": "Свернуть 1 раунд",
+  "Collapse {count} rounds": "Свернуть раунды ({count})",
   "Carries the last round's record": "С записью прошлого раунда",
   "Carries the last {count} rounds' records": "С записями прошлых раундов: {count}",
   "Brief": "Задание",
@@ -4461,5 +4463,10 @@
   "Chrome needs system libraries this computer doesn't have. Codync's guide lists them.": "На этом компьютере нет системных библиотек, нужных Chrome. Их список есть в руководстве Codync.",
   "Chrome's own protection can't run on this computer. Codync's guide says how to allow it.": "Собственная защита Chrome не может работать на этом компьютере. Как её разрешить, описано в руководстве Codync.",
   "The browser didn't start.": "Браузер не запустился.",
-  "Look at the page": "Посмотреть на страницу"
+  "Look at the page": "Посмотреть на страницу",
+  "Stopping to apply the new permissions…": "Останавливаем, чтобы применить новые разрешения…",
+  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "Агент не смог возобновить свой сеанс, чтобы продолжить с новыми разрешениями, поэтому остановился здесь. Отправьте сообщение, чтобы продолжить.",
+  "{mode} applies from the next turn": "{mode} начнёт действовать со следующего хода",
+  "Stop and apply now": "Остановить и применить",
+  "Apply permissions now": "Применить права сейчас"
 }

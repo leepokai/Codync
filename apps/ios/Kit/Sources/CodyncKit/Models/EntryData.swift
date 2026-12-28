@@ -163,6 +163,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var task: TaskRef?
     /// user: the outside app that wrote it over MCP (host `work::external`).
     public var mcp: MCPSender?
+    /// notice in a manager's chat (`Created bot …`): the new bot, whose chat a tap opens (host 2.66.2+).
+    public var createdBotId: String?
     /// notice in a bot's chat (`Planning · …`, `Working from plan · …`): the plan thread a tap opens, by its task id.
     public var planThread: ThreadRef?
     /// user: the first message of a plan thread opened from the chat, with the chat's last messages it opened with

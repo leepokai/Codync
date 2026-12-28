@@ -51,6 +51,10 @@ pub(super) enum Input<'a> {
     Args(&'a Value),
 }
 
+fn allows_overlap(source: RunSource, definition: Option<&str>) -> bool {
+    source == RunSource::Manual && definition == Some("script")
+}
+
 pub(super) fn start(
     hub: &Hub,
     id: &str,
@@ -82,7 +86,7 @@ pub(super) fn start(
         if !enabled && source != RunSource::Manual {
             bail!("This workflow is paused");
         }
-        if summary["source"].as_str() != Some("script") && open_run(&hub.store, id)?.is_some() {
+        if !allows_overlap(source, summary["source"].as_str()) && open_run(&hub.store, id)?.is_some() {
             bail!("A run is already in progress");
         }
         let encoded;
@@ -1489,6 +1493,16 @@ mod tests {
     use super::*;
     use crate::analytics::tests::queued;
     use crate::workflows::script::tests::{body, canvas};
+
+    #[test]
+    fn only_an_explicit_script_run_can_overlap_an_open_run() {
+        assert!(allows_overlap(RunSource::Manual, Some("script")));
+        assert!(!allows_overlap(RunSource::Manual, Some("graph")));
+        for source in [RunSource::Schedule, RunSource::Webhook] {
+            assert!(!allows_overlap(source, Some("script")));
+            assert!(!allows_overlap(source, Some("graph")));
+        }
+    }
 
     /// A daily schedule `s` and a webhook `w`.
     fn triggers() -> [Node; 2] {

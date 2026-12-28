@@ -4,14 +4,13 @@
 //! restart asks for it again instead of twice.
 
 use super::turn::{self, Ready};
-use super::{Due, Turn, settle};
+use super::{Due, Heard, Turn, settle};
 use crate::access::stricter;
 use crate::analytics::{self, GroupTurned};
 use crate::chat::group::across::{Op, members};
 use crate::chat::group::{self, GroupTurn, chats};
-use crate::chat::rounds::Heard;
 use crate::chat::work::level;
-use crate::hub::{BotStatus, Hub};
+use crate::hub::{BotStatus, Hub, Runtime};
 use crate::store::rounds::Levels;
 use crate::store::{EntryKind, Lane, RemoteMember, now_ms};
 use anyhow::{Result, anyhow, ensure};
@@ -130,7 +129,7 @@ pub(super) async fn take(hub: &Arc<Hub>, page: &str, member: &RemoteMember, toke
     turn::started(hub, &mut turn, &member.id);
     let came = asked.comes_to(&mut turn).await;
     ensure!(!hub.routines.stopping(), "the host stops");
-    asked.shows(|r| *r = crate::hub::Runtime::default());
+    asked.shows(|r| *r = Runtime::default());
     let result = asked.over(came);
     turn::ended(hub, &member.id, &turn, &result, false);
     Ok(())
@@ -150,14 +149,17 @@ fn id(page: &str, side: &str, due: &Due) -> String {
 }
 
 impl Asked<'_> {
+    /// `args` with what names the turn.
+    fn named(&self, mut args: Value) -> Value {
+        (args["group"], args["bot"]) = (self.page.into(), self.member.bot.as_str().into());
+        args["id"] = self.id.as_str().into();
+        args
+    }
+
     /// Asks that computer `op` with `more` beside what names the turn, again for a while where it is away and `held`:
     /// it has the turn already. One whose answer got lost may have it.
     async fn call(&self, op: Op, more: Value, held: bool) -> Result<Value, Nothing> {
-        let mut args = more;
-        for (key, value) in members::about(self.page, self.member).as_object().into_iter().flatten() {
-            args[key] = value.clone();
-        }
-        args["id"] = self.id.as_str().into();
+        let args = self.named(more);
         let until = Instant::now() + GRACE;
         loop {
             let error = tokio::select! {
@@ -268,7 +270,7 @@ impl Asked<'_> {
     }
 
     /// How the side stands in the group's row.
-    fn shows(&self, change: impl FnOnce(&mut crate::hub::Runtime)) {
+    fn shows(&self, change: impl FnOnce(&mut Runtime)) {
         self.hub.set_runtime(&chats::id(self.page, &self.member.id), |r| {
             (r.status, r.lane) = (BotStatus::Working, Some(Lane::main(self.page)));
             r.started_at = r.started_at.or_else(|| Some(now_ms()));
@@ -278,7 +280,7 @@ impl Asked<'_> {
 
     /// The turn never began for `nothing`: the group says so.
     fn never(&self, nothing: &Nothing) {
-        self.shows(|r| *r = crate::hub::Runtime::default());
+        self.shows(|r| *r = Runtime::default());
         analytics::group_remote_turn(self.hub, nothing.outcome());
         match nothing {
             Nothing::Stopped => self.stops(),
@@ -317,9 +319,7 @@ impl Asked<'_> {
 
     /// The bot works on for nobody: its computer ends that too.
     fn stops(&self) {
-        let (hub, member, id) = (self.hub.clone(), self.member.clone(), self.id.clone());
-        let mut args = members::about(self.page, &member);
-        args["id"] = id.into();
+        let (hub, member, args) = (self.hub.clone(), self.member.clone(), self.named(json!({})));
         tokio::spawn(async move {
             if let Err(error) = members::call(&hub, &member, Op::Stop, args).await {
                 tracing::info!(error = format!("{error:#}"), "couldn't stop a turn on another computer");

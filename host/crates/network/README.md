@@ -26,7 +26,8 @@ standalone crate, and it reaches [coding agents' sessions](#coding-agents) too.
   network, or through NATs by hole punching. Only when no direct path exists does traffic go through a relay, which
   sees nothing but ciphertext.
 - **Your connector.** Pick how computers reach each other when they can't connect directly: iroh's public relays
-  (`public`, for trying it out), your own `iroh-relay` (a URL, and nothing of anyone else's), or no relay at all
+  (`public`, for trying it out), your own `iroh-relay` (a URL, and nothing of anyone else's:
+  a computer at another relay is reached directly, or connects to this one itself), or no relay at all
   (`private`: same network, Tailscale or a VPN).
 - **Invites, not accounts.** A computer joins with a one-time invite, good for an hour. No server decides who is
   in: the roster is a log of signed changes that every member keeps a copy of, and only the owner (the computer that

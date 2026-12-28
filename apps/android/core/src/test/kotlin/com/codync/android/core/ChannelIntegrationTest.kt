@@ -42,6 +42,7 @@ class ChannelIntegrationTest {
     private val cid = RelayCrypto.computerId(hostKey)
     private val pairBody = AtomicReference<JsonObject>()
     private val cancelled = AtomicReference<Long>()
+    private val ping = CompletableDeferred<String>()
 
     private fun computer(): Computer = Computer(cid, "Computer", hostKey.base64Url(), urls = listOf(server.url("/").toString()))
     private fun identity(): DeviceIdentity = DeviceIdentity(ByteArray(32) { 3 }, ByteArray(32) { 12 })
@@ -57,6 +58,7 @@ class ChannelIntegrationTest {
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val wire = Json.parseToJsonElement(text).jsonObject
+                if (wire.text("t") == "ping") { ping.complete(text); return }
                 if (wire.text("t") == "hello") {
                     assertEquals("2", wire.text("v"))
                     if (closeOnHello != null) { webSocket.close(closeOnHello, null); return }
@@ -255,6 +257,20 @@ class ChannelIntegrationTest {
         enqueueHost(closeOnHello = 4400)
         val closed = runCatching { withTimeout(5_000) { HostConnector.connect(computer(), identity()) } }.exceptionOrNull()
         assertEquals(VersionRefusal(null, null), (closed as VersionRefused).refusal)
+    }
+
+    @Test fun `returning to a retained relay probes it without waiting for the heartbeat`() = runBlocking {
+        enqueueHost(asRelay = true)
+        val previous = LocalCloud.allowed
+        LocalCloud.allowed = true
+        try {
+            val target = computer().copy(urls = emptyList(), cloud = server.url("/").toString())
+            val connected = withTimeout(5_000) { HostConnector.connect(target, identity()) }
+            try {
+                connected.probeRelay()
+                assertEquals("{\"t\":\"ping\"}", withTimeout(2_000) { ping.await() })
+            } finally { connected.close() }
+        } finally { LocalCloud.allowed = previous }
     }
 
     @Test fun `an unauthenticated direct LAN version refusal falls back to the relay on automatic route`() = runBlocking {

@@ -1,13 +1,12 @@
 //! Push via the Codync relay (it holds the APNs key; the host only holds opaque
 //! per-device tickets the relay issued to the phone).
 //!
-//! Alerts cover completion, input requests, and failures;
-//! none are sent while the phone app is connected (it's in the foreground).
+//! Only a phone that just acknowledged this conversation skips its alert.
 
 use crate::LockExt;
 use crate::hub::{BotStatus, Hub, Runtime};
 use crate::remote::crypto;
-use crate::store::{BotConfig, NotificationLevel};
+use crate::store::{BotConfig, NotificationLevel, PushTicket};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -359,6 +358,30 @@ fn audience(hub: &Hub, bot: &BotConfig) -> Audience {
     }
 }
 
+/// The apps send `markRead` for a visible chat. A silent socket must not keep that receipt alive.
+/// Keep even the quiet tickets in registration order for the relay's deduplication pass.
+fn recipients(
+    hub: &Hub,
+    bot: &str,
+    level: Option<NotificationLevel>,
+    kind: AlertKind,
+    source: AlertSource,
+) -> Vec<(PushTicket, Option<NotificationLevel>)> {
+    let tickets = hub.store.push_tickets();
+    let phones = hub.phone_clients.locked();
+    let now = tokio::time::Instant::now();
+    tickets
+        .into_iter()
+        .map(|ticket| {
+            let read = phones.get(&ticket.device_key).and_then(|phone| phone.read.as_ref());
+            let visible = read.is_some_and(|(id, at)| id == bot && now.duration_since(*at) < Duration::from_secs(10));
+            let effective = level.or(ticket.level).unwrap_or(NotificationLevel::All);
+            let ring = !visible && allows_alert(effective, kind, source);
+            (ticket, ring.then_some(effective))
+        })
+        .collect()
+}
+
 /// `bot` is the chat the alert opens; `from` is the member bot speaking when that chat is a group.
 #[expect(clippy::too_many_arguments, reason = "one alert's parts, each passed once by a handful of callers")]
 pub fn notify(
@@ -397,16 +420,9 @@ pub fn notify(
     }
     // Live only (no rev, so no catch-up replays it): a desktop app shows it if its user turned that on.
     let _ = hub.events.send(alert_event(bot, title, body, kind, source, level, link));
-    if hub.phone_connected() {
-        return;
-    }
     let Some(relay) = relay_url(hub) else { return };
-    let tickets = hub.store.push_tickets();
-    let recipient_level = |device| {
-        let effective = level.or(device).unwrap_or(NotificationLevel::All);
-        allows_alert(effective, kind, source).then_some(effective)
-    };
-    if !tickets.iter().any(|ticket| recipient_level(ticket.level).is_some()) {
+    let tickets = recipients(hub, &bot.id, level, kind, source);
+    if !tickets.iter().any(|(_, level)| level.is_some()) {
         return;
     }
     // The relay and APNs only see a generic line; the real one is sealed to each device (§6.7).
@@ -427,8 +443,8 @@ pub fn notify(
     let computer_id = hub.identity.computer_id();
     let mut notifications = Vec::new();
     let mut sent = Vec::new();
-    for t in tickets {
-        let Some(level) = recipient_level(t.level) else {
+    for (t, level) in tickets {
+        let Some(level) = level else {
             // Only the relay can identify multiple registrations of one phone. Preserve their
             // order so the latest wins and the host can retire older tickets at any level.
             notifications.push(json!({"ticket": t.ticket, "deduplicateOnly": true}));
@@ -701,6 +717,53 @@ mod tests {
 
     async fn next(pushes: &mut tokio::sync::mpsc::UnboundedReceiver<Value>) -> Value {
         tokio::time::timeout(Duration::from_secs(10), pushes.recv()).await.expect("in time").expect("pushed")
+    }
+
+    #[tokio::test]
+    async fn only_the_phone_that_just_read_this_chat_skips_its_push() {
+        use crate::api::{devices::Caller, dispatch, events_stream};
+
+        let hub = hub();
+        let mut pushes = relay(&hub).await;
+        let chat = bot("reading", "Chat", "/work");
+        hub.store.save_bot(&chat).expect("saved");
+        for key in ["one", "two"] {
+            hub.store.add_push_ticket(key, key, None, None, "Phone", None).expect("ticket");
+        }
+        let caller = Caller::Device { key: "one".into(), scopes: vec![crate::store::Scope::Control] };
+        let open = || events_stream(&hub, 0, Some("ios"), &caller).expect("events");
+        let first = open();
+        let second = open();
+        let read = async || {
+            dispatch(&hub, &caller, "markRead", json!({"botId": chat.id})).await.expect("read");
+        };
+        let alert = |bot: &BotConfig, kind| notify(&hub, bot, None, NAME, DONE, kind, AlertSource::Reply, None);
+        let both = |batch: Value| {
+            let notices = &batch["notifications"];
+            assert_eq!(notices[0]["ticket"], "one");
+            assert_eq!(notices[1]["ticket"], "two");
+            assert!(notices[0]["alert"].is_object() && notices[1]["alert"].is_object());
+        };
+        read().await;
+        drop(first);
+        alert(&chat, AlertKind::Done);
+        let batch = next(&mut pushes).await;
+        assert_eq!(batch["notifications"][0], json!({"ticket": "one", "deduplicateOnly": true}));
+        assert_eq!(batch["notifications"][1]["ticket"], "two");
+        assert!(batch["notifications"][1]["alert"].is_object());
+        alert(&bot("elsewhere", "Elsewhere", "/work"), AlertKind::Done);
+        both(next(&mut pushes).await);
+
+        // A half-open socket stays subscribed but sends no further receipts.
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(10)).await;
+        tokio::time::resume();
+        alert(&chat, AlertKind::NeedsInput);
+        both(next(&mut pushes).await);
+        read().await;
+        drop(second);
+        alert(&chat, AlertKind::Failed);
+        both(next(&mut pushes).await);
     }
 
     #[tokio::test]

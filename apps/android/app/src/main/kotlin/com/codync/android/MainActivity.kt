@@ -1,7 +1,10 @@
 package com.codync.android
 
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Bundle
+import android.os.Handler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -110,11 +113,26 @@ class MainActivity : ComponentActivity() {
         AppTouches.touched()
         return super.dispatchTouchEvent(event)
     }
+    private var watching: ConnectivityManager.NetworkCallback? = null
+
     override fun onStart() {
         super.onStart(); accounts.setForeground(true); Analytics.becameActive(applicationContext)
         lifecycleScope.launch { AppUpdates.refresh(applicationContext) }
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return
+        val path = DefaultNetwork(manager.activeNetwork?.networkHandle)
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                if (watching !== this || !path.changedTo(network.networkHandle)) return
+                for (store in accounts.stores.value) if (!store.state.value.loading) store.reconnect()
+            }
+            override fun onLost(network: Network) { path.lost(network.networkHandle) }
+        }
+        manager.registerDefaultNetworkCallback(callback, Handler(mainLooper))
+        watching = callback
     }
     override fun onStop() {
+        watching?.let { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(it) }
+        watching = null
         accounts.setForeground(false)
         // A rotation isn't a trip to the background.
         if (!isChangingConfigurations) Analytics.enteredBackground()

@@ -7,7 +7,6 @@ use anyhow::Result;
 use futures::{Stream, StreamExt, stream};
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use tokio_stream::wrappers::BroadcastStream;
 
 /// Entries a fresh client receives per bot before paging with `history`.
@@ -28,19 +27,25 @@ pub fn term_events(hub: &Hub, id: &str) -> Option<impl Stream<Item = Value> + Se
     Some(stream::iter(head).chain(live))
 }
 
-/// Counts a connected phone (pushes are held while one is connected) for as long as its stream lives.
-struct PhoneClientGuard(Arc<Hub>);
+/// Forget the phone's last read receipt as soon as its last stream closes.
+struct PhoneClientGuard(Arc<Hub>, String);
 
 impl PhoneClientGuard {
-    fn new(hub: Arc<Hub>) -> Self {
-        hub.phone_clients.fetch_add(1, Ordering::Relaxed);
-        Self(hub)
+    fn new(hub: Arc<Hub>, key: String) -> Self {
+        hub.phone_clients.locked().entry(key.clone()).or_default().streams += 1;
+        Self(hub, key)
     }
 }
 
 impl Drop for PhoneClientGuard {
     fn drop(&mut self) {
-        self.0.phone_clients.fetch_sub(1, Ordering::Relaxed);
+        let mut phones = self.0.phone_clients.locked();
+        if let Some(phone) = phones.get_mut(&self.1) {
+            phone.streams -= 1;
+            if phone.streams == 0 {
+                phones.remove(&self.1);
+            }
+        }
     }
 }
 
@@ -92,9 +97,9 @@ pub fn events_stream(
     let local = matches!(caller, Caller::Local);
     let key = caller.device_key().to_owned();
     let phone = matches!(client, Some("ios" | "android"));
-    let guard = Arc::new(phone.then(|| PhoneClientGuard::new(hub.clone())));
+    let guard = phone.then(|| PhoneClientGuard::new(hub.clone(), key.clone()));
     let tail = live.filter_map(move |msg| {
-        let _keep = guard.clone();
+        let _keep = &guard;
         let key = key.clone();
         async move {
             match msg {

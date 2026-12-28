@@ -13,7 +13,7 @@ use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{broadcast, watch};
@@ -38,6 +38,13 @@ mod validate;
 pub use dot::Dot;
 pub(crate) use patch::patched;
 pub(crate) use validate::validate;
+
+/// Event streams can overlap on reconnect. Only a recent read receipt is evidence of a chat on screen.
+#[derive(Default)]
+pub(crate) struct PhoneClient {
+    pub streams: usize,
+    pub read: Option<(String, tokio::time::Instant)>,
+}
 
 /// What a bot is doing right now (wire values: `idle` / `working` / `needsYou` / `failed`; a task's `Status` and a `Dot` use the same two words).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -234,7 +241,7 @@ pub struct Hub {
     runtime: Mutex<HashMap<String, Runtime>>,
     /// Bot → the status its Live Activities last heard (`outside_changed`).
     outside: Mutex<HashMap<String, BotStatus>>,
-    pub phone_clients: AtomicUsize,
+    pub(crate) phone_clients: Mutex<HashMap<String, PhoneClient>>,
     pub usage: Mutex<Usage>,
     /// An agent became wanted: its usage is read now, not at the next poll.
     pub usage_wake: tokio::sync::Notify,
@@ -326,7 +333,7 @@ impl Hub {
             bots: Mutex::default(),
             runtime: Mutex::default(),
             outside: Mutex::default(),
-            phone_clients: AtomicUsize::new(0),
+            phone_clients: Mutex::default(),
             usage: Mutex::default(),
             usage_wake: tokio::sync::Notify::new(),
             keep_awake: Mutex::default(),
@@ -903,7 +910,7 @@ impl Hub {
     }
 
     pub fn phone_connected(&self) -> bool {
-        self.phone_clients.load(Ordering::Relaxed) > 0
+        !self.phone_clients.locked().is_empty()
     }
 }
 

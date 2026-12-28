@@ -98,13 +98,19 @@ class EncryptedChannel internal constructor(
     private val mailboxUpdates = MutableSharedFlow<JsonObject>(extraBufferCapacity = 256)
     val mailbox = mailboxUpdates.asSharedFlow()
     @Volatile private var closed = false
+    private val probes = Channel<Unit>(Channel.CONFLATED)
+
+    /** Wake a retained relay socket immediately. Direct sockets have native WebSocket pings. */
+    fun probeRelay() {
+        if (route == HostRoute.Relay) probes.trySend(Unit)
+    }
 
     internal suspend fun start(): EncryptedChannel {
         scope.launch {
             try {
                 if (route == HostRoute.Direct) beginHandshake()
                 while (true) {
-                    val text = if (route == HostRoute.Relay) withTimeout(75_000) { socket.receive() } else socket.receive()
+                    val text = if (route == HostRoute.Relay) withTimeout(25_000) { socket.receive() } else socket.receive()
                     val wire = Json.parseToJsonElement(text).jsonObject
                     handle(wire)
                 }
@@ -123,7 +129,7 @@ class EncryptedChannel internal constructor(
         if (route == HostRoute.Relay) scope.launch {
             try {
                 while (true) {
-                    delay(30_000)
+                    kotlinx.coroutines.withTimeoutOrNull(10_000) { probes.receive() }
                     // The relay's auto-response requires these exact bytes.
                     writer.withLock { socket.send("{\"t\":\"ping\"}") }
                 }

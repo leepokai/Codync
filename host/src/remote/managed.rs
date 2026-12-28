@@ -22,7 +22,6 @@ use reqwest::Method;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 mod keeper_checks;
@@ -113,7 +112,7 @@ fn idle_time() -> Duration {
 }
 
 fn in_use(hub: &Hub) -> bool {
-    hub.busy() || hub.phone_clients.load(Ordering::Relaxed) > 0 || !hub.connected.locked().is_empty()
+    hub.busy() || hub.phone_connected() || !hub.connected.locked().is_empty()
 }
 
 /// A release the cloud wants this host on. `force` interrupts working bots (their sessions resume).
@@ -339,6 +338,7 @@ fn sleep_outcome(answer: &Result<Option<UpdateOrder>>) -> SleepOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::Ordering;
 
     #[test]
     fn updates_only_forward() {

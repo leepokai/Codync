@@ -36,7 +36,11 @@ extension BotStore {
         isActive = active
         if active {
             // Returning to the foreground must not interrupt a live call's sends.
-            if !hasBackgroundWork || streamTask == nil { restartStream() }
+            if !hasBackgroundWork || streamTask == nil {
+                restartStream()
+            } else if let channel = transport as? ChannelTransport {
+                Task { await channel.probe() }
+            }
         } else {
             stopIfIdle()
         }

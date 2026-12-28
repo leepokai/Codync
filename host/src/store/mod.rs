@@ -23,7 +23,7 @@ mod workspaces;
 pub use actions::{ActionRow, ActionState, Move};
 pub use archive::Archived;
 pub use bots::Badge;
-pub use devices::{Device, DeviceAccount, DeviceSource, Scope};
+pub use devices::{Device, DeviceAccount, DeviceSource, PushTicket, Scope};
 pub(crate) use durable::{Durable, Put, Reason, Unreadable, no_upgrade};
 pub use entries::INTERRUPTED;
 pub use limits::{Limit, LimitKey, Limits, Scale};

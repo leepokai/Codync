@@ -39,7 +39,9 @@ final class FakeSocket: ChannelSocket {
 
     func send(_ text: String) async throws { await toHost.push(text) }
     func receive() async throws -> String { try await toDevice.pop() }
-    func ping() async throws {}
+    func ping() async throws {
+        if case .relay = endpoint { await toHost.push(#"{"t":"ping"}"#) }
+    }
     func close(code: Int) {
         Task {
             await toDevice.close(code)
@@ -369,6 +371,24 @@ private func waitFor(_ states: AsyncStream<LinkState>, _ match: (LinkState) -> B
     let retry = try #require(await it2.next())
     if case .relay = retry.endpoint { Issue.record("direct only never dials the relay") }
     await second.shutdown()
+}
+
+@Test(.timeLimit(.minutes(1))) func aWakeProbesTheRelayAndANewGatewayRedialsOnTheSameInterface() async throws {
+    let (dial, sockets) = fakeDialer()
+    let t = testChannel(relayComputer(), dial: dial)
+    await t.start()
+    var it = sockets.makeAsyncIterator()
+    let first = try #require(await it.next())
+    await first.toDevice.push(#"{"t":"presence","online":false}"#)
+    #expect(await t.settled(within: .seconds(5)) == .hostOffline(lastSeen: nil))
+    await t.networkChanged(["wifi", "vpn"], gateways: [.hostPort(host: "one.example", port: .https)])
+    await t.networkChanged(["vpn", "wifi"], gateways: [.hostPort(host: "one.example", port: .https)])
+    await t.probe()
+    #expect(try await first.toHost.pop() == #"{"t":"ping"}"#)
+    await t.networkChanged(["vpn", "wifi"], gateways: [.hostPort(host: "two.example", port: .https)])
+    let second = try #require(await it.next())
+    #expect(first !== second)
+    await t.shutdown()
 }
 
 @Test(.timeLimit(.minutes(1))) func relayPresenceAndMailbox() async throws {

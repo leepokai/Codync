@@ -58,6 +58,7 @@ pub struct Device {
 /// A push ticket with the device's push key (§6.7) and account context.
 pub struct PushTicket {
     pub ticket: String,
+    pub device_key: String,
     pub push_key: Option<String>,
     pub ctx: Option<String>,
     /// The level the phone registered; `None`: everything.
@@ -258,11 +259,11 @@ impl Store {
 
     pub fn push_tickets(&self) -> Vec<PushTicket> {
         let c = self.db.locked();
-        let rows = c.prepare("SELECT ticket, push_key, ctx, level FROM push_tickets WHERE rowid IN (SELECT MAX(rowid) FROM push_tickets GROUP BY device_key) ORDER BY rowid").and_then(|mut st| {
+        let rows = c.prepare("SELECT ticket, push_key, ctx, level, device_key FROM push_tickets WHERE rowid IN (SELECT MAX(rowid) FROM push_tickets GROUP BY device_key) ORDER BY rowid").and_then(|mut st| {
             st.query_map([], |r| {
                 let level: Option<String> = r.get(3)?;
                 let level = level.and_then(|l| serde_json::from_value(l.into()).ok());
-                Ok(PushTicket { ticket: r.get(0)?, push_key: r.get(1)?, ctx: r.get(2)?, level })
+                Ok(PushTicket { ticket: r.get(0)?, push_key: r.get(1)?, ctx: r.get(2)?, level, device_key: r.get(4)? })
             })?
                 .collect::<rusqlite::Result<Vec<_>>>()
         });

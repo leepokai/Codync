@@ -58,10 +58,24 @@ internal suspend fun AppStore.awaitReachable(generation: Int) {
 /** The app is in front and the computer is reachable right now. */
 internal val AppStore.reachable: Boolean get() = foregroundState.value && state.value.actualConnection is LinkState.Ready
 
+/** Android immediately reports the current network. Only a switch or recovery calls for a new socket. */
+internal class DefaultNetwork(private var current: Long?) {
+    fun changedTo(next: Long): Boolean {
+        if (next == current) return false
+        current = next
+        return true
+    }
+
+    fun lost(previous: Long) {
+        if (current == previous) current = null
+    }
+}
+
 fun AppStore.setForeground(active: Boolean) {
     foreground = active
     foregroundState.value = active
     if (active && !state.value.loading) {
+        channel?.probeRelay()
         connect()
         acknowledgeVisible()
     }

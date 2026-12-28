@@ -31,6 +31,7 @@ import { RoutineNotice } from './RoutineNotice'
 import { Composer } from './Composer'
 import { QueuedMessages } from './QueuedMessages'
 import { WorkCapsule } from './WorkCapsule'
+import { PlanLimits } from './PlanLimits'
 import { fill } from '@shared/fill'
 import { outsideQueue, waitingMessages } from './queued-messages'
 import { ChatSidePanel, useSidePanel } from './ChatSidePanel'
@@ -182,6 +183,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
           // The artifact over the chat has its own box (two would both take the voice shortcut).
           <>
             <WorkCapsule botId={botId} open={openWork} />
+            <PlanLimits botId={botId} />
             <QueuedMessages botId={botId} restoreReply={setReplyTo} />
             <Composer
               botId={botId}

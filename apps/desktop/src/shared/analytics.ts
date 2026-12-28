@@ -189,6 +189,7 @@ export type AnalyticsEvent =
   /** A chat's `Planning · …` notice was clicked: whether its plan thread opened in the panel beside the chat (not once it is gone). */
   | { event: 'plan_notice_opened'; panel: boolean }
   | { event: 'needs_you_opened'; target: 'thread' | 'card' | 'no_card' }
+  | { event: 'plan_limits_shown' }
   | { event: 'voice_call_started'; engine: VoiceCallEngine }
   | { event: 'voice_call_quality'; engine: VoiceCallEngine; ready_ms?: number; reconnects: number; stuck: VoiceStuck; failure: VoiceFailure
       /** Gemini's Google Search was on; `searches`: answers with its suggestions (never the query). */

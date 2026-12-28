@@ -104,6 +104,7 @@ pub enum Event {
     PlanNoticeOpened,
     /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
     NeedsYouOpened,
+    PlanLimitsShown,
     BotCreated,
     BotUpdated,
     BotsReordered,
@@ -990,6 +991,7 @@ impl Event {
             Self::CreatedBotOpened => "created_bot_opened",
             Self::PlanNoticeOpened => "plan_notice_opened",
             Self::NeedsYouOpened => "needs_you_opened",
+            Self::PlanLimitsShown => "plan_limits_shown",
             Self::BotCreated => "bot_created",
             Self::BotUpdated => "bot_updated",
             Self::TurboLaunch => "turbo_launch",

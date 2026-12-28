@@ -126,17 +126,27 @@ async fn nothing_can_be_read_while_the_owner_is_away_and_all_of_it_once_it_is_ba
     two.adds(EntryKind::User, &json!({"text": "hello"}));
     two.reads("hello").await;
     two.reach("here").await;
-    // As far as the desk knows, the laptop's computer isn't there.
-    let laptop = two.laptop.network.slots()[0].node.id().to_string();
-    own_computers::have_for_test(&two.desk, &[]);
+    // Reach from anywhere is off on the desk, so it is in no account for now.
+    two.desk.store.kv_set("cloud_enabled", "false").unwrap();
     two.adds(EntryKind::User, &json!({"text": "meanwhile"}));
     two.reach("refused").await;
     assert_eq!(reading::since(&two.desk, 0).len(), 0);
     assert!(reading::history(&two.desk, &two.row(), i64::MAX, 5).await.is_err());
-    own_computers::have_for_test(&two.desk, &[&laptop]);
+    two.desk.store.kv_set("cloud_enabled", "true").unwrap();
     assert_eq!(reading::history(&two.desk, &two.row(), i64::MAX, 5).await.unwrap().len(), 3);
     two.laptop.network.slots()[0].node.shutdown().await;
     assert!(reading::history(&two.desk, &two.row(), i64::MAX, 5).await.is_err());
+    two.ends().await;
+}
+
+#[tokio::test]
+async fn nothing_of_it_is_left_once_the_owner_left_the_account() {
+    let two = Two::allowed().await;
+    two.adds(EntryKind::User, &json!({"text": "hello"}));
+    two.reads("hello").await;
+    own_computers::have_for_test(&two.desk, &[]);
+    assert!(rows(&two.desk.store).unwrap().is_empty());
+    assert_eq!(reading::since(&two.desk, 0).len(), 0);
     two.ends().await;
 }
 

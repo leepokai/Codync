@@ -261,6 +261,11 @@ fn loses(hub: &Hub, id: &str, reach: Reach) {
     }
 }
 
+/// The row `id` is gone: so is what was read of its group, also while a call to its owner still waits.
+pub fn forget(hub: &Hub, id: &str) {
+    hub.groups_elsewhere.0.locked().remove(id);
+}
+
 /// The messages after `since`, for an app that comes back.
 pub fn since(hub: &Hub, since: i64) -> Vec<Entry> {
     let all = hub.groups_elsewhere.0.locked();

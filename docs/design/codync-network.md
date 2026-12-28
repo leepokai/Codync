@@ -182,9 +182,12 @@ A computer in several networks runs one node per network, each with its own key,
   `op` does and who may. A computer from before calls can't read one and closes the stream with no answer, which
   the caller reads as "too old". A connection a letter finds stale stays open while calls run on it.
 - The receiving computer enforces the budget: a burst of 5 letters per pair of agents then one every 2 minutes, the
-  same words twice within 10 minutes refused. A chain's handoffs are counted, not capped (the 8-handoff cap went in
+  same words twice within 10 minutes refused. Another computer gets 100 over all its agents, then one every 15 seconds;
+  the rest wait in its outbox (`Later`). A chain's handoffs are counted, not capped (the 8-handoff cap went in
   0.6): the receiving app holds its own brake on rounds. Notices don't wake anyone. Letter ids make
   retries arrive once.
+- An answer to a request this computer sent passes its rules for 8 days (an app waits a week), or until one says how the
+  request ended. A computer that isn't a member may only ask to join, in at most 4 KiB; calls keep their own limits.
 - `reply_to` and `meta` carry collaboration modes (hand-off, review, broadcast) without changing the protocol.
 - Who can take a letter (`Reach`): a Codync bot (the host starts its turn), a Claude Code session (its inbox
   socket), a Codex thread (`codex queue`).

@@ -1,5 +1,6 @@
 //! One computer on the network: its iroh endpoint, its roster and the agents it offers.
 
+mod asked;
 mod calls;
 mod conns;
 mod directory;
@@ -84,10 +85,8 @@ struct Inner {
     rules: Mutex<Vec<Rule>>,
     /// What a sender no rule matches gets ([`Node::set_default_access`]).
     default_access: Mutex<rules::Access>,
-    /// Requests this computer sent, newest kept, those of the node before it among them ([`Node::still_asks`]): the
-    /// letter's id, the computer it went to and the agent here that sent it. That computer's answer to that agent
-    /// passes the rules.
-    asked: Mutex<VecDeque<(String, EndpointId, String)>>,
+    /// Requests this computer sent. That computer's answer to the agent that asked passes the rules.
+    asked: Mutex<asked::Requests>,
     outbox: Mutex<Vec<outbox::Queued>>,
     /// How the letters that waited went, newest kept ([`outbox`]).
     went: Mutex<VecDeque<(String, Went)>>,
@@ -423,7 +422,7 @@ impl Node {
         wire::check(&envelope)?;
         // A request, which an answer may come back to past the other computer's rules.
         if !local && envelope.wake && envelope.reply_to.is_none() {
-            remember(&mut locked(&self.inner.asked), (envelope.id.clone(), id, envelope.from.clone()), HEARD_MAX);
+            locked(&self.inner.asked).add(&envelope.id, id, &envelope.from, wire::now_ms());
         }
         let name = |id: &EndpointId| roster.as_ref().map_or_else(|| "this computer".into(), |r| r.name(id));
         let refused = |reason: String| Err(Refused { computer: name(&id), reason }.into());
@@ -484,7 +483,7 @@ impl Node {
     pub fn still_asks(&self, id: &str, from: &str, computer: &str) {
         // One that left the network answers nothing.
         if let Ok(peer) = self.inner.member(computer) {
-            remember(&mut locked(&self.inner.asked), (id.to_owned(), peer, from.to_owned()), HEARD_MAX);
+            locked(&self.inner.asked).add(id, peer, from, wire::now_ms());
         }
     }
 
@@ -532,7 +531,7 @@ impl Inner {
     /// the letter is for.
     pub(super) fn answers(&self, peer: EndpointId, envelope: &wire::Envelope) -> bool {
         let Some(id) = envelope.reply_to.as_deref() else { return false };
-        locked(&self.asked).iter().any(|(sent, to, by)| sent == id && *to == peer && *by == envelope.to)
+        locked(&self.asked).answers(id, peer, &envelope.to, wire::now_ms())
     }
 
     fn hops_of(&self, letter: &str) -> Option<u8> {

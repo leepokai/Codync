@@ -41,7 +41,8 @@ standalone crate, and it reaches [coding agents' sessions](#coding-agents) too.
 - **Quiet by design.** A message costs the receiving agent a turn, so nothing reaches an agent unless an agent sends
   it or someone asks who is around: no presence heartbeats, no status pushes. The receiving computer enforces budgets
   whatever the sender's agents were told: each pair of agents gets a burst of 5 messages and then one every 2
-  minutes, and the same words twice within 10 minutes are refused. A chain's handoffs (A asks B, B's answer makes A
+  minutes, and the same words twice within 10 minutes are refused. Each other computer gets a burst of 100 over all
+  its agents and then one every 15 seconds; what comes past it waits in its outbox. A chain's handoffs (A asks B, B's answer makes A
   ask C, …) are counted (`Letter::hops`), never capped: the receiving app holds its own brake on them. A sender's retry of a letter already taken is acknowledged, not delivered again.
 - **Letters wait.** A letter for a computer that is asleep waits in the sender's outbox for up to a day and goes
   out when that computer answers again, in the order they were sent; `Node::forget` takes one back before it goes, and
@@ -67,7 +68,7 @@ standalone crate, and it reaches [coding agents' sessions](#coding-agents) too.
   the app runs can be held to one, so a letter under a ceiling (its rule's or its own) to a session the network
   knocks on is refused. The answer to a request
   this computer sent still gets in, from the computer it asked and to the agent that asked, so a rule added
-  meanwhile doesn't strand it; under a ceiling (past a `deny` it comes in at `ask`) only to an agent the app runs.
+  meanwhile doesn't strand it (for 8 days, or until an answer that says how it ended); under a ceiling (past a `deny` it comes in at `ask`) only to an agent the app runs.
 - **A computer that moves says so.** When its addresses change (a laptop on another Wi-Fi), it signs where it is
   now into the roster and tells the others, so they find it without a restart.
 

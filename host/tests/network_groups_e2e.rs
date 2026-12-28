@@ -274,6 +274,26 @@ async fn a_group_goes_on_without_a_computer_that_is_off() {
     two.settles().await;
 }
 
+/// Reach from anywhere is switched off on the group's computer, which is in no account meanwhile: the bot hears nothing,
+/// stays in the group whatever is done there, and answers once it is on again.
+#[tokio::test]
+async fn a_bot_stays_in_the_group_while_the_cloud_is_switched_off() {
+    let two = Two::new().await;
+    script(&two.desk, &two.reviewer, &json!([{"when": "Back?", "say": "Back again."}]));
+    two.laptop.call("setCloud", json!({"enabled": false})).await;
+    two.laptop.call("updateBot", json!({"id": two.group, "name": "Crew 2"})).await;
+    two.say("@Reviewer Anyone?").await;
+    let why = "Only computers in your Codync account can share a group: sign in to the same account on both.";
+    two.notes(&format!("Reviewer couldn't answer here: {why}")).await;
+    two.settles().await;
+    assert_eq!(prompts(&two.desk, &two.reviewer), [""; 0]);
+
+    two.laptop.call("setCloud", json!({"enabled": true})).await;
+    two.say("@Reviewer Back?").await;
+    two.hears(REVIEWER, "Back again.").await;
+    two.settles().await;
+}
+
 /// The desk's user declines: the bot is out of the group again, and heard nothing said there.
 #[tokio::test]
 async fn a_bot_whose_user_declines_is_taken_out() {

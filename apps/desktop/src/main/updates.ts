@@ -11,16 +11,19 @@ import { updateFailure, type AppUpdateStage } from '../shared/update-failure'
 import { isMainEnvironment } from './account'
 import { identity } from './environment'
 import { prefs, type HostController } from './host-controller'
+import { isMacBuild } from '../shared/mac-release'
+import { MacDevProvider } from './mac-provider'
 
 const { autoUpdater } = electronUpdater
 
 /**
- * The app's own updates (electron-updater, GitHub releases; packaged `main` builds only, so a
+ * The app's own updates (electron-updater, GitHub for stable, signed R2 for distributed Dev, so a
  * local `dev` build never replaces itself with a release). Codync
  * coordinates its background services before the installer replaces the app: the host is
  * stopped first, and a restart marker makes the next launch reinstall it from the new bundle.
  */
-const enabled = app.isPackaged && isMainEnvironment()
+const macDev = app.isPackaged && process.platform === 'darwin' && identity.environment === 'dev' && isMacBuild(app.getVersion())
+const enabled = app.isPackaged && (isMainEnvironment() || macDev)
 const shipIt = `${identity.appId}.ShipIt`
 
 const bundlePath = () => join(app.getPath('exe'), '../../..')
@@ -99,7 +102,11 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
       if (process.platform === 'darwin') void shell.openPath(bundlePath())
     }
 
-    this.host.on('updateRequested', () => this.installRequested())
+    if (macDev) {
+      autoUpdater.setFeedURL({ provider: 'custom', updateProvider: MacDevProvider })
+      autoUpdater.allowDowngrade = false
+      autoUpdater.disableDifferentialDownload = true
+    } else this.host.on('updateRequested', () => this.installRequested())
     autoUpdater.autoDownload = false
     autoUpdater.autoInstallOnAppQuit = true
     autoUpdater.on('checking-for-update', () => this.set({ checking: true, error: null }))
@@ -189,10 +196,10 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     this.track({ event: 'app_update_failed', stage, error: updateFailure(error), manual: this.userInitiated || this.installWhenDownloaded })
   }
 
-  /** Checks daily; the minute of slack keeps the hourly timer from skipping a day. */
+  /** A minute of slack keeps the hourly timer from skipping a due check. */
   private scheduled() {
     if (!this.state.autoCheck || this.state.checking || this.state.staged) return
-    if (this.state.lastCheck && Date.now() - this.state.lastCheck < 24 * 3600_000 - 60_000) return
+    if (this.state.lastCheck && Date.now() - this.state.lastCheck < (macDev ? 1 : 24) * 3600_000 - 60_000) return
     this.userInitiated = false
     reportedByEvent(autoUpdater.checkForUpdates())
   }
@@ -228,8 +235,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
   }
 
   /**
-   * The release GitHub marks latest, which the release gate gives only to one the App Store's
-   * iPhone app works with (docs/reference/compatibility.md).
+   * Production follows GitHub latest. Distributed Dev follows its verified Mac feed.
    */
   private available(info: UpdateInfo) {
     this.checked({ availableVersion: info.version })

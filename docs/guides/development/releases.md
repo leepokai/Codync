@@ -49,6 +49,12 @@ The version is `dev`'s real one, the one `main` will release. A new cloud comput
 
 CI uploads with the R2 key `DEV_RELEASES_R2_KEY_ID` / `DEV_RELEASES_R2_SECRET`, which can write that bucket only ([secrets](../../reference/secrets.md)). Objects are `no-cache`, so a new build is served at once.
 
+### Dev Mac distribution
+
+On relevant `dev` pushes, `release-dev-macos.yml` signs, notarizes and staples the universal Dev app and DMG. Rerun all jobs to rebuild. The DMG, ZIP and SHA-256 files live at `https://dev-releases.codync.dev/macos/builds/<version>-dev.<run-id>.<attempt>/`. A conditional write to the signed `macos/latest.json` switches [the installer](https://dev-api.codync.dev/download/macos/Codync-Dev.dmg) and ZIP together. CI verifies the public installer and updates the previous build on a disposable Mac.
+
+The daily Dev Worker separately keeps three successful Mac builds. It verifies the signed history and protected files before pruning only those four assets from older builds after six hours. If the first upload failed before creating the tip, inspect orphaned assets before retrying.
+
 ### Dev host retention
 
 At 20:15 UTC daily (04:15 in Taipei), only the dev cloud Worker sweeps the dev bucket. It keeps the three most recently published distinct host versions by last asset upload time, including rebuilds, plus any older version referenced by latest. A tie at the cutoff keeps both. It deletes only the 18 known host files per expired version. Desktop builds and other keys are independent. No local scheduler is needed.

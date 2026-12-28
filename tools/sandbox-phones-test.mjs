@@ -6,6 +6,7 @@ import { basename, dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { computer, root, sandbox, skip } from './phone-stand-ins.mjs'
 import { phones } from './sandbox-phones.mjs'
+import { until } from './until.mjs'
 
 for (const [kind, { script, prefix }] of Object.entries(phones)) {
   const serial = { ios: 'UDID-NEW', android: 'emulator-5560' }[kind]
@@ -54,6 +55,25 @@ for (const [kind, { script, prefix }] of Object.entries(phones)) {
     }
   })
 }
+
+const onMac = { skip: process.platform !== 'darwin' && 'the refusal is a Mac\'s' }
+
+test("a Mac starts no emulator without a reason, and says where Android runs instead", onMac, () => {
+  const mac = computer()
+  const { status, stdout, stderr } = mac.run('tools/android-emulator.mjs', ['start', 'fix-x'], { CODYNC_ANDROID_HERE: ' ' })
+  assert.deepEqual([status, stdout, mac.on('android')], [1, '', []])
+  assert.match(stderr, /android-cloud\.mjs[^\n]*CODYNC_ANDROID_HERE=/)
+  const allowed = mac.run('tools/android-emulator.mjs', ['start', 'fix-x'], { CODYNC_ANDROID_HERE: 'the maintainer asked' })
+  assert.match(allowed.stderr, /the maintainer asked/)
+  assert.equal(allowed.stdout, 'emulator-5560\n')
+})
+
+test("an emulator a Mac was allowed closes by itself when its minutes are over", onMac, async () => {
+  const mac = computer()
+  assert.equal(mac.run('tools/android-emulator.mjs', ['start', 'fix-x', '--minutes=0.02'], { STAY: '1' }).status, 0)
+  await until(() => !mac.on('android').length, { timeout: 30_000, every: 50, what: 'the emulator closing' })
+  assert.deepEqual(mac.log('android'), ['made codync-fix-x', 'stopped emulator-5560'])
+})
 
 const a = { ios: { name: 'Codync a', serial: 'UDID-A', on: true }, android: { name: 'codync-a', serial: 'emulator-5554', on: true } }
 /** Beside sandbox a's phones: sandbox b's, and someone's own. */

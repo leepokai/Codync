@@ -561,6 +561,7 @@ pub async fn transcribe(store: &Store, p: Provider, model: &str, audio: &str) ->
             let req = access
                 .request(p, Method::POST, "/v1/audio/transcriptions")
                 .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
+                .timeout(TRANSCRIBE_TIMEOUT)
                 .body(body);
             send(access.name(p), req).await?["text"].as_str().unwrap_or_default().to_owned()
         }
@@ -753,6 +754,16 @@ mod tests {
         server::save(&store, Some(&url)).unwrap();
         let spoken = speak(&store, Provider::OpenAi, "tts-1", "alloy", "Hi").await.unwrap();
         assert_eq!(spoken["audio"], STANDARD.encode(r#"{"text":"hello"}"#));
+    }
+
+    #[tokio::test]
+    async fn a_long_recording_may_take_openai_longer_than_the_default_timeout() {
+        let (url, _) = serve(&[(40, 200, None)]).await;
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        keys::save(&store, Provider::OpenAi, "key").unwrap();
+        server::save(&store, Some(&url)).unwrap();
+        let heard = transcribe(&store, Provider::OpenAi, "whisper-1", &STANDARD.encode("wav")).await.unwrap();
+        assert_eq!(heard["text"], "hello");
     }
 
     #[tokio::test]

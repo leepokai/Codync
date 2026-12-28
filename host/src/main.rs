@@ -8,6 +8,7 @@ mod analytics_cli;
 mod api;
 mod ask;
 mod background;
+mod browser;
 mod chat;
 mod cloud_cli;
 mod command_words;
@@ -392,6 +393,13 @@ enum McpServer {
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
     },
+    /// The bot's own browser.
+    Browser {
+        #[arg(long)]
+        bot: String,
+        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        port: u16,
+    },
     /// See and operate this computer's desktop.
     Computer {
         #[arg(long)]
@@ -623,6 +631,7 @@ async fn host_main() -> Result<()> {
         Sub::Mcp { server: McpServer::Connectors { bot, port } } => {
             mcp::serve(bot, port, mcp::Server::Connectors).await
         }
+        Sub::Mcp { server: McpServer::Browser { bot, port } } => mcp::serve(bot, port, mcp::Server::Browser).await,
         Sub::Mcp { server: McpServer::Computer { bot, port } } => mcp::serve(bot, port, mcp::Server::Computer).await,
         Sub::Mcp { server: McpServer::Routines { bot, port } } => mcp::serve(bot, port, mcp::Server::Routines).await,
         Sub::Mcp { server: McpServer::Workflows { bot, port } } => mcp::serve(bot, port, mcp::Server::Workflows).await,

@@ -38,11 +38,11 @@ Choose **+** (**Set up a routine**) in the routine list, or press `n` in the ter
 
 Choose **Create routine** to save it (desktop: ⌘S or Ctrl+S; terminal UI: Ctrl+S). Open a routine from the list to change it, then choose **Save changes**.
 
-For a schedule, pick how often it repeats (**Hourly**, **Daily**, **Weekdays**, **Weekly**, or **Custom** for a five-field cron expression), the time and day, and a **Time zone**. New schedules start as Daily at 09:00 in your device's time zone. Under the fields, the host shows how it read the schedule and the next run.
+For a schedule, pick how often it repeats (**Hourly**, **Daily**, **Weekdays**, **Weekly**, or **Custom** for a five-field cron expression), the time and day, and a **Time zone**. New schedules start as Daily at 09:00 in your device's time zone. Under the fields, the host shows how it read the schedule and the next run. Common schedules read in the app's language; a less common cron expression, such as `0 9 * * 1,3` (Mondays and Wednesdays at 9:00), is described in English.
 
 In the terminal UI you type when it runs: `daily 09:00`, `weekdays 09:00`, `weekly mon 09:00`, `hourly :30`, `every 2h`, a date and time like `2026-11-02 14:30`, a cron expression, or `webhook`. Add a time zone at the end; Tab completes it.
 
-If the bot set up triggers the editor doesn't offer (a one-off time, an interval, several triggers), the editor keeps them as a third choice, shown with the routine's schedule (**Set by bot** in the desktop's picker), with the note "Set up by the bot. Pick Schedule or Webhook to replace it." They stay until you pick Schedule or Webhook instead.
+If the bot set up triggers the editor doesn't offer (a one-off time, an interval, several triggers), the editor keeps them as a third choice, shown with the routine's schedule (**Set by bot** in the desktop's picker), with the note "Set up by the bot. Pick Schedule or Webhook to replace it." They stay until you pick Schedule or Webhook instead. A one-off time is written on the clock of the computer the bot runs on, with its time zone, such as "Once at 2026-11-23 17:30 (CST)", even when your phone is in another zone.
 
 ## Triggers
 

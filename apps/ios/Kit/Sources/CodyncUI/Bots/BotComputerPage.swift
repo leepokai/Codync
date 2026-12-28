@@ -2,8 +2,8 @@ import CodyncKit
 import SwiftUI
 
 /// The details sheet's Computer page: the computer the bot runs on, its state and a live picture of its
-/// screen to watch the bot work, and whether the bot may use the computer; under it the user's other computers the
-/// bot could work on (`OtherComputersSection`).
+/// screen to watch the bot work, whether the bot may use the computer and whether it has a browser of its own; under it
+/// the user's other computers the bot could work on (`OtherComputersSection`).
 struct BotComputerPage: View {
     let botId: String
     @Environment(BotStore.self) private var model
@@ -20,6 +20,11 @@ struct BotComputerPage: View {
                           detail: screen.computerUseNote,
                           isOn: Binding(get: { bot.computer }, set: { model.setComputer(bot, $0) }))
                     .disabled(model.isOffline || (screen.computerUseImpossible && !bot.computer))
+                    .outlinedCard()
+            }
+            if let browser = model.hello?.browser, let bot = model.bots[botId] {
+                BrowserSwitch(browser: browser, bot: bot, isOn: Binding(get: { bot.browser == true }, set: { model.setBrowser(bot, $0) }))
+                    .disabled(model.isOffline)
                     .outlinedCard()
             }
             OtherComputersSection(botId: botId)

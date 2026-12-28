@@ -265,9 +265,11 @@ onFlowComplete:
     timeout: 10000
 # The stopped task is under Recent in the bot's details, where Try again takes it up again.
 - tapOn: "${output.bot.name}, view details"
-- scrollUntilVisible:
-    element: "Try again"
-    centerElement: true
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "Try again"
+      LAST: "Try again"
 - assertVisible: "Recent"
 - tapOn: "Try again"
 - scrollUntilVisible:
@@ -278,10 +280,11 @@ onFlowComplete:
 # busy emulator takes most of the default 20 s for the few it needs.
 - waitForAnimationToEnd
 - tapOn: "Settings"
-- scrollUntilVisible:
-    element: "Threads at once"
-    centerElement: true
-    timeout: 60000
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "Threads at once"
+      LAST: "Threads at once"
 # The number is typed in (a new bot would be Unlimited; this one is at 1).
 - runFlow:
     file: subflows/threads-at-once.yaml

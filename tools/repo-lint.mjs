@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { changedFiles } from './after-code-change/plan.mjs'
 import { docsLinks, docsPages, LINE_LIMIT, LONG_PAGES, TOKEN_LIMIT } from './docs-pages.mjs'
+import { docsPlans } from './docs-plans.mjs'
 import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
 import { interfaceText } from './interface-text.mjs'
 import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
@@ -41,6 +42,11 @@ export const CHECKS = [
     name: 'docs-links',
     run: (src) => docsLinks(src),
     message: 'Point the link or mention at the page and heading that hold the text now (a moved section: `git log -S"<its heading>" -- docs`), and give a page no other leads to a row in the table of the page above it (docs/guides/writing-docs.md).',
+  },
+  {
+    name: 'docs-plans',
+    run: (src) => docsPlans(src),
+    message: 'A plan has one shape: `status` and `updated` in its frontmatter, then the sections Goal, Decided, Parts, Open decisions and Not doing; built or dropped, it moves to docs/archive/. `node tools/docs-plans.mjs --new <name> "<Title>"` starts one, `--archive <name> built|dropped` moves one with its links, `--index` writes the lists (docs/guides/writing-docs/plans.md).',
   },
   {
     name: 'manual-map',
@@ -117,6 +123,11 @@ export const CHECKS = [
     name: 'maestro-rating-window',
     run: (src) => maestroRatingWindow(src),
     message: 'A Maestro flow that sends from the message box starts the iPhone app with the argument `"-reviewInvitationOff": true`: the App Store\'s rating window comes up after a few messages on that phone, whichever flow sent them, and covers what the flow taps next. `runFlow: subflows/bot-list.yaml` starts it so (docs/features/review-invitation.md#testing).',
+  },
+  {
+    name: 'maestro-centered-row',
+    run: (src) => maestroCenteredRows(src),
+    message: 'A Maestro flow scrolls down to a row of a bot\'s details with `runFlow: subflows/show-rows.yaml` (FIRST and LAST), not with `centerElement: true`: on the iPhone centering swipes on by 60% of the screen and can leave the row behind the page\'s pinned tabs, where the tap hits the tabs. Which rows it hits changes with the page\'s length (docs/guides/test-stack/maestro.md#writing-maestro-flows).',
   },
   {
     name: 'package-checks-off',
@@ -549,6 +560,22 @@ const maestroRatingWindow = (src) => src.list(['apps/maestro/**/*.yaml']).flatMa
   })
 })
 
+/** A centered scroll down in a bot's details, from the tap that opens them until they are closed or the flow goes back
+ * to the bots. */
+const maestroCenteredRows = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap((file) => {
+  const lines = src.read(file).split('\n')
+  let inDetails = false
+  return lines.flatMap((line, i) => {
+    if (/^\s*(-\s+tapOn|text):.*, view details/.test(line)) inDetails = true
+    else if (/^\s*(-\s+tapOn|text):.*Close details|^\s*(-\s+runFlow|file):.*bot-list\.yaml|^\s*-\s+launchApp\b/.test(line)) inDetails = false
+    const start = line.match(/^(\s*-\s+)scrollUntilVisible:/)
+    if (!inDetails || !start) return []
+    const block = under(lines, i, start[1].length)
+    const centered = block.some((b) => /^\s*centerElement:\s*true\b/.test(b)) && !block.some((b) => /^\s*direction:\s*["']?UP\b/.test(b))
+    return centered ? [`${file}:${i + 1}:${(block.find((b) => /^\s*element:/.test(b)) ?? line).trim()}`] : []
+  })
+})
+
 /** The tool tests and fixtures: the ones that build scratch repositories. */
 const TOOL_TESTS = ['tools/**/*-test.mjs', 'tools/**/*-test.py', 'tools/**/*-fixture.mjs']
 const GIT_CALL = /(?:execFileSync|spawnSync|spawn|execFile)\(\s*['"]git['"]|\[\s*['"]git['"]/
@@ -654,7 +681,7 @@ const source = (cwd, staged, base, description, branch) => {
     branch,
     /** What the change is compared with: the files that differ (deleted ones too), the path a file had at `base` before it
      * moved, whether it differs now, its text there when it does, and any text there; `undefined` for one it lacks.
-     * `lines`: each changed file with how many of its lines did. */
+     * `lines`: each changed file with how many of its lines did; `date`: the day it was committed. */
     base: base && {
       paths: () => [...differing().keys()],
       pathOf: (file) => differing().get(file) ?? file,
@@ -662,6 +689,7 @@ const source = (cwd, staged, base, description, branch) => {
       before: (file) => (differing().has(file) ? atBase(differing().get(file)) : undefined),
       read: (file) => atBase(file),
       lines: () => changedFiles(cwd, base),
+      date: () => git(['show', '-s', '--format=%cs', base]).trim(),
     },
     /**
      * `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. A `-P` pattern

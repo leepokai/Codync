@@ -28,6 +28,8 @@ export function WorkflowLocation({ location, move, fail }: {
     setBusy(true)
     try { await move(root) } catch (error) { fail(error) } finally { setBusy(false) }
   }
+  // eslint-disable-next-line interface/text -- literal destination path on disk, including the workflows directory name.
+  const destination = target ? target + '/.codync/' + location.file : 'workflows/' + location.file.split(/[\\/]/).pop()
   return <>
     <Action type="button" className="workflow-location" title={location.file} disabled={busy} onClick={() => void choose()}>
       <Text size="caption" tone="secondary" truncate>{location.project ?? tr('Link to project…')}</Text>
@@ -42,7 +44,7 @@ export function WorkflowLocation({ location, move, fail }: {
     </Dialog>
     <Dialog open={target !== undefined} title={tr('Move workflow')} onClose={() => setTarget(undefined)}
       actions={[{ title: 'Move workflow', action: () => { if (target !== undefined) void confirm(target) } }]}>
-      <Text>{target ? target + '/.codync/' + location.file : 'workflows/' + location.file.split(/[\\/]/).pop()}</Text>
+      <Text>{destination}</Text>
       <Text tone="secondary">{tr('Only this file moves. Codync won’t commit it to Git.')}</Text>
       <Text tone="secondary">{tr('Schedules and webhooks will pause until you enable this workflow again.')}</Text>
     </Dialog>

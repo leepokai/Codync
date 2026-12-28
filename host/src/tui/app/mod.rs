@@ -248,6 +248,8 @@ pub struct App {
     history_done: HashSet<String>,
     /// Groups another computer has whose newest messages are to be read.
     to_read: HashSet<String>,
+    /// Those being read, with the places of the messages that came or changed since they were asked for.
+    news: HashMap<String, HashSet<i64>>,
     /// A group here can take in bots of the user's other computers (`hello.groupsAcross`), and those it can.
     groups_across: bool,
     elsewhere: Vec<RemoteBot>,
@@ -383,6 +385,7 @@ impl App {
             answering: HashMap::new(),
             history_done: HashSet::new(),
             to_read: HashSet::new(),
+            news: HashMap::new(),
             groups_across: false,
             elsewhere: vec![],
             stream_since: 0,

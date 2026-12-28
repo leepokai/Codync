@@ -174,7 +174,7 @@ async fn it_reads_what_it_is_asked_however_much_was_said_since() {
     let log = line("the pasted log", "ask");
     let asked = json!({"text": "@Reviewer is it safe?",
         "replyTo": {"id": log.id, "author": "l", "text": "the pasted log"}});
-    rounds::user_says(&two.laptop, &two.cfg(), &asked).unwrap();
+    rounds::user_says(&two.laptop, &two.cfg(), &asked, None).unwrap();
     for n in 0..HISTORY_LINES {
         line(&format!("line {n}."), "allow");
     }

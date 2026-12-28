@@ -23,17 +23,17 @@ import com.codync.android.core.AgentModels
  * A model panel's bottom row (iOS `PanelMenus`, the desktop's footer): when the chat is summarized in the middle
  * ([CompactionPicker]) and the permissions at the right end ([ModeMenu], where [setMode] is given; a plan thread's
  * Read only, which is no choice: [readOnly]). While a fallback runs they are the bot's own settings, shown as they are
- * ([locked]: where they change). The running agent names its mode.
+ * ([locked]: where they change). The running agent names its mode; [modeName] is its word for one its list may lack.
  */
 @Composable internal fun PanelMenus(compaction: CompactionControl?, mode: String?, catalog: AgentModels?, setMode: ((String) -> Unit)?,
-    readOnly: Boolean = false, locked: String? = null) {
+    readOnly: Boolean = false, locked: String? = null, modeName: String? = null) {
     if (compaction == null && setMode == null && !readOnly) return
     Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         MiddleAndEnd({
             if (compaction != null) if (locked == null) CompactionPicker(compaction) else CompactionValue(compaction)
         }) {
             if (readOnly) ReadOnlyPermissions()
-            else if (setMode != null) if (locked == null) ModeMenu(mode, catalog, setMode = setMode) else ModeValue(mode, catalog)
+            else if (setMode != null) if (locked == null) ModeMenu(mode, catalog, name = modeName, setMode = setMode) else ModeValue(mode, catalog, modeName)
         }
         if (locked != null) Text(tr(locked), style = Type.caption, color = Palette.secondary)
     }

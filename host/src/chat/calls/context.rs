@@ -202,6 +202,7 @@ fn bot(hub: &Hub, cfg: &BotConfig) -> String {
         lines.push(format!("Skills: {}", cfg.skills.join(", ")));
     }
     lines.push(format!("Computer use: {}", if cfg.computer { "on" } else { "off" }));
+    lines.push(format!("Its own browser: {}", if cfg.browser { "on" } else { "off" }));
     let routines = hub.routines.list(&cfg.id);
     for r in routines["routines"].as_array().into_iter().flatten() {
         let when: Vec<&str> =
@@ -337,6 +338,7 @@ pub(crate) mod tests {
             kind: BotKind::Agent,
             members: vec![],
             conversation: None,
+            owned_by: None,
             name: name.into(),
             description: "Keeps the shop's site running".into(),
             avatar_color: "blue".into(),
@@ -372,6 +374,7 @@ pub(crate) mod tests {
             connectors: vec!["github".into()],
             skills: vec![],
             computer: false,
+            browser: false,
             manage_team: false,
             agent_messaging: false,
             offered_to_network: true,

@@ -44,9 +44,9 @@ pub fn answering(hub: &Hub, chat: &str) -> Option<FromGroup> {
     group_of(hub, &cfg, &hub.runtime(chat).lane?.chat)
 }
 
-/// Group `group`'s setup, when `group` is a group that is still there.
+/// Group `group`'s setup, when `group` is a group that is still there, on this computer.
 pub fn group(store: &Store, group: &str) -> Option<BotConfig> {
-    store.bot(group).ok().flatten().filter(|row| !row.deleted && row.config.is_group()).map(|row| row.config)
+    store.bot(group).ok().flatten().filter(|row| !row.deleted && row.config.is_group_here()).map(|row| row.config)
 }
 
 /// Group `group` as it is now, when it is there with `bot` in it.

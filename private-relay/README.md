@@ -6,7 +6,7 @@ It does not do accounts, routine webhooks, TURN, or push. Push stays on the exis
 
 ## Updating
 
-Update the relay before or together with the computers that use it. A host from 2.58.1 registers an X-Wing `boxKey` (1216 bytes); a relay from before 2.58.1 accepts only a 32-byte key, refuses the registration with 400, and those computers can't be reached through it until it is updated ([compatibility](../docs/reference/compatibility.md)).
+Update the relay before or together with the computers that use it. A host from 2.58.1 registers an X-Wing `boxKey` (1216 bytes); a relay from before 2.58.1 accepts only a 32-byte key, refuses the registration with 400, and those computers can't be reached through it until it is updated ([compatibility](../docs/reference/compatibility.md)). A relay from before 2.66.2 closes a device's connection after 200 messages or 8 MiB in 10 seconds, which cuts off files over about 4 MB sent from a phone.
 
 ## Run
 

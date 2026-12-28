@@ -418,8 +418,8 @@ impl Actor {
         detail: &str,
         action: &str,
     ) -> anyhow::Result<String> {
-        // Another computer's grant request belongs to no turn here: its card waits on its own.
-        let loose = crate::remote_work::requests::is_request(kind);
+        // Another computer's request belongs to no turn here: its card waits on its own.
+        let loose = crate::actions::is_request(kind);
         anyhow::ensure!(loose || self.turn.is_some(), "no turn is running, so nobody would wait on its approval card");
         let mut data = approval_card(title, detail);
         if let Some((server, name, icon)) = crate::actions::Kind::parse(kind).map(crate::actions::Kind::tool) {
@@ -447,7 +447,7 @@ impl Actor {
         Ok(card)
     }
 
-    /// A card that waits on no turn (another computer's grant request): it alerts the user, and makes an idle bot
+    /// A card that waits on no turn (another computer's request): it alerts the user, and makes an idle bot
     /// read Needs you until it is answered; a running turn goes on as it was.
     fn show_loose_card(&mut self, title: &str, data: Value, action: &str) -> anyhow::Result<String> {
         let idle = self.turn.is_none();

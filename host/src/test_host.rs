@@ -20,6 +20,12 @@ pub fn users_mcp_servers() -> bool {
     has("CODYNC_USER_MCP_SERVERS")
 }
 
+/// Whether the browser of bots is downloaded (230 MB) when a switch asks for it. A test's host says the download failed
+/// instead, unless the test is about the real one (`CODYNC_BROWSER_DOWNLOAD=on`); one already in its folder works.
+pub fn downloads_the_browser() -> bool {
+    has("CODYNC_BROWSER_DOWNLOAD")
+}
+
 /// Whether this host has what a test's host goes without: any other host does, a test's when `variable` is `on`.
 fn has(variable: &str) -> bool {
     std::env::var(variable).is_ok_and(|value| value == "on")

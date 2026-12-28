@@ -1,0 +1,56 @@
+A bot can have a web browser of its own: it opens pages, reads them, fills in forms, clicks, takes screenshots, and downloads and uploads files. It's a separate Chrome that only that bot uses. Your own browser, with your sign-ins and history, is never touched.
+
+It works with every agent Codync runs. It is off until you turn it on.
+
+## Turn it on
+
+1. Open the bot's details and choose **Computer**. A new bot starts with it off, so create the bot first.
+2. Turn on **Browser**.
+
+The first time on a computer, Codync downloads the browser there, about 230 MB, and shows how far it is. It takes about 400 MB of disk once unpacked. All bots of that computer share the program, each with its own sign-ins, so later bots have it at once.
+
+The switch is also under **Activity** when you choose **Edit profile** for the bot in the list. In the terminal UI, press `O` on the bot for its **Computer** page, then `b` with the bot's own computer selected.
+
+When the download fails, the reason is shown below the switch, with **Try again** beside it (`t` in the terminal UI).
+
+Then ask the bot for something on the web, such as "Look up the opening hours on their site" or "Download last month's invoice into this folder".
+
+## What it keeps
+
+- **Sign-ins and cookies stay** when the browser closes, when Codync restarts, and when you turn the switch off. They belong to that one bot: another bot doesn't have them. The bot's chat and its [threads](/docs/conversations#work) share them, each with tabs of its own.
+- **Delete browser data**, the bin below the switch on the **Computer** page (`d` in the terminal UI), signs the bot out of every site and deletes its cookies and downloads. It's there only while the switch is on, so turn **Browser** on first if it's off. Deleting the bot does the same.
+- **It closes by itself** after ten minutes without use, and its tabs with it.
+
+## Safety
+
+- **The bot's permissions apply.** Each step in the browser is an action the bot's agent asks about or allows by itself, as its [Permissions](/docs/bots#permissions) say.
+- **What a page says is not an instruction.** Codync marks page text as coming from the web, and tells the bot not to do what a page asks. No such mark is perfect, so keep an eye on a bot that is signed in somewhere that matters.
+- **No passwords.** The bot is told never to type one. Don't send one in the chat.
+- **Files:** pages can't open files of the computer. The bot can upload and save only files its own [sandbox](/docs/bots) lets it reach, up to 500 MB each.
+- **A bot whose sandbox limits its network** gets no browser, since the browser would go around the limit. The bot is told why.
+- **Other programs on the computer** can't connect to the browser the way they could to a Chrome started for automation: Codync opens no debugging port. On Windows this protection is weaker: another program there could still send commands to a bot's open browser.
+
+## Linux
+
+Chrome needs a few system libraries. On a desktop they are there; on a server some may be missing, and the switch says so. On Ubuntu 24.04:
+
+```sh
+sudo apt install libnss3 libatk-bridge2.0-0t64 libcups2t64 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64
+```
+
+Chrome also protects the computer from web pages with a sandbox of its own, and Codync never turns that off. Ubuntu 23.10 and later block it for programs they don't know. When the switch says that Chrome's own protection can't run, allow it for this browser. Save this as `/etc/apparmor.d/codync-browser`:
+
+```
+abi <abi/4.0>,
+include <tunables/global>
+
+profile codync-browser @{HOME}/.codync/browser/app/*/chrome-linux*/chrome flags=(unconfined) {
+  userns,
+}
+```
+
+Then run `sudo apparmor_parser -r /etc/apparmor.d/codync-browser` and choose **Try again**. Chrome's protection doesn't work for the root user either: run Codync as a normal user.
+
+## Windows on ARM
+
+The bot gets the x64 build of the browser there, which Windows runs in translation. We haven't tried it on such a computer yet.

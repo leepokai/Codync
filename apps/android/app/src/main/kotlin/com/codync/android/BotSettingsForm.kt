@@ -88,7 +88,7 @@ import androidx.compose.ui.semantics.semantics
         ProjectAgentSettingsCard(state, store, bot)
         CardSection("Activity", fold = "bot.activity") {
             notifyRow(state, draft, change)
-            if (!inDetails) computerUseRow(state, draft, change)
+            if (!inDetails) { computerUseRow(state, draft, change); browserRow(state, store, draft, change) }
             manageTeamRow(state, draft, change); reachRows(state, draft, change)
         }
         Plugins(state, draft, change) { viewingSkill = it }
@@ -224,6 +224,11 @@ private fun CardRows.computerUseRow(state: AppState, draft: BotDraft, change: (B
         SwitchRow("Use the computer", screen.computerUseNote(translator()), draft.computer, { change(draft.copy(computer = it)) },
             enabled = draft.computer || !screen.computerUseImpossible)
     }
+}
+
+private fun CardRows.browserRow(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit) {
+    val browser = browserState(state.hello) ?: return
+    row { BrowserSwitch(browser, null, store, true, draft.browser) { change(draft.copy(browser = it)) } }
 }
 
 // Only from a host that has it (its bots say).

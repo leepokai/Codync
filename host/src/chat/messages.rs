@@ -20,6 +20,7 @@ pub fn post(hub: &Arc<Hub>, cfg: &BotConfig, data: Value) -> Result<Entry> {
 /// [`post`]'s first half, `data` saved as the user's newest message in `cfg`'s chat: for a caller to whom a message
 /// that was never saved differs from one that was saved and not taken.
 pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
+    crate::chat::group::across::check_here(cfg)?;
     // `/side` is answered by a throwaway agent, not a turn of the bot's own: it isn't queued behind one. Only the
     // user's own typing in a bot's or group's chat: what the host, a call or a card passes on (`from`) and a thread's
     // messages (its brief, words that reopen it) are never a command.

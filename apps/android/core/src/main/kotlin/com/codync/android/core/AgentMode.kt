@@ -18,6 +18,13 @@ import kotlinx.serialization.Serializable
 }
 
 /**
+ * What a running turn still works in while the mode the user picked waits for the next turn ([Bot.modeWaits], a thread's
+ * [ThreadPermissions.waits]): [name] is the agent's own of the one it works in, [next] the id of the one that waits
+ * (null: the agent's default).
+ */
+@Serializable data class ModeWaits(val name: String, val next: String? = null)
+
+/**
  * A mode the permission control offers (iOS and the desktop's `ModeChoice`). [label] and [note] are the agent's words,
  * untranslated, unless [codync] (Codync's own Ask me / Approve automatically / Auto, to translate). An unlisted one only
  * shows what the bot runs in: picking it changes nothing.
@@ -53,15 +60,18 @@ data class ModeChoice(val id: String, val label: String, val note: String? = nul
          * them (for an agent without modes, Codync's Ask me and Approve automatically). A bot without a mode, or in Auto on
          * an agent that lacks it, works in the agent's default and asks: Ask me (an unlisted one where the list has none);
          * one in Codync's own the list lacks shows as that one, and an unsupported id as Not available. While the list loads ([catalog] null), only the current one.
+         * [name]: what the agent calls a mode its list may lack.
          */
-        fun choices(mode: String?, catalog: AgentModels?): Pair<List<ModeChoice>, ModeChoice> {
+        fun choices(mode: String?, catalog: AgentModels?, name: String? = null): Pair<List<ModeChoice>, ModeChoice> {
             val modes = catalog?.modes
+            val named = if (mode == null || name == null) null else unlisted(mode, name, codync = false)
             if (modes == null) {
-                val current = when (mode) {
+                val own = when (mode) {
                     null -> askMe
                     AgentMode.AUTO -> unlisted(mode, "Auto", codync = true)
                     else -> unlisted(mode)
                 }
+                val current = if (own.codync) own else named ?: own
                 return listOf(current) to current
             }
             val all = modes.map { ModeChoice(it.id, it.name, it.description, codync = it.id == AgentMode.ASK || it.id == AgentMode.APPROVE_ALL) }
@@ -69,6 +79,7 @@ data class ModeChoice(val id: String, val label: String, val note: String? = nul
             val found = all.firstOrNull { it.id == mode } ?: all.firstOrNull { asks && it.id == AgentMode.ASK }
             if (found != null) return all to found
             val shown = if (asks) askMe else unlisted(mode)
+            if (!shown.codync && named != null) return all to named
             if (!shown.codync && all.any { !it.codync }) return all to unlisted(shown.id, "Not available", codync = true)
             return all + shown to shown
         }

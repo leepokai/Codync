@@ -17,9 +17,11 @@ onFlowComplete:
 - runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
 - tapOn: "${output.bot.name}, view details"
-- scrollUntilVisible:
-    element: "More actions for ${output.server}"
-    centerElement: true
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "More actions for ${output.server}"
+      LAST: "More actions for ${output.server}"
 # The ports give way, not the page: the row keeps its name and ⋯, and the Routines heading its + at the right edge.
 - extendedWaitUntil:
     visible: ".*:${output.port}.*"
@@ -31,9 +33,11 @@ onFlowComplete:
     element: "Settings"
     direction: UP
 - tapOn: "Settings"
-- scrollUntilVisible:
-    element: "Add project"
-    centerElement: true
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "Add project"
+      LAST: "Add project"
 - tapOn: "Add project"
 - extendedWaitUntil:
     visible: "Choose workspace"

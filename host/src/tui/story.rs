@@ -226,6 +226,11 @@ fn screens() -> Vec<Screen> {
                 "reason": "limit"}}, "resting": [{"backend": "claude", "until": 1_781_700_000_000_i64, "reason": "limit"}]}),
             ..page("a bot on its fallback", "quill", "")
         },
+        Screen {
+            with: json!({"status": "working", "mode": "auto", "runningMode": "bypassPermissions",
+                "modeWaits": {"name": "Bypass Permissions", "next": "auto"}}),
+            ..page("a mode that waits for the next turn", "quill", "")
+        },
         Screen { open: |app| app.on_msg(Msg::Online(false)), ..page("the computer away", "scout", "") },
         Screen { open: |app| app.bots.clear(), ..page("no bots yet", "scout", "") },
         Screen {

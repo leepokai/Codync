@@ -184,7 +184,7 @@ codync-network send terminal@desk hello          # delivered to terminal@desk
 codync-network send terminal@desk --notice "tests are green"
 codync-network promote laptop                    # the owner makes laptop an admin
 codync-network remove laptop [--cascade]         # out for good (--cascade: and whom it admitted)
-codync-network recover '<code>'                  # on another computer: it becomes the owner
+codync-network recover                           # on another computer: asks for the code; it becomes the owner
 codync-network rules deny '*@laptop' reviewer    # laptop's agents can't write to reviewer here
 codync-network rules allow lead@laptop reviewer --first   # except lead (the first match decides)
 codync-network rules ask '*@cloud' terminal      # cloud's letters to this terminal print as (ask); to a session agent

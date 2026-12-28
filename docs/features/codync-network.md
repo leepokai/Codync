@@ -19,7 +19,7 @@ codync-host network create [name] [--network home] [--connector public|private|h
 codync-host network invite [--network home]                                   # prints a one-time invite (1 h)
 codync-host network join '<invite>' [name] [--network …] [--connector …]      # on the other computer
 codync-host network                                                           # every network and who is around
-codync-host network peers | promote <computer> | remove <computer> [--cascade] | recover <code> | leave
+codync-host network peers | promote <computer> | remove <computer> [--cascade] | recover | leave
 ```
 
 `--network` names the network (by name or id) and may be left out while the computer is in only one; for `create`

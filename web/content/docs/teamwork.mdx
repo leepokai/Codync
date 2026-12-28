@@ -101,7 +101,7 @@ A computer can be in more than one network, for example `home` with your laptop 
 
 While a computer is in several networks, addresses name the network: `reviewer@desk.home`. A shorter `reviewer@desk` or `reviewer` still works when only one network has it.
 
-Prefer the command line? `codync-host network` does the same: `create [name] --network home`, `invite`, `join '<invite>' [name]`, `peers`, `promote <computer>`, `remove <computer> [--cascade]`, `recover <code>` and `leave`, each with `--network <name>` when the computer is in several. On a Mac where you installed the app from the disk image rather than with Homebrew, `codync-host` is inside the app: `/Applications/Codync.app/Contents/Resources/codync-host`.
+Prefer the command line? `codync-host network` does the same: `create [name] --network home`, `invite`, `join '<invite>' [name]`, `peers`, `promote <computer>`, `remove <computer> [--cascade]`, `recover` (it asks for the code) and `leave`, each with `--network <name>` when the computer is in several. On a Mac where you installed the app from the disk image rather than with Homebrew, `codync-host` is inside the app: `/Applications/Codync.app/Contents/Resources/codync-host`.
 
 Once your computers are in the network, nothing else changes for your bots. A bot lists the bots on your other computers along with its own, as `name@computer` (for example `reviewer@desk`), and asks them the same way. The bot answers in its conversation with the sender on its own computer, with that computer's approvals, and the answer comes back to the sender. Each computer keeps its own copy of the conversation, and the row in the chat names the bot and its computer. What you write in it only the bot on this computer reads.
 

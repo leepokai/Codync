@@ -3,7 +3,7 @@ description: Read when you change or call what tells a computer which others in 
 ---
 # Network keys: which computers are the user's own
 
-A [codync-network](../../features/codync-network.md) may hold somebody else's computer. The cloud tells a host which public keys belong to its own account's computers. The host lets only those share a group ([groups across computers](../../features/groups-across-computers.md#which-computers-are-the-users-own)); no app reads `own`.
+A [codync-network](../../features/codync-network.md) may hold somebody else's computer. The cloud tells a host which public keys belong to its own account's computers. The host lets only those share a group, and checks it at every call ([groups across computers](../../features/groups-across-computers.md#which-computers-are-the-users-own)); no app reads `own`.
 
 ## In the cloud
 
@@ -18,7 +18,7 @@ A [codync-network](../../features/codync-network.md) may hold somebody else's co
 
 - It sends its keys when it joins or leaves a network or one comes up, and with any state pull whose `mine` differs. While one of its networks isn't up it sends nothing, so the cloud keeps what it has. In no account, joining or leaving a network sends nothing; a state pull made there still does, and the cloud lists those keys to nobody until the computer is in an account.
 - A send that fails counts as `network_failed` with stage `own_keys`, stops nothing else, and is tried again with the next pull.
-- `account` is stored, so it holds while the cloud is unreachable, and is dropped when the account changes. A cloud that sends no `networkKeys` changes nothing.
+- `account` is stored, so it holds while the cloud is unreachable, and is dropped when the account changes. A cloud that sends no `networkKeys` changes nothing. When a key goes from the list, the groups that computer was let in with, their turns and the cards that wait for it go too.
 - `networkStatus` gives each computer of a network `own`: whether its key is on that list. It is `false` for this computer itself (`me`).
 
 ## Limits

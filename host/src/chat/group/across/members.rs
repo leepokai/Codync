@@ -2,7 +2,7 @@
 //! ([`invited`]), and what goes there when one is taken out ([`changed`], [`disbanded`]). Every call goes to the key the
 //! member was added with, and only while that computer is one of the user's own.
 
-use super::{Caller, NOT_OWN, Op, ask, peer};
+use super::{Caller, NOT_OWN, Op, ask, is_gone, peer};
 use crate::LockExt;
 use crate::analytics::{self, GroupMember};
 use crate::hub::Hub;
@@ -294,16 +294,18 @@ pub fn say(hub: &Hub, group: &str, text: &str) {
     hub.add_entry(&Lane::main(group), EntryKind::Notice, hub.store.max_turn(group), &data);
 }
 
-/// The members of `network`'s computers that are no longer in it leave their groups, all of them when this computer left
-/// it (`slot`: none).
-pub fn prune(hub: &Hub, network: &str, slot: Option<&Slot>) {
-    let there = |key: &str| slot.is_some_and(|slot| peer(slot, key).is_some());
+/// The members whose computer left the account or its network leave their groups.
+pub fn prune(hub: &Hub) {
     for group in hub.store.bots().unwrap_or_default().into_iter().filter(|row| !row.deleted).map(|row| row.config) {
-        for gone in group.remote_members.iter().filter(|m| m.network == network && !there(&m.key)) {
+        for gone in group.remote_members.iter().filter(|m| is_gone(hub, &m.network, &m.key)) {
             analytics::group_remote_member(hub, GroupMember::Removed);
             crate::chat::rounds::let_side_go(hub, &group.id, &gone.id);
             put(hub, &group.id, gone, None);
-            say(hub, &group.id, &format!("{} on {} left the network, so it was taken out.", gone.name, gone.computer));
+            say(
+                hub,
+                &group.id,
+                &format!("{} was taken out: {} left your account or the network.", gone.name, gone.computer),
+            );
         }
     }
 }

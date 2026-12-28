@@ -46,7 +46,7 @@ A host tells the cloud the public keys it has in its networks (`POST /v1/host/ne
 
 ### Joining
 
-The owner asks the member's computer (`group_join`), which puts an Allow card in the chat of the bot that is asked. The owner shows "waiting for desk" and gives that member no turn until then. Allowed, the member's computer keeps that (group, owner's key, bot) and makes the group's row. The owner asks again every 5 seconds for 10 minutes, then each minute, also after a restart, and the group says when the bot takes part. Declining, or no answer within a day, takes the member out again, which the group says too. The answers carry the bot's id there, its name and what it is for, so a bot that was renamed stays the same member. The level the bot works at there isn't a setting of its own: it is what that computer's access rules already give the owner's computer, read again at every turn.
+The owner asks the member's computer (`group_join`), which puts an Allow card in the chat of the bot that is asked. The owner shows "waiting for desk" and gives that member no turn until then. Allowed, the member's computer keeps that (group, owner's key, bot) and makes the group's row. The owner asks again every 5 seconds for 10 minutes, then each minute, also after a restart, and the group says when the bot takes part. The question it asks again goes without `ask`, so it puts up no second card. Declining, or no answer within a day, takes the member out again, which the group says too. The answers carry the bot's id there, its name and what it is for, so a bot that was renamed stays the same member. The level the bot works at there isn't a setting of its own: it is what that computer's access rules already give the owner's computer, read again at every turn.
 
 ### A member's turn
 
@@ -87,7 +87,7 @@ A file a bot shares with `send_file` in its turn goes to the group as a message 
 - A turn runs at the stricter of the member's computer's rule for the owner and the level the owner's round is held to. The answer carries that level back.
 - An owner that is a cloud computer, or a member on one, is said to be one where it is allowed: its provider can read what is said there.
 - A bot that writes from a member's computer can write only into a group it was allowed into, and only as itself.
-- Taking out the member, deleting the group on either side, or leaving the network ends it: the row goes, the permission with it, and what runs is stopped. A computer that left the account is refused at every call from then on.
+- Taking out the member, deleting the group on either side, or either computer leaving the account or the network ends it: the row goes, the permission with it, and what runs is stopped. The owner takes the member out and the group says so; back again, it is asked for anew.
 
 ## Away, restarts, limits
 
@@ -100,6 +100,12 @@ A file a bot shares with `send_file` in its turn goes to the group as a message 
 | Either host restarts | The turn has an id made of its round and message: the owner asks for it again, and the member's computer goes on with it or says how it ended |
 | Over 60 turns an hour for the group | That computer refuses, and the group says so |
 | An older Codync on the other computer | It can't be added, and the app says to update it |
+
+### Known limits
+
+- **Rules for one bot don't count.** A group is no bot of the owner's computer, so only a rule for all of that computer's agents, or for every computer, sets the level of its turns; with none, the network's default does.
+- **With *Reach from anywhere* off** on the member's computer, it refuses every call of a group. The rows and waiting cards stay and work again once it is on; an Allow pressed meanwhile lets nothing in.
+- **The 60 turns an hour are counted in memory**: a restart of the member's host starts the count again. A turn counts before it starts, so one that then fails to start uses one up.
 
 ## In the apps
 

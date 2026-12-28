@@ -30,7 +30,12 @@ pub struct Listed {
 /// Whether the computer with key `id` in one of this one's networks is in the same account. Never while this computer is
 /// in none.
 pub fn is_own(hub: &Hub, id: &str) -> bool {
-    owner::owner(&hub.store).is_some() && kept(hub).iter().any(|own| own == id)
+    owner::owner(&hub.store).is_some() && is_listed(hub, id)
+}
+
+/// Whether the account's list has the key `id`, also while the cloud is off, when none is [`is_own`].
+pub fn is_listed(hub: &Hub, id: &str) -> bool {
+    kept(hub).iter().any(|own| own == id)
 }
 
 fn kept(hub: &Hub) -> Vec<String> {
@@ -51,6 +56,8 @@ pub async fn take(hub: &Hub, base: &str, listed: Listed) -> Result<()> {
 fn keep(hub: &Hub, keys: &[String]) -> Result<()> {
     if kept(hub) != keys {
         hub.store.kv_set_json(KV, &keys)?;
+        // What only the user's own computers may have here goes with the key.
+        crate::chat::group::across::prune(hub);
         crate::network::emit(hub);
     }
     Ok(())

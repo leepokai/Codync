@@ -1197,7 +1197,7 @@ dependencies = [
 
 [[package]]
 name = "codync-mem"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "regex",
  "rusqlite",

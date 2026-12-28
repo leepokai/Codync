@@ -265,6 +265,13 @@ pub struct Edge {
     pub branch: Option<Branch>,
 }
 
+impl Edge {
+    /// Whether the later step only waits for the earlier one. Such a line carries no text.
+    pub fn is_order(&self) -> bool {
+        self.id.ends_with(":order")
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Stroke {
     pub id: String,
@@ -280,6 +287,17 @@ pub struct Graph {
     pub edges: Vec<Edge>,
     #[serde(default)]
     pub strokes: Vec<Stroke>,
+}
+
+impl Graph {
+    /// Puts the triggers among `nodes` in the place of its own. When there are none, its own stay.
+    pub fn set_triggers(&mut self, nodes: Vec<Node>) {
+        let given: Vec<_> = nodes.into_iter().filter(|node| node.kind == NodeKind::Trigger).collect();
+        if !given.is_empty() {
+            self.nodes.retain(|node| node.kind != NodeKind::Trigger);
+            self.nodes.splice(0..0, given);
+        }
+    }
 }
 
 /// What a node accepts and what it emits. Annotations have neither.

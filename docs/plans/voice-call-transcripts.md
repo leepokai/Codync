@@ -1,3 +1,7 @@
+---
+description: Read when you ask how the first plan for voice call transcripts went. Built, as stage 1 of the host's calls.
+---
+
 # Voice call transcripts
 
 Status: superseded and shipped as stage 1 of [voice calls owned by the host](voice-architecture.md) (2.25.0):

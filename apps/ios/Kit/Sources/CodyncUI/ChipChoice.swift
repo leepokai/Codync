@@ -15,7 +15,7 @@ public struct ChipChoice<ID: Hashable>: View {
     }
 
     public var body: some View {
-        WrapLayout(spacing: 6, fill: .greedy) {
+        WrapLayout(spacing: Space.s6, fill: .greedy) {
             ForEach(options, id: \.id) { option in
                 let on = option.id == selection
                 Button {
@@ -25,8 +25,8 @@ public struct ChipChoice<ID: Hashable>: View {
                         .font(.subheadline.weight(on ? .medium : .regular))
                         .foregroundStyle(on ? Palette.text : Palette.secondary)
                         .lineLimit(1)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
+                        .padding(.horizontal, Space.s12)
+                        .padding(.vertical, Space.s8)
                         .background {
                             if on { Capsule().fill(Palette.bubbleUser).matchedGeometryEffect(id: "chip", in: chip) }
                         }

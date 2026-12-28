@@ -6,7 +6,7 @@ import { CHINA_COMMUNITY, DISCORD, TELEGRAM } from "../links";
 const questions: [string, string][] = [
   [
     "Is Codync free?",
-    "Yes. Codync costs $0 with every feature included, Codync Cloud too, and it's Apache 2.0 licensed. You pay only your agent's provider, through the plan or key you already have, and for a cloud computer, your Boat or InstaBox account under its own plan.",
+    "Yes. Codync costs $0 with every feature included, Codync Cloud too, and it's Apache 2.0 licensed. You pay only your agent's provider, through the plan or key you already have, and for a cloud computer, your Boat, InstaBox, E2B or boxd account under its own plan.",
   ],
   [
     "Can I bring my own Claude or ChatGPT subscription?",
@@ -34,7 +34,7 @@ const questions: [string, string][] = [
   ],
   [
     "Can my bots run in the cloud?",
-    "Yes, with Codync Cloud (beta). Signed in to a free Codync account, start a cloud computer on your own Boat (EU), InstaBox (US) or E2B (US) account with a key you paste once. Codync charges nothing for it; the provider bills your account under its own plan. It sleeps while your bots are idle and wakes when you message one, and every app reaches it like any other computer.",
+    "Yes, with Codync Cloud (beta). Signed in to a free Codync account, start a cloud computer on your own Boat (EU), InstaBox (US), E2B (US) or boxd (EU) account with a key you paste once. Codync charges nothing for it; the provider bills your account under its own plan. It sleeps while your bots are idle and wakes when you message one, and every app reaches it like any other computer.",
   ],
   [
     "Can bots on different computers work together?",

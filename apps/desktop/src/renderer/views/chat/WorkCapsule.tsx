@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useState } from 'react'
 import { isGroup } from '@shared/models'
 import { capsuleLabel } from '@shared/work'
@@ -29,12 +30,12 @@ export function WorkCapsule({ botId, open }: { botId: string; open: () => void }
         {label ? (
           <div className="work-capsule-slot">
             <HStack gap={2} className={label.stops ? 'work-capsule' : 'work-capsule plain'}>
-              <button className="work-capsule-open" onClick={open}>
+              <Action className="work-capsule-open" onClick={open}>
                 <WorkDot mark={WORK_MARK[label.mark]} />
                 <Text size="callout" tone="secondary" className="work-capsule-lead">{tr('Work')} ·</Text>
                 <Text size="callout" tone={label.mark === 'needsYou' ? 'attention' : 'text'} truncate>{label.text}</Text>
                 {label.since !== null ? <Timer since={label.since} /> : null}
-              </button>
+              </Action>
               {label.stops ? <IconButton title="Stop" icon="stop.fill" size={24} onClick={() => setStopping(label.stops!.id)} /> : null}
             </HStack>
           </div>

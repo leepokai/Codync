@@ -42,7 +42,7 @@ export async function hostSleep(c: Ctx) {
   await setState(c.env, row.id, "stopping", c.now);
   try {
     const res = await relay("sleep", { wakeAt });
-    if (!res.ok) throw res.status === 409 ? new ApiError("conflict", "A device is connected.") : new ApiError("internal");
+    if (!res.ok) throw res.status === 409 ? new ApiError("conflict", "a device is connected") : new ApiError("internal");
   } catch (e) {
     await undoStopping(c.env, row);
     throw e;

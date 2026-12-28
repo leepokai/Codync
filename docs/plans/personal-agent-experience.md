@@ -1,8 +1,21 @@
+---
+description: "Read before you plan work on the roadmap's first milestone, the personal agent: intended behavior, order and acceptance."
+---
+
 # Personal agent: daily and project work
 
 Status: **in progress**, planned 2026-11-13. First product milestone in the [roadmap](../roadmap.md). Built so far:
 [bots, projects and threads](bots-projects-threads.md) (on `dev` since 2026-11-25).
 This document defines intended behavior and acceptance; it does not describe a shipped project-task model.
+
+## Contents
+
+- [Outcome](#outcome)
+- [Existing foundation](#existing-foundation)
+- [Intended boundaries](#intended-boundaries)
+- [Delivery sequence](#delivery-sequence)
+- [Acceptance scenarios](#acceptance-scenarios)
+- [Scope and follow-through](#scope-and-follow-through)
 
 ## Outcome
 

@@ -1,3 +1,7 @@
+---
+description: Read when an agent installed with npm doesn't start on Windows, to see how that was reproduced and fixed once.
+---
+
 # npm agents failing to start on Windows — 2026-10-14
 
 > Historical record of one investigation, not a current test result. How to test on Windows:

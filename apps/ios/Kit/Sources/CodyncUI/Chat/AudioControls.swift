@@ -46,7 +46,7 @@ struct AudioProgress: View {
             })
         }
         .frame(height: 44)
-        .padding(.vertical, -20)
+        .padding(.vertical, -Space.s20)
     }
 }
 

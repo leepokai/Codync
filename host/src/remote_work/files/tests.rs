@@ -124,6 +124,19 @@ fn a_grep_finds_lines_with_context_without_repeating_them() {
 }
 
 #[test]
+fn a_grep_of_one_file_with_too_many_matches_answers_the_first_and_says_more_matched() {
+    let f = Folder::new();
+    let grant = f.grant();
+    f.put("big.log", &"needle in a line of the log\n".repeat(50_000));
+    let args = json!({"path": f.path("big.log"), "pattern": "needle", "mode": "content"});
+    let answer = grep(&Fence::new(&grant), &args).expect("grep").result;
+    let found = answer["found"].as_str().expect("text");
+    assert!(found.starts_with(&format!("{}:1:needle", f.path("big.log"))), "the first results come back");
+    assert!(found.len() < 256 * 1024, "{} bytes fit one answer", found.len());
+    assert_eq!(answer["more"], true);
+}
+
+#[test]
 fn every_op_refuses_a_path_outside_the_grant() {
     let (f, other) = (Folder::new(), Folder::new());
     let grant = f.grant();
@@ -176,6 +189,72 @@ fn files_alone_never_change_what_git_editors_and_agents_run_later() {
 }
 
 #[test]
+fn a_copy_names_what_it_leaves_out_of_a_folder() {
+    let f = Folder::new();
+    let grant = f.grant();
+    let fence = Fence::new(&grant);
+    f.put("web/.gitignore", "dist/\n*.log\n");
+    f.put("web/src/a.ts", "a");
+    f.put("web/src/run.log", "log");
+    f.put("web/dist/a.js", "built");
+    f.put("web/.git/HEAD", "ref");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(f.0.join("web/src/a.ts"), f.0.join("web/link.ts")).expect("linked");
+    let listed = list(&fence, &json!({"path": f.path("web")})).expect("list").result;
+    let names: Vec<&str> =
+        listed["files"].as_array().expect("files").iter().filter_map(|p| p["path"].as_str()).collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(names.contains(&".gitignore") && names.contains(&"src/a.ts"), "{names:?}");
+    let left = if cfg!(unix) {
+        json!([".git", "dist", "link.ts", "src/run.log"])
+    } else {
+        json!([".git", "dist", "src/run.log"])
+    };
+    assert_eq!(listed["leftOut"]["first"], left);
+    let built = list(&fence, &json!({"path": f.path("web/dist")})).expect("an ignored folder by its own path").result;
+    assert_eq!(built["files"], json!([{"path": "a.js", "size": 5}]));
+    assert_eq!(built["leftOut"]["count"], 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_never_names_a_link_in_a_private_folder_or_to_one() {
+    let f = Folder::new();
+    let grant = f.grant();
+    f.put("home/a.txt", "a");
+    f.put("home/keys/id", "secret");
+    let link = |to: &str, at: &str| std::os::unix::fs::symlink(f.0.join(to), f.0.join(at)).expect("linked");
+    link("home/a.txt", "home/keys/work-account");
+    link("home/keys", "home/my-keys");
+    link("home/a.txt", "home/b.txt");
+    let fence = Fence { private: Private(vec![f.0.join("home/keys")]), ..Fence::new(&grant) };
+    let listed = list(&fence, &json!({"path": f.path("home")})).expect("list").result;
+    assert_eq!(listed["files"], json!([{"path": "a.txt", "size": 1}]));
+    assert_eq!(listed["leftOut"], json!({"count": 1, "first": ["b.txt"]}));
+}
+
+#[test]
+fn a_copy_of_what_cant_be_read_whole_fails() {
+    let f = Folder::new();
+    let grant = f.grant();
+    let missing = list(&Fence::new(&grant), &json!({"path": f.path("missing")}));
+    assert!(matches!(missing, Err(OpError::Failed(_))), "{missing:?}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        f.put("web/shut/a.txt", "a");
+        let shut = f.0.join("web/shut");
+        let mode = |bits| std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(bits)).expect("set");
+        mode(0o000);
+        // Root reads any folder, so there is nothing to see there.
+        let readable = std::fs::read_dir(&shut).is_ok();
+        let listed = list(&Fence::new(&grant), &json!({"path": f.path("web")}));
+        mode(0o755);
+        assert!(readable || matches!(listed, Err(OpError::Failed(_))), "{listed:?}");
+    }
+}
+
+#[test]
 fn a_copy_lists_a_folder_and_puts_a_file_back_together_in_pieces() {
     let f = Folder::new();
     let grant = f.grant();
@@ -194,6 +273,23 @@ fn a_copy_lists_a_folder_and_puts_a_file_back_together_in_pieces() {
     let late = put(&fence, &json!({"path": to, "transfer": one, "offset": 9, "data": b64("x")}));
     assert!(late.is_err(), "a piece with no copy under way");
     put(&fence, &json!({"path": to, "transfer": two, "abort": true})).expect("dropped");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_over_a_file_keeps_its_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Folder::new();
+    let grant = f.grant();
+    f.put("run.sh", "echo old\n");
+    std::fs::set_permissions(f.0.join("run.sh"), std::fs::Permissions::from_mode(0o755)).expect("set");
+    let data = base64::engine::general_purpose::STANDARD.encode("echo new\n");
+    let piece = json!({"path": f.path("run.sh"), "transfer": uuid::Uuid::new_v4().to_string(), "offset": 0,
+        "data": data, "last": true});
+    put(&Fence::new(&grant), &piece).expect("copied");
+    assert_eq!(std::fs::read_to_string(f.0.join("run.sh")).expect("read"), "echo new\n");
+    let mode = std::fs::metadata(f.0.join("run.sh")).expect("meta").permissions().mode();
+    assert_eq!(mode & 0o777, 0o755);
 }
 
 #[cfg(unix)]

@@ -8,7 +8,7 @@ struct BackgroundCapsule: View {
     let label: (text: String, since: Int64)
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             Spinner(size: 12)
             Text("\(L10n.tr("Background")) · \(label.text)")
                 .font(.subheadline)
@@ -20,9 +20,9 @@ struct BackgroundCapsule: View {
                 .foregroundStyle(Palette.tertiary)
         }
         .frame(minHeight: 36)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, Space.s14)
         .glass(in: Capsule())
-        .padding(.horizontal, 16)
+        .padding(.horizontal, Space.s16)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("background-capsule")
     }

@@ -64,6 +64,8 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var skills: [String]
     /// The bot can see and operate the computer's desktop (the built-in `computer` tools).
     public var computer: Bool
+    /// The bot has a browser of its own on its computer (the built-in `browser` tools). Nil from an older host.
+    public var browser: Bool?
     /// The bot can create bots (which can too) and change any bot's setup (the built-in `manage` tools). Nil from an older host.
     public var manageTeam: Bool?
     /// Other computers in the user's networks list this bot and may message it. Nil from an older host.
@@ -111,6 +113,11 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// What *Compact while idle* runs: the agent's own compact command (`/compact`), or nil where it has none and Codync
     /// starts a new session with a summary.
     public var idleCompactionVia: String?
+    /// The user's own time (minutes) and size (tokens) for *Compact while idle*; nil: the recommended ones.
+    public var idleCompactionAfter: Int?
+    public var idleCompactionSize: Int?
+    /// What to show beside them. Nil where the bot has no such switch, or from a host without them: no rows to show.
+    public var idleCompactionAdvice: IdleAdvice?
     /// The agent's own keep-warm pings (*Keep the cache warm*). Nil for an agent that sends none, or where its state is
     /// unknown (`cacheWarmingFrom` is then `.agent`).
     public var cacheWarming: Bool?
@@ -130,9 +137,13 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var status: String
     public var activity: String
     public var startedAt: Int64?
+    /// A group or a conversation: who is answering there now, or still to.
+    public var answering: [Answering] = []
     /// Where the running turn talks: the bot's own chat, or a group.
     public var workingChat: String?
     public var runningMode: String?
+    /// The running turn works in `runningMode` while the picked `mode` waits for the next one.
+    public var modeWaits: ModeWaits?
     /// The fallback it runs on; nil on its own agent.
     public var agentStep: AgentStep?
     /// Agents of its chain resting now.
@@ -208,7 +219,15 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// unread. A host before dots doesn't say: worked out from `unread` and `waiting` the same way.
     public var dot: NotificationDot?
     public var lastMessage: String?
+    /// The user wrote `lastMessage`: it begins with "You: ". False from an older host.
+    public var lastMine = false
     public var lastAt: Int64
+
+    /// `lastMessage` as a list shows it: the user's own says so in the app's language.
+    public func lastLine(_ tr: (String) -> String = { L10n.tr($0) }) -> String? {
+        guard lastMine, let lastMessage, lastMessage.hasPrefix("You: ") else { return lastMessage }
+        return L10n.fill(tr("You: {text}"), ["text": String(lastMessage.dropFirst("You: ".count))])
+    }
 
     public var isGroup: Bool { kind == "group" }
     public var isConversation: Bool { conversation != nil }
@@ -249,6 +268,8 @@ public extension Bot {
         public var level: String?
         /// The members that are threads, which no list shows.
         public var threads: [Side]?
+        /// Who talks there, in order.
+        public var sides: [Party]?
 
         public init(peer: Peer? = nil, level: String? = nil, threads: [Side]? = nil) {
             self.peer = peer
@@ -312,7 +333,7 @@ extension Bot {
         id = try c.decode(String.self, forKey: .id)
         kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "agent"
         members = try c.decodeIfPresent([String].self, forKey: .members) ?? []
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Bot"
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Bot" // interface-text-ok: kept as its name
         description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
         avatarColor = try c.decodeIfPresent(String.self, forKey: .avatarColor) ?? "blue"
         avatarShape = try c.decodeIfPresent(String.self, forKey: .avatarShape) ?? "blob"
@@ -353,6 +374,7 @@ extension Bot {
         connectors = try c.decodeIfPresent([String].self, forKey: .connectors) ?? []
         skills = try c.decodeIfPresent([String].self, forKey: .skills) ?? []
         computer = try c.decodeIfPresent(Bool.self, forKey: .computer) ?? false
+        browser = try c.decodeIfPresent(Bool.self, forKey: .browser)
         manageTeam = try c.decodeIfPresent(Bool.self, forKey: .manageTeam)
         offeredToNetwork = try c.decodeIfPresent(Bool.self, forKey: .offeredToNetwork)
         reachableByAssistants = try c.decodeIfPresent(Bool.self, forKey: .reachableByAssistants)
@@ -374,6 +396,9 @@ extension Bot {
         idleCompaction = (try? c.decodeIfPresent(Bool.self, forKey: .idleCompaction)).flatMap { $0 }
         idleCompactionFrom = (try? c.decodeIfPresent(SettingSource.self, forKey: .idleCompactionFrom)).flatMap { $0 }
         idleCompactionVia = (try? c.decodeIfPresent(String.self, forKey: .idleCompactionVia)).flatMap { $0 }
+        idleCompactionAfter = (try? c.decodeIfPresent(Int.self, forKey: .idleCompactionAfter)).flatMap { $0 }
+        idleCompactionSize = (try? c.decodeIfPresent(Int.self, forKey: .idleCompactionSize)).flatMap { $0 }
+        idleCompactionAdvice = (try? c.decodeIfPresent(IdleAdvice.self, forKey: .idleCompactionAdvice)).flatMap { $0 }
         cacheWarming = (try? c.decodeIfPresent(Bool.self, forKey: .cacheWarming)).flatMap { $0 }
         cacheWarmingFrom = (try? c.decodeIfPresent(SettingSource.self, forKey: .cacheWarmingFrom)).flatMap { $0 }
         memoryRev = try c.decodeIfPresent(Int64.self, forKey: .memoryRev)
@@ -384,8 +409,10 @@ extension Bot {
         status = Bot.status(wire: try c.decodeIfPresent(String.self, forKey: .status) ?? "idle")
         activity = try c.decodeIfPresent(String.self, forKey: .activity) ?? ""
         startedAt = try c.decodeIfPresent(Int64.self, forKey: .startedAt)
+        answering = (try? c.decodeIfPresent([Answering].self, forKey: .answering)) ?? []
         workingChat = try c.decodeIfPresent(String.self, forKey: .workingChat)
         runningMode = try c.decodeIfPresent(String.self, forKey: .runningMode)
+        modeWaits = try? c.decodeIfPresent(ModeWaits.self, forKey: .modeWaits)
         agentStep = try? c.decodeIfPresent(AgentStep.self, forKey: .agentStep)
         resting = (try? c.decodeIfPresent([AgentRest].self, forKey: .resting)) ?? []
         agentCommands = (try? c.decodeIfPresent([AgentCommand].self, forKey: .agentCommands)) ?? []
@@ -422,6 +449,7 @@ extension Bot {
         dot = c.contains(.dot) ? (try? c.decodeIfPresent(NotificationDot.self, forKey: .dot)) ?? nil
             : .ofChat(unread: unread, waiting: waiting)
         lastMessage = try c.decodeIfPresent(String.self, forKey: .lastMessage)
+        lastMine = try c.decodeIfPresent(Bool.self, forKey: .lastMine) ?? false
         lastAt = try c.decodeIfPresent(Int64.self, forKey: .lastAt) ?? createdAt
     }
 }

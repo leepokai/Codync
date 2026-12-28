@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { IconButton } from '../../components/Controls'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
@@ -19,9 +20,9 @@ export function WorkflowZoom({ scale, onZoom, onFit, minimap, onMinimap, onFold 
         <IconButton title="Zoom out" systemTip={false} icon="minus.circle" onClick={() => onZoom(-1)} />
       </WorkflowTip>
       <WorkflowTip label="Actual size" keys={chord('mod', '0')}>
-        <button type="button" className="workflow-title" onClick={() => onZoom(0)} aria-label={tr('Actual size')}>
+        <Action type="button" className="workflow-title" onClick={() => onZoom(0)} aria-label={tr('Actual size')}>
           <Text size="caption">{Math.round(scale * 100)}%</Text>
-        </button>
+        </Action>
       </WorkflowTip>
       <WorkflowTip label="Zoom in" keys={chord('mod', '+')}>
         <IconButton title="Zoom in" systemTip={false} icon="plus" onClick={() => onZoom(1)} />

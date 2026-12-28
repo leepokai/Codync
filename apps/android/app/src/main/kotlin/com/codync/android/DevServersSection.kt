@@ -3,7 +3,6 @@ package com.codync.android
 import android.content.ClipData
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,11 +12,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,18 +69,14 @@ import kotlinx.coroutines.launch
         DevServerTap.Logs -> showLogs
         null -> null
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        BoxWithConstraints(Modifier.weight(1f)) {
-            // A long name gives way first; a server on many ports leaves the name 80 dp (iOS `DevServerRow`).
-            val portsRoom = maxWidth - 88.dp
-            Row(Modifier.fillMaxWidth().then(if (tap != null) Modifier.plainButton(action = tap) else Modifier),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(server.name, Modifier.weight(1f), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (server.status == DevServerStatus.Starting) Spinner(11.dp)
-                Text(tr(server.rowValue), Modifier.widthIn(max = portsRoom), style = Type.body.monospacedDigit, maxLines = 1,
-                    overflow = TextOverflow.MiddleEllipsis,
-                    color = if (server.status == DevServerStatus.Failed) Palette.danger else Palette.secondary)
-            }
+    Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+        WordsRow(Modifier.weight(1f).then(if (tap != null) Modifier.plainButton(action = tap) else Modifier), gap = Space.s8, words = {
+            Text(server.name, style = Type.body, color = Palette.text, maxLines = 1)
+        }) {
+            if (server.status == DevServerStatus.Starting) Spinner(11.dp)
+            val listsPorts = server.status == DevServerStatus.Running && server.ports.isNotEmpty()
+            Text(tr(server.rowValue), style = Type.body.monospacedDigit, maxLines = if (listsPorts) 1 else Int.MAX_VALUE,
+                overflow = TextOverflow.MiddleEllipsis, color = if (server.status == DevServerStatus.Failed) Palette.danger else Palette.secondary)
         }
         // A 44 dp target in a row of the card's height, its glyph near the card's edge.
         DropdownMenu({ menuItems(botId, server, store, showLogs, ::open, ::copy) }, Modifier.offset(x = 12.dp).height(32.dp).requiredSize(44.dp),
@@ -132,16 +125,16 @@ private sealed interface DevServerOutput {
         ModalHeader({
             Column {
                 Text(server.name, style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(server.command + exit, style = Type.system(11f).monospaced, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                Text(server.command + exit, style = Type.caption2.monospaced, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             }
         }, { IconButton("Refresh", "arrow.clockwise") { reads++ } })
         when (val shown = output) {
             is DevServerOutput.Shown -> if (shown.text.isEmpty()) LogsState { Text(tr("No output yet"), style = Type.body, color = Palette.secondary) }
                 else SelectionContainer(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    Text(shown.text, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp), style = Type.system(12f).monospaced, color = Palette.text)
+                    Text(shown.text, Modifier.padding(start = Space.s20, end = Space.s20, bottom = Space.s20), style = Type.caption.monospaced, color = Palette.text)
                 }
             is DevServerOutput.Failed -> LogsState {
-                Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.padding(Space.s20), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s12)) {
                     SelectionContainer { Text(tr(shown.message), style = Type.body, color = Palette.danger, textAlign = TextAlign.Center) }
                     SecondaryButton("Try again") { output = DevServerOutput.Loading; reads++ }
                 }

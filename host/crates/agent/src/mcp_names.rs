@@ -31,6 +31,19 @@ impl Agent {
     }
 }
 
+/// How an agent reaches an MCP server of its own config.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Transport {
+    Command,
+    Url,
+}
+
+impl Transport {
+    pub(crate) fn of(url: bool) -> Self {
+        if url { Self::Url } else { Self::Command }
+    }
+}
+
 /// What the agent calls the app's server `name`.
 pub fn name_of<'a>(renamed: &'a Renamed, name: &'a str) -> &'a str {
     renamed.get(name).map_or(name, String::as_str)
@@ -83,8 +96,9 @@ fn rename(servers: &mut Value, taken: &HashSet<String>, prefix: &str) -> Renamed
     renamed
 }
 
-/// The files the agent layers its MCP config from.
-fn config_files(agent: Agent, cwd: &Path, home: Option<PathBuf>) -> Vec<PathBuf> {
+/// The files the agent layers its MCP config from. Codex loads a project's only when it trusts the project, and none
+/// above it.
+pub(crate) fn config_files(agent: Agent, cwd: &Path, home: Option<PathBuf>) -> Vec<PathBuf> {
     match agent {
         // The user's and the system's, and `.codex/config.toml` in the folders from `cwd` up (projects).
         // ponytail: `[profiles.<name>.mcp_servers]` isn't read; add it if a profile's server ever clashes.
@@ -111,14 +125,19 @@ fn config_files(agent: Agent, cwd: &Path, home: Option<PathBuf>) -> Vec<PathBuf>
 
 /// Every `[mcp_servers.<name>]` in `files`, disabled ones too: Codex skips those as well.
 fn codex_taken(files: &[PathBuf]) -> HashSet<String> {
-    let mut names = HashSet::new();
+    codex_servers(files).into_keys().collect()
+}
+
+/// [`codex_taken`]'s, each with how the first of `files` that has it reaches it.
+pub(crate) fn codex_servers(files: &[PathBuf]) -> BTreeMap<String, Transport> {
+    let mut found = BTreeMap::new();
     for text in files.iter().filter_map(|file| std::fs::read_to_string(file).ok()) {
         let Ok(doc) = text.parse::<DocumentMut>() else { continue };
-        if let Some(servers) = doc.get("mcp_servers").and_then(Item::as_table_like) {
-            names.extend(servers.iter().map(|(name, _)| name.to_owned()));
+        for (name, server) in doc.get("mcp_servers").and_then(Item::as_table_like).into_iter().flat_map(|s| s.iter()) {
+            found.entry(name.to_owned()).or_insert_with(|| Transport::of(server.get("url").is_some()));
         }
     }
-    names
+    found
 }
 
 /// Every server name in the `mcpServers` of `files`, disabled entries too.

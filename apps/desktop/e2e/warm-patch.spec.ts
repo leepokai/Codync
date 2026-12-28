@@ -1,8 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
-import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach } from './sandbox.ts'
+import { api, attach, jsonLines } from './sandbox.ts'
 
 // A change to a bot whose session's cache is warm reaches it as a `<warm_patch>` on its next message instead of a
 // restart, except where the restart keeps the cache, or where no rebase could ever fold the change in, so it applies
@@ -25,9 +24,7 @@ async function warmChat(page: Page, name: string, mode: 'claude' | 'resuming') {
     name, backend: 'custom', command: `${fixtureCommand(agent)} ${mode}`, connectors: [], skills: [], notify: false,
   })).bot
   const log = join(bot.cwd, 'requests.jsonl')
-  const requests = () => existsSync(log)
-    ? readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Request)
-    : []
+  const requests = () => jsonLines<Request>(log)
   const prompts = () => requests().filter((r) => r.method === 'session/prompt').map((r) => r.params.prompt?.[0].text ?? '')
   const replies = async () => (await api<{ entries: { data: { text?: string; final?: boolean } }[] }>(page, 'history', { botId: bot.id, limit: 100 }))
     .entries.filter((e) => e.data.final && e.data.text === 'ok').length

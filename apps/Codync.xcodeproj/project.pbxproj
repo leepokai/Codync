@@ -28,6 +28,7 @@
 		2CC074683AE086D6C77CC1E8 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B274A0195CB3B2409EA4C194 /* WidgetKit.framework */; };
 		2CDF3DF16A13DAF83CA42168 /* CodyncWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAB9BDB52C3A9F7B2568A750 /* CodyncWidgets.swift */; };
 		35CFB641A4F10C0EBD21CB14 /* LaunchSplash.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FC76D28AB02DF1427D530ED /* LaunchSplash.swift */; };
+		39F4ED60EFA09DF7A31C0DC7 /* StoryApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62DA47E586AF1D0569333D02 /* StoryApp.swift */; };
 		3BCC04815E5CA8953E0DDCAD /* WidgetPreviews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 305DDCC18BB8AA6CD9D19CEF /* WidgetPreviews.swift */; };
 		47995F452CCBDEC8C46ADAD9 /* CloudStartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB2472E8CA26E5A91FE94411 /* CloudStartView.swift */; };
 		48DAAA1384E5B8D0BA27C895 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1E47C60032C326157E0386B8 /* SwiftUI.framework */; };
@@ -50,6 +51,7 @@
 		646410F85B1110297E5F54B9 /* CodyncBot-squircle-Tint.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D5F23C3F9FCE63B4AFB4771A /* CodyncBot-squircle-Tint.ttf */; };
 		674BCFBAC7022359FB673FDB /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AD18A04CD014230F1B7B0535 /* PrivacyInfo.xcprivacy */; };
 		684F7F77EECBA0BD95BDD658 /* UsageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFEBE2E6A9D0AF0A0D89FFE7 /* UsageView.swift */; };
+		6D87D54A6F80BE4929BAA089 /* Screenshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B91BE933189F91DC141DAA8 /* Screenshots.swift */; };
 		719EABCBBAC0A973D729363A /* PairingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECD0B4EA4BBA2BB2826C4362 /* PairingView.swift */; };
 		72A907055F1AAEF8F10EAD72 /* NotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7B7E845BA1B8696B266CF578 /* NotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		75C4B7F344DF1E52A1EADEFC /* Capture.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE63C84233B14A2D63640EAA /* Capture.swift */; };
@@ -95,6 +97,7 @@
 		CF8160C37D98BD7C1472CF49 /* ReviewInvitationModifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1B021A5F4CCAA3D180C2CB /* ReviewInvitationModifier.swift */; };
 		E0D116BF893B81AEC0D2135A /* BotShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300202AE0BDAB4961D1E4423 /* BotShortcuts.swift */; };
 		E1C181D77EA48DCDFEC2F15D /* CustomActivityIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 365F24B61AEDCFE6C389E904 /* CustomActivityIcon.swift */; };
+		E317FCE857E58FB4D714DCEE /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FF2AEFAC71F91DA44C36839 /* L10n.swift */; };
 		E695251CFD06AC6F4E3396B7 /* OpenBotIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4EB0DBA2F08CD7C0E25E30 /* OpenBotIntent.swift */; };
 		E78E3B5FAFEB79F31AAC104D /* CodyncBot-teardrop-Tint.ttf in Resources */ = {isa = PBXBuildFile; fileRef = C8F46BD8301E7E2C83C35111 /* CodyncBot-teardrop-Tint.ttf */; };
 		EBB0417A5FB2CE6D514D21BE /* ClerkKit in Frameworks */ = {isa = PBXBuildFile; productRef = D9AB2F442A5F243653EAE936 /* ClerkKit */; };
@@ -111,6 +114,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		0E68FE19A0A39116A16236E0 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5B6351DD20AF4506794D6460 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 913BDA9F79CE8C35A9E35830;
+			remoteInfo = iOS;
+		};
 		2F29B566BE649962CFB1FD36 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 5B6351DD20AF4506794D6460 /* Project object */;
@@ -157,6 +167,7 @@
 		09B4BF594A570A303880D6E4 /* SectionNameDialog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SectionNameDialog.swift; sourceTree = "<group>"; };
 		0A87B0091DAF0E4807D62017 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		0C44BCF971511A5E94D073D5 /* CodyncOrb-Dot.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "CodyncOrb-Dot.ttf"; sourceTree = "<group>"; };
+		0FF2AEFAC71F91DA44C36839 /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = L10n.swift; sourceTree = "<group>"; };
 		120FD9DBA315A6DD543463D8 /* CodyncBot-tablet-Ink.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "CodyncBot-tablet-Ink.ttf"; sourceTree = "<group>"; };
 		1318104275E5BEC47B7088AD /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		1BDF6A8F94A945065D4348F8 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
@@ -187,10 +198,13 @@
 		5B22589689593E0089118FDB /* WidgetGalleryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetGalleryView.swift; sourceTree = "<group>"; };
 		5C4EB0DBA2F08CD7C0E25E30 /* OpenBotIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenBotIntent.swift; sourceTree = "<group>"; };
 		60422D3CA8FEBCDC5AC465E0 /* iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = iOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		60C214E837EB70338F26C3E0 /* Screenshots.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = Screenshots.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		62DA47E586AF1D0569333D02 /* StoryApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoryApp.swift; sourceTree = "<group>"; };
 		64888B10E98F19723500FBCA /* NotificationService.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = NotificationService.entitlements; sourceTree = "<group>"; };
 		65DCB3E26999BF03CB389A37 /* ShareModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareModel.swift; sourceTree = "<group>"; };
 		69F2AED1ABE5DD9D6EB03710 /* ShareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSheet.swift; sourceTree = "<group>"; };
 		6ABB70475ABEE88EFAFBA1BB /* ShortcutLeadSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutLeadSettings.swift; sourceTree = "<group>"; };
+		6B91BE933189F91DC141DAA8 /* Screenshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Screenshots.swift; sourceTree = "<group>"; };
 		6BC00039A6C2C0D3F39A5F67 /* ComputerStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComputerStatus.swift; sourceTree = "<group>"; };
 		6CBFD6AC2DC2EF1F7EE3719A /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		6D734BEE7CD3F84677B0218B /* Widgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = Widgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -305,6 +319,15 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		0416B5C47B77E2E4A0C8F317 /* ios-screenshots */ = {
+			isa = PBXGroup;
+			children = (
+				6B91BE933189F91DC141DAA8 /* Screenshots.swift */,
+				62DA47E586AF1D0569333D02 /* StoryApp.swift */,
+			);
+			path = "ios-screenshots";
+			sourceTree = "<group>";
+		};
 		05B4E1C6C8B1EEB62B4FFFD0 /* Fonts */ = {
 			isa = PBXGroup;
 			children = (
@@ -356,6 +379,7 @@
 				60422D3CA8FEBCDC5AC465E0 /* iOS.app */,
 				7B7E845BA1B8696B266CF578 /* NotificationService.appex */,
 				741B706007BA1B91CB853699 /* Screen.app */,
+				60C214E837EB70338F26C3E0 /* Screenshots.xctest */,
 				35C132DDB8BCFC1CF33B6F63 /* Share.appex */,
 				6D734BEE7CD3F84677B0218B /* Widgets.appex */,
 			);
@@ -457,6 +481,7 @@
 				8CC3E47D480A5F15CA95C504 /* HostLink.swift */,
 				445DB0A03CFBB5CC7A830139 /* Info.plist */,
 				8BA06CEE98A7CDED62678522 /* Input.swift */,
+				0FF2AEFAC71F91DA44C36839 /* L10n.swift */,
 				C818606081C900E30A3814FE /* PeerIdentity.swift */,
 				4FA78A055791BBBA79DF8C8B /* Permissions.swift */,
 				28B2CB561A43ED9F2F1A4391 /* ScreenHelper.swift */,
@@ -493,6 +518,7 @@
 			children = (
 				F7E0DF6A3B011B9B09B6A4ED /* desktop */,
 				75D64C75DA194CAF10294493 /* ios */,
+				0416B5C47B77E2E4A0C8F317 /* ios-screenshots */,
 				AD54741A2330C502CD3BB628 /* Packages */,
 				95C8CE71ADF48ACFE026A1AF /* screen-macos */,
 				3B3D0635CC47A804415E49C9 /* Frameworks */,
@@ -544,6 +570,7 @@
 			buildPhases = (
 				2765DCDEA02F0E6C57DE82FE /* Sources */,
 				9BDB4171253A0E90CAB1486B /* Frameworks */,
+				0938286162AF1D41DD6893CE /* Texts the system reads itself */,
 			);
 			buildRules = (
 			);
@@ -557,6 +584,24 @@
 			productReference = 35C132DDB8BCFC1CF33B6F63 /* Share.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		766E1DF5BE3A1632104A0467 /* Screenshots */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6286A30256B28DE2FC3F33BB /* Build configuration list for PBXNativeTarget "Screenshots" */;
+			buildPhases = (
+				005013B2DBB425D47AEAA874 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				80A744F1DF3CA5C063E238BF /* PBXTargetDependency */,
+			);
+			name = Screenshots;
+			packageProductDependencies = (
+			);
+			productName = Screenshots;
+			productReference = 60C214E837EB70338F26C3E0 /* Screenshots.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		907F1F4A709111FC7178EAE9 /* Screen */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = EC3A304F5821443C1DD50876 /* Build configuration list for PBXNativeTarget "Screen" */;
@@ -565,6 +610,7 @@
 				C5E68F2A8282CE0CD8C8460E /* Resources */,
 				9BF4C7DD5C26BAD44BD453BF /* Frameworks */,
 				558AFCA61717F426992F99B8 /* Embed cua-driver */,
+				DBD41494796E00A8B1EEDBC2 /* Texts the system reads itself */,
 			);
 			buildRules = (
 			);
@@ -587,6 +633,7 @@
 				B2AF485DB7DA2A4791E60288 /* Frameworks */,
 				265004DE0479E150BA3E6AB7 /* Embed Foundation Extensions */,
 				9900BE8858E71975C4052787 /* Codync environment */,
+				FDE66DD0BF927E9DD21E03D9 /* Texts the system reads itself */,
 			);
 			buildRules = (
 			);
@@ -612,6 +659,7 @@
 				0F5715AD7C1E63AD16A8F0C3 /* Sources */,
 				E296E7C6EA511439ADB4F915 /* Resources */,
 				9C830BBB73D8BC95B4167B13 /* Frameworks */,
+				5F3732C30DD18EBDB02B0348 /* Texts the system reads itself */,
 			);
 			buildRules = (
 			);
@@ -657,6 +705,11 @@
 						DevelopmentTeam = 7FUM8A8H72;
 						ProvisioningStyle = Automatic;
 					};
+					766E1DF5BE3A1632104A0467 = {
+						DevelopmentTeam = 7FUM8A8H72;
+						ProvisioningStyle = Automatic;
+						TestTargetID = 913BDA9F79CE8C35A9E35830;
+					};
 					907F1F4A709111FC7178EAE9 = {
 						DevelopmentTeam = 7FUM8A8H72;
 						ProvisioningStyle = Automatic;
@@ -699,6 +752,7 @@
 				A27E4E88D6A5B9850734B594 /* Widgets */,
 				533831AF4C0791C163165533 /* Share */,
 				C42E5E078332C6C2B35AF5FA /* NotificationService */,
+				766E1DF5BE3A1632104A0467 /* Screenshots */,
 			);
 		};
 /* End PBXProject section */
@@ -750,6 +804,26 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		0938286162AF1D41DD6893CE /* Texts the system reads itself */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Texts the system reads itself";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "python3 \"$SRCROOT/../tools/apple-package-texts.py\"";
+			showEnvVarsInLog = 0;
+		};
 		558AFCA61717F426992F99B8 /* Embed cua-driver */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -768,6 +842,26 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "export PATH=\"/opt/homebrew/bin:/usr/local/bin:$PATH\"\nnode \"$SRCROOT/../packaging/cua-driver/fetch.mjs\" darwin \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\n";
+		};
+		5F3732C30DD18EBDB02B0348 /* Texts the system reads itself */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Texts the system reads itself";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "python3 \"$SRCROOT/../tools/apple-package-texts.py\"";
+			showEnvVarsInLog = 0;
 		};
 		9900BE8858E71975C4052787 /* Codync environment */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -789,9 +883,58 @@
 			shellScript = "# The scheme chooses an environment independently of Debug/Release optimization.\ncp \"$SRCROOT/shared/Config/$CODYNC_ENV.plist\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/AccountConfig.plist\"\n";
 			showEnvVarsInLog = 0;
 		};
+		DBD41494796E00A8B1EEDBC2 /* Texts the system reads itself */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Texts the system reads itself";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "python3 \"$SRCROOT/../tools/apple-package-texts.py\"";
+			showEnvVarsInLog = 0;
+		};
+		FDE66DD0BF927E9DD21E03D9 /* Texts the system reads itself */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Texts the system reads itself";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "python3 \"$SRCROOT/../tools/apple-package-texts.py\"";
+			showEnvVarsInLog = 0;
+		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		005013B2DBB425D47AEAA874 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6D87D54A6F80BE4929BAA089 /* Screenshots.swift in Sources */,
+				39F4ED60EFA09DF7A31C0DC7 /* StoryApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		0F5715AD7C1E63AD16A8F0C3 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -827,6 +970,7 @@
 				82FED28ACB16CB014F5AEB8B /* Encoding.swift in Sources */,
 				9638BAA981354C4CE72884A0 /* HostLink.swift in Sources */,
 				974A5D8D89758A61E7D8D1B6 /* Input.swift in Sources */,
+				E317FCE857E58FB4D714DCEE /* L10n.swift in Sources */,
 				57D4AD39151E18A9781131A6 /* PeerIdentity.swift in Sources */,
 				A1B7C7774E7FAF6D45D1BEF8 /* Permissions.swift in Sources */,
 				F97C489DDB806224CEFCEB57 /* ScreenHelper.swift in Sources */,
@@ -912,6 +1056,11 @@
 			target = A27E4E88D6A5B9850734B594 /* Widgets */;
 			targetProxy = D40A213F2C1B900F886F95EB /* PBXContainerItemProxy */;
 		};
+		80A744F1DF3CA5C063E238BF /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 913BDA9F79CE8C35A9E35830 /* iOS */;
+			targetProxy = 0E68FE19A0A39116A16236E0 /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -983,7 +1132,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.65.0;
+				MARKETING_VERSION = 2.67.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -1081,7 +1230,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.65.0;
+				MARKETING_VERSION = 2.67.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1171,6 +1320,24 @@
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = DevRelease;
+		};
+		51EB1DA555E285F631BEAE50 /* DevRelease */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(CODYNC_IOS_BUNDLE_ID).Screenshots";
+				PRODUCT_NAME = Screenshots;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = iOS;
 			};
 			name = DevRelease;
 		};
@@ -1338,8 +1505,8 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown on your computer, and take photos to send to your bots.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Codync connects to the computer running your bots on your local network.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Talk to your bots in a voice call.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Your words are transcribed on this iPhone and sent to your bot as a message.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Dictate messages and talk to your bots in voice calls.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save pictures your bots share to your photo library.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -1355,6 +1522,24 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = DevRelease;
+		};
+		A526AA3F8C5DEE302B79B8B4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(CODYNC_IOS_BUNDLE_ID).Screenshots";
+				PRODUCT_NAME = Screenshots;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = iOS;
+			};
+			name = Release;
 		};
 		A8BF4A3388AA1B9ECD65A197 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -1424,7 +1609,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.65.0;
+				MARKETING_VERSION = 2.67.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -1450,8 +1635,8 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown on your computer, and take photos to send to your bots.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Codync connects to the computer running your bots on your local network.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Talk to your bots in a voice call.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Your words are transcribed on this iPhone and sent to your bot as a message.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Dictate messages and talk to your bots in voice calls.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save pictures your bots share to your photo library.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -1465,6 +1650,24 @@
 				PRODUCT_NAME = "$(CODYNC_APP_NAME)";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C8C018BBC6D30B29C20F3929 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(CODYNC_IOS_BUNDLE_ID).Screenshots";
+				PRODUCT_NAME = Screenshots;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = iOS;
 			};
 			name = Debug;
 		};
@@ -1574,7 +1777,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 2.65.0;
+				MARKETING_VERSION = 2.67.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1619,8 +1822,8 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown on your computer, and take photos to send to your bots.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Codync connects to the computer running your bots on your local network.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Talk to your bots in a voice call.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Your words are transcribed on this iPhone and sent to your bot as a message.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Dictate messages and talk to your bots in voice calls.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save pictures your bots share to your photo library.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -1651,8 +1854,8 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown on your computer, and take photos to send to your bots.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Codync connects to the computer running your bots on your local network.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Talk to your bots in a voice call.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Your words are transcribed on this iPhone and sent to your bot as a message.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Dictate messages and talk to your bots in voice calls.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save pictures your bots share to your photo library.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -1689,6 +1892,24 @@
 			};
 			name = Release;
 		};
+		FA4852DA69EE858C8C59760D /* DevDebug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(CODYNC_IOS_BUNDLE_ID).Screenshots";
+				PRODUCT_NAME = Screenshots;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = iOS;
+			};
+			name = DevDebug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1710,6 +1931,17 @@
 				E00ACB95077931E4BE46DB4C /* DevDebug */,
 				9284F9FFE5BA9F3EBA6F3086 /* DevRelease */,
 				D8FAD997F1279E25370608C5 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		6286A30256B28DE2FC3F33BB /* Build configuration list for PBXNativeTarget "Screenshots" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C8C018BBC6D30B29C20F3929 /* Debug */,
+				FA4852DA69EE858C8C59760D /* DevDebug */,
+				51EB1DA555E285F631BEAE50 /* DevRelease */,
+				A526AA3F8C5DEE302B79B8B4 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

@@ -13,6 +13,8 @@ struct RunChipLabel: View {
     let account: String?
     let model: String
     let run: FallbackRun?
+    /// Another permission mode was picked while a turn runs and waits for the next one: this says so.
+    var waits: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -34,16 +36,24 @@ struct RunChipLabel: View {
                             .accessibilityLabel(L10n.tr("Recovered"))
                     }
                 }
+            if let waits {
+                Image(systemName: "clock")
+                    .font(.system(size: 10, weight: .semibold))
+                    .transition(.opacity)
+                    .accessibilityLabel(waits)
+            }
             if let account { Text(account).foregroundStyle(Palette.tertiary) }
             Text(model)
         }
         .animation(Motion.reduced(Motion.morph, reduceMotion), value: run)
+        .animation(Motion.reduced(Motion.morph, reduceMotion), value: waits)
     }
 }
 
-/// The top of a message box's model panel while it runs on a fallback, or on a thread's own pick, on one line: the login
-/// it stands in for (its agent's logo and login profile's initials, dimmed while it can't answer), why in short ("Usage
-/// limit · Resets 3:00 PM", its time giving way first), and the ways back. VoiceOver reads the whole sentence (`line`).
+/// The top of a message box's model panel while it runs on a fallback, or on a thread's own pick: the login it stands in
+/// for (its agent's logo and login profile's initials, dimmed while it can't answer), why in short ("Usage limit · Resets
+/// 3:00 PM"), and the ways back, under these words where they leave them too little room. VoiceOver reads the whole
+/// sentence (`line`).
 struct RunStatusRow: View {
     let text: String
     /// The quieter end of `text`: when the head resets, or that the next message goes back to it.
@@ -52,63 +62,69 @@ struct RunStatusRow: View {
     var line: String?
     /// The login it stands in for.
     var head: RunStatusHead?
+    /// Its symbol, on a row about something else than a login.
+    var symbol: String?
     /// Switch back to the head of the chain.
     var back: (() -> Void)?
     /// Follow the bot: a thread drops its own pick.
     var follow: (() -> Void)?
     /// Use the bot's settings: a thread drops the permissions, Fast mode and compaction it keeps of its own.
     var useBot: (() -> Void)?
+    /// Stop and apply now: the running turn goes on in the mode that waits.
+    var applyMode: (() -> Void)?
+    var identifier = "run-status"
 
     var body: some View {
-        // One line where the buttons fit beside a few words of the text; else the buttons go under it (one under another
-        // where even that line is too narrow), never cut off.
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                summary
-                actions
+        HStack(spacing: Space.s8) {
+            if let head { head.accessibilityHidden(true) }
+            if let symbol { Image(systemName: symbol).font(.footnote).foregroundStyle(Palette.secondary).accessibilityHidden(true) }
+            WordsRow(spacing: Space.s8) {
+                Text("\(Text(verbatim: text))\(Text(verbatim: detail.map { " · \($0)" } ?? "").foregroundStyle(Palette.tertiary))")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.secondary)
+                    .accessibilityLabel(line ?? text)
+            } beside: {
+                WrapLayout(spacing: Space.s8, lineSpacing: Space.s6, fill: .greedy) { actions }
             }
-            VStack(alignment: .leading, spacing: 6) {
-                summary
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { actions }
-                    VStack(alignment: .leading, spacing: 6) { actions }
-                }
-            }
-            .padding(.vertical, 8)
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 8)
+        .padding(.vertical, Space.s8)
+        .padding(.leading, Space.s12)
+        .padding(.trailing, Space.s8)
         .frame(minHeight: 44)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.xl))
         // As wide as the model rows under it, its text in line with theirs, and a gap above the list so its fill never
         // touches the one on the model in use.
-        .padding(.horizontal, 8)
-        .padding(.vertical, 8)
+        .padding(.horizontal, Space.s8)
+        .padding(.vertical, Space.s8)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("run-status")
-    }
-
-    /// The head and the text, which gives way down to a few words (`idealWidth`) before the buttons move under it.
-    private var summary: some View {
-        HStack(spacing: 8) {
-            if let head { head.accessibilityHidden(true) }
-            Text("\(Text(verbatim: text))\(Text(verbatim: detail.map { " · \($0)" } ?? "").foregroundStyle(Palette.tertiary))")
-                .font(.footnote)
-                .foregroundStyle(Palette.secondary)
-                .lineLimit(1)
-                .frame(minWidth: 0, idealWidth: 96, maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel(line ?? text)
-        }
+        .accessibilityIdentifier(identifier)
     }
 
     @ViewBuilder private var actions: some View {
         if let back { action("Switch back", back) }
         if let follow { action("Follow the bot", follow) }
         if let useBot { action("Use the bot's settings", useBot) }
+        if let applyMode { action("Stop and apply now", applyMode) }
     }
 
     private func action(_ title: String, _ run: @escaping () -> Void) -> some View {
-        Button(L10n.tr(title), action: run).buttonStyle(.compactSecondary).fixedSize()
+        Button(L10n.tr(title), action: run).buttonStyle(.compactSecondary)
+    }
+}
+
+/// A mode picked while a turn runs that the turn didn't take: it waits for the next one, unless the turn is stopped to
+/// go on in it now (`apply`).
+@MainActor struct WaitingMode {
+    let waits: ModeWaits
+    let apply: () -> Void
+
+    /// "Accept edits applies from the next turn", the mode named as the agent's list (`catalog`) has it.
+    static func line(_ waits: ModeWaits, catalog: AgentModels?) -> String {
+        L10n.fill(L10n.tr("{mode} applies from the next turn"), ["mode": ModeChoice.choices(mode: waits.next, catalog: catalog).selected.shownLabel])
+    }
+
+    func row(_ catalog: AgentModels?) -> RunStatusRow {
+        RunStatusRow(text: Self.line(waits, catalog: catalog), symbol: "clock", applyMode: apply, identifier: "mode-waits")
     }
 }
 
@@ -125,16 +141,16 @@ struct RunStatusHead: View {
             .overlay(alignment: .bottomTrailing) {
                 if let badge {
                     Text(verbatim: badge)
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.mini.weight(.bold))
                         .foregroundStyle(Palette.background)
-                        .padding(.horizontal, 2)
+                        .padding(.horizontal, Space.s2)
                         .frame(minWidth: 14, minHeight: 12)
-                        .background(Palette.text, in: RoundedRectangle(cornerRadius: 4))
+                        .background(Palette.text, in: RoundedRectangle(cornerRadius: Radius.xs))
                         .offset(x: 6, y: 4)
                 }
             }
             .opacity(back ? 1 : 0.45)
-            .padding(.trailing, badge == nil ? 0 : 6)
+            .padding(.trailing, badge == nil ? 0 : Space.s6)
     }
 }
 
@@ -174,8 +190,9 @@ extension BotStore {
 }
 
 extension View {
-    /// Has the computer give the model list of `pick`'s login, which the model chip this is on says its name from
-    /// (`BotStore.chipName`), without waiting for a model panel to open. Until it comes the chip shows the model's id.
+    /// Has the computer give the model list of `pick`'s login, which the model chip this is on says its name and effort
+    /// level from (`BotStore.chipName`), without waiting for a model panel to open. Until it comes the chip shows the
+    /// model's id.
     func readsModelName(of pick: ThreadPick, from store: BotStore) -> some View {
         modifier(ModelNameReader(pick: pick, store: store))
     }
@@ -186,13 +203,10 @@ private struct ModelNameReader: ViewModifier {
     let store: BotStore
     @State private var models = AgentModelCatalog()
 
-    private var key: String? {
-        pick.model.id.map { _ in models.key(store, backend: pick.login.backend, loginProfile: pick.login.loginProfile) }
-    }
+    private var key: String { models.key(store, backend: pick.login.backend, loginProfile: pick.login.loginProfile) }
 
     func body(content: Content) -> some View {
         content.task(id: key) {
-            guard key != nil else { return }
             await models.load(store, backend: pick.login.backend, loginProfile: pick.login.loginProfile, animation: nil)
         }
     }

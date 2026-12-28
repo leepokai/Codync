@@ -3,11 +3,13 @@
 //! (`other_computers_view`).
 
 use super::other_computers_view::{self, Shown};
-use super::{App, Buffer, Rect, centered, footer, frame_box, name_of, page_tabs, put, row, rput, theme, u, window};
+use super::{
+    App, Buffer, Rect, centered, failed, frame_box, keys_foot, name_of, page_tabs, put, row, rput, theme, window,
+};
 use crate::tui::l10n::{fill, tr};
 use crate::tui::manage::{ComputerLine, ComputerPage, Page};
-use crate::tui::md::truncate;
-use crate::tui::view::computer_access;
+use crate::tui::view::{browser, computer_access};
+use ratatui::style::Style;
 
 pub fn draw(buf: &mut Buffer, area: Rect, app: &App, page: &ComputerPage) {
     let t = theme();
@@ -15,12 +17,13 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, page: &ComputerPage) {
     let title = name_of(app, &page.bot);
     let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
     let inner = page_tabs(buf, inner, Page::Computer);
+    let inner = keys_foot(buf, inner, failed(page.error.as_deref()), &keys(app, page));
     let mut rows = own_rows(app, &page.bot);
     rows.extend(other_computers_view::rows(app, page));
+    let rows: Vec<Shown> = rows.into_iter().flat_map(|row| row.whole(inner.width)).collect();
     let lines = page.lines();
     let picked = rows.iter().position(|r| r.line.is_some_and(|l| lines.get(page.cursor) == Some(&l))).unwrap_or(0);
-    let h = usize::from(inner.height.saturating_sub(3));
-    let width = usize::from(inner.width);
+    let h = usize::from(inner.height);
     for (y, shown) in (inner.y..).zip(rows.iter().skip(window(picked, h)).take(h)) {
         let base = if shown.line.is_some() {
             row(buf, inner, y, shown.line == lines.get(page.cursor).copied())
@@ -30,18 +33,17 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, page: &ComputerPage) {
         let right = if shown.right.is_empty() {
             inner.right()
         } else {
-            rput(buf, inner.right(), y, &shown.right, shown.right_style.patch(base))
+            rput(buf, inner.x + 14, inner.right(), y, &shown.right, shown.right_style.patch(base))
         };
-        let room = usize::from(right.saturating_sub(inner.x + 1)).min(width);
-        put(buf, inner.x, y, u(room), &truncate(&shown.left, room), shown.style.patch(base));
+        let room = if shown.right.is_empty() { inner.width } else { right.saturating_sub(inner.x + 2) };
+        put(buf, inner.x, y, room, &shown.left, shown.style.patch(base));
     }
-    footer(buf, inner, page.error.as_deref(), &keys(app, page));
     if let Some(add) = &page.add {
-        other_computers_view::add_folder(buf, area, app, add);
+        other_computers_view::add_folder(buf, area, app, add, app.cloud_warning(page).as_deref());
     }
 }
 
-/// The bot's own computer: its name and connection, then Use the computer when it has a screen.
+/// The bot's own computer: its name and connection, Use the computer when it has a screen, then the bot's browser.
 fn own_rows(app: &App, bot: &str) -> Vec<Shown> {
     let t = theme();
     let host = if app.host.is_empty() { "codync" } else { &app.host };
@@ -53,12 +55,31 @@ fn own_rows(app: &App, bot: &str) -> Vec<Shown> {
         ("Connected", t.secondary)
     };
     let mut rows = vec![Shown::line(ComputerLine::Own, host.to_owned(), t.bold).right(tr(state).into_owned(), style)];
-    if app.screen.is_null() {
-        return rows;
+    if !app.screen.is_null() {
+        screen_rows(app, bot, &mut rows);
     }
-    let on = app.bots.get(bot).is_some_and(|b| b.computer);
-    let (mark, mark_style) = if on { ("◉ On", t.text) } else { ("○ Off", t.secondary) };
-    rows.push(Shown::text(format!("  {}", tr("Use the computer")), t.text).right(mark.to_owned(), mark_style));
+    if !app.browser.is_null() {
+        let on = app.bots.get(bot).is_some_and(|b| b.browser);
+        let (mark, mark_style) = switch(on);
+        rows.push(Shown::text(format!("  {}", tr("Browser")), t.text).right(mark, mark_style));
+        if let Some(state) = browser::state(&app.browser).filter(|_| on) {
+            let style = if browser::failed(&app.browser) { t.red } else { t.secondary };
+            rows.push(Shown::text(format!("    {state}"), style));
+        }
+    }
+    rows
+}
+
+fn switch(on: bool) -> (String, Style) {
+    let t = theme();
+    if on { (format!("◉ {}", tr("On")), t.text) } else { (format!("○ {}", tr("Off")), t.secondary) }
+}
+
+/// Use the computer, what the computer can do for bots and who uses its screen now.
+fn screen_rows(app: &App, bot: &str, rows: &mut Vec<Shown>) {
+    let t = theme();
+    let (mark, mark_style) = switch(app.bots.get(bot).is_some_and(|b| b.computer));
+    rows.push(Shown::text(format!("  {}", tr("Use the computer")), t.text).right(mark, mark_style));
     for (feature, title) in [("computerUse", "Computer use"), ("remoteScreen", "Remote screen")] {
         let Some(line) = computer_access::line(&app.screen, feature) else { continue };
         rows.push(Shown::text(format!("  {}", tr(title)), t.text).right(line.value, t.secondary));
@@ -72,7 +93,6 @@ fn own_rows(app: &App, bot: &str) -> Vec<Shown> {
             t.amber,
         ));
     }
-    rows
 }
 
 /// Use the computer can be switched: a computer that can't do it at all only lets it be turned off.
@@ -93,17 +113,24 @@ fn keys(app: &App, page: &ComputerPage) -> String {
         return String::new();
     }
     let keys = match page.line() {
-        ComputerLine::Own if app.screen.is_null() => "j/k move · esc close",
-        ComputerLine::Own if switchable(app, &page.bot) => "space use the computer · j/k move · esc close",
-        ComputerLine::Own => "j/k move · esc close",
-        ComputerLine::Computer(_) => {
-            "space switch · f files · s shell · b sandbox · u use the computer · a add folder · esc"
-        }
-        ComputerLine::Folder(..) => "x remove folder · a add folder · j/k move · esc",
-        ComputerLine::Job(..) => "x stop · j/k move · esc",
+        ComputerLine::Own if app.screen.is_null() => "j/k move",
+        ComputerLine::Own if switchable(app, &page.bot) => "space use the computer · j/k move",
+        ComputerLine::Own => "j/k move",
+        ComputerLine::Computer(_) => "space on/off · f files · s shell · b sandbox · u use the computer · a add folder",
+        ComputerLine::Folder(..) => "x remove folder · a add folder · j/k move",
+        ComputerLine::Job(..) => "x stop · j/k move",
     };
-    let network = page.others.as_ref().is_some_and(|o| !o.in_network);
-    tr(keys).into_owned() + if network { " · n network" } else { "" }
+    let on = app.bots.get(&page.bot).is_some_and(|b| b.browser);
+    let browser = match page.line() {
+        ComputerLine::Own if on && browser::failed(&app.browser) => {
+            "b browser · t try again · d delete browser data · "
+        }
+        ComputerLine::Own if on && !app.browser.is_null() => "b browser · d delete browser data · ",
+        ComputerLine::Own if browser::supported(&app.browser) => "b browser · ",
+        _ => "",
+    };
+    let network = if page.others.as_ref().is_some_and(|o| !o.in_network) { " · n network" } else { "" };
+    format!("{browser}{keys}{network} · esc close")
 }
 
 #[cfg(test)]
@@ -117,6 +144,23 @@ pub(super) mod tests {
         let mut buf = Buffer::empty(area);
         draw(&mut buf, area, app, page);
         buf.content().iter().map(ratatui::buffer::Cell::symbol).collect()
+    }
+
+    #[tokio::test]
+    async fn the_browser_shows_its_download_and_why_it_failed_only_while_on() {
+        let mut app = test_app();
+        let page = ComputerPage::new("b".into());
+        app.bots.insert("b".into(), Bot::parse(&json!({"id": "b", "name": "B"})).expect("a bot"));
+        assert!(!shown(&app, &page).contains("Browser"), "an older host");
+        let failed = json!({"state": "failed", "reason": "diskFull", "text": "This computer's disk is full."});
+        app.browser = json!({"supported": true, "setup": failed});
+        let off = shown(&app, &page);
+        assert!(off.contains("Browser") && !off.contains("disk is full") && !off.contains("t try again"), "{off}");
+        app.bots.insert("b".into(), Bot::parse(&json!({"id": "b", "name": "B", "browser": true})).expect("a bot"));
+        let on = shown(&app, &page);
+        assert!(on.contains("disk is full") && on.contains("t try again"), "{on}");
+        app.browser = json!({"supported": true, "setup": {"state": "downloading", "percent": 43}});
+        assert!(shown(&app, &page).contains("Downloading the browser: 43%"));
     }
 
     #[tokio::test]

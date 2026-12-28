@@ -42,7 +42,7 @@ def notify(method, **params):
 def send_message(server, text):
     calls = [
         ("initialize", {"protocolVersion": "2025-06-18"}),
-        ("tools/call", {"name": "send_message", "arguments": {"text": text}}),
+        ("tools/call", {"name": "send_message", "arguments": {"to": "user", "text": text}}),
     ]
     command = [server["command"], *server["args"]]
     env = {**os.environ, **server["env"]}

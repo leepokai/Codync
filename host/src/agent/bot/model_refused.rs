@@ -51,6 +51,13 @@ fn unlisted_refused(res: &Value, model: &str, error: &anyhow::Error) -> bool {
     refused && !listed.is_empty() && !listed.iter().any(|id| id == model || id == base)
 }
 
+/// Whether `model` names a family whose version the agent picks (`fable`, `opus[1m]`), not one version
+/// (`claude-fable-5-2`): the agent dropping one it still runs is a fault of ours or of its list (#1407).
+fn is_alias(model: &str) -> bool {
+    let name = model.split('[').next().unwrap_or(model);
+    !name.contains(|c: char| c.is_ascii_digit())
+}
+
 /// Whether the live row still holds `refused` on the agent and login the session (`opened`) was opened on: if not, the
 /// user picked something else since, which is theirs to keep.
 fn still_refused(live: &BotConfig, opened: &BotConfig, refused: &str) -> bool {
@@ -103,7 +110,7 @@ impl Actor {
     pub(super) fn settle_picked(&mut self, picked: Picked) {
         let Picked::AgentsDefault { refused } = picked else { return };
         let clear = !self.cfg.is_thread() && self.clear_refused(&refused);
-        crate::analytics::bot_model_dropped(&self.hub, &self.cfg.backend, clear);
+        crate::analytics::bot_model_dropped(&self.hub, &self.cfg.backend, clear, is_alias(&refused));
         let agent = crate::agent::fallback::name(&self.cfg.backend);
         self.notice(
             &format!(
@@ -135,6 +142,16 @@ mod tests {
         assert!(!unlisted_refused(&json!({}), "gpt-old", &refused), "an agent that lists none can't tell");
         let option = super::super::StartFailure::error(super::super::StartKind::OptionRefused, "effort=max");
         assert!(!unlisted_refused(&listing(&["gpt-5.5"]), "gpt-old", &option), "an option, not the model");
+    }
+
+    #[test]
+    fn an_alias_is_a_model_named_without_a_version() {
+        for alias in ["fable", "opus[1m]", "opusplan"] {
+            assert!(is_alias(alias), "{alias}");
+        }
+        for version in ["claude-fable-5-2", "gpt-5.5", "claude-opus-5-6[1m]"] {
+            assert!(!is_alias(version), "{version}");
+        }
     }
 
     #[test]

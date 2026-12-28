@@ -1,20 +1,18 @@
 # Working on other computers, and groups across computers
 
-**Status: part A built, part B being built** (2026-12-19): the owner decided to build both and answered the
-[decisions](#decisions-for-the-owner). Part A (A1, A2, A3 and every client) is **Built**; its current state is on
+**Status: part A built, part B being built** (2026-12-19): both parts approved, see
+[decisions](#design-decisions). Part A (A1, A2, A3 and every client) is **Built**; its current state is on
 [remote computers](../features/remote-computers.md), which wins where this plan differs. Part B is built in its own
 thread. Two features, each
-built whole or not at all ([AGENTS.md](../../AGENTS.md#clean-code)): **A. Remote computers** (a bot works in a folder,
+built whole or not at all ([AGENTS.md](../../AGENTS.md#every-change)): **A. Remote computers** (a bot works in a folder,
 a shell and on the screen of another of the user's computers without moving there) and **B. Groups across
 computers**. Both build on codync-network; B with one copy on the owner also needs A's calls (A.2) for member
-computers to read the group, so that part of A1 comes first; otherwise either can be built without the other. Points the owner decided are marked **decided**; the rest is **proposed**, open to change.
-[Decisions for the owner](#decisions-for-the-owner) lists what has to be settled before building starts.
+computers to read the group, so that part of A1 comes first; otherwise either can be built without the other. Approved choices are marked **decided**; the rest is **proposed**, open to change.
+[Design decisions](#design-decisions) records the choices and alternatives.
 
-The owner's words (2026-12-19): 「D：遠端只裝 host」. Relayed from the owner the same day (paraphrased by the chat that
-briefed this plan): remote computer use "when the remote host has granted it"; "do NOT turn off the agent's official
-built-in tools … one bot can work on both computers"; "the whole remote-computer feature is just ONE unified set of
-new Codync MCP tools, added the same way for every agent"; every remote tool takes an explicit computer; the UI is
-bot-centric, in the bot's Computer tab.
+The remote computer only needs the host. It grants access to a common set of Codync MCP tools for all agents.
+Each remote call names the target computer. The agent keeps its built-in tools for local work, so a bot can
+work on both machines. The bot's Computer tab shows its remote access.
 
 Sources of truth this relies on (read them first; this page says only what changes):
 [connections](../architecture/connections.md) (Manage over SSH is app ↔ host; the network is the only host-to-host
@@ -61,12 +59,12 @@ Rejected, briefly:
 | A. The agent on the home computer runs `ssh host -- cmd` in its own shell | its file tools still read the home disk; every agent edits files with them |
 | B. Move or copy the bot (bot import) | the copy's instructions, memory and skills diverge; this is the pain the feature removes |
 | C. Start the agent on the remote (`ssh … launcher claude`) | the agent has to be installed and signed in on every remote; keys live there |
-| D′. D with the agent's built-in tools turned off | superseded by the owner (2026-12-19): agents differ in whether and how they can turn them off, so it needs per-agent handling, and the bot loses its home computer |
+| D′. D with the agent's built-in tools turned off | superseded (2026-12-19): agents differ in whether and how they can turn them off, so it needs per-agent handling, and the bot loses its home computer |
 
 **Decided** (2026-12-19): one bot may be granted several computers, so **every remote tool takes an explicit
 `computer`** naming which one, and `remote_computers` lists the computers it may use.
 
-**Decided** (2026-12-19, the owner, for the prompt cache: the user turns computers on and off mid-session, and the
+**Decided** (2026-12-19, for the prompt cache: the user turns computers on and off mid-session, and the
 tool set is large): **everything about remote computers is append-only for the agent's context.**
 
 - The `remote` server's tools and their descriptions are **fixed**: the same for every bot, no computer's name or
@@ -121,7 +119,7 @@ the design says **"Letters, not calls: the sender goes on at once and the reply 
 screenshot or a file is bigger than a letter.
 
 **Built** (A1, as [remote computers](../features/remote-computers.md#calls) describes; differences below and in the
-[answered decisions](#decisions-for-the-owner)): a second kind of traffic beside letters, **calls**, in the crate:
+[answered decisions](#design-decisions)): a second kind of traffic beside letters, **calls**, in the crate:
 
 - `Request::Call {id, caller: {agent, session}, op, args}` opens its own bidirectional QUIC stream on the connection
   the two computers already keep. The answer is a sequence of frames (`Response::Chunk {seq, data}` … then
@@ -132,13 +130,13 @@ screenshot or a file is bigger than a letter.
   field of the body). `caller.agent` and `caller.session` are what the home host says; the remote can't check them,
   so a grant to one bot is only as strict as that computer is honest ([A.3](#a3-the-grant-on-the-remote-computer)).
 - No outbox, no hop count, no budget of letters: a call to a computer that is away fails after one try (within 24 s,
-  [limits](../features/remote-computers.md#limits-a1)) with "vps is away", and the agent decides what to do.
+  [limits](../features/remote-computers.md#limits)) with "vps is away", and the agent decides what to do.
 - A call doesn't start a turn on the remote: nothing runs there but the host's own code for that op.
 - The ALPN stays `codync-network/0`; an older remote reads a `Call` it doesn't know and closes the stream with no
   answer (checked in phase 0), which the home host shows as "too old" (`CallError::TooOld`).
 
-This reverses a recorded design decision for one purpose (tools, not agents), so it is the owner's
-[decision 1](#decisions-for-the-owner). The crate's version gets a minor bump.
+This reverses a recorded design decision for one purpose (tools, not agents), as recorded in
+[decision 1](#design-decisions). The crate's version gets a minor bump.
 
 On the home host, the `remote` MCP server is a stdio process like the others (`codync-host mcp remote --bot <id>`),
 forwarding to a new local method `remoteCall` (loopback only, `devices::permit`), which checks that the computer is
@@ -388,9 +386,9 @@ New attack surface, in plain words:
   asking it to `remote_copy ~/.ssh` from home). The home computer's files are not protected from this by the remote's
   grant; the agent's own mode and the user's approvals are what stand between. The prompt says it; the Computer tab
   says it.
-- **A cloud computer as the home computer**: its provider can run code there, so a grant to it is a grant to them. A
-  computer the account lists as a Codync Cloud machine gets at most `files` without `shell` or `screen` unless the
-  remote's user confirms the warning (with package 3 of [requests from other computers](network-request-trust.md)).
+- **A cloud computer as the home computer**: its provider can run code there, so a grant to it is a grant to them.
+  **Built**: files, shell or the screen for such a computer's bot is given only once the user confirms a warning
+  ([cloud computers](../features/remote-computers/cloud-computers.md)).
 - **Identity**: the remote takes the caller's computer from the authenticated connection only. A call naming a bot
   is trusted only as far as its computer is.
 - **Paths**: canonicalized on the remote; a file op outside the granted folders, into Codync's data folder, or through
@@ -414,99 +412,8 @@ Feature use only, never paths, commands or content ([analytics](../features/anal
 
 # B. Groups across computers
 
-Today a group's members are "one or more distinct agent bot IDs on the same computer"
-([groups and replies](../features/groups-and-replies.md#data-all-over-the-existing-sync-bot-and-entry-events)),
-enforced by `valid_members` (`host/src/chat/group.rs:126`). Only the two-bot conversation crosses computers, as one
-one-member group per computer with `conversation.peer` ([two bots' conversations](../features/groups-and-replies.md#two-bots-conversations)).
-
-## B.1 Design
-
-**Decided**: bots on different computers can be in one group, and the group (its transcript) is kept on the computer
-where it was created, the **owning computer**: it holds the authoritative transcript and runs the turn order.
-**Decided**: computers are peers, with no fixed master: any of them can create a group and becomes that group's owner.
-**Decided**: it needs only codync-network: two computers in the same network whose access rules let their bots
-message each other can share a group. Neither has to manage the other over SSH, be in the same account or be paired
-to the same phone.
-**Decided**: only the user's **own** computers. Proposed test: the member's computer is in the owner's Codync account
-(the account's computer list, [connections](../architecture/connections.md#headless-computers)); a network computer
-outside it isn't offered in the member picker and its group letters are refused. **Not planned**: other people's
-computers in a shared network.
-
-- **Members**: `members` keeps local bot ids; a new `remoteMembers: [{id: "reviewer@desk", name}]` holds the others
-  (no new kind of bot row on the owner). `createBot` / `updateBot` take `name@computer` ids from `list_bots`'
-  directory; `valid_members` accepts them when the network offers that bot.
-- **Joining**: the remote computer is asked once per group (a card in the remote bot's chat: "Lead on laptop added
-  Reviewer to the group *Launch*"), Allow or Decline, kept as a rule of the remote (`group:<owner>/<group> → reviewer`,
-  at a level, `auto` by default). Without it the member shows "waiting for desk" and is skipped.
-- **Turn order** stays on the owner (`Rooms`, `group.rs`'s `run` / `speakers`): a remote member's turn is a **group
-  letter**, `Deliver` with `meta.group = {id, name, round, members}` and a body of the room's new lines (the
-  `<group_chat>` block `member_prompt` builds today, `group.rs:542-649`: up to 24 lines, a bot's clipped to 2,000
-  characters; at most 64 KiB, oldest dropped first).
-- **On the remote**, the host turns it into a turn in a side session of its own,
-  `groupchat-<owner>.<group>.<bot>` (the naming of [conversations](../features/conversations.md)), and builds the member's prompt
-  itself (its own chat snapshot, held to the remote's level for the owner), so a remote member's own chat never
-  travels. Its reply goes back as a letter (`reply_to` the group letter), and the owner stores it as an entry authored
-  `reviewer@desk` with the name it was offered under.
-- **Where the transcript lives: one copy, on the owner** (**proposed, awaiting the owner's pick**, decision 12). A
-  member computer keeps only its bot's own agent session for the group (the side session above); the owner sends it
-  only the lines that are new since that member's last turn. Its clients list the group as "Launch (on laptop)" and
-  read it from the owner through codync-network: the member's host forwards the client's `history` and the live lines
-  to the owner as a call ([A.2](#a2-transport-a-call-on-codync-network)) and relays the answer, so no transcript is
-  stored on the member. While the owner is away the group is shown offline and can't be read. Alternatives:
-
-  | Option | Member computers keep | Owner away | Cost |
-  |---|---|---|---|
-  | **One copy on the owner** (proposed) | their bot's session only | offline, unreadable | needs calls (A.2); nothing to keep in step |
-  | Full copies on members | every line, as each side of A ⇄ B keeps its record, upserted by the owner's entry ids | readable, paused | every line sent to every member; copies to repair after a gap |
-  | Read-only cache on members | the lines their apps last read, marked as a cache | the cache, read-only, "as of …" | a smaller copy, still kept in step |
-
-- **Writing from a member computer** (**decided**), while the owner is online: (1) the user writes in the group from a
-  member computer's client: its host forwards the message to the owner as a group letter, the owner stores it as the
-  user's ("from desk") and runs the turn order as for a message written there; (2) a member bot posts on its own (a
-  report or follow-up coming due, [speaking up by itself](../features/groups-and-replies.md#speaking-up-by-itself), or
-  after a routine run): its host forwards it the same way and the owner's room
-  takes it as that bot's line. **Proposed** for the owner away: the member host keeps the message in a queue of its
-  own (kept in its database, so a restart doesn't lose what the user typed) and delivers it when the owner is back;
-  its client shows it as pending ("Waiting for laptop") under the unreadable group, and the user can delete it before
-  it goes.
-- **@-mentions** of a remote member work as for a local one; the remote member's own @-mentions come back in its reply
-  and the owner's room runs them.
-- **Permission cards** of the remote member's turn appear on the remote computer (its apps), where the agent runs; the
-  owner's group shows "Reviewer is waiting for approval on desk".
-- **Work started from a group** ([starting work from a group](../features/groups-and-replies.md#starting-work-from-a-group))
-  by a remote member runs on its computer, as its threads.
-
-## B.2 Limits, offline, restart
-
-- **Budgets**: the network's guard (`guard.rs:12-15`) allows a burst of 5 letters per pair of agents, then one every 2
-  minutes, and refuses the same words twice in 10 minutes; [conversations](../features/conversations.md) keeps the burst as "a
-  security boundary between computers". A busy room would hit it within a round or two. **Proposed**: group letters
-  of a group the remote's user allowed (B.1) don't count against the pair's burst; they count against the room's own
-  limits (`groupRounds`, `groupReplies`) and a per-group cap on the remote (60 per hour). **Decision 8**.
-- **Hops**: a group letter starts no chain (it is the owner's room turn, not a handoff), so the 8-handoff count doesn't
-  apply; `message_bot` from within it does as today.
-- **The owner away**: the group **pauses** (**decided**): no turns run without the owner. Member computers show it
-  offline (with one copy, unreadable) and queue what is written there (B.1). It goes on when the owner is back, from
-  its own transcript, the queued messages first, in the order they were written.
-- **A member away**: the owner's room waits `MEMBER_TIMEOUT` (10 minutes, `group.rs:39`) for a member. A group letter is not
-  left in the outbox for a day: if the remote is away when its turn comes, the member is skipped this round with a line
-  "Reviewer on desk is away", and the next round sends it the lines it missed (up to the same 24). A late answer is
-  shown as late, as `answered_late` does for local members.
-- **Restart**: a restart of either host ends the room turn in flight (as requests to and from other computers end
-  today, `chat/team/restart.rs`); nothing is resumed.
-
-## B.3 Clients and analytics
-
-- Group editor on every client (desktop, iPhone, Android, terminal UI): the member picker adds a section per network
-  computer from `list_bots`' directory, rows marked with their computer; a member waiting for its computer's Allow
-  or away shows so. On a member computer the group is listed with its owner ("Launch · on laptop"), read through the
-  owner and written to it; while the owner is away it is shown offline ("laptop is away"), and messages written then
-  show as pending ("Waiting for laptop") with Delete. Creating a group works the same on every computer (it becomes the
-  owner).
-- Analytics: `group_remote_member` (`added`, `allowed`, `declined`, `removed`), `group_remote_turn` (`outcome`:
-  `answered`, `late`, `away`, `refused`, `limited`), on the owner; `group_remote_turn_served` on the remote;
-  `group_remote_post` (`from`: `user`, `bot`; `outcome`: `delivered`, `queued`, `dropped`, `refused`) and
-  `group_remote_read` (`outcome`: `ok`, `owner_away`, `failed`) on the member computer.
+Its design, brought up to date with how groups answer today, and the parts it is built in:
+[groups across computers](remote-computers-and-groups/groups.md).
 
 # Phases
 
@@ -518,12 +425,12 @@ Each part is built whole: every phase of A, or none; every phase of B, or none.
 | A1 (**Built**) | crate: `Call` / `Chunk` / `Done` / `Cancel`; host: call dispatch, `remote_grants`, `setRemoteGrants`, activity, `grants` op | 0 |
 | A2 | `remote` MCP server with the file and shell tools, jobs, sandbox profile, `<computers>` and instruction-file prompt blocks, the bot's Other computers, project and thread folders on them, the grant request and its Allow card, the remote worktree op, every client's UI, manual | A1, decisions 3, 4, 6 |
 | A3 | remote screen: `screen` grant, lock holder from elsewhere, image sizing, every client's grant UI | A2, decision 5 |
-| B1 | `remoteMembers`, the remote's Allow, group letters and their budget, writing from member computers and its queue, reading through the owner, every client | decisions 8, 12; A1's calls with one copy on the owner |
+| B | Bots of other computers in a group, in [its own parts](remote-computers-and-groups/groups.md#the-parts) | decisions 8, 11, 12; A1's calls |
 
-Releases: each phase a minor bump; the crate (`codync-network`) a minor bump in A1 (and B1 if the guard changes).
+Releases: each phase a minor bump; the crate (`codync-network`) a minor bump in A1.
 Additive on the wire: older apps don't show remote folders or remote members (unknown fields), so no `minApp` raise.
 
-# Decisions for the owner
+# Design decisions
 
 **Answered** (2026-12-19): 1 yes, a call kind for tools; 2 off by default per bot, any device that reaches the remote
 (a paired phone included) may grant, plus the grant request allowed on the remote; 3 three toggles, files < shell,

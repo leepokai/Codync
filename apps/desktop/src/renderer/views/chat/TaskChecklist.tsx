@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { isGroup, isWorkingIn } from '@shared/models'
 import { Icon } from '../../components/Icon'
+import { Action } from '../../components/Primitives'
 import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
@@ -23,7 +24,7 @@ export function TaskChecklist({ botId }: { botId: string }) {
   const active = list.items.find((i) => i.status === 'in_progress') ?? list.items.find((i) => i.status !== 'completed')
   return (
     <div className="task-checklist">
-      <button className="task-checklist-head" aria-expanded={!folded} onClick={() => setFolded((f) => !f)}>
+      <Action className="task-checklist-head" aria-expanded={!folded} onClick={() => setFolded((f) => !f)}>
         <HStack as="span" gap={6}>
           <Icon name="checklist" size={12} weight="bold" />
           <Text size="footnote" weight="semibold" className="task-checklist-title">{tr('Tasks')}</Text>
@@ -31,7 +32,7 @@ export function TaskChecklist({ botId }: { botId: string }) {
           <Text size="footnote" tone="tertiary" truncate grow className="task-checklist-active">{folded ? active?.content : null}</Text>
           <Icon name={folded ? 'chevron.down' : 'chevron.up'} size={10} />
         </HStack>
-      </button>
+      </Action>
       {folded ? null : (
         <ul className="task-checklist-list">
           {list.items.map((item, i) => (

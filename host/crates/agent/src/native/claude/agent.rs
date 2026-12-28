@@ -154,8 +154,8 @@ impl Agent for ClaudeAgent {
     }
 }
 
-/// What the client's `initialize` asks to hear of what Claude Code does between prompts: its background work as tasks
-/// (as `JetBrains` AIR's extension names it), or only the turns it begins by itself (`acp::claude::own_turns_meta`).
+/// How the client's `initialize` asks to hear of what Claude Code does between prompts: a prompt going on with the turn
+/// it owes (as `JetBrains` AIR's extension has it), or each of its own turns apart (`acp::claude::own_turns_meta`).
 fn asked_tasks(params: &Value) -> Tasks {
     let meta = &params["clientCapabilities"]["_meta"];
     let air = meta["jetbrains"]["air"]["capabilities"].as_array();

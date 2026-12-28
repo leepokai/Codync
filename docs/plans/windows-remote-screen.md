@@ -1,3 +1,7 @@
+---
+description: Read before you build viewing and controlling a Windows computer from the phone. Not built.
+---
+
 # Windows remote screen
 
 Planned 2026-11-06, not built. Phones can view and control macOS and Linux computers; a Windows computer has no screen helper, so its phones have no remote screen. Bots can already operate Windows through the computer-use driver ([computer use](../features/computer-use.md)). This plan comes after [optional sign-in](optional-sign-in.md), which it shares no code with.
@@ -29,7 +33,7 @@ Run these as a spike in the Windows VM before building anything else:
 
 1. **ARM64 coverage.** GStreamer's download page lists official MSVC installers for x86_64 and arm64 (checked for 1.28.8). It doesn't say whether the arm64 one has every plugin above: `gst-inspect-1.0` in the VM answers that. The pipeline to prove: capture, H.264, `webrtcbin`, a phone showing a picture.
 2. **Installer size.** The whole GStreamer runtime is large; measure the plugin subset.
-3. **Signing.** An unsigned program that captures the screen and injects input is what antivirus software looks for. [SignPath](../guides/development.md#windows-signing) signs only the installer so far (the executables inside are unsigned), and this probably needs the host signed first.
+3. **Signing.** An unsigned program that captures the screen and injects input is what antivirus software looks for. [SignPath](../guides/development/releases.md#windows-signing) signs only the installer so far (the executables inside are unsigned), and this probably needs the host signed first.
 4. **Test hardware.** The UTM VM has no hardware encoder, so it only proves software encoding. `mfh264enc` and the vendor encoders need a real Windows PC.
 
 ## Limits to accept

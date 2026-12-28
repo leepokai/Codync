@@ -1,7 +1,7 @@
 //! A tool call in words: which MCP server and tool an agent's title names, whichever way it wrote it, the sentence
 //! the apps show for it (in English; the apps translate it through their `{token}` phrases) and the kind of symbol
-//! they draw beside it. One label serves the working line, the steps, Full conversation, the approval card and the
-//! push: docs/features/chat-messages.md, "Tool calls".
+//! they draw beside it. One label serves the working line, the steps, the approval card and the push:
+//! docs/features/chat-messages.md, "Tool calls".
 
 use super::own_tool::OwnCall;
 use codync_agent::mcp_names::Renamed;
@@ -50,6 +50,22 @@ pub struct ToolLabel {
     /// An outside service's domain, for its logo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub site: Option<String>,
+}
+
+impl ToolLabel {
+    /// What a request is called when its agent gives it no title.
+    pub const UNNAMED: &str = "Use a tool";
+
+    /// [`Self::UNNAMED`] as a label, for every app to say it in its language.
+    pub fn unnamed() -> Self {
+        Self {
+            server: String::new(),
+            name: String::new(),
+            title: Self::UNNAMED.into(),
+            icon: ToolIcon::Mcp,
+            site: None,
+        }
+    }
 }
 
 /// Why a call is shown by its tool's own name rather than a sentence of Codync's.
@@ -156,7 +172,7 @@ fn server_icon(server: &str) -> Option<ToolIcon> {
         "routines" => ToolIcon::Routine,
         "workflows" => ToolIcon::Workflow,
         "connectors" => ToolIcon::Connector,
-        "computer" => ToolIcon::Computer,
+        "computer" | "browser" => ToolIcon::Computer,
         "composio" => ToolIcon::Extensions,
         _ => return None,
     })
@@ -173,14 +189,25 @@ fn built_in(server: &str, tool: &str, input: &Value, names: &dyn Names) -> Optio
     let file = |key: &str| arg(key).map(|p| p.rsplit(['/', '\\']).next().unwrap_or(&p).to_owned());
     match (server, tool) {
         ("chat", "add_task") => with(I::Task, "Add task", "Add task: {title}", "{title}", arg("title")),
+        ("chat", "update_task") => with(I::Task, "Update task", "Update task: {title}", "{title}", task("task")),
         ("chat", "steer_task") => with(I::Task, "Steer task", "Steer task: {title}", "{title}", task("task")),
         ("chat", "recall_task") => with(I::Task, "Recall task", "Recall task: {title}", "{title}", task("task")),
         ("chat", "work_status") => Some((I::Task, "Check tasks".into())),
-        ("chat", "tell_thread") => {
-            with(I::Thread, "Message thread", "Message thread: {title}", "{title}", task("thread"))
-        }
-        ("chat", "ask_chat") => Some((I::Question, "Ask the main chat".into())),
-        ("chat" | "team" | "codync", "message_bot") => Some(asking(server, arg("botId"), names)),
+        ("chat", "report_conclusion") => Some((I::Task, "Report conclusion".into())),
+        ("chat" | "codync", "send_message") => match input["to"].as_str() {
+            Some(to) if to.starts_with("thread:") => {
+                let id = &to["thread:".len()..];
+                with(
+                    I::Thread,
+                    "Message thread",
+                    "Message thread: {title}",
+                    "{title}",
+                    Some(names.task_title(id).unwrap_or_else(|| id.to_string())),
+                )
+            }
+            Some(to) if to.starts_with("bot:") => Some(asking(server, Some(to["bot:".len()..].to_string()), names)),
+            _ => Some((I::Message, "Send message".into())),
+        },
         ("chat", "request_decision") => Some((I::Decision, "Ask you to choose".into())),
         ("chat", "send_file") => with(I::File, "Send file", "Send file: {name}", "{name}", file("path")),
         ("chat", "publish_artifact") => {
@@ -196,7 +223,6 @@ fn built_in(server: &str, tool: &str, input: &Value, names: &dyn Names) -> Optio
         ("chat" | "codync", "set_name") => with(I::Rename, "Rename", "Rename to {name}", "{name}", arg("name")),
         ("chat", "set_fallbacks") => Some((I::Fallbacks, "Set fallback agents".into())),
         ("chat", "react") => Some((I::React, "React".into())),
-        ("chat", "send_message") => Some((I::Message, "Send message".into())),
         ("team" | "manage" | "codync", "list_bots" | "list_team") => Some((I::Bot, "List bots".into())),
         ("manage", "create_bot") => with(I::Bot, "Create bot", "Create bot: {name}", "{name}", arg("name")),
         ("manage", "update_bot") => {
@@ -238,19 +264,26 @@ fn built_in(server: &str, tool: &str, input: &Value, names: &dyn Names) -> Optio
         ("computer", "list_apps" | "list_windows" | "get_window_state" | "get_desktop_state" | "zoom") => {
             Some((I::Computer, "Look at the screen".into()))
         }
-        ("computer", "click" | "double_click" | "right_click") => Some((I::Computer, "Click".into())),
-        ("computer", "type_text" | "set_value" | "type_login") => Some((I::Computer, "Type".into())),
-        ("computer", "press_key" | "hotkey") => Some((I::Computer, "Press keys".into())),
-        ("computer", "scroll") => Some((I::Computer, "Scroll".into())),
-        ("computer", "drag") => Some((I::Computer, "Drag".into())),
-        ("computer", "browser_navigate") => with(I::Computer, "Open a page", "Go to {url}", "{url}", arg("url")),
+        ("computer" | "browser", "click" | "double_click" | "right_click") => Some((I::Computer, "Click".into())),
+        ("computer" | "browser", "type_text" | "set_value" | "type_login" | "fill") => {
+            Some((I::Computer, "Type".into()))
+        }
+        ("computer" | "browser", "press_key" | "hotkey") => Some((I::Computer, "Press keys".into())),
+        ("computer" | "browser", "scroll") => Some((I::Computer, "Scroll".into())),
+        ("computer" | "browser", "drag") => Some((I::Computer, "Drag".into())),
+        ("computer", "browser_navigate") | ("browser", "navigate") => {
+            with(I::Computer, "Open a page", "Go to {url}", "{url}", arg("url"))
+        }
+        ("browser", "snapshot" | "read" | "screenshot" | "wait" | "downloads") => {
+            Some((I::Computer, "Look at the page".into()))
+        }
         ("composio", "execute") => arg("slug").map(|slug| (I::Extensions, composio_action(&slug))),
         ("composio", "search_tools" | "get_tool" | "list_apps") => Some((I::Extensions, "Find tools".into())),
         _ => None,
     }
 }
 
-/// `message_bot`: a bot on another computer (`name@computer`) through the network, one here by its name.
+/// `send_message` to `bot:<id>`: a bot on another computer (`name@computer`) through the network, one here by its name.
 fn asking(server: &str, bot: Option<String>, names: &dyn Names) -> (ToolIcon, String) {
     let Some(bot) = bot else { return (ToolIcon::Bot, "Ask a bot for help".into()) };
     if let Some((name, computer)) = bot.split_once('@') {
@@ -382,11 +415,11 @@ mod tests {
     fn codyncs_tools_read_as_sentences_with_their_arguments() {
         assert_eq!(of("mcp__chat__add_task", &json!({"title": "Fix login"})).0.title, "Add task: Fix login");
         assert_eq!(of("mcp__chat__add_task", &json!({})).0.title, "Add task");
-        assert_eq!(of("mcp__chat__tell_thread", &json!({"thread": "i1"})).0.title, "Message thread: Fix login");
-        assert_eq!(of("mcp__chat__tell_thread", &json!({"thread": "i9"})).0.title, "Message thread: i9");
-        let asked = of("mcp__team__message_bot", &json!({"botId": "b2"})).0;
+        assert_eq!(of("mcp__chat__send_message", &json!({"to": "thread:i1"})).0.title, "Message thread: Fix login");
+        assert_eq!(of("mcp__chat__send_message", &json!({"to": "thread:i9"})).0.title, "Message thread: i9");
+        let asked = of("mcp__chat__send_message", &json!({"to": "bot:b2"})).0;
         assert_eq!((asked.title.as_str(), asked.icon), ("Ask Scout for help", ToolIcon::Bot));
-        let far = of("mcp__team__message_bot", &json!({"botId": "Scout@mini"})).0;
+        let far = of("mcp__chat__send_message", &json!({"to": "bot:Scout@mini"})).0;
         assert_eq!((far.title.as_str(), far.icon), ("Ask Scout on mini for help", ToolIcon::Network));
         assert_eq!(of("mcp__workflows__run_workflow", &json!({})).0.icon, ToolIcon::Workflow);
         assert_eq!(

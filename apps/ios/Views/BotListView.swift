@@ -301,7 +301,7 @@ struct BotListView: View {
                 }
                 .onMove(perform: moveLines)
             }
-            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+            .listRowInsets(EdgeInsets(top: 0, leading: Space.s16, bottom: 0, trailing: Space.s16))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
         }
@@ -311,10 +311,8 @@ struct BotListView: View {
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 0)
         .background(Palette.background)
-        .navigationTitle(L10n.tr("Bots"))
-        .navigationBarTitleDisplayMode(.inline)
+        .listTitle(L10n.tr("Bots"), over: .words(accounts.connectionSummary(hidden: hiddenComputers)))
         .toolbar(.visible, for: .navigationBar)
-        .navigationSubtitle(accounts.connectionSummary(hidden: hiddenComputers))
         .toolbar { bar }
         .modifier(ListSearch(searching: $searching, query: $query, prompt: "Search bots"))
         .refreshable {
@@ -359,7 +357,7 @@ struct BotListView: View {
                 GroupEditorView(group: target.group).environment(store)
             }
         }
-        .confirmation("Delete \(confirmDelete?.bot.name ?? "bot")?",
+        .confirmation(L10n.fill(L10n.tr("Delete {name}?"), ["name": confirmDelete?.bot.name ?? ""]),
                       isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
                       message: confirmDelete?.bot.isGroup == true ? "Its bots and their own chats stay." : "Files it changed on your computer stay as they are.") {
             let item = confirmDelete
@@ -458,7 +456,7 @@ struct BotListView: View {
     @ViewBuilder private func updateCard(_ store: BotStore) -> some View {
         if let mismatch = store.mismatch {
             UpdateNeededCard(store: store, mismatch: mismatch)
-                .padding(.vertical, 8)
+                .padding(.vertical, Space.s8)
                 .transition(.opacity)
         }
     }
@@ -530,7 +528,7 @@ struct BotListView: View {
     private func row(_ item: RosterItem, store: BotStore) -> some View {
         let bot = item.bot
         let line = RosterLine.bot(item, store)
-        let card = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let card = RoundedRectangle(cornerRadius: Radius.l, style: .continuous)
         // The agent's logo marks the avatar only while the computer's bots mix agents.
         // Original picture still names the agent when logos are off: that picture is the face.
         let running = bot.isGroup ? nil : bot.runningAgent
@@ -544,12 +542,12 @@ struct BotListView: View {
         }
         .buttonStyle(.plain)
         // Lifted, it's a rounded card with room around the avatar.
-        .padding(.horizontal, 8)
+        .padding(.horizontal, Space.s8)
         .background(lifted == line.id ? Palette.surface : .clear, in: card)
         .contentShape([.dragPreview, .contextMenuPreview], card)
-        .padding(.horizontal, -8)
+        .padding(.horizontal, -Space.s8)
         .itemProvider { lift(line) }
-        .accessibilityLabel(accounts.computers.count > 1 ? "\(name), on \(store.hostName)" : name)
+        .accessibilityLabel(spokenName(name, on: store))
         // The dot, said (Android's `NotificationDot` description).
         .accessibilityValue(bot.dot.map { L10n.tr($0.label) } ?? "")
         .accessibilityActions {
@@ -564,6 +562,11 @@ struct BotListView: View {
             if !bot.lead && !bot.isGroup && store.supportsLeadChoice {
                 items.append(MenuItem("Make lead agent", icon: "star") { store.setLead(bot) })
             }
+            if bot.lead && store.supportsLeadRemoval {
+                items.append(MenuItem("Remove as lead agent", icon: "star.slash", detail: L10n.tr("Its routines, like Check in, keep running")) {
+                    store.removeLead(bot)
+                })
+            }
             // The lead stays in sight.
             if !bot.lead {
                 items.append(MenuItem("Hide from list", icon: "eye.slash") { store.setHidden(bot, true) })
@@ -576,6 +579,12 @@ struct BotListView: View {
         }
     }
 
+    /// What VoiceOver calls a row: its bot, and with several computers which one it's on.
+    private func spokenName(_ name: String, on store: BotStore) -> String {
+        guard accounts.computers.count > 1 else { return name }
+        return L10n.fill(L10n.tr("{bot} on {computer}"), ["bot": name, "computer": store.hostName])
+    }
+
     /// A hidden bot's row: dimmed, opens its chat like any; touch and hold shows it in the list again. It doesn't move.
     private func hiddenRow(_ item: RosterItem, store: BotStore) -> some View {
         let bot = item.bot
@@ -585,7 +594,7 @@ struct BotListView: View {
                 .opacity(0.5)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(accounts.computers.count > 1 ? "\(bot.name), on \(store.hostName)" : bot.name)
+        .accessibilityLabel(spokenName(bot.name, on: store))
         .contextActions {
             // Never the lead (it can't be hidden), so Delete is always offered.
             [

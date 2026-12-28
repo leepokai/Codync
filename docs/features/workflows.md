@@ -1,3 +1,7 @@
+---
+description: Read before you change workflows, their script, triggers or webhooks, or who may save one.
+---
+
 # Workflows
 
 A workflow belongs to one computer. It is a graph of triggers, prompts, agents, conditions, approvals and outputs, and the same workflow is a script. The desktop app draws and edits the graph. The terminal UI edits the same graph as a step list when the shape is an outline, and edits settings only when it is not. The iPhone and Android apps only view workflows (the list and its search by title or id, a workflow's steps, triggers and run history, its runs, pins on the bot list) and answer an approval step in a run (Approve or Reject); they create, edit, run, stop, retry, pause, rename, delete, restore and rotate nothing. A notification with a `runId` opens that run on the phone, one with only a `stepId` opens that standalone step, else the workflow's detail. The host (`host/src/workflows/`) saves the graph, validates it, runs it, and owns schedules and webhooks.
@@ -12,15 +16,35 @@ One workflow has at most one open run. Starting another returns `A run is alread
 
 A manual run is allowed while the workflow is paused. A schedule or webhook does not start a paused workflow. Pausing does not cancel the run that is already going, and it does not bump the graph revision.
 
-An agent step is a turn on that bot, in its own session slot `workflow-{stepId}`, with a notice in the bot's chat. The bot's reply is the step's output. Incoming trigger text is labeled as untrusted event content, not a new instruction. When the workflow was created by a different bot, the prompt says so. A step that repeats more than 20 times fails with `This step repeated too many times`.
+An agent step is a turn on that bot, in its own session slot `workflow-{stepId}`, with a notice in the bot's chat. The bot's reply is the step's output. A step whose agent can't start, neither the bot's own nor the next in its list, fails with the reason, which the bot's chat says too, and the bot goes on with what waited behind it. Incoming trigger text is labeled as untrusted event content, not a new instruction. When the workflow was created by a different bot, the prompt says so. A step that repeats more than 20 times fails with `This step repeated too many times`.
 
 An approval step waits until someone accepts or rejects it. Rejecting stops the run. An output step either posts a notice into a bot's chat or sends a done notification. The notification's `userInfo` carries the workflow, run and step ids.
 
 A script replay runs in `codync-host workflow-script`. The parent kills it after two seconds. The child caps its address space, and boa stops a loop, a deep call, or a deep stack. `RegExp` and the string methods that take one are not available. The host's `match()` is the linear matcher. The replay does not hold the workflow gate.
 
+## Where a definition lives
+
+One computer keeps one editable file per workflow at `workflows/<id>.js` in its data folder. The id survives a rename.
+A `// @codync-canvas` line holds the layout, triggers, edges and fields the script alone cannot recover. The rest is
+the JavaScript shown in the editor. The owner id limits access through tools. It never chooses the folder.
+
+The serving host upgrades older databases at takeover (schema 27). It records a private version, writes the file without
+overwriting a different one, reads the file back and compares both graph and script before clearing the old definition.
+Unresolved exports stay paused with their original data and retry at takeover. Move a conflicting file aside first.
+A missing creator keeps its original tool restrictions. An already migrated file that disappears is never regenerated.
+
+SQLite keeps the file digest, permissions, revision, trigger state, bot references, secrets, versions and execution
+snapshots. During a save, a pending marker and the prior file cover the gap between publishing the new bytes and committing
+their digest. A restart or read settles an interrupted write. Keep the data directory together when backing it up.
+
+A changed file blocks new runs, including webhooks and schedules. The local user's `previewWorkflowFile` checks the
+script and shows its graph, digest and revision. `approveWorkflowFile` takes that digest and `baseRevision`, checks
+both again and saves the reviewed script with fresh canvas metadata. The apps have no review control yet. Neither method is a bot tool. Existing runs use
+their own snapshots.
+
 ## Who can change a script
 
-A workflow a person creates has no owner bot. The workflows tools do not list, read, save or run it. A workflow a bot creates stores that bot as `owner_bot_id` and starts enabled. `list_workflows` and `read_workflow` return that bot's workflows only. `save_workflow` and `run_workflow` wait on an approval card even when the bot's mode asks nothing (Bypass permissions, Full access, `approveAll`). The card is a stored action (`host/src/actions/`): it outlives a host restart, a save checks its `baseRevision` when it runs, and a run's request key, made before the card, keeps one approval from starting two runs. Every `agent()` in a bot-saved script names that same bot. Starting a script step checks the bot id again, so `const run = agent; await run("other-bot", ...)` does not start the other bot. Another bot's workflow is reached with `message_bot`, which asks that bot to use its own `run_workflow`.
+A workflow a person creates has no owner bot. The workflows tools do not list, read, save or run it. A workflow a bot creates stores that bot as `owner_bot_id` and starts enabled, on the `triggers` the bot gave it, or only by hand when it gave none. `list_workflows` and `read_workflow` return that bot's workflows only. `save_workflow` and `run_workflow` wait on an approval card even when the bot's mode asks nothing (Bypass permissions, Full access, `approveAll`). The card is a stored action (`host/src/actions/`): it outlives a host restart, a save checks its `baseRevision` when it runs, and a run's request key, made before the card, keeps one approval from starting two runs. Every `agent()` in a bot-saved script names that same bot. Starting a script step checks the bot id again, so `const run = agent; await run("other-bot", ...)` does not start the other bot. Another bot's workflow is reached with `send_message` to `bot:<id>`, which asks that bot to use its own `run_workflow`.
 
 ## Saving
 
@@ -28,9 +52,9 @@ A workflow a person creates has no owner bot. The workflows tools do not list, r
 
 The host keeps the last 50 versions. The first save of a revision is a version; another save within five minutes does not add one.
 
-Deleting a workflow deletes its nodes, edges, versions, triggers, secrets, receipts, runs and steps explicitly. SQLite foreign keys are off.
+Deleting a workflow leaves an externally modified file alone. Otherwise it removes the approved file and deletes its nodes, edges, versions, triggers, secrets, receipts, runs and steps explicitly. SQLite foreign keys are off.
 
-Deleting a bot clears that bot from workflow nodes and bumps the graph revision, so an open editor conflicts on the next save instead of writing the stale bot back.
+Deleting a bot pauses workflows it owns or that name it in the node index and bumps their revisions. The file and original access restrictions stay in place. Choose another executor before resuming.
 
 ## Events
 

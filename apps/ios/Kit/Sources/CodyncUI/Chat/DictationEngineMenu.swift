@@ -15,13 +15,14 @@ struct DictationEngineMenu: View {
         } label: {
             Image(systemName: "chevron.up")
                 .font(.caption2.weight(.semibold))
+                .fixedTextSize()
                 .foregroundStyle(Palette.secondary)
                 .frame(width: 14, height: height)
                 // The capsule's end is part of the tap area, away from the mic.
-                .padding(.trailing, 6)
+                .padding(.trailing, Space.s6)
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel("Dictation engine")
-        .help("Dictation engine")
+        .accessibilityLabel(L10n.tr("Dictation engine"))
+        .help(L10n.tr("Dictation engine"))
     }
 }

@@ -16,7 +16,7 @@ const ask = (port: number) => `CHAT start_dev_server ${JSON.stringify({ command:
 
 type Entry = { kind: string; data: { status?: string; title?: string; text?: string; final?: boolean } }
 const history = async (page: Page, botId: string) => (await api<{ entries: Entry[] }>(page, 'history', { botId })).entries
-const cards = async (page: Page, botId: string) => (await history(page, botId)).filter((e) => e.kind === 'permission' && e.data.title === 'Start a dev server')
+const cards = async (page: Page, botId: string) => (await history(page, botId)).filter((e) => e.kind === 'permission' && e.data.title?.startsWith('Start dev server'))
 const replies = async (page: Page, botId: string) => (await history(page, botId)).filter((e) => e.kind === 'agent' && e.data.final).map((e) => e.data.text ?? '')
 
 /** Picks `mode` in the permission control at the bottom right of the bot settings' model panel. */
@@ -64,8 +64,8 @@ test('the agent\'s mode alone approves: a dev server starts with no card in a mo
     await expect.poll(async () => (await api<{ bot: { mode: string } }>(page, 'updateBot', { id: botId })).bot.mode).toBe('ask')
     const asked = freePort()
     await typeMessage(page, ask(asked))
-    await expect(page.locator('.permission-card', { hasText: 'Start a dev server' })).toBeVisible({ timeout: 40_000 })
-    await page.locator('.permission-card', { hasText: 'Start a dev server' }).getByRole('button', { name: 'Deny' }).click()
+    await expect(page.locator('.permission-card', { hasText: 'Start dev server' })).toBeVisible({ timeout: 40_000 })
+    await page.locator('.permission-card', { hasText: 'Start dev server' }).getByRole('button', { name: 'Deny' }).click()
     await expect.poll(() => replies(page, botId!), { timeout: 40_000 }).toContainEqual(expect.stringMatching(/^Refused: .*didn't allow/))
 
     // The agent's own modes rank the same way: Bypass permissions asks nothing, Plan asks. The agent lists its modes
@@ -96,13 +96,13 @@ test('the agent\'s mode alone approves: a dev server starts with no card in a mo
   }
 })
 
-/** Presses `choice` on the next "Start a dev server" card in the same moment the app draws it, before the host may have
+/** Presses `choice` on the next "Start dev server" card in the same moment the app draws it, before the host may have
  * linked the card to what it starts. */
 const pressAsItShows = (page: Page, choice: 'Allow once' | 'Deny') => page.evaluate((choice) => {
   const press = () => {
     for (const card of document.querySelectorAll('.permission-card')) {
       const button = [...card.querySelectorAll('button')].find((b) => b.querySelector('.decision-option-label')?.textContent === choice)
-      if (!button || !card.textContent?.includes('Start a dev server')) continue
+      if (!button || !card.textContent?.includes('Start dev server')) continue
       observer.disconnect()
       button.click()
       return

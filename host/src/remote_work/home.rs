@@ -66,7 +66,7 @@ pub async fn tool_call(hub: &Hub, bot: &str, name: &str, args: &Value, session: 
     let owner = computers::owner(hub, bot);
     match name {
         tools::COMPUTERS => computers_now(hub, &owner).await,
-        tools::COPY => copy::run(hub, &owner, session, args).await,
+        tools::COPY => copy::run(hub, bot, &owner, session, args).await,
         tools::SCREEN_TOOLS | tools::SCREEN => {
             let mut args = args.clone();
             if read_only {

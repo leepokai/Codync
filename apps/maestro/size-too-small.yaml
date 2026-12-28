@@ -1,0 +1,44 @@
+# A chat whose summaries leave no room under its Summarize long chats size (#1626) says in the app's language that the
+# size is raised for it, and why its turn failed, instead of Claude Code's words about a large file. Both phones, already
+# paired to the host, showing Simplified Chinese for that launch only, as in `fallback-banner-language.yaml`:
+#   node tools/maestro-run.mjs --flows size-too-small.yaml
+# maestro-run: -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - language
+onFlowComplete:
+  - runScript:
+      file: size-too-small.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: size-too-small.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+            "-AppleLanguages": "(zh-Hans)"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+          arguments:
+            appLanguage: "zh-Hans"
+- extendedWaitUntil:
+    visible: ${output.bot.name}
+    timeout: 60000
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: ".*压缩后，这个对话仍有约 154K 个 token，太接近“压缩对话”里设置的 200K。从下一条消息起，改为到 290K 时才压缩。.*"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: ".*“压缩对话”里设置的 200K 对它来说太小。从现在起改为到 290K 时才压缩。.*"
+    timeout: 35000
+- assertNotVisible: ".*Autocompact is thrashing.*"
+- takeScreenshot: size-too-small

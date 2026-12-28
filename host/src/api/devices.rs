@@ -51,6 +51,7 @@ const LOCAL_ONLY: &[&str] = &[
     "pairing",
     "computerCall",
     "computerTools",
+    "browserCall",
     "chatCall",
     "teamCall",
     "agentCall",
@@ -60,6 +61,8 @@ const LOCAL_ONLY: &[&str] = &[
     "remoteCall",
     "routineCall",
     "workflowCall",
+    "previewWorkflowFile",
+    "approveWorkflowFile",
     "awaitAction",
     // A project MCP server Codync runs for a bot (`codync-host mcp project`) telling it didn't start.
     "projectMcpFailed",
@@ -169,7 +172,7 @@ impl RejectCode {
 
     pub fn message(self) -> &'static str {
         match self {
-            Self::Unauthorized => "This device isn't allowed on this computer. Pair it again.",
+            Self::Unauthorized => "This device isn't allowed on the computer. Pair it again.",
             Self::Revoked => "This device's access was removed on the computer.",
             Self::LeaseExpired => "The computer can't confirm this device's access right now. Try again shortly.",
             Self::BadSignature => "The device's signature didn't check out.",

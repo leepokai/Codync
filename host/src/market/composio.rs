@@ -22,6 +22,7 @@ pub const PREFIX: &str = "composio-";
 pub(super) const SLOT: &str = "composio";
 pub const KEY_URL: &str = "https://platform.composio.dev";
 
+// interface-text-ok: the agent reads it
 pub const INSTRUCTIONS: &str = "Act in the user's connected apps through Composio. Find a tool with \
 `search_tools`, read its parameters with `get_tool`, then run it with `execute`. Tool slugs look like \
 GMAIL_SEND_EMAIL. Only the apps listed by `list_apps` are available to you.";
@@ -359,6 +360,7 @@ pub async fn disconnect(store: &Store, toolkit: &str) -> Result<()> {
 // MARK: tools for bots
 
 /// MCP tools of the built-in `composio` server.
+// interface-text-ok: what the agent's tools say of themselves
 pub fn tools() -> Value {
     json!([
         {
@@ -423,6 +425,7 @@ pub async fn call(store: &Store, bot: &str, name: &str, args: &Value) -> Result<
     let api = Api::of(store, &c)?;
     let apps = allowed(store, bot)?;
     if apps.is_empty() {
+        // interface-text-ok: the agent reads it
         bail!("No connected apps are turned on for this bot.");
     }
     let app_of = |toolkit: &str| apps.iter().find(|a| a.toolkit.eq_ignore_ascii_case(toolkit));

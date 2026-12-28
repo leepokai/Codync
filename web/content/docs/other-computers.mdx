@@ -22,7 +22,7 @@ Open the bot's details (click or tap the bot's name at the top of the chat) and 
 
 - **Desktop:** the **Computer** tab, and the bot's **Settings** beside **Use the computer**. Changes apply on that computer at once, not with **Save**.
 - **iPhone and Android:** the **Computer** tab in the bot's details.
-- **Terminal UI:** press `O` on the bot. `Space` turns the selected computer on or off, `f`, `s` and `u` toggle **Files**, **Shell** and **Use the computer**, `b` toggles **Sandbox**, `a` adds a folder, and `x` removes the selected folder or stops the selected job.
+- **Terminal UI:** press `O` on the bot. `Space` turns the selected computer on or off, `f`, `s` and `u` toggle **Files**, **Shell** and **Use the computer**, `b` toggles **Sandbox** (on the bot's own computer, `b` is its [Browser](/docs/bot-browser)), `a` adds a folder, and `x` removes the selected folder or stops the selected job.
 
 To turn a computer on:
 
@@ -38,22 +38,29 @@ While the bot runs commands there in the background, **Now** lists each one with
 
 If the section says "Add this computer to a network to let its bots work on other computers", this computer isn't in a network yet: **Network** opens the page to set one up. A computer that's away keeps its row, and its toggles can't change until it's back. A computer whose Codync is too old can't be used until you update it. When that computer refuses a change, the row shows why.
 
+### When the bot lives on a cloud computer
+
+A [cloud computer](/docs/codync-cloud) is run by its provider, and whoever runs it can use whatever its bots may. So before a cloud computer's bot gets files, commands or the screen of another of your computers, Codync says so and names the provider when it knows it. Allow it only if you trust that provider with that access. You see this when you turn something on for the bot or turn its **Sandbox** off, on the Allow card, and in the terminal; what you allowed before stays as it is. To cancel the question on the iPhone, tap outside it.
+
+Codync knows a computer is a cloud one when you put it in the network with **Add to the network**, and remembers it while either computer is offline. It may not know for a cloud computer that joined with an invite you pasted, or for a server you rent yourself, so think of who runs a computer before you allow what it asks for.
+
 ## The Allow card
 
-A request lands as a card in the chat of that computer's [lead bot](/docs/bots#your-lead-bot), on every app connected to that computer: "lead on laptop asks to use this computer: files, shell", with a line for what each grant gives and the folders it asks for. Choose **Allow** or **Decline**. On the iPhone and Android, **Allow** asks you to confirm first. In the terminal UI, press `a` to allow or `d` to decline.
+A request lands as a card in the chat of that computer's [lead bot](/docs/bots#your-lead-bot), on every app connected to that computer: "lead on laptop asks to use this computer: Files, Shell", with a line for what each grant gives and the folders it asks for, each shown as where it really is on this computer. If a folder leads somewhere else by the time you choose **Allow**, nothing is given, the chat says why, and the bot has to ask again. The bot's name is what its computer says it is, so allow only what you would let any bot of that computer do. Choose **Allow** or **Decline**. On the iPhone and Android, **Allow** asks you to confirm first. In the terminal UI, press `a` to allow or `d` to decline.
 
 - A computer never grants itself: nothing is allowed until someone answers the card there.
+- If that computer has no lead bot, the request is refused. [Pick a lead](/docs/bots#your-lead-bot) there and ask again, or set the grant in its terminal (below).
 - A card waits up to a day. A new request from the same bot replaces the one waiting, and at most 20 wait at once.
 - That computer keeps a list of what each grant was used for (time, computer, bot, the file or command, and how it went) for 30 days. It stays on that computer and isn't sent anywhere.
 
-On the other computer's terminal you can also do it by hand: `codync-host network grants` lists what other computers' bots may do there, `codync-host network grants set <computer> <bot> --files --shell --screen --folder <path>` sets a grant (with no flags it takes it back; add `--no-sandbox` to run its commands without the sandbox), and `codync-host network grants activity` shows what they did. A computer removed from the network loses its grants at once.
+On the other computer's terminal you can also do it by hand: `codync-host network grants` lists what other computers' bots may do there, `codync-host network grants set <computer> <bot> --files --shell --screen --folder <path>` sets a grant (with no flags it takes it back; add `--no-sandbox` to run its commands without the sandbox, and `--yes` to skip the question asked for a cloud computer), and `codync-host network grants activity` shows what they did. A computer removed from the network loses its grants at once.
 
 ## Files and commands there
 
 The bot works there through tools of its own, named for the other computer, and sees paths there written as `vps:/srv/app`. Its own tools (reading, editing, running commands) still work on its home computer.
 
 - **Reading and writing:** up to 2,000 lines or 256 KiB at a time, images included; a write is at most 1 MiB.
-- **Copying:** a file or folder between computers, up to 2 GiB and 20,000 files a copy, in at most 30 minutes.
+- **Copying:** a file or folder between computers, up to 2 GiB and 20,000 files a copy, in at most 30 minutes. On the bot's own computer, a bot in the [Codync sandbox](/docs/bots#sandbox) copies only files it can read, and only into folders it can change. Copying a folder leaves out what its `.gitignore` lists (often `node_modules` and build output), links and the `.git` folder. The bot is told how many were left out and the names of the first 20, and can copy most of them separately. If something in the folder can't be read, the copy fails, and files already copied stay where they are. Copying a folder from another computer also fails when its list of files is too long to send, which thousands of files with long paths can reach before 20,000; copy its subfolders one at a time instead.
 - **Commands:** a command that runs past its time limit (2 minutes unless the bot asks for more, at most 10), or that the bot starts in the background, keeps running as a job. A job nobody looks at for a day stops, and every job of the bot stops when its grant loses Shell or the job's folder. A lost connection leaves a command running as a job.
 - **Plan threads** and a bot answering a request held to a lower [access level](/docs/teamwork#bots-on-your-other-computers) only get the tools that read.
 
@@ -90,6 +97,7 @@ With **Use the computer** on, the bot gets that computer's own computer-use tool
 
 - **No saved logins there.** Your [saved sign-ins](/docs/computer-use#saved-sign-ins) stay on the bot's home computer: the bot can't type one on another computer.
 - **A `.mcp.json` in a folder there is never run.**
+- **On a Mac, pick folders by their usual path** (`/Users/me/app`). Files under `/System/Volumes/Data/…` can't be read, changed or copied, though it's the same place.
 - **Ports aren't forwarded.** A dev server the bot starts there listens on that computer; your home computer and phone don't reach it through Codync.
 - **Commands are sandboxed only where that computer can run the sandbox**, and not for a bot you turned it off for ([the sandbox](#the-sandbox)).
 - Both computers have to be in the same network and online; one that's away shows "Away since" and its time.

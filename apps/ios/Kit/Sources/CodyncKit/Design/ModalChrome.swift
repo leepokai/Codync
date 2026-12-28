@@ -11,12 +11,14 @@ import SwiftUI
 public struct IconButton: View {
     let title: String
     let systemImage: String
+    let size: CGFloat
     let action: () -> Void
     @Environment(\.inSystemBar) private var inSystemBar
 
-    public init(_ title: String, systemImage: String, action: @escaping () -> Void) {
+    public init(_ title: String, systemImage: String, size: CGFloat = 36, action: @escaping () -> Void) {
         self.title = title
         self.systemImage = systemImage
+        self.size = size
         self.action = action
     }
 
@@ -24,14 +26,16 @@ public struct IconButton: View {
         let button = Button(L10n.tr(title), systemImage: systemImage, action: action)
             .labelStyle(.iconOnly)
             .help(L10n.tr(title))
-        if inSystemBar { button } else { button.buttonStyle(IconButtonStyle()) }
+        if inSystemBar { button } else { button.buttonStyle(IconButtonStyle(size: size)) }
     }
 }
 
 public struct IconButtonStyle: ButtonStyle {
-    private let size: CGFloat = 36
+    private let size: CGFloat
 
-    public init() {}
+    public init(size: CGFloat = 36) {
+        self.size = size
+    }
 
     public func makeBody(configuration: Configuration) -> some View {
         IconButtonBody(configuration: configuration, size: size)
@@ -49,8 +53,8 @@ public struct IconButtonStyle: ButtonStyle {
                 .foregroundStyle(hovering ? Palette.text : Palette.secondary)
                 .frame(width: size, height: size)
                 .background(
-                    Palette.text.opacity(configuration.isPressed ? 0.14 : hovering ? 0.08 : 0),
-                    in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                    configuration.isPressed ? Palette.fieldStrong : hovering ? Palette.field : .clear,
+                    in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous)
                 )
                 .opacity(isEnabled ? 1 : 0.35)
                 .scaleEffect(configuration.isPressed ? Motion.pressScale : 1)

@@ -27,7 +27,7 @@ struct LaunchSplash: View {
         .opacity(shown ? 1 : 0)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.background)
-        .accessibilityLabel("Connecting")
+        .accessibilityLabel(L10n.tr("Connecting"))
         .task {
             withAnimation(.spring(duration: 0.5, bounce: 0.35)) { shown = true }
             try? await Task.sleep(for: Self.shortest)

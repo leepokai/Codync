@@ -3,7 +3,6 @@ package com.codync.android
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.padding
@@ -57,9 +56,9 @@ internal val DREAMS_INFO = InfoSheetContent("Dreaming", listOf(
         CardForm {
             CardSection {
                 for (point in content.points) row {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Symbol(point.icon, Modifier.padding(top = 2.dp), size = 20.dp, tint = Palette.secondary)
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+                        Symbol(point.icon, Modifier.padding(top = Space.s2), size = 20.dp, tint = Palette.secondary)
+                        Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                             Text(tr(point.title), style = Type.body, color = Palette.text)
                             Text(tr(point.detail), style = Type.footnote, color = Palette.secondary)
                         }

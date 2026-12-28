@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { FilterList, Result, Results } from '../../components/FilterList'
+import { Action } from '../../components/Primitives'
+import { useMemo, useRef, useState } from 'react'
 import { SearchField } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { AnchoredPanel } from '../../components/Menu'
@@ -15,7 +17,7 @@ export function TimeZonePicker({ zone: saved, onChange }: { zone: string; onChan
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button
+      <Action
         ref={anchor}
         className="schedule-input zone-button"
         aria-label={tr('Time zone, {zone}').replaceAll('{zone}', () => zone)}
@@ -26,7 +28,7 @@ export function TimeZonePicker({ zone: saved, onChange }: { zone: string; onChan
         <Text truncate grow>{zoneLabel(zone)}</Text>
         <Text tone="secondary">{zoneOffset(zone)}</Text>
         <Icon name="chevron.up.chevron.down" size={10} weight="semibold" color="var(--secondary)" />
-      </button>
+      </Action>
       <AnchoredPanel open={open} onClose={() => setOpen(false)} anchor={anchor}>
         <ZoneList
           zone={zone}
@@ -46,57 +48,28 @@ function ZoneList({ zone, pick }: { zone: string; pick: (zone: string) => void }
   const zones = useMemo(() => timeZoneOptions(), [])
   const [query, setQuery] = useState('')
   const matches = useMemo(() => matchZones(zones, query), [zones, query])
-  const [highlight, setHighlight] = useState(() => Math.max(0, zones.findIndex((z) => z.id === zone)))
-  const input = useRef<HTMLInputElement>(null)
-  const list = useRef<HTMLDivElement>(null)
-
-  useEffect(() => input.current?.focus(), [])
-  useEffect(() => {
-    list.current?.querySelector(`[data-index="${highlight}"]`)?.scrollIntoView({ block: 'nearest' })
-  }, [highlight, matches])
-
   return (
-    <div
-      className="zone-picker"
-      onKeyDown={(e) => {
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-          e.preventDefault()
-          setHighlight((h) => Math.min(Math.max(h + (e.key === 'ArrowDown' ? 1 : -1), 0), matches.length - 1))
-        } else if (e.key === 'Enter' && matches[highlight]) {
-          e.preventDefault()
-          pick(matches[highlight].id)
-        }
-      }}
-    >
-      <SearchField
-        value={query}
-        prompt={tr('Search time zones')}
-        inputRef={input}
-        onChange={(q) => {
-          setQuery(q)
-          setHighlight(0)
-        }}
-      />
-      <div ref={list} className="zone-list" role="listbox" aria-label={tr('Time zones')}>
-        {matches.map((z, i) => (
-          <button
-            key={z.id}
-            data-index={i}
-            role="option"
-            aria-selected={z.id === zone}
-            className={`menu-row${i === highlight ? ' highlight' : ''}`}
-            onMouseEnter={() => setHighlight(i)}
-            onClick={() => pick(z.id)}
-          >
-            <Text truncate grow>{zoneLabel(z.id)}</Text>
-            <Text size="caption" tone="secondary">{z.offset}</Text>
-            <span className={`check-slot${z.id === zone ? ' on' : ''}`}>
-              <Icon name="checkmark" size={10} weight="semibold" />
-            </span>
-          </button>
-        ))}
-        {matches.length === 0 ? <Text size="callout" tone="secondary" className="zone-empty">{tr('No time zone matches “{query}”.').replaceAll('{query}', () => query)}</Text> : null}
+    <FilterList query={query} onQuery={setQuery} selected={zone} onPick={pick} loop={false}>
+      <div className="zone-picker">
+        <SearchField filter value={query} prompt="Search time zones" onChange={setQuery} />
+        <Results className="zone-list" aria-label={tr('Time zones')}>
+          {matches.map((z, i) => (
+            <Result
+              key={z.id}
+              data-index={i}
+              value={z.id}
+              className="menu-row"
+            >
+              <Text truncate grow>{zoneLabel(z.id)}</Text>
+              <Text size="caption" tone="secondary">{z.offset}</Text>
+              <span className={`check-slot ${z.id === zone ? ' on' : ''}`}>
+                <Icon name="checkmark" size={10} weight="semibold" />
+              </span>
+            </Result>
+          ))}
+          {matches.length === 0 ? <Text size="callout" tone="secondary" className="zone-empty">{tr('No time zone matches “{query}”.').replaceAll('{query}', () => query)}</Text> : null}
+        </Results>
       </div>
-    </div>
+    </FilterList>
   )
 }

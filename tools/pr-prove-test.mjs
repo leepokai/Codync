@@ -2,7 +2,7 @@
 // node tools/pr-prove-test.mjs: the prove check's parsing, and both runs on scratch repositories.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,6 +22,8 @@ assert.equal(run('host/src/chat/group/tests.rs').target, '--manifest-path ./Carg
 assert.equal(run('host/tests/work_e2e.rs').target, '--manifest-path ./Cargo.toml --test work_e2e')
 assert.equal(run('host/crates/agent/src/acp/tests.rs').target, '--manifest-path crates/agent/Cargo.toml --lib')
 assert.equal(run('apps/android/core/src/test/kotlin/com/codync/WorkTest.kt').target, ':core:test')
+assert.equal(run('apps/android/app/src/test/kotlin/com/codync/android/WorkTest.kt').target, ':app:testDebugUnitTest')
+assert.equal(run('apps/android/app/src/test/kotlin/com/codync/android/screenshots/ChatScreens.kt'), null)
 assert.equal(run('apps/ios/Kit/Tests/CodyncKitTests/WorkTests.swift'), null)
 assert.equal(run('host/tests/fixtures/work_agent.py'), null)
 assert.equal(run('apps/desktop/e2e/fixture-command.test.ts').name, 'e2e/fixture-command.test.ts')
@@ -42,6 +44,8 @@ assert.equal(verdict([{ with: 'passed', without: 'broken' }]), 'unprovable')
 assert.equal(verdict([{ with: 'failed', without: 'broken' }]), 'broken_with_fix')
 assert.equal(waiver('## Notes\r\n- Prove: N/A: only the layout changes\r\n'), 'only the layout changes')
 assert.equal(waiver('<!-- Prove: N/A: <why> -->\nProve: N/A:\n'), null)
+assert.equal(waiver('Manual: N/A: only a typo\nProve: N/A: only the layout changes'), 'only the layout changes')
+assert.equal(waiver('Prove: N/A: only the layout changes\nManual: N/A: only a typo', 'Manual'), 'only a typo')
 
 // A git hook runs this with GIT_DIR, GIT_INDEX_FILE and friends pointing at the real repository: without clearing
 // them, the scratch repositories' init and commits, and pr-prove.mjs's checkouts, would land there.
@@ -108,6 +112,28 @@ try {
   assert.match(out.stdout, /✅ Proven/)
 } finally {
   rmSync(scratch, { recursive: true, force: true })
+}
+
+// The workflow's copy of the base's script holds all of tools/: a script that starts importing another one still runs.
+const runner = mkdtempSync(join(tmpdir(), 'codync-prove-'))
+try {
+  const repo = join(runner, 'repo')
+  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@invalid', '-c', 'core.hooksPath=/dev/null', ...args])
+  const tools = ['pr-prove.mjs', 'after-code-change/plan.mjs', 'temp-home.mjs', 'temp-home-guard.mjs', 'imported-later.mjs']
+  for (const name of tools) {
+    mkdirSync(dirname(join(repo, 'tools', name)), { recursive: true })
+    writeFileSync(join(repo, 'tools', name), '')
+  }
+  git('init', '-q')
+  git('add', '-A')
+  git('commit', '-qm', 'base')
+  git('commit', '-q', '--allow-empty', '-m', 'fix')
+  const workflow = readFileSync(join(dirname(script), '../.github/workflows/prove.yml'), 'utf8')
+  const step = workflow.match(/- name: The base's copy of the script.*\n {8}run: \|\n((?: {10}.*\n)+)/)[1]
+  execFileSync('bash', ['-e', '-c', step], { cwd: repo, env: { ...process.env, RUNNER_TEMP: runner, GIT_CONFIG_GLOBAL: join(runner, 'gitconfig') } })
+  assert.deepEqual(tools.filter((name) => !existsSync(join(runner, 'base/tools', name))), [], 'left out of the copy')
+} finally {
+  rmSync(runner, { recursive: true, force: true })
 }
 
 console.log('pr-prove: ok')

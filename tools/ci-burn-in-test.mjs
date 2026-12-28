@@ -1,10 +1,11 @@
 // Checks tools/ci-burn-in.mjs: which tests a pull request burns in, what it leaves out and says so, and the job matrix.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { SUITES, jobs, markdown, pick } from './ci-burn-in.mjs'
+import { SUITES, chosenShards, jobs, markdown, phoneShards, pick } from './ci-burn-in.mjs'
+import { flowsWith, narrow } from './maestro-flows.mjs'
 
 // A git hook runs this with GIT_DIR and friends pointing at the real repository: cleared, or the scratch one isn't used.
 for (const name of Object.keys(process.env)) if (name.startsWith('GIT_')) delete process.env[name]
@@ -32,6 +33,13 @@ const cloud = pick(android, [edit('apps/maestro/cloud.yaml', true)], new Map([['
 assert.deepEqual([cloud.run, cloud.jobs], [[], 0])
 assert.match(markdown(android, cloud), /`apps\/maestro\/cloud\.yaml`: not in CI/)
 
+// A run of chosen flows takes only as many phones as its time needs, at most three, and none without flows.
+assert.deepEqual(chosenShards([], []), [])
+assert.equal(chosenShards(['queue.yaml'], []).length, 1)
+const everyFlow = narrow(flowsWith([], [], true), { ci: true }).map((flow) => flow.file)
+assert.equal(chosenShards(everyFlow, []).length, 3)
+assert.throws(() => chosenShards(['cloud-key.yaml', 'x$(id).yaml'], []), /Not a flow CI runs: "cloud-key\.yaml", "x\$\(id\)\.yaml"/)
+
 // A long file fills several jobs (Playwright splits its repeats); past the limit the rest is listed, not dropped.
 const long = specs({ work: one.repeat(33), z: one, big: one.repeat(40) })
 const capped = pick(desktop, ['work', 'z', 'big'].map((n) => edit(`apps/desktop/e2e/${n}.spec.ts`)), long)
@@ -44,11 +52,19 @@ for (const name of ['a b', '$(id)', 'a;b', '-g', '../x']) {
 }
 
 // The matrix: the suite's shards as ever, then the burn-in's.
-assert.deepEqual(jobs(android, 2, null).map((j) => [j.name, j.args, j.burnIn]), [['1 of 2', '--all --shard 1/2', false], ['2 of 2', '--all --shard 2/2', false]])
-const burn = jobs(desktop, 2, plain).at(-1)
+assert.deepEqual(jobs(android, ['--flows a.yaml', '--flows b.yaml'], null).map((j) => [j.name, j.args, j.burnIn]), [['1 of 2', '--flows a.yaml', false], ['2 of 2', '--flows b.yaml', false]])
+assert.deepEqual(desktop.shards(2), ['--shard=1/2', '--shard=2/2'])
+const burn = jobs(desktop, desktop.shards(2), plain).at(-1)
 assert.equal(burn.name, 'burn-in 1 of 1')
 assert.match(burn.args, /^e2e\/c\.spec\.ts e2e\/b\.spec\.ts --repeat-each=10 --retries=0 .*--shard=1\/1$/)
-assert.equal(jobs(android, 6, { run: ['a.yaml', 'b.yaml'], jobs: 1 }).at(-1).args, '--flows a.yaml,b.yaml --shard 1/1 --retries 0 --repeat 3')
+assert.equal(jobs(android, android.shards(6, []), { run: ['a.yaml', 'b.yaml'], jobs: 1 }).at(-1).args, '--flows a.yaml,b.yaml --shard 1/1 --retries 0 --repeat 3')
+
+// A phone's shards name every flow CI can run once each, and a name that could reach a shell stops them too.
+const inShards = phoneShards(6, []).flatMap((args) => args.replace(/^--flows /, '').split(','))
+const maestro = resolve(import.meta.dirname, '../apps/maestro')
+const runnable = readdirSync(maestro).filter((f) => f.endsWith('.yaml') && !/^# maestro-run: not in CI\b/m.test(readFileSync(join(maestro, f), 'utf8')))
+assert.deepEqual(inShards.toSorted(), runnable.toSorted())
+assert.throws(() => phoneShards(2, [], [{ file: '$(id).yaml' }]), /name a test with letters/)
 
 // End to end on a merge commit's diff: an edited and a new spec run, a deleted one doesn't.
 const repo = mkdtempSync(join(tmpdir(), 'burn-in-'))

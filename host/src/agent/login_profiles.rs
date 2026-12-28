@@ -264,7 +264,8 @@ fn default_login(agent: &Value) -> bool {
 pub async fn add(store: &Store, backend: &str, kind: Kind) -> Result<Value> {
     let agent = agent_id(backend).to_owned();
     if kind == Kind::Account && accounts_of(backend).is_none() {
-        let why = format!("{backend} keeps one sign-in: add an API key instead");
+        let name = crate::agent::fallback::name(backend);
+        let why = format!("{name} keeps one sign-in. Add an API key instead.");
         return Err(Refused::error("unsupported", why));
     }
     let profile = change(store, |profiles| {
@@ -423,7 +424,7 @@ pub fn note_signed_in(store: &Store, id: &str, signed_in: bool) -> bool {
     if signed_in {
         backends::clear_prompt_refused(id);
     } else {
-        backends::note_prompt_refused(id);
+        backends::note_prompt_refused(id, &[]);
     }
     change(store, |profiles| {
         let account = &mut found(profiles, id)?.account;
@@ -474,7 +475,7 @@ pub async fn check(store: &Store, id: &str) -> Result<Profile> {
         Kind::Account => account::state(&profile.account).await?,
     };
     // A check can still say signed in after a prompt was refused for auth (a revoked token, a dead key).
-    let signed_in = backends::apply_prompt_refusal(id, said);
+    let signed_in = backends::apply_prompt_refusal(id, said, &[]).await;
     change(store, |profiles| {
         let profile = found(profiles, id)?;
         // A check that couldn't tell keeps what the last one found.

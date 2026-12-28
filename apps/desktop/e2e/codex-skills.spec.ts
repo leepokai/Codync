@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { agents, api, attach, hostBinary, isStandIn, shoot, typeMessage } from './sandbox.ts'
+import { agents, api, attach, hostBinary, isStandIn, jsonLines, shoot, typeMessage } from './sandbox.ts'
 
 // Codex's `app-server`, scripted: `skills.json` in its folder is what it lists (host/tests/fixtures/fake_codex.py).
 const codex = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/fake_codex.py')
@@ -43,7 +43,7 @@ test("a Codex bot's skills are in the / list, and one that opens a message reach
     await field.press('Enter')
     // What Codex got: the words as typed, and the skill as its own picker sends it.
     await expect.poll(() => {
-      const requests = readFileSync(join(bot.cwd, 'requests.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+      const requests = jsonLines(join(bot.cwd, 'requests.jsonl'))
       return requests.filter((r) => r.method === 'turn/start').at(-1)?.params.input
     }).toEqual([
       expect.objectContaining({ type: 'text', text: '/tidy the notes' }),

@@ -1,3 +1,7 @@
+---
+description: Read before you add detail to an error report, to see what each step costs in privacy and which are built.
+---
+
 # Error tracking detail
 
 What PostHog could record so a production error can be acted on without asking the user, and

@@ -23,6 +23,8 @@ pub(crate) const MAX_ID: usize = 64;
 pub(crate) const MAX_FRAME: usize = 1024 * 1024;
 /// The most bytes of a call's answer one [`Response::Chunk`] carries: base64 keeps it well inside [`MAX_FRAME`].
 pub const MAX_CHUNK: usize = 512 * 1024;
+/// The largest result of a call as JSON: with what [`Response::Done`] adds, it stays inside [`MAX_FRAME`].
+pub const MAX_RESULT: usize = MAX_FRAME - 1024;
 /// The longest a call's `op`, and its arguments as JSON.
 const MAX_OP: usize = 64;
 pub const MAX_ARGS: usize = 256 * 1024;
@@ -142,6 +144,18 @@ pub struct Offer {
     /// must not undo the newer. None from a computer whose version doesn't say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edition: Option<Edition>,
+    /// The members this computer knows for cloud computers, itself included.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clouds: Vec<CloudMember>,
+}
+
+/// A member that is a cloud computer: a machine whose provider can use whatever it can.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudMember {
+    pub id: EndpointId,
+    /// The provider's name, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
 }
 
 /// The `count`th offer a node made since it started; `run` names that start, as a restarted node counts from the

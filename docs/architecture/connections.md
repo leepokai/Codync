@@ -1,8 +1,26 @@
+---
+description: Read before you change who may reach a computer, pairing, the accounts on a phone or what a connection state is called.
+---
+
 # Connections and accounts
 
 Who may reach a computer, how, and what each state is called. Agreed 2026-11-02; [optional sign-in](../plans/optional-sign-in.md) changed rules 2 and 3 on 2026-11-06. [Work](#work) lists what is built and what isn't yet. Wire details stay in [remote relay](../reference/remote-relay.md).
 
 **People sign in; computers join an account.** An app someone uses (iPhone, Android, desktop) may sign in. A host never signs in: it may be *in* an account, which the cloud records as the computer's owner. The computer keeps no account credentials, so a compromised server gives up its own bots, never the account.
+
+## Contents
+
+- [Terms](#terms)
+- [Relationships](#relationships)
+- [Rules](#rules)
+- [Pairing a phone](#pairing-a-phone)
+- [Accounts on a phone](#accounts-on-a-phone)
+- [When the app and its computer disagree](#when-the-app-and-its-computer-disagree)
+- [Headless computers](#headless-computers)
+- [States](#states)
+- [Not doing](#not-doing)
+- [Work](#work)
+- [Prior art (checked 2026-11-02)](#prior-art-checked-2026-11-02)
 
 ## Terms
 
@@ -51,6 +69,7 @@ The phone finds and pairs every computer itself. A computer the phone hasn't pai
 | At the computer | Scan the QR it shows (`codync-host pair`, the desktop's **Pair phone**, an SSH computer's card), or, signed in, type its short code when scanning a terminal is awkward | In your account: the phone gets in. In no account: asks, with a matching code. A signed-in phone: **Add to account**, **Wi-Fi or Tailscale only** or no (over the relay there is no middle choice: it would have no route afterwards). A signed-out phone: let in or not. In another account, or in any account for a signed-out phone: refuses |
 | Away | Tap it in the account list, compare 6 digits on the computer, Allow (or **Skip the 6-digit check**) | Must already be in your account |
 
+- A link opened outside the app [asks first](../guides/accounts-and-ssh.md#outside-pairing-links).
 - The host checks a signed-in phone's account from a proof the cloud signed, never from what the phone says. The check works offline (a signature), so computers with the cloud off or on a private relay still pair in person. A phone with no proof is a signed-out phone; a proof that doesn't check out is refused, never treated as none.
 - A QR pairing records the phone's account on the computer, or that it has none. When a host changes the account it belongs to, it drops every device of another account and every phone with none, after a warning that names them (a general one when the host can't say).
 - Joining an account on a scan is how a headless computer "signs in": there is no `codync-host login`. A computer may also join through a manager's **Add to account**, which uses the manager app's account, or later through a paired signed-in phone's **Add to account**, which asks on the computer again.

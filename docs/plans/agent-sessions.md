@@ -1,3 +1,7 @@
+---
+description: Read before you give a coding agent's session a mailbox, or when you need where an agent keeps its session id, title and hooks.
+---
+
 # Agent sessions: ids, titles, hooks and injection
 
 Research for giving every coding agent on a computer a Network mailbox keyed by its session id
@@ -14,6 +18,19 @@ message can be put into the session. Checked on macOS on 2026-11-24.
 - **ref**: claimed in the design notes of another Apache-2.0/MIT open-source project that does the same, not checked
   here.
 - **—**: agent not installed here.
+
+## Contents
+
+- [Versions checked](#versions-checked)
+- [Session id: where an MCP server learns it](#session-id-where-an-mcp-server-learns-it)
+- [Title, busy/idle and renaming](#title-busyidle-and-renaming)
+- [Hooks (turn tier)](#hooks-turn-tier)
+- [Plugins and extensions (push tier)](#plugins-and-extensions-push-tier)
+- [MCP config locations (for setup)](#mcp-config-locations-for-setup)
+- [ACP: a session's title for Codync's own bots](#acp-a-sessions-title-for-codyncs-own-bots)
+- [Delivery tier per agent (proposed)](#delivery-tier-per-agent-proposed)
+- [Open design questions](#open-design-questions)
+- [Other catalog agents](#other-catalog-agents)
 
 ## Versions checked
 

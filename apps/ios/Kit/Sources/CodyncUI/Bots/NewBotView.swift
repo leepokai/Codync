@@ -25,17 +25,17 @@ public struct NewBotView: View {
         } content: {
             AvatarPicker(shape: $draft.avatarShape, color: $draft.avatarColor)
             if computers.count > 1 || model.connection != .online {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: Space.s6) {
                     if computers.count > 1 {
                         ValueRow("Computer") {
-                            ChoicePicker(selection: $computer, options: computers, fitsAvailableWidth: true)
-                                .accessibilityLabel("Computer")
+                            ChoicePicker(selection: $computer, options: computers)
+                                .accessibilityLabel(L10n.tr("Computer"))
                         }
                     }
                     if model.connection != .online {
-                        Text(computers.count > 1
+                        Text(L10n.tr(computers.count > 1
                             ? "Connect this computer to create the bot, or choose another computer."
-                            : "Connect this computer to create the bot.")
+                            : "Connect this computer to create the bot."))
                             .font(.caption).foregroundStyle(Palette.warning)
                     }
                 }
@@ -98,15 +98,15 @@ public struct NewGroupView: View {
                 .animation(Motion.layout, value: members)
         } content: {
             let bots = model.roster.filter { !$0.isGroup }
-            VStack(spacing: 14) {
+            VStack(spacing: Space.s14) {
                 if bots.isEmpty {
                     Text(L10n.tr("No bots yet. Create a bot first.")).font(.subheadline).foregroundStyle(Palette.secondary)
                 } else {
-                    WrapLayout(spacing: 8) {
+                    WrapLayout(spacing: Space.s8) {
                         ForEach(bots) { tile($0) }
                     }
                 }
-                Text(L10n.tr("Everyone answers in turn unless you @mention someone."))
+                Text(L10n.tr("The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up."))
                     .font(.caption)
                     .foregroundStyle(Palette.tertiary)
                     .multilineTextAlignment(.center)
@@ -118,7 +118,7 @@ public struct NewGroupView: View {
     private func tile(_ bot: Bot) -> some View {
         let chosen = members.contains(bot.id)
         return Button { toggle(bot.id) } label: {
-            VStack(spacing: 4) {
+            VStack(spacing: Space.s4) {
                 CharacterAvatar(bot: bot, size: 44, animated: false).choiceRing(chosen)
                 Text(bot.name)
                     .font(.caption)
@@ -182,8 +182,8 @@ private struct CreateForm<Preview: View, Content: View>: View {
                 }
             }
             ScrollView {
-                VStack(spacing: 28) {
-                    VStack(spacing: 16) {
+                VStack(spacing: Space.s32) {
+                    VStack(spacing: Space.s16) {
                         preview
                         TextField(L10n.tr(placeholder), text: $name)
                             .textFieldStyle(.plain)
@@ -204,9 +204,9 @@ private struct CreateForm<Preview: View, Content: View>: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
+                .padding(.horizontal, Space.s20)
+                .padding(.top, Space.s8)
+                .padding(.bottom, Space.s24)
             }
             .scrollDismissesKeyboard(.interactively)
         }

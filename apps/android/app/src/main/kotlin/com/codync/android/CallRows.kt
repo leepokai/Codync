@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,7 +26,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.CallMessage
 import com.codync.android.core.Entry
@@ -40,15 +38,18 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
-/** A voice call's line in the chat (iOS `CallLineRow`): its title, written once the call ends, and length; it opens the call. */
+/** A call's title: what was talked about, as the bot words it once the call ends. Until then the computer calls it "Voice chat". */
+@Composable private fun callTitle(line: Entry?): String = line?.text?.takeUnless { it.isEmpty() || it == "Voice chat" } ?: tr("Voice chat")
+
+/** A voice call's line in the chat (iOS `CallLineRow`): its title and length; it opens the call. */
 @Composable internal fun CallLineRow(entry: Entry, open: () -> Unit) {
-    val title = tr(entry.text.ifEmpty { "Voice chat" })
+    val title = callTitle(entry)
     val length = callLength(entry)
     Row(Modifier.fillMaxWidth().plainButton(action = open).semantics(mergeDescendants = true) { contentDescription = title + length }
-        .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+        .padding(vertical = Space.s6), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s6, Alignment.CenterHorizontally)) {
         Symbol("waveform", size = 13.dp, tint = Palette.secondary)
-        Text(title, style = Type.footnote, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.text, maxLines = 1)
         Text(length, style = Type.footnote.monospacedDigit, color = Palette.secondary)
         Symbol("chevron.right", size = 10.dp, tint = Palette.tertiary)
     }
@@ -78,14 +79,14 @@ import kotlinx.serialization.json.longOrNull
     // The header item comes first, so the last message is at messages.size.
     LaunchedEffect(messages.size) { if (messages.isNotEmpty()) list.scrollToItem(messages.size) }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
-        ModalHeader(tr(line?.text?.ifEmpty { null } ?: "Voice chat"))
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+        ModalHeader(callTitle(line))
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = Space.s16, end = Space.s16, bottom = Space.s16)) {
             item("top") {
                 Column {
                     if (line != null) CallHeader(line, state)
-                    if (note != null) Text(tr(note), Modifier.fillMaxWidth().padding(bottom = 16.dp), style = Type.footnote,
+                    if (note != null) Text(tr(note), Modifier.fillMaxWidth().padding(bottom = Space.s16), style = Type.footnote,
                         color = if (error != null) Palette.danger else Palette.tertiary, textAlign = TextAlign.Center)
-                    else if (fetched == null && call != null) Box(Modifier.fillMaxWidth().padding(bottom = 16.dp)
+                    else if (fetched == null && call != null) Box(Modifier.fillMaxWidth().padding(bottom = Space.s16)
                         .clearAndSetSemantics { contentDescription = loading }, contentAlignment = Alignment.Center) { Spinner(14.dp) }
                 }
             }
@@ -99,13 +100,13 @@ import kotlinx.serialization.json.longOrNull
 /** Who the call was with, when it ended and how long it lasted, above what was said (iOS `CallHeader`). */
 @Composable private fun CallHeader(line: Entry, state: AppState) {
     val bot = state.bots.firstOrNull { it.id == line.botId }
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 28.dp).semantics(mergeDescendants = true) {},
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = Space.s12, bottom = Space.s24).semantics(mergeDescendants = true) {},
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         if (bot != null) {
-            Box(Modifier.padding(bottom = 8.dp)) { BotAvatar(bot, state.bots, 52.dp, animated = false) }
+            Box(Modifier.padding(bottom = Space.s8)) { BotAvatar(bot, state.bots, 52.dp, animated = false) }
             Text(bot.name, style = Type.headline, color = Palette.text)
         }
-        Text(RelativeTime.separator(line.createdAt, tr("Today"), tr("Yesterday")) + callLength(line),
+        Text(appFormat().separator(line.createdAt) + callLength(line),
             style = Type.footnote.monospacedDigit, color = Palette.tertiary)
     }
 }
@@ -120,18 +121,18 @@ internal fun callLength(line: Entry) =
 
 @Composable private fun CallMessageRow(message: CallMessage) {
     when (message.speaker) {
-        CallMessage.Speaker.User -> Box(Modifier.fillMaxWidth().padding(start = 56.dp), contentAlignment = Alignment.CenterEnd) {
+        CallMessage.Speaker.User -> Box(Modifier.fillMaxWidth().padding(start = Space.s40), contentAlignment = Alignment.CenterEnd) {
             SelectionContainer {
-                Text(message.text, Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleUser).padding(horizontal = 16.dp, vertical = 10.dp),
+                Text(message.text, Modifier.clip(RoundedRectangle(Radius.bubble)).background(Palette.bubbleUser).padding(horizontal = Space.s16, vertical = Space.s10),
                     style = Type.body, color = Palette.text)
             }
         }
         CallMessage.Speaker.Voice -> SelectionContainer {
-            Text(message.text, Modifier.fillMaxWidth().padding(end = 40.dp), style = Type.body, color = Palette.text)
+            Text(message.text, Modifier.fillMaxWidth().padding(end = Space.s40), style = Type.body, color = Palette.text)
         }
         CallMessage.Speaker.VoiceToBot -> SelectionContainer { Text("↳ " + message.text, style = Type.footnote, color = Palette.secondary) }
-        CallMessage.Speaker.Bot -> Box(Modifier.fillMaxWidth().padding(end = 40.dp), contentAlignment = Alignment.CenterStart) {
-            Box(Modifier.clip(RoundedRectangle(22.dp)).background(Palette.bubbleAgent).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        CallMessage.Speaker.Bot -> Box(Modifier.fillMaxWidth().padding(end = Space.s40), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.clip(RoundedRectangle(Radius.bubble)).background(Palette.bubbleAgent).padding(horizontal = Space.s16, vertical = Space.s10)) {
                 MarkdownText(message.text)
             }
         }

@@ -137,7 +137,9 @@ pub enum SleepOutcome {
     Declined,
     /// Refused while a device is connected.
     InUse,
-    /// Any other error.
+    /// No answer came, or the cloud failed itself: the machine may have been stopped, so the host waits for its wake.
+    Unanswered,
+    /// Any other refusal.
     Failed,
 }
 
@@ -148,6 +150,7 @@ pub fn cloud_sleep_asked(hub: &Hub, outcome: SleepOutcome, routine: bool) {
         SleepOutcome::Update => "update",
         SleepOutcome::Declined => "declined",
         SleepOutcome::InUse => "in_use",
+        SleepOutcome::Unanswered => "unanswered",
         SleepOutcome::Failed => "failed",
     };
     capture(
@@ -218,28 +221,36 @@ pub fn handshake_failed(hub: &Hub, key: &str, reason: crate::remote::channel::Ha
     capture(hub, Event::ChannelHandshakeFailed, p);
 }
 
-/// `alert_skipped`: a finished turn's notification wasn't sent because its own card already asked the user.
-pub fn alert_skipped(hub: &Hub, kind: crate::remote::push::AlertKind) {
+/// Why a finished turn's notification wasn't sent (`alert_skipped`'s `reason`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AlertSkip {
+    /// Its own card already asked the user.
+    CardWaits,
+    /// It was a compaction Codync started by itself, which answers no one.
+    Compaction,
+}
+
+/// `alert_skipped`: a finished turn's notification wasn't sent.
+pub fn alert_skipped(hub: &Hub, kind: crate::remote::push::AlertKind, reason: AlertSkip) {
     let mut p = Map::new();
     p.insert("kind".into(), serde_json::json!(kind));
-    p.insert("reason".into(), "cardWaits".into());
+    p.insert("reason".into(), serde_json::json!(reason));
     capture(hub, Event::AlertSkipped, p);
 }
 
-/// `alert_pushed`: a notification went to a phone, sounding or held silent by its level. Held until the relay
+/// `alert_pushed`: a notification went to a phone. Held until the relay
 /// accepts that phone's notification (`push::post_batch`).
 pub fn alert_pushed(
     hub: &Hub,
     kind: crate::remote::push::AlertKind,
     source: crate::remote::push::AlertSource,
     level: crate::store::NotificationLevel,
-    silent: bool,
 ) -> Option<super::Pending> {
     let mut p = Map::new();
     p.insert("kind".into(), serde_json::json!(kind));
     p.insert("source".into(), serde_json::json!(source));
     p.insert("level".into(), serde_json::json!(level));
-    p.insert("silent".into(), silent.into());
     super::prepare(hub, Event::AlertPushed, p)
 }
 
@@ -288,9 +299,8 @@ pub fn remote_screen_finished(hub: &Hub, key: &str, ended: &crate::screen::Ended
 
 /// `login_typed`: how a bot's `type_login` ended. Never the site, the page or anything of the login.
 pub fn login_typed(hub: &Hub, outcome: crate::screen::LoginOutcome) {
-    let mut p = Map::new();
-    p.insert("outcome".into(), serde_json::json!(outcome));
-    capture(hub, Event::LoginTyped, p);
+    let p = serde_json::json!(outcome);
+    capture(hub, Event::LoginTyped, p.as_object().cloned().unwrap_or_default());
 }
 
 /// `screen_peer_refused`: a process on `screen.sock` that wasn't Codync's helper (`side: host`), or
@@ -482,6 +492,7 @@ mod tests {
             cloud_sleep_asked(hub, SleepOutcome::Update, false);
             cloud_sleep_asked(hub, SleepOutcome::Declined, false);
             cloud_sleep_asked(hub, SleepOutcome::InUse, false);
+            cloud_sleep_asked(hub, SleepOutcome::Unanswered, false);
             cloud_sleep_asked(hub, SleepOutcome::Failed, true);
         });
         let own = |e: &Value| json!({"event": e["event"], "outcome": e["properties"]["outcome"], "routine": e["properties"]["routine"]});
@@ -492,6 +503,7 @@ mod tests {
                 json!({"event": "cloud_sleep_asked", "outcome": "update", "routine": false}),
                 json!({"event": "cloud_sleep_asked", "outcome": "declined", "routine": false}),
                 json!({"event": "cloud_sleep_asked", "outcome": "in_use", "routine": false}),
+                json!({"event": "cloud_sleep_asked", "outcome": "unanswered", "routine": false}),
                 json!({"event": "cloud_sleep_asked", "outcome": "failed", "routine": true}),
             ]
         );

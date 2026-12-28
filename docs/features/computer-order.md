@@ -1,3 +1,7 @@
+---
+description: Read before you change how a computer is identified or named, or the order of computers and bots in a list.
+---
+
 # Computer identity and list ordering
 
 A computer's identity is its host signing key's `computerId`, not its display name,
@@ -12,6 +16,13 @@ only one is selected. Drag a section heading to reorder it. Desktop also support
 Alt+Up/Down on the heading; iOS exposes Move up/down accessibility actions.
 Filtering, folding and ordering are device-local preferences. The iPhone and each
 desktop installation keep their own order, even when signed in to the same account.
+
+## Contents
+
+- [One list across computers](#one-list-across-computers)
+- [Display name](#display-name)
+- [Local persistence](#local-persistence)
+- [Bot order](#bot-order)
 
 ## One list across computers
 
@@ -72,10 +83,10 @@ The order never leaves the device: the cloud stores no computer order.
 
 A computer's bots (and group chats) keep the order the user drags them into, on every
 device: the host stores it as each bot's `position` (`reorderBots`, `host/src/hub/order.rs`)
-and syncs it like any bot change. Every client sorts in bands: the [lead bot](lead-bot.md)
-first (it can't be dragged, and nothing drops above it), then pinned bots, then the rest;
-a bot moves only within its band, and an unpinned bot also stays in its section (the lead and
-pinned rows show no sections, so pinned bots reorder among all pinned bots). Until a computer's
+and syncs it like any bot change. Every client sorts in bands: pinned bots, then the rest
+(the [lead bot](lead-bot.md) has no place of its own);
+a bot moves only within its band, and an unpinned bot also stays in its section (pinned
+rows show no sections, so pinned bots reorder among all pinned bots). Until a computer's
 bots are first arranged, every position is 0 and they sort by recent activity; after that they
 stay put and a new bot appears at the top of its band. Hidden bots keep their position for when
 they return.

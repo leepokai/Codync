@@ -29,10 +29,10 @@ struct RowLabel: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             iconView.frame(width: 26)
             Text(L10n.tr(title))
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             if chevron {
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.tertiary)
             }

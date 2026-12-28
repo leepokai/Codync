@@ -37,7 +37,7 @@ export function useKofiAsk(held: boolean, online: boolean) {
     analytics.track({ event: 'kofi_invite_answered', ask, opened })
     if (!opened) return
     prefs.kofiAsk.set({ ...prefs.kofiAsk.get(), asked: KOFI_ASK_DAYS.length })
-    window.codync.app.openExternal(KOFI_URL)
+    void window.codync.app.openExternal(KOFI_URL)
   }
   return { open, answer }
 }

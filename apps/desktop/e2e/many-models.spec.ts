@@ -36,7 +36,7 @@ test('an agent with over a thousand models lists them all, and one whose setting
     expect(list.models.at(-1)).toMatchObject({ options: [], optionsError: expect.stringContaining('took too long') })
 
     // One read in time has its effort.
-    const search = panel.getByRole('textbox', { name: 'Search models' })
+    const search = panel.getByRole('combobox', { name: 'Search models' })
     const effort = panel.getByRole('radiogroup', { name: 'Effort' })
     await search.fill('Variant 1')
     await panel.getByRole('option', { name: /^Variant 1(?!\d)/ }).click()

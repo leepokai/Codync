@@ -11,8 +11,8 @@ struct HandoffCardRow: View {
 
     var body: some View {
         if card.isDraft {
-            VStack(alignment: .leading, spacing: 10) {
-                Label(entry.data.text ?? "", systemImage: "arrow.triangle.branch")
+            VStack(alignment: .leading, spacing: Space.s10) {
+                Label(L10n.tr(entry.data.text ?? ""), systemImage: "arrow.triangle.branch")
                     .font(.footnote)
                     .foregroundStyle(Palette.secondary)
                 Disclosure(isExpanded: $expanded) {
@@ -20,7 +20,7 @@ struct HandoffCardRow: View {
                 } label: {
                     Text(L10n.tr("What it carries")).font(.footnote.weight(.medium)).foregroundStyle(Palette.text)
                 }
-                HStack(spacing: 8) {
+                HStack(spacing: Space.s8) {
                     if model.answering[entry.id] != nil {
                         Spinner()
                     } else {
@@ -32,15 +32,15 @@ struct HandoffCardRow: View {
                     }
                 }
             }
-            .padding(12)
-            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 14))
-            .padding(.trailing, 40)
+            .padding(Space.s12)
+            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.l))
+            .padding(.trailing, Space.s40)
             .codyncSheet(isPresented: $editing) { HandoffEditorView(entry: entry, text: card.text ?? "") }
         } else {
             Disclosure(isExpanded: $expanded) {
                 carried
             } label: {
-                Label(entry.data.text ?? "", systemImage: "arrow.triangle.branch")
+                Label(L10n.tr(entry.data.text ?? ""), systemImage: "arrow.triangle.branch")
                     .font(.footnote)
                     .foregroundStyle(Palette.secondary)
             }
@@ -51,8 +51,8 @@ struct HandoffCardRow: View {
         Text(card.text ?? "")
             .font(.footnote.monospaced())
             .foregroundStyle(Palette.secondary)
-            .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .copyActions(card.text ?? "")
     }
 }
 
@@ -78,7 +78,7 @@ struct AgentSwitchRow: View {
     }
 
     private var line: some View {
-        Label(entry.data.text ?? "", systemImage: "arrow.turn.down.right")
+        Label(L10n.tr(entry.data.text ?? ""), systemImage: "arrow.turn.down.right")
             .font(.footnote)
             .foregroundStyle(Palette.secondary)
     }
@@ -93,11 +93,11 @@ struct ResendRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 10) {
+        WordsRow(spacing: Space.s10) {
             Label(line, systemImage: "clock.arrow.circlepath")
                 .font(.footnote)
                 .foregroundStyle(Palette.secondary)
-            Spacer(minLength: 8)
+        } beside: {
             if resend.state == .pending {
                 Button(L10n.tr("Cancel")) { model.cancelResend(entry.botId) }
                     .buttonStyle(.secondary)
@@ -119,8 +119,8 @@ private struct SwitchDivider: View {
     @State private var reported = false
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 10) {
+        VStack(spacing: Space.s8) {
+            HStack(spacing: Space.s10) {
                 rule
                 if let carried = change.carried, !carried.isEmpty {
                     Button { withAnimation(Motion.layout) { expanded.toggle() } } label: { line }
@@ -155,12 +155,12 @@ private struct SwitchDivider: View {
 
     private var line: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) { heading; source; target; note }
-            VStack(spacing: 5) {
+            HStack(spacing: Space.s6) { heading; source; target; note }
+            VStack(spacing: Space.s4) {
                 heading
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { source; target }
-                    VStack(spacing: 5) { source; target }
+                    HStack(spacing: Space.s6) { source; target }
+                    VStack(spacing: Space.s4) { source; target }
                 }
                 note
             }
@@ -175,7 +175,7 @@ private struct SwitchDivider: View {
 
     @ViewBuilder private var heading: some View {
         if change.manual == true {
-            HStack(spacing: 5) {
+            HStack(spacing: Space.s6) {
                 Image(systemName: "arrow.left.arrow.right").accessibilityHidden(true)
                 if let state { Text(L10n.tr(state)) }
                 disclosure
@@ -186,7 +186,7 @@ private struct SwitchDivider: View {
     private var source: some View { side(change.from, change.fromName) }
 
     private var target: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s6) {
             Image(systemName: "arrow.right").imageScale(.small).accessibilityLabel("→")
             side(change.to, change.toName)
         }
@@ -194,7 +194,7 @@ private struct SwitchDivider: View {
 
     @ViewBuilder private var note: some View {
         if let text = change.switchNote {
-            HStack(spacing: 4) {
+            HStack(spacing: Space.s4) {
                 Text("(\(text))").multilineTextAlignment(.center)
                 disclosure
             }
@@ -208,7 +208,7 @@ private struct SwitchDivider: View {
     }
 
     private func side(_ backend: String?, _ name: String?) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             AgentIcon(registry: backend.map(model.agentRegistry), size: 12).accessibilityHidden(true)
             Text(name ?? "").foregroundStyle(Palette.text)
         }
@@ -227,10 +227,10 @@ private struct CarriedText: View {
         Text(text)
             .font(.footnote)
             .foregroundStyle(Palette.secondary)
-            .textSelection(.enabled)
-            .padding(12)
+            .padding(Space.s12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 12))
+            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.m))
+            .copyActions(text)
             .transition(.opacity)
     }
 }
@@ -266,7 +266,7 @@ struct HandoffEditorView: View {
             }
             CardForm {
                 CardSection(footer: "Your next message starts a fresh conversation that begins with this.") {
-                    TextField("What the new conversation should know", text: $text, axis: .vertical)
+                    TextField(L10n.tr("What the new conversation should know"), text: $text, axis: .vertical)
                         .lineLimit(10...24)
                         .font(.footnote.monospaced())
                 }

@@ -57,7 +57,7 @@ struct AttachmentViewer: View {
                     let copy = ImageCopy.menuItems(viewing.source, from: .viewer, copyImage: copyImage)
                     return menu?.items(copy: copy) ?? copy
                 }
-                .padding(12)
+                .padding(Space.s12)
         }
         .background(Palette.background)
         // Zoomed in, a drag moves the picture instead of closing the sheet.
@@ -96,7 +96,7 @@ struct AttachmentViewer: View {
     /// The message's menu, its reactions as they are now (the sheet keeps the message as it was when opened).
     private var menu: MessageMenu? {
         guard let menu = viewing.menu else { return nil }
-        let entry = model.entries[menu.entry.botId]?.first { $0.id == menu.entry.id } ?? menu.entry
+        let entry = model.chat(menu.entry.botId).first { $0.id == menu.entry.id } ?? menu.entry
         return menu.inViewer(reactions: model.reactionPick(entry)) { dismiss() }
     }
 }
@@ -144,7 +144,7 @@ struct ViewerDownloadStatus: View {
                 Text(FileDownloadCard.detail(state, size: file.size))
                     .font(.caption2)
                     .foregroundStyle(failed ? Palette.danger : Palette.secondary)
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, Space.s20)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .transition(.opacity)
             }

@@ -69,8 +69,8 @@ struct MemoryImportSheet: View {
         return Button {
             withAnimation(Motion.layout) { picks.formSymmetricDifference([pick]) }
         } label: {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: Space.s10) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(note.description).foregroundStyle(Palette.text).lineLimit(3)
                     Text(caption(note)).font(.caption).foregroundStyle(Palette.secondary)
                 }
@@ -96,7 +96,7 @@ struct MemoryImportSheet: View {
             Text(L10n.fill(L10n.tr("Imported {count}, skipped {skipped}"),
                            ["count": "\(result.imported.count)", "skipped": "\(result.skipped.count)"]))
             ForEach(result.skipped, id: \.file) { skip in
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(skip.file).font(.footnote.monospaced())
                     Text(L10n.tr(skip.readable)).font(.caption).foregroundStyle(Palette.secondary)
                 }

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.OutgoingFile
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -55,25 +55,27 @@ private val THUMBNAIL = 112.dp
         loaded = true
     }
     val shown = image
+    val label = fill(tr("Image attachment: {name}"), "name" to file.name)
     if (shown != null || expectsImage && !loaded) Box(Modifier.size(THUMBNAIL)) {
-        Box(Modifier.fillMaxSize().clip(RoundedRectangle(16.dp)).background(Palette.surface)
-            .semantics { contentDescription = "Image attachment: ${file.name}" }, contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().clip(RoundedRectangle(Radius.l)).background(Palette.surface)
+            .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
             if (shown != null) Image(shown, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             else Symbol("photo", size = 20.dp, tint = Palette.secondary)
         }
-        RemoveButton(file.name, Color.White, Modifier.align(Alignment.TopEnd).padding(4.dp).clip(Capsule()).background(Color.Black.copy(alpha = 0.75f)), remove)
-    } else Row(Modifier.clip(Capsule()).background(Palette.surface).padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        RemoveButton(file.name, Palette.white, Modifier.align(Alignment.TopEnd).padding(Space.s4).clip(Capsule()).background(Palette.shade), remove)
+    } else Row(Modifier.clip(Capsule()).background(Palette.surface).padding(start = Space.s10, end = Space.s4, top = Space.s4, bottom = Space.s4),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Symbol(AttachmentIcon.symbol(file.name), size = 18.dp, tint = Palette.secondary)
-        Text(file.name, Modifier.widthIn(max = 160.dp), style = Type.footnote, color = Palette.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+        Text(file.name, Modifier.widthIn(max = Type.footnote.ems(12)), style = Type.footnote, color = Palette.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         RemoveButton(file.name, Palette.secondary, action = remove)
     }
 }
 
 @Composable private fun RemoveButton(name: String, tint: Color, modifier: Modifier = Modifier, action: () -> Unit) {
     val (source, pressed) = rememberPress()
+    val label = fill(tr("Remove {name}"), "name" to name)
     Box(modifier.size(28.dp).pressScale(pressed).clickable(source, null, role = Role.Button, onClick = action)
-        .semantics { contentDescription = "Remove $name" }, contentAlignment = Alignment.Center) {
+        .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         Symbol("xmark", size = 15.dp, tint = tint)
     }
 }

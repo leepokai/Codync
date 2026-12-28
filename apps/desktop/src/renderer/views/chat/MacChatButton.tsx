@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { Icon } from '../../components/Icon'
 import { useTr } from '../../lib/use-language'
 
@@ -16,7 +17,7 @@ export function MacChatButton({ title, icon, onClick, direction = [0, 0], size =
 }) {
   const label = useTr()(title)
   return (
-    <button
+    <Action
       className={`mac-chat-button ${className ?? ''}`}
       title={label}
       aria-label={label}
@@ -24,6 +25,6 @@ export function MacChatButton({ title, icon, onClick, direction = [0, 0], size =
       style={{ width: size, height: size, ['--dx' as string]: direction[0], ['--dy' as string]: direction[1] }}
     >
       <Icon name={icon} size={size / 2} weight="medium" />
-    </button>
+    </Action>
   )
 }

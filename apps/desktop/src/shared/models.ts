@@ -1,3 +1,4 @@
+import { modeWaitsOf, type ModeWaits } from './agent-mode.ts'
 import type { NotificationLevel } from './alerts'
 import type { ArtifactCard } from './artifacts'
 import type { CallLine } from './calls'
@@ -62,6 +63,8 @@ export interface Bot {
   threadFastMode: boolean | null
   threadCompaction: CompactionThreshold | null
   runningMode?: string | null
+  /** The running turn works in `runningMode` while the picked `mode` waits for the next one. */
+  modeWaits?: ModeWaits | null
   /** The fallback the bot is on right now; null on its own agent. */
   agentStep: AgentStep | null
   /** Agents of its chain (its own included) resting now; one whose `until` passed isn't. */
@@ -89,6 +92,8 @@ export interface Bot {
   sideUnavailable: string | null
   /** The bot can see and operate the computer's desktop. */
   computer: boolean
+  /** The bot has a browser of its own on its computer (the built-in `browser` tools). */
+  browser: boolean
   /** The bot can create bots (which can too) and change any bot's setup (the built-in `manage` tools); null from an older host. */
   manageTeam: boolean | null
   /** Other computers in the user's networks list this bot and may message it; null from an older host. */
@@ -130,6 +135,11 @@ export interface Bot {
   /** What *Compact while idle* runs: the agent's own compact command (`/compact`), or null where it has none and
    *  Codync starts a new session with a summary. */
   idleCompactionVia: string | null
+  /** The user's own time (minutes) and size (tokens) for *Compact while idle*; null: the recommended ones. */
+  idleCompactionAfter: number | null
+  idleCompactionSize: number | null
+  /** What to show beside them; null where the switch isn't shown, or from a host without them. */
+  idleCompactionAdvice: IdleAdvice | null
   /** *Keep the cache warm*: the agent's own keep-warm pings; null where the agent sends none, or (with
    *  `cacheWarmingFrom` set) where its own config's state is unknown. */
   cacheWarming: boolean | null
@@ -143,6 +153,8 @@ export interface Bot {
   status: BotStatus | string
   activity: string
   startedAt?: number | null
+  /** A group or a conversation: who is answering there now, or still to. */
+  answering: Answering[]
   workingChat?: string | null
   /** Its box (`work.ts`): the live and waiting tasks in dispatch order, then those ended in the last day; none from
    * a host before the box. */
@@ -201,6 +213,8 @@ export interface Bot {
    * from a host before dots, read from `unread` and `waiting`. */
   dot: Dot | null
   lastMessage?: string | null
+  /** The user wrote `lastMessage`: it begins with "You: ". False from an older host. */
+  lastMine: boolean
   lastAt: number
 }
 
@@ -216,7 +230,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     id: raw.id,
     kind: raw.kind ?? 'agent',
     members: raw.members ?? [],
-    conversation: raw.conversation ? { peer: raw.conversation.peer ?? null, level: raw.conversation.level ?? null, threads: raw.conversation.threads ?? [] } : null,
+    conversation: raw.conversation ? { topic: raw.conversation.topic, sides: raw.conversation.sides, peer: raw.conversation.peer ?? null, level: raw.conversation.level ?? null, threads: raw.conversation.threads ?? [] } : null,
     name: raw.name ?? 'Bot',
     description: raw.description ?? '',
     avatarColor: raw.avatarColor ?? 'blue',
@@ -240,6 +254,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     threadFastMode: raw.threadFastMode ?? null,
     threadCompaction: raw.threadCompaction ?? null,
     runningMode: raw.runningMode ?? null,
+    modeWaits: modeWaitsOf(raw.modeWaits),
     agentStep: raw.agentStep ?? null,
     agentCommands: raw.agentCommands ?? [],
     sideUnavailable: raw.sideUnavailable ?? null,
@@ -257,6 +272,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     connectors: raw.connectors ?? [],
     skills: raw.skills ?? [],
     computer: raw.computer ?? false,
+    browser: raw.browser ?? false,
     manageTeam: raw.manageTeam ?? null,
     offeredToNetwork: raw.offeredToNetwork ?? null,
     reachableByAssistants: raw.reachableByAssistants ?? null,
@@ -278,6 +294,9 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     idleCompaction: raw.idleCompaction ?? null,
     idleCompactionFrom: raw.idleCompactionFrom === 'agent' ? 'agent' : null,
     idleCompactionVia: typeof raw.idleCompactionVia === 'string' ? raw.idleCompactionVia : null,
+    idleCompactionAfter: raw.idleCompactionAfter ?? null,
+    idleCompactionSize: raw.idleCompactionSize ?? null,
+    idleCompactionAdvice: raw.idleCompactionAdvice ?? null,
     cacheWarming: raw.cacheWarming ?? null,
     cacheWarmingFrom: raw.cacheWarmingFrom === 'agent' ? 'agent' : null,
     memoryRev: raw.memoryRev ?? 0,
@@ -287,6 +306,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     status: botStatus(raw.status),
     activity: raw.activity ?? '',
     startedAt: raw.startedAt ?? null,
+    answering: raw.answering ?? [],
     workingChat: raw.workingChat ?? null,
     work: normalizeWork(raw.work),
     maxThreads: normalizeMaxThreads(raw.maxThreads),
@@ -312,6 +332,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     waiting: raw.waiting ?? 0,
     dot: chatDot(raw),
     lastMessage: raw.lastMessage ?? null,
+    lastMine: raw.lastMine ?? false,
     lastAt: raw.lastAt ?? createdAt,
   }
 }
@@ -549,6 +570,9 @@ export interface Attachment {
   id: string
   name: string
   size: number
+  /** A picture's size in pixels as it shows; missing from other files, and from an older host. */
+  width?: number
+  height?: number
 }
 
 export interface SharedFile extends Attachment {
@@ -584,6 +608,9 @@ export interface ConnectionRequest {
 /** A group that is the conversation between two sides (bots or threads): not in any list, reached from its capsule.
  * `peer` is the other side when it isn't on this computer, `label` its name apart from `place`, the computer it is on. */
 export interface Conversation {
+  topic?: string | null
+  /** Who talks there, in order, each named as the others may see it (a title the host hides never shows). */
+  sides?: Party[]
   peer: { id: string; name: string; label?: string; place?: string } | null
   /** The level its side session here runs at now: allow | auto | ask. */
   level: string | null
@@ -591,27 +618,74 @@ export interface Conversation {
   threads: { id: string; taskId: string; title: string; botId: string }[]
 }
 
-/** notice: a message of a conversation, in a chat or thread that is one of its sides; its capsule opens it. */
-export interface ConversationLink {
-  id: string
-  /** The other side's name. */
-  name: string
-  /** queued | sent | completed | failed | cancelled */
-  status: string
-  /** The other side began it. */
-  incoming?: boolean
-  /** What it was when not just a message: a thread's question to its bot, or a task the bot handed out. */
-  lead?: 'asked' | 'handedOut'
-  /** The outside app whose thread the other side is. */
-  app?: { label: string }
+/** A side of a conversation or a member of a group, as a page names it; `bot` is the bot on this computer whose mark it has. */
+export interface Party { id: string; name: string; bot?: string }
+
+/** One that was asked and how its answer stands; no `state` for a side that wasn't asked. */
+export interface Asked extends Omit<Party, 'name'> { name?: string; state?: RoundState }
+
+/** One with a turn in a group or a conversation now (`working`), or still to answer there. */
+export interface Answering extends Party {
+  working: boolean
+  /** It answers last, once it has read the others. */
+  sumsUp: boolean
+  activity?: string
+  startedAt?: number | null
+  needsYou?: boolean
 }
 
-/** notice: what a conversation settled on, under its capsule. `conversation` is empty for a report that came home alone. */
+/** Where a round of a conversation, or work that was handed out, stands: one set of words on every client. */
+export type RoundState = 'waiting' | 'answered' | 'passed' | 'failed' | 'done' | 'stopped'
+
+/** notice: one round of a conversation, or work handed out, in a chat or thread that is a side of it: its capsule. */
+export interface ConversationLink {
+  /** The page it opens; null for work whose page is gone or never was. */
+  id: string | null
+  /** The other side's name; the title of handed out work. */
+  name: string
+  /** The bot on this computer whose mark the other side shows (a thread's is its bot's). */
+  bot?: string
+  /** Each of the others on a page of three or more. */
+  with?: Asked[]
+  /** The page is a group the user made: `name` is the group's. */
+  group?: boolean
+  /** The outside app whose thread the other side is. */
+  app?: { label: string }
+  topic?: string | null
+  state?: RoundState
+  /** allow | auto | ask */
+  level?: string
+  /** Handed out work, not a talk. */
+  work?: boolean
+  /** It brought a conclusion or an outcome here: it lights the dot and stays out of the folded line. */
+  brought?: boolean
+  /** What came of it, when it has no page to open. */
+  words?: string
+}
+
+/** notice: where a round of a page begins, as its divider says it. */
+export interface RoundInfo {
+  n: number
+  /** The rounds whose records it began with, oldest first. */
+  carries: { n: number; topic: string | null; state: RoundState | null }[]
+  topic?: string | null
+  state?: RoundState | null
+  level?: string
+  open?: boolean
+  /** A report opened it. */
+  work?: boolean
+}
+
+/** notice: what a side of a page handed on to its own chat or thread, where it did. */
 export interface Conclusion {
-  conversation: string
-  from: string
+  home: string
+  /** Its side, by name; none when the host doesn't say. */
+  to?: string | null
+  topic?: string | null
   text: string
   level: string
+  /** Long enough to fold. */
+  foldable?: boolean
 }
 
 /** Where a setting's value comes from: `agent`, the user's own agent config (read-only in Codync). */
@@ -626,6 +700,15 @@ export interface CompactionSizes {
   max: number
   step: number
   presets: number[]
+}
+
+/** What the host says of *Compact while idle*'s time and size, in English. `text` and `tokens` are the recommended ones,
+ *  `reason` why. A time costs what the last of `past` it reaches says, a size smaller than `tokens` what `under` says.
+ *  `minutes` bounds a time of the user's own. */
+export interface IdleAdvice {
+  time: { text: string; reason: string; past: { minutes: number; note: string }[] }
+  size: { tokens: number; reason: string; under: string }
+  minutes: { min: number; max: number; presets: number[] }
 }
 
 /** "Earlier context was summarized": the harness's summary, when it gave one. */
@@ -701,9 +784,20 @@ export interface ToolLabel {
   site?: string
 }
 
+/** `note`: the agent's own words · `phrase`: a sentence of Codync's, translated through its `{token}` phrases · `code`:
+ * the command, shortened. */
+export interface RequestSummary {
+  kind: 'note' | 'phrase' | 'code'
+  text: string
+}
+
 export interface EntryData {
   conversation?: ConversationLink
+  /** The entry of its page a capsule opens at: its round's divider. */
+  conversationAnchor?: string
+  round?: RoundInfo
   conclusion?: Conclusion
+  foldable?: boolean
   /** notice: why a turn ended early (`cancelled`: the user stopped it). */
   stopReason?: string
   /** notice: the agent summarized its context; kept out of the chat. */
@@ -740,7 +834,7 @@ export interface EntryData {
   final?: boolean
   /** user: queued | sent | cancelled | failed · tool: pending | in_progress | completed | failed · permission: pending | answered | cancelled | expired */
   status?: string
-  /** user: taken back from the queue before it went out (`unqueue`); no view reads it (`withoutRemoved`). */
+  /** user: taken back from the queue before it went out (`unqueue`); no view reads it (`isShown`). */
   removed?: boolean
   /** A queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait. */
   steering?: boolean
@@ -750,8 +844,19 @@ export interface EntryData {
   /** tool and permission: the call in words, for one of an MCP server's tools (host 2.58.3+); missing for a command or
    * file, which keep `title`: docs/features/chat-messages.md, "Tool calls". */
   tool?: ToolLabel
+  /** permission: what the request did, on the one line its answered card folds to; missing where `tool` says it, or the
+   * title does. */
+  summary?: RequestSummary
+  /** permission: the call it allowed failed, and the end of what that call returned. */
+  failed?: boolean
+  error?: string
   /** tool and permission: the call's arguments, secrets hidden and long values cut by the host. */
   input?: Record<string, unknown>
+  /** permission: the whole arguments, without what the card's command and changes already say (host 2.65.0+). */
+  arguments?: Record<string, unknown>
+  /** permission: what the host says about the request, a line each, in English for the app to translate: that the agent
+   * didn't say which action of its script asks (host 2.66.0+). */
+  note?: string
   /** tool and permission: the agent's id for the call, so an approval finds the tool entry with what it returned. */
   toolCallId?: string
   /** tool: whether it's the bot's own bookkeeping (composing its message, keeping its memory), left out of the
@@ -770,6 +875,10 @@ export interface EntryData {
   network?: NetworkRequest
   /** An additive notice card; older clients still display its text. Its `status` is a `DecisionStatus`. */
   decision?: boolean
+  /** A bot's message that asks others there: whom, each with how it stands. */
+  request?: { to: Asked[] }
+  /** A bot wrote it in a group from its own chat, not in a turn there. */
+  fromChat?: boolean
   /** What the bot asks the user to choose (`request_decision`). */
   question?: string
   /** decision: the choices, in the order the bot offered them. */
@@ -778,6 +887,12 @@ export interface EntryData {
   recommended?: number | null
   /** decision: `false` when only an option answers it (an agent's own question); missing: own words answer it too. */
   ownWords?: boolean
+  /** decision: a bot's side put it up in a conversation: that conversation's id. In the bot's own chat it is the copy of
+   * that card, and `name` is whom the conversation is with. */
+  page?: { id: string; name?: string }
+  /** decision: answered, but the agent hasn't read the answer yet: why (the host's word for it; the card only says that it
+   * waits). */
+  answerWaits?: string
   /** decision: the bot's chat answered a thread's card for the user, on their word in their message `message`. */
   forUser?: { message?: string }
   /** permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again to the next one: its new card is below. */
@@ -814,10 +929,8 @@ export interface EntryData {
    * the outside app that started it, `titleHidden`: `title` is the host's stand-in and isn't shown. agent, in a
    * conversation between bots: the author's thread that asked, `botId` the bot whose work it is. */
   fromThread?: { taskId: string; title: string; botId?: string; ended?: boolean; titleHidden?: boolean; app?: { label: string } }
-  /** user, in a thread: the chat passed it on. */
+  /** user, in a thread: the chat passed it on, or an answer to what the thread asked came back. */
   relay?: boolean
-  /** user, in a thread: another bot's answer to what the thread asked it. */
-  botReply?: boolean
   /** user, in a thread: the level the turn that read it was lowered to (`ask`, `auto`); none when it wasn't. */
   held?: string
   /** user: the outside app that wrote it over MCP (host `work::external`). */
@@ -828,12 +941,17 @@ export interface EntryData {
   task?: string | null
   /** notice: what was said on a realtime call, oldest first. */
   transcript?: CallLine[]
+  /** notice in a manager's chat (`Created bot …`): the new bot, whose chat it opens (host 2.66.2+). */
+  createdBotId?: string
   /** notice in a bot's chat: the plan thread it opens (`Planning · …`, `Working from plan · …`). */
   planThread?: { id: string; title: string }
   /** user: the first message of a plan thread opened from the chat carries the chat's last messages, as plain text. */
   planContext?: string
   /** notice in a plan thread: the version a save made (`Plan saved · v3 · …`), which it opens. */
   planDoc?: { version: number; title: string }
+  /** decision: the computer asks it itself (a plan's card): its choices, and its question up to the first blank line, are
+   * Codync's words, not a bot's. user: the computer wrote its text (a connection's setup is done). */
+  ours?: boolean
   /** decision in a plan thread: its start card, for the plan's `version`. */
   planStart?: { version: number; parts?: unknown[] }
   /** notice in a plan thread: the working threads it started (`Working · … started`). */
@@ -856,16 +974,27 @@ export interface Entry {
   updatedAt: number
 }
 
+/** A message of the user's waiting behind the bot's work: the computer hasn't given it to the agent yet. */
+export function isQueued(e: Entry): boolean {
+  return e.kind === 'user' && e.data.status === 'queued'
+}
+
+/** Whether the views list `e`: not a message taken back (`unqueue`), nor an option pressed on a choice card that the
+ *  agent hasn't read yet, which only its card shows (`answerWaits`). */
+export function isShown(e: Entry): boolean {
+  return !e.data.removed && !(isQueued(e) && e.data.from === 'decision')
+}
+
 const shownOf = new WeakMap<Entry[], Entry[]>()
 
 /**
- * `list` as the views read it, without the messages taken back (`unqueue`): the store keeps those for its rev guard
- * against a late response. One array per list, because the chat's memos depend on its identity.
+ * `list` as the views read it (`isShown`): the store keeps the rest, for its rev guard against a late response. One array
+ * per list, because the chat's memos depend on its identity.
  */
-export function withoutRemoved(list: Entry[]): Entry[] {
+export function shownEntries(list: Entry[]): Entry[] {
   let shown = shownOf.get(list)
   if (!shown) {
-    shown = list.filter((e) => !e.data.removed)
+    shown = list.filter(isShown)
     shownOf.set(list, shown)
   }
   return shown
@@ -1030,6 +1159,14 @@ export interface ScreenDisplay {
   main: boolean
 }
 
+/** The browser bots of a computer get (`hello.browser`, then the `browser` event): whether it can have one there, and how
+ * its download goes, once for all of them. */
+export interface BrowserState {
+  supported: boolean
+  /** `text`: why it failed, in the computer's words (English, a phrase of the catalogs). */
+  setup: { state: 'missing' | 'downloading' | 'ready' | 'failed'; percent?: number; text?: string }
+}
+
 /** Whether bots can use a computer, or people view its screen, and why not. */
 export interface ScreenCapability {
   feature: 'computerUse' | 'remoteScreen'
@@ -1109,6 +1246,8 @@ export interface Hello {
   cloud?: string | null
   /** Product analytics on this computer: on unless its owner turned it off. */
   analytics?: boolean
+  /** The browser a bot can get (`Bot.browser`). Absent from older hosts, which have none. */
+  browser?: BrowserState
   /** A bot with a new message moves to the top of the roster (`setAutoOrder`). Absent from older hosts. */
   autoOrder?: boolean
   /** The Threads lists show bot-started threads' status marks (`setBotThreadStatus`, off by default). Absent from
@@ -1155,8 +1294,8 @@ export interface Hello {
   threadAgent?: boolean
   /** A thread can be renamed (`renameWork`). */
   renameThreads?: boolean
-  /** A routine's run takes messages like any thread (`talk` false only before its thread is there). Absent from
-   *  older hosts, whose runs take none. */
+  /** A routine's run takes messages like any thread (`talk` false only before its thread is there), and can be
+   *  renamed. Absent from older hosts, whose runs take none and keep their name. */
   routineRunsTalk?: boolean
   /** A bot whose every agent rests sends its turn again once the first resets (`setAutoResend`; on by default).
    *  Absent from older hosts. */
@@ -1329,6 +1468,7 @@ export interface BotDraft {
   connectors?: string[]
   skills?: string[]
   computer?: boolean
+  browser?: boolean
   manageTeam?: boolean
   offeredToNetwork?: boolean
   reachableByAssistants?: boolean
@@ -1347,6 +1487,9 @@ export interface BotDraft {
    *  a value read from that config is never saved as the bot's. Left out, the host keeps what it has. */
   idleCompaction?: boolean
   cacheWarming?: boolean
+  /** *Compact while idle*'s own time and size, null for the recommended ones; left out for a host without them. */
+  idleCompactionAfter?: number | null
+  idleCompactionSize?: number | null
   /** The most threads at once, 1 to 99 or null for no limit; left out for a host before the box. */
   maxThreads?: number | null
   /** Left out for a host before worktrees, and for one with `worktreeMode`. */
@@ -1397,12 +1540,14 @@ export function draftOf(bot: Bot): BotDraft {
     connectors: bot.connectors,
     skills: bot.skills,
     computer: bot.computer,
+    browser: bot.browser,
     manageTeam: bot.manageTeam ?? undefined,
     offeredToNetwork: bot.offeredToNetwork ?? undefined,
     reachableByAssistants: bot.reachableByAssistants ?? undefined,
     compaction: bot.compaction ?? undefined,
     ...(bot.idleCompaction === null || bot.idleCompactionFrom ? {} : { idleCompaction: bot.idleCompaction }),
     ...(bot.cacheWarming === null || bot.cacheWarmingFrom ? {} : { cacheWarming: bot.cacheWarming }),
+    ...(bot.idleCompactionAdvice === null ? {} : { idleCompactionAfter: bot.idleCompactionAfter, idleCompactionSize: bot.idleCompactionSize }),
     maxThreads: wireMaxThreads(bot.maxThreads),
     slowNearLimit: bot.slowNearLimit ?? undefined,
     slowNearLimitPercent: bot.slowNearLimitPercent ?? undefined,

@@ -1,11 +1,11 @@
 # Thread lifecycle and mailbox
 
 > Superseded in part (2.61.0): another bot's `message_bot` request is no longer a task or an exchange notice; it is
-> answered in [the two bots' conversation](../features/bot-collaboration.md#how-a-message-runs).
+> answered in [the two bots' conversation](../features/bot-collaboration.md#how-a-message-runs). `ask_chat` is a thread's
+> `send_message` to its own bot now ([questions](../features/conversations/questions.md)).
 
 **Status: phases and settling Built** (2026-12-05); the mailbox (§2), `grace`, `stopped`/`parked` phases and the
-dev server changes are still proposed. The owner asked for a design of a thread's lifecycle and of its inbox and
-outbox ("要設計一下 thread 的生命週期和 thread 的 inbox outbox"). Decisions waiting for the owner are under
+dev server changes are still proposed. Remaining decisions are under
 [open questions](#open-questions).
 
 **What was built** (the source of truth is now [work: phases](../features/work.md#phases-and-whose-move-it-is)), and how it
@@ -31,7 +31,7 @@ Sources of truth this builds on (read them first; this page only says what chang
 [work: tasks and threads](../features/work.md), [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work),
 [event box](event-box.md), [idle stop and the prompt cache](idle-and-prompt-cache.md),
 [agents that outlive a host restart](../architecture/agent-shim.md), [dev servers](../features/dev-servers.md),
-[Claude Code: background work](../upstream-agents/claude-code.md#background-work),
+[Claude Code: background work](../upstream-agents/claude-code/background-work.md),
 [analytics events](../reference/analytics-events.md).
 
 ## Why

@@ -147,6 +147,18 @@ fn content_text_flattens_blocks() {
 }
 
 #[test]
+fn only_kimis_busy_refusal_counts_as_refused_as_busy() {
+    let busy = |data: Value| {
+        let error =
+            json!({"code": -32600, "message": "Invalid request: another turn is already in progress", "data": data});
+        refused_as_busy(&rpc_error(&error).into())
+    };
+    assert!(busy(json!({"code": "turn.agent_busy"})));
+    assert!(!busy(json!({"code": "session.occupied"})), "another client holds the session");
+    assert!(!busy(Value::Null), "words alone don't say the prompt went unread");
+}
+
+#[test]
 fn vibe_usage_limits_count_as_usage_limit_exceeded() {
     for error in [
         json!({"code": INTERNAL_ERROR, "message": "Vibe budget exhausted."}),

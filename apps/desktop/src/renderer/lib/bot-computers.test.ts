@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  canChange, folderComputers, foldersChange, hasSandboxSwitch, isOn, parseBotComputers, remoteParent, rowState, rowStatus,
-  sandboxChange, shownGrant, switchChange, toggleChange, typedFolder, type ComputerRow,
+  asksMore, canChange, cloudWarning, folderComputers, foldersChange, hasSandboxSwitch, isOn, parseBotComputers, remoteParent, rowState, rowStatus,
+  sandboxChange, shownGrant, switchChange, toggleChange, typedFolder, type ComputerChange, type ComputerRow,
 } from './bot-computers.ts'
 
 const tr = (s: string) => s
@@ -29,7 +29,7 @@ test("botComputers' answer is read defensively: unknown reaches read as away, ro
   assert.deepEqual(view.computers[0]!.jobs, [{ job: 'j1', command: 'npm run dev', cwd: '/srv/app', running: true, started: 1, exitCode: null }])
   assert.equal(view.computers[1]!.reach, 'away')
   assert.deepEqual(view.computers[1]!.jobs, [])
-  assert.deepEqual(parseBotComputers(null), { inNetwork: false, computers: [] }, 'nothing readable: no network, no rows')
+  assert.deepEqual(parseBotComputers(null), { inNetwork: false, cloud: false, computers: [] }, 'nothing readable: no network, no rows')
 })
 
 test('a row is on while it allows something or waits for an Allow, and its toggles show what it waits for', () => {
@@ -108,4 +108,16 @@ test('going up from a folder there stops at the granted folders', () => {
   assert.equal(remoteParent('/srv/app', roots), null, 'a granted folder goes back to the list')
   assert.equal(remoteParent('/srv/apple/x', roots), null, 'a folder that only starts the same is outside')
   assert.equal(remoteParent('C:\\work\\a', ['C:\\work']), 'C:\\work')
+})
+
+test('a cloud computer names its provider in the warning, when the account says who it is', () => {
+  assert.match(cloudWarning('box', 'Boat', tr), /^box is a cloud computer at Boat\. Boat could use this access too/)
+  assert.match(cloudWarning('box', undefined, tr), /^box is a cloud computer\. Its provider could use this access too/)
+  assert.equal(parseBotComputers({ cloud: true }).cloud, true)
+})
+
+test('only a change that asks for more is warned about', () => {
+  const change = (c: Partial<ComputerChange>) => asksMore({ computer: 'laptop', on: true, ...c })
+  assert.ok(change({ files: true }) && change({ shell: true }) && change({ screen: true }) && change({ sandbox: 'off' }))
+  assert.ok(!change({ shell: false }) && !change({ sandbox: 'on' }) && !change({ folders: [] }) && !change({ on: false }))
 })

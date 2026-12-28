@@ -337,7 +337,7 @@ impl Provider {
 
 pub async fn poll(hub: Arc<Hub>) {
     loop {
-        read_all(&hub).await;
+        read_all(&hub, Asked::ByTimer).await;
         crate::chat::work::plan_ring::resend_moved(&hub, hub.usage.locked());
         // A usage limit's rest ends when the reading says it resets (one begun without a reset time guessed an hour).
         let retimed = crate::agent::fallback::rest::retime(&hub.store, &hub.usage.locked(), crate::store::now_ms());
@@ -347,7 +347,7 @@ pub async fn poll(hub: Arc<Hub>) {
         let next = tokio::time::Instant::now() + POLL_EVERY;
         // An agent that just became wanted (a new bot's, one the user turned on) reads right away.
         while tokio::time::timeout_at(next, hub.usage_wake.notified()).await.is_ok() {
-            read(&hub, readers(&hub, services::unread_readers).await).await;
+            read(&hub, readers(&hub, services::unread_readers).await, Asked::ByTimer).await;
         }
     }
 }
@@ -356,7 +356,7 @@ pub async fn poll(hub: Arc<Hub>) {
 pub async fn refresh(hub: &Arc<Hub>) {
     let reading = tokio::spawn({
         let hub = hub.clone();
-        async move { read_all(&hub).await }
+        async move { read_all(&hub, Asked::ByPerson).await }
     });
     // Past the wait the reading carries on by itself.
     if let Ok(Err(error)) = tokio::time::timeout(REFRESH_WAIT, reading).await {
@@ -364,12 +364,12 @@ pub async fn refresh(hub: &Arc<Hub>) {
     }
 }
 
-async fn read_all(hub: &Arc<Hub>) {
+async fn read_all(hub: &Arc<Hub>, asked: Asked) {
     let wanted = |hub: &Hub| {
         services::sync(hub);
         services::wanted_readers(&hub.store)
     };
-    read(hub, readers(hub, wanted).await).await;
+    read(hub, readers(hub, wanted).await, asked).await;
 }
 
 /// The readers `pick` names, away from the async workers: it goes to the database and the disk.
@@ -383,7 +383,7 @@ async fn readers(hub: &Arc<Hub>, pick: fn(&Hub) -> Vec<&'static Reader>) -> Vec<
 
 /// Each reading lands as it comes in: a slow agent doesn't hold back the others. A reader that can read a login
 /// profile reads each one listed under its agent, beside the default login.
-async fn read(hub: &Hub, readers: Vec<&'static Reader>) {
+async fn read(hub: &Arc<Hub>, readers: Vec<&'static Reader>, asked: Asked) {
     if codync_agent::backends::agent_checks_off() {
         return;
     }
@@ -392,6 +392,7 @@ async fn read(hub: &Hub, readers: Vec<&'static Reader>) {
     for reader in readers {
         if default_logins {
             readings.push(Box::pin(async move {
+                asked.open_vault(hub, reader.id, None).await;
                 let outcome = (reader.read)(hub).await;
                 let name = outcome.name();
                 let reading = match outcome {
@@ -408,6 +409,7 @@ async fn read(hub: &Hub, readers: Vec<&'static Reader>) {
         for profile in listed_profiles(hub, reader) {
             readings.push(Box::pin(async move {
                 let guard_key = usage::profile_key(reader.id, &profile);
+                asked.open_vault(hub, reader.id, Some(&profile)).await;
                 let Some(reading) = profile_reading(hub, reader, &profile, &guard_key).await else {
                     return;
                 };
@@ -416,6 +418,28 @@ async fn read(hub: &Hub, readers: Vec<&'static Reader>) {
         }
     }
     while readings.next().await.is_some() {}
+}
+
+/// Who a reading is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    /// The poll: it reads an agent with saved keys only once something else opened the vault, as opening it may ask to
+    /// unlock the keychain.
+    ByTimer,
+    /// A person who opened or refreshed the Usage screen.
+    ByPerson,
+}
+
+impl Asked {
+    /// Opens the vault for an agent whose reading starts it on saved keys. One that stays shut is the reading's to fail
+    /// on, and report.
+    async fn open_vault(self, hub: &Arc<Hub>, agent: &str, profile: Option<&str>) {
+        if self == Self::ByPerson
+            && let Err(error) = crate::agent::auth::open_vault(hub, agent, profile).await
+        {
+            tracing::debug!(agent, error = format!("{error:#}"), "reading usage with the vault closed");
+        }
+    }
 }
 
 /// `CODYNC_DEFAULT_LOGIN_USAGE=off`, the e2e sandbox (`npm run dev -- --cdp`): the host never reads the plan of the
@@ -550,7 +574,7 @@ mod tests {
         let rows = listed_profiles(&hub, &MULTI);
         assert_eq!(rows, [GOOD, BAD]);
 
-        read(&hub, vec![&MULTI]).await;
+        read(&hub, vec![&MULTI], Asked::ByTimer).await;
         let usage = hub.usage.locked();
         let profiles = &usage.providers.iter().find(|p| p.id == "antigravity").unwrap().login_profiles;
         let one = profiles.iter().find(|row| row.id == GOOD).unwrap();

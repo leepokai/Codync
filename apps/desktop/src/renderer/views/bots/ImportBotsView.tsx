@@ -7,6 +7,7 @@ import { Button, CardForm, CardSection, RowLabel, Spinner, Switch } from '../../
 import { ModalHeader, Sheet, useDismiss } from '../../components/Overlay'
 import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { ScrollPage } from '../../components/PageFrame'
 import './bots.css'
 
 /** The import as a sheet. `store` is this computer's host: the export file is on this computer, so its bots go there. */
@@ -31,17 +32,18 @@ export function ImportBotsSheet({ store, open, onClose, maxHeight }: {
 
 /** Bots from another app: the export steps, the bots and group chats in the file, then what came over. */
 function ImportBotsView({ model }: { model: BotImport }) {
+  const tr = useTr()
   const step = model.step
 
   return (
     <VStack className="import-sheet">
-      <ModalHeader icon="square.and.arrow.down" title="Import bots" subtitle="Bring your agents over from Grok Bot" />
-      <VStack gap={16} className="import-body scroll-edges">
+      <ModalHeader icon="square.and.arrow.down" title={tr('Import bots')} subtitle={tr('Bring your agents over from Grok Bot')} />
+      <ScrollPage gap={16} className="import-body">
         {step.kind === 'start' ? <Start model={model} /> : null}
         {step.kind === 'review' ? <Review model={model} plan={step.plan} skipped={step.skipped} /> : null}
         {step.kind === 'done' ? <Done result={step.result} /> : null}
-        {model.error ? <Text size="footnote" tone="danger" className="fade-in">{model.error}</Text> : null}
-      </VStack>
+        {model.error ? <Text size="footnote" tone="danger" className="fade-in">{tr(model.error)}</Text> : null}
+      </ScrollPage>
       <Footer model={model} />
     </VStack>
   )
@@ -65,7 +67,7 @@ function Start({ model }: { model: BotImport }) {
 
 function Review({ model, plan, skipped }: { model: BotImport; plan: ImportPlan; skipped: string[] }) {
   const tr = useTr()
-  const notes = [...plan.warnings, ...skipped.map((path) => `${tr(`Left out`)} ${path}`)]
+  const notes = [...plan.warnings.map((warning) => tr(warning)), ...skipped.map((path) => `${tr(`Left out`)} ${path}`)]
   return (
     <CardForm>
       <CardSection title="Bots">
@@ -103,7 +105,7 @@ function Done({ result }: { result: ImportResult }) {
       </CardSection>
       {result.warnings.length ? (
         <CardSection title="Notes">
-          {result.warnings.map((note) => <Text key={note} size="caption" tone="secondary">{note}</Text>)}
+          {result.warnings.map((note) => <Text key={note} size="caption" tone="secondary">{tr(note)}</Text>)}
         </CardSection>
       ) : null}
     </CardForm>

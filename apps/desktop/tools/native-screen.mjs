@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url'
 if (process.platform !== 'darwin') process.exit(0)
 const env = process.argv[2] ?? 'main'
 if (!['main', 'dev'].includes(env)) throw new Error(`unknown environment ${env}`)
+// tools/install-dev.sh has just built it, and the iPhone app now builds in build/dd, which takes one build at a time.
+if (env === 'dev' && process.env.CODYNC_SCREEN_BUILT) process.exit(0)
 const name = env === 'dev' ? 'CodyncDevScreen' : 'CodyncScreen'
 const configuration = env === 'dev' ? 'DevRelease' : 'Release'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')

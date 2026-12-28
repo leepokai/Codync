@@ -10,7 +10,6 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -36,15 +35,19 @@ import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.codync.android.design.Palette
+import com.codync.android.design.Text
 import com.codync.android.design.Type
+import com.codync.android.design.translator
 import kotlin.math.roundToInt
 
 /** A command word of a text: its `/<name>`'s range and the command it stands for ([SlashCommands.marks]). */
@@ -116,18 +119,26 @@ internal data class CommandMark(val range: IntRange, val command: SlashCommand)
     }
 }
 
-/** A capsule's fill behind [range] of [result], scrolled up by [scrolled]: from its `/`'s slot to the padding past its last glyph,
- *  one on each line a word longer than a line takes. */
+/** Each paragraph reads the way its first letter does: Arabic and Hebrew from the right. */
+internal val TextStyle.readsItsOwnWay: TextStyle get() = copy(textDirection = TextDirection.Content)
+
+/** A capsule's fill behind [range] of [result], scrolled up by [scrolled]: from its `/`'s slot to the padding past the name's other end
+ *  (its left one in a line read from the right), one on each line a word longer than a line takes. */
 private fun DrawScope.capsuleFill(result: TextLayoutResult, range: IntRange, scrolled: Int, fill: Color) {
     val first = result.getLineForOffset(range.first)
     val last = result.getLineForOffset(range.last)
+    // design-value-ok: keeps the fills of two lines apart, inside the line's own height
     val inset = 1.dp.toPx()
     for (line in first..last) {
-        val left = if (line == first) result.getBoundingBox(range.first).left else result.getLineLeft(line)
-        val right = if (line == last) result.getBoundingBox(range.last).right else result.getLineRight(line)
+        // Every letter's place: in a line read from the right, the word's first isn't its leftmost.
+        val boxes = (maxOf(range.first, result.getLineStart(line))..minOf(range.last, result.getLineEnd(line) - 1)).map(result::getBoundingBox)
+        if (boxes.isEmpty()) continue
+        val padding = CapsuleShape.padding.toPx()
+        val left = boxes.minOf { it.left } - if (boxes.first().left > boxes.last().left) padding else 0f
+        val width = boxes.maxOf { it.right } - boxes.minOf { it.left } + padding
         val top = result.getLineTop(line) + inset - scrolled
         val height = result.getLineBottom(line) - result.getLineTop(line) - 2 * inset
-        drawRoundRect(fill, Offset(left, top), Size(right - left + CapsuleShape.padding.toPx(), height), CornerRadius(CapsuleShape.radius.toPx()))
+        drawRoundRect(fill, Offset(left, top), Size(width, height), CornerRadius(CapsuleShape.radius.toPx()))
     }
 }
 
@@ -141,11 +152,12 @@ private fun DrawScope.capsuleFill(result: TextLayoutResult, range: IntRange, scr
     val slot = with(LocalDensity.current) { CapsuleShape.slot.toSp() }
     val icon = with(LocalDensity.current) { CapsuleShape.icon.toSp() }
     val padding = with(LocalDensity.current) { CapsuleShape.padding.toSp() }
+    val translate = translator()
     // Where each capsule stands in the drawn text.
     val drawn = mutableListOf<IntRange>()
     val styled = buildAnnotatedString {
         var afterCapsule = false
-        SlashCommands.sentPieces(text, marks).forEach { piece ->
+        SlashCommands.sentPieces(text, marks, translate).forEach { piece ->
             when (piece) {
                 is SentPiece.Words -> {
                     // The space after a capsule makes room for its right padding.
@@ -177,5 +189,5 @@ private fun DrawScope.capsuleFill(result: TextLayoutResult, range: IntRange, scr
     Text(styled, modifier.then(read).drawBehind {
         val result = layout ?: return@drawBehind
         drawn.filter { it.last < result.layoutInput.text.length }.forEach { capsuleFill(result, it, 0, fill) }
-    }, style = Type.body, color = Palette.text, inlineContent = inline, onTextLayout = { layout = it })
+    }, style = Type.body.readsItsOwnWay, color = Palette.text, inlineContent = inline, onTextLayout = { layout = it })
 }

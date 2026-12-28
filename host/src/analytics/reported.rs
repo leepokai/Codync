@@ -62,6 +62,18 @@ pub enum Reported {
         /// How many of its files were left out (0: the whole store of kept files couldn't be read).
         files: u32,
     },
+    /// ⌘V attached files to a desktop message box, with the phones' fields. `text` only on a paste with text too:
+    /// whether it reached the field, never the text; `lost` is the dropped-text bug fixed in 2.65.0 (it stays at 0).
+    ComposerFilesPasted {
+        from: PasteSource,
+        /// How many were attached.
+        files: u32,
+        outcome: PasteOutcome,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<PasteFailure>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<PastedText>,
+    },
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]
         signed_in: Option<bool>,
@@ -91,12 +103,21 @@ pub enum Reported {
         provider: Option<Provider>,
     },
     SignedOut,
+    /// A secret the desktop app keeps at rest wasn't kept (once per run): it signs in again after a restart.
+    SecretNotKept {
+        kind: SecretKind,
+        reason: NotKept,
+    },
     ContinuedWithoutAccount,
     StarPromptAnswered {
         ask: Ask,
         starred: bool,
     },
     LinkOpened {
+        link: Link,
+    },
+    /// No app opened a link the desktop app handed to the system.
+    LinkOpenFailed {
         link: Link,
     },
     ScreenViewed {
@@ -145,22 +166,41 @@ pub enum Reported {
         /// Whether the quoted message was among the loaded ones and came into view.
         found: bool,
     },
+    PanelTabsDragged {
+        action: PanelDrag,
+        outcome: PanelDragOutcome,
+    },
     /// A member's line in a group about a task it started there was opened (desktop click).
     GroupTaskOpened {
         /// Whether the task was still in the member's work and its thread opened (else the member's chat did).
         found: bool,
     },
-    /// The way into two bots' conversation was clicked in the desktop app.
+    /// The way into two bots' conversation was opened in the desktop app or the terminal.
     ConversationOpened {
         from: ConversationFrom,
-        /// Whether the conversation was still there and opened.
+        /// Whether the conversation was still there and opened; without it, what came of it opens in place.
         found: bool,
+        /// Something was brought home from the round its capsule stands for.
+        #[serde(default)]
+        concluded: bool,
+    },
+    /// The line of answered requests in a chat was opened in the desktop app or the terminal.
+    RequestsOpened {
+        /// How many requests the line stands for.
+        count: u32,
+    },
+    /// A line that stands for rows of conversations it opens in place was opened, in any app.
+    ConversationUnfolded {
+        what: Unfolded,
+        count: u32,
     },
     /// A routine's line in the chat was opened (desktop click).
     RoutineNoticeOpened {
         /// How many runs the line stands for.
         count: u32,
     },
+    /// A chat's `Created bot …` notice opened the new bot's chat (desktop click, terminal Return).
+    CreatedBotOpened,
     /// A chat's `Planning · …` notice opened its plan thread (desktop click).
     PlanNoticeOpened {
         /// Whether it opened as a tab of the panel beside the chat (else on Threads: it had left the bot's work).
@@ -266,11 +306,43 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<VoiceNoteFailure>,
     },
-    /// Dictation's open microphone took long to deliver its first sound. `pill_shown`: the recording pill already ran, so
+    /// A dictation a message box showed is over; `during` is the last phase it showed.
+    DictationEnded {
+        outcome: DictationOutcome,
+        during: DictationPhase,
+        engine: DictationEngine,
+    },
+    /// A press on the composer's Call button that began before Call was there, or just after it took `replaced`'s place, so
+    /// it started no call.
+    CallPressIgnored {
+        replaced: CallReplaced,
+    },
+    /// Dictation's open microphone took long to deliver its first sound. `pill_shown`: the dictation bar already ran, so
     /// what was said meanwhile was lost.
     DictationSoundLate {
         delay_ms: u64,
         pill_shown: bool,
+    },
+    /// On-device speech ended, or couldn't start (macOS); without `engine` it didn't get as far as a language.
+    OnDeviceSpeech {
+        #[serde(rename = "use")]
+        used_in: SpeechUse,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        engine: Option<SpeechEngine>,
+        /// The recognizer never gave the last words of something said in it; left out when it gave them all.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        last_words_missing: bool,
+        outcome: SpeechOutcome,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<SpeechFailure>,
+    },
+    /// A language's speech model was downloaded, for the first dictation or call in it (macOS).
+    SpeechModelDownload {
+        engine: SpeechEngine,
+        outcome: SpeechModelOutcome,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<SpeechFailure>,
+        seconds: u64,
     },
     FilePreviewOpened {
         kind: PreviewKind,
@@ -293,11 +365,41 @@ pub enum Reported {
         confirmed: bool,
     },
     WhatsNewShown,
+    /// A save would have overwritten an edit undone while that save was in flight.
+    SettingsUndoPreserved,
     IslandCompositionReset,
+    IslandOldReplyLeftOut,
     /// A message's right-click or hover Copy on the desktop copied the text selected in it or the whole message
     /// (`selection` is new in 2.57.3: before #758's fix, Copy ignored the selection).
     MessageCopied {
         part: CopiedPart,
+    },
+    /// A row of a desktop text field's right-click menu was picked: which, and whether it took; never the text.
+    TextMenuUsed {
+        action: TextMenuAction,
+        outcome: TextMenuOutcome,
+    },
+    /// Another agent's or login's models were looked at in the desktop's model panel of a conversation, and one was picked
+    /// or the panel closed without a change.
+    AgentBrowsed {
+        outcome: AgentBrowse,
+    },
+    /// A paste into a desktop terminal: whose terminal, and how it ended; never the text.
+    TerminalPasted {
+        terminal: PastedTerminal,
+        outcome: TerminalPasteOutcome,
+    },
+    /// The desktop's spelling dictionary (Linux) couldn't be downloaded, or came on a later try. Before 2.65.0 there was
+    /// no later try until the app was opened again.
+    SpellingDictionaryDownload {
+        outcome: SpellingDictionaryOutcome,
+    },
+    /// The message box over an artifact opened out of its button on the desktop, or folded back into it.
+    ArtifactBoxToggled {
+        open: bool,
+        by: ArtifactBoxToggle,
+        /// It held an unsent message then, never which.
+        draft: bool,
     },
     /// `codync-host network setup` for one agent: what it did to that agent's config.
     NetworkSetup {
@@ -347,6 +449,16 @@ pub enum Reported {
     /// A desktop reply showed a `**` as it is, outside code (once per app session): a bold that failed to pair up.
     /// Bold opening on a code span (`**`x` text**`) did, fixed in 2.58.3.
     MarkdownMarkerShown,
+    /// A desktop settled approval line's content ran past the line (once per app session): an outcome (a long path)
+    /// that didn't give way with an ellipsis, fixed in 2.65.0; it stays at 0. Never the request or outcome text.
+    ApprovalOutcomeOverflow {
+        row: ApprovalRow,
+    },
+    /// A text of the desktop's window ran past the button or title it stands on, as the pointer came to it (once per
+    /// app session and part), fixed in 2.65.0; it stays at 0. Never the text.
+    TextOverflow {
+        part: TextPart,
+    },
     /// A bot dragged on the desktop's Bots list was dropped on another computer's row, which it can't join.
     /// `grouped: false` is the merged-list bug fixed in 2.56.2 (Group by computer off kept computers apart): it stays at 0.
     BotDragRefused {
@@ -355,6 +467,12 @@ pub enum Reported {
     /// A computer refused the desktop's encrypted channel (its Codync Cloud computer) for a version.
     ChannelVersionRefused {
         needs: VersionNeeds,
+    },
+    /// The desktop's Codync Cloud computer stayed behind its `minHost` for the whole wait for its update (#802).
+    CloudUpdateStalled,
+    /// The desktop's channel to a Codync Cloud computer gave up on its relay socket (#1459).
+    RelaySocketDropped {
+        cause: RelaySocketDrop,
     },
     /// A change waited over 5 s for the desktop window to take it in (once per run): the window can't keep up, or hung.
     /// Bots writing faster than it drew left it answering nothing until 2.64.0. A connection's catch-up and a sleep
@@ -398,6 +516,10 @@ pub enum Reported {
     },
     /// Settings → Chat → Show routine runs was switched on this device: off hides routines' run lines in the chats.
     RoutineRunsShown {
+        on: bool,
+    },
+    /// Settings → General → System → Show in menu bar was switched on a Mac: off hides the desktop app's icon there.
+    MenuBarIconShown {
         on: bool,
     },
     /// A bot's fallbacks (or its threads') were put in another order in its settings form: how.
@@ -464,6 +586,21 @@ pub enum ChipPlace {
     Text,
     #[serde(other)]
     Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelDrag {
+    Reorder,
+    Pan,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelDragOutcome {
+    Changed,
+    Unchanged,
+    Cancelled,
 }
 
 /// How a list was put in another order (`Reported::FallbackReordered`): a row dragged, stepped with the keyboard, or
@@ -566,6 +703,7 @@ pub enum AppUpdateError {
 #[serde(rename_all = "snake_case")]
 pub enum SshProblem {
     Unreachable,
+    TunnelSilent,
     HostMissing,
     NotInstalled,
     #[serde(other)]
@@ -650,6 +788,26 @@ pub enum AccessPage {
     Other,
 }
 
+/// A secret the desktop app keeps at rest (`sealed-file`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SecretKind {
+    Session,
+    DeviceKey,
+    #[serde(other)]
+    Other,
+}
+
+/// Why a secret wasn't kept: no OS encryption on this computer, or its saved copy couldn't be unsealed (deleted).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotKept {
+    NoEncryption,
+    Unreadable,
+    #[serde(other)]
+    Other,
+}
+
 /// Which time the GitHub star sheet asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -678,6 +836,8 @@ pub enum Link {
     PullRequest,
     /// A web or mail link in a chat reply's Markdown.
     Markdown,
+    /// A web address written out bare in a chat reply.
+    BareUrl,
     #[serde(other)]
     Other,
 }
@@ -790,7 +950,6 @@ pub enum Screen {
     Bots,
     State,
     Chat,
-    Trace,
     BotDetails,
     BotComputer,
     /// The details panel's Browser tab (desktop).
@@ -826,6 +985,8 @@ pub enum Screen {
 pub enum PreviewFrom {
     Address,
     DevServer,
+    /// A reply's link, from its menu.
+    Link,
     #[serde(other)]
     Other,
 }
@@ -850,12 +1011,160 @@ pub enum CopiedPart {
     Other,
 }
 
+/// How a spelling dictionary's download went (`Reported::SpellingDictionaryDownload`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpellingDictionaryOutcome {
+    Failed,
+    Recovered,
+    #[serde(other)]
+    Other,
+}
+
+/// A row of a text field's right-click menu (`Reported::TextMenuUsed`): a spelling suggestion, Add to dictionary, or an
+/// editing command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextMenuAction {
+    Suggestion,
+    Learn,
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+    #[serde(other)]
+    Other,
+}
+
+/// Whether a picked row took: `failed` when the field was gone, or the system's dictionary refused the word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextMenuOutcome {
+    Done,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// How looking at another agent's models ended (`Reported::AgentBrowsed`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentBrowse {
+    Picked,
+    Left,
+    #[serde(other)]
+    Other,
+}
+
+/// The terminal a paste went into (`Reported::TerminalPasted`): an agent's install or sign-in, or the user's own shell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PastedTerminal {
+    Setup,
+    Shell,
+    #[serde(other)]
+    Other,
+}
+
+/// How a paste into a terminal ended: typed into it, nothing on the clipboard, not taken by the computer, or its key
+/// pressed and no paste came.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TerminalPasteOutcome {
+    Done,
+    Empty,
+    Failed,
+    Ignored,
+    #[serde(other)]
+    Other,
+}
+
+/// What opened the message box over an artifact (`Reported::ArtifactBoxToggled`: its button, a draft left in it, the voice
+/// input shortcut) or folded it away (the box's own button, Escape, a message sent).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtifactBoxToggle {
+    Button,
+    Draft,
+    VoiceKey,
+    Escape,
+    Sent,
+    #[serde(other)]
+    Other,
+}
+
 /// Who started the thread behind a folded heading's mark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ThreadSource {
     User,
     Bot,
+    #[serde(other)]
+    Other,
+}
+
+/// Where a paste into a desktop message box came from (`composer_files_pasted`): its field (the phones' + menu has
+/// no desktop counterpart).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PasteSource {
+    Field,
+    #[serde(other)]
+    Other,
+}
+
+/// How a file paste ended (`composer_files_pasted`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PasteOutcome {
+    Attached,
+    /// None was added (`error` says why).
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Why a file paste added nothing (`composer_files_pasted`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PasteFailure {
+    /// None of its files could be read.
+    Unreadable,
+    /// Every one was over 100 MB.
+    TooLarge,
+    #[serde(other)]
+    Other,
+}
+
+/// Whether a paste's text reached the field beside its files (`composer_files_pasted`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PastedText {
+    Kept,
+    Lost,
+    #[serde(other)]
+    Other,
+}
+
+/// What a text ran out of (`text_overflow`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextPart {
+    /// A title between the buttons of a bar.
+    Title,
+    Button,
+    #[serde(other)]
+    Other,
+}
+
+/// Which settled approval line ran over (`approval_outcome_overflow`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalRow {
+    /// One settled request's own line.
+    Single,
+    /// The folded line of several requests in a row that ended alike.
+    Grouped,
     #[serde(other)]
     Other,
 }
@@ -913,6 +1222,113 @@ pub enum VoiceFailure {
     Microphone,
     Connection,
     Provider,
+    #[serde(other)]
+    Other,
+}
+
+/// The button Call took the place of, in a message box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallReplaced {
+    Interrupt,
+    Stop,
+    Send,
+    #[serde(other)]
+    Other,
+}
+
+/// How a dictation into a message box ended. `Discarded`: its X. `Interrupted`: another chat, a call, the box went away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DictationOutcome {
+    Stopped,
+    Sent,
+    Discarded,
+    Interrupted,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DictationPhase {
+    Downloading,
+    Listening,
+    Transcribing,
+    #[serde(other)]
+    Other,
+}
+
+/// Who wrote a dictation down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DictationEngine {
+    OnDevice,
+    Openai,
+    Gemini,
+    #[serde(other)]
+    Other,
+}
+
+/// What on-device speech was for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechUse {
+    Dictation,
+    Call,
+    #[serde(other)]
+    Other,
+}
+
+/// Which of Apple's recognizers hears the words (`apps/speech-apple`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechEngine {
+    SpeechTranscriber,
+    DictationTranscriber,
+    /// Before macOS 26.
+    SpeechRecognizer,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechOutcome {
+    Done,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// How a speech model's download ended; `Cancelled`: nobody waited for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechModelOutcome {
+    Installed,
+    Cancelled,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Why on-device speech couldn't start, or gave up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechFailure {
+    MicrophoneAccess,
+    Microphone,
+    Language,
+    Offline,
+    Download,
+    Recognition,
+    /// Before macOS 26: Speech Recognition isn't allowed.
+    SpeechAccess,
+    /// Before macOS 26: Siri and Dictation are both off.
+    DictationOff,
+    /// This build has no speech helper, or it can't run.
+    Unavailable,
     #[serde(other)]
     Other,
 }
@@ -1030,6 +1446,7 @@ pub enum CloudProvider {
     Boat,
     Instabox,
     E2b,
+    Boxd,
     #[default]
     #[serde(other)]
     Other,
@@ -1089,6 +1506,20 @@ pub enum ConversationFrom {
     Other,
 }
 
+/// What a folded line of conversations opened to (`conversation_unfolded`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unfolded {
+    /// Talks that are over and brought nothing, in a chat or thread.
+    Talks,
+    /// The earlier rounds' records a round began with, on its page.
+    Records,
+    /// What led to an answer, in a group or on a page.
+    Steps,
+    #[serde(other)]
+    Other,
+}
+
 /// What opening a row of a task that needs the user showed (`needs_you_opened`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1109,6 +1540,17 @@ pub enum NeedsYouTarget {
 pub enum VersionNeeds {
     Host,
     App,
+    #[serde(other)]
+    Other,
+}
+
+/// Why the desktop gave up on a relay socket: `silent`, nothing heard past its heartbeat's limit; `wake`, dropped when
+/// the computer woke from sleep, in case it was half-open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RelaySocketDrop {
+    Silent,
+    Wake,
     #[serde(other)]
     Other,
 }
@@ -1264,6 +1706,14 @@ mod tests {
         assert_eq!(p, json!({"app": "desktop", "link": "discord"}));
         let (_, p) = read_json(&json!({"event": "signed_out", "email": "me@example.com"})).unwrap();
         assert_eq!(p, json!({"app": "desktop"}));
+        let paste = json!({"event": "composer_files_pasted", "from": "field", "files": 1, "outcome": "attached",
+            "text": "what is in this picture", "name": "shot.png"});
+        let (_, p) = read_json(&paste).unwrap();
+        assert_eq!(p, json!({"app": "desktop", "from": "field", "files": 1, "outcome": "attached", "text": "other"}));
+        let overflow =
+            json!({"event": "approval_outcome_overflow", "row": "single", "outcome": "Yes, trust ~/src/app"});
+        let (_, p) = read_json(&overflow).unwrap();
+        assert_eq!(p, json!({"app": "desktop", "row": "single"}));
     }
 
     #[test]
@@ -1275,6 +1725,16 @@ mod tests {
             (json!({"event": "host_login_start_failed", "app": "desktop", "on": false}), Event::HostLoginStartFailed),
             (json!({"event": "composer_pageup_scrolled_chat", "app": "desktop"}), Event::ComposerPageupScrolledChat),
             (json!({"event": "draft_files_restore_failed", "app": "tui", "files": 2}), Event::DraftFilesRestoreFailed),
+            (
+                json!({"event": "composer_files_pasted", "app": "desktop", "from": "field", "files": 1,
+                    "outcome": "attached", "text": "lost"}),
+                Event::ComposerFilesPasted,
+            ),
+            (
+                json!({"event": "composer_files_pasted", "app": "desktop", "from": "field", "files": 0,
+                    "outcome": "failed", "error": "too_large"}),
+                Event::ComposerFilesPasted,
+            ),
             (
                 json!({"event": "onboarding_completed", "app": "desktop", "signed_in": false}),
                 Event::OnboardingCompleted,
@@ -1300,11 +1760,17 @@ mod tests {
             (json!({"event": "signed_in", "app": "desktop", "provider": "github"}), Event::SignedIn),
             (json!({"event": "signed_out", "app": "desktop"}), Event::SignedOut),
             (
+                json!({"event": "secret_not_kept", "app": "desktop", "kind": "device_key", "reason": "no_encryption"}),
+                Event::SecretNotKept,
+            ),
+            (
                 json!({"event": "star_prompt_answered", "app": "desktop", "ask": "second", "starred": true}),
                 Event::StarPromptAnswered,
             ),
             (json!({"event": "link_opened", "app": "desktop", "link": "install_command"}), Event::LinkOpened),
             (json!({"event": "link_opened", "app": "desktop", "link": "markdown"}), Event::LinkOpened),
+            (json!({"event": "link_opened", "app": "desktop", "link": "bare_url"}), Event::LinkOpened),
+            (json!({"event": "preview_opened", "app": "desktop", "from": "link"}), Event::PreviewOpened),
             (json!({"event": "dev_server_action", "app": "desktop", "action": "open"}), Event::DevServerAction),
             (json!({"event": "voice_note_played", "app": "desktop", "outcome": "played"}), Event::VoiceNotePlayed),
             (
@@ -1312,8 +1778,37 @@ mod tests {
                 Event::VoiceNotePlayed,
             ),
             (
+                json!({"event": "dictation_ended", "app": "desktop", "outcome": "discarded", "during": "transcribing", "engine": "openai"}),
+                Event::DictationEnded,
+            ),
+            (
+                json!({"event": "dictation_ended", "app": "desktop", "outcome": "sent", "during": "listening", "engine": "on_device"}),
+                Event::DictationEnded,
+            ),
+            (json!({"event": "call_press_ignored", "app": "desktop", "replaced": "stop"}), Event::CallPressIgnored),
+            (
                 json!({"event": "dictation_sound_late", "app": "desktop", "delay_ms": 900, "pill_shown": false}),
                 Event::DictationSoundLate,
+            ),
+            (
+                json!({"event": "on_device_speech", "app": "desktop", "use": "call", "engine": "speech_transcriber", "outcome": "done"}),
+                Event::OnDeviceSpeech,
+            ),
+            (
+                json!({"event": "on_device_speech", "app": "desktop", "use": "call", "engine": "speech_recognizer", "last_words_missing": true, "outcome": "done"}),
+                Event::OnDeviceSpeech,
+            ),
+            (
+                json!({"event": "on_device_speech", "app": "desktop", "use": "dictation", "outcome": "failed", "error": "microphone_access"}),
+                Event::OnDeviceSpeech,
+            ),
+            (
+                json!({"event": "speech_model_download", "app": "desktop", "engine": "dictation_transcriber", "outcome": "installed", "seconds": 9}),
+                Event::SpeechModelDownload,
+            ),
+            (
+                json!({"event": "speech_model_download", "app": "desktop", "engine": "speech_transcriber", "outcome": "failed", "error": "download", "seconds": 30}),
+                Event::SpeechModelDownload,
             ),
             (
                 json!({"event": "file_preview_opened", "app": "desktop", "kind": "pdf", "outcome": "failed", "error": "content"}),
@@ -1341,12 +1836,22 @@ mod tests {
             ),
             (json!({"event": "quote_opened", "app": "desktop", "found": false}), Event::QuoteOpened),
             (json!({"event": "outside_thread_opened", "app": "desktop", "kind": "reply"}), Event::OutsideThreadOpened),
+            (
+                json!({"event": "panel_tabs_dragged", "app": "desktop", "action": "pan", "outcome": "changed"}),
+                Event::PanelTabsDragged,
+            ),
             (json!({"event": "group_task_opened", "app": "desktop", "found": true}), Event::GroupTaskOpened),
             (
-                json!({"event": "conversation_opened", "app": "desktop", "from": "row", "found": true}),
+                json!({"event": "conversation_opened", "app": "desktop", "from": "row", "found": false, "concluded": true}),
                 Event::ConversationOpened,
             ),
+            (json!({"event": "requests_opened", "app": "desktop", "count": 4}), Event::RequestsOpened),
+            (
+                json!({"event": "conversation_unfolded", "app": "desktop", "what": "talks", "count": 3}),
+                Event::ConversationUnfolded,
+            ),
             (json!({"event": "routine_notice_opened", "app": "desktop", "count": 13}), Event::RoutineNoticeOpened),
+            (json!({"event": "created_bot_opened", "app": "desktop"}), Event::CreatedBotOpened),
             (json!({"event": "plan_notice_opened", "app": "desktop", "panel": false}), Event::PlanNoticeOpened),
             (json!({"event": "needs_you_opened", "app": "desktop", "target": "no_card"}), Event::NeedsYouOpened),
             (json!({"event": "voice_call_started", "app": "desktop", "engine": "on_device"}), Event::VoiceCallStarted),
@@ -1382,6 +1887,10 @@ mod tests {
                 Event::SshConnectProblem,
             ),
             (
+                json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "tunnel_silent"}),
+                Event::SshConnectProblem,
+            ),
+            (
                 json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "host_missing"}),
                 Event::SshConnectProblem,
             ),
@@ -1411,8 +1920,35 @@ mod tests {
                 Event::MemoryBothOnAnswered,
             ),
             (json!({"event": "whats_new_shown", "app": "tui"}), Event::WhatsNewShown),
+            (json!({"event": "settings_undo_preserved", "app": "desktop"}), Event::SettingsUndoPreserved),
             (json!({"event": "island_composition_reset", "app": "desktop"}), Event::IslandCompositionReset),
+            (json!({"event": "island_old_reply_left_out", "app": "desktop"}), Event::IslandOldReplyLeftOut),
             (json!({"event": "message_copied", "app": "desktop", "part": "selection"}), Event::MessageCopied),
+            (
+                json!({"event": "text_menu_used", "app": "desktop", "action": "suggestion", "outcome": "done"}),
+                Event::TextMenuUsed,
+            ),
+            (
+                json!({"event": "text_menu_used", "app": "desktop", "action": "select_all", "outcome": "failed"}),
+                Event::TextMenuUsed,
+            ),
+            (json!({"event": "agent_browsed", "app": "desktop", "outcome": "left"}), Event::AgentBrowsed),
+            (
+                json!({"event": "terminal_pasted", "app": "desktop", "terminal": "setup", "outcome": "ignored"}),
+                Event::TerminalPasted,
+            ),
+            (
+                json!({"event": "spelling_dictionary_download", "app": "desktop", "outcome": "recovered"}),
+                Event::SpellingDictionaryDownload,
+            ),
+            (
+                json!({"event": "artifact_box_toggled", "app": "desktop", "open": true, "by": "voice_key", "draft": false}),
+                Event::ArtifactBoxToggled,
+            ),
+            (
+                json!({"event": "artifact_box_toggled", "app": "desktop", "open": false, "by": "escape", "draft": true}),
+                Event::ArtifactBoxToggled,
+            ),
             (
                 json!({"event": "network_setup", "app": "cli", "agent": "codex", "outcome": "added"}),
                 Event::NetworkSetup,
@@ -1434,11 +1970,19 @@ mod tests {
                 Event::ThreadsHeadingMark,
             ),
             (json!({"event": "markdown_marker_shown", "app": "desktop"}), Event::MarkdownMarkerShown),
+            (
+                json!({"event": "approval_outcome_overflow", "app": "desktop", "row": "grouped"}),
+                Event::ApprovalOutcomeOverflow,
+            ),
+            (json!({"event": "text_overflow", "app": "desktop", "part": "title"}), Event::TextOverflow),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
             (
                 json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),
                 Event::ChannelVersionRefused,
             ),
+            (json!({"event": "cloud_update_stalled", "app": "desktop"}), Event::CloudUpdateStalled),
+            (json!({"event": "relay_socket_dropped", "app": "desktop", "cause": "silent"}), Event::RelaySocketDropped),
+            (json!({"event": "relay_socket_dropped", "app": "desktop", "cause": "wake"}), Event::RelaySocketDropped),
             (json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12}), Event::WindowFellBehind),
             (
                 json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12, "catch_up": false}),
@@ -1468,6 +2012,7 @@ mod tests {
                 Event::NotificationsBlocked,
             ),
             (json!({"event": "routine_runs_shown", "app": "tui", "on": false}), Event::RoutineRunsShown),
+            (json!({"event": "menu_bar_icon_shown", "app": "desktop", "on": false}), Event::MenuBarIconShown),
             (json!({"event": "fallback_reordered", "app": "desktop", "via": "keyboard"}), Event::FallbackReordered),
             (
                 json!({"event": "join_offer_answered", "app": "desktop", "outcome": "kept_out"}),
@@ -1502,6 +2047,10 @@ mod tests {
                 json!({"event": "cloud_computer_imported", "app": "desktop", "outcome": "imported", "provider": "e2b"}),
                 Event::CloudComputerImported,
             ),
+            (
+                json!({"event": "cloud_computer_created", "app": "desktop", "outcome": "created", "provider": "boxd"}),
+                Event::CloudComputerCreated,
+            ),
             (json!({"event": "cloud_bots_moved", "app": "cli", "outcome": "export_failed"}), Event::CloudBotsMoved),
             (
                 json!({"event": "reach_account_answered", "app": "desktop", "outcome": "own_relay"}),
@@ -1518,6 +2067,14 @@ mod tests {
             assert_eq!(name, event.name(), "the catalog name");
             assert_eq!(read_json(&body), Some((event, expected)), "{body}");
         }
+    }
+
+    #[test]
+    fn a_link_no_app_opened_is_reported_with_its_kind() {
+        let body = json!({"event": "link_open_failed", "app": "desktop", "link": "bare_url"});
+        let (event, properties) = read_json(&body).expect("a known event");
+        assert_eq!(event.name(), "link_open_failed");
+        assert_eq!(properties, json!({"app": "desktop", "link": "bare_url"}));
     }
 
     /// The desktop's plan panel reported these from 2.59.0 on, and the host refused both as unknown events.

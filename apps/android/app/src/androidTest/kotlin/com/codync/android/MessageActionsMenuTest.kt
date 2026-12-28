@@ -12,7 +12,6 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -26,6 +25,7 @@ import androidx.test.runner.lifecycle.Stage
 import com.codync.android.core.*
 import com.codync.android.design.MenuItem
 import com.codync.android.design.ReactionPick
+import com.codync.android.design.Text
 import com.codync.android.design.contextActions
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -34,7 +34,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/** A message's long-press menu (`Modifier.contextActions`): reactions over copy, reply and trace. */
+/** A message's long-press menu (`Modifier.contextActions`): reactions over copy and reply. */
 class MessageActionsMenuTest {
     @get:Rule val compose = createComposeRule()
     private val store = previewStore()
@@ -54,7 +54,6 @@ class MessageActionsMenuTest {
         bubble.performTouchInput { longClick() }
         compose.onNodeWithContentDescription("👍").assertIsDisplayed().assertIsNotSelected()
         compose.onNodeWithText("Reply").assertIsDisplayed()
-        compose.onNodeWithText("Show what it did").assertIsDisplayed()
         compose.onNodeWithText("Copy").performClick()
         compose.onNodeWithText("Copy").assertDoesNotExist()
         val clipboard = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(ClipboardManager::class.java)

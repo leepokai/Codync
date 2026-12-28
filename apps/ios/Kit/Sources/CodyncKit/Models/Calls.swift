@@ -37,6 +37,9 @@ public struct CallCue: Decodable, Sendable, Equatable {
     public var text: String
     /// Rises with each cue of the call: one heard already (replayed after a reconnect) is skipped.
     public var seq: Int64
+    /// What the bot is doing by itself, for a screen (empty when it says none): nil on any other cue, and from an older
+    /// host.
+    public var activity: String?
 }
 
 /// One message of a call's conversation.

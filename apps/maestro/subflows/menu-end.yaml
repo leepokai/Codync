@@ -1,0 +1,9 @@
+# Scrolls an open menu that is too long for the screen to its last rows. The iPhone lists the rows past the menu's edge
+# as if they showed: a tap on one lands beside the menu, and closes it. Tap the row right after: read by a flow, an open
+# iPhone menu goes back to its top when the screen behind it changes (docs/design/ui-conventions.md).
+appId: com.pokai.Codync.ios.dev
+---
+- swipe:
+    start: 60%, 75%
+    end: 60%, 40%
+- waitForAnimationToEnd

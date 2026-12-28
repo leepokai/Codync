@@ -14,7 +14,7 @@ struct ModelChip: View {
     @Environment(BotStore.self) private var model
     @State private var open = false
     /// The bot's settings: its mode and Fast mode (and on an older host, its agent and model).
-    @State private var draft: BotDraft
+    @State private var form: AutosavedDraft
     /// What the chat runs on, as picked here (`setChatModel`).
     @State private var pick: ThreadPick
     /// The pick sent last, until the bot shows it: what the next pick is weighed against.
@@ -26,7 +26,7 @@ struct ModelChip: View {
 
     init(bot: Bot) {
         self.bot = bot
-        _draft = State(initialValue: BotDraft(bot))
+        _form = State(initialValue: AutosavedDraft(bot))
         _pick = State(initialValue: bot.chatPick)
     }
 
@@ -34,39 +34,40 @@ struct ModelChip: View {
         let shown = bot.chatPick
         Button { open = true } label: {
             RunChipLabel(registry: model.agentRegistry(shown.login.backend), account: model.accountName(shown.login),
-                         model: model.chipName(shown), run: bot.fallbackRun)
+                         model: model.chipName(shown), run: bot.fallbackRun,
+                         waits: bot.modeWaits.map { WaitingMode.line($0, catalog: model.models(for: shown.login)) })
         }
         .buttonStyle(PressScale())
         .readsModelName(of: shown, from: model)
         // Saving needs the computer, as the settings' Save does.
         .disabled(model.connection != .online)
-        .accessibilityLabel("Model")
-        .help("Model")
+        .accessibilityLabel(L10n.tr("Model"))
+        .help(L10n.tr("Model"))
         .codyncSheet(isPresented: $open) {
-            ModelSheet(bot: bot, draft: $draft, pick: $pick, error: saveError)
+            ModelSheet(bot: bot, draft: $form.draft, pick: $pick, error: saveError)
         }
         // A change made elsewhere (a bot that manages the team, another device) replaces each field not edited here.
-        .onChange(of: BotDraft(bot)) { base, fresh in
-            draft = base.id == fresh.id ? draft.rebased(from: base, onto: fresh) : fresh
+        .onChange(of: BotDraft(bot)) {
+            if form.draft.id == bot.id { form.follow(bot) } else { form = AutosavedDraft(bot) }
         }
         // The chat moved (a fallback, Switch back, another device): a pick not changed here follows it.
         .onChange(of: bot.chatPick) { base, fresh in
             if fresh == sent { sent = nil }
             if sent == nil, pick == base { pick = fresh }
         }
-        .task(id: draft) { await autosave(draft) }
+        .task(id: form.draft) { await autosave() }
         .task(id: pick) { await autosave(pick) }
     }
 
-    private func autosave(_ draft: BotDraft) async {
+    private func autosave() async {
         try? await Task.sleep(for: .milliseconds(600))
         guard !Task.isCancelled else { return }
         await saving?.value
-        // `bot` is the one this draft was made from: only what was edited since goes out, on top of the bot as the host
-        // has it now. A chip that appeared just before the bot's agent changed would otherwise save the old agent back.
-        guard !Task.isCancelled, let saved = model.bots[bot.id], draft.isValid,
-              let edits = draft.edits(from: BotDraft(bot), onto: BotDraft(saved)) else { return }
-        await save { _ = try await model.save(edits.normalized(saved: saved)) }
+        // Only what was edited goes out, on top of the bot as the host has it now. A chip that appeared just before the
+        // bot's agent changed would otherwise save the old agent back.
+        let form = form
+        guard !Task.isCancelled, let saved = model.bots[bot.id], form.draft.isValid, let edits = form.send(over: saved) else { return }
+        await save { form.landed(try await model.save(edits.normalized(saved: saved))) } failed: { form.landed(nil) }
     }
 
     private func autosave(_ pick: ThreadPick) async {
@@ -109,8 +110,8 @@ private struct ModelSheet: View {
                        options: $pick.model.options,
                        fast: Binding(get: { draft.fastMode ?? false }, set: { draft.fastMode = $0 }),
                        bot: bot, mode: Binding(get: { draft.mode == bot.mode ? bot.runningMode ?? draft.mode : draft.mode },
-                                               set: { draft.mode = $0 }), compaction: compaction, botSettings: $draft,
-                       seats: model.readySeats(on: pick.login), pickSeat: { pick.pick($0) },
+                                               set: { draft.mode = $0 }), waiting: waiting, compaction: compaction, botSettings: $draft,
+                       seats: model.readySeats(on: pick.login), pickModel: { pick = ThreadPick(login: $0, model: $1) },
                        notes: notes(pick.login), status: status, resting: bot.resting,
                        locked: bot.agentStep == nil ? nil : Self.locked)
         } else {
@@ -118,7 +119,11 @@ private struct ModelSheet: View {
             ModelPanel(backend: draft.backend, loginProfile: draft.loginProfile, model: $draft.model, options: $draft.modelOptions,
                        fast: Binding(get: { draft.fastMode ?? false }, set: { draft.fastMode = $0 }), bot: bot, mode: $draft.mode,
                        compaction: compaction, botSettings: $draft,
-                       seats: model.readySeats(on: draft.login), pickSeat: { draft.setAgent($0) },
+                       seats: model.readySeats(on: draft.login), pickModel: { login, model in
+                           draft.setAgent(login)
+                           draft.model = model.id
+                           draft.modelOptions = model.options
+                       },
                        notes: notes(draft.login), resting: bot.resting)
         }
     }
@@ -130,6 +135,10 @@ private struct ModelSheet: View {
     private var compaction: Binding<CompactionThreshold>? {
         guard bot.compaction != nil else { return nil }
         return Binding(get: { draft.compaction ?? .off }, set: { draft.compaction = $0 })
+    }
+
+    private var waiting: WaitingMode? {
+        bot.modeWaits.map { WaitingMode(waits: $0) { model.applyModeNow(bot.id) } }
     }
 
     private var status: RunStatusRow? {

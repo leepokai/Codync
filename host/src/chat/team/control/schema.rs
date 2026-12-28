@@ -61,13 +61,13 @@ pub fn tools() -> Vec<Value> {
             "annotations": writes,
         }),
         json!({
-            "name": "thread_send",
-            "description": "Write to a thread you may act on, as a message in it. A running turn makes it wait (mode queue, the default); steer hands it to that turn now. A thread that ended starts again with it. If your MCP client handles tasks, a message the thread will work on returns a task that ends with it.",
+            "name": "thread_update",
+            "description": "Give a thread you started (thread_launch) new words for its work: what changes, or what it should also know. One that waits has them as it starts, one that works reads them at its next step and goes on in the same session, and one that ended works again; one the user stopped, only they start again. It reads them in the middle of its work, so say all of it in one call: what changes, what stays, and what to finish first. Its result answers you. To ask a thread something without changing its work, use send_message to thread:<taskId>. If your MCP client handles tasks, it gets a task that ends with the thread.",
             "inputSchema": {"type": "object", "properties": with(with(thread_ref(), json!({
-                "message": {"type": "string"},
-                "mode": {"type": "string", "enum": ["queue", "steer"]},
-                "clientRequestId": {"type": "string", "description": "The same id again sends nothing more."},
-            })), limit.clone()), "required": ["botId", "taskId", "message"]},
+                "text": {"type": "string", "minLength": 1, "description": "The new words, standing alone."},
+                "title": {"type": "string", "description": "A new title, only when the old one no longer fits the work. A name the user gave stays."},
+                "clientRequestId": {"type": "string", "description": "Your id for this call: the same id again changes nothing more."},
+            })), limit.clone()), "required": ["botId", "taskId", "text"]},
             "annotations": writes,
         }),
         json!({
@@ -92,7 +92,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "thread_steer",
-            "description": "Steer a thread you may act on: first (to the front of what waits), stop (end it), retry (try a failed or stopped one again) or drop (take one that waits, or ended, away). A routine's run or another bot's request is only ever moved first.",
+            "description": "Steer a thread you may act on: first (to the front of what waits), stop (end it), retry (try a failed one, or one you stopped, again) or drop (take one that waits, or ended, away). A routine's run or another bot's request is only ever moved first.",
             "inputSchema": {"type": "object", "properties": with(with(thread_ref(), json!({
                 "how": {"type": "string", "enum": ["first", "stop", "retry", "drop"]},
             })), limit.clone()), "required": ["botId", "taskId", "how"]},
@@ -167,7 +167,7 @@ mod tests {
         let here: BTreeSet<String> =
             super::tools().iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
         let workers: BTreeSet<String> =
-            named.iter().filter(|n| super::super::has(n)).map(|n| (*n).to_owned()).collect();
+            named.iter().filter(|n| super::super::has(n, &serde_json::Value::Null)).map(|n| (*n).to_owned()).collect();
         assert_eq!(workers, here);
         assert!(named.iter().all(|n| super::super::access::class(n, &serde_json::Value::Null).is_some()), "{named:?}");
     }

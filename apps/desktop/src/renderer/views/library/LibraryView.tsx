@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Artifact, LibraryItem } from '@shared/artifacts'
 import { fill } from '@shared/fill'
@@ -40,7 +41,7 @@ export function LibraryView({ botId, openArtifact }: { botId: string; openArtifa
   }, [store, store.client, botId, shared])
   return (
     <VStack gap={20}>
-      {error ? <Text size="caption" tone="danger" role="alert">{error}</Text> : null}
+      {error ? <Text size="caption" tone="danger" role="alert">{tr(error)}</Text> : null}
       {items.length === 0 ? (
         <VStack gap={4} className="outlined-card library-empty">
           <Text size="callout" weight="semibold">{tr('Library is empty')}</Text>
@@ -116,9 +117,9 @@ function ArtifactRow({ artifact, open, onError }: { artifact: Artifact; open: ()
   }
   return (
     <Row leading={icon} trailing={menu}>
-      <button className="library-row-open" onClick={open}>
+      <Action className="library-row-open" onClick={open}>
         <Name name={artifact.title} detail={tr('Artifact')} />
-      </button>
+      </Action>
     </Row>
   )
 }
@@ -136,7 +137,7 @@ function FileRow({ entryId, file }: { entryId: string; file: SharedFile }) {
       trailing={<IconButton title={downloadAction(state)} icon={busy ? 'xmark' : 'arrow.down.to.line'} onClick={() => (busy ? store.fileDownloads.cancel(file.id) : void store.fileDownloads.save(store.client, entryId, file))} />}
     >
       {file.preview ? <>
-        <button className="library-row-open" onClick={() => setPreviewing(true)}>{name}</button>
+        <Action className="library-row-open" onClick={() => setPreviewing(true)}>{name}</Action>
         <FilePreview entryId={entryId} file={file} open={previewing} close={() => setPreviewing(false)} />
       </> : name}
     </Row>
@@ -154,17 +155,17 @@ function AttachmentRow({ botId, file, view }: { botId: string; file: Attachment;
   }
   return (
     <Row leading={<AttachmentImage source={{ file, botId }} fit="icon" />}>
-      <button className="library-row-open" onClick={view}>
+      <Action className="library-row-open" onClick={view}>
         <Name name={file.name} detail={byteCount(file.size)} />
-      </button>
+      </Action>
     </Row>
   )
 }
 
 function Name({ name, detail, failed = false }: { name: string; detail: string; failed?: boolean }) {
   return (
-    <VStack gap={1} shrink>
-      <Text size="callout" truncate title={name}>{name}</Text>
+    <VStack gap={2}>
+      <Text size="callout" truncate>{name}</Text>
       <Text size="caption2" tone={failed ? 'danger' : 'tertiary'} truncate>{detail}</Text>
     </VStack>
   )

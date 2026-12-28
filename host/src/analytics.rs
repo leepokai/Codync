@@ -21,6 +21,7 @@ pub mod errors;
 mod event;
 mod lifecycle;
 mod link_failure;
+mod mode_switch;
 mod observe;
 mod refused;
 mod remote_work;
@@ -29,6 +30,7 @@ mod sandbox;
 mod session;
 mod side;
 mod skills;
+mod turbo;
 mod turns;
 
 pub use citations::{Citations, CitedVia, message_citations};
@@ -40,17 +42,18 @@ pub use lifecycle::computer_use_turned_off;
 #[cfg(unix)]
 pub use lifecycle::screen_peer_refused;
 pub use lifecycle::{
-    DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, alert_pushed, alert_skipped,
-    cloud_keeper_checked, cloud_sleep_asked, computer_capability, computer_refused, device_paired, discovery_failed,
-    handshake_failed, host_started, host_update_finished, join_from_phone_answered, login_path_checked, login_typed,
-    phone_connected, push_trimmed, remote_screen_finished,
+    AlertSkip, DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, alert_pushed,
+    alert_skipped, cloud_keeper_checked, cloud_sleep_asked, computer_capability, computer_refused, device_paired,
+    discovery_failed, handshake_failed, host_started, host_update_finished, join_from_phone_answered,
+    login_path_checked, login_typed, phone_connected, push_trimmed, remote_screen_finished,
 };
 pub use link_failure::LinkFailure;
+pub use mode_switch::{MidTurn, ModeApplied, mode_applied_now, mode_switched_in_turn};
 pub use observe::{answered, failed, observe_call};
 pub use refused::{Refused, category};
 pub use remote_work::{
-    remote_call, remote_call_served, remote_folder_used, remote_grant_changed, remote_path_mixed,
-    remote_sandbox_changed,
+    GrantRefused, group_remote_turn_served, remote_call, remote_call_served, remote_copy_held, remote_folder_used,
+    remote_folders_dropped, remote_grant_changed, remote_grant_refused, remote_path_mixed, remote_sandbox_changed,
 };
 pub use reported::track;
 pub use sandbox::{
@@ -59,17 +62,20 @@ pub use sandbox::{
 };
 pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, side_card, side_unavailable};
 pub use skills::agent_skill_unlisted;
+pub use turbo::{TurboLaunch, TurboRefusal, TurboWork, turbo_launch};
 pub use turns::{
-    Carried, CompactionFailure, IdleHold, IdleStop, IdleTimer, Missed, NetworkWait, Rebase, RebaseCause, RebaseHeld,
-    RebaseOutcome, RebaseVia, Recall, Resend, Retired, Returned, SessionKind, SessionStart, Steer, StepKind,
-    TurboLaunch, TurboTurn, TurnEnd, TurnOutcome, TurnSource, agent_build_installed, agent_command_sent,
-    agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired, agent_returned, agent_server_started,
-    agent_skills_remarked, agent_skills_unread, agent_switched_by_user, agent_tools_missing, cache_warming_applied,
-    chat_model_picked, context_compacted, context_compaction_failed, context_rolled_over, fallback_flapped,
-    fallback_missed, fallback_reason_missing, handoff_carried, memory_notice, message_steered, model_fell_back,
-    network_wait, opencode_logins_imported, plugin_skills_checked, queued_message_recalled, rebase, resend,
-    session_started, skill_command_sent, stop_crossed_message, stop_forced, thread_fallbacks_stale,
-    thread_phase_invalid, turbo_launch, turn_finished, warm_patch, work_started_late,
+    Carried, CompactionFailure, IdleBy, IdleHold, IdleStop, IdleTimer, Knows, Missed, NetworkWait, ProjectWithheld,
+    Rebase, RebaseCause, RebaseHeld, RebaseOutcome, RebaseVia, Recall, Resend, Retired, Returned, SessionKind,
+    SessionStart, Steer, StepKind, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource, WorkBeside,
+    agent_build_installed, agent_command_sent, agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired,
+    agent_returned, agent_server_started, agent_skills_remarked, agent_skills_unread, agent_switched_by_user,
+    agent_tools_missing, approval_cut, approval_in_script, approval_unmatched, cache_warming_applied,
+    chat_model_picked, compact_size_raised, context_compacted, context_compaction_failed, context_rolled_over,
+    decision_answer_waited, fallback_flapped, fallback_missed, fallback_reason_missing, handoff_carried, job_fell_back,
+    memory_notice, message_steered, model_fell_back, network_wait, opencode_logins_imported, parting_pass_cut,
+    plugin_skills_checked, project_folder_withheld, queued_message_recalled, rebase, resend, saved_login_settled,
+    session_started, skill_command_sent, stop_crossed_message, stop_forced, subagent_steps_closed,
+    thread_fallbacks_stale, thread_phase_invalid, turn_finished, warm_patch, work_started_late,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";
@@ -100,13 +106,22 @@ pub enum NetworkStage {
     /// An answer came to a request whose letter Stop took back before it went to a computer that was away: it went
     /// after all.
     TakenBackAnswered,
-    /// A turn under a rule's ceiling (`auto`, `ask`) didn't start: the bot's agent has no mode careful enough.
+    /// An answer didn't go at the level it carries (a Codync too old to read one, an agent there nothing can hold to it):
+    /// whoever asked heard why instead.
+    LevelUnread,
+    /// A turn or a side question under a rule's ceiling (`auto`, `ask`) didn't start: the bot's agent has no mode careful
+    /// enough.
     Ceiling,
     /// A network saved before the `auto` default couldn't keep the computers already in it at `allow`.
     Migrate,
     /// *Add to the network* for a cloud computer: the sealed invite didn't go, or the cloud computer couldn't open
     /// or use it (`remote::network_invites`).
     CloudInvite,
+    /// The cloud didn't hear this computer's keys, by which the account's others know it for the user's own
+    /// (`remote::own_computers`); the next pull sends them again.
+    OwnKeys,
+    /// Which members are cloud computers couldn't be kept for the next start (`network::cloud`).
+    KeepClouds,
 }
 
 /// A cloud computer joined a network with the sealed invite another computer of the account sent it.
@@ -122,9 +137,12 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
         NetworkStage::Reply => "reply",
         NetworkStage::Receive => "receive",
         NetworkStage::TakenBackAnswered => "taken_back_answered",
+        NetworkStage::LevelUnread => "level_unread",
         NetworkStage::Ceiling => "ceiling",
         NetworkStage::Migrate => "migrate",
         NetworkStage::CloudInvite => "cloud_invite",
+        NetworkStage::OwnKeys => "own_keys",
+        NetworkStage::KeepClouds => "keep_clouds",
     };
     capture(hub, Event::NetworkFailed, Map::from_iter([("stage".into(), stage.into())]));
 }
@@ -208,10 +226,27 @@ pub enum ApprovalsStage {
 
 /// `bot_model_dropped`: a session of a bot on `agent` opened on the agent's default model, as it no longer offers the
 /// bot's (`agent::bot::model_refused`); `cleared` when the bot's stored model was cleared (a thread's comes from its bot
-/// and isn't). Never which model: a custom one's name can be the user's own.
-pub fn bot_model_dropped(hub: &Hub, agent: &str, cleared: bool) {
-    let p = Map::from_iter([("agent".to_owned(), agent.into()), ("cleared".to_owned(), cleared.into())]);
+/// and isn't), `alias` when that model names a family (`fable`), not one version. Never which model: a custom one's name
+/// can be the user's own.
+pub fn bot_model_dropped(hub: &Hub, agent: &str, cleared: bool, alias: bool) {
+    let p = Map::from_iter([
+        ("agent".to_owned(), agent.into()),
+        ("cleared".to_owned(), cleared.into()),
+        ("alias".to_owned(), alias.into()),
+    ]);
     capture(hub, Event::BotModelDropped, p);
+}
+
+/// Reports that this host brought an older one's database up to date as it started: from which schema, how long it took
+/// and how large the database is.
+pub(crate) fn database_upgraded(hub: &Hub, from: i64, took: Duration) {
+    let bytes = std::fs::metadata(crate::service::data_dir().join("codync.db")).map_or(0, |file| file.len());
+    let p = Map::from_iter([
+        ("from".to_owned(), from.into()),
+        ("seconds".to_owned(), took.as_secs().into()),
+        ("megabytes".to_owned(), (bytes / 1_000_000).into()),
+    ]);
+    capture(hub, Event::DatabaseUpgraded, p);
 }
 
 /// Reports handoff state that didn't read at start; never its key or value.
@@ -378,10 +413,12 @@ pub enum ToolOutcome {
 }
 
 /// A cloud assistant's or session's tool call: the tool when it is one of Codync's (`unknown` else), who called,
-/// and how it ended. Tracks `read_replies` against `check_inbox` for its removal.
+/// and how it ended. Tracks `read_replies` against `check_inbox`, and the old name `message_bot`, for their removal.
 pub fn assistant_tool(hub: &Hub, caller: ToolCaller, tool: &str, outcome: ToolOutcome) {
-    let known =
-        crate::chat::team::assistant::tools().as_array().is_some_and(|tools| tools.iter().any(|t| t["name"] == tool));
+    let known = crate::chat::team::assistant::is_old_name(tool)
+        || crate::chat::team::assistant::tools()
+            .as_array()
+            .is_some_and(|tools| tools.iter().any(|t| t["name"] == tool));
     let caller = match caller {
         ToolCaller::Cloud => "cloud",
         ToolCaller::Session => "session",
@@ -403,6 +440,20 @@ pub fn assistant_tool(hub: &Hub, caller: ToolCaller, tool: &str, outcome: ToolOu
 }
 
 pub fn network_session(hub: &Hub, action: SessionAction, kind: codync_network::AgentKind) {
+    capture(hub, Event::NetworkSession, session_properties(action, kind));
+}
+
+/// `network_session` `registered`: a session's first call. `named`: whether its MCP client named itself, where its MCP
+/// server says; one that didn't is `other` whatever agent it is, and is never woken (#1395).
+pub fn network_session_registered(hub: &Hub, kind: codync_network::AgentKind, named: Option<bool>) {
+    let mut p = session_properties(SessionAction::Registered, kind);
+    if let Some(named) = named {
+        p.insert("named".into(), named.into());
+    }
+    capture(hub, Event::NetworkSession, p);
+}
+
+fn session_properties(action: SessionAction, kind: codync_network::AgentKind) -> Map<String, Value> {
     let action = match action {
         SessionAction::Registered => "registered",
         SessionAction::Renamed => "renamed",
@@ -423,11 +474,7 @@ pub fn network_session(hub: &Hub, action: SessionAction, kind: codync_network::A
         SessionAction::Redelivered => "redelivered",
         SessionAction::ReplyLost => "reply_lost",
     };
-    capture(
-        hub,
-        Event::NetworkSession,
-        Map::from_iter([("action".into(), action.into()), ("kind".into(), kind.as_str().into())]),
-    );
+    Map::from_iter([("action".into(), action.into()), ("kind".into(), kind.as_str().into())])
 }
 
 pub struct Analytics {

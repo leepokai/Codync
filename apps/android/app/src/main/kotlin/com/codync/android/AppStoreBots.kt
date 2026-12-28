@@ -74,8 +74,11 @@ fun AppStore.saveBot(draft: BotDraft, onSaved: () -> Unit) = action("editor") {
 /** The bot [draft] edits as the host has it; null for a new one. */
 private fun AppStore.saved(draft: BotDraft): Bot? = draft.id?.let { id -> state.value.bots.firstOrNull { it.id == id } }
 
+/** What [AppStore.action] is busy with while a bot's settings are saved. */
+internal fun settingsKey(botId: String?) = "settings:$botId"
+
 /** A saved bot's settings from its details, saved as they're edited; [done] gets the error, or null once it took. */
-fun AppStore.saveSettings(draft: BotDraft, done: (String?) -> Unit) = action("settings:" + draft.id) {
+fun AppStore.saveSettings(draft: BotDraft, done: (String?) -> Unit) = action(settingsKey(draft.id)) {
     try {
         receiveReply(callHost("updateBot", draft.body(saved(draft))))
         done(null)
@@ -142,6 +145,14 @@ internal fun projectSettingsKey(bot: Bot) = "projectSettings:" + bot.id
  *  else from its next turn. The host posts the chat line. */
 fun AppStore.switchBack(botId: String, taskId: String? = null) =
     command("switchBack", body("botId" to botId, "taskId" to taskId), switchBackKey(botId, taskId))
+
+/** The mode that waits for the next turn of the bot's chat, or with [taskId] of that task's thread, applies now: the running
+ *  turn stops and goes on in it. */
+fun AppStore.applyModeNow(botId: String, taskId: String? = null) =
+    command("applyModeNow", body("botId" to botId, "taskId" to taskId), applyModeKey(botId, taskId))
+
+/** Busy while the bot's chat's mode, or its task [taskId]'s thread's, is applied. */
+internal fun applyModeKey(botId: String, taskId: String? = null) = "applyMode:" + botId + (taskId?.let { "/$it" } ?: "")
 
 /** Busy while the bot's chat, or its task [taskId]'s thread, is switched back. */
 internal fun switchBackKey(botId: String, taskId: String? = null) = "switchBack:" + botId + (taskId?.let { "/$it" } ?: "")
@@ -354,6 +365,19 @@ internal fun AppStore.setAutoOrder(on: Boolean) {
 /** The automatic order switch as the computer has it: switched here, or its `autoOrder` event (switched from another device). */
 internal fun AppStore.showAutoOrder(on: Boolean) =
     mutableState.update { state -> state.hello?.let { state.copy(hello = JsonObject(it + ("autoOrder" to JsonPrimitive(on)))) } ?: state }
+
+/** The browser this computer's bots can get (iOS `hello.browser`); missing from older hosts, which have none. */
+internal fun browserState(hello: JsonObject?): BrowserState? = BrowserState.decode(hello?.get("browser"))
+
+internal fun AppStore.showBrowser(browser: BrowserState) = mutableState.update { state ->
+    state.hello?.let { state.copy(hello = JsonObject(it + ("browser" to WireJson.encodeToJsonElement(BrowserState.serializer(), browser)))) } ?: state
+}
+
+/** Tries the browser's download again. */
+internal fun AppStore.installBrowser() = command("browserInstall")
+
+/** Deletes what [bot] kept in its browser: sign-ins, cookies, downloads. */
+internal fun AppStore.deleteBrowserData(bot: Bot) = command("browserDeleteData", body("botId" to bot.id), "browserData:" + bot.id)
 
 /** *Show bot threads' status* as this computer keeps it for the account (iOS `hello.botThreadStatus`); missing from older hosts. */
 internal fun botThreadStatus(hello: JsonObject?): Boolean? = hello?.get("botThreadStatus")?.jsonPrimitive?.booleanOrNull

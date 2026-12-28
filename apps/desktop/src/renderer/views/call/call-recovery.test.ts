@@ -456,6 +456,25 @@ test('call quality reports ready time, reconnects, stalls and failure once per e
   assert.deepEqual(stuck, [{ event: 'voice_call_quality', engine: 'openai', reconnects: 0, stuck: 'connecting', failure: 'none' }])
 })
 
+test("call quality leaves a speech model's download out of the call's start", () => {
+  const events: unknown[] = []
+  let now = 0
+  const quality = new CallQuality((e) => events.push(e), () => now)
+  for (const isHere of [true, false]) {
+    quality.begin('on_device')
+    now += 1000
+    quality.downloading(true)
+    now += CallQuality.stuckMs
+    if (!isHere) break
+    quality.downloading(false)
+    now += 2000
+    quality.phase('listening', null)
+  }
+  quality.report()
+  const report = { event: 'voice_call_quality', engine: 'on_device', reconnects: 0, stuck: 'none', failure: 'none' }
+  assert.deepEqual(events, [{ ...report, ready_ms: 2000 }, report])
+})
+
 test('call quality says whether Google Search was on and how many answers used it, only when it was', () => {
   const events: Record<string, unknown>[] = []
   const quality = new CallQuality((e) => events.push(e as Record<string, unknown>))

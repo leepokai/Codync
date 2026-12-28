@@ -77,11 +77,29 @@ impl Actor {
         if turn.is_empty() {
             return false;
         }
-        let held = fallback::resend::hold(&self.hub, &self.cfg.id, at, turn, self.inflight_row(false));
+        let held = fallback::resend::hold(
+            &self.hub,
+            &self.cfg.id,
+            at,
+            turn,
+            self.refused_as_signed_out(),
+            self.inflight_row(false),
+        );
         if let Err(error) = &held {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't wait for a limit to reset");
         }
         held.is_ok()
+    }
+
+    /// The logins of the chain a sign-in would bring this turn to at once: those resting signed out, and the one it
+    /// stopped on for that (`back_to_top`), which may not rest.
+    fn refused_as_signed_out(&self) -> Vec<String> {
+        let now = now_ms();
+        let rests = |s: &usize| {
+            fallback::step_rest(&self.hub.store, &self.base, *s, now).is_some_and(|r| r.reason == Reason::SignedOut)
+        };
+        let resting = (0..fallback::steps(&self.base)).filter(rests).map(|s| fallback::login(&self.base, s));
+        resting.chain(self.relay.back_to_top.then(|| fallback::login::of(&self.cfg))).collect()
     }
 
     /// The turn, held by [`Self::hold_until`], waits until `at`, told by `notice`: its messages go out again then, and
@@ -117,7 +135,7 @@ impl Actor {
     pub(super) fn offline_notice(&mut self, mut data: Value, text: &str) {
         let turn = self.to_resend();
         let then = if turn.entries.is_empty() { OFFLINE_GO_ON } else { OFFLINE_RESEND };
-        let then = if self.wait_for_network(turn) { format!(" {then}") } else { String::new() };
+        let then = if self.wait_for_network(turn) { format!("\n{then}") } else { String::new() };
         data["text"] = format!("{text}\n\n{OFFLINE}{then}").into();
         self.line(data);
     }

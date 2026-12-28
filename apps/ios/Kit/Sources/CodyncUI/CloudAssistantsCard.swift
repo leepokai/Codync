@@ -49,16 +49,16 @@ struct CloudAssistantsCard: View {
 
     /// Its name, then its address and domain; `⋯` to rename or forget it.
     private func row(_ assistant: NetworkView.CloudAssistant) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             Image(systemName: "cloud").foregroundStyle(Palette.secondary).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(verbatim: assistant.label).foregroundStyle(Palette.text).lineLimit(1)
                 // Wraps, so a long address or domain never hides the count at its end.
                 Text(verbatim: detail(assistant)).font(.caption).foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             DropdownMenu {
                 [
                     MenuItem("Rename…", icon: "pencil") {
@@ -77,8 +77,8 @@ struct CloudAssistantsCard: View {
             .accessibilityLabel(L10n.tr("More"))
             .accessibilityIdentifier("network.assistant.\(assistant.address)")
             // A 44 pt target in a row of the card's height, its glyph near the card's edge.
-            .padding(.vertical, -6)
-            .padding(.trailing, -12)
+            .padding(.vertical, -Space.s6)
+            .padding(.trailing, -Space.s12)
         }
     }
 }

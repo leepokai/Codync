@@ -2,7 +2,9 @@
 //! naming, call titles), and side questions (`chat::side`), which run in the bot's own permission mode inside the OS
 //! sandbox and ask the user about what that mode asks about ([`crate::chat::side::cards`]).
 
-use crate::agent::bot::{Adapter, Instructions};
+use crate::agent::bot::{Adapter, Conn, Instructions, Pick, pick};
+use crate::agent::fallback::jobs::{Answer, Jobs, Unfit};
+use crate::analytics::{TurboLaunch, TurboRefusal, TurboWork, turbo_launch};
 use crate::chat::side::cards::{Outcome, Waiting};
 use crate::hub::Hub;
 use crate::sandbox::Profile;
@@ -11,6 +13,8 @@ use anyhow::{Context as _, Result, bail};
 use codync_agent::acp::{self, Acp, Incoming};
 use codync_agent::events::{Event, Update};
 use codync_agent::modes::{Modes, Switch};
+use codync_agent::project_mcp::JobSettings;
+use codync_network::Access;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,8 +29,9 @@ enum Job {
     /// Codync's own, on the model given, in an empty folder of Codync's: everything the agent asks is refused.
     Background(JobModel),
     /// A side question under this sandbox profile ([`Profile::Off`] only for the unit tests' fixture agent): in the
-    /// bot's folder and its permission mode, on the cheapest model; what it asks becomes a card.
-    Side(Profile),
+    /// bot's folder and its permission mode, on the cheapest model, under a ceiling no freer than this; what it asks
+    /// becomes a card.
+    Side(Profile, Access),
 }
 
 /// Runs one prompt on a throwaway agent of the bot's harness and returns its reply.
@@ -34,14 +39,32 @@ enum Job {
 /// `systemPrompt` gets the instructions there, other harnesses inline. None of them may remember the job: an agent
 /// that saves sessions and offers `session/delete` gets the job's deleted (Codex archives it), or it would show in
 /// the user's own history (#346).
-pub async fn one_shot(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str) -> Result<String> {
-    job(hub, cfg, system, user, Job::Background(JobModel::Cheapest)).await
+///
+/// It runs down `jobs`, the bot's fallback chain for it, as every agent Codync starts does
+/// (`docs/features/agent-fallback.md`), on each agent the same way: nothing it asks for is allowed, nothing is kept,
+/// and it runs in the bot's sandbox.
+pub async fn one_shot(hub: &Arc<Hub>, jobs: &Jobs, system: &str, user: &str) -> Result<Answer> {
+    let attempt = |cfg, model| async move { job(hub, &cfg, system, user, Job::Background(model)).await };
+    jobs.run(hub, attempt).await
 }
 
-/// A side question (`chat::side`) on the bot's agent: in its folder, in the bot's own permission mode, inside the OS
-/// sandbox under `profile`, with no MCP servers and nothing kept. What its mode asks about is a card the user answers.
-pub async fn side(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, profile: Profile) -> Result<String> {
-    job(hub, cfg, system, user, Job::Side(profile)).await
+/// A side question (`chat::side`) on the first of `jobs` that can answer: in the bot's folder and its own permission
+/// mode, inside the OS sandbox under the profile `profile` gives for that agent, with no MCP servers and nothing kept.
+/// What its mode asks about is a card the user answers. No agent works freer than the bot's chat was held to when the
+/// question came: one that can't be held so is passed over ([`Unfit`]).
+pub async fn side(
+    hub: &Arc<Hub>,
+    jobs: &Jobs,
+    system: &str,
+    user: &str,
+    profile: impl Fn(&BotConfig) -> Result<Profile>,
+) -> Result<Answer> {
+    let ceiling = hub.ceilings.access(&jobs.chain().id);
+    let attempt = |cfg: BotConfig, _| {
+        let profile = profile(&cfg);
+        async move { job(hub, &cfg, system, user, Job::Side(profile?, ceiling)).await }
+    };
+    jobs.run(hub, attempt).await
 }
 
 /// How a job ended without an answer from its agent, for analytics' `failure` (`analytics::turns::failure_kind`).
@@ -53,6 +76,9 @@ pub enum JobEnded {
     TimedOut,
     /// The agent's process went away before it answered (`job_exited`).
     Exited,
+    /// A side question's: its bot's chat came under a stricter ceiling after its agent started (`job_held`), and it may
+    /// never be freer than the chat.
+    Held,
 }
 
 impl JobEnded {
@@ -62,6 +88,7 @@ impl JobEnded {
             Self::Hung => "job_hung",
             Self::TimedOut => "job_timeout",
             Self::Exited => "job_exited",
+            Self::Held => "job_held",
         }
     }
 }
@@ -72,6 +99,9 @@ impl std::fmt::Display for JobEnded {
             Self::Hung => "the background job timed out without a word from its agent",
             Self::TimedOut => "the background job timed out",
             Self::Exited => "the background job's agent exited",
+            Self::Held => {
+                "This bot's chat came under a stricter permission level while it ran, so it stopped. Ask it again."
+            }
         })
     }
 }
@@ -88,15 +118,10 @@ pub enum JobModel {
     AsSet,
 }
 
-/// [`one_shot`] on the model `model` says (dreaming's, `agent::fallback::dreaming`).
-pub async fn one_shot_on(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, model: JobModel) -> Result<String> {
-    job(hub, cfg, system, user, Job::Background(model)).await
-}
-
 async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job) -> Result<String> {
-    let (model, profile) = match job {
-        Job::Background(model) => (model, None),
-        Job::Side(profile) => (JobModel::Cheapest, Some(profile)),
+    let (model, profile, held_to) = match job {
+        Job::Background(model) => (model, None, Access::Allow),
+        Job::Side(profile, ceiling) => (JobModel::Cheapest, Some(profile), ceiling),
     };
     // A side question's is the bot's own folder, which the sandbox keeps read only.
     let cwd = if profile.is_some() {
@@ -107,9 +132,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         cwd.to_string_lossy().into_owned()
     };
     let login = cfg.login_profile.as_deref();
-    if crate::agent::auth::launch_reads_vault(&hub.store, &cfg.backend, login)? {
-        crate::market::vault::unlock(hub.clone()).await?;
-    }
+    crate::agent::auth::open_vault(hub, &cfg.backend, login).await?;
     let (mut env, grants) = crate::agent::auth::launch_env(&hub.store, &cfg.backend, login)?;
     // A background job of a bot in Codync's sandbox runs in it too, read only: it changes nothing but by its answer.
     let profile_held = match profile {
@@ -123,8 +146,14 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
     let policy = ready.as_ref().map(|r| &r.policy);
     let candidates = crate::agent::bot::launch_commands(cfg).await?;
     let workspace = cwd.as_str();
+    // What the bot's chat is held to, read once: a side question is launched and works under it, and a stricter one that
+    // comes later stops it.
+    let ceiling = crate::access::stricter(held_to, hub.ceilings.access(&cfg.id));
     let started = crate::agent::bot::start_first(hub, cfg, candidates, &env, |candidate, mut env, _| async move {
         let (mut cmd, server) = crate::agent::bot::resolve_candidate(cfg, candidate, &env, |_| {}).await?;
+        // A side question runs in Turbo where its bot's chat does (its sandbox keeps it read only). A background job
+        // never does: what it asks for is refused.
+        let turbo = profile.is_some() && crate::agent::bot::add_turbo_flag(cfg, ceiling, server, &mut cmd);
         // The background folder is Codync's own and empty; the bot's own folder only once the user trusted it.
         let trusted = crate::agent::folder_trust::codync_owned(std::path::Path::new(workspace))
             || crate::agent::folder_trust::trusts(&hub.store, cfg);
@@ -138,10 +167,11 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         } else {
             crate::agent::own_memory::turn_off(&cfg.backend, workspace, &mut env, &mut command).await;
         }
+        crate::agent::own_servers::apply(&cfg.backend, workspace, &mut env, &mut command).await?;
         if let Some(policy) = policy {
             command[0] = crate::sandbox::wrap_command(&std::env::current_exe()?, &command[0], policy, &mut env)?;
         }
-        crate::agent::bot::start_agent(
+        let started = crate::agent::bot::start_agent(
             &cfg.backend,
             server,
             &command[0],
@@ -150,7 +180,8 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
             Duration::from_mins(1),
             crate::agent::bot::Background::Unreported,
         )
-        .await
+        .await;
+        crate::agent::bot::turbo_launched(hub, TurboWork::Side, turbo, started)
     })
     .await;
     let mut conn = match started {
@@ -167,8 +198,9 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
     }
     grants.held_by(&conn.acp);
     let acp = conn.acp.clone();
+    let turbo = conn.turbo;
     let mut opened = None;
-    let result = async {
+    let work = async {
         let mut params = json!({"cwd": cwd, "mcpServers": []});
         let (text, gateway) = match conn.instructions() {
             Instructions::ClaudeMeta => {
@@ -195,9 +227,9 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         } else {
             res
         };
-        // A side question works in the bot's own mode, as its chat does.
+        // A side question works in the mode the bot's chat would.
         if profile.is_some() {
-            bots_mode(&acp, cfg, &sid, &session).await?;
+            bots_mode(hub, cfg, &conn, ceiling, &sid, &session).await?;
         }
         let on = acp::models::current(&session).or_else(|| cfg.model.clone());
         let prompt =
@@ -230,7 +262,10 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
                         (Some(Incoming::Request(request)), Some(permission), Some(cards)) => {
                             cards.ask(cfg, request, &permission)?;
                         }
-                        (inc, _, _) => {
+                        (inc, _, cards) => {
+                            if let (Some(Incoming::Update(update)), Some(cards)) = (&inc, cards) {
+                                cards.hear(&update.event);
+                            }
                             heard |= matches!(inc, Some(Incoming::Update(_)));
                             if !collect(inc, &cfg.backend, adapter_name.as_deref(), &mut out, &mut pending_limit) {
                                 bail!(JobEnded::Exited);
@@ -247,8 +282,13 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
             collect(Some(inc), &cfg.backend, adapter_name.as_deref(), &mut out, &mut pending_limit);
         }
         reply(answer, out, pending_limit).map_err(|e| acp::provider_auth::prompt_error(e, &cfg.backend, on.as_deref()))
-    }
-    .await;
+    };
+    // The ceiling first: once a stricter one came, the agent is given nothing more.
+    let result = tokio::select! {
+        biased;
+        () = hub.ceilings.stricter_than(&cfg.id, ceiling), if profile.is_some() => Err(ceiling_came(hub, turbo)),
+        result = work => result,
+    };
     if let Some(sid) = opened.filter(|_| conn.deletes_sessions() && conn.adapter() != Adapter::Claude) {
         forget(&acp, &cfg.id, &sid).await;
     }
@@ -265,7 +305,7 @@ fn held(hub: &Hub, cfg: &BotConfig) -> Result<Option<Profile>> {
         return Ok(None);
     }
     if let Some(gap) = codync_agent::footprint::sandbox_gap(&cfg.backend) {
-        bail!("this bot's sandbox can't hold the job's agent: {gap}");
+        bail!(Unfit(format!("this bot's sandbox can't hold the job's agent: {gap}")));
     }
     Ok(Some(Profile::SideReadOnly))
 }
@@ -278,32 +318,61 @@ async fn next_card(cards: Option<&mut Waiting>, agent: &str) -> Outcome {
     }
 }
 
-/// Puts side question session `sid` (listed as `session`) in the mode `cfg`'s bot works in, as its chat does
-/// (`agent::bot::modes`): the agent's own mode of that name, else its stand-in, never a freer one. Turbo (a launch
-/// flag) and Codync's own Approve automatically aren't modes the agent has: it stays in the mode it opened in, and
-/// asks the user about what that mode asks about.
-async fn bots_mode(acp: &Acp, cfg: &BotConfig, sid: &str, session: &Value) -> Result<()> {
-    let wanted = cfg
-        .mode
-        .as_deref()
-        .filter(|m| *m != codync_agent::modes::APPROVE && !codync_agent::turbo::is_mode(&cfg.backend, Some(m)));
+/// Puts side question session `sid` (listed as `session`) of agent `conn` in the mode the bot's own chat works in under
+/// `ceiling`, by the same choice ([`pick`]), so it is never freer than the chat:
+/// - Turbo where its agent was launched with the flag, which leaves nothing to ask;
+/// - under a ceiling, the mode no freer than it, whatever the bot's;
+/// - else the agent's own mode of the bot's, or its stand-in, never a freer one (Turbo's too, where no official CLI
+///   carries the flag). Codync's own Approve automatically isn't one: it stays in the mode it opened in.
+///
+/// What that mode asks about is a card the user answers.
+async fn bots_mode(hub: &Hub, cfg: &BotConfig, conn: &Conn, ceiling: Access, sid: &str, session: &Value) -> Result<()> {
     let modes = Modes::from_session(session, &cfg.backend);
-    let mode = match codync_agent::modes::switch(modes.as_ref(), wanted) {
-        Switch::Stay => return Ok(()),
-        Switch::To(mode) | Switch::StandIn(mode) => mode,
-        Switch::Missing => bail!(
-            "{} doesn't have {}, the mode this bot works in, so it didn't answer.",
-            crate::agent::fallback::name(&cfg.backend),
-            wanted.unwrap_or_default()
-        ),
+    let agent = || crate::agent::fallback::name(&cfg.backend);
+    let mode = match pick(cfg, ceiling, conn.turbo, modes.as_ref()) {
+        Pick::Turbo => return Ok(()),
+        // Not reached: the flag is only given under a ceiling that allows it, and that is `ceiling`. It fails closed.
+        Pick::TurboRefused => return Err(ceiling_came(hub, conn.turbo)),
+        Pick::Under(mode) => mode,
+        Pick::NoneCareful => {
+            crate::analytics::network_failed(hub, crate::analytics::NetworkStage::Ceiling);
+            bail!(Unfit(format!(
+                "{} has no mode careful enough for the level this bot's chat is held to, so it didn't answer.",
+                agent()
+            )));
+        }
+        Pick::Own { switch, turbo_unflagged } => {
+            if turbo_unflagged {
+                turbo_launch(hub, TurboWork::Side, TurboLaunch::Refused(TurboRefusal::CliUnavailable));
+            }
+            match switch {
+                Switch::Stay => return Ok(()),
+                Switch::To(mode) | Switch::StandIn(mode) => mode,
+                Switch::Missing => bail!(Unfit(format!(
+                    "{} doesn't have {}, the mode this bot works in, so it didn't answer.",
+                    agent(),
+                    cfg.mode.as_deref().unwrap_or_default()
+                ))),
+            }
+        }
     };
     let listed = modes.as_ref();
     if listed.and_then(|m| m.current.as_deref()) == Some(mode.id.as_str()) {
         return Ok(());
     }
     let (method, params) = crate::agent::bot::mode_request(sid, listed.and_then(|m| m.config_id.as_deref()), &mode.id);
-    acp.request(method, params).await.with_context(|| format!("couldn't switch the agent to {}", mode.name))?;
+    conn.acp.request(method, params).await.with_context(|| format!("couldn't switch the agent to {}", mode.name))?;
     Ok(())
+}
+
+/// The error that stops a side question whose bot's chat came under a stricter ceiling after its agent started, reported
+/// as a refused launch where that agent has Turbo's flag (`turbo`): neither the flag nor what a freer mode already does
+/// can be taken back.
+fn ceiling_came(hub: &Hub, turbo: bool) -> anyhow::Error {
+    if turbo {
+        turbo_launch(hub, TurboWork::Side, TurboLaunch::Refused(TurboRefusal::CeilingBoundary));
+    }
+    JobEnded::Held.into()
 }
 
 /// Set in Claude Code's environment, it sends the requests to a gateway instead of Anthropic.
@@ -320,20 +389,39 @@ async fn claude_job(
     job: JobModel,
     side: bool,
 ) -> Result<(Value, bool)> {
-    let (hub, bot) = (hub.clone(), cfg.clone());
-    let settings = tokio::task::spawn_blocking(move || {
-        let home = crate::agent::project_settings::claude_home(&hub.store, &bot);
-        home.map(|home| home.job_settings()).unwrap_or_default()
-    })
-    .await?;
+    let settings = login_settings(hub, cfg).await?;
     let gateway = behind_gateway(&settings.env, launch_env);
     let model = job_model(job, gateway, settings.model, cfg.model.as_deref());
-    let meta = if side {
+    let mut meta = if side {
         acp::claude::side_meta(system, settings.env, model)
     } else {
         acp::claude::job_meta(system, settings.env, model)
     };
+    crate::agent::own_servers::claude_options(&mut meta["claudeCode"]["options"]);
     Ok((meta, gateway))
+}
+
+/// What a job on `cfg`'s Claude login takes from its `settings.json`.
+async fn login_settings(hub: &Arc<Hub>, cfg: &BotConfig) -> Result<JobSettings> {
+    let (hub, bot) = (hub.clone(), cfg.clone());
+    let read = move || {
+        let home = crate::agent::project_settings::claude_home(&hub.store, &bot);
+        home.map(|home| home.job_settings()).unwrap_or_default()
+    };
+    Ok(tokio::task::spawn_blocking(read).await?)
+}
+
+/// Whether a job on `cfg`'s agent will go to a gateway ([`behind_gateway`]), and so run on the bot's model: known before
+/// it starts, for what holds that model back (`fallback::jobs::Gateways`).
+pub async fn to_gateway(hub: &Arc<Hub>, cfg: &BotConfig) -> Result<bool> {
+    if codync_agent::backends::agent_id(&cfg.backend) != "claude" {
+        return Ok(false);
+    }
+    let login = cfg.login_profile.as_deref();
+    crate::agent::auth::open_vault(hub, &cfg.backend, login).await?;
+    // Its grants end here: the job takes its own.
+    let (env, _) = crate::agent::auth::launch_env(&hub.store, &cfg.backend, login)?;
+    Ok(behind_gateway(&login_settings(hub, cfg).await?.env, &env))
 }
 
 /// Whether Claude's requests go to a gateway, which may serve no cheapest model (#772): the login's settings or the launch
@@ -544,7 +632,7 @@ mod tests {
         .expect("bot");
         let hub = hub(&dir, &cfg);
         for model in [JobModel::Cheapest, JobModel::AsSet] {
-            let reply = one_shot_on(&hub, &cfg, "Sum it up.", "hello", model).await.expect("answered");
+            let reply = job(&hub, &cfg, "Sum it up.", "hello", Job::Background(model)).await.expect("answered");
             assert_eq!(reply, "on current-a", "{model:?}");
         }
         assert_eq!(hub.store.bot("b").expect("read").expect("bot").config.model.as_deref(), Some("gone-model"));

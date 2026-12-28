@@ -90,6 +90,14 @@ impl KofiSheet {
     }
 }
 
+#[cfg(test)]
+impl KofiSheet {
+    /// The last invitation, for the walk over the screens.
+    pub(in crate::tui) fn third() -> Self {
+        Self { ask: 3, scroll: Scroll::default(), shown: true }
+    }
+}
+
 /// A message from this terminal arrived: today is an active day.
 pub(super) fn sent() {
     let mut invites = Invites::load();
@@ -132,7 +140,7 @@ mod tests {
     use crossterm::event::{KeyCode, KeyEvent};
 
     use super::super::{Overlay, test_app};
-    use super::{Invites, sent};
+    use super::{Invites, Scroll, sent};
 
     fn at(asked: u8, day: u32, days: u32) -> Invites {
         Invites { asked, day, days, last: String::new() }
@@ -177,7 +185,7 @@ mod tests {
     async fn the_sheet_comes_at_start_on_its_own_counts_once_and_esc_closes_it() {
         Invites { asked: 0, day: 0, days: 3, last: "x".into() }.save();
         let mut held = test_app();
-        held.overlays.push(Overlay::Usage(0));
+        held.overlays.push(Overlay::Usage(Scroll::default()));
         held.open_kofi();
         assert_eq!(held.overlays.len(), 1, "never over another sheet");
 

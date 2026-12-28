@@ -1,8 +1,20 @@
+---
+description: Read before you change taking a chat back to an earlier message, or stopping a turn with double Esc.
+---
+
 # Rewind
 
 The user takes a chat back to one of their own messages: that message and everything after it leave the chat, its
 text goes back to the message box, and the bot goes on from there. Double Esc, the desktop and terminal shortcut that
 stops a running turn, is described at the end.
+
+## Contents
+
+- [Scope](#scope)
+- [What the host does (`agent/bot/rewind.rs`)](#what-the-host-does-agentbotrewindrs)
+- [Clients](#clients)
+- [Up after a Stop](#up-after-a-stop)
+- [Double Esc](#double-esc)
 
 ## Scope
 
@@ -16,8 +28,9 @@ stops a running turn, is described at the end.
 
 ## What the host does (`agent/bot/rewind.rs`)
 
-1. `Cmd::Rewind` checks the message. A running turn is stopped (`cancel_turn`); the rewind waits in `rewinding` and
-   runs from `next_in_queue` once the turn has ended, so nothing the ending turn writes is left behind. A second
+1. `Cmd::Rewind` checks the message. A running turn is stopped (`cancel_turn`), as is a compaction
+   [beside the chat's work](context-and-memory/compact-beside-work.md); the rewind waits in `rewinding` and
+   runs from `next_in_queue` once that has ended, so nothing it writes as it ends is left behind. A second
    rewind before that replaces the first (which fails with `superseded`).
 2. `Store::rewind_entries` marks every entry of the chat from that `seq` on, except those of an earlier `turn` (a
    message queued while the turn before ran is stored before that turn's later steps and reply, which stay; the host's
@@ -27,7 +40,12 @@ stops a running turn, is described at the end.
    read of the chat (`history`, recaps, dreaming, search, Library) skips them.
 3. Queued messages after the point leave the actor's queue; an open choice card among them is let go. Messages
    waiting to go out again once a limit resets are withdrawn (`fallback::resend::withdraw`): the resend is let go
-   when none of its messages or notices remain, saved and armed again without the removed ones otherwise.
+   when none of its messages or notices remain, saved and armed again without the removed ones otherwise. A thread's
+   waiting card in the chat goes too, and the thread isn't left waiting on it (`tell_threads_cards_taken_back`): a
+   choice card stops waiting (`Cmd::CardsTakenBack`) and its thread is told that no answer comes, at once or when the
+   turn that still runs ends, and goes on without one (`work::settle`, `question_taken_back`); an approval's call is
+   refused, or dismissed when its card offers no refusal, so its turn goes on without it; and the message a sign-in or
+   folder trust card held goes out again, so its agent goes on or asks on a new card.
 4. The session goes: `forget_session`, every parked fallback session (`drop_parked`, which unlike `newSession` keeps
    the chat's start mark), the compaction handoff, then a handoff owed with `Change::Rewind` (`owe_rewind`). The next
    message opens a new session whose first prompt carries the recap.

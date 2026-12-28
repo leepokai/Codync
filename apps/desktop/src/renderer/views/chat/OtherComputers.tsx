@@ -7,8 +7,8 @@ import { Dialog, DialogField } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import {
-  canChange, foldersChange, hasSandboxSwitch, isOn, rowState, rowStatus, sandboxChange, shownGrant, switchChange,
-  toggleChange, typedFolder, type ComputerRow, type Grant,
+  asksMore, canChange, cloudWarning, foldersChange, hasSandboxSwitch, isOn, rowState, rowStatus, sandboxChange, shownGrant, switchChange,
+  toggleChange, typedFolder, type ComputerChange, type ComputerRow, type Grant,
 } from '../../lib/bot-computers'
 import { useTr } from '../../lib/use-language'
 import type { BotComputersModel } from '../../store/bot-computers'
@@ -36,13 +36,18 @@ export function OtherComputers({ bot }: { bot: Bot }) {
   const model = useBotComputers(store, bot.id)
   const [adding, setAdding] = useState<Adding | null>(null)
   const [path, setPath] = useState('')
+  /** A change that waits for the warning about a cloud computer's provider. */
+  const [warned, setWarned] = useState<ComputerChange | null>(null)
   if (!model || model.phase === 'unsupported') return null
+  const hosting = store.cloudHosting
+  const cloudNote = hosting || model.view?.cloud ? cloudWarning(store.hostName, hosting?.providerName, tr) : null
+  const change = (next: ComputerChange) => (cloudNote && asksMore(next) ? setWarned(next) : void model.change(next))
   const folder = typedFolder(path)
   const add = () => {
     if (!adding || !folder) return
-    const change = adding.turningOn ? switchChange(adding.row, true, [folder]) : foldersChange(adding.row, folder, true)
+    const next = adding.turningOn ? switchChange(adding.row, true, [folder]) : foldersChange(adding.row, folder, true)
     setAdding(null)
-    void model.change(change)
+    void model.change(next)
   }
   const askFolder = (row: ComputerRow, turningOn: boolean) => {
     setPath('')
@@ -54,28 +59,42 @@ export function OtherComputers({ bot }: { bot: Bot }) {
         <Text as="h3" size="body" weight="semibold" tone="text" grow>{tr('Other computers')}</Text>
         {model.phase === 'loading' ? <Spinner size={12} /> : null}
       </HStack>
-      <Body model={model} askFolder={askFolder} />
+      <Body model={model} change={change} askFolder={askFolder} />
       <Dialog
         open={adding !== null}
         title={adding ? (adding.turningOn ? fill(tr('Turn on {computer}'), { computer: adding.row.computer }) : tr('Add folder')) : ''}
-        message={adding ? fill(tr('The full path of a folder on {computer} the bot may work in, such as /srv/app.'), { computer: adding.row.computer }) : null}
+        message={adding ? [fill(tr('The full path of a folder on {computer} the bot may work in, such as /srv/app.'), { computer: adding.row.computer }), cloudNote].filter(Boolean).join(' ') : null}
         actions={[{ title: 'Add', disabled: !folder, action: add }]}
         onClose={() => setAdding(null)}
       >
         <DialogField value={path} onChange={setPath} onSubmit={add} placeholder={tr('Paste an absolute path')} label={tr('Folder path')} />
       </Dialog>
+      <Dialog
+        open={warned !== null}
+        title={warned ? fill(tr('Give a cloud computer access to {computer}?'), { computer: warned.computer }) : ''}
+        message={cloudNote}
+        actions={warned ? [{ title: 'Allow', action: () => void model.change(warned) }] : []}
+        onClose={() => setWarned(null)}
+      />
     </VStack>
   )
 }
 
+/** The list, and how its cards change it: `change` warns first where a cloud computer's bot gets more. */
+interface Changes {
+  model: BotComputersModel
+  change: (next: ComputerChange) => void
+  askFolder: (row: ComputerRow, turningOn: boolean) => void
+}
+
 /** What the section holds once read: the rows, or why there are none. */
-function Body({ model, askFolder }: { model: BotComputersModel; askFolder: (row: ComputerRow, turningOn: boolean) => void }) {
+function Body({ model, change, askFolder }: Changes) {
   const tr = useTr()
   const openNetwork = useContext(OpenNetwork)
   if (model.phase === 'failed') {
     return (
       <HStack gap={8} className="outlined-card other-computers-note">
-        <Text size="caption" tone="danger" grow role="alert">{model.error ?? ''}</Text>
+        <Text size="caption" tone="danger" grow role="alert">{tr(model.error ?? '')}</Text>
         <IconButton title="Try again" icon="arrow.clockwise" onClick={() => void model.load()} />
       </HStack>
     )
@@ -93,11 +112,11 @@ function Body({ model, askFolder }: { model: BotComputersModel; askFolder: (row:
   if (!view.computers.length) {
     return <Text as="div" size="caption" tone="secondary" className="outlined-card other-computers-note">{tr("No other computers in this computer's networks yet.")}</Text>
   }
-  return <>{view.computers.map((row) => <ComputerCard key={row.computerId || row.computer} model={model} row={row} askFolder={askFolder} />)}</>
+  return <>{view.computers.map((row) => <ComputerCard key={row.computerId || row.computer} model={model} row={row} change={change} askFolder={askFolder} />)}</>
 }
 
 /** One computer: its name and state with the switch, then (on) what the bot may do and run there. */
-function ComputerCard({ model, row, askFolder }: { model: BotComputersModel; row: ComputerRow; askFolder: (row: ComputerRow, turningOn: boolean) => void }) {
+function ComputerCard({ model, row, change, askFolder }: Changes & { row: ComputerRow }) {
   const tr = useTr()
   const state = rowState(row)
   const busy = model.busy.has(row.computer)
@@ -115,30 +134,30 @@ function ComputerCard({ model, row, askFolder }: { model: BotComputersModel; row
         <Switch label={row.computer} on={on} disabled={!ready} onChange={toggle} />
       </HStack>
       <Reveal show={on && state !== 'tooOld'}>
-        <Grants model={model} row={row} ready={ready} askFolder={askFolder} />
+        <Grants model={model} row={row} ready={ready} change={change} askFolder={askFolder} />
       </Reveal>
       <Reveal show={state === 'waiting'}>
         <Text as="div" size="caption" tone="attention" className="other-computer-line">{fill(tr('Waiting for Allow on {computer}'), { computer: row.computer })}</Text>
       </Reveal>
       <Reveal show={!!refused}>
-        <Text as="div" size="caption" tone="danger" role="alert" className="other-computer-line">{refused ?? ''}</Text>
+        <Text as="div" size="caption" tone="danger" role="alert" className="other-computer-line">{tr(refused ?? '')}</Text>
       </Reveal>
     </VStack>
   )
 }
 
 /** The toggles, the folders and what runs there, for a computer the bot has (or asked for). */
-function Grants({ model, row, ready, askFolder }: { model: BotComputersModel; row: ComputerRow; ready: boolean; askFolder: (row: ComputerRow, turningOn: boolean) => void }) {
+function Grants({ model, row, ready, change, askFolder }: Changes & { row: ComputerRow; ready: boolean }) {
   const tr = useTr()
   const grant = shownGrant(row)
   const name = { computer: row.computer }
-  const set = (which: Grant, on: boolean) => void model.change(toggleChange(row, which, on))
+  const set = (which: Grant, on: boolean) => change(toggleChange(row, which, on))
   const running = row.jobs.filter((j) => j.running)
   return (
     <VStack gap={0} className="other-computer-grants">
       <GrantRow label="Files" detail={fill(tr('Reads and changes files in its folders on {computer}.'), name)} on={grant?.files ?? false} disabled={!ready} set={(on) => set('files', on)} />
       <GrantRow label="Shell" detail={fill(tr('Runs commands on {computer} as its user.'), name)} on={grant?.shell ?? false} disabled={!ready} set={(on) => set('shell', on)} />
-      <SandboxRow model={model} row={row} ready={ready} />
+      <SandboxRow row={row} ready={ready} change={change} />
       <GrantRow
         label="Use the computer"
         detail={row.computerUse ? fill(tr("Sees and controls {computer}'s screen, signed-in apps included."), name) : fill(tr('Set up Computer access on {computer} first.'), name)}
@@ -155,7 +174,7 @@ function Grants({ model, row, ready, askFolder }: { model: BotComputersModel; ro
         {(grant?.folders ?? []).map((folder) => (
           <HStack key={folder} gap={6} className="other-computer-item">
             <Icon name="folder" size={11} color="var(--tertiary)" />
-            <Text size="caption" mono tone="text" truncate grow title={folder}>{folder}</Text>
+            <Text size="caption" mono tone="text" truncate grow>{folder}</Text>
             <IconButton title="Remove folder" icon="minus.circle" size={22} disabled={!ready} onClick={() => void model.change(foldersChange(row, folder, false))} />
           </HStack>
         ))}
@@ -178,7 +197,7 @@ function Grants({ model, row, ready, askFolder }: { model: BotComputersModel; ro
 
 /** Under Shell: the Sandbox switch with what it keeps the commands to, or what turning it off gives up; or that the
  * computer can't run one. Nothing from an older computer, which ignores the switch. */
-function SandboxRow({ model, row, ready }: { model: BotComputersModel; row: ComputerRow; ready: boolean }) {
+function SandboxRow({ row, ready, change }: { row: ComputerRow; ready: boolean; change: Changes['change'] }) {
   const tr = useTr()
   const grant = shownGrant(row)
   const name = { computer: row.computer }
@@ -187,12 +206,12 @@ function SandboxRow({ model, row, ready }: { model: BotComputersModel; row: Comp
   const detail = on
     ? tr("Its commands can change only its folders on {computer}; your credentials and Codync's data stay hidden.")
     : tr("Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold.")
-  const gaps = row.sandboxSupport === 'partial' && on && row.sandboxGaps ? fill(tr('Not held on {computer}: {reason}'), { ...name, reason: row.sandboxGaps }) : ''
+  const gaps = row.sandboxSupport === 'partial' && on && row.sandboxGaps ? tr(fill('Not held on {computer}: {reason}', { ...name, reason: row.sandboxGaps })) : ''
   return (
     <>
       <Reveal show={hasSandboxSwitch(row)}>
         <VStack gap={0}>
-          <GrantRow label="Sandbox" detail={fill(detail, name)} on={on} disabled={!ready} set={(value) => void model.change(sandboxChange(row, value))} />
+          <GrantRow label="Sandbox" detail={fill(detail, name)} on={on} disabled={!ready} set={(value) => change(sandboxChange(row, value))} />
           <Reveal show={gaps !== ''}>
             <Text as="div" size="caption" tone="secondary" className="other-computer-line">{gaps}</Text>
           </Reveal>

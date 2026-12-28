@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.RoutineWebhook
 import com.codync.android.design.*
@@ -55,7 +53,7 @@ import kotlinx.coroutines.launch
         if (field == "key" && Build.VERSION.SDK_INT >= 33) clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
         clipboard.setClipEntry(ClipEntry(clip)); copied = field
     }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s12)) {
         val value = webhook
         when {
             value != null -> {
@@ -84,12 +82,12 @@ import kotlinx.coroutines.launch
 
 /** A row of the trigger's group: its label over the selectable monospaced value, then its buttons. */
 @Composable private fun WebhookValue(label: String, text: String, buttons: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr(label), style = Type.caption, color = Palette.tertiary)
-            SelectionContainer { Text(text, style = Type.footnote.monospaced, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.MiddleEllipsis) }
+            SelectionContainer { Text(text, style = Type.footnote.monospaced, color = Palette.secondary) }
         }
         // Only the buttons reach toward the card's edge; the label lines up with the group's other rows.
-        Row(Modifier.offset(x = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { buttons() }
+        Row(Modifier.offset(x = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) { buttons() }
     }
 }

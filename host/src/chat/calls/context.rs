@@ -166,7 +166,8 @@ fn bot(hub: &Hub, cfg: &BotConfig) -> String {
         lines.push(format!("Description: {}", cfg.description.trim()));
     }
     if cfg.is_group() {
-        lines.push("A group chat; its members answer in turn:".into());
+        lines.push("A group chat. A message that names nobody is answered by one member, the one who spoke last; one that names \
+                    several, or everyone, by all of those, with the last one summing up. Its members:".into());
         for id in &cfg.members {
             if let Ok(Some(m)) = hub.store.bot(id) {
                 lines.push(format!("- {}: {}", m.config.name, m.config.description.trim()));
@@ -201,6 +202,7 @@ fn bot(hub: &Hub, cfg: &BotConfig) -> String {
         lines.push(format!("Skills: {}", cfg.skills.join(", ")));
     }
     lines.push(format!("Computer use: {}", if cfg.computer { "on" } else { "off" }));
+    lines.push(format!("Its own browser: {}", if cfg.browser { "on" } else { "off" }));
     let routines = hub.routines.list(&cfg.id);
     for r in routines["routines"].as_array().into_iter().flatten() {
         let when: Vec<&str> =
@@ -236,7 +238,7 @@ fn work(hub: &Hub, cfg: &BotConfig, recent: &[Entry]) -> String {
     {
         lines.push(format!("Last failure: {}", spoken(failure.data["text"].as_str().unwrap_or_default(), 300)));
     }
-    lines.extend(crate::chat::work::lines(hub, cfg, "Its").filter(|_| !cfg.is_group()));
+    lines.extend(crate::chat::work::going_on(hub, cfg, "Its", None).filter(|_| !cfg.is_group()));
     lines.join("\n")
 }
 
@@ -336,6 +338,7 @@ pub(crate) mod tests {
             kind: BotKind::Agent,
             members: vec![],
             conversation: None,
+            owned_by: None,
             name: name.into(),
             description: "Keeps the shop's site running".into(),
             avatar_color: "blue".into(),
@@ -371,6 +374,7 @@ pub(crate) mod tests {
             connectors: vec!["github".into()],
             skills: vec![],
             computer: false,
+            browser: false,
             manage_team: false,
             agent_messaging: false,
             offered_to_network: true,
@@ -387,6 +391,8 @@ pub(crate) mod tests {
             dream_batch: None,
             compaction: codync_mem::compaction::Threshold::Early,
             idle_compaction: true,
+            idle_compaction_after: None,
+            idle_compaction_size: None,
             cache_warming: false,
             auto_name: false,
             thread_of: None,

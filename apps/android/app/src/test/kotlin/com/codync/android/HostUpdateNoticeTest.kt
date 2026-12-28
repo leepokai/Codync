@@ -23,6 +23,8 @@ class HostUpdateNoticeTest {
         assertEquals("This app needs to be 2.46.3 or newer (Mini requires it).", appUpdateDetail("Mini", "2.46.3"))
         assertEquals("Your cloud computer is updating to Codync 2.26.0 or newer; this app reconnects when it is done.",
             cloudUpdateDetail("2.26.0"))
+        assertEquals("Your cloud computer hasn't moved to Codync 2.26.0 or newer yet. This app keeps trying; if it stays like this, use Report an issue in Settings.",
+            cloudStalledDetail("2.26.0"))
         // Translate the template before filling it: names that look like placeholders stay verbatim.
         assertEquals("{minimum} 需要 2.46.3", appUpdateDetail("{minimum}", "2.46.3") { "{host} 需要 {minimum}" })
         assertEquals("主機 Mini 2.23.1 → 2.26.0", hostUpdateNotice("Mini", behind, "macos", true, null, now) {

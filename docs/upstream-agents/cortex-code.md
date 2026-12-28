@@ -1,3 +1,7 @@
+---
+description: Read when a bot on Cortex Code misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # Cortex Code
 
 What Codync works around in Cortex Code (`cortex acp serve`). Rows follow [upstream agent bugs](README.md).

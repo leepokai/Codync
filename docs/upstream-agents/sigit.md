@@ -1,3 +1,7 @@
+---
+description: Read when a bot on siGit Code misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # siGit Code
 
 What Codync works around in siGit Code (`sigit`, the ACP registry's binary build). Rows follow

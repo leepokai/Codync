@@ -108,9 +108,9 @@ pub fn sandbox_held_changed(hub: &Hub, agent: &str, held: Held) {
     capture(hub, Event::SandboxHeldChanged, p.as_object().cloned().unwrap_or_default());
 }
 
-/// A sandboxed agent's connection was refused: `reason` ([`Blocked`]).
-pub fn sandbox_network_blocked(hub: &Hub, reason: Blocked) {
-    let p = json!({"reason": reason, "backend": codync_sandbox::backend().as_str()});
+/// A connection of sandboxed agent `agent` was refused: `reason` ([`Blocked`]).
+pub fn sandbox_network_blocked(hub: &Hub, agent: &str, reason: Blocked) {
+    let p = json!({"agent": agent, "reason": reason, "backend": codync_sandbox::backend().as_str()});
     capture(hub, Event::SandboxNetworkBlocked, p.as_object().cloned().unwrap_or_default());
 }
 

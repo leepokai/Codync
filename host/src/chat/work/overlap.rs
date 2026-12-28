@@ -4,14 +4,14 @@
 //! (`git merge-tree`, nothing on disk changes). A file counts when it conflicts, both threads changed it themselves
 //! (not what they merged in from the project's own branch) and it isn't one that conflicts all the time (generated,
 //! a lockfile, or one `.gitattributes` leaves out). Every working thread of the bot counts, whoever started it
-//! ([`peer::takes_part`]), a thread working in the project's own folder too (its uncommitted changes). The thread that
+//! ([`asks::takes_part`]), a thread working in the project's own folder too (its uncommitted changes). The thread that
 //! started later is told, once per file, and owes no answer; an app's thread that may not see the other's title gets
 //! the notice without it.
 
 use super::tasks::{self, Status, Task};
 use super::thread::{post_to, thread_of};
 use super::worktree::Left;
-use super::{peer, plan};
+use super::{asks, names, plan};
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
@@ -78,7 +78,7 @@ pub(super) fn start(hub: &Arc<Hub>) {
 pub(super) fn look(hub: &Arc<Hub>, bot: &BotConfig, tasks: &[Task]) {
     let mut working: Vec<(&Task, String, Option<&str>)> = tasks
         .iter()
-        .filter(|t| t.status == Status::Working && peer::takes_part(bot, t))
+        .filter(|t| t.status == Status::Working && asks::takes_part(bot, t))
         .filter_map(|t| place(hub, t).map(|(top, base)| (t, top, base)))
         .collect();
     if working.len() < 2 {
@@ -251,8 +251,9 @@ fn tell(hub: &Arc<Hub>, bot: &BotConfig, other: &Task, told: &Task, files: BTree
             return Ok(None);
         };
         let Some(peer_task) = tasks.iter().find(|t| t.id == other.id) else { return Ok(None) };
-        cross_domain = !super::level::same_domain(task.started_by.as_ref(), peer_task.started_by.as_ref());
-        let show_title = peer::sees_title(hub, task, peer_task);
+        let (from, to) = (task.started_by.as_ref(), peer_task.started_by.as_ref());
+        cross_domain = !super::level::same_domain(&hub.store, from, to);
+        let show_title = names::sees_title(&hub.store, task, peer_task);
         let said = said(peer_task, &new, show_title);
         let data = json!({
             "text": said, "from": "host", FIELD: true,
@@ -359,7 +360,7 @@ fn said(other: &Task, files: &[String], show_title: bool) -> String {
     if files.len() > NAMED {
         named = format!("{named} and {} more", files.len() - NAMED);
     }
-    let (id, tell) = (&other.id, super::tools::TELL);
+    let (id, tell) = (&other.id, "use send_message to thread:");
     let who = if show_title {
         // One line, whatever the title holds.
         let title = other.title.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -372,7 +373,7 @@ fn said(other: &Task, files: &[String], show_title: bool) -> String {
     format!(
         "Codync noticed that you and {who} changed the same lines: merged now, these would \
          conflict: {named}. If your change goes the opposite way to theirs, not only through the same lines \
-         (they split a function you are folding back, say), {tell} it once: what you are doing and why. If it \
+         (they split a function you are folding back, say), {tell}{id} once: what you are doing and why. If it \
          is only the same lines, carry on, and whoever merges second resolves it. This needs no reply."
     )
 }
@@ -513,7 +514,7 @@ mod tests {
         let told = notices(&hub, "thread-b");
         assert_eq!(told.len(), 1, "once: {told:?}");
         assert!(told[0].contains("OAuth") && told[0].contains("code.txt"), "{told:?}");
-        assert!(told[0].contains("opposite way") && told[0].contains("tell_thread it once"), "{told:?}");
+        assert!(told[0].contains("opposite way") && told[0].contains("use send_message to thread:"), "{told:?}");
         for quiet in ["notes.md", "Cargo.lock", "shared.txt"] {
             assert!(!told[0].contains(quiet), "{quiet}: {told:?}");
         }

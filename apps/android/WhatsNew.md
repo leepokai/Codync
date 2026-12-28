@@ -1,61 +1,54 @@
 <!--
-Google Play release notes for the Android app. Write it in the change that bumps the version:
-a `## <version>` section with one `### <locale>` per Play language (zh-Hant, published as zh-TW;
-en-US), listing what Android users notice, each under 500 characters (Play's limit;
-tools/play-submit.py cuts longer notes at the last whole line). tools/play-submit.py reads the
-released version's section; a version without one gets the PRs' "What's New: Android" bullets,
-else a generic "Bug fixes and improvements" line. Delete old sections.
+Google Play release notes for the Android app. Only the release branch writes it, from the "What's
+New: Android" bullets in the merged pull requests' descriptions; a pull request into dev that
+changes a section fails (docs/guides/development.md#store-notes). A `## <version>` section has one
+`### <locale>` per Play language (zh-Hant, published as zh-TW; en-US), listing what Android users
+notice, each under Play's 500 characters. Keep what they notice most and fold small fixes into the
+last line: a release pull request with a longer one fails (tools/store_release.py).
+tools/play-submit.py reads the released version's section; a version without one gets the bullets
+as they are, else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.65.0
+## 2.66.1
 ### zh-Hant
-- 切換或備援到其他代理時，權限選單會顯示目前代理的模式。
-- 聊天裡的備援切換會顯示雙方圖示、名稱和原因。用量達上限時也會顯示重置時間。切換提示太長時會自動換行。
-- Bot 設定新增「沙盒」（Beta，預設關閉）：Bot 只能改你選的資料夾，看不到憑證，網路也能限制成允許清單；外部 App 開的 thread 的隔離也能在這裡關掉。
-- Bot 的「電腦」分頁新增「其他電腦」：讓 Bot 使用你網路裡的另一台電腦（檔案、Shell、操作畫面），選擇資料夾、看它在那邊跑什麼並停止；新 thread 也能選那台電腦上的資料夾。
-- 「Shell」下方新增「沙盒」開關，預設開啟；關掉要先在那台電腦上按「允許」，之後 Bot 的指令碰得到那台電腦上的一切。
-- 推播預設改成「Important」，thread 回覆改為安靜送達；原本「All」的會變成「Important」，要全部響請重選「All」。
-- Cursor 不肯在沒信任過的資料夾啟動時，聊天會跳卡片問你；按「信任」才用 --trust 重啟並重送，之後不再問。
-- 「網路」頁也列出預設規則，改過的會寫出原本的預設。
-- 「+」→「相機」直接在訊息框拍照並附加到訊息。
-- 沒送出的訊息點「再試一次」就重送；要刪除請長按。
-- 開過很多長對話後，App 佔用的記憶體大幅減少。
-- 模型非常多的 agent（例如 Devin）也能載入模型清單，不再逾時。
-- Gemini 回答較慢或語音服務忙線時也不再失敗。
-- 在另一台裝置改了備用 agent 後刪除或排序不再閃退；兩個 Bot 的對話互相打開時不再閃退。
-- 安裝或登入 agent 的終端機斷線後會持續重連，不再幾秒就放棄。
-- 記憶不再誤擋提到密碼的一般句子；超過建議大小時照樣存下，只提醒整理。
-- agent 清單只列出有登入的 agent。
-- Bot 和 thread 之間的往來統一成一顆膠囊，顯示進度、權限和結論，點了打開對話。
-- 「限制對話來回次數」取代 bot 來回與 thread 訊息兩個限制。
-- 管理電腦分開列出使用電腦和遠端螢幕，並寫明原因；GNOME、KDE 上關掉遠端螢幕不再讓 Bot 停下。
-- 有好幾個 provider 的 agent（例如 OpenCode），模型清單會依 provider 分組，名稱不再被擠掉；搜尋 provider 名稱也找得到它的模型。
-- 「摘要長對話」選單新增「閒置時壓縮」（預設開，用 agent 自己的 /compact 等指令）與「保持快取溫熱」（預設關，只出現在會自己保溫快取的 agent）；agent 設定裡你設過的值優先。
-- Routine 的 agent 沒登入或沒安裝時，不再每次排程都自動重試又推播：routine 會暫停並只通知一次，列表顯示「等待 Claude Code 登入」，登入或安裝好後自動恢復。
+- 打開配對連結，或用相機 App 掃描電腦的配對碼時，現在會先詢問再配對。
+- 輸入框上方的工作膠囊現在顯示目前這一輪花的時間，不再是整個任務的時間。
+- Bot 在你的其他電腦上搜尋，結果太多時會先給出一部分並註明還有更多；複製檔案蓋過舊檔時，會保留原本的執行權限。兩者都要先更新那台電腦上的 Codync。
+- 其他小修正與穩定性改善。
 ### en-US
-- After a switch or fallback, the permissions menu shows the active agent’s mode.
-- Chat shows both agents’ icons and names, why the bot switched and when usage resets. Long switch notices wrap to fit the screen.
-- A bot's settings have a Sandbox (Beta, off by default): it can change only the folders you pick, can't see your credentials, and its network can be limited to an allowlist. Outside apps' threads stay isolated unless you turn that off there.
-- A bot's Computer tab lists Other computers: let it use another computer in your network (files, shell, its screen) in the folders you pick, and see and stop what it runs there. A new thread can work in a folder on one.
-- Under Shell, a Sandbox switch, on by default; turning it off waits for Allow on that computer and lets the bot's commands reach everything there.
-- Notifications default to Important and thread replies arrive silently; All moves to Important, so pick All again to hear everything.
-- Cursor asks on a card before trusting a new folder.
-- Network lists the default rules.
-- + → Camera takes a photo in the message box.
-- A message that didn't send now reads "Failed to send · Try again": tap Try again to send it again, or touch and hold the message to delete it.
-- The app uses far less memory after you open many long chats.
-- Very long model lists load instead of timing out.
-- Slow or busy voice providers work.
-- Removing or reordering fallbacks changed on another device, or opening two bots' conversations from each other, no longer crashes.
-- Agent setup terminals reconnect instead of giving up.
-- Memory saves sentences that mention passwords, and past its size it saves with a reminder.
-- Agent lists show only agents with a login.
-- Talk between bots and threads shows as one capsule with its level and conclusion.
-- One conversation rounds limit replaces two.
-- Manage computers shows Computer use and Remote screen, and why one isn't ready.
-- Agents with several providers, such as OpenCode, list their models under each provider’s name, and searching for a provider finds its models.
-- Summarize long chats gains Compact while idle (on, through the agent's own /compact) and Keep the cache warm (off, only for agents that keep their own cache warm); a value set in the agent's own settings wins.
-- A routine whose agent isn't signed in or installed no longer retries and notifies you on every run: it pauses, tells you once, shows "Waiting for Claude Code sign-in" in the list, and runs again by itself once the agent works.
+- Opening a pairing link or scanning a computer's code with the camera app now asks before pairing.
+- The work capsule over the message box now times what is running now, not the whole task.
+- When a bot searches another of your computers and finds too much, it gets the first results and is told there are more. Copying over a file there keeps it runnable. Update Codync on that computer first.
+- Other small fixes and stability improvements.
+
+## 2.66.0
+### zh-Hant
+- Mac 和 Windows 電腦重新開機後，要先打開電腦上的 Codync，手機才連得到；也可以在它的「設定」打開「登入時開啟」。
+- Bot 可以在你的其他電腦上工作，資料夾由你選。
+- 新增「沙盒」（測試版）：限制 Bot 能改的檔案和能連的網路。
+- 推送通知預設改成「重要」，thread 的回覆不再通知；原本選「全部」的請重新選。
+- Bot 和 thread 的每次對話收成一顆膠囊，點一下就到那一輪。
+- 群組裡 tag 好幾位會同時回答，最後一位整理；沒 tag 只有一位回答。
+- Bot 要你選擇時，選項卡也會出現在它的聊天；它還在忙時也能回答。
+- 雲端電腦可以用你的 boxd 帳號。
+- 核准卡片會列出完整指令，回答後收成一行。
+- 點 Agent 那一列就能換模型。
+- 語音輸入改成一條顯示聲波的長列。
+- 文字、通知和日期都用你選的語言。
+- 「+」選單新增「相機」。
+- 長按主助理可取消身分。
+- 「閒置時壓縮」會在你離開時摘要長對話、節省用量。
+- 修正多個閃退，減少記憶體用量，捲動更順。
+### en-US
+- After a Mac or PC restarts, open Codync on it so your phone can connect, or turn on Open at login there.
+- Bots can work on your other computers.
+- Sandbox (Beta) limits a bot's files and network.
+- Notifications default to Important. If you used All, pick it again.
+- Tag several bots in a group: they answer at once.
+- Cloud computers on boxd.
+- Approval cards show the whole command, then fold to one line.
+- Camera in the + menu.
+- Smoother scrolling, fewer crashes.
 
 ## 2.64.3
 ### zh-Hant

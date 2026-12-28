@@ -40,8 +40,8 @@ internal class StoredRow(val length: Int, val entry: () -> Entry)
 
 /**
  * A chat's rows from its stored [newestFirst] rows, oldest first: through the [target]-th chat row, until [budget]
- * characters are passed, its newest row always kept. Hidden rows between those chat rows stay, so Trace and the working
- * indicator still see them.
+ * characters are passed, its newest row always kept. Hidden rows between those chat rows stay: the working indicator
+ * unfolds the running turn's.
  */
 internal fun newestWindow(newestFirst: Sequence<StoredRow>, target: Int, budget: Long): List<Entry> {
     val decoded = mutableListOf<Entry>()

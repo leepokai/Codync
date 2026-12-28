@@ -46,7 +46,7 @@ pub struct TimedOut;
 
 impl std::fmt::Display for TimedOut {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("the agent's model list timed out")
+        f.write_str("The agent took too long to list its models.")
     }
 }
 
@@ -54,8 +54,9 @@ impl std::error::Error for TimedOut {}
 
 /// Discover the agent's advertised models in an isolated, prompt-free session.
 /// This uses the same credentials as actual bot sessions and never reads project files, and doesn't install the agent.
-pub async fn models(hub: &crate::hub::Hub, backend: &str, login_profile: Option<&str>) -> Result<Value> {
+pub async fn models(hub: &Arc<crate::hub::Hub>, backend: &str, login_profile: Option<&str>) -> Result<Value> {
     let login_profile = login_profile.filter(|s| !s.is_empty());
+    super::open_vault(hub, backend, login_profile).await?;
     let running = crate::agent::login_profiles::hold(&hub.store, backend, login_profile)?;
     let Started { acp, mut inbox, report, .. } = start_for_models(&hub.store, backend, login_profile).await?;
     crate::analytics::agent_server_started(hub, backend, report);
@@ -74,7 +75,15 @@ pub async fn models(hub: &crate::hub::Hub, backend: &str, login_profile: Option<
                 }
             }
         };
-        codync_agent::acp::models::catalog(&acp, &session, backend).await
+        let result = codync_agent::acp::models::catalog(&acp, &session, backend).await;
+        if session["codyncHasSpeedTiers"] == true && let Ok(list) = &result {
+            let listed = list["models"].as_array().into_iter().flatten().any(|m|
+                m["options"].as_array().into_iter().flatten().any(|o| o["kind"] == "speed"));
+            let outcome = if listed { "listed" } else { "missing" };
+            crate::analytics::capture(hub, crate::analytics::Event::CodexSpeedListed,
+                [("outcome".into(), outcome.into())].into_iter().collect());
+        }
+        result
     })
     .await;
     acp.kill().await;
@@ -204,7 +213,7 @@ mod tests {
         for (id, answer, installed) in answers {
             assert_eq!(
                 answer.unwrap_err(),
-                format!("{id} isn't installed yet: Codync downloads it the first time a bot starts on it")
+                format!("{id} isn't installed yet. Codync downloads it the first time a bot starts on it.")
             );
             assert!(!installed, "{id}: nothing was installed");
         }

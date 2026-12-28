@@ -54,7 +54,7 @@ fn parse(reply: &Value) -> Vec<Window> {
         } else if kind.ends_with("MONTHLY") {
             "Monthly"
         } else {
-            "Plan"
+            "Subscription"
         };
         windows.push(Window::new("plan", label, used.clamp(0.0, 100.0), resets));
     }

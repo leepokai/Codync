@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -36,7 +35,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentMode
 import com.codync.android.core.Bot
@@ -141,20 +139,20 @@ private const val NEW_THREAD_DRAFT = "thread/new"
     // A thread chat's page: glass Back over the stage, its top edge soft as the chat's.
     GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
             ScrollEdge(Edge.Top, top + 56.dp)
-            Box(Modifier.padding(top = top + 6.dp, start = 16.dp)) { GlassBackButton(back) }
+            Box(Modifier.padding(top = top + Space.s6, start = Space.s16)) { GlassBackButton(back) }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.imePadding().navigationBarsPadding()) {
                 key(shown.computer.id) {
                     ThreadComposer(shown, shownStore, NEW_THREAD_DRAFT, takesFiles = false, placeholder = tr("What should it work on?"),
                         ready = store != null && !sending, accessory = {
                             Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
                                 BotChip(bots, bot, pick == null, plain != null, Modifier) { pick = it }
                                 if (target != null) FolderChip(bot?.bot, fallback, folder, remote,
                                     { folder = it.takeUnless { path -> path == fallback }; remote = null }) { browsing = true }
                                 if (pick == null && plain != null)
-                                    ModelChipLabel(agentRegistry(plain, login.backend), modelChipName(shown, shownStore, login, model)) { choosingModel = true }
+                                    ModelChipLabel(agentRegistry(plain, login.backend), modelChipName(shown, shownStore, login, ThreadSetup.Model.of(model, options))) { choosingModel = true }
                                 else if (bot != null && botAgent != null && shownBotModel != null)
-                                    ModelChipLabel(agentRegistry(bot.state, botAgent.backend), modelChipName(shown, shownStore, botAgent.login, shownBotModel.id)) { choosingModel = true }
+                                    ModelChipLabel(agentRegistry(bot.state, botAgent.backend), modelChipName(shown, shownStore, botAgent.login, shownBotModel)) { choosingModel = true }
                             }
                         }) { message, _ ->
                         val starting = store ?: return@ThreadComposer
@@ -168,11 +166,11 @@ private const val NEW_THREAD_DRAFT = "thread/new"
                         }
                     }
                 }
-                failure?.let { Text(tr(it), Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 12.dp), style = Type.caption, color = Palette.danger) }
+                failure?.let { Text(tr(it), Modifier.fillMaxWidth().padding(start = Space.s24, end = Space.s24, bottom = Space.s12), style = Type.caption, color = Palette.danger) }
             }
         }) {
             NewThreadIntro(bot, plain?.takeIf { pick == null }, login,
-                Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = top + 50.dp, bottom = with(density) { composerHeight.toDp() }))
+                Modifier.fillMaxSize().padding(start = Space.s24, end = Space.s24, top = top + GLASS_HEADER_HEIGHT, bottom = with(density) { composerHeight.toDp() }))
         }
     val plainStore = plain?.let { accounts.store(it.computer.id) }
     CodyncSheet(choosingModel, { choosingModel = false }) {
@@ -219,8 +217,9 @@ private const val NEW_THREAD_DRAFT = "thread/new"
     }, Modifier.semantics { testTagsAsResourceId = true }.testTag("thread-folder").semantics { stateDescription = shown }, label = tr("Workspace")) {
         ChipLabel {
             Symbol(if (remote != null) "network" else "folder", size = 14.dp, tint = Palette.secondary)
-            Text(shown, Modifier.widthIn(max = 120.dp), style = Type.subheadline, color = Palette.secondary, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
+            // A folder's name keeps to a few words; the app's own ("Own folder") shows whole.
+            Text(shown, if (shown == own) Modifier else Modifier.widthIn(max = Type.subheadline.ems(8)), style = Type.subheadline, color = Palette.secondary,
+                maxLines = 1)
         }
     }
 }
@@ -242,9 +241,9 @@ private const val NEW_THREAD_DRAFT = "thread/new"
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { android.util.Log.i("Codync", "Other computers failed: ${failure.message}") }
     }
-    val row: (@Composable () -> Unit)? = if (others.isEmpty()) null else ({ ComputerChooser(target.computerName, others, on) { on = it } })
+    val row: (@Composable () -> Unit)? = if (others.isEmpty()) null else ({ ComputerChooser(target.hostName, others, on) { on = it } })
     val remoteOn = on?.takeIf { it in others }
-    if (remoteOn == null || botId == null || row == null) FolderPicker(start, online, target.computerName, store::listDirs, store::selectWorkspace, row, pickHere)
+    if (remoteOn == null || botId == null || row == null) FolderPicker(start, online, target.hostName, store::listDirs, store::selectWorkspace, row, pickHere)
     else RemoteFolderPicker(remoteOn, online, { path -> store.remoteBrowse(botId, remoteOn, path) }, row) { path ->
         pickRemote(RemoteFolder(remoteOn, path))
     }
@@ -253,7 +252,7 @@ private const val NEW_THREAD_DRAFT = "thread/new"
 /** Who it's with, in the page's middle: [bot], or without one the agent [login] runs on [plain]. */
 @Composable private fun NewThreadIntro(bot: WorkingBot?, plain: AppState?, login: Login, modifier: Modifier) {
     val name = bot?.bot?.name ?: plain?.let { backendName(it, login.backend) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s12, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
         if (bot != null) BotAvatar(bot.bot, bot.state.bots, 72.dp)
         else if (plain != null) AgentIcon(agentRegistry(plain, login.backend), 56.dp)
         if (name != null) Text(fill(tr("New thread with {name}"), "name" to name), Modifier.semantics { heading() },
@@ -272,7 +271,7 @@ private const val NEW_THREAD_DRAFT = "thread/new"
         ChipLabel {
             if (bot != null) {
                 BotAvatar(bot.bot, bot.state.bots, 18.dp, animated = false)
-                Text(bot.bot.name, style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(bot.bot.name, Modifier.widthIn(max = Type.subheadline.ems(12)), style = Type.subheadline, color = Palette.secondary, maxLines = 1)
             } else if (noBot) {
                 Symbol("app.dashed", size = 18.dp, tint = Palette.secondary)
                 Text(tr("No bot"), style = Type.subheadline, color = Palette.secondary)

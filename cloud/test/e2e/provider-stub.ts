@@ -1,9 +1,10 @@
 // A stand-in for the providers' APIs, for apps/desktop/e2e/cloud-import.spec.ts: point a local cloud's INSTABOX_API_URL,
-// E2B_API_URL and BOAT_API_URL at it and no real machine is ever made. InstaBox lists `stub-awake` (running) and
+// E2B_API_URL, BOAT_API_URL and BOXD_API_URL at it and no real machine is ever made. InstaBox lists `stub-awake` (running) and
 // `stub-sleeper` (suspended; its start is refused like a free plan whose one awake machine is taken); E2B lists none,
-// and Boat refuses every key. Run with `node --experimental-strip-types test/e2e/provider-stub.ts [port]`; it prints its URL and logs each call.
+// and Boat and boxd refuse every key. Run with `node --experimental-strip-types test/e2e/provider-stub.ts [port]`; it prints its URL and logs each call.
 
 import { createServer } from "node:http";
+import { answerBody } from "../../machines/src/grpc-web.ts";
 
 const machines = [
   { id: "m_stubawake", name: "stub-awake", state: "running" },
@@ -28,6 +29,8 @@ const server = createServer((req, res) => {
   if (pathname.startsWith("/v2/sandboxes")) return json(200, []);
   // Boat takes no key here (cloud-key.spec.ts sends one Boat must refuse).
   if (pathname.startsWith("/sandboxes") || pathname === "/webhooks") return json(401, { ok: false, code: "unauthorized", message: "unauthorized" });
+  // boxd neither: it says so after an HTTP 200, as every answer of its API.
+  if (pathname.startsWith("/boxd.api.v1.BoxdApi/")) return res.writeHead(200, { "content-type": "application/grpc-web+proto" }).end(answerBody(16, "API key not recognized"));
   return json(404, { error: { code: "not_found" } });
 });
 

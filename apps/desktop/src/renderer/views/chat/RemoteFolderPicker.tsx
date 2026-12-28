@@ -1,13 +1,15 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useState } from 'react'
 import { IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { DialogButton, ModalHeader, SheetPage, useDismiss } from '../../components/Overlay'
+import { ModalHeader, SheetPage, useDismiss } from '../../components/Overlay'
 import { Text } from '../../components/Text'
 import { remoteParent } from '../../lib/bot-computers'
 import { errorText } from '../../lib/error-text'
 import { useTr } from '../../lib/use-language'
 import type { BotComputersModel } from '../../store/bot-computers'
 import { lastPathComponent } from '../bots/drafts'
+import { FolderFooter } from '../bots/FolderPicker'
 import '../bots/folder-picker.css'
 
 /**
@@ -42,7 +44,7 @@ export function RemoteFolderPicker({ model, computer, roots, onPick }: {
     return () => { shown = false }
   }, [model, computer, at, roots])
   return <SheetPage>
-    <ModalHeader title="Choose a folder" />
+    <ModalHeader title={tr('Choose a folder')} />
     <div className="workspace-picker">
       <div className="workspace-computer"><Icon name="desktopcomputer" size={13} color="var(--secondary)" /><Text truncate weight="medium">{computer}</Text></div>
       <div className="workspace-navigation">
@@ -51,16 +53,12 @@ export function RemoteFolderPicker({ model, computer, roots, onPick }: {
       </div>
       <div className="workspace-list" key={at ?? ''}>
         {folders === null ? <div className="workspace-empty"><Spinner /></div> : <>
-          {folders.map((path) => <button key={path} className="workspace-row directory" onClick={() => setAt(path)}><Icon name="folder" size={16} /><Text truncate grow>{at === null ? path : lastPathComponent(path)}</Text><Icon name="chevron.right" size={10} /></button>)}
+          {folders.map((path) => <Action key={path} className="workspace-row directory" onClick={() => setAt(path)}><Icon name="folder" size={16} /><Text truncate grow>{at === null ? path : lastPathComponent(path)}</Text><Icon name="chevron.right" size={10} /></Action>)}
           {at !== null && !folders.length && !error ? <Text tone="secondary" className="workspace-empty">{tr('No subfolders. You can use this folder.')}</Text> : null}
         </>}
       </div>
-      {error ? <Text tone="danger" role="alert">{error}</Text> : null}
+      {error ? <Text tone="danger" role="alert">{tr(error)}</Text> : null}
     </div>
-    <div className="workspace-footer">
-      <Text size="caption" tone="tertiary" truncate grow title={at ?? undefined}>{at ? `${computer}:${at}` : tr('Choose a folder')}</Text>
-      <DialogButton onClick={dismiss}>{tr('Cancel')}</DialogButton>
-      <DialogButton kind="prominent" onClick={() => at && onPick(at)} disabled={!at}>{tr('Use this folder')}</DialogButton>
-    </div>
+    <FolderFooter folder={at && `${computer}:${at}`} cancel={dismiss} use={() => at && onPick(at)} />
   </SheetPage>
 }

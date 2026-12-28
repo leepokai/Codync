@@ -7,9 +7,10 @@ python3 tools/pr-gate.py --run <run id> --watch [--budget SECONDS]
 
 Prints one JSON object (with --watch, one GATE line: watch() below). Exit 0: ready (mergeable, CI passed, Greptile scored the head commit `min_score` or higher,
 nothing `unhandled`, no `title_problems`). Exit 1: settled but not ready (a check failed, a conflict with the
-base, a title into dev that isn't a Conventional Commit subject (tools/commit-msg.mjs), the score is lower, or a finding
-is unhandled). Exit 2: not settled (checks or workflow runs not finished, fork runs awaiting approval or just approved,
-or a reviewer hasn't reported yet). Exit 3: a GitHub call failed; rerun. Exit 4: the head is not --approve-ci's SHA.
+base, a title into dev that isn't a Conventional Commit subject (tools/commit-msg.mjs), the score is lower, a finding
+is unhandled, or `base_problem`: the pull request is a part of a chain that still opens into the part before it, or its
+checks started before its base changed). Exit 2: not settled (checks or workflow runs not finished, fork runs awaiting
+approval or just approved, or a reviewer hasn't reported yet). Exit 3: a GitHub call failed; rerun. Exit 4: the head is not --approve-ci's SHA.
 Exit 5: fork runs await an approval this call can't give: security-check the head, then rerun with --approve-ci SHA.
 Exit 6 (final_due): the inner loop is done (docs/guides/pr-loops.md): everything else passes, but the head's slow jobs
 (Desktop e2e, Android e2e, agent-upstream, the host's test suite) only deferred themselves to the final gate. Each such
@@ -22,12 +23,12 @@ It settles only once everything is in, so one round of fixes takes all of it: ev
 finished, also when one already failed, Greptile's review of the head and Codex's review. The Claude review's model
 run (ADVISORY) is waited for while it runs, but its failing or never running holds nothing: a missing or refused
 token, or a model that answered nothing, isn't the change's problem; the findings it did post still need handling.
-REVIEW_WAIT after the head's first run a silent reviewer is no longer waited for, but the head is never ready
+REVIEW_WAIT after the head's first pull request run a silent reviewer is no longer waited for, but the head is never ready
 without Greptile's score, unless Greptile is out of credits (out_of_credits(); the rule is in
 docs/guides/clean-code.md#when-greptile-is-out-of-credits): then no pull request needs it, `greptile.out_of_credits` says
 why it counts as that and links the evidence, and `greptile.note` is the comment to post before merging;
 --require-score isn't ready without the score even then (a merge no reviewer of ours reads first). A conflict,
-a moved head or a bad title settles at once. `unhandled` is listed while it waits: findings can be checked, read only,
+a moved head, a bad title or a `base_problem` settles at once. `unhandled` is listed while it waits: findings can be checked, read only,
 before then.
 `min_score` is 4/5, and 5/5 for a pull request into dev that touches a SENSITIVE path (`sensitive` lists them).
 Every finding of Greptile, Codex and the Claude review workflow needs a reply from someone else (REVIEWERS), also one
@@ -38,8 +39,8 @@ evidence): there is no deferring it. `unhandled` lists what's left, the worst fi
 --watch waits without waking the agent (docs/guides/clean-code.md#waiting-for-ci): it re-checks when a pull request event
 arrives (`gh event listen`; every 30 s instead when that preview feature fails) and every 5 minutes regardless (a reply,
 a resolved thread or a Greptile score edit sends no event), retries a failed GitHub call itself, and prints one line
-only once the gate settles, the head moves, fork runs need an approval or --budget SECONDS (480: a foreground shell
-call's 10 minutes, with room for the last check and the logs) run out; that line's `rerun=` is the exact command to run again on
+only once the gate settles, the head moves, fork runs need an approval or --budget SECONDS (240: a workflow
+step's prompt cache lives 5 minutes) run out; that line's `rerun=` is the exact command to run again on
 exit 2 or 3 (a wrong command line exits 64). --hold SECONDS waits at most that long, and keeps a settled verdict back until a pull
 request event (a reviewer answering a reply). The full state goes
 to gate-<pr>.json in a temp folder of this user's (codync-gate-<uid>), each failing job's log tail (its last 60 lines, 4 KB at most) to a file beside it.
@@ -51,6 +52,8 @@ A pull request into main (a release) also needs the iPhone's macOS checks, which
 and the upstream agent check on every agent (RELEASE_CHECKS): until each has passed on the head commit, the gate isn't settled. A `fix:` pull request into dev
 likewise needs its Prove check (.github/workflows/prove.yml). `proven` says that check saw the PR's tests fail without
 its fix (never for a PR that edits the check itself, PROVE_PATHS); --require-proven isn't ready without it.
+`pictures` lists the platforms whose screens a pull request into dev changes with nobody having said why yet
+(docs/guides/after-code-change.md#ui-screenshots). It never holds the merge: most changes are meant, and someone looks.
 `infra_failing` names the failing checks (and their job ids) whose job stopped downloading or installing, before its tests ran (kind()):
 the only failures a rerun may clear. `earlier_failures` lists the red jobs of the head's earlier run attempts, each
 with its kind, which a rerun turned green: `statusCheckRollup` shows only the latest attempt. Neither changes the
@@ -86,6 +89,9 @@ VERDICT = re.compile(r"(?i)^\s*(fixed in `?[0-9a-f]{7,40}\b|false positive\s*:\s
 OUTSIDE = "<!-- greptile_outside_diff -->"
 # One finding of the outside-diff comment: its severity badge, then "**title** `path:line` <a href=permalink>".
 OUTSIDE_ITEM = re.compile(r'^- <img alt="(P\d)".*?`([^`\n]+):(\d+)`\s*<a href="(https://github\.com/[^"]+/blob/[^"]+)"', re.M)
+# The first line of the comment CI lists changed screens in, and of the one that says why they changed
+# (tools/ui-screenshots/report.mjs, marker()): each platform with the digest of its changes.
+PICTURES = re.compile(r"\A<!-- ui-screenshots(-explained)?((?: [a-z]+:[0-9a-f]{12})*) -->")
 MIN_SCORE = 4
 SENSITIVE_SCORE = 5
 # How long after our `@greptileai review` for the head no answer at all counts as out of credits.
@@ -97,7 +103,7 @@ ASK = re.compile(r"^\s*@greptileai review\b", re.I)
 CREDIT_PAUSE = re.compile(r"\AYour organization's [\w -]*credits are used up\..*\n<!-- greptile-credit-pause:[0-9a-f-]{36} -->\s*\Z", re.S)
 # Credits come back monthly: an older notice says nothing about now.
 PAUSE_DAYS = 31
-# How long after the head's first workflow run a reviewer that hasn't reported is still waited for.
+# How long after the head's first pull request run a reviewer that hasn't reported is still waited for.
 REVIEW_WAIT = 30 * 60
 # Paths whose pull requests into dev need Greptile's 5/5 (docs/guides/clean-code.md#into-dev-through-a-pull-request):
 # CI and permission config, the gate and security tooling, auth and logins, crypto, E2E and push encryption, secrets,
@@ -109,8 +115,8 @@ SENSITIVE = (
     "tools/hooks/*", "osv-scanner.toml", "*.entitlements", "apps/desktop/resources/entitlements*",
     # The merge gate and security tooling.
     "tools/pr-gate*", "tools/commit-msg*", "tools/release-gate*", "tools/release-deploy*", "tools/pr-validation*", "tools/pr-security-scan*", "tools/pr-outside-files*",
-    "tools/security-scan*", "tools/semgrep/*", ".semgrepignore", ".gitleaks.toml",
-    "tools/untrusted-vm*", "tools/post-comment*", "tools/pr-prove*", "tools/temp-home*", "tools/review-issue-pr/*", "docs/guides/security-check.md", "docs/guides/issue-pr-review.md",
+    "tools/security-scan*", "tools/*swift-plugins*", "tools/semgrep/*", ".semgrepignore", ".gitleaks.toml",
+    "tools/untrusted-vm*", "tools/post-comment*", "tools/pr-prove*", "tools/temp-home*", "tools/review-issue-pr/*", "docs/guides/security-check*", "docs/guides/issue-pr-review*",
     "SECURITY.md",
     # Secrets.
     ".env.*", "docs/reference/secrets.md", "host/src/market/vault*", "*credential*", "*Credential*",
@@ -128,15 +134,22 @@ SENSITIVE = (
     "host/crates/sandbox/*", "host/src/sandbox/*", "host/src/sandbox.rs",
     # What reaches the screen and types into it.
     "host/crates/computer/*",
+    # A bot's own browser: its sign-ins, and who may drive it.
+    "host/crates/browser/*", "host/src/browser/*",
 )
 # (workflow, job) of the checks waited for but whose failure holds no merge: the Claude review's model run, whose
-# accounts may have no usable token (docs/guides/after-code-change.md#the-reviewers). Its `post` job isn't one: a
-# review that answered but whose findings weren't posted still fails.
-ADVISORY = {("Claude review", "review")}
+# accounts may have no usable token (docs/guides/after-code-change.md#the-reviewers), and the iPhone's pictures on a
+# release, which only inform (docs/guides/ui-screenshots.md#in-ci). The review's `post` job isn't one: a review that
+# answered but whose findings weren't posted still fails.
+ADVISORY = {("Claude review", "review"), ("UI screenshots", "ios / pictures")}
+# Workflows that check a pull request's title and description, which change with no push: each run answers for the text
+# its event carried (a rerun too), so on one head the newest run's answer is the one that counts (superseded()). The
+# repository lint reads a line of the description (its `manual-behind`), and checks the files in full on every run.
+READS_TEXT = {"PR validation", "Repository lint"}
 FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
 # (workflow, job) of the checks a release needs beyond dev's: the iPhone's macOS checks (kit.yml and ios-e2e.yml run only
-# on pull requests into main, docs/guides/test-stack.md#phones-in-ci) and the upstream agent check with every agent,
-# Cursor's real turn its own job (agent-upstream.yml, on each push to a release/* branch: docs/guides/test-stack.md#upstream-agents). A sharded job's
+# on pull requests into main, docs/guides/test-stack/phones-in-ci.md) and the upstream agent check with every agent,
+# Cursor's real turn its own job (agent-upstream.yml, on each push to a release/* branch: docs/guides/test-stack/upstream-agents.md). A sharded job's
 # checks are named "<job> · <i> of <n>" (SHARD): it has passed once each of its n shards has.
 RELEASE_CHECKS = (("iOS Kit", "test"), ("iOS e2e", "iPhone simulator"), ("iOS e2e", "iphone-reconnect"),
                   ("agent-upstream", "check"), ("agent-upstream", "cursor"))
@@ -148,7 +161,7 @@ PROVE_PATHS = (".github/workflows/*", ".github/actions/*", "tools/pr-prove*", "t
 # A job failed on infrastructure when its first failed step only downloads or installs (an unnamed `uses:` or `run:`
 # step is named "Run <action or command>"), or a failure annotation says a download failed (tools/ci-gradle.sh writes
 # "Dependency download failed"). Everything else is `test`, a lost runner included: on the Android e2e shards that
-# came from the flows themselves (docs/guides/test-stack.md#phones-in-ci).
+# came from the flows themselves (docs/guides/test-stack/phones-in-ci.md).
 INFRA_STEP = re.compile(r"(?i)^(set up job$|install \S|use google's maven|run (actions/(checkout|download-artifact|cache)"
                         r"|[\w./-]+/setup-[\w-]+|swatinem/rust-cache|sdkmanager)\b)")
 INFRA_ANNOTATION = re.compile(r"Dependency download failed|status code 429|Too Many Requests|Could not resolve host"
@@ -160,6 +173,8 @@ THREADS = """query($owner: String!, $name: String!, $number: Int!, $endCursor: S
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT], last: 1) {
       nodes { ... on HeadRefForcePushedEvent { createdAt } } }
+    rebased: timelineItems(itemTypes: [BASE_REF_CHANGED_EVENT], last: 1) {
+      nodes { ... on BaseRefChangedEvent { createdAt } } }
     reviewThreads(first: 100, after: $endCursor) {
       pageInfo { hasNextPage endCursor }
       nodes { isResolved path line comments(first: 100) { nodes { author { login } body url createdAt } } }
@@ -173,7 +188,7 @@ REVIEWED = re.compile(r"\]\(https://github\.com/[^/\s]+/[^/\s]+/commit/([0-9a-f]
 
 # --watch (watch()): how long one call may wait, how often it re-checks with and without events, how long it lets a
 # burst of events (several check suites ending together) settle, and the cap on each failing job's log tail.
-BUDGET = 480
+BUDGET = 240
 # A gh call that hangs is a failed call: retried, never a silent stall.
 GH_TIMEOUT = 60
 # Exit code of a wrong command line, apart from every gate verdict.
@@ -187,9 +202,10 @@ AFTER_ERROR = 5
 # Where the details and log tails go: a folder of this user's, never the working directory, which may be an outside
 # contributor's worktree whose files (a committed `.codync` symlink) would steer the writes off it.
 DETAILS = pathlib.Path(tempfile.gettempdir()) / f"codync-gate-{getattr(os, 'getuid', lambda: 'user')()}"
-# Seconds past the budget the last check and the failed jobs' logs may take, all together: the budget plus this stays
-# inside a foreground shell call's 10 minutes, and the verdict is printed even when they run out.
-LOG_ROOM = 60
+# Seconds past the budget the last check and the failed jobs' logs may take, all together: the budget plus this ends
+# 15 s before the 5 minutes a foreground shell call gets, so the verdict is printed even when they run out (a gh call
+# that hangs lasts until STOP; with no time between them the shell call ended first, with no line at all).
+LOG_ROOM = 45
 # When set (time.monotonic()), no gh call runs past it: watch() sets it to its budget's end plus LOG_ROOM.
 STOP = None
 EVENTS = ("com.github.pull_request.review.submitted.v1", "com.github.pull_request.state.changed.v1",
@@ -264,6 +280,19 @@ def head_since(runs, branch, force_pushes):
     return max([min(started), *force_pushes]) if started else None
 
 
+def base_problem(base, since, changes):
+    """Why nothing may merge from what ran on this head, or None. A part of a chain (docs/guides/after-code-change/splitting.md)
+    opens into the branch of the part before it, where Claude, Greptile and Prove don't run and a merge wouldn't reach
+    dev. Once it points at dev, what ran before that (`changes`: when the base last changed, `since`: head_since()) saw
+    another base: only a push runs everything again."""
+    if base not in ("dev", "main"):
+        return (f"opens into {base}, not dev: once that branch's pull request is merged, `gh pr edit <n> --base dev`, "
+                "merge origin/dev in and push")
+    if since and any(at > since for at in changes):
+        return f"its base became {base} after its checks started: merge origin/{base} in and push, so they run against it"
+    return None
+
+
 def writer(login):
     """Whether this GitHub user can write to the repository; "collaborator" alone also covers those who can only read."""
     return gh("api", f"repos/{REPO}/collaborators/{login}/permission")["permission"] in ("admin", "write")
@@ -321,10 +350,10 @@ def codex_pending(comments):
     return True
 
 
-def waited_out(runs, now):
-    """Whether the head's first workflow run is over REVIEW_WAIT old."""
-    started = [datetime.datetime.fromisoformat(r["created_at"].replace("Z", "+00:00")) for r in runs]
-    return bool(started) and (now - min(started)).total_seconds() > REVIEW_WAIT
+def waited_out(since, now):
+    """Whether the head became the pull request's (`since`: head_since()) over REVIEW_WAIT ago. A run dispatched on the
+    commit before the pull request opened (tools/android-cloud.mjs) says nothing: no reviewer was reading then."""
+    return bool(since) and (now - datetime.datetime.fromisoformat(since.replace("Z", "+00:00"))).total_seconds() > REVIEW_WAIT
 
 
 def finding(reviewer, severity, path, line, url, replies, resolved=True):
@@ -384,6 +413,20 @@ def unhandled(threads, comments):
     return sorted(thread_findings(threads) + outside_findings(comments), key=lambda f: f["severity"] or "P1")
 
 
+def unexplained(comments):
+    """The platforms whose screens changed with no comment saying why these very changes were made."""
+    changed, explained = set(), set()
+    for c in comments:
+        if not (found := PICTURES.match(c["body"])):
+            continue
+        ci_wrote = bot(c["user"]["login"]) == "github-actions"
+        if found[1] and not ci_wrote:
+            explained |= set(found[2].split())
+        elif not found[1] and ci_wrote:
+            changed = set(found[2].split())
+    return sorted(platform.split(":")[0] for platform in changed - explained)
+
+
 def sensitive(paths):
     """The changed paths that make a pull request sensitive (SENSITIVE)."""
     return [p for p in paths if any(fnmatch.fnmatchcase(p, g) for g in SENSITIVE)]
@@ -400,18 +443,20 @@ def run_id(check):
 
 
 def superseded(check, rollup, succeeded):
-    """Whether a cancelled check run was replaced: the same job of the same workflow succeeded on this head in a newer
+    """Whether a failed check run was replaced: the same job of the same workflow succeeded on this head in a newer
     run, and after it was cancelled. Two events at once (a pull request opened, then edited) start two runs, the workflow's
     `concurrency` cancels the first, and the rollup keeps both. A job the newer run skipped counts too when that whole run
     succeeded (`succeeded`: the ids of the runs that did): alone, a skipped job holds nothing (`proven` beside a
-    `Prove: N/A`, #1043). Only a cancelled run is ever left out: a failure holds whatever came after it."""
-    run = run_id(check)
-    if check.get("conclusion") != "CANCELLED" or not run:
+    `Prove: N/A`, #1043). Only a cancelled run is ever left out: a failure holds whatever came after it. Except in a
+    READS_TEXT workflow, where an older run checked a text since edited: however it ended and whenever (rerun, it reads
+    the old text again, #1478), it is left out for the newer one."""
+    run, text = run_id(check), check.get("workflowName") in READS_TEXT
+    if not run or not (text or check.get("conclusion") == "CANCELLED"):
         return False
     return any(c.get("__typename") == "CheckRun"
                and (c.get("conclusion") == "SUCCESS" or (c.get("conclusion") == "SKIPPED" and run_id(c) in succeeded))
                and (c.get("workflowName"), c.get("name")) == (check.get("workflowName"), check.get("name"))
-               and run_id(c) > run and (c.get("completedAt") or "") >= (check.get("completedAt") or "~")
+               and run_id(c) > run and (text or (c.get("completedAt") or "") >= (check.get("completedAt") or "~"))
                for c in rollup)
 
 
@@ -536,7 +581,9 @@ def proven(rollup, paths):
 def busy(s):
     """Whether a check or reviewer is still at work on the head: what a push would cut short (tools/push-guard.py).
     Greptile out of credits (state()'s out_of_credits) is waited for no longer, nor is one silent past REVIEW_WAIT on a
-    head whose checks failed: decide() settles that head as not ready, and its fix is a push."""
+    head whose checks failed: decide() settles that head as not ready, and its fix is a push. So is a `base_problem`'s."""
+    if s["base_problem"]:
+        return False
     g = s["greptile"]
     silent = not (g["current"] or g.get("out_of_credits")) and not (s["waited_out"] and s["ci"] == "fail")
     return bool(s["ci"] == "pending" or s["running"] or s["approved"] or s.get("reran") or (s["deferred"] and s["labeled"])
@@ -552,7 +599,7 @@ def finished(s):
 def decide(s):
     """(ready, settled, final_due) from a gathered state. final_due: everything passes but the slow jobs the head
     deferred to its final run, not yet started (no FINAL_LABEL): the inner loop is done."""
-    if s["head_moved"] or s["mergeable"] == "CONFLICTING" or s["title_problems"]:
+    if s["head_moved"] or s["mergeable"] == "CONFLICTING" or s["title_problems"] or s["base_problem"]:
         return False, True, False
     # Runs approved or rerun by this call haven't started yet, whatever the rollup says.
     if s["approved"] or s.get("reran"):
@@ -620,25 +667,29 @@ def state(pr, expected, require_proven=False, require_score=False, final=False):
     # A rename counts by its old path too: moving a sensitive file away is a change to it.
     paths = [p for f in files for p in (f["filename"], f.get("previous_filename")) if p]
     touched = sensitive(paths)
+    # Without a run on the head, nothing a picture can show is left in the diff: the list of changed screens is an older
+    # head's. A release only gathers changes whose own pull requests said why.
+    pictured = view["baseRefName"] != "main" and any(r["name"] == "UI screenshots" for r in runs)
     now = datetime.datetime.now(datetime.timezone.utc)
+    pushes, rebased = ([e["createdAt"] for p in pulls for e in p[field]["nodes"]] for field in ("timelineItems", "rebased"))
+    since = head_since(runs, view["headRefName"], pushes)
     s = {"pr": pr, "head": head, "head_moved": bool(expected) and head != expected, "mergeable": view["mergeable"],
          "ci": checks, "failing": failing, "failing_jobs": failing_jobs(view["statusCheckRollup"], failing), "infra_failing": infra_failing(view["statusCheckRollup"], failing),
          "earlier_failures": earlier_failures(runs, final_runs), "flaky": earlier_failures(runs, final_runs, flaky=True),
          "missing": missing(view["statusCheckRollup"], view["baseRefName"], view["title"]),
          "title_problems": title_problems(view["title"], view["baseRefName"]),
+         "base_problem": base_problem(view["baseRefName"], since, rebased),
          "proven": proven(view["statusCheckRollup"], paths), "require_proven": require_proven, "require_score": require_score,
          "running": running, "awaiting_approval": waiting, "approved": approved,
          "deferred": deferred(view["statusCheckRollup"]),
          "labeled": FINAL_LABEL in {label["name"] for label in view.get("labels") or []}, "reran": [],
          "greptile": {**greptile(comments, head), "out_of_credits": None, "note": None}, "codex_pending": codex_pending(comments),
-         "waited_out": waited_out(runs, now),
+         "waited_out": waited_out(since, now),
          "sensitive": touched, "min_score": min_score(view["baseRefName"], touched),
-         "unhandled": unhandled(threads, comments)}
+         "unhandled": unhandled(threads, comments), "pictures": unexplained(comments) if pictured else []}
     # Only when it can decide something: the notice may lie pages back in the repository's comments.
     if finished(s) and not approved and not s["greptile"]["current"]:
-        pushes = [e["createdAt"] for p in pulls for e in p["timelineItems"]["nodes"]]
-        out = out_of_credits(comments, threads, head_since(runs, view["headRefName"], pushes), now,
-                             greptile_checks(view["statusCheckRollup"]))
+        out = out_of_credits(comments, threads, since, now, greptile_checks(view["statusCheckRollup"]))
         s["greptile"].update(out_of_credits=out, note=skip_note(out, head) if out else None)
     judge(s)
     if final and s["final_due"]:
@@ -770,6 +821,7 @@ def holding(s):
     g = s["greptile"]
     out = ["conflict"] if s["mergeable"] == "CONFLICTING" else []
     out += ["title"] if s["title_problems"] else []
+    out += ["base"] if s["base_problem"] else []
     out += ["ci"] if s["ci"] == "fail" else []
     needed = s["require_score"] or not g["out_of_credits"]
     out += ["score"] if (g["score"] < s["min_score"] if g["current"] else needed) else []
@@ -796,6 +848,8 @@ def gate_line(s, code, details, rerun):
             parts.append(f"waiting={waiting_on(s)}")
         if s["deferred"]:
             parts.append(f"deferred={quoted(','.join(s['deferred']))}")
+        if s.get("pictures"):
+            parts.append(f"pictures=unexplained:{','.join(s['pictures'])}")
     parts.append(f"details={details}")
     if code in (2, 3):
         parts.append(f"rerun={quoted(rerun)}")

@@ -68,8 +68,11 @@ val SESSION_WAKES = LimitSpec("sessionWakes", "Limit session wake-ups",
     "A coding agent session on this computer is woken by new letters at most this many times an hour. Off: every letter can wake it.",
     LimitUnit.PerHour, 2, 60, 2, 12)
 
-/** [mine] with each limit it didn't change from [base] taken from [fresh]: a limit changed elsewhere is kept. */
-fun rebasedLimits(mine: Map<String, Limit>?, base: Map<String, Limit>?, fresh: Map<String, Limit>?): Map<String, Limit>? {
+/**
+ * [mine] with each limit it didn't change from [base] taken from [fresh]: a limit changed elsewhere is kept. One that differs
+ * in [sent] (a save on the way) was changed here too, even when it's back at [base] by now.
+ */
+fun rebasedLimits(mine: Map<String, Limit>?, base: Map<String, Limit>?, fresh: Map<String, Limit>?, sent: Map<String, Limit>?): Map<String, Limit>? {
     if (mine == null || fresh == null) return fresh ?: mine
-    return fresh + mine.filter { (key, limit) -> base?.get(key) != limit }
+    return fresh + mine.filter { (key, limit) -> base?.get(key) != limit || sent?.get(key) != limit }
 }

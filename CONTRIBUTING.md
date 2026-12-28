@@ -81,7 +81,7 @@ dependencies, CI, git hooks, or the instructions for AI agents and reviewers. Th
 `.github/`, `.githooks/`, `AGENTS.md` and `.claude/`, among others; in a `package.json`, everything but the scripts
 npm runs only when asked (so `postinstall`, `prepare`, `pre…`/`post…` and the dependency fields count). A version
 bump is one of these too: leave the version to the maintainer. The full list is in the
-[security check](docs/guides/security-check.md#build-and-dependency-changes-from-outside).
+[security check](docs/guides/security-check/outside-code.md#build-and-dependency-changes-from-outside).
 
 Changes like these are the easiest to hide and run the moment a branch is built, so CI's *PR validation* check fails
 a pull request that has one and names the files. If you need one (a new dependency, a build setting, a CI fix), take

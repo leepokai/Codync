@@ -24,6 +24,8 @@ pub enum Refusal {
     Private,
     /// A change inside git's own files (`.git`: hooks and config run commands), which files alone never allow.
     Git,
+    /// What the bot's own sandbox keeps it from, on its own computer (`copy`).
+    Sandbox,
 }
 
 impl Refusal {
@@ -33,12 +35,13 @@ impl Refusal {
             Self::Outside => "outside_folder",
             Self::Private => "private",
             Self::Git => "git_internals",
+            Self::Sandbox => "sandbox",
         }
     }
 }
 
 /// Codync's data folder and the credentials the sandbox hides (`sandbox::policy`), resolved once for an op.
-pub struct Private(Vec<PathBuf>);
+pub struct Private(pub(super) Vec<PathBuf>);
 
 impl Private {
     pub fn here() -> Self {
@@ -50,7 +53,7 @@ impl Private {
 
     /// Whether `real` is in a private place, but for the worktrees made here for the caller (`made`), which are in
     /// Codync's data folder.
-    fn holds(&self, real: &Path, made: &[String]) -> bool {
+    pub(super) fn holds(&self, real: &Path, made: &[String]) -> bool {
         let made_in = |p: &Path| made.iter().any(|m| real.starts_with(m) && Path::new(m).starts_with(p));
         self.0.iter().any(|p| real.starts_with(p) && !made_in(p))
     }

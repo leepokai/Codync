@@ -59,10 +59,10 @@
   border: 0;
   border-radius: 50%;
   background: var(--warning);
-  color: white;
+  color: var(--white);
 }
 .lead-agent-badge.interactive { cursor: pointer; }
-.lead-agent-star { fill: white; }
+.lead-agent-star { fill: var(--white); }
 .lead-agent-badge.interactive::after {
   content: '';
   position: absolute;

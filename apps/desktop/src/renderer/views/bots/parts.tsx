@@ -1,3 +1,4 @@
+import { TextArea, ToggleAction } from '../../components/Primitives'
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { CharacterAvatar } from '../../components/Avatar'
 import { RowLabel, Switch } from '../../components/Controls'
@@ -5,6 +6,7 @@ import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { AVATAR_COLORS, AVATAR_SHAPES } from '../../lib/theme'
+import { fill } from '@shared/fill'
 import './bots.css'
 
 /** A labeled input inside a section row: label (and an optional note) over the field, which they name. */
@@ -54,7 +56,7 @@ export function AutoTextArea({ value, onChange, placeholder, minRows, maxRows, c
     el.style.height = '0px'
     el.style.height = `${Math.min(Math.max(el.scrollHeight, line * minRows + pad), line * maxRows + pad)}px`
   }, [value, minRows, maxRows])
-  return <textarea ref={ref} rows={minRows} className={className} value={value} placeholder={placeholder === undefined ? undefined : tr(placeholder)} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} />
+  return <TextArea ref={ref} rows={minRows} className={className} value={value} placeholder={placeholder === undefined ? undefined : tr(placeholder)} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} />
 }
 
 /** The avatar's shape and color: each a wrapping, centered row of choices, ringed when picked. */
@@ -64,16 +66,16 @@ export function AvatarPicker({ shape, color, onShape, onColor }: { shape: string
     <VStack gap={12} className="avatar-picker">
       <div className="swatch-row">
         {AVATAR_SHAPES.map((s) => (
-          <button key={s} className={`swatch ${s === shape ? 'on' : ''}`} aria-label={tr('{shape} shape').replaceAll('{shape}', () => s)} aria-pressed={s === shape} onClick={() => onShape(s)}>
+          <ToggleAction key={s} className={`swatch ${s === shape ? 'on' : ''}`} aria-label={fill(tr('{shape} shape'), { shape: tr(s) })} pressed={s === shape} onClick={() => onShape(s)}>
             <CharacterAvatar shape={s} color={color} size={36} />
-          </button>
+          </ToggleAction>
         ))}
       </div>
       <div className="swatch-row">
         {AVATAR_COLORS.map((c) => (
-          <button key={c.id} className={`swatch ${c.id === color ? 'on' : ''}`} aria-label={tr(c.label)} aria-pressed={c.id === color} onClick={() => onColor(c.id)}>
+          <ToggleAction key={c.id} className={`swatch ${c.id === color ? 'on' : ''}`} aria-label={tr(c.label)} pressed={c.id === color} onClick={() => onColor(c.id)}>
             <span className="swatch-color" style={{ background: c.hex }} />
-          </button>
+          </ToggleAction>
         ))}
       </div>
     </VStack>

@@ -1,3 +1,7 @@
+---
+description: Read when a bot on Amp misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # Amp
 
 What Codync works around in Amp (`amp-acp` driving `amp`). Rows follow [upstream agent bugs](README.md).

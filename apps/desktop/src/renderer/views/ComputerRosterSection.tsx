@@ -1,7 +1,9 @@
+import { Action } from '../components/Primitives'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { IconButton, Spinner } from '../components/Controls'
 import { Icon } from '../components/Icon'
 import { NotificationDot } from '../components/NotificationDot'
+import { Text } from '../components/Text'
 import type { Dot } from '@shared/dot'
 import type { pointerDrag } from '../lib/pointer-drag'
 import { useTr } from '../lib/use-language'
@@ -9,6 +11,7 @@ import { fill } from '@shared/fill'
 import { useSlide } from '../lib/slide'
 import type { BotStore } from '../store/bot-store'
 import { ComputerBadge } from './ComputerBadge'
+import { reachable } from './workflows/pins'
 import './computer-roster.css'
 
 interface Props {
@@ -44,8 +47,8 @@ export function ComputerRosterSection({ store, collapsed, dot, previous, next, l
   return (
     <section ref={section} className={`computer-roster-section ${lifted ? 'lifted' : ''}`} aria-label={store.hostName} data-computer-section={id}>
       <div className="computer-roster-heading">
-        <button className="computer-roster-toggle" aria-expanded={!collapsed} data-computer-heading={id}
-          aria-label={`${store.hostName}, ${store.connectionLabel}`} title={fill(tr('{name} · {other}. Drag to reorder.'), { name: store.hostName, other: store.connectionLabel })}
+        <Action className="computer-roster-toggle" aria-expanded={!collapsed} data-computer-heading={id}
+          aria-label={`${store.hostName}, ${tr(store.connectionLabel)}`} title={fill(tr('{name} · {other}. Drag to reorder.'), { name: store.hostName, other: tr(store.connectionLabel) })}
           onClick={toggle}
           {...drag}
           onKeyDown={(event) => {
@@ -56,7 +59,7 @@ export function ComputerRosterSection({ store, collapsed, dot, previous, next, l
             if (target) move(id, target)
           }}>
           <ComputerHeadingLabel store={store} collapsed={collapsed} dot={collapsed ? dot : null} />
-        </button>
+        </Action>
         <ReconnectAction reconnect={reconnect} connecting={connecting} />
         {openScreen ? <IconButton className="computer-roster-action" title="Screen" icon="display" size={24} onClick={openScreen} /> : null}
         {openWorkflows ? <IconButton className="computer-roster-action" title="Workflows" icon="flowchart" size={24} onClick={openWorkflows} /> : null}
@@ -75,9 +78,9 @@ export function ComputerHeadingLabel({ store, collapsed, dot = null }: { store: 
   return (
     <>
       <ComputerBadge computer={store.computer} size={20} />
-      <span className="computer-roster-label">
-        <strong>{store.hostName}</strong>
-        <span className={`computer-roster-status ${store.isUnreachable ? 'warning' : ''}`}>{tr(store.connectionLabel)}</span>
+      <span className={`computer-roster-label${reachable(store) ? ' well' : ''}`}>
+        <strong className="truncate">{store.hostName}</strong>
+        <Text size="caption" tone={store.isUnreachable ? 'attention' : 'tertiary'}>{tr(store.connectionLabel)}</Text>
       </span>
       {dot ? <NotificationDot dot={dot} /> : null}
       <span className={`computer-roster-chevron ${collapsed ? 'collapsed' : ''}`}><Icon name="chevron.down" size={9} /></span>

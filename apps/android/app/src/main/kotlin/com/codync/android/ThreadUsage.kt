@@ -4,8 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,7 +29,7 @@ import com.codync.android.design.*
     val reading = task.agentOf(bot)?.let { report.login(it, task.runningLogin) }?.takeIf { it.second.limits.isNotEmpty() }
     Column {
         ModalHeader("Usage")
-        CardForm(padding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
+        CardForm(padding = PaddingValues(start = Space.s20, end = Space.s20, bottom = Space.s20)) {
             reading?.let { (provider, login) ->
                 // A reading the computer couldn't refresh says so, as the Usage tab does.
                 CardSection(fill(tr("{agent} plan"), "agent" to provider.name), footer = "Out of date".takeIf { login.isOutOfDate },
@@ -42,18 +40,15 @@ import com.codync.android.design.*
             task.context?.let { context ->
                 CardSection("Context") {
                     row {
-                        Row(Modifier.fillMaxWidth().testTag("thread-usage-context").semantics(mergeDescendants = true) {},
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text(fill(tr("{percent}% full"), "percent" to context.percent.toString()), Modifier.weight(1f),
-                                style = Type.subheadline.medium, color = Palette.text)
-                            Text(context.line(translator()), style = Type.footnote.monospacedDigit, color = Palette.secondary)
-                        }
+                        WordsRow(Modifier.testTag("thread-usage-context").semantics(mergeDescendants = true) {}, words = {
+                            Text(fill(tr("{percent}% full"), "percent" to context.percent.toString()), style = Type.subheadline.medium, color = Palette.text)
+                        }) { Text(context.line(translator()), style = Type.footnote.monospacedDigit, color = Palette.secondary) }
                     }
                 }
             }
             // ponytail: links to the usage guard's off switch once that setting ships.
             if (heldByUsage(bot.work)) Row(Modifier.testTag("thread-usage-held"), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Symbol("pause.circle", size = 15.dp, tint = Palette.secondary)
                 Text(tr("Running one thread at a time: near the usage limit"), style = Type.footnote, color = Palette.secondary)
             }
@@ -64,9 +59,8 @@ import com.codync.android.design.*
 /** One plan window: its name and how much is used, the ticks, and when it resets. */
 @Composable private fun PlanWindow(window: UsageWindow) {
     val percent = window.reportedPercent
-    Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(tr(window.title), Modifier.weight(1f), style = Type.subheadline.medium, color = Palette.text, maxLines = 1)
+    Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(Space.s6)) {
+        WordsRow(words = { Text(tr(window.title), style = Type.subheadline.medium, color = Palette.text) }) {
             Text(usedText(percent), style = Type.footnote.monospacedDigit, color = Palette.secondary)
         }
         percent?.let {

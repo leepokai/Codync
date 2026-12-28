@@ -56,7 +56,7 @@ data class Pairing(val computer: Computer, val code: String) {
                 code.decodeBase64Url(16)
                 val computer = Computer(
                     id = requireNotNull(params["id"]),
-                    name = params["name"]?.takeIf(String::isNotBlank) ?: "My computer",
+                    name = params["name"]?.takeIf(String::isNotBlank) ?: "My computer", // interface-text-ok: kept as its name, until it gives its own
                     signKey = requireNotNull(params["sk"]),
                     urls = directUrls(params["urls"].orEmpty().split(',')),
                     cloud = params["cloud"]?.takeIf(String::isNotEmpty),

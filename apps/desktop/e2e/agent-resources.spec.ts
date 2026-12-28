@@ -1,8 +1,7 @@
 import { test, expect } from '@playwright/test'
-import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, sandbox, typeMessage } from './sandbox.ts'
+import { api, attach, jsonLines, sandbox, typeMessage } from './sandbox.ts'
 
 // An agent without session/close, like Cursor, whose every session holds a worker as an MCP server would
 // (host/tests/fixtures/resource_agent.py). Playwright loads specs as CommonJS here, so `__dirname` is defined.
@@ -40,7 +39,7 @@ test('routine runs on an agent that cant close sessions restart it, and the chat
     }).toBe(4)
     await expect(transcript).toContainText('Continue the same conversation')
     const log = join(sandbox().home, 'bots', botId, 'workspace/resources.jsonl')
-    const rows = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    const rows = jsonLines(log)
     const chat = rows.filter((row) => row.event === 'prompt' && !String(row.text).includes('Report once'))
     expect(chat.at(-1).session).toBe(chat[0].session)
     expect(rows.filter((row) => row.event === 'started').length).toBeGreaterThan(1)

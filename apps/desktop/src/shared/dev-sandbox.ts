@@ -6,9 +6,6 @@ export const SANDBOX_PREFIX = '.codync-dev-'
 /** A worktree folder name made safe for a data folder and a window title. */
 export const sandboxName = (folder: string) => folder.replace(/[^A-Za-z0-9._-]+/g, '-')
 
-/** The iPhone simulator a sandbox tests on, its own so nothing from another test (keys, sign-in, pairings) carries over; `--prune` deletes it with the sandbox. */
-export const sandboxSimulator = (name: string) => `Codync ${name}`
-
 /** Ports for sandboxes, lowest first, without the ones other sandboxes hold; 19222/19223 stay with Codync and Codync Dev. */
 export function sandboxPorts(claimed: Iterable<number>): number[] {
   const taken = new Set(claimed)
@@ -25,7 +22,7 @@ export function sandboxCloudMode(o: { cloud?: boolean; localCloud?: boolean; cha
 export function devClerkSecretKey(fromEnv: string | undefined, envFile: string | undefined) {
   const raw = fromEnv ?? /^CODYNC_CLERK_SECRET_KEY=(.+)$/m.exec(envFile ?? '')?.[1] ?? ''
   const key = raw.trim().replace(/^["']|["']$/g, '')
-  if (key && !key.startsWith('sk_test_')) throw new Error('CODYNC_CLERK_SECRET_KEY must be the development instance key (sk_test_...).')
+  if (key && !key.startsWith('sk_test_')) throw new Error('CODYNC_CLERK_SECRET_KEY must be the development instance key (sk_test_...)')
   return key || null
 }
 

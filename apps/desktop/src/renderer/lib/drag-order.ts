@@ -23,7 +23,7 @@ export function useDragOrder(commit: (ids: string[], via: ReorderVia) => Promise
   /** Row `id`'s handlers, `ids` the order shown now. */
   const handlers = (ids: string[], id: string) => ({
     lift: () => { moving.current = ids; setHeld(id); setOrder(ids) },
-    over: (target: string, y: number, box: DOMRect) => {
+    over: (target: string, y: number, box: { top: number; height: number }) => {
       const down = moving.current.indexOf(target) > moving.current.indexOf(id)
       if (!pastMiddle(down, y, box)) return
       moving.current = moveInOrder(moving.current, id, target)

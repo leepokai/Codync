@@ -1,3 +1,7 @@
+---
+description: "Read before you work on roadmap track 4, cloud agents: its goal, open design questions and acceptance. Proposed."
+---
+
 # Cloud agent infra
 
 Status: **proposed** (2026-12-04). The owner's next design and optimization focus, [roadmap track
@@ -5,6 +9,15 @@ Status: **proposed** (2026-12-04). The owner's next design and optimization focu
 acceptance; it describes no new shipped behavior. How cloud computers work today stays in [Codync
 Cloud](codync-cloud.md) (BYOC, Boat first, released in 2.43.1) and the pages it links; this plan builds on that page
 and does not repeat it.
+
+## Contents
+
+- [Goal](#goal)
+- [What exists today](#what-exists-today)
+- [Scope](#scope)
+- [Open design questions](#open-design-questions)
+- [Acceptance](#acceptance)
+- [Delivery](#delivery)
 
 ## Goal
 
@@ -23,14 +36,14 @@ among the user's computers), and the product stages keep their order.
 
 | Area | Today | Where |
 |---|---|---|
-| Provisioning | Bring your own cloud: the user pastes a key for their Boat, InstaBox or E2B account, the Cloudflare Worker keeps it sealed and creates one machine per cloud computer (up to 3 per account, one size, `small`), behind one provider `Driver` (`cloud/machines/src/`); first-boot claim, then `Approval::Auto` for the account's devices; started from the phone's first setup or Computers → Codync Cloud | [Codync Cloud](codync-cloud.md#bring-your-own-cloud), `cloud/src/cloud-machines.ts`, `cloud/src/cloud-credentials.ts`, `cloud/machines/` |
+| Provisioning | Bring your own cloud: the user pastes a key for their Boat, InstaBox, E2B or boxd account, the Cloudflare Worker keeps it sealed and creates one machine per cloud computer (up to 3 per account, one size, `small`), behind one provider `Driver` (`cloud/machines/src/`); first-boot claim, then `Approval::Auto` for the account's devices; started from the phone's first setup or Computers → Codync Cloud | [Codync Cloud](codync-cloud.md#bring-your-own-cloud), `cloud/src/cloud-machines.ts`, `cloud/src/cloud-credentials.ts`, `cloud/machines/` |
 | Image and setup | The provider's stock image plus `cloud/src/cloud-setup.ts`: the host and its agents run as `codync-agent` (no sudo), the secrets in the keeper | [agents and the host's secrets](codync-cloud.md#agents-and-the-hosts-secrets) |
 | Lifecycle | The host decides it is idle (`host/src/remote/managed.rs`: 10 minutes without a device, turn, run or setup terminal, awake at least 2 minutes after a start, no routine due within 5 minutes) and asks to sleep (Boat stops, InstaBox pauses); measured wakes on Boat about 4 s warm and 7.7 s cold to the relay; the relay wakes it on a device connection, mailbox message, routine webhook, access request or the routine time it asked for; day-10 backup, restore from it on a cold wake | [Boat build order](codync-cloud.md#build-order-on-boat), [snapshots](codync-cloud.md#snapshots-backups-and-deleting-them), `cloud/src/relay-wake.ts` |
 | Cost | Boat bills only while awake; disk free for 14 days of sleep; measured usage and price tables | [costs](codync-cloud.md#costs) |
 | Agents | Whatever the image ships plus installs into the agent user's home; sign-in from any device through the agent's setup terminal; login profiles | [sign-in](codync-cloud.md#sign-in), [login profiles](../features/login-profiles.md) |
 | Secrets | The keeper (`codync-host keeper`) holds the vault, its key fetched from the Cloudflare Worker at each start; API keys proxied so agents use them without reading them | [agents and the host's secrets](codync-cloud.md#agents-and-the-hosts-secrets), `host/src/keeper/` |
 | Reachability | Outbound relay socket only, no public port; codync-network and cloud assistants reach it like any computer | [remote relay](../reference/remote-relay.md), [codync-network](../features/codync-network.md) |
-| Updates | The cloud owns the host's version: soft update before sleep to what every recent device can talk to, an app that needs a newer host updates it first, hard update floor for emergencies; dev computers follow the [dev release channel](../guides/development.md#dev-release-channel) | [cloud soft update](codync-cloud.md#cloud-soft-update-雲端弱更新-the-default) |
+| Updates | The cloud owns the host's version: soft update before sleep to what every recent device can talk to, an app that needs a newer host updates it first, hard update floor for emergencies; dev computers follow the [dev release channel](../guides/development/releases.md#dev-release-channel) | [cloud soft update](codync-cloud.md#cloud-soft-update-雲端弱更新-the-default) |
 | Observability | `cloud_*` events: key saved, computer created/deleted, sleep asked, keeper checked; the Cloudflare Worker's woken (with cause) and awake (seconds, attempts) only when the owner shares analytics; otherwise Cloudflare Worker `console.error` logs, no health poll and no fleet dashboard | [analytics events](../reference/analytics-events.md) |
 | Testing | Isolated per-worktree runs on a local Cloudflare Worker and throwaway machines; a persistent Dev computer | [cloud computer testing](../guides/cloud-computer-testing.md) |
 

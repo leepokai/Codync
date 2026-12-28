@@ -3,7 +3,6 @@ package com.codync.android
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.contentDescription
@@ -33,11 +32,7 @@ import kotlinx.coroutines.launch
     // Closing hands a running call to a different engine picked here.
     DisposableEffect(Unit) { onDispose { store.switchVoiceEngine() } }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
-        ModalHeader({
-            Symbol("waveform", size = 24.dp, tint = Palette.text)
-            Spacer(Modifier.width(8.dp))
-            Text(tr("Voice chat"), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        })
+        PageHeader("Voice chat", icon = "waveform")
         CardForm {
             val provider = engine
             var speech by remember(provider) { mutableStateOf(provider?.let(choices::speechMode) == true) }
@@ -87,8 +82,9 @@ import kotlinx.coroutines.launch
     var language by remember { mutableStateOf(store.callLanguage()) }
     var heard by remember { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(Unit) { heard = store.callLanguages() }
-    val collator = remember { java.text.Collator.getInstance() }
-    val named = (heard + language).filter { it.isNotEmpty() }.distinct().map { it to PlatformSpeech.name(it) }.sortedWith(compareBy(collator) { it.second })
+    val locale = appLocale()
+    val collator = remember(locale) { java.text.Collator.getInstance(locale) }
+    val named = (heard + language).filter { it.isNotEmpty() }.distinct().map { it to PlatformSpeech.name(it, locale) }.sortedWith(compareBy(collator) { it.second })
     ValueRow("Language", detail = "The language you speak in calls.") {
         ChoicePicker(language, listOf("" to "System") + named, { language = it; store.callLanguage(it) }, label = "Language")
     }
@@ -178,19 +174,19 @@ import kotlinx.coroutines.launch
     CardSection(provider.title, footer = if (!hasKey) tr("Add a key to choose from {name}'s models.").replace("{name}", provider.title) else if (dictationOnly) tr("For dictation in the message box.") else null,
         modifier = Modifier.animateContentSize(Motion.layoutSize)) {
         if (saved != null || result != null) row {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (hasKey) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
+                if (hasKey) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                     Symbol("key.fill", size = 18.dp, tint = Palette.secondary)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text("Key saved", style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("Stays on $host", style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                        Text(tr("Key saved"), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(fill(tr("Stays on {name}"), "name" to host), style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (busy) Spinner() else IconButton("Test key", "checkmark.seal", action = ::test)
-                } else if (saved == false) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Symbol("key", Modifier.padding(top = 2.dp), size = 18.dp, tint = Palette.tertiary)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("No ${provider.title} key on $host", style = Type.body, color = Palette.text)
-                        Text("Add it in Codync on that computer: Computers & devices, then Voice chat.", style = Type.caption, color = Palette.secondary)
+                } else if (saved == false) Row(horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
+                    Symbol("key", Modifier.padding(top = Space.s2), size = 18.dp, tint = Palette.tertiary)
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                        Text(fill(tr("No {name} key on {other}"), "name" to provider.title, "other" to host), style = Type.body, color = Palette.text)
+                        Text(tr("Add it in Codync on that computer: Computers & devices, then Voice chat."), style = Type.caption, color = Palette.secondary)
                     }
                 }
                 result?.let { (ok, text) ->

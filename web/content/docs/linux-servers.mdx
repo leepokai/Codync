@@ -87,7 +87,7 @@ A server in no account is off the relay already; phones reach it over Tailscale,
 The host listens on port 19222 on every interface. Its API (the one apps on the same computer and SSH tunnels use) answers only callers on the server itself, so a public address doesn't expose it. From the network, the host answers only:
 
 - the end-to-end encrypted channel, which serves only devices you paired or approved;
-- a health check that reports the host's version, environment and identifiers (its install path and whether a bot is working are reported only to callers on the server itself);
+- a health check that reports the host's version, environment and identifiers (its install path and whether an update would interrupt a bot are reported only to callers on the server itself);
 - local routine webhooks, which need the routine's key.
 
 While the server is in no account, the host also advertises itself on the local network over mDNS (UDP port 5353): the service `_codync._tcp`, with its computer ID and private network addresses. Anyone on that network can read them. Nothing is advertised once it's in an account.
@@ -118,4 +118,4 @@ codync-host devices revoke <key>     # removes one; it disconnects at once
 
 ## Updates
 
-A host installed with the script and run as the background service updates itself: it checks once a day, while no bot is working. Homebrew installs update with `brew upgrade leepokai/codync/codync-host`, followed by `codync-host install`. Commands and details: [Updates](/docs/updates).
+A host installed with the script and run as the background service updates itself: it checks once a day, when an update would interrupt no bot. Homebrew installs update with `brew upgrade leepokai/codync/codync-host`, followed by `codync-host install`. Commands and details: [Updates](/docs/updates).

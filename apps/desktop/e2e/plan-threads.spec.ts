@@ -113,13 +113,14 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     // By symbol: without exported SF Symbols (Linux) the icon is an SVG with a <title>, not a title attribute.
     await expect(planRow.locator('[data-symbol="list.bullet.clipboard"]')).toBeVisible()
     await expect(page.locator('section[aria-label="Plans"]')).toHaveCount(0)
-    const working = page.locator('.thread-plan-line', { hasText: 'Working · Fix the login' })
+    // The chat's own panel, behind this page, still has the plan's thread as a tab.
+    const working = page.locator('.thread-plan-line', { hasText: 'Working · Fix the login' }).filter({ visible: true })
     await expect(working).toBeVisible()
     await working.click()
-    const back = page.locator('.thread-plan-line', { hasText: `From plan · ${topic} · v` })
+    const back = page.locator('.thread-plan-line', { hasText: `From plan · ${topic} · v` }).filter({ visible: true })
     await expect(back).toBeVisible()
     await back.click()
-    await expect(page.locator('.thread-plan-line', { hasText: 'Planning · read only' })).toBeVisible()
+    await expect(page.locator('.thread-plan-line', { hasText: 'Planning · read only' }).filter({ visible: true })).toBeVisible()
 
     // A second plan, from the chat again: grouped by bot, both are under their bot.
     await api(page, 'send', { botId, text: '/plan Second PLAN:save', clientNonce: `plan-second-${Date.now()}` })

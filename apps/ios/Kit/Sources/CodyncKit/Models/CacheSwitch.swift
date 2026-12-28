@@ -43,7 +43,7 @@ public struct CacheSwitch: Equatable, Sendable {
             guard on else { return "Off" }
             return via == nil ? "On · a new session with a summary" : "On · Codync runs {agent}'s own {command}"
         case .cacheWarming:
-            return "Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan."
+            return "Recommended off. Keeping it warm takes extra requests, which use your plan."
         }
     }
 

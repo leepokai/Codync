@@ -1,3 +1,4 @@
+import { Action } from '../components/Primitives'
 import type { ReactNode } from 'react'
 import { IconButton } from '../components/Controls'
 import { Icon } from '../components/Icon'
@@ -33,7 +34,7 @@ export function ListSectionHeading({ leading, title, mark, folded, onFold, add }
   return (
     <HStack gap={2} className="thread-section-heading">
       {onFold ? (
-        <button className="thread-row thread-section-toggle" aria-expanded={!folded} onClick={onFold}>{content}</button>
+        <Action className="thread-row thread-section-toggle" aria-expanded={!folded} onClick={onFold}>{content}</Action>
       ) : (
         <div className="thread-row thread-section-toggle">{content}</div>
       )}

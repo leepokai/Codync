@@ -1,3 +1,7 @@
+---
+description: Read when you ask how the translated notices of pull request 287 were checked.
+---
+
 # Notice localization review — 2026-11-03
 
 PR #287, based on dev `054edeff890e12c51804b9e709d6846dd41fb33a`, reviewed and repaired in the isolated `Codync-i18n-287` worktree.

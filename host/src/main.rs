@@ -8,6 +8,7 @@ mod analytics_cli;
 mod api;
 mod ask;
 mod background;
+mod browser;
 mod chat;
 mod cloud_cli;
 mod command_words;
@@ -26,6 +27,7 @@ mod market;
 mod mcp;
 mod network;
 mod network_cli;
+mod opened;
 mod pair_cli;
 mod prompt;
 mod remote;
@@ -36,6 +38,7 @@ mod screen;
 mod send_cli;
 mod service;
 mod store;
+mod test_host;
 mod tui;
 mod update;
 mod usage;
@@ -390,6 +393,13 @@ enum McpServer {
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
     },
+    /// The bot's own browser.
+    Browser {
+        #[arg(long)]
+        bot: String,
+        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        port: u16,
+    },
     /// See and operate this computer's desktop.
     Computer {
         #[arg(long)]
@@ -621,6 +631,7 @@ async fn host_main() -> Result<()> {
         Sub::Mcp { server: McpServer::Connectors { bot, port } } => {
             mcp::serve(bot, port, mcp::Server::Connectors).await
         }
+        Sub::Mcp { server: McpServer::Browser { bot, port } } => mcp::serve(bot, port, mcp::Server::Browser).await,
         Sub::Mcp { server: McpServer::Computer { bot, port } } => mcp::serve(bot, port, mcp::Server::Computer).await,
         Sub::Mcp { server: McpServer::Routines { bot, port } } => mcp::serve(bot, port, mcp::Server::Routines).await,
         Sub::Mcp { server: McpServer::Workflows { bot, port } } => mcp::serve(bot, port, mcp::Server::Workflows).await,
@@ -672,6 +683,12 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     };
     let listener =
         tokio::net::TcpListener::bind((bind, port)).await.with_context(|| format!("binding {bind}:{port}"))?;
+    // Answers at once, `starting` until the API is ready: a slow start (many bots) isn't a host that doesn't answer.
+    // Peer addresses: some settings may only be changed from this computer.
+    let startup = api::Startup::default();
+    let up_since = std::time::Instant::now();
+    let app = startup.router().into_make_service_with_connect_info::<std::net::SocketAddr>();
+    let mut server = tokio::spawn(axum::serve(listener, app).into_future());
     // Logging isn't up yet, so a failure has nowhere to go: `logging::rotate_loop` looks again at once and tells.
     let _ = tokio::task::spawn_blocking(|| logging::rotate(&service::data_dir().join("host.log"))).await?;
     logging::init();
@@ -682,10 +699,15 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
         tracing::warn!(error = format!("{e:#}"), "couldn't refresh Claude Code's status line");
     }
     let (store, host_id, token) = open_store()?;
-    // The port is this host's now, so no older host still reads the records this takes over.
-    store.import_kv()?;
-    write_token_file(&token)?;
     let identity = identity::Identity::load_or_create(&service::data_dir())?;
+    // The port is this host's now, so no older host still reads or writes what this takes over.
+    let progress = startup.clone();
+    let computer = identity.computer_id();
+    let (store, upgraded) = tokio::task::spawn_blocking(move || {
+        upgrade(&store, || progress.upgrading(computer, up_since)).map(|upgraded| (store, upgraded))
+    })
+    .await??;
+    write_token_file(&token)?;
     let login_path = tokio::task::spawn_blocking(backends::hydrate_path).await?;
     // Looked up now, so the first client already reads the real answer.
     git::installed();
@@ -701,23 +723,25 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     let install = tokio::task::spawn_blocking(move || update::install_report(managed)).await?;
     analytics::host_started(&hub, service::started_by_service(), bind.is_loopback(), install);
     analytics::login_path_checked(&hub, login_path, analytics::PathStage::Startup);
+    if let Some((from, took)) = upgraded {
+        analytics::database_upgraded(&hub, from, took);
+    }
     if watchdog::restarted(&service::data_dir()) {
         analytics::capture(&hub, analytics::Event::HostRestartedStuck, serde_json::Map::new());
     }
     watchdog::start(&hub, service::data_dir(), service::started_by_service());
     let agent_checks = background::start(&hub, bind);
     tokio::spawn(commit_identity_upgrade());
+    startup.ready(api::router(hub.clone()));
     tracing::info!(version = env!("CARGO_PKG_VERSION"), %bind, port, "codync-host listening");
-    // Peer addresses: some settings may only be changed from this computer.
-    let app = api::router(hub.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
     // SSE/WebSocket clients can stay connected forever. Stop agents immediately
     // on the signal instead of waiting for those connections to finish.
-    let server = axum::serve(listener, app).into_future();
-    tokio::pin!(server);
     tokio::select! {
-        result = &mut server => result?,
+        result = &mut server => result??,
         () = shutdown_signal() => {},
     }
+    // No new connections while agents stop (the spawned server would keep accepting).
+    server.abort();
     hub.shutdown().await;
     background::stop_agent_checks(agent_checks).await;
     codync_agent::acp::stop_all().await;
@@ -725,6 +749,22 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     tracing::info!("codync-host stopped");
     // A keychain read may still wait on an unlock prompt; dropping the runtime would wait for it.
     std::process::exit(0)
+}
+
+/// Brings an older host's database up to date, `tell`ing the updater that waits for this host first. Answers the schema it had
+/// and how long it took; none when it was up to date.
+fn upgrade(store: &store::Store, tell: impl FnOnce()) -> Result<Option<(i64, Duration)>> {
+    let Some(from) = store.older()? else {
+        store.take_over()?;
+        return Ok(None);
+    };
+    let started = std::time::Instant::now();
+    tell();
+    tracing::info!(from, to = store::SCHEMA, "bringing the database up to date");
+    store.take_over()?;
+    let took = started.elapsed();
+    tracing::info!(from, seconds = took.as_secs(), "the database is up to date");
+    Ok(Some((from, took)))
 }
 
 /// Makes a pending `identity.json` upgrade final once this host has run past the updater's

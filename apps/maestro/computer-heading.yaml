@@ -7,7 +7,7 @@
 # element: 71% across is the chevron's right half on iPhones from 402 to 440 points wide.
 # iPhone only, so an Android shard skips it: Android's heading has no Workflows button (the whole row folds).
 # maestro-run: not in CI: needs a second paired computer, which a CI job's one host can't give.
-#   maestro --device "<simulator udid>" test --include-tags computer-heading apps/maestro
+#   node tools/maestro-run.mjs --flows computer-heading.yaml --phones ios
 appId: com.pokai.Codync.ios.dev
 tags:
   - computer-heading

@@ -227,3 +227,21 @@ async fn agent_models_releases_login_profile_when_discovery_fails() {
 
     let _ = std::fs::remove_dir_all(&shim_root);
 }
+
+/// A restarted host has its vault closed until something opens it: reading the model list of an agent with saved
+/// keys opens it itself, as a bot's start does, rather than failing on the locked vault (#1370).
+#[tokio::test]
+async fn agent_models_opens_the_vault_after_a_restart() {
+    if common::python_missing() {
+        return;
+    }
+    let shim_root = std::env::temp_dir().join(format!("codync-agent-models-vault-{}", uuid::Uuid::new_v4()));
+    let mut host = devin_host(&shim_root, &[]).await;
+    host.call("setAgentEnv", json!({"backend": "devin", "vars": {"E2E_MODEL_TIER": "ultra"}})).await;
+    host.restart(|_| {}).await;
+
+    let catalog = host.call("agentModels", json!({"backend": "devin", "refresh": true})).await;
+    assert_eq!(model_ids(&catalog), vec!["ultra-neon", "ultra-carbon"], "the saved keys reach the agent");
+
+    let _ = std::fs::remove_dir_all(&shim_root);
+}

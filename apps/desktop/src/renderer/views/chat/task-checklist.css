@@ -3,10 +3,10 @@
   /* The composer's column, centered above it. */
   width: calc(100% - 32px);
   max-width: var(--column);
-  margin: 0 auto 6px;
+  margin: 0 auto var(--space-6);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 6px 10px;
+  border-radius: var(--radius-s);
+  padding: var(--space-6) var(--space-10);
   color: var(--secondary);
 }
 .task-checklist-head {
@@ -21,11 +21,11 @@
 }
 .task-checklist-list {
   list-style: none;
-  margin: 6px 0 2px;
+  margin: var(--space-6) 0 var(--space-2);
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
   max-height: 160px;
   overflow-y: auto;
 }

@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useState } from 'react'
 import { CardForm, CardSection, SearchField } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -93,12 +94,12 @@ export function AgentBrings({ backendId, title = 'What the agent brings', mcp, s
     <>
       <CardSection title={title}>
         {rows.filter(([, items]) => items.length > 0).map(([kind, items]) => (
-          <button key={kind} className="agent-brings-row" onClick={() => show(kind)}>
+          <Action key={kind} className="agent-brings-row" onClick={() => show(kind)}>
             <span className="agent-brings-icon"><Icon name={ICONS[kind]} size={13} /></span>
             <Text>{tr(kind)}</Text>
             <span className="agent-brings-count">{items.length}</span>
             <Icon name="chevron.right" size={10} weight="semibold" color="var(--tertiary)" />
-          </button>
+          </Action>
         ))}
       </CardSection>
       {mcpCard}

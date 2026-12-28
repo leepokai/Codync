@@ -207,6 +207,40 @@ private func rosterBot(_ id: String, pinned: Bool = false, lead: Bool = false, h
     #expect(!store.rewinds && !store.hasLibrary && !store.canRename)
 }
 
+@MainActor @Test func onlyAHostThatCanGoWithoutALeadOffersToRemoveIt() throws {
+    let (store, done) = rosterStore([])
+    defer { done() }
+    #expect(!store.supportsLeadRemoval)
+    store.hostVersion = HostVersion(version: VersionMismatch.minHost)
+    #expect(!store.supportsLeadRemoval && store.supportsLeadChoice)
+    store.hostVersion = HostVersion(version: BotStore.removeLeadHost)
+    #expect(store.supportsLeadRemoval)
+}
+
+@MainActor @Test func removingTheLeadKeepsTheOneAnotherAppPicked() async throws {
+    let (store, done) = try rosterStore([rosterBot("a", lead: true), rosterBot("b")])
+    defer { done() }
+    let leads = { store.bots.values.filter(\.lead).map(\.id) }
+    let pickB = { store.bots["a"]?.lead = false; store.bots["b"]?.lead = true }
+    let inMenu = try #require(store.bots["a"])
+    store.connection = .unauthorized("No access") // Every call fails at once.
+    store.removeLead(inMenu)
+    #expect(leads().isEmpty)
+    #expect(await until { leads() == ["a"] }, "a refusal gives the star back")
+
+    store.lastError = nil
+    store.removeLead(inMenu)
+    pickB()
+    #expect(await until { store.lastError != nil })
+    #expect(leads() == ["b"], "a pick that came in before the refusal stays")
+
+    store.lastError = nil
+    store.removeLead(inMenu) // From a menu opened while a still led.
+    #expect(leads() == ["b"])
+    #expect(await until { store.lastError != nil })
+    #expect(leads() == ["b"])
+}
+
 @MainActor @Test func aQueuedMessageTakenBackGoesAtOnceAndComesBackWhenRefused() async throws {
     let (store, done) = rosterStore([])
     defer { done() }
@@ -218,6 +252,19 @@ private func rosterBot(_ id: String, pinned: Bool = false, lead: Bool = false, h
     #expect(store.chat("b").isEmpty)
     #expect(await until { store.chat("b").first?.isQueued == true })
     #expect(store.lastError != nil)
+}
+
+@MainActor @Test func aPressedOptionEntersTheChatOnceTheAgentReadIt() throws {
+    let (store, done) = rosterStore([])
+    defer { done() }
+    let answer = { (status: String) in
+        let data = try JSONDecoder().decode(EntryData.self, from: Data(#"{"text":"Ship","status":"\#(status)","from":"decision"}"#.utf8))
+        return Entry(id: "a", seq: 1, botId: "b", rev: 1, kind: "user", turn: 1, data: data, createdAt: 1, updatedAt: 1)
+    }
+    store.entries["b"] = [try answer("queued")]
+    #expect(store.chat("b").isEmpty)
+    store.entries["b"] = [try answer("sent")]
+    #expect(store.chat("b").map(\.id) == ["a"])
 }
 
 @MainActor @Test func sectionChangesShowAtOnceAndUndoWhenRefused() async throws {

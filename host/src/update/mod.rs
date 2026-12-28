@@ -207,7 +207,7 @@ pub enum Stage {
     NotAllowed,
     /// The release's signed manifest couldn't be found, read or verified.
     Lookup,
-    /// A bot was working.
+    /// A bot was working on something a restart would cut off.
     Busy,
     Download,
     /// The archive's executable couldn't be unpacked, or didn't run as the release's version.
@@ -234,7 +234,7 @@ impl std::fmt::Display for Stage {
         f.write_str(match self {
             Self::NotAllowed => "this host can't update itself",
             Self::Lookup => "looking up the release",
-            Self::Busy => "waiting for the host to be idle",
+            Self::Busy => "waiting for the bots' work",
             Self::Download => "downloading the release",
             Self::Unpack => "unpacking the release",
             Self::Stop => "stopping the running host",
@@ -314,7 +314,7 @@ pub fn set_automatic(enabled: bool) -> Result<Value> {
     if enabled {
         crate::environment::Environment::current().require_release_updates()?;
         install::require_standalone(&executable)?;
-        ensure!(service::installed(), "install the background host service before enabling automatic updates");
+        ensure!(service::installed(), "Install the background service first: run `codync-host install`.");
         service::require_executable(&executable)?;
     }
     write("update-config.json", &Config { automatic: enabled })?;
@@ -330,7 +330,7 @@ async fn check_for(trigger: Option<Trigger>) -> Result<Value> {
     crate::environment::Environment::current().require_release_updates()?;
     let _lock = lock()?;
     let mut state: State = read("update-state.json")?;
-    ensure!(!awaiting_worker(&state), "a host update is starting");
+    ensure!(!awaiting_worker(&state), "An update is already starting.");
     state.checked_at = Some(crate::store::now_ms());
     state.trigger = trigger;
     match release::latest().await {
@@ -423,7 +423,7 @@ pub fn spawn_worker(port: u16, force: bool, target: Option<&str>, trigger: Trigg
     crate::environment::Environment::current().require_release_updates()?;
     let _lock = lock()?;
     let previous: State = read("update-state.json")?;
-    ensure!(!awaiting_worker(&previous), "a host update is already starting");
+    ensure!(!awaiting_worker(&previous), "An update is already starting.");
     let mut state = State {
         phase: "scheduled".into(),
         checked_at: Some(crate::store::now_ms()),
@@ -553,7 +553,7 @@ pub async fn automatic_loop(hub: Arc<Hub>) {
         }
         let enabled = read::<Config>("update-config.json").is_ok_and(|c| c.automatic);
         // A cloud computer's updates come from the cloud (`remote::managed`).
-        if !enabled || hub.busy() || crate::remote::managed::is_managed(&hub.store) {
+        if !enabled || hub.cut_off().is_some() || crate::remote::managed::is_managed(&hub.store) {
             continue;
         }
         if last_check.is_some_and(|at: tokio::time::Instant| at.elapsed() < Duration::from_hours(24)) {

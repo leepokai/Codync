@@ -13,38 +13,41 @@ private struct ComposerList<Rows: View>: View {
                 ScrollView { stack }.scrollIndicators(.hidden)
             }
         }
-        .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .glass(in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
     }
 
     private var stack: some View {
-        VStack(spacing: 0) { rows }.padding(.vertical, 6)
+        VStack(spacing: 0) { rows }.padding(.vertical, Space.s6)
     }
 }
 
-/// A row of a list above the box: its icon, name and what it is; a tap picks it.
+/// A row of a list above the box: its icon, name and what it is, on one line; the app's own words (`own`) show whole.
+/// A tap picks it.
 private struct ComposerListRow<Icon: View>: View {
     let title: String
     let detail: String
+    var own = false
     let pick: () -> Void
     @ViewBuilder let icon: Icon
 
     var body: some View {
         Button(action: pick) {
-            HStack(spacing: 10) {
-                icon.frame(width: 20)
-                Text(title)
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                Text(detail)
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.secondary)
-                    .lineLimit(1)
+            HStack(spacing: Space.s10) {
+                icon.fixedTextSize().frame(width: 20)
+                let name = Text(title).foregroundStyle(Palette.text)
+                let about = Text(detail).foregroundStyle(Palette.secondary)
+                if own {
+                    WrapLayout(spacing: Space.s10, lineSpacing: Space.s2, fill: .greedy) { name; about }
+                } else {
+                    name.lineLimit(1).layoutPriority(1)
+                    about.lineLimit(1)
+                }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .font(.subheadline)
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, Space.s14)
+            .padding(.vertical, Space.s10)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScale())
@@ -74,13 +77,13 @@ struct CommandList: View {
                         .foregroundStyle(Palette.secondary)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 14)
-                        .padding(.top, 8)
-                        .padding(.bottom, 2)
+                        .padding(.horizontal, Space.s14)
+                        .padding(.top, Space.s8)
+                        .padding(.bottom, Space.s2)
                         .accessibilityAddTraits(.isHeader)
                 }
                 ForEach(group.commands) { command in
-                    ComposerListRow(title: command.title, detail: command.detail) {
+                    ComposerListRow(title: command.shownTitle, detail: command.shownDetail, own: command.isOwn) {
                         pick(command)
                     } icon: {
                         CommandIcon(command: command, agentRegistry: agentRegistry, font: .subheadline, size: 17)

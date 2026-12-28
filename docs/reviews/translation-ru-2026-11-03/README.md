@@ -1,3 +1,7 @@
+---
+description: Read when you ask how the Russian translation of pull request 306 was checked.
+---
+
 # Russian translation acceptance — 2026-11-03
 
 PR #306 was integrated with current `dev`, preserving Brazilian Portuguese.

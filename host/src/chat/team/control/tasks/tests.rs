@@ -145,7 +145,7 @@ async fn a_rule_between_two_apps_holds_answers_through_tasks_update_too() {
     let card = hub.add_entry(&Lane::main("b1"), EntryKind::Notice, 1, &data).unwrap().id;
     // X wrote to Y's thread, so X has a task on it.
     let work = Work::Thread { bot: "b1".into(), task: "theirs".into() };
-    let id = create(&hub, &x, "thread_send", &work, "e1", "Message sent").unwrap()["taskId"].clone();
+    let id = create(&hub, &x, "send_message", &work, "e1", "Message sent").unwrap()["taskId"].clone();
     let answer = |option: &str| json!({"taskId": id, "inputResponses": {card.clone(): {"action": "accept", "content": {"option": option}}}});
     let rule = |from: &str, to: &str, level| {
         access::change(&hub.store, |rows| {

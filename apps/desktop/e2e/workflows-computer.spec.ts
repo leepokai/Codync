@@ -49,7 +49,7 @@ test('the Workflows page lists each computer\'s workflows beside the canvas, lik
     // Search in the header finds a workflow by its name and opens it.
     if (before.size) await section(local).locator('.thread-group-rows button.thread-row').filter({ hasNotText: title }).first().click()
     await page.locator('.sidebar-header').getByRole('button', { name: 'Search', exact: true }).click()
-    await page.getByRole('dialog').getByRole('textbox', { name: 'Search', exact: true }).fill(title)
+    await page.getByRole('dialog').getByRole('combobox', { name: 'Search', exact: true }).fill(title)
     await page.keyboard.press('Enter')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(section(local).locator('.thread-group-rows button.thread-row.selected')).toHaveText(title)

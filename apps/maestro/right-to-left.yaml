@@ -1,0 +1,71 @@
+# Arabic reads from the right on the phones (#819), block by block in a reply: its paragraph, list, quote and table start
+# at the right edge, the English paragraph and the code after them at the left (right-to-left-reply.png). The user's own
+# Arabic message and the message box start at the right too, with a skill's capsule in the middle in one piece, and an
+# empty box keeps its placeholder (the other pictures). Typing goes on when the first letter turns the box's direction.
+# Maestro types no Arabic on Android: there the box gets it by Copy on a sent message, and Paste. The phone must already be
+# signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot:
+#   node tools/maestro-run.mjs --flows right-to-left.yaml
+# maestro-run: -e MODE_AGENT="$PWD/host/tests/fixtures/mode_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - composer
+onFlowComplete:
+  - runScript:
+      file: right-to-left.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: right-to-left.js
+- runFlow: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "In English"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: right-to-left-reply
+- runScript:
+    file: right-to-left.js
+    env:
+      SENT: "true"
+- extendedWaitUntil:
+    visible: "استخدم /${output.skill.id} الآن"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: right-to-left-sent
+- tapOn: "Ask .*"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - inputText: "مرحبا"
+      - takeScreenshot: right-to-left-typed
+      # The box kept the focus as it turned: what is typed next goes on in it.
+      - inputText: " بك"
+      - assertVisible: "مرحبا بك"
+      - eraseText
+      - assertVisible: "Ask .*"
+      - inputText: "استخدم /"
+      - tapOn: ${output.skill.name}
+      - inputText: "الآن"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+      - longPressOn: "استخدم /${output.skill.id} الآن"
+      - tapOn: "Copy"
+      # Android's own clipboard preview lies over the box for some seconds.
+      - extendedWaitUntil:
+          notVisible:
+            id: "com.android.systemui:id/clipboard_preview"
+          timeout: 20000
+      - longPressOn: "Ask .*"
+      - tapOn: "Paste"
+- waitForAnimationToEnd
+- takeScreenshot: right-to-left-box
+- eraseText
+- assertVisible: "Ask .*"
+- inputText: "Use this"
+- assertVisible: "Use this"
+- takeScreenshot: right-to-left-english
+- eraseText

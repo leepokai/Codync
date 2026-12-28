@@ -23,7 +23,7 @@ struct BotSandboxNetwork: View {
     private var ports: [Int] { sandbox.localPorts ?? [] }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Space.s14) {
             Text(L10n.tr("Network")).font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary)
             if sandbox.networkPicks {
                 SegmentedChoice(selection: Binding(get: { network }, set: { model.setBotSandbox(bot, SandboxChange(network: $0)) }),
@@ -32,7 +32,7 @@ struct BotSandboxNetwork: View {
             Text(verbatim: sandbox.networkCaption.shown).font(.caption).foregroundStyle(Palette.secondary).lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
             if network == .allowlist {
-                ValueRow("Domains") { IconButton("Add domain", systemImage: "plus") { ask(.domain) }.padding(.vertical, -8) }
+                ValueRow("Domains") { IconButton("Add domain", systemImage: "plus") { ask(.domain) }.padding(.vertical, -Space.s8) }
                 ForEach(domains, id: \.self) { domain in
                     row(domain, icon: "globe", remove: "Remove domain") {
                         model.setBotSandbox(bot, SandboxChange(domains: domains.filter { $0 != domain }))
@@ -40,7 +40,7 @@ struct BotSandboxNetwork: View {
                 }
             }
             if network != .open {
-                ValueRow("Local ports") { IconButton("Add port", systemImage: "plus") { ask(.port) }.padding(.vertical, -8) }
+                ValueRow("Local ports") { IconButton("Add port", systemImage: "plus") { ask(.port) }.padding(.vertical, -Space.s8) }
                 ForEach(ports, id: \.self) { port in
                     row(String(port), icon: "network", remove: "Remove port") {
                         model.setBotSandbox(bot, SandboxChange(localPorts: ports.filter { $0 != port }))
@@ -95,11 +95,11 @@ struct BotSandboxNetwork: View {
     }
 
     private func row(_ name: String, icon: String, remove: String, action: @escaping () -> Void) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             Image(systemName: icon).foregroundStyle(Palette.secondary)
             Text(verbatim: name).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.middle)
-            Spacer(minLength: 4)
-            IconButton(remove, systemImage: "minus.circle", action: action).padding(.vertical, -8)
+            Spacer(minLength: Space.s4)
+            IconButton(remove, systemImage: "minus.circle", action: action).padding(.vertical, -Space.s8)
         }
         .transition(.opacity)
     }

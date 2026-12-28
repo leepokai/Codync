@@ -12,14 +12,14 @@ def call(cid,title,raw,status="completed",kind=None):
     upd(u)
 def turn(rid):
     call("t1","mcp__chat__add_task",{"title":"Fix login redirect","brief":"Keep the return URL across sign-in."},kind="other")
-    call("t2","mcp__chat__tell_thread",{"thread":"nope","text":"Also check the API page."},kind="other")
+    call("t2","mcp__chat__send_message",{"to":"thread:nope","text":"Also check the API page."},kind="other")
     call("t4","mcp__linear__create_issue",{"team":"ENG","title":"Login redirect"},status="failed",kind="other")
     call("t5","mcp__github__create_pull_request",{"title":"Fix login redirect","head":"fix/login","base":"dev","token":"ghp_secret123"},status="pending",kind="other")
     send({"jsonrpc":"2.0","id":900,"method":"session/request_permission","params":{"sessionId":"s1",
         "toolCall":{"toolCallId":"t5","title":"github-create_pull_request: create_pull_request","kind":"other",
             "rawInput":{"title":"Fix login redirect","head":"fix/login","base":"dev","token":"ghp_secret123"}},
         "options":[{"optionId":"allow","name":"Allow once","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]}})
-    answered.wait(120)
+    answered.wait(300)
     upd({"sessionUpdate":"tool_call_update","toolCallId":"t5","status":"completed","content":[{"type":"content","content":{"type":"text","text":"https://github.com/example/app/pull/812"}}]})
     time.sleep(5)
     upd({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Opened the pull request."}})

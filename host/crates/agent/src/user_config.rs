@@ -19,12 +19,12 @@ pub(crate) fn set(env: &mut Vec<(String, String)>, name: &str, value: String) {
     env.push((name.to_owned(), value));
 }
 
-/// Changes OpenCode's inline config for a process started with `env` by `change`, starting from what the process
-/// would have had (from `env`, else this one's, JSONC as OpenCode reads it), or an empty object. An inline config
-/// that isn't a JSON object is left as it is: OpenCode would reject it anyway.
-pub(crate) fn merge_opencode_config(env: &mut Vec<(String, String)>, change: impl FnOnce(&mut Value)) {
-    let theirs = env.iter().find(|(k, _)| k == OPENCODE_CONFIG_CONTENT).map(|(_, v)| v.clone());
-    let theirs = theirs.or_else(|| std::env::var(OPENCODE_CONFIG_CONTENT).ok()).filter(|c| !c.trim().is_empty());
+/// Lays `settings` over the inline config a process started with `env` would have in variable `name` (from `env`, else
+/// this one's, JSONC as OpenCode reads it; none: an empty object). An inline config that isn't a JSON object is left as
+/// it is: its harness would reject it anyway.
+pub(crate) fn merge_inline_config(env: &mut Vec<(String, String)>, name: &str, settings: &Value) {
+    let theirs = env.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
+    let theirs = theirs.or_else(|| std::env::var(name).ok()).filter(|c| !c.trim().is_empty());
     let mut config = match theirs {
         None => Value::Object(serde_json::Map::new()),
         Some(c) => match parse_json(&c) {
@@ -32,8 +32,20 @@ pub(crate) fn merge_opencode_config(env: &mut Vec<(String, String)>, change: imp
             _ => return,
         },
     };
-    change(&mut config);
-    set(env, OPENCODE_CONFIG_CONTENT, config.to_string());
+    overlay(&mut config, settings);
+    set(env, name, config.to_string());
+}
+
+/// Lays `settings` over `target`, object by object, keeping the rest of it.
+pub(crate) fn overlay(target: &mut Value, settings: &Value) {
+    match (target, settings) {
+        (Value::Object(target), Value::Object(settings)) => {
+            for (key, value) in settings {
+                overlay(target.entry(key.clone()).or_insert(Value::Null), value);
+            }
+        }
+        (target, value) => *target = value.clone(),
+    }
 }
 
 /// A JSON (or JSONC) settings file; none when it's missing or unreadable, which leaves the agent's default.

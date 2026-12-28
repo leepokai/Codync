@@ -1,0 +1,27 @@
+name: Android e2e nightly
+
+# Runs android-e2e.yml from `dev` on dev's code every night. A schedule only starts from the default branch (`main`),
+# whose android-e2e.yml is the last release's: run on dev's checkout, it called dev's scripts the way they were called
+# then, and every emulator job failed before its first flow once one took a new argument (2026-12-23). So this small
+# file is on both branches and calls dev's (docs/guides/test-stack/ci-jobs.md#the-nightly-runs). Keep it identical on both.
+on:
+  schedule:
+    - cron: "0 19 * * *" # 03:00 in Taiwan, with the other nightly suites
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    # A called workflow's jobs get at most what the caller grants: one asking for more (`final` posts a status on pull
+    # requests) fails the whole run at startup, with no job.
+    permissions:
+      contents: read
+      statuses: write
+      pull-requests: write
+    uses: leepokai/Codync/.github/workflows/android-e2e.yml@dev
+    with:
+      ref: dev
+    secrets:
+      CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}

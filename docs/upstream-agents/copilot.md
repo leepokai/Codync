@@ -1,3 +1,7 @@
+---
+description: Read when a bot on GitHub Copilot CLI misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # GitHub Copilot CLI
 
 Rules: [README](README.md).

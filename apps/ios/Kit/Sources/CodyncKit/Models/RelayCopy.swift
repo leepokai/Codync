@@ -40,12 +40,11 @@ public enum RelayCopy {
         }
     }
 
-    /// The short suffix after a bot count: ` · Cloudflare` or ` · Private relay (host)`.
-    public static func detailSuffix(route: HostRoute?, cloud: URL?) -> String {
+    /// The route after a bot count in Computer management.
+    public static func routeLabel(_ route: HostRoute, cloud: URL?) -> String {
         switch route {
-        case .direct: " · Wi-Fi/Tailscale"
-        case .relay: host(of: cloud).map { " · Private relay (\($0))" } ?? " · Cloudflare"
-        case nil: ""
+        case .direct: "Wi-Fi/Tailscale"
+        case .relay: host(of: cloud).map { "Private relay (\($0))" } ?? "Cloudflare"
         }
     }
 

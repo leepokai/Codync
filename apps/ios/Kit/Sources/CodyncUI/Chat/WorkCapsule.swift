@@ -17,15 +17,15 @@ struct WorkCapsule: View {
     }
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             Button(action: open) {
-                HStack(spacing: 8) {
+                HStack(spacing: Space.s8) {
                     WorkMark(status: mark)
                     Text(work.capsuleLabel())
                         .font(.subheadline)
                         .foregroundStyle(Palette.text)
                         .lineLimit(1)
-                    if let since = work.solo?.startedAt {
+                    if let since = work.capsuleSince {
                         Text(Date(milliseconds: since), style: .timer)
                             .font(.footnote.monospacedDigit())
                             .foregroundStyle(Palette.tertiary)
@@ -44,10 +44,10 @@ struct WorkCapsule: View {
                 }
             }
         }
-        .padding(.leading, 14)
-        .padding(.trailing, work.stoppable == nil ? 14 : 2)
+        .padding(.leading, Space.s14)
+        .padding(.trailing, work.stoppable == nil ? Space.s14 : Space.s2)
         .glass(in: Capsule())
-        .padding(.horizontal, 16)
+        .padding(.horizontal, Space.s16)
         .stopWorkDialog(isPresented: $confirmingStop) {
             if let stopping { model.stopWork(botId, task: stopping) }
         }

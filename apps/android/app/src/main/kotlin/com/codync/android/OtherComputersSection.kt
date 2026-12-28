@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,10 +22,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.BotComputerChange
+import com.codync.android.core.BotComputers
 import com.codync.android.core.LinkState
 import com.codync.android.core.OtherComputer
 import com.codync.android.core.OtherComputersState
 import com.codync.android.core.RemoteJob
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -72,15 +73,15 @@ import kotlinx.coroutines.launch
                 when (now) {
                     OtherComputersState.Loading, OtherComputersState.Unsupported ->
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Spinner(20.dp) }
-                    is OtherComputersState.Failed -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(now.message, Modifier.weight(1f), style = Type.subheadline, color = Palette.danger)
+                    is OtherComputersState.Failed -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+                        Text(tr(now.message), Modifier.weight(1f), style = Type.subheadline, color = Palette.danger)
                         IconButton("Try again", "arrow.clockwise") { scope.launch { read() } }
                     }
                     is OtherComputersState.Loaded -> when {
-                        !now.computers.inNetwork -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        !now.computers.inNetwork -> Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
                             Text(tr("Add this computer to a network to let its bots work on other computers."), style = Type.subheadline, color = Palette.secondary)
                             if (state.network != null) SecondaryButton({ showingNetwork = true }) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                                     Symbol("codync.network", size = 16.dp)
                                     Text(tr("Network"))
                                 }
@@ -88,10 +89,10 @@ import kotlinx.coroutines.launch
                         }
                         now.computers.computers.isEmpty() ->
                             Text(tr("No other computers in this computer's networks yet."), style = Type.subheadline, color = Palette.secondary)
-                        else -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        else -> Column(verticalArrangement = Arrangement.spacedBy(Space.s16)) {
                             // Keyed by name: a row's prompt and its typed folder stay with its computer when the list changes.
                             for (computer in now.computers.computers) key(computer.computer) {
-                                OtherComputerRow(computer, change = { change(it, computer.computer) }, stop = { stop(it, computer.computer) })
+                                OtherComputerRow(computer, cloudWarning(now.computers, state), change = { change(it, computer.computer) }, stop = { stop(it, computer.computer) })
                             }
                         }
                     }
@@ -100,4 +101,16 @@ import kotlinx.coroutines.launch
         }
     }
     state.network?.let { view -> CodyncSheet(showingNetwork, { showingNetwork = false }) { NetworkSheet(view, store) } }
+}
+
+/** What to know before a bot of a cloud computer gets access to another one, in the words of that computer's own Allow
+ *  card; null on the user's own computer. */
+@Composable private fun cloudWarning(computers: BotComputers, state: AppState): String? {
+    val hosting = state.cloudHosting
+    if (!computers.cloud && hosting == null) return null
+    val provider = hosting?.providerName
+        ?: return fill(tr("{computer} is a cloud computer. Its provider could use this access too, not only your bot: allow it only if you trust them."),
+            "computer" to state.hostName)
+    return fill(tr("{computer} is a cloud computer at {provider}. {provider} could use this access too, not only your bot: allow it only if you trust them."),
+        "computer" to state.hostName, "provider" to provider)
 }

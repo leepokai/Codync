@@ -52,8 +52,8 @@ struct SettingsView: View {
             }
 
             CardSection(footer: "Which features you use, never your messages, code or files. Helps us spot bugs sooner and make Codync better for you.") {
-                HStack(spacing: 4) {
-                    Text(L10n.tr("Share usage analytics")).lineLimit(1).layoutPriority(1)
+                HStack(spacing: Space.s4) {
+                    Text(L10n.tr("Share usage analytics")).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                     IconButton("About usage analytics", systemImage: "info.circle") { aboutAnalytics = true }
                     Toggle(isOn: Binding(get: { analyticsEnabled }, set: { Analytics.shared.setEnabled($0) })) { EmptyView() }
                         .toggleStyle(.codync)

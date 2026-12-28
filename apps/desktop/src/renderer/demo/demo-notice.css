@@ -4,7 +4,7 @@
   left: 50%;
   bottom: 28px;
   z-index: 10000;
-  padding: 10px 16px;
+  padding: var(--space-10) var(--space-16);
   border-radius: var(--radius-pill);
   background: var(--sheet);
   box-shadow: var(--shadow-l);

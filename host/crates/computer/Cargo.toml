@@ -12,7 +12,7 @@ publish = false
 
 [features]
 # GNOME's and KDE's screen-sharing portals and the input sent through them: only for the program that holds the session.
-portal = ["dep:ashpd", "dep:futures-util"]
+portal = ["dep:ashpd"]
 
 [dependencies]
 anyhow = "1.0.104"
@@ -23,8 +23,14 @@ tracing = "0.1.44"
 [target.'cfg(target_os = "linux")'.dependencies]
 ashpd = { version = "0.13", default-features = false, features = ["tokio", "remote_desktop", "screencast"], optional = true }
 atspi = { version = "0.30", default-features = false, features = ["proxies", "connection", "tokio"] }
-futures-util = { version = "0.3", optional = true }
+futures-util = "0.3"
+# Which window has the keyboard, and whose it is (X-Resource).
+x11rb = { version = "0.14", features = ["res"] }
 zbus = { version = "5", default-features = false, features = ["tokio"] }
+
+[dev-dependencies]
+# The accessibility reader's rules, which every system's tests run.
+futures-util = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 uuid = { version = "1.26.1", features = ["v4"] }

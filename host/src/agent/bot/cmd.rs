@@ -7,15 +7,6 @@ use anyhow::Result;
 use serde_json::Value;
 use std::sync::Arc;
 
-/// Who started a bot's new session (`Cmd::NewSession`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StartedBy {
-    /// The user, from the bot's menu or `/new`: the chat gets its *New session* divider.
-    User,
-    /// A group member's group chat that took its most turns (`chat::group::chats`): nobody reads that chat.
-    Rollover,
-}
-
 /// Why a bot's connectors' tools are asked for again (`Cmd::RefreshTools`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refresh {
@@ -50,8 +41,6 @@ pub enum Cmd {
     WorkflowStop {
         step_id: String,
     },
-    /// One of the bot's tasks looks stuck (`chat::work::watch`): a turn in its chat to look at it.
-    Watchdog(crate::chat::work::Stuck),
     /// The user wrote in the bot's chat.
     Send {
         lane: Lane,
@@ -77,10 +66,9 @@ pub enum Cmd {
         ask: super::RecallAsk,
         reply: tokio::sync::oneshot::Sender<std::result::Result<super::Recalled, super::RecallRefused>>,
     },
-    /// How a request this bot sent came out: a turn of its own, with any others that arrive meanwhile.
-    BotReply(crate::chat::team::BotReply),
-    /// Conclusions of its conversations wait for the bot's chat (`team::conclusion`): a turn of their own, never held.
-    Conclusions,
+    /// Records of the bot's chat should be read at once (`team::conclusion`): a turn of their own, never held, unless
+    /// another reads them first.
+    Records,
     /// A turn the host starts in the bot's own chat, with no message of the user's (the lead opening a call): its
     /// reply is that call's (`chat::calls`).
     Prompt {
@@ -117,12 +105,13 @@ pub enum Cmd {
         data: Value,
         reply: super::Handover<String>,
     },
-    /// Its turn in a group's room turn.
-    Group(GroupTurn),
-    /// The group's room turns stopped: drop its queued turns, stop a running one.
-    CancelGroup {
-        chat: String,
-    },
+    /// Its turn on its page.
+    Group(Box<GroupTurn>),
+    /// The user stopped its page.
+    CancelGroup,
+    /// The page's round of this number is over (`chat::rounds`): its side's session ends with it, and the next round
+    /// starts a new one.
+    RoundOver(i64),
     /// Stop everything the bot does and has waiting ([`Hub::stop_bot`]). `seen`: the newest entry of its chat as Stop
     /// was pressed, so a message saved by then and still on its way here stops too, and one sent after it doesn't.
     Stop {
@@ -136,6 +125,11 @@ pub enum Cmd {
     /// A thread's task ended or was set aside (`work::task_over`): its open choice card in its bot's chat goes
     /// unanswered.
     TaskOver,
+    /// A rewind of its bot's chat took back the thread's choice cards there (`ids`): they no longer wait on the user
+    /// (#847).
+    CardsTakenBack {
+        ids: Vec<String>,
+    },
     /// A `request_decision` call (`chat::decision`): its card in the turn's chat, open until the user answers;
     /// `reply` gets the card's id once it is up.
     Ask {
@@ -178,8 +172,8 @@ pub enum Cmd {
     CardSettled {
         entry_id: String,
     },
-    /// The bot's main session starts over: who asked decides whether the chat shows it.
-    NewSession(StartedBy),
+    /// The bot's main session starts over.
+    NewSession,
     /// The user rewound the chat to their message `entry_id` (`rewind`), with the bot's folder when `folder`. The
     /// reply carries the message's text for their message box.
     Rewind {
@@ -195,6 +189,8 @@ pub enum Cmd {
     Reconfigure(Box<BotConfig>),
     /// The user wants the bot's own agent again (`switchBack`).
     SwitchBack,
+    /// *Stop and apply now* (`applyModeNow`): the running turn stops and goes on in the mode the user picked.
+    ApplyMode,
     /// A voice call ended (`chat::calls`): its replies show in the chat again, and dreaming reads it.
     CallEnded {
         call: String,
@@ -210,21 +206,19 @@ pub enum Cmd {
 pub(super) enum Queued {
     FollowUp(String),
     WorkflowStep(String),
-    Watchdog(crate::chat::work::Stuck),
     User {
         lane: Lane,
         entry_id: String,
         text: String,
     },
-    BotReply(crate::chat::team::BotReply),
-    Conclusions,
+    Records,
     Prompt {
         text: String,
         call: Option<String>,
     },
     /// A rebase the host decided on (`rebase`): the threshold's at a turn's end, or the condition's.
     Rebase(super::rebase::Rebase),
-    Group(GroupTurn),
+    Group(Box<GroupTurn>),
 }
 
 /// A turn the host starts in the bot's own chat, with no message of the user's.
@@ -236,13 +230,9 @@ pub(super) enum HostTurn {
     /// A follow-up the bot set for itself (`Cmd::FollowUp`): alerts like a reply, unless it had nothing to say,
     /// and is resumed after a restart as the follow-up it is.
     FollowUp,
-    /// The watchdog's look at a task that seems stuck (`Cmd::Watchdog`): the bot acts on it, which alerts like a
-    /// reply, or passes. A restart doesn't resume it: the next look asks again if the task still seems stuck.
-    Watchdog,
-    /// The conclusions of the bot's conversations (`Cmd::Conclusions`): the bot carries on with them, which alerts like a
-    /// reply. A restart doesn't resume it: they wait in the store until it read them. `work`: one carries a report of
-    /// the bot's own work, which alerts as a report the user waits for.
-    Conclusions { work: bool },
+    /// What came of the bot's talks and work (`Cmd::Records`): the bot carries on with it, which alerts like a reply.
+    /// `work`: some of it is of the bot's own work, which alerts as a report the user waits for.
+    Records { work: bool },
     /// One the agent began by itself in the bot's chat (`background_tasks`): about work it left in the background, or
     /// a message from another of the user's sessions. Alerts like a reply, unless it had nothing to say. No prompt to
     /// resume it with.
@@ -253,8 +243,8 @@ impl HostTurn {
     /// Whether a host restart in the middle of it resumes it.
     pub(super) fn resumed(self) -> bool {
         match self {
-            Self::Opening | Self::Watchdog | Self::Conclusions { .. } | Self::Own => false,
-            Self::FollowUp => true,
+            Self::Opening | Self::Own => false,
+            Self::FollowUp | Self::Records { .. } => true,
         }
     }
 
@@ -262,16 +252,15 @@ impl HostTurn {
     pub(super) fn alerts(self) -> bool {
         match self {
             Self::Opening => false,
-            Self::FollowUp | Self::Watchdog | Self::Conclusions { .. } | Self::Own => true,
+            Self::FollowUp | Self::Records { .. } | Self::Own => true,
         }
     }
 
     /// What `turn_finished` reports as its source.
     pub(super) fn source(self) -> TurnSource {
         match self {
-            Self::Opening | Self::Conclusions { .. } => TurnSource::Host,
+            Self::Opening | Self::Records { .. } => TurnSource::Host,
             Self::FollowUp => TurnSource::FollowUp,
-            Self::Watchdog => TurnSource::Watchdog,
             Self::Own => TurnSource::Agent,
         }
     }

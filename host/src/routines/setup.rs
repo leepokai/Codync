@@ -166,21 +166,22 @@ pub(super) fn lets_fire(routine: &mut Routine, now: i64) -> bool {
 
 /// The notice a run that left its routine waiting posts, and its alert.
 pub(super) fn notice(need: &Need) -> String {
-    let name = crate::agent::fallback::name(&need.agent);
-    format!("Routine paused: {}. It runs again once {name} works.", what_it_needs(need))
+    let agent = crate::agent::fallback::name(&need.agent);
+    match need.setup {
+        Setup::SignIn => format!("Routine paused: {agent} needs you to sign in. It runs again once you have."),
+        Setup::Install => {
+            format!("Routine paused: {agent} isn't installed on this computer. It runs again once it is.")
+        }
+    }
 }
 
 /// The quiet notice of a delivery that failed the same way while its routine already waits: it carries the retry
 /// of that delivery, without telling the user again.
 pub(super) fn waiting_notice(need: &Need) -> String {
-    format!("Routine could not finish: {}.", what_it_needs(need))
-}
-
-fn what_it_needs(need: &Need) -> String {
-    let name = crate::agent::fallback::name(&need.agent);
+    let agent = crate::agent::fallback::name(&need.agent);
     match need.setup {
-        Setup::SignIn => format!("{name} needs you to sign in"),
-        Setup::Install => format!("{name} isn't installed on this computer"),
+        Setup::SignIn => format!("Routine could not finish: {agent} needs you to sign in."),
+        Setup::Install => format!("Routine could not finish: {agent} isn't installed on this computer."),
     }
 }
 
@@ -379,9 +380,6 @@ mod tests {
         assert_eq!(Setup::of(&signed_out), Some(Setup::SignIn));
         assert_eq!(Setup::of(&Failure::error(FailureKind::NotSetUp, "Codex isn't set up")), Some(Setup::Install));
         assert_eq!(Setup::of(&Failure::error(FailureKind::Exited, "agent process exited")), None);
-        assert_eq!(
-            notice(&need()),
-            "Routine paused: Claude Code needs you to sign in. It runs again once Claude Code works."
-        );
+        assert_eq!(notice(&need()), "Routine paused: Claude Code needs you to sign in. It runs again once you have.");
     }
 }

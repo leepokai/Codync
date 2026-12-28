@@ -91,7 +91,7 @@ struct MemoryNoteEditor: View {
     private var footer: String {
         file == "MEMORY.md"
             ? L10n.tr("Lines you delete are forgotten: neither the bot nor dreaming writes them back.")
-            : L10n.fill(L10n.tr("{count} / 2,000 tokens"), ["count": tokens.formatted()])
+            : L10n.fill(L10n.tr("{count} / 2,000 tokens"), ["count": AppFormat.number(tokens)])
     }
 
     /// The file as it is now, with what to do about the draft.
@@ -101,7 +101,7 @@ struct MemoryNoteEditor: View {
                 .font(.footnote.monospaced())
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 12) {
+            HStack(spacing: Space.s12) {
                 Button(L10n.tr("Use theirs")) { Task { await read() } }
                     .buttonStyle(.secondary)
                 Button(L10n.tr("Save mine")) { save(over: conflict.hash) }
@@ -178,10 +178,10 @@ struct MemoryHistoryView: View {
     }
 
     private func row(_ version: MemoryFileVersion, current: String?) -> some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: Space.s8) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(who(version))
-                Text(Date(milliseconds: version.at).formatted(.relative(presentation: .named)))
+                Text(AppFormat.ago(Date(milliseconds: version.at)))
                     .font(.caption).foregroundStyle(Palette.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -193,7 +193,7 @@ struct MemoryHistoryView: View {
                 .disabled(memory.busy)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Space.s4)
     }
 
     private func who(_ version: MemoryFileVersion) -> String {

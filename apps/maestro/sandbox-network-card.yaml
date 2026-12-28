@@ -22,9 +22,10 @@ onFlowComplete:
           file: bot-sandbox.js
           env:
             ASK: "asked.invalid"
+      # The card comes once the bot's agent has started, which took GitHub's busy Mac up to 36 s.
       - extendedWaitUntil:
           visible: "${output.bot.name} wants to connect to asked.invalid"
-          timeout: 30000
+          timeout: 90000
       - assertVisible: ".*Not on its allowlist"
       - assertVisible: "Allow once"
       - assertVisible: "Allow for this conversation"

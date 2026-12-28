@@ -83,9 +83,9 @@ impl DevServer {
     pub fn key_hints(&self) -> Vec<&'static str> {
         let mut keys = vec!["↑↓ select"];
         if self.opens() {
-            keys.extend(["enter open", "c copy"]);
+            keys.extend(["↵ open", "c copy"]);
         } else if self.managed {
-            keys.push("enter logs");
+            keys.push("↵ logs");
         }
         if self.managed {
             keys.push("l logs");
@@ -330,19 +330,16 @@ mod tests {
         let keys = |server: &DevServer| server.key_hints().join(" · ");
         assert_eq!(
             keys(&server(Status::Running, Some(1))),
-            "↑↓ select · enter open · c copy · l logs · r restart · s stop · esc close"
+            "↑↓ select · ↵ open · c copy · l logs · r restart · s stop · esc close"
         );
         assert_eq!(
             keys(&server(Status::Running, None)),
-            "↑↓ select · enter logs · l logs · r restart · s stop · esc close"
+            "↑↓ select · ↵ logs · l logs · r restart · s stop · esc close"
         );
-        assert_eq!(keys(&server(Status::Starting, None)), "↑↓ select · enter logs · l logs · s stop · esc close");
-        assert_eq!(
-            keys(&server(Status::Failed, None)),
-            "↑↓ select · enter logs · l logs · r start · x remove · esc close"
-        );
+        assert_eq!(keys(&server(Status::Starting, None)), "↑↓ select · ↵ logs · l logs · s stop · esc close");
+        assert_eq!(keys(&server(Status::Failed, None)), "↑↓ select · ↵ logs · l logs · r start · x remove · esc close");
         let shell = DevServer { managed: false, ..server(Status::Running, Some(1)) };
-        assert_eq!(keys(&shell), "↑↓ select · enter open · c copy · s stop · esc close");
+        assert_eq!(keys(&shell), "↑↓ select · ↵ open · c copy · s stop · esc close");
     }
 
     #[test]

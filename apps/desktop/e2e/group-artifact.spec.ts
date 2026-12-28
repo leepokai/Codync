@@ -1,7 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { join, resolve } from 'node:path'
-import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, openDetails, rosterRow } from './sandbox.ts'
+import { api, artifactBot, attach, openDetails, rosterRow } from './sandbox.ts'
 
 type Entry = { id: string; kind: string; data: { author?: string; text?: string; artifact?: { id: string }; files?: { id: string; name: string }[]; replyTo?: { artifact?: string } } }
 
@@ -18,10 +16,7 @@ test('a member bot shares a file and an artifact in a group', async () => {
   const groupName = `Group room ${stamp}`
   const ids: string[] = []
   try {
-    const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/artifact_agent.py')
-    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-      name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false,
-    })
+    const bot = await artifactBot(page, name)
     ids.push(bot.id)
     const { bot: group } = await api<{ bot: { id: string } }>(page, 'createBot', { name: groupName, kind: 'group', members: [bot.id] })
     ids.push(group.id)
@@ -45,10 +40,15 @@ test('a member bot shares a file and an artifact in a group', async () => {
     const layer = page.locator('.artifact-layer')
     await card.click()
     await expect(layer.locator('iframe').contentFrame().locator('h1')).toHaveText('Weekly report')
+    const unfold = layer.getByRole('button', { name: 'Message about “Weekly report”', exact: true })
     const composer = layer.locator('.composer .composer-input')
-    await composer.click()
+    await unfold.click()
+    await expect(composer).toBeFocused()
     await composer.fill('looks good')
     await composer.press('Enter')
+    // Sent, the box folds away: the page shows whole while the bot works on it.
+    await expect(composer).toHaveCount(0)
+    await expect(unfold).toBeVisible()
     await expect.poll(async () => (await history(page, group.id)).find((e) => e.data.text === 'looks good')?.data.replyTo?.artifact).toBe(artifactId)
     await layer.getByRole('button', { name: 'Close artifact', exact: true }).click()
     await expect(layer).toBeHidden()
@@ -58,9 +58,9 @@ test('a member bot shares a file and an artifact in a group', async () => {
     const panel = await openDetails(page, 'Library')
     await panel.locator('.library-row-open', { hasText: 'Weekly report' }).click()
     await expect(layer.locator('iframe').contentFrame().locator('h1')).toHaveText('Weekly report')
-    await layer.locator('.composer .composer-input').click()
-    await layer.locator('.composer .composer-input').fill('tighten it')
-    await layer.locator('.composer .composer-input').press('Enter')
+    await unfold.click()
+    await composer.fill('tighten it')
+    await composer.press('Enter')
     await expect.poll(async () => (await history(page, bot.id)).find((e) => e.data.text === 'tighten it')?.data.replyTo?.artifact).toBe(artifactId)
     await layer.getByRole('button', { name: 'Close artifact', exact: true }).click()
   } finally {

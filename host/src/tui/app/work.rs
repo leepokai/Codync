@@ -34,6 +34,8 @@ pub fn word(status: WorkStatus) -> &'static str {
 pub enum Source {
     /// A run of one of the bot's routines.
     Routine,
+    /// Another bot asked for it, on a host before 2.63.0 (a later one makes no task of a request).
+    Request,
 }
 
 /// How a thread is approved (its row's `permissions`): the mode it works in on the agent and login it runs on (its
@@ -42,6 +44,8 @@ pub enum Source {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Permissions {
     pub mode: Option<String>,
+    /// Its running turn works in `mode` while another one, picked since, waits for the next.
+    pub waits: Option<super::permissions::ModeWaits>,
     pub own: bool,
     pub fast: bool,
     /// `None`: a host before it, or none to show.
@@ -51,12 +55,18 @@ pub struct Permissions {
 }
 
 impl Permissions {
+    /// The mode picked for it: the one that waits, else the one it works in.
+    pub fn picked(&self) -> Option<&str> {
+        self.waits.as_ref().map_or(self.mode.as_deref(), |waits| waits.next.as_deref())
+    }
+
     /// From a work row `v`; none from a host before them.
     fn parse(v: &Value) -> Option<Self> {
         let p = v["permissions"].as_object()?;
         let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
         Some(Self {
             mode: p.get("mode").and_then(text),
+            waits: p.get("waits").and_then(super::permissions::ModeWaits::parse),
             own: p.get("own").is_some_and(|own| own == true),
             fast: v["fastMode"] == true,
             compaction: serde_json::from_value(v["compaction"].clone()).ok().flatten(),
@@ -82,7 +92,11 @@ pub struct WorkTask {
     pub wait_agent: Option<String>,
     /// It gave way to another task once, and starts again from its brief.
     pub cut_in: bool,
+    /// How often something was said about it since it was handed out.
+    pub later: usize,
     pub started_at: Option<i64>,
+    /// Since when it does what `activity` says; none while nothing of it runs, and from an older host.
+    pub active_since: Option<i64>,
     pub ended_at: Option<i64>,
     /// What its thread reported, or why it failed.
     pub result: String,
@@ -241,15 +255,16 @@ fn remote_folder(v: &Value) -> Option<Folder> {
 }
 
 /// A task's `background`, as its capsule says it: what the one piece does, or the names of several; none while nothing
-/// runs there.
+/// runs there. Work its agent gives no name has the host's words for one.
 fn background(v: &Value) -> Option<(String, i64)> {
     let tasks: Vec<&Value> = v.as_array()?.iter().filter(|t| t["id"].is_string()).collect();
     let first = tasks.first()?;
     let words = |key: &str, t: &Value| t[key].as_str().filter(|w| !w.is_empty()).map(str::to_owned);
+    let name = |t: &Value| words("name", t).map(|name| tr(&name).into_owned());
     let text = if let [one] = tasks.as_slice() {
-        [words("name", one), words("activity", one)].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+        [name(one), words("activity", one)].into_iter().flatten().collect::<Vec<_>>().join(" · ")
     } else {
-        tasks.iter().filter_map(|t| words("name", t)).collect::<Vec<_>>().join(", ")
+        tasks.iter().filter_map(|t| name(t)).collect::<Vec<_>>().join(", ")
     };
     Some((text, first["startedAt"].as_i64().unwrap_or_default()))
 }
@@ -277,11 +292,14 @@ impl WorkTask {
             wait: Wait::deserialize(&v["wait"]).ok(),
             wait_agent: v["wait"]["agent"].as_str().filter(|a| !a.is_empty()).map(str::to_owned),
             cut_in: v["cutIn"] == true,
+            later: v["later"].as_u64().and_then(|n| usize::try_from(n).ok()).unwrap_or_default(),
             started_at: v["startedAt"].as_i64(),
+            active_since: v["activeSince"].as_i64(),
             ended_at: v["endedAt"].as_i64(),
             result: text("result"),
             source: match v["source"]["kind"].as_str() {
                 Some("routine") => Some(Source::Routine),
+                Some("request") => Some(Source::Request),
                 _ => None,
             },
             branch: v["worktree"]["branch"].as_str().filter(|b| !b.is_empty()).map(str::to_owned),
@@ -386,7 +404,7 @@ impl WorkTask {
                 None if !self.activity.is_empty() => tr(&self.activity).into_owned(),
                 None => tr(word(WorkStatus::Working)).into_owned(),
             },
-            WorkStatus::Failed | WorkStatus::Stopped if !self.result.is_empty() => self.result.clone(),
+            WorkStatus::Failed | WorkStatus::Stopped if !self.result.is_empty() => tr(&self.result).into_owned(),
             WorkStatus::Done if self.plan_open => tr(PLAN_OPEN_LINE).into_owned(),
             status => tr(word(status)).into_owned(),
         }
@@ -405,7 +423,18 @@ impl WorkTask {
     /// Try again is offered on a task that failed or was stopped, unless another bot asked for it: that bot has
     /// its answer already. A routine's task runs the routine again.
     pub fn can_retry(&self) -> bool {
-        matches!(self.status, WorkStatus::Failed | WorkStatus::Stopped)
+        matches!(self.status, WorkStatus::Failed | WorkStatus::Stopped) && self.source != Some(Source::Request)
+    }
+
+    /// The user may rename it (`renameWork`): any thread but another bot's request, whose owner named it. A routine's
+    /// run only where the host's routine runs take messages (`hello.routineRunsTalk`): an older host refuses to rename
+    /// one.
+    pub fn can_rename(&self, routine_runs_talk: bool) -> bool {
+        match self.source {
+            Some(Source::Routine) => routine_runs_talk,
+            Some(Source::Request) => false,
+            None => true,
+        }
     }
 
     /// A thread has it and it may give way to a task that cuts in: only work the bot added that holds a seat. A
@@ -579,7 +608,8 @@ impl<'a> Sections<'a> {
 #[derive(PartialEq, Eq, Debug)]
 pub struct Background {
     pub what: String,
-    /// When the one working task began; none when the line counts tasks.
+    /// Since when the one working task does `what` (not the task's whole time); none while nothing of it runs, and
+    /// when the line counts tasks.
     pub since: Option<i64>,
     pub needs_you: bool,
     /// The one task a thread has, which `X` stops; none with no such task or several.
@@ -606,11 +636,20 @@ impl Background {
             Some(one) if waiting == 0 => {
                 let said = one.phase.or_else(|| Some(one.activity.as_str()).filter(|a| !a.is_empty()));
                 let what = said.map_or_else(|| one.title.clone(), |said| tr(said).into_owned());
-                Self { what, since: one.started_at, needs_you, stops }
+                Self { what, since: one.active_since, needs_you, stops }
             }
             _ => Self { what: counts(work), since: None, needs_you, stops },
         })
     }
+}
+
+/// The choice card a thread waits on: its task's card (`card`) among what it put in its bot's chat (`shared`), else the
+/// latest of its own transcript's (`own`, a plan thread's), while it is pending; a card taken back or answered is none
+/// (the desktop's `waitingCard`). The agent goes on after `request_decision`, so its page draws it last.
+pub fn waiting_card<'a>(own: &[&'a Entry], shared: &[&'a Entry], card: Option<&str>) -> Option<&'a Entry> {
+    let waits = |e: &&Entry| e.kind == Kind::Decision && e.pending() && e.data["removed"] != true;
+    card.and_then(|id| shared.iter().copied().find(|e| e.id == id && waits(e)))
+        .or_else(|| own.iter().copied().rfind(waits))
 }
 
 /// Whether the chat entry `e`, which a thread put in its bot's chat, is one its thread's page shows (`App::shared`): a
@@ -766,6 +805,7 @@ mod tests {
         };
         let source = |source: Value| with("working", json!({"source": source})).source;
         assert_eq!(source(json!({"kind": "routine", "id": "r1"})), Some(Source::Routine));
+        assert_eq!(source(json!({"kind": "request", "id": "mika"})), Some(Source::Request));
         assert_eq!(
             (source(Value::Null), source(json!({"kind": "webhook"}))),
             (None, None),
@@ -786,12 +826,14 @@ mod tests {
         assert_eq!(branch(Value::Null), None);
 
         let routine = json!({"source": {"kind": "routine", "id": "r1"}});
+        let request = json!({"source": {"kind": "request", "id": "mika"}});
         let retries = |status: &str, more: &Value| with(status, more.clone()).can_retry();
         assert!(retries("failed", &Value::Null) && retries("stopped", &routine), "a routine's task runs it again");
+        assert!(!retries("failed", &request), "the asking bot has its answer");
         assert!(!retries("done", &Value::Null) && !retries("working", &Value::Null));
         let gives = |status: &str, more: &Value| with(status, more.clone()).gives_way();
         assert!(gives("working", &Value::Null) && gives("needsYou", &Value::Null));
-        assert!(!gives("working", &routine) && !gives("waiting", &Value::Null));
+        assert!(!gives("working", &routine) && !gives("working", &request) && !gives("waiting", &Value::Null));
 
         // Cutting in needs every thread busy, a task that gives way, and a first in line a freed thread would start.
         let boxed = |tasks: Vec<Value>| WorkTask::list(&Value::Array(tasks));
@@ -866,8 +908,11 @@ mod tests {
         let mut one = task("a", "working");
         one["activity"] = "Reading files".into();
         one["startedAt"] = 5.into();
+        let quiet = Background::of(&WorkTask::list(&json!([one]))).expect("one working task");
+        assert_eq!(quiet.since, None, "nothing of it runs: no time, never the task's whole time");
+        one["activeSince"] = 8.into();
         let alone = Background::of(&WorkTask::list(&json!([one, task("old", "done")]))).expect("one working task");
-        assert_eq!((alone.what.as_str(), alone.since, alone.stops.as_deref()), ("Reading files", Some(5), Some("a")));
+        assert_eq!((alone.what.as_str(), alone.since, alone.stops.as_deref()), ("Reading files", Some(8), Some("a")));
         let stops = |statuses: &[&str]| Background::of(&work(statuses)).and_then(|b| b.stops);
         assert_eq!(stops(&["waiting", "needsYou"]).as_deref(), Some("1"), "the one task a thread has");
         assert_eq!((stops(&["working", "working"]), stops(&["waiting"])), (None, None), "several, or none");

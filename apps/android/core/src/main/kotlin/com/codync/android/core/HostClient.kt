@@ -18,7 +18,7 @@ data class Bot(
     val name: String = "",
     val kind: String = "agent",
     val members: List<String> = emptyList(),
-    /** Set on a conversation between two bots, a `group` the lists don't show; null for any other chat. */
+    /** Set on a conversation between bots or threads, a `group` the lists don't show; null for any other chat. */
     val conversation: BotConversation? = null,
     val description: String = "",
     val avatarColor: String = "blue",
@@ -44,6 +44,8 @@ data class Bot(
     val connectors: List<String> = emptyList(),
     val skills: List<String> = emptyList(),
     val computer: Boolean = false,
+    /** The bot has a browser of its own on its computer (the built-in `browser` tools). */
+    val browser: Boolean = false,
     /** The bot can create bots (which can too) and change any bot's setup (the built-in `manage` tools); null from an older host. */
     val manageTeam: Boolean? = null,
     /** The user's other computers list this bot and may message it; null from an older host. */
@@ -86,6 +88,11 @@ data class Bot(
     /** What Compact while idle runs: the agent's own compact command (`/compact`), or null where it has none and Codync
      *  starts a new session with a summary. */
     val idleCompactionVia: String? = null,
+    /** The user's own time (minutes) and size (tokens) for Compact while idle; null: the recommended ones. */
+    val idleCompactionAfter: Int? = null,
+    val idleCompactionSize: Long? = null,
+    /** What to show beside them; null where the bot has no such switch, or from a host without them: no rows to show. */
+    val idleCompactionAdvice: IdleAdvice? = null,
     /** Keep the cache warm: the agent's own keep-warm pings, only for an agent that sends them; null while
      *  [cacheWarmingFrom] is `agent` when unknown. */
     val cacheWarming: Boolean? = null,
@@ -97,10 +104,14 @@ data class Bot(
     val startedAt: Long? = null,
     val workingChat: String? = null,
     val lastMessage: String? = null,
+    /** The user wrote [lastMessage]: it begins with "You: ". False from an older host. */
+    val lastMine: Boolean = false,
     val lastAt: Long = 0,
     @Serializable(with = BotStatusSerializer::class)
     val status: String = "idle",
     val activity: String = "",
+    /** Who answers in the group or on the page now, and who comes after them; empty for a bot's own chat. */
+    val answering: List<Answering> = emptyList(),
     val backend: String = "",
     val pinned: Boolean = false,
     /** The computer's lead bot: the host makes the first, and the user may pick another (`setLead`) or delete it. Placed in the roster like any bot, never hidden. */
@@ -133,6 +144,8 @@ data class Bot(
     val threadFastMode: Boolean? = null,
     val threadCompaction: Compaction? = null,
     val runningMode: String? = null,
+    /** The running turn works in [runningMode] while the picked [mode] waits for the next one. */
+    val modeWaits: ModeWaits? = null,
     /** The fallback it runs on right now; null on its own agent. */
     val agentStep: AgentStep? = null,
     /** Agents of its chain resting now. */
@@ -218,9 +231,9 @@ data class Bot(
     /** An agent bot unless its agent said it has no Fast mode, or one that has it on (so it can be turned off). */
     val fastModeShown: Boolean get() = kind != "group" && (fastMode || fastModeSupport != "unsupported")
 
-    /** Why Fast mode isn't in effect, when the agent turned it off itself. */
-    val fastModeRefusal: String? get() = if (fastMode && fastModeSupport == "refused")
-        "The agent turned it off: ${fastModeIssue ?: "not available"}. Switch it off and on to try again." else null
+    /** Why Fast mode isn't in effect, when the agent turned it off itself, looked up with [tr]. */
+    fun fastModeRefusal(tr: (String) -> String): String? = if (fastMode && fastModeSupport == "refused")
+        tr(fill("The agent turned it off: {reason}. Switch it off and on to try again.", "reason" to (fastModeIssue ?: "not available"))) else null
 
     /** A group's bots, in member order, from [bots]. */
     fun memberBots(bots: List<Bot>): List<Bot> = members.mapNotNull { id -> bots.firstOrNull { it.id == id } }
@@ -258,7 +271,7 @@ object HostClient {
     suspend fun bots(channel: EncryptedChannel): List<Bot> {
         // The host exposes its roster through revision-ordered events, like iOS.
         // This finite read never advances the caller's durable mirror cursor.
-        return deadline(20_000, "The computer didn't send its bots in time.") { botSnapshot(channel.events(0)) }
+        return rosterSnapshot(channel.events(0))
     }
 
     fun decodeBot(event: JsonObject): Bot? {

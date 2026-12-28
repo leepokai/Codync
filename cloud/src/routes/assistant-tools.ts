@@ -1,12 +1,19 @@
 // The tools the cloud assistant connector lists (`assistant.ts`): the messaging tools, and the worker tools each
 // computer answers (the host's `chat::team::control::schema`, whose test checks the two name the same tools).
 
+import { SEND } from "./assistant-renamed";
+
 /** Who a call is: the account, and the assistant app (its OAuth client) it came through. */
 export type Assistant = { user: string; client: string };
 
 const COMPUTER = {
   type: "string",
   description: "Which of the user's computers, by name from list_computers. Needed only when several are online.",
+};
+const LIMIT = {
+  type: "string",
+  enum: ["readOnly", "ask", "auto", "full"],
+  description: "Act at most at this level for this call: it can narrow what the user gave cloud assistants, never widen it.",
 };
 
 const TOOLS = [
@@ -55,26 +62,31 @@ const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
-    name: "message_bot",
-    title: "Message a bot",
+    name: SEND,
+    title: "Send a message",
     description:
-      "Send a self-contained request to one of the user's Codync bots. It runs in that bot's own chat on the " +
-      "user's computer, with the bot's tools, folder and permissions, and this returns as soon as it is queued. " +
-      "The reply comes to your inbox on that computer (check_inbox); if your MCP client handles tasks (the Tasks extension), " +
-      "it gets a task that ends with the bot's reply instead. To answer a letter from check_inbox, set " +
-      "replyTo to its id, botId to its from and computer to the computer it waits on.",
+      "Send a self-contained message to one of the user's Codync bots or to a thread. To a bot it is a request that runs in " +
+      "the bot's conversation with you on the user's computer, with its tools, folder and permissions, and this returns as " +
+      "soon as it is queued. The reply comes to your inbox on that computer (check_inbox); if your MCP client handles tasks " +
+      "(the Tasks extension), it gets a task that ends with the reply instead. To a thread it is a question, or something " +
+      "it should know: a copy of the thread answers from a side session while its own work goes on, and nothing of its work " +
+      "changes. One you started answers after it ended too; new words for its work go in with thread_update. To answer a letter from check_inbox, set replyTo to its id, to to bot:<its from> and computer to " +
+      "the computer it waits on. A letter from thread:<taskId> is that thread's answer: to write again, set to to its from " +
+      "as it is, without replyTo.",
     inputSchema: {
       type: "object",
       properties: {
-        botId: {
+        to: {
           type: "string",
-          description: "The bot's id from list_bots; with computer set to the computer that listed it when several are online.",
+          description: "bot:<id>, with the bot's id from list_bots, or thread:<taskId>, from thread_list or thread_launch; with computer set to the computer that listed it when several are online.",
         },
-        message: { type: "string", description: "The task, relevant context, file paths and the expected result." },
-        replyTo: { type: "string", description: "When answering a letter from check_inbox: its id." },
+        text: { type: "string", description: "The task, relevant context, file paths and the expected result." },
+        replyTo: { type: "string", description: "When answering a letter from check_inbox: its id. Not for a thread." },
+        clientRequestId: { type: "string", description: "Only for a thread: the same id again sends nothing more." },
+        accessLimit: { ...LIMIT, description: `Only for a thread. ${LIMIT.description}` },
         computer: COMPUTER,
       },
-      required: ["botId", "message"],
+      required: ["to", "text"],
     },
     annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: false },
   },
@@ -82,7 +94,7 @@ const TOOLS = [
     name: "check_inbox",
     title: "Check your inbox",
     description:
-      "Read the letters waiting for you: bots' replies to your message_bot requests (replyTo names the request, " +
+      "Read the letters waiting for you: bots' replies to your send_message requests (replyTo names the request, " +
       "status how it ended) and letters the user's bots and coding agents wrote to your address. Every online " +
       "computer answers at once, each with its own letters; computer narrows it to one. Pass the cursor this " +
       "returns to your next check_inbox: letters you don't confirm that way come back once, marked again. Letters " +
@@ -114,12 +126,12 @@ const TOOLS = [
     name: "read_replies",
     title: "Read replies",
     description:
-      "Deprecated: check_inbox returns bots' replies as letters. Your message_bot requests still running (status " +
+      "Deprecated: check_inbox returns bots' replies as letters. Your send_message requests still running (status " +
       "queued or sent), then the replies waiting (completed, failed or cancelled). Give requestId for one request.",
     inputSchema: {
       type: "object",
       properties: {
-        requestId: { type: "string", description: "One request's id from message_bot." },
+        requestId: { type: "string", description: "One request's id from send_message." },
         computer: COMPUTER,
       },
     },
@@ -134,11 +146,6 @@ const THREAD = {
   botId: { type: "string", description: "botId from thread_list or thread_launch." },
   taskId: { type: "string", description: "taskId from thread_list or thread_launch." },
   computer: COMPUTER,
-};
-const LIMIT = {
-  type: "string",
-  enum: ["readOnly", "ask", "auto", "full"],
-  description: "Act at most at this level for this call: it can narrow what the user gave cloud assistants, never widen it.",
 };
 const READS = { readOnlyHint: true, openWorldHint: false };
 const WRITES = { readOnlyHint: false, idempotentHint: false, openWorldHint: false };
@@ -203,15 +210,24 @@ const WORKER_TOOLS = [
     annotations: WRITES,
   },
   {
-    name: "thread_send",
-    title: "Write to a thread",
+    name: "thread_update",
+    title: "Update a thread's work",
     description:
-      "Write to a thread as a message in it: it waits behind a running turn (queue), or steer hands it to that turn now. " +
-      "If your MCP client handles tasks, a message the thread will work on returns a task that ends with it.",
+      "Give a thread you started (thread_launch) new words for its work: what changes, or what it should also know. One that " +
+      "waits has them as it starts, one that works reads them at its next step and goes on in the same session, and one that " +
+      "ended works again; one the user stopped, only they start again. It reads them in the middle of its work, so say all of " +
+      "it in one call: what changes, what stays, and what to finish first. To ask a thread something without changing its " +
+      "work, use send_message to thread:<taskId>. If your MCP client handles tasks, it gets a task that ends with the thread.",
     inputSchema: {
       type: "object",
-      properties: { ...THREAD, message: { type: "string" }, mode: { type: "string", enum: ["queue", "steer"] }, clientRequestId: { type: "string" }, accessLimit: LIMIT },
-      required: ["botId", "taskId", "message"],
+      properties: {
+        ...THREAD,
+        text: { type: "string", description: "The new words, standing alone." },
+        title: { type: "string", description: "A new title, only when the old one no longer fits the work. A name the user gave stays." },
+        clientRequestId: { type: "string", description: "Your id for this call: the same id again changes nothing more." },
+        accessLimit: LIMIT,
+      },
+      required: ["botId", "taskId", "text"],
     },
     annotations: WRITES,
   },

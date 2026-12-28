@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { app, clipboard, Menu, nativeImage, shell, Tray as ElectronTray } from 'electron'
 import type { TrayImage, TraySummary, TraySymbol, WindowCommand } from '../shared/ipc'
-import type { HostController } from './host-controller'
+import { prefs, type HostController } from './host-controller'
 import type { Updates } from './updates'
 import { updateAction } from '../shared/update-action'
 import { usageRows, type UsageRow } from '../shared/tray-usage'
@@ -9,7 +9,8 @@ import { setShowInDock, showInDock } from './dock'
 import { identity } from './environment'
 import { islandSupported, type Island } from './island'
 import { islandLabel } from '../shared/island'
-import { resolvedLanguage, translate } from '../shared/l10n'
+import { appFormat } from '../shared/app-format'
+import { intlLocale, resolvedLanguage, translate } from '../shared/l10n'
 import { launchAtLogin, setLaunchAtLogin } from './login-item'
 
 interface Deps {
@@ -26,14 +27,35 @@ interface Deps {
 const resources = () => (app.isPackaged ? process.resourcesPath : join(__dirname, '../../resources'))
 const TEXT_SIZES = [11, 12, 13, 14, 15, 16, 18]
 
-/** The menu bar icon and its system menu: macOS owns layout, selection and submenus. */
+/**
+ * The menu bar icon and its system menu: macOS owns layout, selection and submenus. On macOS the icon can be hidden
+ * (Settings › General › System); opening the app again still shows its window.
+ */
 export class Tray {
-  private tray: ElectronTray
+  /** Null while hidden. */
+  private tray: ElectronTray | null = null
   private summary: TraySummary | null = null
   private launchAtLogin = launchAtLogin()
 
   constructor(private deps: Deps) {
-    this.tray = new ElectronTray(this.icon(false))
+    if (process.platform !== 'darwin' || prefs.get('showInMenuBar') !== false) this.show()
+  }
+
+  get shown() {
+    return this.tray !== null
+  }
+
+  /** Shows or hides the icon, on this computer, across launches (macOS). */
+  setShown(on: boolean) {
+    prefs.set('showInMenuBar', on)
+    if (on) return this.show()
+    this.tray?.destroy()
+    this.tray = null
+  }
+
+  private show() {
+    if (this.tray) return
+    this.tray = new ElectronTray(this.icon(this.summary?.needsAttention ?? false))
     this.tray.setToolTip(app.getName())
     // Windows opens a tray icon's menu on right-click; a left-click opens the chat.
     if (process.platform === 'win32') this.tray.on('click', () => this.deps.openChat())
@@ -51,7 +73,7 @@ export class Tray {
   update(summary: TraySummary) {
     const attention = summary.needsAttention !== this.summary?.needsAttention
     this.summary = summary
-    if (attention) this.tray.setImage(this.icon(summary.needsAttention))
+    if (attention) this.tray?.setImage(this.icon(summary.needsAttention))
     this.rebuild()
   }
 
@@ -86,6 +108,7 @@ export class Tray {
   }
 
   private rebuild() {
+    if (!this.tray) return
     const { host, send } = this.deps
     const s = this.summary
     const state = host.state
@@ -133,7 +156,7 @@ export class Tray {
         } else {
           for (const bot of s.bots) {
             const submenu: Electron.MenuItemConstructorOptions[] = [
-              { label: this.tr(bot.detail), enabled: false },
+              { label: bot.detail, enabled: false },
               { label: this.tr('Open conversation'), click: () => send({ kind: 'openBot', ref: bot.ref }) },
             ]
             if (bot.working) submenu.push({ label: this.tr('Stop'), click: () => send({ kind: 'stopBot', ref: bot.ref }, false) })
@@ -206,7 +229,10 @@ export class Tray {
     ]
     if (!u.supported) items.push({ label: this.tr('Updates are available in release builds.'), enabled: false })
     items.push({ label: this.tr('Version {version}').replaceAll('{version}', app.getVersion()), enabled: false })
-    if (u.lastCheck) items.push({ label: this.tr('Last checked {when}').replaceAll('{when}', new Date(u.lastCheck).toLocaleString()), enabled: false })
+    if (u.lastCheck) {
+      const when = appFormat.dateTime(u.lastCheck, intlLocale(this.summary?.language ?? 'system', app.getLocale()))
+      items.push({ label: this.tr('Last checked {when}').replaceAll('{when}', when), enabled: false })
+    }
     if (u.error) {
       items.push({ label: this.tr(u.error), enabled: false })
       items.push({ label: this.tr('Retry installing update'), click: () => updates.check() })

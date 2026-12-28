@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { canRecall } from '@shared/recall'
 import type { Entry } from '@shared/models'
@@ -16,13 +17,14 @@ import { Bubble } from './ChatRows'
 import { SentText } from './CommandText'
 import { FailedSendLine, failedDeleteItem } from './FailedSendLine'
 import { REWIND_ACTION, rewindItem } from './rewind'
+import { sentText } from './requests'
 import { textCopyItem } from './use-image-actions'
 import './work.css'
 
 /**
  * A thread's transcript from the computer, read as it opens and kept current while its task works: the task's own
  * `entries`, and of them what it was `told` first and the `rest` in order with what it put in the bot's chat
- * (`threadEntries`). `fetched`: the computer has answered once; `failed`: its latest answer was an `error`.
+ * (`threadEntries`), the card it waits on last. `fetched`: the computer has answered once; `failed`: its latest answer was an `error`.
  */
 export function useThreadEntries(thread: ThreadRef, task: WorkTask) {
   const store = useStore()
@@ -40,7 +42,8 @@ export function useThreadEntries(thread: ThreadRef, task: WorkTask) {
   const { fetched, error } = useFetched(() => store.loadThread(thread.botId, threadId), [store, thread.botId, threadId, live, attempt])
   const entries = store.threadEntriesOf(threadId)
   const chat = store.allEntries(thread.botId)
-  const { told, rest } = useMemo(() => threadEntries(entries, chat, threadId), [entries, chat, threadId])
+  const cardId = task.card?.id
+  const { told, rest } = useMemo(() => threadEntries(entries, chat, threadId, cardId), [entries, chat, threadId, cardId])
   // The latest attempt's outcome: a read that failed shows until the next one answers.
   const failed = error !== null && fetched === null
   return { entries, told, rest, fetched: fetched !== null, failed, error, retry: () => setAttempt((n) => n + 1) }
@@ -48,9 +51,10 @@ export function useThreadEntries(thread: ThreadRef, task: WorkTask) {
 
 /** A thread that couldn't be read, and a button to read it again. */
 export function ThreadReadFailed({ error, retry }: { error: string | null; retry: () => void }) {
+  const tr = useTr()
   return (
     <VStack gap={10} align="center" className="work-thread-note">
-      <Text size="footnote" tone="danger">{error}</Text>
+      <Text size="footnote" tone="danger">{tr(error ?? '')}</Text>
       <Button kind="secondary" onClick={retry}>Try again</Button>
     </VStack>
   )
@@ -86,12 +90,12 @@ export function Folded({ label, text }: { label: string; text: string }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="work-thread-told">
-      <button className="work-thread-told-label" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <Action className="work-thread-told-label" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Text size="subheadline" tone="secondary">{tr(label)}</Text>
         <span className={`disclosure-chevron${open ? ' open' : ''}`}>
           <Icon name="chevron.right" size={8} weight="semibold" />
         </span>
-      </button>
+      </Action>
       <Reveal show={open}>
         <Text as="div" size="footnote" tone="secondary" className="selectable work-thread-told-text">{text}</Text>
       </Reveal>
@@ -102,6 +106,7 @@ export function Folded({ label, text }: { label: string; text: string }) {
 /** One of the user's messages to the thread: the chat's bubble, with what can be done while it waits or failed. */
 export function Mine({ entry, thread, draftKey, rewind }: { entry: Entry; thread: ThreadRef; draftKey?: string; rewind?: () => void }) {
   const store = useStore()
+  const tr = useTr()
   const status = entry.data.status
   // One that didn't go and can go again is deleted from its menu, not from a button under it.
   const deletes = () => (status === 'failed' && resendable(entry) ? [failedDeleteItem(() => store.discardFromThread(entry))] : [])
@@ -109,7 +114,7 @@ export function Mine({ entry, thread, draftKey, rewind }: { entry: Entry; thread
     <VStack align="flex-end" gap={4} className={status === 'queued' ? 'work-thread-mine queued' : 'work-thread-mine'} data-message-status={status}>
       {entry.data.attachments?.length ? <AttachmentList attachments={entry.data.attachments} botId={entry.botId} menu={{ items: deletes }} /> : null}
       {entry.data.text ? (
-        <Bubble className="bubble user selectable" items={(selection) => [textCopyItem(entry.data.text, selection), ...(rewind ? [rewindItem(rewind)] : []), ...deletes()]}>
+        <Bubble className="bubble user selectable" items={(selection) => [textCopyItem(sentText(entry.data, tr), selection), ...(rewind ? [rewindItem(rewind)] : []), ...deletes()]}>
           <SentText entry={entry} botId={thread.botId} />
         </Bubble>
       ) : null}

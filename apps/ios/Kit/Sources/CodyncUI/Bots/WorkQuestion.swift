@@ -38,7 +38,8 @@ extension View {
         .confirmation(L10n.fill(L10n.tr("Let \"{title}\" cut in"), ["title": asked?.task.title ?? ""]), isPresented: shown(question, .cutIn),
                       message: "Every thread is busy. Pick the task that gives way: its thread closes and the task starts again later.") {
             (asked.map { WorkSections($0.bot.work).givingWay } ?? []).map { giving in
-                DialogAction(cutInChoice(giving)) {
+                // Its title counts the seconds, and two tasks can have one title: it goes by its task.
+                DialogAction(cutInChoice(giving), id: giving.id) {
                     if let asked { asked.store.workCutIn(asked.bot.id, task: asked.task.id, insteadOf: giving.id) }
                 }
             }

@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useState } from 'react'
 import type { Bot } from '@shared/models'
 import { contextLine, planLine, type PlanRing, type WorkTask } from '@shared/work'
@@ -21,7 +22,7 @@ export function UsageRing({ bot, task, plan }: { bot: Bot; task: WorkTask; plan:
   const title = lines.filter((l) => l !== null).join('\n')
   return (
     <>
-      <button
+      <Action
         className="usage-ring"
         data-level={plan.level}
         data-out-of-date={plan.outOfDate}
@@ -36,7 +37,7 @@ export function UsageRing({ bot, task, plan }: { bot: Bot; task: WorkTask; plan:
           <circle className="usage-ring-fill" cx={9} cy={9} r={RADIUS} strokeDasharray={`${(CIRCUMFERENCE * plan.percent) / 100} ${CIRCUMFERENCE}`} />
         </svg>
         <span className="usage-ring-percent">{plan.percent}</span>
-      </button>
+      </Action>
       <Sheet open={open} onClose={() => setOpen(false)} width={460} maxHeight={560} dismissOnDim>
         {open ? <ThreadUsage bot={bot} task={task} /> : null}
       </Sheet>

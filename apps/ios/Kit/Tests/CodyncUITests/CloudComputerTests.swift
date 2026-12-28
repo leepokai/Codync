@@ -4,7 +4,8 @@ import Testing
 @testable import CodyncKit
 @testable import CodyncUI
 
-/// Answers each request with the subclass's `answer(_:)` (status, JSON).
+/// Answers each request with the subclass's `answer(_:)` (status, JSON). What a subclass counts or remembers is static
+/// and outlives the test, so a test clears it first: CI runs a failed test again in the same process.
 private class CloudComputerStub: URLProtocol {
     class func answer(_ request: URLRequest) -> (Int, String) { (200, "{}") }
 
@@ -58,6 +59,8 @@ private final class AutoAccessStub: CloudComputerStub {
 /// A cloud computer this device can't use yet is asked for access by itself, once per session; the user's
 /// own computer still waits for a tap. Every request says which app and `minHost` it comes from.
 @MainActor @Test func cloudComputerIsAskedForAccessOnceByItself() async throws {
+    AutoAccessStub.commits.withLock { $0 = [] }
+    AutoAccessStub.appHeaders.withLock { $0 = [] }
     let suite = "CloudAccess.\(UUID().uuidString)"
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     let accounts = AccountStore(storage: SharedStore.Context(accountID: "account", suite: suite), cloud: stubbedCloud(AutoAccessStub.self))
@@ -109,6 +112,7 @@ private final class LostLookupStub: LostRequestStub {
 /// A first run waiting on a cloud computer asks the account again after a look the network lost, and the computer
 /// again after a request it lost: the cloud still lists that one, and this device has no code for it.
 @MainActor @Test func aWaitForACloudComputerAsksAgainAfterALostLookup() async throws {
+    LostLookupStub.lookups.withLock { $0 = 0 }
     let suite = "CloudWait.\(UUID().uuidString)"
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     let accounts = AccountStore(storage: SharedStore.Context(accountID: "account", suite: suite), cloud: stubbedCloud(LostLookupStub.self))
@@ -199,6 +203,9 @@ private final class KeyStub: CloudComputerStub {
 /// A provider's key comes first: a refusal keeps the cloud's reason, a saved key shows only by its hint, and only then
 /// can a computer be made, on that provider; with no computer on it, the key can go again.
 @MainActor @Test func cloudKeyComesBeforeTheComputer() async {
+    KeyStub.puts.withLock { $0 = 0 }
+    KeyStub.deletes.withLock { $0 = 0 }
+    KeyStub.paths.withLock { $0 = [] }
     let store = CloudMachineStore(cloud: stubbedCloud(KeyStub.self))
     await store.refresh()
     #expect(store.isShown && store.machines.isEmpty && !store.atLimit)
@@ -253,6 +260,7 @@ private func machineJSON(_ id: String, _ name: String, provider: String = "boat"
 /// A new machine is "preparing" until its computer is in the account, then the account's list is refreshed;
 /// a refused action shows the cloud's reason under the card's rows and keeps the machine.
 @MainActor @Test func preparingCloudComputerWaitsForItsClaim() async throws {
+    PreparingStub.claimed.withLock { $0 = false }
     let store = CloudMachineStore(cloud: stubbedCloud(PreparingStub.self))
     store.pollInterval = .milliseconds(20)
     let changed = OSAllocatedUnfairLock(initialState: false)
@@ -298,6 +306,7 @@ private final class FailedStub: CloudComputerStub {
 
 /// A machine that failed before its claim isn't preparing: it says it failed, and nothing asks about it again.
 @MainActor @Test func failedCloudComputerIsNotPolled() async throws {
+    FailedStub.lookups.withLock { $0 = 0 }
     let store = CloudMachineStore(cloud: stubbedCloud(FailedStub.self))
     store.pollInterval = .milliseconds(20)
     defer { store.retire() }
@@ -360,6 +369,8 @@ private final class FleetStub: CloudComputerStub {
 /// free default name and fills the account up to its limit, a rename reaches the account's computer while only that
 /// machine shows busy, and a deleted one takes its computer out of the account.
 @MainActor @Test func severalCloudComputersAreNamedRenamedAndDeleted() async {
+    FleetStub.requests.withLock { $0 = [] }
+    FleetStub.created.withLock { $0 = [:] }
     let store = CloudMachineStore(cloud: stubbedCloud(FleetStub.self))
     let removed = OSAllocatedUnfairLock(initialState: [ComputerID?]())
     store.onAccountChanged = { id in removed.withLock { $0.append(id) } }

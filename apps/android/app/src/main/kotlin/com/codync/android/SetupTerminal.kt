@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -31,10 +30,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentAuthMethod
 import com.codync.android.core.AgentBackend
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -68,21 +69,21 @@ import kotlinx.coroutines.delay
         }
     }
     BackHandler(onBack = leave)
-    val title = method?.name ?: "Sign in to ${backend.name}"
+    val title = method?.name ?: fill(tr("Sign in to {name}"), "name" to backend.name)
     val live = status.connected && status.exitCode == null && status.error == null
     Column(Modifier.fillMaxSize().background(Palette.background).imePadding()) {
-        ScreenHeader({ BackButton(leave) }, { Text(title, style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }) {
+        ScreenHeader({ BackButton(leave) }, { HeaderTitle(title, TextAlign.Center) }) {
             IconButton("Copy selection", "doc.on.doc", enabled = renderer != null) { renderer?.copySelection() }
         }
-        Box(Modifier.weight(1f).fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp).clip(RoundedRectangle(12.dp))) {
+        Box(Modifier.weight(1f).fillMaxWidth().padding(start = Space.s10, end = Space.s10, top = Space.s6).clip(RoundedRectangle(Radius.m))) {
             if (!renderError) TerminalSurface(Modifier.fillMaxSize(), { target -> renderer = target; session.attach(target) }, session::type, session::resized,
                 { renderError = true; store.closeSetupTerminal(owner); renderer = null },
-                openLink = { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) } },
+                openLink = { uri -> val _ = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) } },
                 copy = { clipboard.setSensitiveText("Agent setup terminal", it) }, created = { renderer = it })
         }
         // The keys a phone keyboard lacks. A sign-in prints a long link and then asks for the code its page shows: one
         // tap copies the one, one pastes the other.
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Space.s10, vertical = Space.s8), horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Key(if (copied) "Copied" else "Copy link", status.link != null) {
                 val link = status.link ?: return@Key
                 clipboard.setPrimaryClip(ClipData.newPlainText("Sign-in link", link))
@@ -93,13 +94,14 @@ import kotlinx.coroutines.delay
                 val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
                 if (text.isNotEmpty()) { session.paste(text); Analytics.capture(AnalyticsEvent.SetupTerminalUsed("paste")) }
             }
+            // interface-text-ok: the keys' own names
             for ((label, bytes) in listOf("Ctrl+C" to byteArrayOf(3), "Tab" to byteArrayOf(9), "Esc" to byteArrayOf(27))) {
                 Key(label, live) { session.type(bytes) }
             }
             Key("Keyboard", renderer != null) { renderer?.focus(showKeyboard = true) }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Space.s16, vertical = Space.s10), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             val code = status.exitCode
             val error = status.error
             when {
@@ -110,12 +112,12 @@ import kotlinx.coroutines.delay
                 code == 0 -> Spacer(Modifier.weight(1f))
                 code != null -> {
                     Symbol("exclamationmark.circle.fill", size = 16.dp, tint = Palette.warning)
-                    Text("Ended with an error ($code).", Modifier.weight(1f), style = Type.footnote, color = Palette.secondary)
+                    Text(fill(tr("Ended with an error ({code})."), "code" to "$code"), Modifier.weight(1f), style = Type.footnote, color = Palette.secondary)
                 }
                 else -> {
                     ThinkingOrb(size = 14.dp, color = Palette.secondary)
-                    Text(if (status.starting) "Starting setup on ${state.hostName}…" else if (!status.connected) "Reconnecting to the setup terminal…"
-                        else "Running on ${state.hostName}. Links open on this device.", Modifier.weight(1f), style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(fill(tr(if (status.starting) "Starting setup on {name}…" else if (!status.connected) "Reconnecting to the setup terminal…"
+                        else "Running on {name}. Links open on this device."), "name" to state.hostName), Modifier.weight(1f), style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (code != null) PrimaryButton("Done", action = leave)
@@ -125,5 +127,5 @@ import kotlinx.coroutines.delay
 
 @Composable private fun Key(label: String, enabled: Boolean, action: () -> Unit) {
     Text(tr(label), Modifier.clip(Capsule()).background(Palette.bubbleAgent).plainButton(enabled = enabled, action = action)
-        .padding(horizontal = 12.dp, vertical = 6.dp), style = Type.footnote.medium, color = if (enabled) Palette.text else Palette.tertiary)
+        .padding(horizontal = Space.s12, vertical = Space.s6), style = Type.footnote.medium, color = if (enabled) Palette.text else Palette.tertiary)
 }

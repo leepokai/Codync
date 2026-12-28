@@ -27,14 +27,14 @@ internal object CrashReports {
         val file = File(context.noBackupFilesDir, "crash-report.json")
         // The previous run's crash, now that analytics is up.
         if (file.exists()) {
-            runCatching { com.codync.android.core.WireJson.parseToJsonElement(file.readText()).jsonObject }.getOrNull()
+            val _ = runCatching { com.codync.android.core.WireJson.parseToJsonElement(file.readText()).jsonObject }.getOrNull()
                 ?.let { Analytics.record("\$exception", it); Analytics.flush() }
             file.delete()
         }
         reportHangs(context)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            runCatching {
+            val _ = runCatching {
                 if (Analytics.enabled) {
                     val session = "\$session_id" to JsonPrimitive(Analytics.sessionId())
                     file.writeText(JsonObject(properties(error) + session).toString())
@@ -59,7 +59,7 @@ internal object CrashReports {
         val (hangs, newest) = newHangs(exits.map { (it.reason == ApplicationExitInfo.REASON_ANR) to it.timestamp }, since)
         repeat(hangs) { Analytics.record("\$exception", JsonObject(hangProperties(version))) }
         if (hangs > 0) Analytics.flush()
-        runCatching { mark.writeText("$newest ${BuildConfig.VERSION_NAME}") }
+        val _ = runCatching { mark.writeText("$newest ${BuildConfig.VERSION_NAME}") }
     }
 
     /**

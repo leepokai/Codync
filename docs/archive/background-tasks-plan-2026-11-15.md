@@ -1,3 +1,7 @@
+---
+description: Read when you ask why background tasks were first one at a time with four task tools, before threads and the event box.
+---
+
 # Background tasks: the first design
 
 Archived 2026-11-15. This was the plan for background tasks as merged in 2.48.0: one task at a time, started and
@@ -7,6 +11,16 @@ the `task_*` analytics events and the limits by bot and by computer. **Current:*
 [the event box](../plans/event-box.md) (the design and what is left) and
 [background tasks](../features/work.md) (what is built). What stays here is the reasoning that still
 holds: why a task is a bot of its own, fork or brief, the report, and the spikes.
+
+## Contents
+
+- [Decisions made with the owner](#decisions-made-with-the-owner)
+- [Why a task is a bot of its own inside the host](#why-a-task-is-a-bot-of-its-own-inside-the-host)
+- [Fork or brief](#fork-or-brief)
+- [The report](#the-report)
+- [Memory](#memory)
+- [Spikes](#spikes)
+- [Left out then, and still](#left-out-then-and-still)
 
 ## Decisions made with the owner
 

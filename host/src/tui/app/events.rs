@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
+use super::super::l10n::{fill, tr};
 use super::{After, App, Bot, BotWork, Dir, Entry, Focus, Kind, Msg, Overlay, merge_toggles};
 
 /// An entry the mirror doesn't hold, below the floor its bot's loaded chat had when this
@@ -94,7 +95,9 @@ impl App {
             }
             Msg::FileDownload { id, status, done } => {
                 if self.download.as_ref().is_some_and(|job| job.id == id) {
-                    self.flash(&status.unwrap_or_else(|error| format!("Download failed: {error}")));
+                    let failed =
+                        |error: String| tr(&fill("Download failed: {error}", &[("error", &error)])).into_owned();
+                    self.flash(&status.unwrap_or_else(failed));
                     if done {
                         self.download = None;
                     }
@@ -126,6 +129,7 @@ impl App {
                     self.keep_models(Self::model_key(backend, v["loginProfile"].as_str()), &v["models"]);
                 }
             }
+            Some("browser") => self.browser = v["browser"].clone(),
             Some("screen") => self.screen = v["screen"].clone(),
             Some("network") => {
                 self.scoped_modes.clear();
@@ -246,6 +250,7 @@ impl App {
         let Some(old) = old else { return };
         self.threads_ended(&old.work, &new.work);
         self.follow_threads(&new.id);
+        self.follow_task_words(&new.id);
         self.keep_details_cursor(&new.id, BotWork::of(Some(&old)));
     }
 
@@ -306,6 +311,7 @@ impl App {
                     After::Tracked | After::ThreadPr { .. } => {}
                     After::History(id) => {
                         self.history_busy.remove(&id);
+                        self.led_to = None;
                     }
                     // A background receipt: it is retried, not shown.
                     After::Read(id) => self.read_failed(id),
@@ -386,11 +392,13 @@ impl App {
                 self.unlimited_threads = v["unlimitedThreads"] == true;
                 self.threads_limit = v["maxThreadsLimit"].as_u64().and_then(|n| u8::try_from(n).ok()).unwrap_or(6);
                 self.rename_threads = v["renameThreads"] == true;
+                self.routine_runs_talk = v["routineRunsTalk"] == true;
                 self.plan_threads = v["planThreads"] == true;
                 self.notification_levels = v["notificationLevels"] == true;
                 self.thread_options = v["threadOptions"] == true;
                 self.keeps_work = v["keepsWork"] == true;
                 self.screen = v["screen"].clone();
+                self.browser = v["browser"].clone();
                 // A thread's entries aren't in a connection's catch-up: the open transcripts ask for what they
                 // missed, now that the host's version says which name `threadEntries` goes by.
                 self.reload_thread_details();
@@ -425,6 +433,7 @@ impl App {
                         self.entries.entry(bot).or_default().entry(e.seq).or_insert(e);
                     }
                 }
+                self.reveal_led_to();
             }
             After::WorkspaceSelected(id) => {
                 if matches!(self.overlays.last(), Some(Overlay::Folder(p)) if p.request_id == id)
@@ -535,7 +544,7 @@ impl App {
                     super::kofi::sent();
                     self.entries.entry(bot).or_default().entry(e.seq).or_insert(e);
                 }
-                self.flash("Sent");
+                self.flash("Message sent.");
             }
             Err(error) => self.flash(&format!("{error} Draft kept; Enter retries, Ctrl+C clears text.")),
         }

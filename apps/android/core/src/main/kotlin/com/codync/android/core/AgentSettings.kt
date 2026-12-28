@@ -41,19 +41,19 @@ import kotlinx.serialization.Serializable
         return copy(modes = (modes ?: emptyList()) + turbo)
     }
     /** What a model picker lists: Default first, the agent's other models, then [selected] when the agent doesn't list it
-     *  (before the first provider's heading, when there are some). */
-    fun options(selected: String?): List<ModelChoice> {
+     *  (before the first provider's heading, when there are some). Only our word for Default is translated. */
+    fun options(selected: String?, translate: (String) -> String): List<ModelChoice> {
         val default = agentDefault
         val available = models.filter { it.id != default?.id }
         val current = available.firstOrNull { it.id == currentModelId }
-        val choices = mutableListOf(ModelChoice(null, default?.name ?: current?.let { "Default · ${it.label}" } ?: "Default", default?.description))
+        val choices = mutableListOf(ModelChoice(null, default?.name ?: current?.let { fill(translate("Default · {name}"), "name" to it.label) } ?: translate("Default"), default?.description))
         choices += available.map { ModelChoice(it.id, it.group?.model ?: it.name, it.description, it.group?.name, it.label) }
         if (!selected.isNullOrBlank() && selected != default?.id && available.none { it.id == selected })
             choices.add(if (available.any { it.group != null }) 1 else choices.size, ModelChoice(selected, selected))
         return choices
     }
-    /** What a chip calls the model [id]: by its name where several providers list theirs, else by its id. */
-    fun chipName(id: String): String = models.firstOrNull { it.id == id }?.group?.label ?: id
+    /** What a chip calls the model [id]: its name (a provider's model by its label), as the desktop's chip; an unlisted one by its id. */
+    fun chipName(id: String): String = models.firstOrNull { it.id == id }?.label ?: id
     fun normalize(selected: String?): String? = selected?.takeIf { it.isNotBlank() && it != agentDefault?.id }
 }
 /** A row of a model picker: [name] as its row says it, under the heading of its [provider] (null: none), and [label] as the
@@ -77,6 +77,19 @@ fun AgentModels?.selected(model: String?): AgentModel? =
 /** The settings shown for [model]: none on Default unless the agent gives its default model settings. */
 fun AgentModels?.settings(model: String?): List<ModelOption> =
     if (listValue(model).isNotEmpty() || this?.defaultModelOptions == true) selected(model)?.options.orEmpty() else emptyList()
+
+/** The effort level [model] runs at with [options], by its name, as the panel's slider rests (iOS `effortName`): null where
+ *  its settings have no effort. */
+fun AgentModels?.effortName(model: String?, options: Map<String, String>): String? =
+    settings(model).firstOrNull { it.isReasoning }?.let { it.values.getOrNull(it.restingLevel(options[it.id]))?.name }
+
+/** What a model chip says for [model] (the desktop's chip), in [tr]'s language: the model's name ("Default" for the agent's
+ *  own), then the effort level it runs at; null for the agent's own with no effort shown. Before the list comes, the model's id. */
+fun AgentModels?.chipText(model: ThreadSetup.Model, tr: (String) -> String): String? {
+    val name = model.id?.let { this?.chipName(it) ?: it }
+    val effort = effortName(model.id, model.options) ?: return name
+    return listOf(name ?: tr("Default"), tr(effort)).joinToString(" · ")
+}
 
 /** Whether Standard / Fast shows for [backend]: the agent offers it, it is [on], or [bot]'s sessions on that agent do. */
 fun AgentModels?.showsFast(backend: String, on: Boolean, bot: Bot?): Boolean =

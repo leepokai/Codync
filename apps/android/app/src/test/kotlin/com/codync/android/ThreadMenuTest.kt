@@ -1,6 +1,8 @@
 package com.codync.android
 
 import com.codync.android.core.Bot
+import com.codync.android.core.SourceKind
+import com.codync.android.core.WorkSource
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
 import com.codync.android.core.Worktree
@@ -10,8 +12,8 @@ import org.junit.Test
 class ThreadMenuTest {
     private val copied = mutableListOf<String>()
 
-    private fun menu(task: WorkTask) = threadMenuItems(task, Bot("b", "Bot", work = listOf(task)),
-        ThreadMenuActions(enabled = true, openLink = {}, run = {}, home = "/Users/me", copy = { copied += it }))
+    private fun menu(task: WorkTask, routineRunsTalk: Boolean = true, rename: (() -> Unit)? = null) = threadMenuItems(task, Bot("b", "Bot", work = listOf(task)),
+        ThreadMenuActions(enabled = true, rename = rename, routineRunsTalk = routineRunsTalk, openLink = {}, run = {}, home = "/Users/me", copy = { copied += it }))
 
     /** The row after Copy title: where the thread works, or Drop when it names no place. */
     private fun where(task: WorkTask) = menu(task).let { items -> items[items.indexOfFirst { it.title == "Copy title" } + 1] }
@@ -33,5 +35,13 @@ class ThreadMenuTest {
         assertEquals("an empty folder names no place", listOf("Copy title", "Drop"), menu(WorkTask("w", "w", WorkStatus.Done, folder = "")).map { it.title })
         assertEquals("nor a worktree without a path", listOf("Copy title", "Drop"),
             menu(WorkTask("w", "w", WorkStatus.Done, worktree = Worktree("codync/x"))).map { it.title })
+    }
+
+    @Test fun `a routine's run has Rename only where its host renames it, the user's own thread wherever threads are renamed`() {
+        // On a host whose routine runs take messages, then on an older one.
+        fun renames(task: WorkTask) = listOf(true, false).map { runsTalk -> menu(task, runsTalk, rename = {}).any { it.title == "Rename" } }
+        val own = WorkTask("w", "w", WorkStatus.Done)
+        assertEquals(listOf(true, true), renames(own))
+        assertEquals("a host before 2.63.0 refuses it", listOf(true, false), renames(own.copy(source = WorkSource(SourceKind.Routine, "nightly"))))
     }
 }

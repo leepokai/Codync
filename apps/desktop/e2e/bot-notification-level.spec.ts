@@ -61,7 +61,7 @@ function liveAlerts(page: Page, stop: AbortSignal) {
   return { seen, ready, done }
 }
 
-// At Important, a thread's finished reply waits in the thread and arrives silently; the bot's reply in its chat sounds.
+// At Important, a thread's finished reply waits in the thread; the bot's reply in its chat sounds.
 test("a thread's finished reply rings only All while a bot's chat reply rings Important too", async () => {
   const { browser, page } = await attach()
   const stop = new AbortController()

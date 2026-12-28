@@ -25,20 +25,39 @@ impl Hub {
         // Null where Codync doesn't summarize the chat. The sizes it may take: none until the agent tells its window.
         let compacts = crate::agent::bot::offers_threshold(&self.store, cfg);
         v["compaction"] = if compacts { v["compaction"].take() } else { Value::Null };
+        let window = compacts.then(|| crate::agent::bot::context_window(&self.store, cfg)).flatten();
+        v["compactionTokens"] = json!(window.and_then(codync_mem::compaction::sizes));
         // *Compact while idle* sits beside it, and goes where it goes.
-        let idle = compacts.then(|| crate::agent::idle_compaction::wire(&self.store, cfg));
+        let session = row.session_id.as_deref();
+        let idle = compacts.then(|| crate::agent::idle_compaction::wire(&self.store, cfg, session));
         for (key, value) in idle.unwrap_or_else(crate::agent::idle_compaction::hidden) {
             v[key] = value;
         }
         // *Keep the cache warm*: only for agents that send pings of their own.
         (v["cacheWarming"], v["cacheWarmingFrom"]) = crate::agent::warming::wire(&self.store, cfg);
-        let window = compacts.then(|| crate::agent::bot::context_window(&self.store, cfg)).flatten();
-        v["compactionTokens"] = json!(window.and_then(codync_mem::compaction::sizes));
         // Where the agent compacts on its own by the user's settings, shown beside Auto ("Default · 400K").
         v["agentCompactSize"] =
             compacts.then(|| crate::agent::bot::agents_own_size(&self.store, &cfg.id)).flatten().into();
         if cfg.conversation.is_some() {
             v["conversation"] = crate::chat::team::conversation::wire(self, cfg);
+        }
+        if cfg.is_group() {
+            // Who has a turn there now or still to come, and which of them goes last and sums up.
+            let open = self.store.open_round(&cfg.id).ok().flatten();
+            let answering = open.map(|round| round.answering()).unwrap_or_default().into_iter();
+            v["answering"] = answering
+                .filter_map(|one| {
+                    let mut shown = crate::chat::team::conversation::party(&self.store, cfg, &one.side)?;
+                    (shown["working"], shown["sumsUp"]) = (one.working.into(), one.sums_up.into());
+                    if one.working {
+                        let now = self.runtime(&crate::chat::group::chats::id(&cfg.id, &one.side));
+                        shown["activity"] = now.activity.into();
+                        shown["startedAt"] = now.started_at.into();
+                        shown["needsYou"] = (now.status == super::BotStatus::NeedsYou).into();
+                    }
+                    Some(shown)
+                })
+                .collect();
         }
         if !cfg.is_group() {
             v["harnessMemoryShared"] = crate::agent::own_memory::shared(cfg).into();
@@ -85,7 +104,17 @@ impl Hub {
         v["activity"] = rt.activity.clone().into();
         v["startedAt"] = rt.started_at.into();
         v["workingChat"] = rt.lane.as_ref().map(|l| l.chat.clone()).into();
-        v["fastModeSupport"] = rt.fast_mode.as_str().into();
+        // Native Codex lists Speed on the model. Until the first session, don't also offer
+        // the provisional session-wide Fast switch that other adapters can announce later.
+        v["fastModeSupport"] = if cfg.backend == "codex"
+            && cfg.command.is_none()
+            && rt.fast_mode == codync_agent::config::FastModeSupport::Unknown
+        {
+            "unsupported"
+        } else {
+            rt.fast_mode.as_str()
+        }
+        .into();
         if !cfg.is_group() {
             // The commands of the agent the bot runs on now: a fallback's while it answers.
             v["agentCommands"] = json!(crate::agent::bot::agent_commands(&self.store, cfg, rt.agent(cfg)));
@@ -97,18 +126,22 @@ impl Hub {
             let (status, started_at) = crate::chat::work::outside(self, cfg, &rt);
             v["outside"] = json!({"status": status, "startedAt": started_at});
             v["agentStep"] = json!(rt.agent_step);
+            // While `modeWaits` is set, `runningMode` is what the running turn works in, and the bot's own mode waits for
+            // the next one: clients offer to stop and apply it now (`applyModeNow`).
             if let Some(step) = &rt.agent_step {
                 // The step's model settings, for the message box's model panel; how the agent heading the chain rests
                 // (`headRest`: its login, or its own model on it), and whether it stopped (`headBack`): its next turn
                 // goes back to it.
                 let on = crate::agent::fallback::effective(cfg, step.step);
                 v["runningMode"] = crate::agent::bot::running_mode(self, &on).into();
+                v["modeWaits"] = crate::agent::bot::mode_waits(self, &on);
                 v["agentStep"]["modelOptions"] = json!(on.model_options);
                 let head_rest = crate::agent::fallback::head_rest(&self.store, cfg, crate::store::now_ms());
                 v["agentStep"]["headRest"] = head_rest.map(|r| json!({"until": r.until, "reason": r.reason})).into();
                 v["agentStep"]["headBack"] = head_rest.is_none().into();
             } else {
                 v["runningMode"] = crate::agent::bot::running_mode(self, cfg).into();
+                v["modeWaits"] = crate::agent::bot::mode_waits(self, cfg);
             }
             v["resting"] = json!(crate::agent::fallback::resting(&self.store, cfg, crate::store::now_ms()));
         }
@@ -119,6 +152,8 @@ impl Hub {
         v["waiting"] = badge.waiting.into();
         // The one mark the roster shows for it: amber while a card waits, else white while something is unread.
         v["dot"] = json!(crate::hub::Dot::of_chat(badge));
+        // Apps since `lastMine` say "You" in their own language, and drop the one here.
+        v["lastMine"] = last.as_ref().is_some_and(|l| l.author.is_none()).into();
         let preview = last.as_ref().map(|l| match &l.author {
             // A group names who spoke.
             Some(author) if cfg.is_group() => format!("{}: {}", self.bot_name(author), l.text),
@@ -142,6 +177,19 @@ mod tests {
     use crate::remote::identity::Identity;
     use crate::store::{EntryKind, Lane, Store};
     use serde_json::json;
+
+    #[test]
+    fn native_codex_does_not_offer_a_second_fast_switch_before_its_first_session() {
+        let dir = std::env::temp_dir().join(format!("codync-speed-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(&dir.join("t.db")).unwrap();
+        let bot = json!({"id":"c","name":"c","backend":"codex","cwd":"/tmp"});
+        store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
+        let hub = Hub::new(store, "test".into(), Identity::load_or_create(&dir).unwrap(), "token".into(), 0);
+        assert_eq!(hub.bot_value_for_test("c")["fastModeSupport"], "unsupported");
+        drop(hub);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_bot_offers_compaction_sizes_once_its_agent_tells_the_window() {

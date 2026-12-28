@@ -1,8 +1,9 @@
+import { TextInput } from '../../components/Primitives'
 import { useState } from 'react'
 import type { Bot, BotDraft } from '@shared/models'
-import { DropdownMenu, IconButton, ValueRow } from '../../components/Controls'
+import { ChoicePicker, IconButton, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { ModalHeader, Sheet } from '../../components/Overlay'
+import { ModalHeader, Sheet, SheetBody } from '../../components/Overlay'
 import { HStack, IconSlot, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useCopied } from '../../lib/use-copied'
@@ -14,8 +15,7 @@ import { WORKTREE_MODES, sharedFolderName, withDefaultProject, withSharedFolder,
 export function HomeFolderRow({ bot }: { bot: Bot }) {
   const [copied, copy] = useCopied()
   return (
-    <ValueRow label="Bot's folder" detail="Its chat, routines and files live here.">
-      <Text truncate tone="secondary" title={bot.cwd}>{bot.cwd}</Text>
+    <ValueRow label="Bot's folder" detail="Its chat, routines and files live here." value={bot.cwd} truncate>
       <IconButton
         title={copied ? 'Path copied' : 'Copy path'}
         icon={copied ? 'checkmark' : 'square.on.square'}
@@ -49,9 +49,9 @@ export function ProjectsRow({ draft, bot, sharesFolders, onChange, onAdd }: {
       {(draft.projects ?? []).map((path, at) => (
         <HStack key={path} gap={8} className="fade-in">
           <IconSlot width={18} tone="secondary"><Icon name={isGit(path) ? 'arrow.triangle.branch' : 'folder'} size={14} /></IconSlot>
-          <VStack gap={2} align="flex-start" grow shrink>
+          <VStack gap={2} align="flex-start" grow>
             <Text truncate>{lastPathComponent(path)}</Text>
-            <Text size="caption" tone="secondary" truncate title={path}>{path}</Text>
+            <Text size="caption" tone="secondary" truncate>{path}</Text>
           </VStack>
           {at === 0
             ? <Text size="caption" tone="secondary">{tr('Default')}</Text>
@@ -80,7 +80,7 @@ function SharedFoldersSheet({ project, names, onChange }: { project: string; nam
   return (
     <VStack>
       <ModalHeader icon="link" title={tr('Shared folders')} subtitle={lastPathComponent(project)} />
-      <VStack gap={10} className="shared-folders-body">
+      <SheetBody gap={10}>
         <Text size="callout" tone="secondary">{tr("Linked into each new worktree, so installed packages don't have to be installed again.")}</Text>
         {names.map((n) => (
           <HStack key={n} gap={8} className="fade-in">
@@ -90,7 +90,7 @@ function SharedFoldersSheet({ project, names, onChange }: { project: string; nam
           </HStack>
         ))}
         <HStack gap={8}>
-          <input className="field-box" autoFocus value={typed} placeholder="node_modules" aria-label={tr('Folder name')} spellCheck={false}
+          <TextInput className="field-box" autoFocus value={typed} placeholder="node_modules" aria-label={tr('Folder name')} spellCheck={false}
             onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
@@ -99,28 +99,18 @@ function SharedFoldersSheet({ project, names, onChange }: { project: string; nam
             }} />
           <IconButton title="Add folder" icon="plus" size={24} disabled={name === null} onClick={add} />
         </HStack>
-      </VStack>
+      </SheetBody>
     </VStack>
   )
 }
 
 /** When the bot's threads get a worktree of their own: for a bot with a project in a git repository. */
 export function WorktreeModeRow({ draft, bot, onChange }: { draft: BotDraft; bot: Bot; onChange: (update: (d: BotDraft) => BotDraft) => void }) {
-  const tr = useTr()
   const selection = draft.worktreeMode ?? bot.worktreeMode ?? 'sideBySide'
   const chosen = WORKTREE_MODES.find((m) => m.id === selection) ?? WORKTREE_MODES[1]!
   return (
     <ValueRow label="Worktree mode" detail={chosen.detail}>
-      <DropdownMenu
-        title={tr(chosen.label)}
-        className="choice-picker outlined"
-        items={() => WORKTREE_MODES.map((m) => ({
-          title: m.label, detail: m.detail, selected: m.id === selection, action: () => onChange((d) => ({ ...d, worktreeMode: m.id })),
-        }))}
-      >
-        <span className="choice-label">{tr(chosen.label)}</span>
-        <Icon name="chevron.down" size={10} weight="semibold" color="var(--secondary)" />
-      </DropdownMenu>
+      <ChoicePicker selection={chosen.id} options={WORKTREE_MODES} onChange={(worktreeMode) => onChange((d) => ({ ...d, worktreeMode }))} />
     </ValueRow>
   )
 }

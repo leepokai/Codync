@@ -36,6 +36,9 @@ public struct NewThreadView: View {
     @State private var folder: String?
     /// With a bot, a folder on another computer it works in instead (`folder` then isn't used).
     @State private var remote: RemoteFolder?
+    /// The most room a folder's name gets in its chip, and a bot's.
+    @ScaledMetric(relativeTo: .subheadline) private var folderRoom: CGFloat = 120
+    @ScaledMetric(relativeTo: .subheadline) private var botRoom: CGFloat = 180
     @State private var browsing = false
     /// With a bot, the model picked for it; nil while none is, so it follows the model the bot's threads start on, even
     /// when that changes on another device.
@@ -82,7 +85,7 @@ public struct NewThreadView: View {
 
     private var page: some View {
         intro
-            .padding(.horizontal, 24)
+            .padding(.horizontal, Space.s24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Palette.background)
             .safeAreaInset(edge: .bottom, spacing: 0) { footer }
@@ -117,7 +120,7 @@ public struct NewThreadView: View {
     /// Who it's with and "New thread with …", as the desktop's intro.
     @ViewBuilder private var intro: some View {
         let name = bot?.bot.name ?? (with == nil ? plain?.backendName(login.backend) : nil)
-        VStack(spacing: 14) {
+        VStack(spacing: Space.s14) {
             if let bot {
                 BotAvatar(bot: bot.bot, size: 72, animated: false)
             } else if with == nil, let plain {
@@ -147,8 +150,8 @@ public struct NewThreadView: View {
                         .font(.caption)
                         .foregroundStyle(Palette.danger)
                         .textSelection(.enabled)
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 8)
+                        .padding(.horizontal, Space.s24)
+                        .padding(.bottom, Space.s8)
                 }
             }
         }
@@ -158,7 +161,7 @@ public struct NewThreadView: View {
     /// is too narrow for them, opening at who it's with (as Android's and the desktop's).
     private var controls: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
+            HStack(spacing: Space.s4) {
                 withMenu
                 if let box = target {
                     folderMenu(box)
@@ -213,7 +216,8 @@ public struct NewThreadView: View {
         } label: {
             ChipLabel {
                 Image(systemName: remote == nil ? "folder" : "network").font(.system(size: 12))
-                Text(verbatim: title).frame(maxWidth: 120)
+                // A folder's name keeps to a few words; the app's own ("Own folder") shows whole.
+                Text(verbatim: title).frame(maxWidth: title == L10n.tr("Own folder") ? nil : folderRoom)
             }
         }
         .accessibilityLabel(L10n.tr("Workspace"))
@@ -283,7 +287,7 @@ public struct NewThreadView: View {
             ChipLabel {
                 if let bot {
                     BotAvatar(bot: bot.bot, size: 18, animated: false)
-                    Text(bot.bot.name)
+                    Text(bot.bot.name).frame(maxWidth: botRoom)
                 } else if with == nil {
                     NoBotAvatar(size: 18)
                     Text(L10n.tr("No bot"))
@@ -297,7 +301,7 @@ public struct NewThreadView: View {
 
     /// The agent and model a thread without a bot runs on; it opens the model panel.
     private func modelChip(_ plain: BotStore) -> some View {
-        let shown = ThreadPick(login: login, model: ThreadSetup.Model(id: model))
+        let shown = ThreadPick(login: login, model: ThreadSetup.Model(id: model, options: options))
         return Button { choosingModel = true } label: {
             ChipLabel {
                 AgentIcon(registry: plain.agentRegistry(login.backend), size: 16)

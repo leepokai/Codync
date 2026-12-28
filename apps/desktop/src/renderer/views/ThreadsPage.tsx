@@ -1,3 +1,4 @@
+import { Action } from '../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { isGroup } from '@shared/models'
 import { agentOf, groupParts, NO_BOT_GROUP, OWN_FOLDER_GROUP, plansFoldKey, statusGroupTitle, taskLine, threadSections, type ThreadGroup, type ThreadRowOf, type WorkTask } from '@shared/work'
@@ -84,7 +85,7 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
         plan={planMark && isPlan(task)}
         selected={picked !== null && picked.taskId === task.id && sameRef(picked.ref, of.ref)}
         open={task.thread ? () => pick({ ref: of.ref, taskId: task.id }) : undefined}
-        items={() => threadMenuItems(of.bot, task, threadBots([of]).length > 0 || plainStores([of]).length > 0, of.store.hello?.home ?? '', {
+        items={() => threadMenuItems(of.bot, task, threadBots([of]).length > 0 || plainStores([of]).length > 0, of.store.hello?.home ?? '', of.store.routineRunsTalk, {
           open: () => pick({ ref: of.ref, taskId: task.id }),
           openChat: () => openChat(of.ref),
           startAnother: () => start(of.ref),
@@ -107,7 +108,7 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
   )
   // Grouped by status, each heading also counts its threads.
   const byStatus = grouping === 'status'
-  const label = (title: string, count?: number) => <HStack gap={5} className="thread-label">
+  const label = (title: string, count?: number) => <HStack gap={6} className="thread-label">
     <Text size="caption" tone="tertiary" grow>{tr(title)}</Text>
     {count === undefined ? null : <Text size="caption" tone="tertiary" tabular>{count}</Text>}
   </HStack>
@@ -121,11 +122,11 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
     const line = (r: ThreadRowOf<RosterItem>) => row(r, group.kind === 'routine' ? relativeTime.separator(r.task.createdAt, tr) : r.task.title, false)
     return <>
       {plans.length ? <div className="thread-plans" role="group" aria-label={tr('Plans')}>
-        <button className="thread-plans-toggle" aria-expanded={!plansFolded} onClick={() => setFolded(toggled(folded, plansKey))}>
+        <Action className="thread-plans-toggle" aria-expanded={!plansFolded} onClick={() => setFolded(toggled(folded, plansKey))}>
           <Text size="caption" tone="tertiary">{tr('Plans')}</Text>
           {plansMark ? <span className="thread-mark"><ThreadStatusMark mark={plansMark.mark} /></span> : null}
           <FoldChevron folded={plansFolded} />
-        </button>
+        </Action>
         <Folding folded={plansFolded}><div className="thread-group-rows">{plans.map(line)}</div></Folding>
       </div> : null}
       {threads.map(line)}
@@ -186,9 +187,9 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
           {label('Recent')}
           {shownRecent.map((r) => row(r))}
           {recent.length > shownRecent.length ? (
-            <button className="thread-row thread-more" onClick={() => setMore(true)}>
+            <Action className="thread-row thread-more" onClick={() => setMore(true)}>
               <Text tone="tertiary">{tr('Show more')}</Text>
-            </button>
+            </Action>
           ) : null}
         </section>
       ) : null}

@@ -1,9 +1,21 @@
+---
+description: Read before you build or change the user's own sections in the bot list.
+---
+
 # Roster sections
 
 User-made sections in the bot roster, like Slack's custom sidebar sections: "Work", "Personal",
 each folding open and shut. Every client (desktop, iPhone, Android, terminal) gets them in the
 same change. "Folder" is not used for this anywhere: it already means a bot's project folder
 (`folder`, "Choose project folder…").
+
+## Contents
+
+- [What the user sees](#what-the-user-sees)
+- [Host](#host)
+- [Clients](#clients)
+- [Tests](#tests)
+- [Release](#release)
 
 ## What the user sees
 

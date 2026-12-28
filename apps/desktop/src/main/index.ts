@@ -3,14 +3,16 @@ import { registerAppearance } from './appearance'
 import { execFileSync } from 'node:child_process'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, shell, type IpcMainInvokeEvent, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
+import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, shell, type FileFilter, type IpcMainInvokeEvent, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
 import type { HostSnapshot, TraySummary, WindowCommand } from '../shared/ipc'
-import { chatWindowMinHeight, chatWindowMinWidth } from '../shared/chat-layout'
+import { chatWindowMinHeight, chatWindowMinWidth, pairingWindow } from '../shared/chat-layout'
 import { devPort, HostController } from './host-controller'
 import { registerFileSaves } from './file-saves'
 import { keepArtifactsInFrame, registerArtifacts, registerContentSchemes } from './artifacts'
 import { registerPreviews } from './previews'
 import { registerRemoteKeyboard } from './remote-keyboard'
+import { keepSpellingDictionary } from './spelling'
+import { offerTextMenu, registerTextMenu } from './text-menu'
 import { registerHostProxy } from './host-proxy'
 import { watchWakes } from './stream-stamp'
 import { readClipboardFiles, readFiles } from './files'
@@ -35,6 +37,7 @@ import { registerErrorReports } from './error-reports'
 import { registerRendererRecovery } from './renderer-recovery'
 import { holdPageMinimum } from './chat-minimum'
 import { reportHostInstallSlow, reportHostSetupFailure, track } from './analytics'
+import { onSecretNotKept } from './sealed-file'
 import { launchAtLogin, openedAtLogin, setLaunchAtLogin, updateLoginItem } from './login-item'
 import { applyMenu } from './app-menu'
 import { FullQuit } from './full-quit'
@@ -74,12 +77,13 @@ registerRendererRecovery(host)
 host.on('setupFailed', reportHostSetupFailure)
 host.on('installSlow', reportHostInstallSlow)
 host.on('loginStartFailed', (on: boolean) => void track(host, { event: 'host_login_start_failed', on }))
+onSecretNotKept((kind, reason) => void track(host, { event: 'secret_not_kept', kind, reason }))
 const account = new AccountService()
 const updates = new Updates(host, (event) => track(host, event))
 updates.on('quitCanceled', () => quitLifecycle.cancelQuit())
 /** The menu bar or tray's labels, in the app's language once the tray is up. */
-let menuText = (text: string) => text
-const fullQuit = new FullQuit({ host, confirm: () => confirmQuit(menuText), track: (event) => track(host, event), quit: () => app.quit() })
+let tr = (text: string) => text
+const fullQuit = new FullQuit({ host, confirm: () => confirmQuit(tr), track: (event) => track(host, event), quit: () => app.quit() })
 const requestQuit = () => void fullQuit.request()
 let chat: BrowserWindow | null = null
 let pairing: BrowserWindow | null = null
@@ -124,6 +128,7 @@ function openChat(backgroundLaunch = false) {
   chat.on('closed', () => (chat = null))
   watchAttention(chat)
   keepArtifactsInFrame(chat.webContents)
+  offerTextMenu(chat.webContents)
   void chat.loadURL(rendererURL('chat'))
   return chat
 }
@@ -135,11 +140,10 @@ function openPairing() {
     return
   }
   pairing = new BrowserWindow({
-    width: 340,
-    height: 420,
+    ...pairingWindow,
     useContentSize: true,
     resizable: false,
-    title: 'Pair phone',
+    title: tr('Pair phone'),
     show: false,
     backgroundColor: background(),
     webPreferences: webPreferences(join(__dirname, '../preload/index.js')),
@@ -160,10 +164,11 @@ function registerIPC(tray: Tray) {
   ipcMain.on('app:hostPort', (e) => (e.returnValue = identity.port))
   ipcMain.on('app:name', (e) => (e.returnValue = app.getName()))
   ipcMain.on('app:scheme', (e) => (e.returnValue = identity.scheme))
-  registerFileSaves()
+  registerFileSaves((text) => tr(text))
   registerArtifacts()
   registerPreviews()
   registerRemoteKeyboard()
+  registerTextMenu()
   ipcMain.on('app:version', (e) => (e.returnValue = app.getVersion()))
   ipcMain.on('app:computerName', (e) => (e.returnValue = computerName()))
   ipcMain.on('app:openedAtLogin', (e) => (e.returnValue = openedAtLogin()))
@@ -178,8 +183,9 @@ function registerIPC(tray: Tray) {
   ipcMain.handle('host:snapshot', () => snapshot())
   ipcMain.on('host:install', () => void host.install())
   ipcMain.on('host:restart', () => host.restart())
-  ipcMain.on('app:openExternal', (_e, url: string) => {
-    if (isWebLink(url) || url.startsWith('x-apple.systempreferences:')) void shell.openExternal(url)
+  ipcMain.handle('app:openExternal', (_e, url: string) => {
+    if (!isWebLink(url) && !url.startsWith('x-apple.systempreferences:')) return Promise.resolve(false)
+    return shell.openExternal(url).then(() => true, () => false)
   })
   ipcMain.on('app:openSettings', (_e, url: string) => {
     if (url.startsWith('x-apple.systempreferences:')) void shell.openExternal(url)
@@ -190,11 +196,11 @@ function registerIPC(tray: Tray) {
     return result.canceled ? [] : readFiles(result.filePaths)
   })
   ipcMain.handle('app:pickExport', async (e) => {
-    const result = await openDialog(e, { defaultPath: app.getPath('downloads'), properties: ['openFile'], filters: BOT_EXPORT })
+    const result = await openDialog(e, { defaultPath: app.getPath('downloads'), properties: ['openFile'], filters: botExport() })
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
   ipcMain.handle('app:saveExport', async (e) => {
-    const result = await saveDialog(e, { defaultPath: join(app.getPath('downloads'), `codync-export-${new Date().toISOString().slice(0, 10)}.zip`), filters: BOT_EXPORT })
+    const result = await saveDialog(e, { defaultPath: join(app.getPath('downloads'), `codync-export-${new Date().toISOString().slice(0, 10)}.zip`), filters: botExport() })
     return result.canceled ? null : (result.filePath ?? null)
   })
   ipcMain.handle('app:clipboardFiles', () => readClipboardFiles())
@@ -211,6 +217,12 @@ function registerIPC(tray: Tray) {
     const visible = setShowInDock(on)
     tray.hostChanged()
     return visible
+  })
+  ipcMain.handle('app:showInMenuBar', () => tray.shown)
+  ipcMain.handle('app:setShowInMenuBar', (_e, on: boolean) => {
+    tray.setShown(on)
+    void track(host, { event: 'menu_bar_icon_shown', on })
+    return tray.shown
   })
   ipcMain.handle('app:launchAtLogin', () => launchAtLogin())
   ipcMain.handle('app:setLaunchAtLogin', (_e, on: boolean) => {
@@ -250,7 +262,7 @@ function saveDialog(e: IpcMainInvokeEvent, options: SaveDialogOptions) {
 }
 
 /** The files Import bots… reads and Export… writes. */
-const BOT_EXPORT = [{ name: 'Bot export', extensions: ['zip'] }]
+const botExport = (): FileFilter[] => [{ name: tr('Bot export'), extensions: ['zip'] }]
 
 if (yieldsToInstall()) {
   app.exit(0)
@@ -270,6 +282,7 @@ if (yieldsToInstall()) {
     // A menu bar app: it keeps running with no window.
   })
   void app.whenReady().then(() => {
+    keepSpellingDictionary(session.defaultSession, (event) => track(host, event))
     registerAppearance()
     // Packaged builds take the icon from the bundle (resources/AppIcon.icon); a development run
     // would otherwise show Electron's.
@@ -278,7 +291,7 @@ if (yieldsToInstall()) {
     updateLoginItem()
     const island = new Island({ url: rendererURL('island'), preload: join(__dirname, '../preload/index.js'), send, openApp: openChat, track: (event) => track(host, event), changed: () => tray.hostChanged() })
     const tray = new Tray({ openChat, openPairing, send, host, updates, island, quit: requestQuit })
-    menuText = (text) => tray.tr(text)
+    tr = (text) => tray.tr(text)
     updates.on('change', () => tray.hostChanged())
     updates.on('upToDate', () => send({ kind: 'upToDate' }))
     watchWakes()
@@ -292,7 +305,7 @@ if (yieldsToInstall()) {
     registerScreenIPC()
     registerCloud(account)
     registerCloudAccess(account)
-    registerChannels(account)
+    registerChannels(account, (event) => track(host, event))
     registerSSH(() => BrowserWindow.getAllWindows(), (event) => track(host, event))
     registerSSHConfig()
     // Calls use the microphone (realtime voice); nothing else asks for permissions.

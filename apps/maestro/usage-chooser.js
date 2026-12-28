@@ -36,6 +36,6 @@ if (typeof CLEANUP !== 'undefined') {
   if (shown !== EXPECT) throw new Error(`${output.switched} shown is ${shown}, expected ${EXPECT}`)
 } else if (STEP === 'dragged') {
   const order = ids()
-  const below = order.indexOf(output.draggedId) > order.indexOf(output.passed)
-  if (below !== onIphone) throw new Error(`${output.draggedId} didn't pass ${output.passed}: ${order}`)
+  // The flow asserts it: Maestro's `retry` drags again after a failed assertion, not after a script that throws.
+  output.moved = (order.indexOf(output.draggedId) > order.indexOf(output.passed)) === onIphone
 }

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { BrowserDialog, BrowserInput } from '@shared/models'
-import { fill } from '@shared/fill'
 import { Button, IconButton, Spinner } from '../../components/Controls'
 import { ModalHeader, SheetPage } from '../../components/Overlay'
 import { EntryForm, TextArea, TextInput } from '../../components/Primitives'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { browserControlNote } from '../../lib/browser-state'
 import { useTr } from '../../lib/use-language'
 import { useScreenViewed } from '../../store/analytics'
 import { useStore } from '../../store/context'
@@ -41,7 +41,7 @@ export function BrowserView({ id, name }: { id: string; name: string }) {
       <ModalHeader
         icon="globe"
         title={tr('Browser')}
-        subtitle={frame?.open === false ? undefined : mine ? fill(tr('You have it. {name} waits until you hand it back.'), { name }) : fill(tr('{name} is using it. Take over to click and type.'), { name })}
+        subtitle={frame?.open === false ? undefined : browserControlNote(control, name, tr)}
         trailing={open ? (
           <>
             <Button kind={mine ? 'primary' : 'secondary'} onClick={() => void store.controlBrowser(id, !mine)}>{mine ? 'Hand back' : 'Take over'}</Button>

@@ -4467,6 +4467,7 @@
   "Apply permissions now": "Aplicar permisos ya",
   "You have it. {name} waits until you hand it back.": "Lo tienes tú. {name} espera hasta que lo devuelvas.",
   "{name} is using it. Take over to click and type.": "{name} lo está usando. Toma el control para hacer clic y escribir.",
+  "You have it in another chat of {name}. Take over to use it here.": "Lo tienes tú en otro chat de {name}. Toma el control para usarlo aquí.",
   "Hand back": "Devolver",
   "Close the browser": "Cerrar el navegador",
   "Open the browser": "Abrir el navegador",

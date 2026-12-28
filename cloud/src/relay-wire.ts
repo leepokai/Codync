@@ -10,11 +10,12 @@ export const PAIRING_TTL_MS = 120_000;
 export const PAIRING_MAX_MESSAGES = 16;
 export const RATE_WINDOW_MS = 10_000;
 /**
- * A device's budget per window. Apps send a file as 384 KiB pieces, each about 700 KB in 3 messages once sealed, and wait
- * for the host's answer to each: this is some 19 pieces a second, more than that round trip allows.
+ * A device's budget per window. Apps send a file as 384 KiB pieces, each about 700 KB in 3 messages once sealed, so the
+ * largest they take (100 MB) is 801 messages and 178 MiB: it fits in one window however fast it goes, with a third to
+ * spare for what else the device sends.
  */
-export const RATE_MAX_MESSAGES = 600;
-export const RATE_MAX_BYTES = 128 * 1024 * 1024;
+export const RATE_MAX_MESSAGES = 1200;
+export const RATE_MAX_BYTES = 256 * 1024 * 1024;
 export const MBOX_MAX_BLOB = 64 * 1024;
 export const MBOX_PER_DEVICE = 50;
 export const MBOX_PER_COMPUTER = 500;

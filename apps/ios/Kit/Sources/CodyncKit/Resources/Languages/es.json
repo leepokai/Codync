@@ -1,4 +1,12 @@
 {
+  "Link to project…": "Vincular a un proyecto…",
+  "Move back to this computer": "Volver a mover a este ordenador",
+  "No projects": "Sin proyectos",
+  "Move workflow": "Mover flujo de trabajo",
+  "Schedules and webhooks will pause until you enable this workflow again.": "Los horarios y los webhooks se pausarán hasta que vuelvas a activar este flujo.",
+  "The workflow file already exists": "El archivo del flujo ya existe",
+  "Workflow transfer needs attention": "Revisa el traslado del flujo",
+  "Only this file moves. Codync won’t commit it to Git.": "Solo se mueve este archivo. Codync no hará un commit en Git.",
   "Here": "Aquí",
   "New worktree": "Nuevo worktree",
   "About usage analytics": "Acerca del análisis de uso",

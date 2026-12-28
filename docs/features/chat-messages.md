@@ -158,6 +158,13 @@ U+E202, then U+E201. A person never reads one (`host/crates/agent/src/native/cod
   settings would, and a notice ("Renamed to …", "Instructions updated") shows it in the chat. A name set this
   way ends automatic naming. Its `save_skill` writes a skill for the bot, which the user can turn on for others
   ([skills bots write](marketplace.md)).
+- `update_plan {items: [{content, status}]}` (`host/src/chat/plan.rs`) keeps the bot's checklist for work with
+  several steps, for agents with no task list of their own: `status` is `pending`, `in_progress` or `completed`, at
+  most 30 steps of 300 characters, always the whole list. It writes the same `plan` entry an ACP agent's own plan
+  makes, one per turn that later calls replace in place (the call is bookkeeping, so it stays out of the working
+  steps). The desktop shows the latest turn's plan above the message box (`TaskChecklist`): open while the bot works
+  or a step is open, folded to the step under way on a click, gone once every step is done and the bot is idle.
+  The full conversation keeps every plan.
 - Each bot request (`send_message` to `bot:<id>`) leaves one notice in both bots' chats (`data.conversation`); clients draw the ones
   in a row in one conversation as one line, which opens
   [their conversation](bot-collaboration.md#what-the-host-stores).

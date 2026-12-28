@@ -18,7 +18,7 @@ use codync_agent::acp::{ELICITATION, Incoming, Permission, Request};
 use codync_agent::events::{CompactionState, Event, ToolCall, Update};
 use codync_agent::native::codex::citations;
 use codync_agent::pi::ToolsMissing;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::time::{Duration, Instant};
 
 /// An approval card's data for the agent's `permission`, titled `title`, asked by an agent working in `cwd` and held to
@@ -221,20 +221,39 @@ impl Actor {
                 }
             }
             Event::Plan { entries } => {
-                let data = json!({"entries": entries, "author": self.author()});
-                match &self.plan_entry {
-                    Some(id) => {
-                        self.hub.set_entry(id, &data);
-                    }
-                    None => {
-                        if let Some(e) = self.add_said(EntryKind::Plan, turn, data) {
-                            self.plan_entry = Some(e.id);
-                        }
-                    }
-                }
+                self.write_plan(&entries, turn, true);
             }
             _ => {}
         }
+    }
+
+    /// The turn's checklist, the agent's own plan or `update_plan`'s: one entry, replaced in place. `said`: it came
+    /// in a line of the agent's stream. Whether it was saved.
+    fn write_plan(&mut self, entries: &Value, turn: i64, said: bool) -> bool {
+        let data = json!({"entries": entries, "author": self.author()});
+        if let Some(id) = &self.plan_entry {
+            return self.hub.set_entry(id, &data).is_some();
+        }
+        let added =
+            if said { self.add_said(EntryKind::Plan, turn, data) } else { self.add(EntryKind::Plan, turn, data) };
+        self.plan_entry = added.map(|e| e.id);
+        self.plan_entry.is_some()
+    }
+
+    /// `update_plan` (`chat::plan`): the checklist of the running turn, else of the last one.
+    pub(super) fn update_plan(&mut self, entries: &Value) -> anyhow::Result<()> {
+        let turn = self.turn.unwrap_or_else(|| self.hub.store.max_turn(&self.cfg.id));
+        let first = self.plan_entry.is_none();
+        let steps = entries.as_array().map_or(0, Vec::len);
+        anyhow::ensure!(self.write_plan(entries, turn, false), "couldn't save the checklist");
+        if first {
+            crate::analytics::capture(
+                &self.hub,
+                crate::analytics::Event::ChecklistStarted,
+                Map::from_iter([("steps".into(), steps.into())]),
+            );
+        }
+        Ok(())
     }
 
     /// What the agent reports of the context of its session `sid`: that it compacts it, how full it is, or what of it a

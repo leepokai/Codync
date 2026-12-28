@@ -20,6 +20,7 @@ pub mod oneshot;
 pub mod outbox;
 pub mod own_action;
 pub mod pixels;
+pub mod plan;
 pub mod profile;
 pub mod prompt;
 pub mod reactions;

@@ -50,6 +50,8 @@ pub enum Handed {
     Approval,
     /// The user's press on a card (`respondDecision`).
     Choice,
+    /// `update_plan`'s checklist.
+    Plan,
 }
 
 /// The caller's end: past its time, or dropped before the actor claimed the command (the request went away: the

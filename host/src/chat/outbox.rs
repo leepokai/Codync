@@ -42,7 +42,9 @@ pub const BOT_SERVER: &str =
 /// to choose: a thread's `chat` server's instructions, and the Messages paragraph of the bot's own.
 pub fn instructions(thread: bool) -> String {
     let own = if thread { THREAD_INSTRUCTIONS } else { INSTRUCTIONS };
-    format!("{own} {}", crate::chat::decision::INSTRUCTIONS)
+    // The checklist shows above the bot's own message box, so a thread isn't told about it.
+    let plan = if thread { String::new() } else { format!(" {}", crate::chat::plan::INSTRUCTIONS) };
+    format!("{own} {}{plan}", crate::chat::decision::INSTRUCTIONS)
 }
 
 /// Longest message accepted, in bytes.

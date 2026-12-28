@@ -4464,5 +4464,6 @@
   "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "エージェントが元のセッションを再開できず、新しい権限で続けられなかったため、ここで停止しました。続けるにはメッセージを送ってください。",
   "{mode} applies from the next turn": "{mode} は次のターンから適用されます",
   "Stop and apply now": "停止して今すぐ適用",
-  "Apply permissions now": "権限を今すぐ適用"
+  "Apply permissions now": "権限を今すぐ適用",
+  "Tasks": "タスク"
 }

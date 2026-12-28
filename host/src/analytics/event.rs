@@ -329,6 +329,8 @@ pub enum Event {
     /// `reason`), `folder` (`kept` / `restored` / `unavailable` / `failed`), `removed` entries, `stopped` a turn.
     ChatRewound,
     PermissionAnswered,
+    /// A turn's first `update_plan` checklist (`steps`, never their text).
+    ChecklistStarted,
     /// A request was too big for its approval card, which says how much it leaves out (`agent`).
     ApprovalCut,
     /// An approval card stands alone: its agent didn't say which call it is about, and none could be told apart
@@ -1106,6 +1108,7 @@ impl Event {
             Self::SessionReset => "session_reset",
             Self::ChatRewound => "chat_rewound",
             Self::PermissionAnswered => "permission_answered",
+            Self::ChecklistStarted => "checklist_started",
             Self::ApprovalCut => "approval_cut",
             Self::ApprovalUnmatched => "approval_unmatched",
             Self::ApprovalInScript => "approval_in_script",

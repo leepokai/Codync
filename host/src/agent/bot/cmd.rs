@@ -137,6 +137,11 @@ pub enum Cmd {
         started_at: i64,
         reply: super::Handover<String>,
     },
+    /// An `update_plan` call (`chat::plan`): the bot's checklist.
+    Plan {
+        entries: Value,
+        reply: super::Handover<()>,
+    },
     /// The user pressed one of a card's options (`respondDecision`), or an outside app picked one (`by`).
     Decision {
         entry_id: String,

@@ -91,6 +91,9 @@ impl Actor {
                     self.take_card_down(&card);
                 }
             }
+            Cmd::Plan { entries, reply } => {
+                reply.answer(|| self.update_plan(&entries));
+            }
             Cmd::Decision { entry_id, choice, by, reply } => {
                 reply.answer(|| {
                     // `request_decision`'s card is open: a press on it is the asker's next message.

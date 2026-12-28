@@ -1,0 +1,34 @@
+/* The checklist above the message box. Text and layout come from Text and HStack; this holds what they don't. */
+.task-checklist {
+  /* The composer's column, centered above it. */
+  width: calc(100% - 32px);
+  max-width: var(--column);
+  margin: 0 auto var(--space-6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+  padding: var(--space-6) var(--space-10);
+  color: var(--secondary);
+}
+.task-checklist-head {
+  display: block;
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.task-checklist-list {
+  list-style: none;
+  margin: var(--space-6) 0 var(--space-2);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-height: 160px;
+  overflow-y: auto;
+}
+.task-checklist-done {
+  text-decoration: line-through;
+}

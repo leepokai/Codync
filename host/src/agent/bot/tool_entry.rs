@@ -160,6 +160,7 @@ fn hands_back(data: &Value) -> bool {
 pub(super) fn mark_bookkeeping(cfg: &BotConfig, data: &mut Value) {
     let flag = calls(data, "chat", Some("report_conclusion"))
         || sends_message(data)
+        || calls(data, "chat", Some(crate::chat::plan::TOOL))
         || keeps_memory(cfg, data)
         || hands_back(data);
     data["bookkeeping"] = flag.into();

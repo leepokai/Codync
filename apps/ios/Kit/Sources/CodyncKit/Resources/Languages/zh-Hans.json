@@ -4464,5 +4464,6 @@
   "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "agent 无法接回原来的会话，用新的权限继续，所以停在这里。发一条消息就能继续。",
   "{mode} applies from the next turn": "{mode} 从下一轮开始生效",
   "Stop and apply now": "停下并立即应用",
-  "Apply permissions now": "立即应用权限"
+  "Apply permissions now": "立即应用权限",
+  "Tasks": "任务"
 }

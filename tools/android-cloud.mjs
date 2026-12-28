@@ -21,26 +21,24 @@ import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { ANDROID_TESTS, instrumentedTests } from './after-code-change/plan.mjs'
 import { flowsWith } from './maestro-flows.mjs'
 
 const root = resolve(import.meta.dirname, '..')
-const REPO = 'repos/leepokai/Codync/actions'
+const REPO = 'leepokai/Codync'
+const ACTIONS = `repos/${REPO}/actions`
 const WORKFLOW = 'android-e2e.yml'
-const INSTRUMENTED = 'apps/android/app/src/androidTest'
 const USAGE = 'Usage: node tools/android-cloud.mjs [--tags <tag>,…] [--flows <file>.yaml,…] [--instrumented all|<Class>,…] [--gradle all|\'<tasks>\'] | --all  [--no-wait]\n       node tools/android-cloud.mjs --run <id>'
 
 const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim()
 const gh = (...args) => JSON.parse(execFileSync('gh', ['api', '-H', 'X-GitHub-Api-Version: 2026-03-10', ...args], { encoding: 'utf8', maxBuffer: 64 << 20 }))
 const list = (text = '') => text.split(',').map((part) => part.trim()).filter(Boolean)
 
-/** The instrumented tests' classes in this checkout. */
-const classes = () => readdirSync(join(root, INSTRUMENTED), { recursive: true }).filter((file) => file.endsWith('Test.kt')).map((file) => file.replace(/^.*[/\\]|\.kt$/g, ''))
-
 /**
  * The workflow's inputs for what was asked, and the flows of those tags CI can't run (`leftOut`). A flow asked for by name
  * that CI can't run is an error, as is a name that isn't there: the run would only say so minutes later.
  */
-export function choose({ tags, flows, instrumented, gradle, all }, known = { flows: flowsWith([], [], true), classes: classes() }) {
+export function choose({ tags, flows, instrumented, gradle, all }, known = { flows: flowsWith([], [], true), classes: instrumentedTests(root) }) {
   const files = list(flows)
   const wantedTags = list(tags)
   const tests = list(instrumented)
@@ -50,7 +48,7 @@ export function choose({ tags, flows, instrumented, gradle, all }, known = { flo
   const cannot = files.filter((file) => !known.flows.some((flow) => flow.file === file && !flow.notInCI))
   if (cannot.length) throw new Error(`CI can't run ${cannot.join(', ')}: not in apps/maestro, or its header says why (\`# maestro-run: not in CI: …\`).`)
   const missing = tests.filter((test) => test !== 'all' && !known.classes.includes(test.split('#')[0]))
-  if (missing.length) throw new Error(`No instrumented test ${missing.join(', ')} in ${INSTRUMENTED}.`)
+  if (missing.length) throw new Error(`No instrumented test ${missing.join(', ')} in ${ANDROID_TESTS}.`)
   const picked = known.flows.filter((flow) => files.includes(flow.file) || flow.tags.some((tag) => wantedTags.includes(tag)))
   const inputs = { flows: picked.filter((flow) => !flow.notInCI).map((flow) => flow.file).join(','), instrumented: tests.includes('all') ? 'all' : tests.join(','), gradle: gradle?.trim() ?? '' }
   // Without any input the workflow runs everything: tags whose flows CI can't run mustn't turn into that.
@@ -71,11 +69,11 @@ function pushed() {
 /** Starts the run and returns its id. */
 function start(inputs) {
   const { branch, sha } = pushed()
-  const busy = gh(`${REPO}/workflows/${WORKFLOW}/runs?event=workflow_dispatch&head_sha=${sha}&per_page=20`).workflow_runs.find((run) => run.status !== 'completed')
+  const busy = gh(`${ACTIONS}/workflows/${WORKFLOW}/runs?event=workflow_dispatch&head_sha=${sha}&per_page=20`).workflow_runs.find((run) => run.status !== 'completed')
   // A newer run cancels it, and on a commit a pull request has, a cancelled check holds the merge.
   if (busy) throw new Error(`Run ${busy.id} still tests this commit (${busy.html_url}): wait for it with --run ${busy.id}, or ask for all you need in one run.`)
   const given = Object.entries(inputs).filter(([, value]) => value).flatMap(([name, value]) => ['-f', `inputs[${name}]=${value}`])
-  const { workflow_run_id: id, html_url: url } = gh('-X', 'POST', `${REPO}/workflows/${WORKFLOW}/dispatches`, '-f', `ref=${branch}`, ...given)
+  const { workflow_run_id: id, html_url: url } = gh('-X', 'POST', `${ACTIONS}/workflows/${WORKFLOW}/dispatches`, '-f', `ref=${branch}`, ...given)
   console.log(`Started run ${id} on ${branch} at ${sha.slice(0, 10)}: ${url}`)
   return id
 }
@@ -113,13 +111,13 @@ export function report(jobs, flows) {
 
 /** Downloads what the run left, prints what it found, and says whether all of it passed. */
 function bringBack(id, verdict) {
-  const run = gh(`${REPO}/runs/${id}`)
-  const { jobs } = gh(`${REPO}/runs/${id}/jobs?per_page=100`)
+  const run = gh(`${ACTIONS}/runs/${id}`)
+  const { jobs } = gh(`${ACTIONS}/runs/${id}/jobs?per_page=100`)
   const folder = join(root, 'build/android-cloud', String(id))
   rmSync(folder, { recursive: true, force: true })
   mkdirSync(folder, { recursive: true })
   // The builds stay there: 200 MB nobody reads. A run that failed before its phones left nothing to download.
-  spawnSync('gh', ['run', 'download', String(id), '--repo', 'leepokai/Codync', '--dir', folder, ...['android-e2e-shard-*', 'android-e2e-results-*', 'android-e2e-instrumented'].flatMap((name) => ['--pattern', name])], { stdio: ['ignore', 'ignore', 'pipe'] })
+  spawnSync('gh', ['run', 'download', String(id), '--repo', REPO, '--dir', folder, ...['android-e2e-shard-*', 'android-e2e-results-*', 'android-e2e-instrumented'].flatMap((name) => ['--pattern', name])], { stdio: ['ignore', 'ignore', 'pipe'] })
   const results = readdirSync(folder, { recursive: true }).filter((file) => file.endsWith('maestro-results.jsonl')).flatMap((file) => readFileSync(join(folder, file), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)))
   console.log(report(jobs, flowResults(results)))
   console.log(`Took ${minutes(run.run_started_at, run.updated_at)} on ${run.head_sha.slice(0, 10)}: ${run.html_url}`)

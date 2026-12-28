@@ -20,8 +20,7 @@ export function runningSerial(phone, sandbox) {
   if (problem) throw new Error(problem)
   const device = phone.prefix + sandbox
   const serial = phone.serialOf(device)
-  if (!serial && phone.refusal()) throw new Error(phone.refusal())
-  if (!serial) throw new Error(`No running ${phone.kind} "${device}": \`node ${phone.script} start ${sandbox}\` boots it (docs/guides/dev-app.md#worktree-sandboxes).`)
+  if (!serial) throw new Error(phone.refusal() ?? `No running ${phone.kind} "${device}": \`node ${phone.script} start ${sandbox}\` boots it (docs/guides/dev-app.md#worktree-sandboxes).`)
   return serial
 }
 

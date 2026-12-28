@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { SUITES, chosenShards, jobs, markdown, phoneShards, pick } from './ci-burn-in.mjs'
+import { flowsWith, narrow } from './maestro-flows.mjs'
 
 // A git hook runs this with GIT_DIR and friends pointing at the real repository: cleared, or the scratch one isn't used.
 for (const name of Object.keys(process.env)) if (name.startsWith('GIT_')) delete process.env[name]
@@ -35,7 +36,7 @@ assert.match(markdown(android, cloud), /`apps\/maestro\/cloud\.yaml`: not in CI/
 // A run of chosen flows takes only as many phones as its time needs, at most three, and none without flows.
 assert.deepEqual(chosenShards([], []), [])
 assert.equal(chosenShards(['queue.yaml'], []).length, 1)
-const everyFlow = readdirSync(resolve(import.meta.dirname, '../apps/maestro')).filter((file) => file.endsWith('.yaml') && !/^# maestro-run: not in CI/m.test(readFileSync(resolve(import.meta.dirname, '../apps/maestro', file), 'utf8')))
+const everyFlow = narrow(flowsWith([], [], true), { ci: true }).map((flow) => flow.file)
 assert.equal(chosenShards(everyFlow, []).length, 3)
 assert.throws(() => chosenShards(['cloud-key.yaml', 'x$(id).yaml'], []), /Not a flow CI runs: "cloud-key\.yaml", "x\$\(id\)\.yaml"/)
 

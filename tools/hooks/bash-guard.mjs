@@ -452,16 +452,21 @@ export const skipsPackageChecks = (command) => {
   return null
 }
 
-/** Whether `program` starts Gradle or an Android emulator: more than its version, its list or its stop. */
-const startsAndroid = ({ name, args }) => (name === 'gradlew' ? args.some((arg) => !/^(--?(stop|status|version|v|help|h))$/.test(arg)) : name === 'emulator' && args.some((arg) => arg.startsWith('-avd') || arg.startsWith('@')))
+/** What of Android a program starts, Gradle or an emulator, or null: asking its version or its list, or stopping it, starts nothing. */
+const androidStartedBy = ({ name, args }) => {
+  if (name === 'gradlew' && args.some((arg) => !/^(--?(stop|status|version|v|help|h))$/.test(arg))) return 'Gradle'
+  if (name === 'emulator' && args.some((arg) => arg.startsWith('-avd') || arg.startsWith('@'))) return 'The Android emulator'
+  return null
+}
 /** Why `command` would run Android on a Mac, or null. `env` and `os` are the computer's. */
 export const androidOnMac = (command, { env = process.env, os = process.platform } = {}) => {
   let exported
   for (const program of programs(command)) {
     if (program.name === 'export') exported = program.args.map((arg) => arg.match(ASSIGNMENT)).find((set) => set?.[1] === SWITCH)?.[2] ?? exported
-    if (!startsAndroid(program)) continue
+    const started = androidStartedBy(program)
+    if (!started) continue
     const own = program.vars[SWITCH] ?? exported
-    const refusal = androidRefusal(program.name === 'gradlew' ? 'Gradle' : 'The Android emulator', { env: own === undefined ? env : { ...env, [SWITCH]: own }, os })
+    const refusal = androidRefusal(started, { env: own === undefined ? env : { ...env, [SWITCH]: own }, os })
     if (refusal) return refusal.replace('tools/android-cloud.mjs', tool('android-cloud.mjs'))
   }
   return null
@@ -569,7 +574,7 @@ const shellSyntax = (command) => {
   return null
 }
 
-const CHECKS = [[desktopStop, 'Use a sandbox PID for a test build.'], [shellSyntax, 'Keep the same action and permissions.'], [selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [skipsPackageChecks, TRUST_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [(command) => androidOnMac(command), 'The iPhone simulator and the desktop app stay on this Mac.'], [pollsCi, WAIT_FIX], [holdsTooLong, LONG_FIX]]
+const CHECKS = [[desktopStop, 'Use a sandbox PID for a test build.'], [shellSyntax, 'Keep the same action and permissions.'], [selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [skipsPackageChecks, TRUST_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [androidOnMac, 'The iPhone simulator and the desktop app stay on this Mac.'], [pollsCi, WAIT_FIX], [holdsTooLong, LONG_FIX]]
 
 const main = () => {
   let input

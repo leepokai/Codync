@@ -5,7 +5,7 @@
 //   --commit <sha> replays a past commit: its own diff, and the history before it.
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readFlow } from '../maestro-flows.mjs'
 
@@ -112,7 +112,7 @@ const matches = (name, changed) => {
 
 const SPEC = /^apps\/desktop\/e2e\/([^/]+\.spec\.ts)$/
 const FLOW = /^apps\/maestro\/([^/]+\.ya?ml)$/
-const ANDROID_TESTS = 'apps/android/app/src/androidTest'
+export const ANDROID_TESTS = 'apps/android/app/src/androidTest'
 const INSTRUMENTED = /^apps\/android\/app\/src\/androidTest\/(?:.+\/)?([^/]+Test)\.kt$/
 // What the Android app is built from or talks to: its own code, the flows, the texts and pictures it shares with the
 // iPhone, and the host.
@@ -344,15 +344,19 @@ export const history = (dir, ref, count = 2000) =>
     .map((c) => c.split('\n').filter(Boolean))
     .filter((files) => files.length && files.length <= HISTORY_FILES)
 
+/** The classes of Android's instrumented tests in the checkout at `dir`. */
+export const instrumentedTests = (dir) => {
+  const folder = join(dir, ANDROID_TESTS)
+  return existsSync(folder) ? readdirSync(folder, { recursive: true }).filter((f) => f.endsWith('Test.kt')).map((f) => basename(f, '.kt')) : []
+}
+
 export const inventory = (dir) => ({
   specs: readdirSync(join(dir, 'apps/desktop/e2e')).filter((f) => f.endsWith('.spec.ts')),
   flows: readdirSync(join(dir, 'apps/maestro'))
     .filter((f) => /\.ya?ml$/.test(f))
     .map((name) => ({ name, ...readFlow(readFileSync(join(dir, 'apps/maestro', name), 'utf8')) })),
   // `Live*` need a host a person sets up.
-  classes: existsSync(join(dir, ANDROID_TESTS))
-    ? readdirSync(join(dir, ANDROID_TESTS), { recursive: true }).map((f) => `${ANDROID_TESTS}/${f}`.match(INSTRUMENTED)?.[1]).filter((name) => name && !name.startsWith('Live'))
-    : [],
+  classes: instrumentedTests(dir).filter((name) => !name.startsWith('Live')),
 })
 
 const FLAGS = ['base', 'tier', 'at-least', 'dir', 'commit']

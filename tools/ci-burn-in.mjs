@@ -46,8 +46,8 @@ const FLOW_SECONDS = 20
 
 /** The shards' arguments for these flows alone, each of which CI must be able to run. */
 export function chosenShards(files, runs) {
-  const flows = flowsWith([], files)
-  const cannot = files.filter((file) => !flows.some((flow) => flow.file === file && !flow.notInCI))
+  const flows = narrow(flowsWith([], files), { ci: true })
+  const cannot = files.filter((file) => !flows.some((flow) => flow.file === file))
   if (cannot.length) throw new Error(`Not a flow CI runs: ${cannot.map((file) => JSON.stringify(file)).join(', ')}.`)
   if (!flows.length) return []
   const seconds = weighed(flows, runs).reduce((sum, flow) => sum + Math.max(flow.seconds, FLOW_SECONDS), 0)

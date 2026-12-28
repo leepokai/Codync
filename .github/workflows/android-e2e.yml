@@ -108,8 +108,10 @@ jobs:
     outputs:
       sha: ${{ steps.commit.outputs.sha }}
       jobs: ${{ steps.jobs.outputs.jobs }}
+      whole: ${{ env.WHOLE }}
+    env:
       # 'true' unless a manual run named what it wants.
-      whole: ${{ !inputs.flows && !inputs.instrumented && !inputs.gradle }}
+      WHOLE: ${{ !inputs.flows && !inputs.instrumented && !inputs.gradle }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -128,7 +130,6 @@ jobs:
         id: jobs
         env:
           BURN_IN: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && '1' || '' }}
-          WHOLE: ${{ !inputs.flows && !inputs.instrumented && !inputs.gradle }}
           FLOWS: ${{ inputs.flows }}
         run: |
           if [ "$WHOLE" = true ]; then

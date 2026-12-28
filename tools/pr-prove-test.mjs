@@ -2,7 +2,7 @@
 // node tools/pr-prove-test.mjs: the prove check's parsing, and both runs on scratch repositories.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -112,6 +112,28 @@ try {
   assert.match(out.stdout, /✅ Proven/)
 } finally {
   rmSync(scratch, { recursive: true, force: true })
+}
+
+// The workflow's copy of the base's script holds all of tools/: a script that starts importing another one still runs.
+const runner = mkdtempSync(join(tmpdir(), 'codync-prove-'))
+try {
+  const repo = join(runner, 'repo')
+  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@invalid', '-c', 'core.hooksPath=/dev/null', ...args])
+  const tools = ['pr-prove.mjs', 'after-code-change/plan.mjs', 'temp-home.mjs', 'temp-home-guard.mjs', 'imported-later.mjs']
+  for (const name of tools) {
+    mkdirSync(dirname(join(repo, 'tools', name)), { recursive: true })
+    writeFileSync(join(repo, 'tools', name), '')
+  }
+  git('init', '-q')
+  git('add', '-A')
+  git('commit', '-qm', 'base')
+  git('commit', '-q', '--allow-empty', '-m', 'fix')
+  const workflow = readFileSync(join(dirname(script), '../.github/workflows/prove.yml'), 'utf8')
+  const step = workflow.match(/- name: The base's copy of the script.*\n {8}run: \|\n((?: {10}.*\n)+)/)[1]
+  execFileSync('bash', ['-e', '-c', step], { cwd: repo, env: { ...process.env, RUNNER_TEMP: runner, GIT_CONFIG_GLOBAL: join(runner, 'gitconfig') } })
+  assert.deepEqual(tools.filter((name) => !existsSync(join(runner, 'base/tools', name))), [], 'left out of the copy')
+} finally {
+  rmSync(runner, { recursive: true, force: true })
 }
 
 console.log('pr-prove: ok')

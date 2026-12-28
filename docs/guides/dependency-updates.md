@@ -45,8 +45,7 @@ bot of ours finishes each one like [a change of our own](after-code-change.md) a
   [security updates](#security-updates) come at once.
 - **Not covered**: the Swift packages pinned in `apps/project.yml` (Clerk, WebRTC; Dependabot can't read XcodeGen
   specs) and the command-line tools we download by version (Maestro, the security scanners, …), which
-  [a script of ours checks](dependency-updates/tools.md); the Rust toolchain files, Node and Java versions in CI, and
-  `host/vendor/` (a patched copy, not a dependency). `cloud/machines` and `apps/desktop/src` have no dependencies.
+  [a script of ours checks](dependency-updates/tools.md); the Rust toolchain files, and Node and Java versions in CI. `cloud/machines` and `apps/desktop/src` have no dependencies.
 - **`/apps/screen-linux`** builds on `host/crates/computer` and `host/crates/screen-protocol`, which Dependabot reads
   without the host's workspace above them: both write their lints and dependencies out instead of inheriting them
   (`screen-linux-crates-stand-alone` in `tools/repo-lint.mjs`).

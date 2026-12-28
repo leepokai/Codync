@@ -1,8 +1,8 @@
 [package]
 name = "codync-network"
-version = "0.6.2"
+version = "0.6.3"
 edition = "2024"
-# iroh 1.4 needs 1.91.
+# iroh 1.7 needs 1.91.
 rust-version = "1.91"
 description = "Agent Tailscale: the agents on your computers find and message each other, peer to peer"
 license = "Apache-2.0"
@@ -17,7 +17,8 @@ exclude = [".github"]
 anyhow = "1"
 base64 = "0.23"
 getrandom = "0.4"
-iroh = { version = "1.4", default-features = false, features = ["metrics", "fast-apple-datapath", "portmapper"] }
+# At least 1.7: with an older one, a Mac on two IPv4 addresses answers handshakes from the wrong one.
+iroh = { version = "1.7", default-features = false, features = ["metrics", "fast-apple-datapath", "portmapper"] }
 # Only to turn on its post-quantum preference under iroh (`tls-aws-lc-rs`).
 rustls = { version = "0.23.46", default-features = false, optional = true }
 serde = { version = "1", features = ["derive"] }
@@ -30,7 +31,7 @@ tracing = "0.1"
 # Moves a computer in tests: a watched address the test sets (iroh's own watcher type).
 n0-watcher = "1"
 # Reads the key exchange a connection negotiated (iroh hands it out as noq's handshake data).
-noq-proto = { version = "1.4", default-features = false }
+noq-proto = { version = "1.7", default-features = false }
 
 # The TLS library under iroh. An app that already uses rustls with aws-lc-rs takes `tls-aws-lc-rs`
 # (with default-features = false): rustls can't pick a provider by itself when both are built in. Only aws-lc-rs has

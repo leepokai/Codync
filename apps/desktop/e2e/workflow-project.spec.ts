@@ -34,7 +34,7 @@ test('linking and moving back keep one workflow and require confirmation', async
     await expect(trigger).toHaveText(title)
     expect(readFileSync(file, 'utf8')).toContain('export const meta')
     await trigger.click()
-    await expect(page.getByText(file, { exact: true })).toBeVisible()
+    await expect(page.getByRole('alertdialog').filter({ hasText: 'Move back to this computer' }).getByText(file, { exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Move back to this computer' }).click()
     await move.click()
     await expect(row).toContainText('This computer')

@@ -50,10 +50,14 @@ data class WorkWait(val kind: WaitKind, val ahead: Int = 1, val agent: String? =
 /**
  * How a thread is approved: the [mode] it works in on the agent it runs on (its bot's threads', or that agent's stand-in
  * for it; null: the agent's default), and whether it keeps any of its permissions, Fast mode or summarizing of its own
- * ([own]: started with them, or picked in its model panel) rather than its bot's threads'.
+ * ([own]: started with them, or picked in its model panel) rather than its bot's threads'. [waits]: its running turn works
+ * in [mode] while another one, picked since, waits for the next.
  */
 @Serializable
-data class ThreadPermissions(val mode: String? = null, val own: Boolean = false)
+data class ThreadPermissions(val mode: String? = null, val own: Boolean = false, val waits: ModeWaits? = null) {
+    /** The mode picked for it: the one that waits, else the one it works in. */
+    val picked: String? get() = if (waits != null) waits.next else mode
+}
 
 /**
  * The fallback step a thread runs on (its row's `fallback`, only while on one): the step, its agent, login and model, the

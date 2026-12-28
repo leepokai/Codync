@@ -115,7 +115,8 @@ impl Actor {
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
         self.restore_turn(lane, kept, (prompt, turn), &marked);
         if self.mode_is_set(None) {
-            self.note_mode_waits(None);
+            // Nothing waits, also when the agent left the bot's mode by itself since: that stands until the next session.
+            self.publish_modes(&kept.session);
         } else {
             // A mode picked during the turn waited as the last host stopped: it still does, or the turn takes it now.
             self.mode_changed().await;

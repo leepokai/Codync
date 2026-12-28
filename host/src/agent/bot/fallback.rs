@@ -171,6 +171,13 @@ impl Relay {
         self.offline
     }
 
+    /// Keeps what an attempt `stopped` for another mode did, for the next agent to hear (`carry_in`).
+    pub(super) fn note_stopped(&mut self, stopped: carry::Failed) {
+        if stopped.done.is_some() {
+            self.failed.push(stopped);
+        }
+    }
+
     /// This attempt is a fallback retry of a turn that already failed on an earlier agent.
     pub(super) fn retrying_turn(&self) -> bool {
         !self.failed.is_empty()
@@ -250,9 +257,9 @@ impl Actor {
             self.relay.stopped = None;
             self.relay.held = None;
             self.relay.restarted = false;
-            self.relay.goes_on = false;
             self.relay.must_reopen = None;
         }
+        self.relay.goes_on = false;
         self.relay.new_attempt();
         self.relay.line = None;
         self.relay.attempt = Some(Attempt::new(lane.clone(), entries.to_vec(), text.to_owned()));
@@ -813,10 +820,15 @@ impl Actor {
     /// The turn, stopped for another mode, goes on in a new session of the same agent, as its own keeps the mode it
     /// began in: its messages go out again with what was already done.
     pub(super) async fn hand_to_new_session(&mut self, done_tx: &mpsc::UnboundedSender<Done>) -> bool {
-        self.close_seg();
-        let done = self.so_far();
-        self.relay.failed.push(carry::Failed { agent: self.called(&self.cfg), cut: carry::Cut::NewMode, done });
+        let stopped = self.stopped_for_new_mode();
+        self.relay.failed.push(stopped);
         self.resend_attempt(done_tx).await
+    }
+
+    /// What the attempt stopped for another mode did, read before it is closed (`so_far`).
+    pub(super) fn stopped_for_new_mode(&mut self) -> carry::Failed {
+        self.close_seg();
+        carry::Failed { agent: self.called(&self.cfg), cut: carry::Cut::NewMode, done: self.so_far() }
     }
 
     /// The running turn's messages go out again as they were, to the same agent: it did nothing with them yet. False

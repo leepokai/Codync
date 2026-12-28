@@ -18,7 +18,6 @@ tags:
     visible: "laptop"
     timeout: 30000
 - tapOn: "${ADA}"
-- hideKeyboard
 - scrollUntilVisible:
     element: "${REX}"
     centerElement: true
@@ -47,7 +46,7 @@ tags:
     env:
       DO: "/group"
 - runFlow: subflows/thread-back.yaml
-- tapOn: "${ADA}.*"
+- tapOn: "${ADA}(?!, ${REX}).*" # not the group both are in, "Ada, Rex"
 - extendedWaitUntil:
     visible: ".*Let ${ADA} take part in the group Team ${RUN} on laptop.*"
     timeout: 60000

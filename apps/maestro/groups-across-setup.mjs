@@ -1,20 +1,23 @@
 // The computers' side of `groups-across.yaml`: a second host, `laptop`, in one network and one account with the sandbox's,
 // and a bot on each on host/tests/fixtures/team_agent.py: Ada on the sandbox, Rex on laptop. Both hosts are the
 // sandbox's own build and use its own local cloud, so on a sandbox without one (`npm run dev -- --cdp --local-cloud`), or
-// before the phone's account has its computer (`npm run phone-account`), it says `not here: <why>` and changes nothing.
+// before the phone's account has its computer (`npm run phone-account`, then **Add to account** in its window), it says
+// `not here: <why>` and changes nothing.
 //   node apps/maestro/groups-across-setup.mjs <sandbox port> "$(cat ~/.codync-dev-<sandbox name>/token)" ~/.codync-dev-<sandbox name> &
 // The flow tells it what happens on laptop: a group made there (`/group`), Rex let into one (`/allow`), turned off
 // (`/quit`) and on (`/restart`).
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { until } from '../../tools/until.mjs'
 import { fixtureCommand } from '../desktop/e2e/fixture-command.ts'
-import { d1 } from '../desktop/e2e/sandbox.ts'
+import { binaryOn, localD1 } from '../desktop/e2e/host-process.ts'
 import { secondHost } from '../desktop/e2e/second-host.ts'
-import { api, home, leavingNothing } from './setup-host.mjs'
+import { api, home, leavingNothing, port } from './setup-host.mjs'
 
 const agent = resolve(import.meta.dirname, '../../host/tests/fixtures/team_agent.py')
+const d1 = (sql) => localD1(resolve(import.meta.dirname, '../../cloud'), home, sql)
 const run = Math.random().toString(36).slice(2, 6)
 const notHere = (why) => {
   console.log(`not here: ${why}`)
@@ -27,14 +30,14 @@ const computers = () => d1('SELECT id, owner_user_id AS owner FROM computers')
 const { computerId } = await api('hello')
 const known = computers()
 const owner = known.find((c) => c.id === computerId)?.owner
-if (!owner) notHere("the sandbox's computer is in no account yet (npm run phone-account)")
+if (!owner) notHere("the sandbox's computer is in no account yet (npm run phone-account, then Add to account in its window)")
 
 const undo = []
 leavingNothing(async () => {
   for (const step of undo.reverse()) await step().catch((error) => console.error(error))
 })
 
-const laptop = await secondHost({ CODYNC_CLOUD_URL: url, CODYNC_DEVICE_CERT_KEY: certPub })
+const laptop = await secondHost(binaryOn(port), { CODYNC_CLOUD_URL: url, CODYNC_DEVICE_CERT_KEY: certPub })
 undo.push(laptop.stop)
 await until(laptop.answers, { timeout: 30_000, what: 'laptop answering' })
 const enrolled = await until(() => computers().find((c) => !known.some((k) => k.id === c.id)), { timeout: 30_000, every: 1000, what: 'laptop on the cloud' })
@@ -57,8 +60,12 @@ const make = async (call, name, says) => {
 }
 const ada = await make(api, 'Ada', 'The release notes are left.')
 undo.push(() => api('deleteBot', { botId: ada.id }))
+// The groups the phone made with Ada, and what laptop's let her into.
 undo.push(async () => {
-  for (const bot of (await api('listBots')).bots) if (bot.kind === 'group' && bot.name.endsWith(run)) await api('deleteBot', { botId: bot.id })
+  const db = new DatabaseSync(join(home, 'codync.db'), { readOnly: true, timeout: 10_000 })
+  const groups = db.prepare("SELECT id FROM bots WHERE deleted = 0 AND json_extract(config, '$.kind') = 'group' AND instr(json_extract(config, '$.members'), ?)").all(ada.id)
+  db.close()
+  for (const { id } of groups) await api('deleteBot', { botId: id })
 })
 const rex = await make(laptop.call, 'Rex', 'I looked at the login.')
 

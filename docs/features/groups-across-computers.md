@@ -109,7 +109,7 @@ The same on the desktop, iPhone, Android and in the terminal UI:
 - On a member's computer the group stands in the list as "Launch · on laptop". Its name and members are changed on the owner.
 - While the owner is away the chat shows that instead of the messages, and what waits to be sent, each with Delete.
 - An app that reaches the owner too shows the group once, as the owner has it (`ownedBy.group` is its id there).
-- A bot of another computer has the avatar it has there, which its computer tells with its name.
+- A bot of another computer has the avatar it has there, which its computer tells once it takes part. Until then, in the group editor too, it has one made from its address.
 
 ## Analytics
 

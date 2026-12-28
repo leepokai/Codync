@@ -11,7 +11,8 @@ import { WorkflowTip } from './WorkflowTip'
 import { WorkflowTitleMenu } from './WorkflowTitleMenu'
 import { progressOf, type Graph, type RunSummary, type WorkflowStep, type WorkflowVersion } from './workflow'
 
-export function WorkflowHud({ title, enabled, graph, steps, live, runs, hasMore, followLive, viewing, versions, previewId, previewLabel, pinned, notice, scripted, canUndo, canRedo, onUndo, onRedo, onRename, onDuplicate, onDelete, onPin, onEnabled, onRun, onStop, onLatest, onRunOpen, onOlder, onLoadVersions, onPreview, onShowCurrent, onRestore, onScript, onShowHistory }: {
+export function WorkflowHud({ location, title, enabled, graph, steps, live, runs, hasMore, followLive, viewing, versions, previewId, previewLabel, pinned, notice, scripted, canUndo, canRedo, onUndo, onRedo, onRename, onDuplicate, onDelete, onPin, onEnabled, onRun, onStop, onLatest, onRunOpen, onOlder, onLoadVersions, onPreview, onShowCurrent, onRestore, onScript, onShowHistory }: {
+  location?: React.ReactNode
   title: string
   enabled: boolean
   graph: Graph | null
@@ -84,6 +85,7 @@ export function WorkflowHud({ title, enabled, graph, steps, live, runs, hasMore,
               onPreview={onPreview}
               onShowCurrent={onShowCurrent}
             />
+            {location}
           </span>
         ) : null}
         {title ? <Switch className="workflow-enabled" on={enabled} label="Enabled" onChange={onEnabled} /> : null}

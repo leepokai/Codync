@@ -4,11 +4,22 @@ A workflow belongs to the computer, not to one bot. One run can call more than o
 
 ## Local files
 
-Each workflow has one JavaScript file in the computer’s Codync data folder, under `workflows/<id>.js`.
+Each workflow starts with one JavaScript file in the computer’s Codync data folder, under `workflows/<id>.js`.
 Renaming it or deleting a bot keeps the file in place. If a step loses its bot, choose a replacement before running it.
 Use the Codync editor for changes. The apps cannot yet approve outside edits. If a file changes or goes missing,
 new runs stop, including schedules and webhooks. Save any outside edits separately and restore the original file
-from your backup. Back up the entire Codync data folder so files, permissions and history stay together.
+from your backup. Back up the Codync data folder and any linked files together.
+
+## Move a workflow into a project
+
+In **Workflows**, look below the workflow name for **This computer** or the project name.
+On the computer that holds the workflow, open it in the desktop app, click **Link to project…** under the
+title and choose a project. Check the destination before you confirm. Anyone with access to the project folder
+can read the script and its canvas information. Keep secrets out of the file.
+
+Codync moves one file to `.codync/workflows/<id>.js`. It leaves history and permissions on this computer
+and makes no Git commit. Click the project name to see the path or choose **Move back to this computer**.
+After either move, turn the workflow back on when you want schedules and webhooks to resume.
 
 ## Open workflows
 
@@ -25,6 +36,10 @@ On the desktop the workflow is a canvas. Add a trigger first, then connect promp
 In the terminal UI the same workflow is a vertical list of steps when it is a single chain, or a chain with one condition. You can add, remove and reorder those steps. A loop, a second condition, or a layout the list cannot show stays as it is: you can still change each step's settings, and the lines are kept.
 
 On iPhone and Android a workflow shows as its steps in order, read only, with **Mode** choosing how much of each step to show.
+
+When upgrading, retry any run interrupted by the upgrade. Codync converts older scripts automatically where it can. If a call is ambiguous, it keeps the original file and pauses the workflow. Review the script before turning it back on.
+
+Start with `export const meta = { name: "Review" }`, then write the steps directly. For example, `return await agent(args.input, { bot: "bot-id", required: true })` sends the input to the bot you specify. Replace `bot-id` with its ID.
 
 A workflow is also a script. On the desktop, the script button opens it. A script the canvas can draw stays a graph, a condition with several steps on a side included. A script it can't draw, such as one that decides its steps while it runs, keeps its trigger on the canvas, and the steps show up on the run. Saving the script changes the next run. If it was saved somewhere else, the message is "This workflow was edited somewhere else".
 

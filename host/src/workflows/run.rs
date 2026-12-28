@@ -31,6 +31,14 @@ pub struct Push {
     pub step: String,
 }
 
+fn runnable(store: &Store, id: &str) -> Result<(Value, Graph)> {
+    let Some((summary, graph)) = store::load(store, id)? else { bail!("This workflow was deleted") };
+    if let Some(problem) = summary["fileProblem"].as_str() {
+        bail!("{problem}");
+    }
+    Ok((summary, graph))
+}
+
 enum Begun {
     Graph(Value),
     Script(String),
@@ -56,7 +64,7 @@ pub fn start(
         if let Some(existing) = find_key(&hub.store, id, &key)? {
             return run_detail(hub, &existing);
         }
-        let Some((summary, graph)) = store::load(&hub.store, id)? else { bail!("This workflow was deleted") };
+        let (summary, graph) = runnable(&hub.store, id)?;
         if source == RunSource::Schedule && !scheduled_trigger(&graph, from) {
             bail!("This trigger is no longer on a schedule");
         }
@@ -1026,7 +1034,7 @@ pub fn run_solo(hub: &Hub, workflow: &str, node_id: &str, request: &str) -> Resu
     if let Some(existing) = find_request(&hub.store, workflow, request)? {
         return step_value(hub, &existing);
     }
-    let Some((summary, graph)) = store::load(&hub.store, workflow)? else { bail!("This workflow was deleted") };
+    let (summary, graph) = runnable(&hub.store, workflow)?;
     if open_run(&hub.store, workflow)?.is_some() {
         bail!("A run is already in progress");
     }
@@ -1206,6 +1214,7 @@ pub fn retry_one(hub: &Hub, step_id: &str) -> Result<Value> {
         return run_solo(hub, &row.workflow, &row.node, &new_id());
     };
     let gate = hub.workflows.enter();
+    runnable(&hub.store, &row.workflow)?;
     if let Some(open) = open_run(&hub.store, &row.workflow)?
         && open != run_id
     {
@@ -1271,6 +1280,9 @@ fn node_busy(store: &Store, run_id: &str, node: &str) -> Result<bool> {
 fn retry_script(hub: &Hub, row: &StepMeta, run_id: &str, step_id: &str) -> Result<Value> {
     let now = now_ms();
     hub.store.with_immediate(|tx| {
+        let snapshot: String =
+            tx.query_row("SELECT script_text FROM workflow_runs WHERE id=?1", [run_id], |r| r.get(0))?;
+        super::script::draws(&snapshot)?;
         tx.execute(
             "UPDATE workflow_runs SET status = 'running', error = NULL, ended_at = NULL, updated_at = ?2 WHERE id = ?1",
             params![run_id, now],
@@ -1499,8 +1511,9 @@ mod tests {
     #[test]
     fn every_trigger_starts_a_script_whose_first_step_does_not_read_its_text() {
         let sent = queued(|hub| {
-            let script =
-                body(r#"const a = await agent("a", "What is new?"); await output({ target: "notify", text: a });"#);
+            let script = body(
+                r#"const a = await agent("What is new?", { bot: "a", required: true }); await output({ target: "notify", text: a });"#,
+            );
             let [daily, hook] = triggers();
             for nodes in [vec![daily.clone()], vec![hook.clone()], vec![daily, hook]] {
                 let id = created(hub, Graph { nodes: nodes.clone(), ..empty_graph() }, Some(&script));

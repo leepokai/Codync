@@ -1,0 +1,28 @@
+---
+description: Read before changing workflow script syntax, generated calls or the upgrade from an exported function.
+---
+
+# Workflow script format
+
+At most 65,536 bytes. `meta` is a literal object the host can read before the run: `name`, `description`, and optional `phases`. The body uses top-level `await` and `return`. The host provides `agent`, `parallel`, `pipeline`, `phase`, `log`, `args`, `approval`, `output`. `args.input` is the trigger payload.
+
+```javascript
+export const meta = { name: "Review", description: "", phases: ["Read", "Write"] }
+
+const text = await agent(args.input, { bot: "bot-id", required: true, label: "Read", schema: { type: "string" } })
+await approval("Ship?")
+await output({ target: "notify", text })
+return ""
+```
+
+`agent` takes a prompt and options naming the bot. Generated scripts use `required: true`. A chat output uses `bot` too. Each pipeline stage receives the previous result, the original item and the index. At most 100 calls. `parallel` and `pipeline` take at most 64 items. A pipeline has at most 8 stages. The schema is a subset: object, array, string, number, boolean, null, plus `enum` and `items`.
+
+Taken from dynamic workflows: the orchestration itself does not spend a model call; `meta` is a literal; an agent output can carry a schema; `parallel` is a barrier; `pipeline` streams items through stages; a replay returns a finished `agent()` from the cache. Judgment stays in the bot's prompt. Order, preconditions and the stop rule stay in the host.
+
+Not taken: renaming the trigger command, an orchestrator model turn, `Date.now`, `Math.random`, reading files, starting processes, network access, a failed `agent()` becoming `null` so the script continues, 1000 calls in one run, 4096 items in one `parallel`, a `budget` object, `isolation: "worktree"`, and `workflow()` inside a script.
+
+## Upgrade
+
+At schema 28, takeover interrupts unfinished runs and their steps before polling any trigger. A retry uses the saved run snapshot. The host rewrites direct calls in scripts, versions and run snapshots, keeping the old script in a version before publishing the new file. A second takeover skips converted files. A pipeline callback that used the second parameter for the index gets a placeholder for the original item.
+
+If conversion cannot prove which bot an expression refers to, the file stays unchanged. The workflow is paused and its summary carries the reason in `fileProblem`. A new save must pass validation before the host clears that problem. A trigger edit alone cannot clear it. External edits still require the local user's approval.

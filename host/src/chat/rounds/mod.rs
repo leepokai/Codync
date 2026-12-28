@@ -14,6 +14,7 @@
 //! goes on from there ([`restore`]). The user's own limits on a group hold there too ([`limits`]).
 
 mod ask;
+mod away;
 mod cards;
 mod limits;
 mod opening;
@@ -36,6 +37,7 @@ pub use ask::{
     progress, task_over, waiting, waits, work_over,
 };
 pub(crate) use ask::{answer, answered_in_words, answering, end_after, open_questions, refused, takes_long, took};
+pub use away::let_side_go;
 pub use cards::{choose, place as card_place, put_up, take_down};
 pub use opening::PAGE;
 pub use restart::{restore, sweep, waited_for};
@@ -201,6 +203,8 @@ struct Speaking {
     apart: bool,
     /// What it handles, once its prompt is made.
     handles: Option<Handled>,
+    /// Ends it, where it runs on another computer ([`away`]).
+    stop: Option<Arc<tokio::sync::Notify>>,
 }
 
 /// What a turn handles.
@@ -496,6 +500,7 @@ impl Rounds {
                     question: due.question.clone(),
                     apart: due.apart.is_some(),
                     handles: None,
+                    stop: None,
                 });
                 (token, due)
             })

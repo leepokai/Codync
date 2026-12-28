@@ -55,9 +55,9 @@ pub fn live(hub: &Hub, group: &str, bot: &str) -> Option<FromGroup> {
     cfg.members.iter().any(|m| m == bot).then_some(FromGroup { id: cfg.id, name: cfg.name })
 }
 
-/// Whether `bot` is a member of group `group`, which is still there.
+/// Whether `bot`, of this computer or another, is a member of group `group`, which is still there.
 pub fn has_member(store: &Store, group: &str, bot: &str) -> bool {
-    self::group(store, group).is_some_and(|cfg| cfg.members.iter().any(|m| m == bot))
+    self::group(store, group).is_some_and(|cfg| cfg.sides().any(|m| m == bot))
 }
 
 /// [`has_member`], from the hub.

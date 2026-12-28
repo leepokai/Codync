@@ -77,8 +77,8 @@ async fn a_manager_creates_and_changes_bots_that_record_who_made_them() {
     );
 
     // The line of the bot it made says which one, so the apps open its chat from there; a changed bot's doesn't.
-    let made_ids: Vec<_> = hub.store.history("lead", i64::MAX, 20).unwrap();
-    let made_ids: Vec<_> = made_ids.iter().map(|e| e.data["createdBotId"].as_str()).collect();
+    let lines = hub.store.history("lead", i64::MAX, 20).unwrap();
+    let made_ids: Vec<_> = lines.iter().map(|e| e.data["createdBotId"].as_str()).collect();
     assert_eq!(made_ids, [Some(id), None, None]);
 
     // Who made a bot is the host's record: a client's save can't rewrite it.

@@ -3,7 +3,7 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
-use super::{After, App, Bot, Entry, Focus, Item, Lead, Msg, Shows, Width, copy, group};
+use super::{After, App, Entry, Focus, Item, Lead, Msg, Shows, Width, copy, group};
 use crate::analytics::reported::{ConversationFrom, Reported, Unfolded};
 
 impl App {
@@ -226,7 +226,7 @@ impl App {
                         || e.adds_fallback()
                         || e.opens_sandbox()
                         || e.plan_thread().is_some()
-                        || self.opens_bot(e).is_some()
+                        || self.opens_bot(e)
                         || e.is_round() =>
                 {
                     Some((e.id.clone(), e.is_message()))
@@ -285,9 +285,9 @@ impl App {
         self.unfolded.insert(e.id);
     }
 
-    /// The bot `↵` on this `Created bot …` notice opens, while it is still here.
-    pub(in crate::tui) fn opens_bot(&self, e: &Entry) -> Option<&Bot> {
-        self.bots.get(e.created_bot()?)
+    /// Whether `↵` on this `Created bot …` notice opens the new bot's chat: while that bot is still here.
+    pub(in crate::tui) fn opens_bot(&self, e: &Entry) -> bool {
+        e.created_bot().is_some_and(|id| self.bots.contains_key(id))
     }
 
     /// `↵` on the picked line of folded talks or of an answer's steps, or on the picked divider of a round that began with earlier ones'
@@ -348,7 +348,7 @@ impl App {
                     self.open_plan_thread(&id, plan);
                 }
             }
-            KeyCode::Enter if picked.as_ref().is_some_and(|e| self.opens_bot(e).is_some()) => {
+            KeyCode::Enter if picked.as_ref().is_some_and(|e| self.opens_bot(e)) => {
                 if let Some(made) = picked.as_ref().and_then(Entry::created_bot) {
                     self.track(Reported::CreatedBotOpened);
                     self.select(made);

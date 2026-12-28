@@ -161,7 +161,8 @@ impl Roster {
         (roster, root)
     }
 
-    /// Signs `change` as `key` and adds it, if `key` may make it.
+    /// Signs `change` as `key` and adds it, if `key` may make it. The owner's settles removals too
+    /// ([`Self::settle_removed`]).
     pub fn sign(&mut self, key: &SecretKey, at: u64, change: Change) -> Result<()> {
         let entry = Signed::new(&self.network, key, at, change);
         let before = self.clone();
@@ -171,6 +172,7 @@ impl Roster {
             *self = before;
             bail!("this computer isn't allowed to make that change");
         }
+        self.settle_removed(key);
         Ok(())
     }
 
@@ -248,6 +250,43 @@ impl Roster {
         }
     }
 
+    fn count(&mut self) -> Known {
+        let Tally { members, removed, known, .. } = self.tally();
+        self.removed = removed.into_keys().collect();
+        self.members = members;
+        known
+    }
+
+    /// As the owner, makes the network rest on nothing a removed admin or former owner signed: the owner signs again
+    /// what counts of it, and voids the rest, that computer's later entries included. Who is in, their roles and names
+    /// stay. Returns whether anything changed.
+    pub fn settle_removed(&mut self, key: &SecretKey) -> bool {
+        let me = key.public();
+        if self.role(&me) != Some(Role::Owner) {
+            return false;
+        }
+        let gone: Vec<EndpointId> = {
+            let tally = self.tally();
+            let decided = |id: &EndpointId| tally.known.deciders.contains(id);
+            tally.removed.iter().filter(|(id, (_, cascade))| !cascade && decided(id)).map(|(id, _)| *id).collect()
+        };
+        let mut changed = false;
+        for id in gone {
+            let before = self.clone();
+            let entries = self.tally().take_over(&id);
+            let signed = entries.into_iter().map(|(at, change)| Signed::new(&self.network, key, at, change));
+            self.log.extend(signed.collect::<Vec<_>>());
+            self.rebuild();
+            if self.members == before.members && self.removed == before.removed {
+                changed = true;
+            } else {
+                tracing::warn!(computer = %id.fmt_short(), "kept what a removed computer signed: the owner can't sign it again");
+                *self = before;
+            }
+        }
+        changed
+    }
+
     /// Drops what can't count, so the log stays small enough to send whole: entries out of bounds,
     /// entries by computers the log never let in, changes to who is in by computers that may not
     /// make them, all but each computer's newest location (and none of a removed one's), and
@@ -282,23 +321,17 @@ impl Roster {
 
     /// Works out the members from the log. Who may sign what depends only on entries from above
     /// (the root, then the owners, latest first, then admins), so the result doesn't depend on
-    /// arrival order. Returns who may have entries in the log.
-    fn count(&mut self) -> Known {
+    /// arrival order.
+    fn tally(&self) -> Tally<'_> {
         let root = self.network;
         let log: Vec<&Signed> = self.log.iter().collect();
         // Owners in turn, each from the time the root named it.
-        let mut owners: Vec<(u64, EndpointId, String)> = log
-            .iter()
-            .filter(|s| s.by == root)
-            .filter_map(|s| match &s.change {
-                Change::Owner { id, name } => Some((s.at, *id, name.clone())),
-                _ => None,
-            })
-            .collect();
-        owners.sort();
+        let owners = owners_in_turn(&log, &root);
         let owner_at = |at: u64| owners.iter().rev().find(|(from, ..)| *from <= at).map(|(_, id, _)| *id);
         let top = |by: &EndpointId, at: u64| *by == root || owner_at(at) == Some(*by);
         let owner = owners.last().map(|(_, id, _)| *id);
+        // The entries that count, all but the root's and the locations.
+        let mut decisions: Vec<&Signed> = Vec::new();
 
         // Removals by the top: the root's, then each owner's from the latest named back. An owner
         // that one above it removed with `cascade` (a stolen one) removes nobody, whatever time it
@@ -318,6 +351,7 @@ impl Roster {
                 if let Change::Remove { id, cascade } = &s.change
                     && (s.by == root || (Some(*id) != owner_at(s.at) && Some(*id) != owner))
                 {
+                    decisions.push(s);
                     note_removal(&mut top_removed, *id, s.at, *cascade);
                 }
             }
@@ -329,6 +363,7 @@ impl Roster {
                 && top(&s.by, s.at)
                 && !top_voided(&s.by)
             {
+                decisions.push(s);
                 let at = promoted.entry(*id).or_insert(s.at);
                 *at = (*at).min(s.at);
             }
@@ -347,6 +382,7 @@ impl Roster {
                 && !promoted.contains_key(id)
                 && !top_removed.contains_key(id)
             {
+                decisions.push(s);
                 note_removal(&mut removed, *id, s.at, *cascade);
             }
         }
@@ -363,6 +399,7 @@ impl Roster {
             if let Change::Admit { id, name } = &s.change
                 && may_admit(s)
             {
+                decisions.push(s);
                 let first = admitted.entry(*id).or_insert_with(|| (s.at, name.clone()));
                 if s.at < first.0 {
                     *first = (s.at, name.clone());
@@ -375,24 +412,22 @@ impl Roster {
             signers: tops.clone().chain(admitted.keys().copied()).collect(),
             deciders: tops.chain(promoted.keys().copied()).collect(),
         };
-        self.removed = removed.keys().copied().collect();
         let removed_at: BTreeMap<EndpointId, u64> = removed.iter().map(|(id, &(at, _))| (*id, at)).collect();
-        self.members = distinct_names(admitted, &removed_at)
-            .into_iter()
-            .filter(|(id, _)| !self.removed.contains(id))
-            .map(|(id, name)| {
-                let role = if Some(id) == owner {
-                    Role::Owner
-                } else if admin_at(&id, u64::MAX) {
-                    Role::Admin
-                } else {
-                    Role::Member
-                };
-                let addr = addrs.get(&id).map_or_else(|| EndpointAddr::new(id), |(_, a)| (*a).clone());
-                (id, Member { name, role, addr })
-            })
-            .collect();
-        known
+        let names = distinct_names(admitted, &removed_at);
+        let member = |(id, name): (&EndpointId, &String)| {
+            let role = match id {
+                id if Some(*id) == owner => Role::Owner,
+                id if admin_at(id, u64::MAX) => Role::Admin,
+                _ => Role::Member,
+            };
+            let addr = addrs.get(id).map_or_else(|| EndpointAddr::new(*id), |(_, a)| (*a).clone());
+            (*id, Member { name: name.clone(), role, addr })
+        };
+        let members = names.iter().filter(|(id, _)| !removed.contains_key(*id)).map(member).collect();
+        let owner_from = owners.last().map_or(0, |(from, ..)| *from);
+        let owners = owners.into_iter().map(|(_, id, _)| id).collect();
+        decisions.retain(|s| s.by != root);
+        Tally { members, removed, known, decisions, names, owners, owner_from }
     }
 
     /// A copy that came from disk or another computer: only the entries that verify count.
@@ -422,12 +457,60 @@ impl Roster {
     }
 }
 
+/// What the log comes to.
+struct Tally<'a> {
+    members: BTreeMap<EndpointId, Member>,
+    /// When each removed computer was removed, and whether what it signed went with it.
+    removed: BTreeMap<EndpointId, (u64, bool)>,
+    known: Known,
+    /// The entries on who is in that count, all but the root's.
+    decisions: Vec<&'a Signed>,
+    /// The name of every computer that got in, removed ones too.
+    names: BTreeMap<EndpointId, String>,
+    owners: BTreeSet<EndpointId>,
+    /// Since when the owner is the owner: what it signs counts from then on.
+    owner_from: u64,
+}
+
+impl Tally<'_> {
+    /// What the owner signs so that nothing rests on `gone`, a removed computer that decided who is in: the entries that
+    /// count of it, at their own time, and its removal with all it signed. What a former owner started (an admin's
+    /// entries, say) counts from the owner's own time then, under the names the computers have now.
+    fn take_over(&self, gone: &EndpointId) -> Vec<(u64, Change)> {
+        let owned = self.owners.contains(gone);
+        let again = self.decisions.iter().filter(|s| s.by == *gone || (owned && s.at < self.owner_from));
+        let mut entries: Vec<(u64, Change)> = again
+            .map(|s| match &s.change {
+                Change::Admit { id, .. } if s.at < self.owner_from => {
+                    let name = self.names.get(id).cloned().unwrap_or_default();
+                    (self.owner_from, Change::Admit { id: *id, name })
+                }
+                change => (s.at.max(self.owner_from), change.clone()),
+            })
+            .collect();
+        let at = self.removed.get(gone).map_or(self.owner_from, |(at, _)| *at);
+        entries.push((at.max(self.owner_from), Change::Remove { id: *gone, cascade: true }));
+        entries
+    }
+}
+
 /// Who may have entries in the log.
 struct Known {
     /// The root, the owners and every computer the log let in (removed ones too).
     signers: BTreeSet<EndpointId>,
     /// Those that may change who is in: the root, the owners and the admins.
     deciders: BTreeSet<EndpointId>,
+}
+
+/// The owners by the time the root named each, with the name it gave.
+fn owners_in_turn(log: &[&Signed], root: &EndpointId) -> Vec<(u64, EndpointId, String)> {
+    let named = log.iter().filter(|s| s.by == *root).filter_map(|s| match &s.change {
+        Change::Owner { id, name } => Some((s.at, *id, name.clone())),
+        _ => None,
+    });
+    let mut owners: Vec<_> = named.collect();
+    owners.sort();
+    owners
 }
 
 /// Whether an entry is within bounds: a name a computer may have, a location's few addresses, and

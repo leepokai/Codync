@@ -1209,7 +1209,7 @@ dependencies = [
 
 [[package]]
 name = "codync-network"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "anyhow",
  "base64 0.23.1",

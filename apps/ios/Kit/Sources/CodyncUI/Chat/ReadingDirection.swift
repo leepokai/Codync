@@ -4,13 +4,34 @@ import SwiftUI
 /// the right without a setting. Code (between backticks) always reads from the left, and doesn't count.
 enum ReadingDirection {
     static func of(_ text: String) -> LayoutDirection {
-        var inCode = false
-        for scalar in text.unicodeScalars {
-            if scalar == "`" { inCode.toggle() }
-            guard !inCode, scalar.properties.isAlphabetic else { continue }
-            return isRightToLeft(scalar) ? .rightToLeft : .leftToRight
+        var rest = text.unicodeScalars[...]
+        while let scalar = rest.first {
+            if scalar == "`" {
+                rest = afterBackticks(rest)
+            } else if scalar == "\\", let next = rest.dropFirst().first, next == "`" || next == "\\" {
+                // An escaped backtick opens no code.
+                rest = rest.dropFirst(2)
+            } else if scalar.properties.isAlphabetic {
+                return isRightToLeft(scalar) ? .rightToLeft : .leftToRight
+            } else {
+                rest = rest.dropFirst()
+            }
         }
         return .leftToRight
+    }
+
+    /// What follows the backticks `text` starts with: past the code that as many of them close, or past them alone when
+    /// nothing does.
+    private static func afterBackticks(_ text: Substring.UnicodeScalarView) -> Substring.UnicodeScalarView {
+        let opening = text.prefix { $0 == "`" }.count
+        let unclosed = text.dropFirst(opening)
+        var rest = unclosed
+        while let start = rest.firstIndex(of: "`") {
+            let length = rest[start...].prefix { $0 == "`" }.count
+            rest = rest[start...].dropFirst(length)
+            if length == opening { return rest }
+        }
+        return unclosed
     }
 
     /// Unicode's blocks for the scripts written from the right: Hebrew to Arabic Extended, their presentation forms, and

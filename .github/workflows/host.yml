@@ -299,7 +299,7 @@ jobs:
           aws s3api put-object --endpoint-url "$R2" --bucket "$bucket" --key "$marker"
           for attempt in $(seq 60); do
             lease=$(aws s3api list-objects-v2 --endpoint-url "$R2" --bucket "$bucket" --prefix host-sweeps/ \
-              --query 'Contents[].LastModified' --output json | jq -r 'max // empty')
+              --query 'Contents[].LastModified' --output json | jq -r '(. // []) | max // empty')
             [[ -z "$lease" ]] && break
             # Ignore abandoned leases after an hour, beyond a scheduled Worker's wall time.
             started=$(date -d "$lease" +%s)

@@ -4421,5 +4421,6 @@
   "{bot} gets the group's messages and answers them, working on this computer.": "{bot} はグループのメッセージを受け取り、このコンピューターで作業して返信します。",
   "Its answers go to {computer}, which keeps the group. Its own chat stays here.": "返信はグループを保存している {computer} に送られます。ボット自身のチャットはここに残ります。",
   "What it may do for them is up to this computer's access rules for {computer}.": "グループのために何ができるかは、{computer} に対するこのコンピューターのアクセスルールで決まります。",
-  "The bot was deleted before this was allowed.": "許可する前に、このボットは削除されました。"
+  "The bot was deleted before this was allowed.": "許可する前に、このボットは削除されました。",
+  "{computer} left your account or the network before this was allowed.": "許可する前に、{computer} がアカウントまたはネットワークから外れました。"
 }

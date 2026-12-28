@@ -2,12 +2,14 @@
 //! and the group gets a row here with that bot. The card says what comes with it. At which level the bot works there is
 //! no setting of its own: it is what this computer's access rules give the owner's computer, read at each turn.
 
-use super::{About, Caller, done, named, read, remove, row_of, row_with, rule, same_group, side_id};
+use super::{About, Caller, done, named, read, remove, row_of, row_with, rows, rule, same_group, side_id};
 use crate::LockExt;
 use crate::access::Level;
 use crate::actions::{self, Gate, Kind};
 use crate::chat::team::conversation;
 use crate::hub::Hub;
+use crate::network;
+use crate::remote::own_computers;
 use crate::remote_work::requests::visible;
 use crate::store::{ActionRow, ActionState, BotConfig, BotKind, GroupOwner};
 use anyhow::{Context, Result, bail, ensure};
@@ -124,9 +126,9 @@ fn put_up(hub: &Arc<Hub>, bot: &BotConfig, card: &Card) -> Result<()> {
         bail!("{MAX_WAITING} requests are waiting on that computer already. Allow or decline some there first.");
     }
     let computer = &owner.computer;
-    let cloud = crate::network::cloud::of(hub, &owner.network, &owner.key);
+    let cloud = network::cloud::of(hub, &owner.network, &owner.key);
     let says = [
-        cloud.map(|cloud| crate::network::cloud::warning(&cloud, computer)),
+        cloud.map(|cloud| network::cloud::warning(&cloud, computer)),
         Some(format!("{} gets the group's messages and answers them, working on this computer.", bot.name)),
         Some(format!("Its answers go to {computer}, which keeps the group. Its own chat stays here.")),
         Some(format!("What it may do for them is up to this computer's access rules for {computer}.")),
@@ -155,6 +157,8 @@ pub fn join(hub: &Hub, payload: &Value) -> Result<Value> {
     let _one = CHANGING.locked();
     let there = hub.store.bot(&member)?.is_some_and(|row| !row.deleted);
     ensure!(there, "The bot was deleted before this was allowed.");
+    let its_own = own_computers::is_own(hub, &owner.key) && network::has(hub, &owner.network, &owner.key);
+    ensure!(its_own, "{} left your account or the network before this was allowed.", owner.computer);
     let mut row = match row_of(&hub.store, &owner)? {
         Some(row) => row,
         None => new_row(hub, owner, &name)?,
@@ -219,6 +223,29 @@ pub fn left(hub: &Hub, caller: &Caller, args: &Value) -> Result<Value> {
         remove(hub, &page.id);
     }
     Ok(done())
+}
+
+/// A computer left the account or a network, or this one did: the groups it owned go, with what runs for them, and the
+/// cards that ask for one. Back again, it has to ask again.
+pub fn prune(hub: &Hub) {
+    let _one = CHANGING.locked();
+    if let Err(error) = drop_gone(hub) {
+        tracing::warn!(error = format!("{error:#}"), "couldn't look for groups whose computer left");
+    }
+}
+
+fn drop_gone(hub: &Hub) -> Result<()> {
+    // The account's list, not `is_own`: with the cloud only switched off, the computers are still the user's.
+    let gone = |owner: &GroupOwner| {
+        !own_computers::is_listed(hub, &owner.key) || !network::has(hub, &owner.network, &owner.key)
+    };
+    for (row, _) in cards(hub, ActionState::Pending)?.iter().filter(|(_, card)| gone(&card.owner)) {
+        actions::withdraw(hub, row, "the group's computer left");
+    }
+    for row in rows(&hub.store)?.iter().filter(|row| row.owned_by.as_ref().is_some_and(gone)) {
+        remove(hub, &row.id);
+    }
+    Ok(())
 }
 
 /// What the rules here let the group's computer do with `bot`, refused where they don't let it write to it, and where

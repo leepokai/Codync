@@ -4421,5 +4421,6 @@
   "{bot} gets the group's messages and answers them, working on this computer.": "{bot} 會收到群聊的訊息並回覆，工作在這臺電腦上進行。",
   "Its answers go to {computer}, which keeps the group. Its own chat stays here.": "它的回覆會傳到保存這個群聊的 {computer}。它自己的對話留在這裡。",
   "What it may do for them is up to this computer's access rules for {computer}.": "它能為群聊做什麼，由這臺電腦給 {computer} 的存取規則決定。",
-  "The bot was deleted before this was allowed.": "允許之前，這個 Bot 已經被刪除。"
+  "The bot was deleted before this was allowed.": "允許之前，這個 Bot 已經被刪除。",
+  "{computer} left your account or the network before this was allowed.": "允許之前，{computer} 已經離開你的賬戶或網路。"
 }

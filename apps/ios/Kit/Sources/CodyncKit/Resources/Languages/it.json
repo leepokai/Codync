@@ -4421,5 +4421,6 @@
   "{bot} gets the group's messages and answers them, working on this computer.": "{bot} riceve i messaggi del gruppo e risponde, lavorando su questo computer.",
   "Its answers go to {computer}, which keeps the group. Its own chat stays here.": "Le sue risposte vanno a {computer}, che conserva il gruppo. La sua chat resta qui.",
   "What it may do for them is up to this computer's access rules for {computer}.": "Ciò che può fare per il gruppo dipende dalle regole di accesso di questo computer per {computer}.",
-  "The bot was deleted before this was allowed.": "Il bot è stato eliminato prima che fosse consentito."
+  "The bot was deleted before this was allowed.": "Il bot è stato eliminato prima che fosse consentito.",
+  "{computer} left your account or the network before this was allowed.": "{computer} ha lasciato il tuo account o la rete prima che fosse consentito."
 }

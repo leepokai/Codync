@@ -239,9 +239,10 @@ async fn a_group_that_goes_takes_its_row_and_what_ran_for_it() {
     desk.hub.delete_bot("r").unwrap();
     assert!(desk.row().is_none());
     let desk = Desk::in_group().await;
-    prune(&desk.hub, "work", None);
-    assert!(desk.row().is_some(), "another network");
-    prune(&desk.hub, "home", None);
+    prune(&desk.hub);
+    assert!(desk.row().is_some(), "its network only isn't up yet");
+    saved::save(&desk.hub.store, &[]).unwrap();
+    prune(&desk.hub);
     assert!(desk.row().is_none());
 }
 
@@ -251,6 +252,47 @@ async fn a_card_that_waits_goes_with_the_group() {
     desk.asks_in(true).await;
     desk.call(Op::Left, json!({"group": "g1", "bot": "reviewer"})).await.unwrap();
     assert_eq!(desk.waiting().len(), 0);
+}
+
+/// The owner's computer leaves the account while its turn runs here and another card waits, and comes back later.
+#[tokio::test]
+async fn a_computer_that_leaves_the_account_has_to_be_allowed_again() {
+    let desk = Desk::in_group().await;
+    desk.turn("t1", Access::Allow).await.unwrap();
+    desk.call(Op::Join, json!({"group": "g2", "name": "Docs", "bot": "coder", "ask": true})).await.unwrap();
+    own_computers::have_for_test(&desk.hub, &[LAPTOP]);
+    assert!(desk.row().is_some() && desk.waiting().len() == 1, "only another computer left it");
+
+    own_computers::have_for_test(&desk.hub, &["bb"]);
+    assert!(desk.row().is_none(), "the group's row went");
+    assert!(!desk.question("t1").waits(), "what ran for it stopped");
+    assert_eq!(desk.waiting().len(), 0, "its card went");
+    own_computers::have_for_test(&desk.hub, &[LAPTOP]);
+    assert_eq!(desk.asks_in(false).await, "out");
+    assert!(desk.turn("t2", Access::Allow).await.is_err(), "nobody allowed it again");
+}
+
+#[tokio::test]
+async fn a_card_that_waits_goes_when_this_computer_leaves_the_network() {
+    let desk = Desk::new();
+    desk.asks_in(true).await;
+    saved::save(&desk.hub.store, &[]).unwrap();
+    prune(&desk.hub);
+    assert_eq!(desk.waiting().len(), 0);
+}
+
+/// The user presses Allow just as the owner's computer goes: the press finds the card, and the owner gone.
+#[tokio::test]
+async fn a_card_pressed_once_its_groups_computer_is_gone_lets_nothing_in() {
+    let desk = Desk::new();
+    desk.asks_in(true).await;
+    let card = desk.waiting().remove(0).payload;
+    own_computers::have_for_test(&desk.hub, &["bb"]);
+    assert!(join(&desk.hub, &card).is_err(), "it left the account");
+    own_computers::have_for_test(&desk.hub, &[LAPTOP]);
+    saved::save(&desk.hub.store, &[]).unwrap();
+    assert!(join(&desk.hub, &card).is_err(), "this computer left the network");
+    assert!(desk.row().is_none());
 }
 
 #[tokio::test]

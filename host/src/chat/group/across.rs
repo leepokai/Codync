@@ -13,7 +13,6 @@ mod tests;
 mod turns;
 
 use crate::hub::Hub;
-use crate::network::Slot;
 use crate::network::calls::Incoming;
 use crate::remote::own_computers;
 use crate::remote_work::requests::visible;
@@ -23,7 +22,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-pub use joining::join;
+pub use joining::{join, prune};
 pub use turns::{Served, Turns};
 
 /// What the owner of a group asks a computer whose bot takes part.
@@ -196,23 +195,6 @@ pub fn is_left_empty(store: &Store, group: &str) -> bool {
 pub fn over(hub: &Hub, row: &str) {
     for page in crate::chat::team::conversation::with_peer(&hub.store, &side_id(row)) {
         remove(hub, &page.id);
-    }
-}
-
-/// Drops the groups of `network`'s computers that are no longer in it, or all of them when this computer left it
-/// (`slot`: none), as the grants of those go (`remote_work::prune`).
-pub fn prune(hub: &Hub, network: &str, slot: Option<&Slot>) {
-    let there: Option<Vec<String>> =
-        slot.map(|s| s.node.directory().iter().filter(|p| !p.me).map(|p| p.id.to_string()).collect());
-    let gone =
-        |owner: &GroupOwner| owner.network == network && there.as_ref().is_none_or(|keys| !keys.contains(&owner.key));
-    match rows(&hub.store) {
-        Ok(rows) => {
-            for row in rows.iter().filter(|row| row.owned_by.as_ref().is_some_and(gone)) {
-                remove(hub, &row.id);
-            }
-        }
-        Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't look for groups whose computer left"),
     }
 }
 

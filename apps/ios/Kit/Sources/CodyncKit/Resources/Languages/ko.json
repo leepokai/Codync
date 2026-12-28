@@ -4421,5 +4421,6 @@
   "{bot} gets the group's messages and answers them, working on this computer.": "{bot}이(가) 그룹의 메시지를 받고 이 컴퓨터에서 작업하며 답합니다.",
   "Its answers go to {computer}, which keeps the group. Its own chat stays here.": "답변은 그룹을 보관하는 {computer}(으)로 전송됩니다. 봇 자체의 채팅은 여기에 남습니다.",
   "What it may do for them is up to this computer's access rules for {computer}.": "그룹을 위해 할 수 있는 일은 {computer}에 대한 이 컴퓨터의 접근 규칙에 따라 정해집니다.",
-  "The bot was deleted before this was allowed.": "허용하기 전에 이 봇이 삭제되었습니다."
+  "The bot was deleted before this was allowed.": "허용하기 전에 이 봇이 삭제되었습니다.",
+  "{computer} left your account or the network before this was allowed.": "허용하기 전에 {computer}이(가) 계정 또는 네트워크에서 나갔습니다."
 }

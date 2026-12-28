@@ -26,7 +26,7 @@ description: Read before you write or run a Rust host test or a test of `tools/`
 
 Every test runner gives its tests an empty home folder of their own: `node tools/temp-home.mjs <command>` points
 `HOME` (and `USERPROFILE` on Windows) at a new temporary folder (on Windows under `C:\codync-test-homes`, since its
-temporary folder is inside the profile), names it in `CODYNC_TEST_HOME`, keeps cargo's and
+temporary folder is inside the profile, and with an empty `AppData\Local`, which Chrome's sandbox needs), names it in `CODYNC_TEST_HOME`, keeps cargo's and
 rustup's own folders, drops `CODYNC_HOME`, `CODYNC_BOT`, `CODYNC_AGENT_ACCOUNT` and `CLAUDE_CONFIG_DIR` (a bot's shell names its host's
 real data folder and its agent's real login there),
 and deletes it afterwards.

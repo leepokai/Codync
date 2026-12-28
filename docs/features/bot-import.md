@@ -27,7 +27,7 @@ the terminal.
 
 Settings → General → **Bots → Export…** (desktop; `app:saveExport` opens the save dialog in the main process and
 returns a path) or `codync-host export <file>` call `exportBots {path}` (loopback only, `LOCAL_ONLY`; hosts that
-have it say `hello.botExport`). It writes every bot and group chat (not thread or plain bots) in Codync's own
+have it say `hello.botExport`). It writes every bot and group chat (not thread or plain bots, nor a group another computer owns) in Codync's own
 `codync-import.json` format, so the import below reads it back: name, description, `provider` (the agent),
 `avatarColor` / `avatarShape`, the custom icon as `avatar.png`, the section (as `settings.sidebarSections`), each skill
 the bot has on or wrote (whole folder, without links or what the import leaves out; one that would take the file past

@@ -13,6 +13,8 @@ struct RunChipLabel: View {
     let account: String?
     let model: String
     let run: FallbackRun?
+    /// Another permission mode was picked while a turn runs and waits for the next one: this says so.
+    var waits: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -34,10 +36,17 @@ struct RunChipLabel: View {
                             .accessibilityLabel(L10n.tr("Recovered"))
                     }
                 }
+            if let waits {
+                Image(systemName: "clock")
+                    .font(.system(size: 10, weight: .semibold))
+                    .transition(.opacity)
+                    .accessibilityLabel(waits)
+            }
             if let account { Text(account).foregroundStyle(Palette.tertiary) }
             Text(model)
         }
         .animation(Motion.reduced(Motion.morph, reduceMotion), value: run)
+        .animation(Motion.reduced(Motion.morph, reduceMotion), value: waits)
     }
 }
 
@@ -53,16 +62,22 @@ struct RunStatusRow: View {
     var line: String?
     /// The login it stands in for.
     var head: RunStatusHead?
+    /// Its symbol, on a row about something else than a login.
+    var symbol: String?
     /// Switch back to the head of the chain.
     var back: (() -> Void)?
     /// Follow the bot: a thread drops its own pick.
     var follow: (() -> Void)?
     /// Use the bot's settings: a thread drops the permissions, Fast mode and compaction it keeps of its own.
     var useBot: (() -> Void)?
+    /// Stop and apply now: the running turn goes on in the mode that waits.
+    var applyMode: (() -> Void)?
+    var identifier = "run-status"
 
     var body: some View {
         HStack(spacing: Space.s8) {
             if let head { head.accessibilityHidden(true) }
+            if let symbol { Image(systemName: symbol).font(.footnote).foregroundStyle(Palette.secondary).accessibilityHidden(true) }
             WordsRow(spacing: Space.s8) {
                 Text("\(Text(verbatim: text))\(Text(verbatim: detail.map { " · \($0)" } ?? "").foregroundStyle(Palette.tertiary))")
                     .font(.footnote)
@@ -82,17 +97,34 @@ struct RunStatusRow: View {
         .padding(.horizontal, Space.s8)
         .padding(.vertical, Space.s8)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("run-status")
+        .accessibilityIdentifier(identifier)
     }
 
     @ViewBuilder private var actions: some View {
         if let back { action("Switch back", back) }
         if let follow { action("Follow the bot", follow) }
         if let useBot { action("Use the bot's settings", useBot) }
+        if let applyMode { action("Stop and apply now", applyMode) }
     }
 
     private func action(_ title: String, _ run: @escaping () -> Void) -> some View {
         Button(L10n.tr(title), action: run).buttonStyle(.compactSecondary)
+    }
+}
+
+/// A mode picked while a turn runs that the turn didn't take: it waits for the next one, unless the turn is stopped to
+/// go on in it now (`apply`).
+@MainActor struct WaitingMode {
+    let waits: ModeWaits
+    let apply: () -> Void
+
+    /// "Accept edits applies from the next turn", the mode named as the agent's list (`catalog`) has it.
+    static func line(_ waits: ModeWaits, catalog: AgentModels?) -> String {
+        L10n.fill(L10n.tr("{mode} applies from the next turn"), ["mode": ModeChoice.choices(mode: waits.next, catalog: catalog).selected.shownLabel])
+    }
+
+    func row(_ catalog: AgentModels?) -> RunStatusRow {
+        RunStatusRow(text: Self.line(waits, catalog: catalog), symbol: "clock", applyMode: apply, identifier: "mode-waits")
     }
 }
 

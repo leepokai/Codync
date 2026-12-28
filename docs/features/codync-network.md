@@ -29,7 +29,8 @@ The apps show the recovery code once, in a sheet that only "I saved it" closes; 
 apps never fetch it again. An invite shows when it stops working (`networkInvite` → `expiresAt`). Each computer row
 offers only what this computer may do to it: the host says so per row (`canRemove`, `canPromote`, from
 `Role::removes` and `Role::promotes` in the crate) and for this computer (`canInvite` from `Role::invites`,
-`canRecover`), so the apps never work out the role rules themselves.
+`canRecover`), so the apps never work out the role rules themselves. `own` marks the
+user's own computers ([network keys](../reference/remote-relay/network-keys.md)).
 
 The desktop app adds the computers it manages over SSH without a pasted invite: under each network where this
 computer has `canInvite`, it lists every SSH computer whose own view has no network with the same `key`, and

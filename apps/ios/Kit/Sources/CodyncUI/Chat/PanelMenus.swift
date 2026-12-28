@@ -16,6 +16,8 @@ struct PanelMenus: View {
     var readOnly = false
     /// The agent's model list; nil while it loads.
     let catalog: AgentModels?
+    /// What the agent calls `mode`, where its list may lack it.
+    var modeName: String?
     /// Shown, not chosen here (a fallback runs): where they change.
     var locked: String?
 
@@ -63,7 +65,7 @@ struct PanelMenus: View {
                 .accessibilityValue(L10n.tr("Read only"))
                 .accessibilityIdentifier("plan-permissions")
         } else if let mode {
-            if locked == nil { ModeMenu(mode: mode, catalog: catalog) } else { ModeValue(mode: mode.wrappedValue, catalog: catalog) }
+            if locked == nil { ModeMenu(mode: mode, catalog: catalog, name: modeName) } else { ModeValue(mode: mode.wrappedValue, catalog: catalog, name: modeName) }
         }
     }
 

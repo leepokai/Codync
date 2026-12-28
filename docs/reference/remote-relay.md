@@ -335,7 +335,7 @@ blob = kct(1120) ‖ sig(64) ‖ ct
 
 | 類別 | 方法 | 允許的 caller |
 |---|---|---|
-| loopback 專用 | `setScreenEnabled`, `pairing`, `computerCall`, `computerTools`, `chatCall`, `teamCall`, `manageCall`, `memoryCall`, `agentCall`, `networkHook`, `routineCall`, `workflowCall`, `awaitAction`, `composioCall`, `claimSign`, `unclaim`, `devices`, `revokeDevice`, `accessRequests`, `decideAccessRequest`, `pairingRequests`, `decidePairing`, `pairingCodeOpen`, `cloudStatus`, `setCloud`, `setCloudUrl`, `setAssistants`, `mcpClientCreate`, `mcpClientUpdate`, `setAccessRules` | `Caller::Local`（loopback + token）；`pairingRequests` 事件也只送給 loopback |
+| loopback 專用 | `setScreenEnabled`, `pairing`, `computerCall`, `computerTools`, `browserCall`, `chatCall`, `teamCall`, `manageCall`, `memoryCall`, `agentCall`, `networkHook`, `routineCall`, `workflowCall`, `awaitAction`, `composioCall`, `claimSign`, `unclaim`, `devices`, `revokeDevice`, `accessRequests`, `decideAccessRequest`, `pairingRequests`, `decidePairing`, `pairingCodeOpen`, `cloudStatus`, `setCloud`, `setCloudUrl`, `setAssistants`, `mcpClientCreate`, `mcpClientUpdate`, `setAccessRules` | `Caller::Local`（loopback + token）；`pairingRequests` 事件也只送給 loopback |
 | 配對中 | `pair` | 只在 pairing 狀態的 channel；配對完成後不可再呼叫 |
 | screen scope | `screenPrepare`, `screenOffer`, `screenCandidate`, `screenClose`, `screenTakeover` | Local，或 scopes 含 `screen` 的裝置 |
 | control scope | 其餘所有既有方法（`hello`, `joinAccount`, `history`, `createBot`, `updateBot`, `renameSection`, `deleteBot`, `markRead`, `send`, `stop`, `newSession`, `respondPermission`, `registerDevice`, `unregisterDevice`, `forgetDevice`, `registerActivity`, `refreshBackends`, `usage`, `listDirs`, market／skills／connectors、`agentSetup`, `agentAuth`, `agentAuthenticate`, `setAgentEnv`, `addLoginProfile`, `renameLoginProfile`, `removeLoginProfile`, `setLoginProfileKeys`, `loginShellVariables`, `botTerminal`, `termInput`, `termResize`, `termClose`, `screenStatus`, `mcpClients`, `mcpClientRevoke`） | Local，或 scopes 含 `control` 的裝置 |
@@ -412,7 +412,7 @@ DO → Host：
 |---|---|
 | `open` | `link`, `dk`, `pair`（bool） |
 | `data` | `link`, `m`（device 送來的 channel 訊息物件） |
-| `close` | `link`（device 斷線） |
+| `close` | `link`（device 斷線）, `code`（中繼關的；host 關的、配對則數用完不帶） |
 | `mbox.item` | `seq`, `from`（dk）, `nonce`（clientNonce）, `d`（blob b64url）, `exp` |
 | `hook.item` | `seq`, `hook`（routine id）, `delivery`, `headers`（白名單，小寫名）, `body`（b64url）, `at` |
 | `assistant.call` | `id`, `user`（Clerk user id）, `client`（OAuth client id，可能沒有）, `address`、`label`（帳號給這個助理 app 的地址與名稱，舊 Cloudflare Worker 沒有）, `tool`（`list_bots`／`send_message`／`check_inbox`／`read_replies`，或 [MCP access](../features/mcp-access.md) 的 worker 工具與 `tasks_*`）, `args`, `tasks`（client 宣告了 Tasks extension，§7.9） |
@@ -458,7 +458,7 @@ Channel 訊息與 DO 訊息的 `t` 值不重疊：channel 只有 `hello`/`welcom
 - 重連退避：host 1 s 起倍增至 60 s、device 1 s 起倍增至 30 s，皆 full jitter；穩定 60 秒後重置。
 - `4100 paired` → 立即以一般模式重連（§4.1）。
 - 不重試的 close code：`4001 unauthorized`、`4003 revoked`、`4410 pairingExpired`（device 顯示需重新授權）；`4009 replaced` → host 等 5 分鐘再試並記錄 `error`（可能有人複製了 `identity.json`）；`4400 unsupportedVersion` → 顯示需要更新。
-- 限流（DO 記憶體 token bucket，休眠後重置可接受）：**只計 device → DO 方向**，每條 device socket 每 10 秒 ≤ 200 則、≤ 8 MiB；超過 `4008 rateLimited`。host → device（含 `sync` 補送）不限。
+- 限流（DO 記憶體，休眠後重置可接受）：**只計 device → DO 方向**，每條 device socket 每 10 秒 ≤ 1200 則、≤ 256 MiB（100 MB 檔案為 801 則、178 MiB；自架 5000 則、1280 MiB）；超過 `4008 rateLimited`。host → device（含 `sync` 補送）不限。
 - 單則 WebSocket 訊息 ≤ 1 MiB（Cloudflare 限制）；§6.3 的 256 KiB chunk 保證不超過。
 
 Close code 總表：`1000` 正常、`1011` 內部錯誤／逾時、`4001 unauthorized`、`4002 protocolError`、`4003 revoked`、`4004 unknownComputer`、`4008 rateLimited`、`4009 replaced`、`4011 rekey`、`4013 tooLarge`、`4100 paired`、`4400 unsupportedVersion`、`4410 pairingExpired`。
@@ -560,6 +560,7 @@ The route table below summarizes the contract. Executable schema and validation 
 - `POST /v1/host/access-requests/{id}/decision` `{"decision":"approve"|"deny"}` → `{"status","grantId"?}`（`cloud/src/routes/host.ts` 的原子更新；request 過期 → `410 requestExpired`；approve 要求 `device_nonce IS NOT NULL`，否則 `409`）
 - `POST /v1/host/unclaim` `{}` → `{}`（在電腦上移出帳號；同 `DELETE /v1/computers/{id}` 的效果）
 - `POST /v1/host/network-invites` `{"computerId","network","sealed"}` → `{"sent":bool}`：同帳號的電腦把 codync-network 邀請封給帳號裡一台雲端電腦的 box key（Cloudflare Worker 讀不到），每台電腦每個 network 同時一張（還有一張沒用 → `sent:false`），一小時後過期；不是同帳號的雲端電腦 → `404`。只收你自己電腦送來的：雲端電腦自己送 → `403`。雲端電腦在 `/v1/host/state` 的 `networkInvites:[{"inviteId","sealed"}]` 拿到，加入後 `POST /v1/host/network-invites/{inviteId}` `{"outcome":"joined"|"already"|"failed"}` → `{}`，邀請隨即刪除（[codync-network](../features/codync-network.md)）。
+- `POST /v1/host/network-keys`、state 的 `networkKeys`：[network keys](remote-relay/network-keys.md)。
 - `POST /v1/host/claim` `{"claimId", …claim 的 complete 欄位, "keeperKey"?}` → `{"computer":<Computer>}`：雲端電腦用認主卡自己 claim（§4.2 A 末段）；`signKey` 必須等於簽章的 kid，帳號取自該 claim。`keeperKey`（32 bytes，base64url）是這台機器 keeper 的 Ed25519 公鑰，只在第一次 claim 時記下（之後不能換）。
 - `GET /v1/keeper/vault-key`（Sig(keeper)：用 claim 記下的 `keeperKey` 簽）→ `{"key"}`（32 bytes，base64url）：雲端電腦 keeper 保險箱的鑰匙，Cloudflare Worker 在建立機器時產生並封存（`CLOUD_SECRET_KEYS`），只交給這把 keeper key；還沒有 claim 記下它、或機器已刪除 → `404`。keeper 每次啟動來拿，只放記憶體（[Agents and the host's secrets](../plans/codync-cloud.md#agents-and-the-hosts-secrets)）。
 - `POST /v1/host/sleep` `{"wakeAt": ms | null, "analytics": bool}` → `{}`：閒置的雲端電腦請求睡眠。`analytics` 是電腦主人的使用分析開關，Cloudflare Worker 最先把它記在機器上（`cloud_machines.analytics`，所以之後被拒的請求也算；沒帶這個欄位就維持原值），只有記下的值是 1 時才回報這台電腦的喚醒（`cloud/src/analytics.ts`）。Cloudflare Worker 接著把機器記成 `stopping`（之後讀到它的喚醒都會等停機生效；更早讀到 `running` 的喚醒，若 DO 在它進行中收到睡眠請求，也改成稍後重試，不收回 host），再問 DO：有裝置連線時 `409 conflict`，DO 連不上或回其他錯誤時 `500 internal`，兩者都把記錄改回原狀；否則 DO 記下 `wakeAt`（alarm）、立刻把 host 視為離線（停機後的 socket 不會乾淨關閉），Cloudflare Worker 再用電腦主人的 key 讓供應商停機（Boat：stop；InstaBox：pause，記憶體保留）；供應商明確拒絕停機（key 被拒 → `422 keyRefused`；忙碌 → `503 providerUnavailable`；其他拒絕）時記錄改回 `running`（機器沒停，下一次喚醒就把 host 收回），key 被拒時還請 DO 立刻把 host 標回上線（`/internal/awake`：喚醒讀不到機器）；供應商本身出錯（5xx）時可能還是停了，記錄維持 `stopping`。DO 在 host 離線時，遇到裝置連線、mailbox 訊息、routine webhook 或 `wakeAt` 到期，就請供應商 resume（每分鐘最多一次；機器還在停止中或達到啟動上限時 20 秒後重試；請求睡眠後 2 分鐘內供應商仍回報機器在執行，視為停機還沒生效：記錄維持 `stopping`，20 秒後重試；過了 2 分鐘仍在執行才算停機失敗，記成 `running` 並把原本的 host socket 收回）。非雲端電腦沒有影響。

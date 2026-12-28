@@ -464,6 +464,8 @@ public struct Hello: Codable, Sendable {
     /// Plan threads (`/plan`, `readPlan`, plan rows on `work`). Missing on older hosts: no
     /// way in shows.
     public var planThreads: Bool?
+    /// The browser a bot can get (`Bot.browser`). Missing on older hosts, which have none.
+    public var browser: BrowserState?
 }
 
 public struct RecentWorkspace: Codable, Sendable, Identifiable {
@@ -552,6 +554,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
     public var connectors: [String]?
     public var skills: [String]?
     public var computer: Bool?
+    public var browser: Bool?
     public var manageTeam: Bool?
     /// Nil from a host without the switch, so it isn't sent.
     public var offeredToNetwork: Bool?
@@ -637,6 +640,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         connectors = bot.connectors
         skills = bot.skills
         computer = bot.computer
+        browser = bot.browser
         manageTeam = bot.manageTeam
         offeredToNetwork = bot.offeredToNetwork
         reachableByAssistants = bot.reachableByAssistants
@@ -722,7 +726,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         follow(\.command); follow(\.loginProfile); follow(\.cwd); follow(\.mode); follow(\.model); follow(\.modelOptions)
         follow(\.fastMode); follow(\.fallbacks); follow(\.selfFallbacks); follow(\.threadAgent); follow(\.threadFallbacks);
         follow(\.threadMode); follow(\.threadFastMode); follow(\.threadCompaction); follow(\.pinned); follow(\.hidden)
-        follow(\.notify); follow(\.notificationLevel); follow(\.connectors); follow(\.skills); follow(\.computer); follow(\.manageTeam)
+        follow(\.notify); follow(\.notificationLevel); follow(\.connectors); follow(\.skills); follow(\.computer); follow(\.browser); follow(\.manageTeam)
         follow(\.sharedMemory); follow(\.harnessMemory); follow(\.codyncMemory); follow(\.rememberPerson)
         follow(\.dreamAgent); follow(\.dreamModelRule); follow(\.dreamModels); follow(\.dreamIdleMinutes); follow(\.dreamBatch); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
         follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.agentMessaging); follow(\.projects); follow(\.worktreeMode)

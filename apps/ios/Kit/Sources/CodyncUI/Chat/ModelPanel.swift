@@ -26,6 +26,8 @@ struct ModelPanel: View {
     var bot: Bot?
     /// The mode the bot works in (its permissions, `ModeMenu`), where this place can change it.
     var mode: Binding<String?>?
+    /// The running turn still works in `mode` while the picked one waits for the next.
+    var waiting: WaitingMode?
     /// When the bot's chat is summarized (`CompactionPicker`), where this place can change it.
     var compaction: Binding<CompactionThreshold>?
     /// The bot's own settings, where this place changes its cache switches (`CacheSwitch`, in the summarizing menu).
@@ -134,6 +136,7 @@ struct ModelPanel: View {
     private var content: some View {
         VStack(spacing: 0) {
             if !searching, let status { status.transition(.opacity) }
+            if !searching, let waiting { waiting.row(models.modeCatalog).transition(.opacity) }
             if !searching, backend == "custom", let command {
                 TextField(L10n.tr("ACP command, e.g. my-agent --acp"),
                           text: Binding(get: { command.wrappedValue ?? "" }, set: { command.wrappedValue = $0.isEmpty ? nil : $0 }))
@@ -152,6 +155,7 @@ struct ModelPanel: View {
         }
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: searching)
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: status?.text)
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: waiting?.waits)
     }
 
     /// What stands under the models: their settings and the notes.
@@ -340,7 +344,7 @@ struct ModelPanel: View {
                     if let refusal = bot?.fastModeRefusal { Text(refusal).font(.caption).foregroundStyle(Palette.secondary) }
                 }
                 PanelMenus(compaction: compaction, bot: bot, botSettings: botSettings, mode: mode, readOnly: readOnly, catalog: models.modeCatalog,
-                           locked: locked)
+                           modeName: waiting?.waits.name, locked: locked)
             }
             .padding(Space.s14)
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l))

@@ -47,7 +47,7 @@ JSON list in kv `work.<bot>`; every change to a box is made under one lock (`tas
 ## A thread is a bot of its own inside the host
 
 Everything a running turn touches is keyed by bot id, so a thread is a **thread bot**: a `bots` row with
-`threadOf = <bot id>` and id `thread-<uuid>`, its config copied from its bot when it starts (`computer` and `manageTeam` included, kept in step with
+`threadOf = <bot id>` and id `thread-<uuid>`, its config copied from its bot when it starts (`computer`, `browser` and `manageTeam` included, kept in step with
 the bot's by `work::bot_changed`: the computer lock and the team lock keep the chat and its threads from clashing,
 [computer use](computer-use.md), [team management](bot-collaboration.md#team-management)). It has its own actor, agent process, session, transcript, restart mark, fallback state and compaction
 record. Its memory and instruction snapshot are its bot's (`BotConfig::as_owner`); its `memory` MCP server is its
@@ -390,7 +390,7 @@ a menu (`setThreadOptions {botId, taskId, mode?, fastMode?, compaction?, follow?
   the threads' agent (`work::follow`), and a change of Fast mode alone there is `applied: "thread"`.
 
 The thread switches at once, as a change of the bot's reaches it (`Cmd::Reconfigure`: a running turn from its next
-tool call where the agent can). Refused: a plan thread (`read_only`; its footer reads Read only). Event: `thread_options_set` (`mode`, `fastMode`, `compaction` kind, `follow`,
+tool call where the agent can; else the row's `permissions.waits` says which mode [waits](mode-switch.md)). Refused: a plan thread (`read_only`; its footer reads Read only). Event: `thread_options_set` (`mode`, `fastMode`, `compaction` kind, `follow`,
 `applied`).
 
 ## How a thread's session begins
@@ -626,9 +626,8 @@ the threads' `threadMode` where set) is the bot's as it is now (`tasks::approval
 the thread is saved, and a change reaches every thread of the bot at once (`work::bot_changed`, from `Hub::update_bot`,
 under the box's lock so a thread the dispatcher saves meanwhile isn't missed; an [older thread](#older-threads) as it
 comes back, `archive::bring_back`; `align_threads` at host start for one the last process missed). A thread whose turn
-runs switches its session's mode there and then (`Actor::mode_changed`: Claude Code applies it from its next tool call;
-an agent that refuses, or doesn't answer within 10 s, is switched again before its next turn, and the agent is never
-stopped for it); what Codync does with what still asks follows the new mode at once. Exceptions, on purpose: a thread the user
+runs switches there and then where its agent can, and else says that the mode waits for its next turn, with *Stop and
+apply now* ([switching mid-turn](mode-switch.md)); what Codync does with what still asks follows the new mode at once. Exceptions, on purpose: a thread the user
 started with approvals of its own, or gave them since in its panel ([its
 permissions](#a-threads-permissions-fast-mode-and-compaction)) (`Setup::approval`, on any of the thread's tasks: work that goes on there has none)
 keeps them; a thread on another agent than the bot's (Thread settings, or a user's thread on another agent) keeps the
@@ -1299,7 +1298,7 @@ only recalled, never listed.
   member, as any thread's does, and so does a group chat deleted mid-turn, in `Hub::delete_bot`). Absent on an older host: none.
 - Bot: `threadAgent`, `threadFallbacks`, `threadMode`, `threadFastMode` and `threadCompaction` ([Thread
   settings](#thread-settings)), set with `updateBot`. Absent on an older host (the last three before `hello.threadOptions`).
-- Task row: `permissions {mode, own?}`, `fastMode` and `compaction`; changed with `setThreadOptions` ([a thread's
+- Task row: `permissions {mode, own?, waits?}` (`waits`: a [mode picked mid-turn](mode-switch.md)), `fastMode` and `compaction`; changed with `setThreadOptions` ([a thread's
   permissions](#a-threads-permissions-fast-mode-and-compaction)).
 - Bot: `outside: {status, startedAt}`: how the bot stands [outside its chat](#outside-the-chat) (`idle`, `working`,
   `needsYou`, `failed`; `needsInput` and `error` before 2.57.0), where `status` is the chat's alone. Absent on an older host: `status` then.

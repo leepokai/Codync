@@ -6,7 +6,7 @@ import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 
 /** One quiet line that stands for the rows it opens in place: centered, or at the left edge (`leading`): under the message it belongs to, among what the agent did. */
-export function FoldLine({ label, leading = false, onOpen, children }: { label: string; leading?: boolean; onOpen: () => void; children: ReactNode }) {
+export function FoldLine({ label, expandedLabel = label, leading = false, onOpen, children }: { label: string; expandedLabel?: string; leading?: boolean; onOpen: () => void; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   return (
     <VStack align={leading ? 'flex-start' : 'center'} className={leading ? 'fold-line leading' : 'fold-line'}>
@@ -14,7 +14,7 @@ export function FoldLine({ label, leading = false, onOpen, children }: { label: 
         if (!open) onOpen()
         setOpen(!open)
       }}>
-        <Text size="footnote" tone="secondary">{label}</Text>
+        <Text size="footnote" tone="secondary">{open ? expandedLabel : label}</Text>
         <span className={`disclosure-chevron${open ? ' open' : ''}`}><Icon name="chevron.right" size={9} color="var(--tertiary)" /></span>
       </Action>
       <Reveal show={open}><VStack align={leading ? 'stretch' : 'center'} gap={leading ? 10 : 4}>{children}</VStack></Reveal>

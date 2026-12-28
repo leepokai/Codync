@@ -20,6 +20,8 @@ description: Read before changing the desktop app's menu bar or tray icon, when 
 - **The switch isn't in the icon's own menu**, unlike Show in Dock: an icon that removes itself leaves no way back
   where it was.
 - Switching it sends [`menu_bar_icon_shown`](../../reference/analytics-events.md).
+- `apps/desktop/e2e/menu-bar-icon.spec.ts` hides and shows it. It skips itself off macOS, so no test checks that the
+  switch is absent on Windows and Linux.
 
 ## Limits
 

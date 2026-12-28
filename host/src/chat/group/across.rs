@@ -96,6 +96,9 @@ pub async fn serve(hub: &Arc<Hub>, op: Op, incoming: Incoming) {
 }
 
 async fn answer(hub: &Arc<Hub>, op: Op, caller: &Caller, args: &Value) -> Result<Value> {
+    if op == Op::Join && own_computers::is_switched_off(hub, &caller.key) {
+        return joining::off(args);
+    }
     ensure!(
         own_computers::is_own(hub, &caller.key),
         "only computers in the same Codync account can share a group: sign in to the same account on both"

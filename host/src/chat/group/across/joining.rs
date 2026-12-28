@@ -49,6 +49,8 @@ enum Standing {
     Declined,
     /// Never asked, or taken out here since.
     Out,
+    /// Nobody can say for now: the cloud is switched off here, so no computer counts as the user's own meanwhile.
+    Off,
 }
 
 /// What an allowed card does ([`join`]), and what tells it from another's.
@@ -87,6 +89,12 @@ pub fn asked(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Value> {
         _ => {}
     }
     Ok(told(standing, &bot))
+}
+
+/// The answer to [`asked`] while the cloud is switched off here, which says nothing of the bot.
+pub fn off(args: &Value) -> Result<Value> {
+    let about: About = read(args)?;
+    Ok(json!({"state": Standing::Off, "bot": about.bot}))
 }
 
 /// The answer to [`asked`]: how `bot` stands, and what it is called now.

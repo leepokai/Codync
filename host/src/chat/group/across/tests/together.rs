@@ -299,6 +299,31 @@ async fn a_member_stays_while_the_cloud_is_only_switched_off_here() {
 }
 
 #[tokio::test]
+async fn a_member_stays_while_the_cloud_is_only_switched_off_there() {
+    let mut two = Two::new().await;
+    two.desk.store.kv_set("cloud_enabled", "false").unwrap();
+    assert!(members::invited(&two.laptop, &two.group, REVIEWER).await, "its card still waits");
+    assert_eq!(two.cfg().remote_members.len(), 1, "not let in yet, and not out");
+    two.desk.store.kv_set("cloud_enabled", "true").unwrap();
+    two.presses("allow").await;
+    until("member", || two.cfg().remote(REVIEWER).cloned()).await;
+
+    two.desk.store.kv_set("cloud_enabled", "false").unwrap();
+    two.says("@Reviewer hi");
+    two.shows("Reviewer couldn't answer here").await;
+    two.settles().await;
+    assert!(!members::invited(&two.laptop, &two.group, REVIEWER).await);
+    assert!(two.cfg().remote(REVIEWER).is_some(), "the laptop is still the desk's user's");
+
+    two.desk.store.kv_set("cloud_enabled", "true").unwrap();
+    two.says("@Reviewer and now?");
+    let turn = two.turn().await;
+    two.answers(&turn, "Here again.", Access::Allow);
+    two.shows("Here again.").await;
+    two.ends().await;
+}
+
+#[tokio::test]
 async fn a_bot_that_is_no_group_has_no_members_whatever_a_client_sends() {
     let hub = hub();
     // A change looks whether its folder is there, and Windows has no /tmp.

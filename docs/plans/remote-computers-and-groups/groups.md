@@ -124,7 +124,7 @@ Each is a pull request of at most 1,500 lines of code that works alone. Nothing 
 The code is `host/src/chat/group/across.rs` and `across/`; the calls are `group_join`, `group_turn`, `group_wait`, `group_stop` and `group_left` (the bot was taken out, or the group is gone).
 
 - **Rules for one bot don't count.** A group is no bot of the owner's computer, so only a rule for all of that computer's agents, or for every computer, sets the level of its turns; with none, the network's default does.
-- **With *Reach from anywhere* off** on the member's computer, it refuses every call of a group. The rows and waiting cards stay there and work again once it is on, though the owner may have taken the bot out meanwhile ([part 3](#limits-of-part-3)); an Allow pressed meanwhile lets nothing in.
+- **With *Reach from anywhere* off** on the member's computer, it refuses every call of a group, but says why when it is asked how a bot stands. The rows and waiting cards stay there and work again once it is on, and the owner keeps the bot in the group ([part 3](#limits-of-part-3)); an Allow pressed meanwhile lets nothing in.
 - **The 60 turns an hour are counted in memory**: a restart of the member's host starts the count again. A turn counts before it starts, so one that then fails to start uses one up.
 - **A voice call on the group's row isn't refused**, only messages are. Its transcript would be a notice in a row that is meant to hold nothing.
 - **An old declined card still counts**: a bot that was declined, then allowed, then taken out reads as `declined` to the owner, not `out`, while that card is kept. Asking again puts up a new card either way.
@@ -136,7 +136,7 @@ The code is `host/src/chat/group/across.rs` and `across/`; the calls are `group_
 The code is `host/src/chat/group/across/members.rs` (who they are, joining, leaving), `host/src/chat/rounds/away.rs` (their turns) and `host/src/chat/rounds/opening/elsewhere.rs` (what goes there). A group's bots of other computers are its `remoteMembers`, beside `members`: `createBot` and `updateBot` take each by its address (`{id: "reviewer@desk"}`), at most 20, and the host fills in the rest. No app sends them yet, and no switch stands in front of them. The user tags one by its name, or by its address where a bot here has the same name.
 
 - **With *Reach from anywhere* off on the group's computer**, or its own relay in use, the bots of other computers stay in the group but get no turn, and the group says why at each.
-- **With it off on the member's computer**, that computer refuses, so its bot is taken out of the group when it is next asked for: at its next turn, while its card waits, or as the group is renamed. If it was allowed before, the row there stays, and the bot is let in without a new card once it is added again with that switch on.
+- **With it off on the member's computer**, the same: its bot stays in the group, let in or still asked for, and gets no turn until that switch is on again.
 - **What a bot says after its turn ended is lost**: the result of work it handed out, and an answer after its computer was away for over 2 minutes.
 - **A computer that is away as its bot is taken out, or as the group is deleted, isn't told again.** Its row of the group stays until the user deletes it there.
 - **A bot renamed on its computer keeps its old name in the group** until its computer is asked again: when the group is renamed, or a turn is refused.

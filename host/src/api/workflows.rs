@@ -9,18 +9,45 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 
 pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<ControlFlow<Value, Value>> {
+    if method == "workflowCall" {
+        return crate::workflows::tool_call(
+            &hub.workflows,
+            hub,
+            str_arg(&b, "botId")?,
+            str_arg(&b, "name")?,
+            &b["arguments"],
+        )
+        .await
+        .map(ControlFlow::Break);
+    }
+    if !method.contains("Workflow") && !method.starts_with("workflow") {
+        return Ok(ControlFlow::Continue(b));
+    }
+    let hub = hub.clone();
+    let method = method.to_owned();
+    tokio::task::spawn_blocking(move || dispatch(&hub, &method, b)).await?
+}
+
+fn dispatch(hub: &Arc<Hub>, method: &str, b: Value) -> Result<ControlFlow<Value, Value>> {
     let answer = match method {
+        "workflowProjects" => crate::workflows::definitions::location::choices(&hub.store)?,
+        "moveWorkflowFile" => hub.workflows.move_file(
+            hub,
+            str_arg(&b, "id")?,
+            b["baseRevision"].as_i64().context("baseRevision is required")?,
+            match b.get("project") {
+                Some(Value::Null) => None,
+                Some(Value::String(path)) => Some(path.as_str()),
+                _ => anyhow::bail!("project is required"),
+            },
+        )?,
+        "previewWorkflowFile" => hub.workflows.review_file(hub, str_arg(&b, "id")?, None)?,
+        "approveWorkflowFile" => hub.workflows.review_file(
+            hub,
+            str_arg(&b, "id")?,
+            Some((str_arg(&b, "digest")?, b["baseRevision"].as_i64().context("baseRevision is required")?)),
+        )?,
         "workflows" => hub.workflows.list(hub)?,
-        "workflowCall" => {
-            crate::workflows::tool_call(
-                &hub.workflows,
-                hub,
-                str_arg(&b, "botId")?,
-                str_arg(&b, "name")?,
-                &b["arguments"],
-            )
-            .await?
-        }
         "workflow" => hub.workflows.workflow(hub, str_arg(&b, "id")?, b["reveal"].as_bool().unwrap_or(false))?,
         "createWorkflow" => hub.workflows.create(
             hub,

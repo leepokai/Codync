@@ -39,6 +39,9 @@ public struct WorkflowDetailView: View {
                     if let error {
                         Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger).textSelection(.enabled)
                     }
+                    if let location = detail.location {
+                        Text(location.project ?? L10n.tr("This computer")).font(.caption).foregroundStyle(Palette.secondary)
+                    }
                     steps(detail)
                     triggers(detail)
                     runHistory
@@ -235,6 +238,7 @@ public struct WorkflowDetailView: View {
         detail.running = summary.running
         detail.lastRun = summary.lastRun
         detail.title = summary.title
+        detail.location = summary.location
         detail.updatedAt = summary.updatedAt
         detail.revision = summary.revision
         self.detail = detail

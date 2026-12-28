@@ -196,10 +196,8 @@ impl Draw<'_> {
         let Expression::Call(call) = wait.target() else { return None };
         let Expression::Identifier(function) = call.function() else { return None };
         match (text(self.interner, function.sym()).as_str(), call.args()) {
-            ("agent", [bot, given, options @ ..])
-                if options.len() < 2 && options.iter().all(|options| self.label_only(options)) =>
-            {
-                let bot = string_lit(bot, self.interner)?;
+            ("agent", [given, options]) if self.drawable_options(options) => {
+                let bot = super::parse::agent_bot(options, self.interner).ok()?;
                 let Said { words, reads } = self.said(block, given)?;
                 let fields = field_map(&[("botId", json_str(&bot)), ("task", json_str(&words))]);
                 self.record(block, NodeKind::Agent, fields, reads)
@@ -218,10 +216,12 @@ impl Draw<'_> {
         }
     }
 
-    fn label_only(&self, options: &Expression) -> bool {
+    fn drawable_options(&self, options: &Expression) -> bool {
         let Expression::ObjectLiteral(options) = options else { return false };
-        let [PropertyDefinition::Property(key, _)] = options.properties() else { return false };
-        key_text(key, self.interner) == Some("label")
+        options.properties().iter().all(|property| {
+            let PropertyDefinition::Property(key, _) = property else { return false };
+            matches!(key_text(key, self.interner), Some("bot" | "label" | "required"))
+        })
     }
 
     fn output(&self, block: &Block, options: &Expression) -> Option<(Map<String, Value>, Vec<Text>)> {
@@ -233,7 +233,8 @@ impl Draw<'_> {
             let key = key_text(key, self.interner)?;
             match key {
                 "text" => reads = Some(self.named(block, value)?),
-                "target" | "botId" => {
+                "target" | "bot" => {
+                    let key = if key == "bot" { "botId" } else { key };
                     fields.insert(key.to_owned(), json_str(&string_lit(value, self.interner)?));
                 }
                 _ => return None,

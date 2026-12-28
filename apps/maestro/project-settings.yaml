@@ -44,15 +44,17 @@ onFlowComplete:
 - takeScreenshot: project-settings-answered
 - tapOn: "${output.bot.name}, view details"
 - tapOn: "Settings"
-- scrollUntilVisible:
-    element: "Project agent settings"
-    centerElement: true
-    # Below the limits card: about nine swipes, slow on the CI emulator.
-    timeout: 60000
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "Project agent settings"
+      LAST: "Filter files"
 - assertVisible: "Filter files"
-- scrollUntilVisible:
-    element: ".*1 not trusted"
-    centerElement: true
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: ".*1 not trusted"
+      LAST: ".*config.toml"
 # The row shows the path from the project (".codex/config.toml").
 - assertVisible: ".*config.toml"
 # A run that stopped while Claude Code was folded left the fold on the device: open it again.
@@ -61,9 +63,11 @@ onFlowComplete:
       visible: ".*7 linked"
     commands:
       - tapOn: "Claude Code.*"
-- scrollUntilVisible:
-    element: ".*1 linked"
-    centerElement: true
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: ".*1 linked"
+      LAST: ".*1 linked"
 - assertNotVisible: "CLAUDE.md"
 - assertNotVisible: "animate"
 # Centered low on the sheet the row sits under its floating share button on iOS: bring it up first.
@@ -112,9 +116,11 @@ onFlowComplete:
 - takeScreenshot: project-settings-agent-unfolded
 # Claude Code's heading folds all its groups into one line of totals (its CLAUDE.md and 6 skills: "7 linked"), and
 # opens them again; the fold stays on the device, so the flow leaves it open.
-- scrollUntilVisible:
-    element: "Claude Code.*"
-    centerElement: true
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "Claude Code.*"
+      LAST: ".*6 linked"
 - tapOn: "Claude Code.*"
 - assertVisible: ".*7 linked"
 - takeScreenshot: project-settings-agent-folded

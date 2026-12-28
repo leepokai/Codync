@@ -116,6 +116,13 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           node ../tools/temp-home.mjs cargo nextest run -p codync-sandbox --profile ci
           node ../tools/temp-home.mjs cargo nextest run --test bot_sandbox_e2e --profile ci
+      # The browser a bot gets, downloaded and driven (230 MB). After the step above, which lets Chrome's own sandbox
+      # run on Ubuntu. One at a time: the first test downloads it for the others.
+      - name: A bot's browser, for real
+        shell: bash
+        env:
+          CODYNC_TEST_BROWSER: ${{ runner.temp }}/browser
+        run: node ../tools/temp-home.mjs cargo nextest run -p codync-browser -p codync-host --test real --test browser_e2e --profile ci --test-threads 1
 
   # Tags publish to GitHub's releases; dev pushes publish the same archives, signed alike, to the dev channel (R2),
   # from this repository only (a fork has neither key). Each platform builds with no secret and a read-only token;
@@ -284,9 +291,29 @@ jobs:
           AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
           R2: https://86e54cb705d376990d1aad6bbda2c553.r2.cloudflarestorage.com
         run: |
+          set -eo pipefail
+          # Announce before checking the sweep leases. A concurrent sweep either sees this
+          # marker or finishes before we write. A failed upload stays excluded until retried.
+          bucket=codync-releases-dev
+          marker="download/v$VERSION/.host-publishing"
+          aws s3api put-object --endpoint-url "$R2" --bucket "$bucket" --key "$marker"
+          for attempt in $(seq 60); do
+            lease=$(aws s3api list-objects-v2 --endpoint-url "$R2" --bucket "$bucket" --prefix host-sweeps/ \
+              --query 'Contents[].LastModified' --output json | jq -r '(. // []) | max // empty')
+            [[ -z "$lease" ]] && break
+            # Ignore abandoned leases after an hour, beyond a scheduled Worker's wall time.
+            started=$(date -d "$lease" +%s)
+            (( started < $(date +%s) - 3600 )) && break
+            if (( attempt == 60 )); then
+              echo "::error::dev host cleanup still active"
+              exit 1
+            fi
+            sleep 5
+          done
           for dir in "download/v$VERSION" latest/download; do
             for f in codync-host-*.tar.gz codync-host-*.tar.gz.sha256 install.sh codync-host-compat.json \
               codync-host-*.update.json codync-host-*.update.json.sig; do
               aws s3 cp "$f" "s3://codync-releases-dev/$dir/$f" --endpoint-url "$R2" --cache-control no-cache --only-show-errors
             done
           done
+          aws s3api delete-object --endpoint-url "$R2" --bucket "$bucket" --key "$marker"

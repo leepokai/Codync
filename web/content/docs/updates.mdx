@@ -120,7 +120,7 @@ With Homebrew, quit Codync and run `brew reinstall --cask leepokai/codync/codync
 
 ### On a computer
 
-1. Remove the background host service: in the menu bar or tray menu choose **Settings → Uninstall host service**, or run `codync-host uninstall`. This keeps your data.
+1. Remove the background host service: in the menu bar or tray menu choose **Settings → Uninstall host service**, or run `codync-host uninstall`. This keeps your data. If you hid the menu bar icon on a Mac, first turn **Show in menu bar** back on in **Settings → General → System**.
 2. Quit Codync and remove the app the usual way for your system. With Homebrew: `brew uninstall --cask leepokai/codync/codync` for the app, or `brew uninstall leepokai/codync/codync-host` for the host. A host from the install script lives in `~/.local/bin`; delete `codync-host` there (on Linux also `codync-screen` and `cua-driver`).
 
 `~/.codync` (on Windows, `.codync` in your user folder) holds your bots, conversations, routines, memory and the computer's identity. It stays after you uninstall. Delete it to remove all of it.

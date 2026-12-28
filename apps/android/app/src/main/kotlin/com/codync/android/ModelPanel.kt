@@ -19,10 +19,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +46,9 @@ import com.codync.android.core.Bot
 import com.codync.android.core.Login
 import com.codync.android.core.LoginSeat
 import com.codync.android.core.ModelOption
+import com.codync.android.core.ThreadSetup
 import com.codync.android.core.chainModel
+import com.codync.android.core.fill
 import com.codync.android.core.headings
 import com.codync.android.core.listValue
 import com.codync.android.core.selected
@@ -66,7 +70,8 @@ private const val NEWEST = 6
  * bottom when the chat is summarized ([compaction], where given: [CompactionPicker]) and the
  * permission control (the [mode], where [setMode] is given: [ModeMenu]; Read only, no choice, for a plan thread: [readOnly]), then [notes];
  * with [locked] (the bot's own settings while a fallback runs) Fast mode, the summarizing and
- * the mode show as they are. Picking a
+ * the mode show as they are. In a conversation ([pickModel]) another login of the menu only shows its models, and what runs
+ * changes once one of them is picked, since a change ends the agent's session (#1605). Picking a
  * model keeps the panel open, so its settings can follow; another model starts without settings. [bot] is nil for a
  * thread without one. [status] is its first row on a fallback or a thread's own pick ([ModelStatusRow]); [seatNote] says
  * when a resting login of the agent row resets. A bot's settings open it for each agent the bot runs on: a custom one's
@@ -74,9 +79,15 @@ private const val NEWEST = 6
  */
 @Composable internal fun ModelPanel(state: AppState, store: AppStore, backend: String, loginProfile: String?, model: String?,
     options: Map<String, String>, choose: (String?, Map<String, String>) -> Unit, fast: Boolean?, setFast: ((Boolean) -> Unit)?,
-    bot: Bot?, seats: List<LoginSeat>, pickSeat: (Login) -> Unit, notes: List<Pair<String, Color>> = emptyList(),
+    bot: Bot?, seats: List<LoginSeat>,
+    /** Takes a login picked in the menu at once (a settings form's). */
+    pickSeat: (Login) -> Unit = {},
+    /** A conversation's, instead of [pickSeat]: takes another login with the model picked on it. */
+    pickModel: ((Login, ThreadSetup.Model) -> Unit)? = null, notes: List<Pair<String, Color>> = emptyList(),
     mode: String? = null, setMode: ((String) -> Unit)? = null, compaction: CompactionControl? = null,
     status: (@Composable () -> Unit)? = null,
+    /** The running turn still works in [mode] while the picked one waits for the next. */
+    waiting: WaitingMode? = null,
     seatNote: (Login) -> String? = { null }, readOnly: Boolean = false, locked: String? = null,
     /** The saved bot or thread bot whose permissions this panel changes; null for a plan thread, a fallback's own settings or a draft. */
     botId: String? = null, modifier: Modifier = Modifier, load: ModelLoad = store::agentModels,
@@ -87,16 +98,22 @@ private const val NEWEST = 6
     command: CommandField? = null, remove: (() -> Unit)? = null,
     /** What the place that opened the panel reads again after a pull: its own Permissions' list. */
     refreshed: suspend () -> Unit = {}) {
+    val running = Login(backend, loginProfile)
+    // The login whose models show instead of the running one's ([pickModel]).
+    var looked by remember { mutableStateOf<Login?>(null) }
+    val browsed = looked?.takeIf { it != running }
+    val current = browsed ?: running
+    ReportLeft(browsed != null)
     // A plan thread reads permissions as Read only and a fallback only shows its settings: neither asks for bot-only modes.
-    val scopedBotId = botId?.takeIf { setMode != null && !readOnly && locked == null }
-    val models = rememberModelCatalog(state, load, backend, loginProfile, scopedBotId)
+    val scopedBotId = botId?.takeIf { setMode != null && !readOnly && locked == null && browsed == null }
+    val models = rememberModelCatalog(state, load, current.backend, current.loginProfile, scopedBotId)
     val catalog = models.catalog
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var showsOlder by remember { mutableStateOf(false) }
-    // The model in use as the list has it: "" for Default.
-    val value = catalog.listValue(model)
-    val choices = (catalog ?: AgentModels(emptyList())).options(model, translator())
+    // The model in use as the list has it: "" for Default; none of a browsed login's is.
+    val value = if (browsed == null) catalog.listValue(model) else null
+    val choices = (catalog ?: AgentModels(emptyList())).options(model.takeIf { browsed == null }, translator())
     val typed = query.trim()
     val found = if (typed.isEmpty()) choices else choices.filter { it.matches(typed) }
     // What's typed, offered as a model ID when nothing listed has it.
@@ -117,13 +134,28 @@ private const val NEWEST = 6
     // A pick ends the search's typing: the keyboard goes, so Back then closes the panel instead of only the keyboard.
     val keyboard = LocalSoftwareKeyboardController.current
     fun isTaken(id: String) = id != value && chainModel(id).orEmpty() in taken
-    fun pick(id: String) { keyboard?.hide(); if (id != value && !isTaken(id)) choose(id.ifEmpty { null }, emptyMap()) }
+    fun pick(id: String) {
+        keyboard?.hide()
+        if (id == value || isTaken(id)) return
+        val picked = id.ifEmpty { null }
+        if (browsed == null || pickModel == null) return choose(picked, emptyMap())
+        // The model it runs, on another login of its agent, keeps its settings.
+        val keeps = browsed.backend == backend && catalog.listValue(model) == id
+        pickModel(browsed, ThreadSetup.Model.of(picked, if (keeps) options else emptyMap()))
+        looked = null
+        Analytics.capture(AnalyticsEvent.AgentBrowsed(AgentBrowse.Picked))
+    }
+    fun browse(login: Login) {
+        if (pickModel == null) return pickSeat(login)
+        looked = login; query = ""; showsOlder = false
+    }
     // The one in use is never folded away.
     LaunchedEffect(catalog == null) { if (found.drop(NEWEST).any { it.id == value }) showsOlder = true }
 
     Column(modifier.fillMaxSize()) {
         status?.invoke()
-        PanelTop(state, store, backend, Login(backend, loginProfile), seats, unavailable, pickSeat, seatNote, loadingFirst = models.loading && catalog == null,
+        waiting?.let { ModeWaitsRow(state, it, models.modeCatalog) }
+        PanelTop(state, store, current, seats, unavailable, ::browse, seatNote, loadingFirst = models.loading && catalog == null,
             searching = searching) { searching = !searching; if (!searching) query = "" }
         AnimatedVisibility(searching, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
             SearchField(query, { query = it }, Modifier.padding(start = Space.s16, end = Space.s16, bottom = Space.s8), prompt = "Search or enter a model ID",
@@ -165,15 +197,23 @@ private const val NEWEST = 6
             }
         }
         // While searching, the list gets the room the keyboard leaves.
-        if (!searching) SettingsCard(catalog, models.modeCatalog, model, options, { choose(model, it) }, mode, setMode, if (showsFast) setFast else null,
+        if (!searching && browsed != null) Text(fill(tr("Pick a model to switch to {name}."), "name" to (seats.firstOrNull { it.login == browsed }?.name ?: browsed.backend)),
+            Modifier.fillMaxWidth().padding(horizontal = Space.s20, vertical = Space.s12), style = Type.subheadline, color = Palette.secondary)
+        else if (!searching) SettingsCard(catalog, models.modeCatalog, model, options, { choose(model, it) }, mode, setMode, if (showsFast) setFast else null,
             fast == true, bot?.fastModeRefusal(translator()), compaction, readOnly,
-            locked)
+            locked, waiting?.waits?.name)
         if (!searching && notes.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = Space.s20, end = Space.s20, bottom = Space.s12),
             verticalArrangement = Arrangement.spacedBy(Space.s6)) {
             for ((text, tone) in notes) Text(text, style = Type.caption, color = tone)
         }
         if (!searching && remove != null) RemoveFallback(remove)
     }
+}
+
+/** Counts a login's models looked at ([browsing]) when the panel closes on them, nothing picked. */
+@Composable private fun ReportLeft(browsing: Boolean) {
+    val left by rememberUpdatedState(browsing)
+    DisposableEffect(Unit) { onDispose { if (left) Analytics.capture(AnalyticsEvent.AgentBrowsed(AgentBrowse.Left)) } }
 }
 
 /** Remove fallback, well under the settings card, so a finger off the effort's track never lands on it. */
@@ -192,8 +232,9 @@ private const val NEWEST = 6
 
 /** The agent in use ([current]), a menu of the agents' logins (a resting one with when it resets, [seatNote];
  *  one that is [unavailable] says why) and "Add login profile"; then a spinner while the first list loads, and search. */
-@Composable private fun PanelTop(state: AppState, store: AppStore, backend: String, current: Login, seats: List<LoginSeat>, unavailable: Set<Login>, pickSeat: (Login) -> Unit,
+@Composable private fun PanelTop(state: AppState, store: AppStore, current: Login, seats: List<LoginSeat>, unavailable: Set<Login>, pickSeat: (Login) -> Unit,
     seatNote: (Login) -> String?, loadingFirst: Boolean, searching: Boolean, toggleSearch: () -> Unit) {
+    val backend = current.backend
     var adding by remember { mutableStateOf(false) }
     val addsLogin = agentBackends(state).firstOrNull { it.id == backend && it.loginProfiles != null }
     Row(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, top = Space.s16, bottom = Space.s8), verticalAlignment = Alignment.CenterVertically,
@@ -247,7 +288,7 @@ private const val NEWEST = 6
  */
 @Composable private fun SettingsCard(catalog: AgentModels?, modeCatalog: AgentModels?, model: String?, options: Map<String, String>, setOptions: (Map<String, String>) -> Unit,
     mode: String?, setMode: ((String) -> Unit)?, setFast: ((Boolean) -> Unit)?, fast: Boolean, refusal: String?,
-    compaction: CompactionControl?, readOnly: Boolean, locked: String?) {
+    compaction: CompactionControl?, readOnly: Boolean, locked: String?, modeName: String?) {
     val settings: List<ModelOption> = catalog.settings(model)
     val error = catalog.selected(model)?.optionsError
     if (settings.isEmpty() && error == null && setMode == null && compaction == null && setFast == null && !readOnly) return
@@ -278,6 +319,6 @@ private const val NEWEST = 6
             }
             refusal?.let { Text(tr(it), style = Type.caption, color = Palette.secondary) }
         }
-        PanelMenus(compaction, mode, modeCatalog, setMode, readOnly, locked)
+        PanelMenus(compaction, mode, modeCatalog, setMode, readOnly, locked, modeName)
     }
 }

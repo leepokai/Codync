@@ -16,7 +16,7 @@ impl App {
         task.permissions.as_ref().filter(|_| self.thread_options && task.talk && !task.is_plan())
     }
 
-    /// `m`: the next mode the thread's agent lists (loaded first when it hasn't come).
+    /// `m`: the next mode the thread's agent lists after the one picked last (loaded first when it hasn't come).
     pub(in crate::tui) fn next_thread_mode(&mut self, bot: &str, task: &str, p: &Permissions) {
         let scope_id = self
             .bots
@@ -27,14 +27,13 @@ impl App {
             .to_owned();
         self.want_models(&p.agent, p.login_profile.as_deref());
         self.want_scoped_modes(&scope_id, &p.agent, p.login_profile.as_deref());
-        let (choices, selected) =
-            self.choices_for(Some(&scope_id), &p.agent, p.login_profile.as_deref(), p.mode.as_deref());
+        let (choices, selected) = self.choices_for(Some(&scope_id), &p.agent, p.login_profile.as_deref(), p.picked());
         let next = &choices[super::cycle(selected, 1, choices.len())];
         let Some(mode) = next.mode.clone() else {
             self.flash("Loading…");
             return;
         };
-        if p.mode.as_deref() == Some(mode.as_str()) {
+        if p.picked() == Some(mode.as_str()) {
             return;
         }
         let label = next.label.clone();

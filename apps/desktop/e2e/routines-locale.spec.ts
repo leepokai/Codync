@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { api, attach, openDetails, setPref } from './sandbox.ts'
+import { api, attach, echoBot, openDetails, setPref } from './sandbox.ts'
 
 test('in Italian a routine row, its editor, the preview and the run settings read translated', async () => {
   const { browser, page } = await attach()
@@ -47,6 +47,64 @@ test('in Italian a routine row, its editor, the preview and the run settings rea
     await expect(page.locator('.routine-note')).toContainText('Configurato dal bot. Scegli Pianificazione o Webhook per sostituirlo.')
     await expect(page.locator('.routine-advanced')).toContainText('Timeout 90 secondi')
     await page.keyboard.press('Escape')
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await page.evaluate(() => localStorage.removeItem('appLanguage'))
+    await page.reload()
+    await browser.close()
+  }
+})
+
+/** An instant as the host writes it: the computer's clock, then its zone's short name. */
+const clockTime = (at: number) => {
+  const d = new Date(at)
+  const two = (n: number) => String(n).padStart(2, '0')
+  return new RegExp(`${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())} \\([^)]+\\)`)
+}
+
+test("a one-time routine reads on the computer's clock and a stepped cron as its minutes, in English and Traditional Chinese, and editing keeps the time", async ({}, info) => {
+  const { browser, page } = await attach()
+  const name = `Routine once e2e ${Date.now()}`
+  const at = Math.floor(Date.now() / 60_000) * 60_000 + 2 * 86_400_000
+  let botId: string | undefined
+  try {
+    botId = (await echoBot(page, name)).id
+    const { routine } = await api<{ routine: { id: string } }>(page, 'saveRoutine', { botId, name: 'One time', instruction: 'Report once', triggers: [{ type: 'once', at }], timeoutSeconds: 3600 })
+    const cron = await api<{ routine: { id: string } }>(page, 'saveRoutine', { botId, name: 'Stepped', instruction: 'Report', triggers: [{ type: 'cron', expression: '*/15 * * * *', timeZone: 'Asia/Taipei' }], timeoutSeconds: 3600 })
+    // Off, or a run at the quarter hour would show in its row instead of its schedule.
+    await api(page, 'setRoutineEnabled', { botId, id: cron.routine.id, enabled: false })
+    const once = page.locator('.routines-card', { hasText: 'One time' })
+    const stepped = page.locator('.routines-card', { hasText: 'Stepped' })
+    const editor = page.locator('.routine-editor')
+    const reads = [
+      { language: 'en', details: 'Details', once: 'Once at ', stepped: 'Every 15 minutes', save: 'Save changes' },
+      { language: 'zh-Hant', details: '詳情', once: '一次：', stepped: '每 15 分鐘', save: '儲存變更' },
+    ]
+    for (const words of reads) {
+      await setPref(page, 'appLanguage', words.language)
+      await page.reload()
+      await page.locator('.roster-row', { hasText: name }).click()
+      await openDetails(page, words.details)
+      const time = new RegExp(words.once + clockTime(at).source)
+      await expect(once).toContainText(time)
+      await expect(stepped).toContainText(words.stepped)
+      await page.screenshot({ path: info.outputPath(`${words.language}-list.png`) })
+
+      await stepped.locator('.routine-row').click()
+      await expect(editor.locator('.schedule-preview')).toContainText(words.stepped)
+      await page.keyboard.press('Escape')
+      await expect(editor).toHaveCount(0)
+
+      await once.locator('.routine-row').click()
+      await expect(editor.locator('.routine-note')).toContainText(time)
+      await page.screenshot({ path: info.outputPath(`${words.language}-editor.png`) })
+      await editor.locator('textarea').fill(`Report in ${words.language}`)
+      await editor.getByRole('button', { name: words.save }).click()
+      await expect(editor).toHaveCount(0)
+      const saved = (await api<{ routines: { id: string; instruction: string; triggers: unknown[]; nextRunAt?: number }[] }>(page, 'routines', { botId })).routines.find((r) => r.id === routine.id)
+      expect(saved).toMatchObject({ instruction: `Report in ${words.language}`, triggers: [{ type: 'once', at }], nextRunAt: at })
+      await expect(once).toContainText(time)
+    }
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await page.evaluate(() => localStorage.removeItem('appLanguage'))

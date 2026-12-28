@@ -13,6 +13,14 @@ shows in four places and is never written twice.
 | The next round there | Its forks open with the records of the last five rounds |
 | The home's next turn | What came home and hasn't been read |
 
+## Contents
+
+- [What brings something home](#what-brings-something-home)
+- [How a home reads it](#how-a-home-reads-it)
+- [Where it shows](#where-it-shows)
+- [Wire](#wire)
+- [In the store](#in-the-store)
+
 ## What brings something home
 
 **Another side's words never go straight into a home.** A fork reads them and decides what its home should know.
@@ -65,8 +73,9 @@ of the chat: the old entry is marked `removed` and a new one says `brought`. Tha
 pushes. Work handed out has one capsule of its own, in the place of the round that reports it. What its thread asks its
 bot shows there too and makes no second one.
 
-**Talks that are over and brought nothing** fold into one line, "3 more talks", also a single one. It opens in place.
-Work, and a talk that still waits, never fold.
+**Completed rounds that brought nothing back** fold into a centered line, “1 more round” or “3 more rounds”.
+It opens in place and changes to “Collapse 1 round” or “Collapse 3 rounds”. Each capsule is centered as a unit.
+Work and rounds still waiting for a reply stay visible.
 
 **The divider** is one entry of the page, kept up to date while the round goes on: topic, state, level. Under it "Carries
 the last 2 rounds' records" opens to their topics and states. A capsule opens its page there.

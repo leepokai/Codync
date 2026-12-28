@@ -51,8 +51,9 @@ impl Hub {
         }
         cfg.created_at = crate::store::now_ms();
         cfg.position = self.new_bot_position()?;
-        // Only the host makes two bots' conversation.
+        // Only the host makes two bots' conversation, and a group another computer owns.
         cfg.conversation = None;
+        cfg.owned_by = None;
         // No name yet (Grok Bot's flow): it gets one after its first few conversations.
         cfg.auto_name = !cfg.is_group() && cfg.name.trim().is_empty();
         if cfg.auto_name {
@@ -93,6 +94,9 @@ impl Hub {
         }
         if !cfg.is_group() {
             self.start_actor(&cfg.id)?;
+            if cfg.browser && !cfg.is_thread() {
+                crate::browser::switched(self, &cfg);
+            }
             crate::market::agent_sign_in::ask_before_first_message(self, &cfg);
         }
         self.emit_bot(&cfg.id);
@@ -136,10 +140,14 @@ impl Hub {
             let mut cfg = patch::patched(&row.config, patch)?;
             // A conversation is its two sides: they and its name aren't the user's to change.
             cfg.conversation.clone_from(&row.config.conversation);
+            // Nor is whose group it is: only the host makes one another computer owns, once the user allowed it.
+            cfg.owned_by.clone_from(&row.config.owned_by);
             if cfg.conversation.is_some() {
                 if cfg.members != row.config.members || cfg.name != row.config.name || !cfg.is_group() {
                     return Err(anyhow!("a conversation between two bots can't be renamed or have its bots changed"));
                 }
+            } else if row.config.owned_by.is_some() {
+                crate::chat::group::across::keep(&mut cfg, &row.config);
             } else if cfg.is_group() {
                 cfg.members = crate::chat::group::valid_members(&self.store, &cfg.id, &cfg.members)?;
             }
@@ -197,6 +205,7 @@ impl Hub {
                 || cfg.thread_compaction != before.thread_compaction
                 || cfg.fast_mode != before.fast_mode
                 || cfg.computer != before.computer
+                || cfg.browser != before.browser
                 || cfg.manage_team != before.manage_team
                 || cfg.agent_messaging != before.agent_messaging
                 || cfg.compaction != before.compaction
@@ -208,6 +217,9 @@ impl Hub {
                 || cfg.mode != before.mode
             {
                 crate::chat::work::bot_changed(self, &cfg);
+            }
+            if cfg.browser != before.browser {
+                crate::browser::switched(self, &cfg);
             }
             crate::chat::group::chats::follow(self, &cfg);
             if cfg.projects != before.projects {
@@ -300,6 +312,7 @@ impl Hub {
                 crate::chat::group::chats::forget(self, id, member);
             }
             crate::chat::rounds::forget(self, id);
+            crate::chat::group::across::over(self, id);
         }
         // A group chat's member lists it in `groupChats` while it works: the member goes out without it.
         let member = if row.config.is_group_chat() { row.config.thread_of.clone() } else { None };
@@ -319,6 +332,9 @@ impl Hub {
             self.emit_bot(&member);
         }
         self.dev_servers.forget_bot(&self.store, id);
+        if let Some(hub) = self.me() {
+            crate::browser::forget(hub, &row.config);
+        }
         crate::chat::work::forget(self, id);
         if had_rows {
             crate::access::api::applied(self);

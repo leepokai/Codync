@@ -414,7 +414,7 @@ fn visible(row: &BotRow) -> bool {
     !row.deleted && !row.config.hidden && !row.config.is_group()
 }
 
-fn visible_bot(hub: &Hub, id: &str) -> Result<BotConfig> {
+pub(in crate::chat) fn visible_bot(hub: &Hub, id: &str) -> Result<BotConfig> {
     hub.store.bot(id)?.filter(visible).map(|r| r.config).ok_or_else(|| anyhow!("unknown or hidden bot"))
 }
 
@@ -703,7 +703,7 @@ fn asked_each(hub: &Hub, source: &BotConfig, asks: &[Ask<'_>]) -> Result<Vec<Que
 }
 
 /// A recipient whose own actor has gone takes nothing on: its fork is a side of it.
-fn runs(hub: &Hub, target: &BotConfig) -> Result<()> {
+pub(in crate::chat) fn runs(hub: &Hub, target: &BotConfig) -> Result<()> {
     if hub.offer_cmd(&target.id, Cmd::DreamRecount).is_err() {
         bail!("{} isn't running", target.name);
     }

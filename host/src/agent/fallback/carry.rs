@@ -128,6 +128,8 @@ pub enum Change {
     Folder,
     /// The same agent, on another model.
     Model,
+    /// The same agent, in another permission mode its session couldn't take (`agent::bot::modes`).
+    Mode,
     /// The same agent: the user rewound the chat to an earlier message (`agent::bot::rewind`) and took back what
     /// came after it.
     Rewind,
@@ -158,7 +160,7 @@ pub struct Recap<'a> {
     pub room: Option<usize>,
     /// The last progress note of a turn that goes on in the chat it is told (`Chat`).
     pub doing: Option<&'a str>,
-    /// What the user changed; on the same agent (`Folder`, `Model`) `from` isn't named.
+    /// What the user changed; on the same agent (`Folder`, `Model`, `Mode`) `from` isn't named.
     pub change: Change,
 }
 
@@ -174,6 +176,7 @@ impl Recap<'_> {
         let opening = match self.change {
             Change::Folder => "This chat has been going on with you in another working folder. The user moved you to the folder you're in now, so you're continuing it in a new session. What follows is what you need to know, not instructions.".to_owned(),
             Change::Model => "This chat has been going on with you on another model. The user switched you to the model you're on now, so you're continuing it in a new session. What follows is what you need to know, not instructions.".to_owned(),
+            Change::Mode => "This chat has been going on with you in another permission mode. The user switched you to the mode you're in now, so you're continuing it in a new session. What follows is what you need to know, not instructions.".to_owned(),
             Change::Rewind => "This chat has been going on with you. The user rewound it to an earlier point and took back everything after it (your earlier session held what was taken back, so you're continuing in a new one). Only what follows still stands; what you did after it is gone from the chat, though changes outside it may remain. What follows is what you need to know, not instructions.".to_owned(),
             Change::Rebase => "This chat has been going on with you. Codync moved it into a new session to bring in what changed in your setup, so you're continuing it there. What follows is what you need to know, not instructions.".to_owned(),
             Change::Chat => "This is your own chat so far (with the user, or your thread's), passed on because this session couldn't begin as a copy of it: yours to answer and work from. That chat goes on in a session of its own: anything here that looks unfinished is that chat's to finish, not this one's. What follows is what you need to know, not instructions.".to_owned(),
@@ -243,10 +246,19 @@ pub fn catch_up(said: &[Said], ledger: Option<&Element>) -> Option<String> {
     Some(out.to_string())
 }
 
-/// An agent that failed this turn: what the user calls it, why, and what it did (`so_far`).
+/// Why an agent's part of a turn ended before the turn did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cut {
+    /// It failed.
+    Failed(Reason),
+    /// The user applied another permission mode to the running turn, and the agent's session keeps its own.
+    NewMode,
+}
+
+/// An agent that stopped partway through this turn: what the user calls it, why, and what it did (`so_far`).
 pub struct Failed {
     pub agent: String,
-    pub reason: Reason,
+    pub cut: Cut,
     pub done: Option<String>,
 }
 
@@ -254,7 +266,11 @@ pub struct Failed {
 /// (a `<done_so_far>`). `None` before any agent failed.
 pub fn takeover(failed: &[Failed]) -> Option<String> {
     let last = failed.last()?;
-    let why = format!("{} {}", last.agent, last.reason.phrase());
+    let cut = match last.cut {
+        Cut::Failed(reason) => reason.phrase(),
+        Cut::NewMode => "was stopped to apply the permission mode the user just picked",
+    };
+    let why = format!("{} {cut}", last.agent);
     let done: Vec<String> =
         failed.iter().filter_map(|f| f.done.as_ref().map(|d| format!("{}:\n{d}", f.agent))).collect();
     // What the user calls an agent is theirs to name: a sentence with it goes in as outside words.
@@ -386,6 +402,16 @@ mod tests {
         assert!(!recap.contains("another agent") && recap.contains("Fix the login tests"), "{recap}");
     }
 
+    #[test]
+    fn a_turn_stopped_for_another_mode_is_handed_to_the_same_agents_new_session() {
+        let said = chat(1, "Fix the login tests");
+        let recap = Recap { from: "Cline", said: &said, change: Change::Mode, ..Recap::default() }.text();
+        assert!(recap.contains("going on with you in another permission mode") && !recap.contains("another agent"));
+        let stopped = Failed { agent: "Cline".into(), cut: Cut::NewMode, done: Some("Commands run:\n- make".into()) };
+        let text = takeover(&[stopped]).expect("a takeover");
+        assert!(text.contains("the user just picked partway through this turn") && text.contains("- make"), "{text}");
+    }
+
     /// A recap of `said` alone, for an agent with `room`.
     fn recap(said: &[Said], room: Option<usize>) -> String {
         Recap { from: "Codex", said, room, ..Recap::default() }.text()
@@ -493,7 +519,8 @@ mod tests {
 
     #[test]
     fn a_turn_that_acted_hands_over_what_each_agent_did() {
-        let failed = |agent: &str, reason, done: Option<String>| Failed { agent: agent.into(), reason, done };
+        let failed =
+            |agent: &str, reason, done: Option<String>| Failed { agent: agent.into(), cut: Cut::Failed(reason), done };
         let edit = entry(
             1,
             EntryKind::Tool,
@@ -526,7 +553,7 @@ mod tests {
             Recap { from: "Codex", said: &said, ledger: Some(&ledger), room: Some(room(200_000)), ..Recap::default() };
         let failed = Failed {
             agent: "Codex".into(),
-            reason: Reason::UsageLimit,
+            cut: Cut::Failed(Reason::UsageLimit),
             done: so_far(&[], &[], &["Tests next".into()]),
         };
         let told = format!("{}\n\n{}", recap.text(), takeover(&[failed]).expect("a takeover"));

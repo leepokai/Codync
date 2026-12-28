@@ -32,8 +32,8 @@ pub use ask::count_waiting;
 pub(in crate::chat) use ask::tell;
 pub(in crate::chat) use ask::told_at;
 pub use ask::{
-    Ask, End, Heard, Post, WaitsFor, ask, ask_each, asked_for_nothing, asked_of, end, gone, heard, post, task_over,
-    waiting, waits, work_over,
+    Ask, End, Heard, Post, Progress, WaitsFor, ask, ask_each, asked_for_nothing, asked_of, end, gone, heard, post,
+    progress, task_over, waiting, waits, work_over,
 };
 pub(crate) use ask::{answer, answered_in_words, answering, end_after, open_questions, refused, takes_long, took};
 pub use cards::{choose, place as card_place, put_up, take_down};

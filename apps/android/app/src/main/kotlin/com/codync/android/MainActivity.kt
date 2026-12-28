@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.codync.android.design.CodyncTheme
+import com.codync.android.design.LightGlassWhenNeeded
 import com.codync.android.design.OverlayRoot
 import coil3.ImageLoader
 import coil3.disk.DiskCache
@@ -79,10 +80,13 @@ class MainActivity : ComponentActivity() {
                     }
                     ReviewInvitationEffect()
                     var launching by remember { mutableStateOf(true) }
-                    CodyncTheme(dark = dark) { OverlayRoot { CodyncApp(state, computers, accounts, launching)
-                        // Held while sign-in restores too: signed out, the app is only the welcome.
-                        LaunchLayer(state.loading || state.account.restoring,
-                            state.computers.all { computers[it.id]?.widgetBotsCurrent == true }) { launching = false } } }
+                    CodyncTheme(dark = dark) { LightGlassWhenNeeded(BuildConfig.VERSION_CODE,
+                        onLight = { Analytics.capture(AnalyticsEvent.GlassLightened(it)) },
+                        onStillSlow = { Analytics.capture(AnalyticsEvent.DrawingStillSlow) }) {
+                        OverlayRoot { CodyncApp(state, computers, accounts, launching)
+                            // Held while sign-in restores too: signed out, the app is only the welcome.
+                            LaunchLayer(state.loading || state.account.restoring,
+                                state.computers.all { computers[it.id]?.widgetBotsCurrent == true }) { launching = false } } } }
                 }
             } }
         }
@@ -131,7 +135,7 @@ class MainActivity : ComponentActivity() {
         }
         if (uri.scheme == BuildConfig.URL_SCHEME && uri.host == "pair") {
             intent.data = null
-            accounts.pair(uri.toString(), PairedVia.Link)
+            accounts.askToPair(uri.toString())
         }
         // Retain the scoped, non-secret destination for Activity/process restoration.
         if (uri.scheme == BuildConfig.URL_SCHEME && uri.host in setOf("bot", "usage")) {

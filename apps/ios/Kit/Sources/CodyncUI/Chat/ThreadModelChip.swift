@@ -5,8 +5,8 @@ import SwiftUI
 /// the thread's model. It opens the model panel on the thread's agent and login, as a bot's chat's `ModelChip` does on
 /// the bot's: its title menu lists the installed agents' signed-in logins (`threadAgent`; an older host keeps the
 /// thread's own), so another agent, or another login of the same one, is picked there. A pick is sent a moment after
-/// it's made (`setThreadModel`), changes only this thread and becomes the head of its chain. Another agent starts on its
-/// default model; another login of the same agent keeps the model. On a fallback the chip shows that step with ↪ (a dot
+/// it's made (`setThreadModel`), changes only this thread and becomes the head of its chain. Another agent or
+/// login shows its models first, and is switched to with the one picked. On a fallback the chip shows that step with ↪ (a dot
 /// once the head recovered) and the panel opens on a status row with Switch back; a thread on its own pick offers
 /// Follow the bot there (`hello.threadFollow`). The panel's footer holds the thread's permissions, Fast mode and
 /// compaction, the same controls as a bot chat's (`setThreadOptions`, `hello.threadOptions`; an older host shows
@@ -51,7 +51,8 @@ struct ThreadModelChip: View {
     var body: some View {
         Button { open = true } label: {
             RunChipLabel(registry: store.agentRegistry(agent), account: store.accountName(saved.login),
-                         model: store.chipName(saved), run: task.fallbackRun)
+                         model: store.chipName(saved), run: task.fallbackRun,
+                         waits: task.permissions?.waits.map { WaitingMode.line($0, catalog: store.models(for: saved.login)) })
         }
         .buttonStyle(PressScale())
         .readsModelName(of: saved, from: store)
@@ -61,8 +62,8 @@ struct ThreadModelChip: View {
         .accessibilityIdentifier("thread-model")
         .codyncSheet(isPresented: $open) {
             ModelPanel(backend: draft.login.backend, loginProfile: draft.login.loginProfile,
-                       model: $draft.model.id, options: $draft.model.options, fast: fast, bot: bot, mode: mode,
-                       compaction: compaction, seats: seats, pickSeat: { draft.pick($0) },
+                       model: $draft.model.id, options: $draft.model.options, fast: fast, bot: bot, mode: mode, waiting: waiting,
+                       compaction: compaction, seats: seats, pickModel: { draft = ThreadPick(login: $0, model: $1) },
                        notes: notes, status: status, resting: bot?.resting ?? [], readOnly: task.isPlan,
                        scopeBotId: task.thread ?? botId)
         }
@@ -82,10 +83,16 @@ struct ThreadModelChip: View {
     /// The footer changes here from a host that has it, never in a plan thread (Read only).
     private var changesOptions: Bool { store.changesThreadOptions && !task.isPlan }
 
-    /// Its permissions as it works in them (on another agent, that agent's stand-in).
+    /// Its permissions as it works in them (on another agent, that agent's stand-in): one that waits for its next turn
+    /// isn't shown as in effect.
     private var mode: Binding<String?>? {
-        guard changesOptions, task.permissions != nil else { return nil }
-        return Binding(get: { options.mode }, set: { options.mode = $0 })
+        guard changesOptions, let permissions = task.permissions else { return nil }
+        return Binding(get: { options.mode == permissions.picked ? permissions.mode : options.mode }, set: { options.mode = $0 })
+    }
+
+    private var waiting: WaitingMode? {
+        guard changesOptions, let waits = task.permissions?.waits else { return nil }
+        return WaitingMode(waits: waits) { store.applyModeNow(botId, taskId: task.id) }
     }
 
     /// Shown where the agent offers it or it is on (`ModelPanel`).

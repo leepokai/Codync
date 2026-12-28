@@ -57,8 +57,8 @@ import com.kyant.shapes.RoundedRectangle
         if (page != null || !shown) Analytics.capture(AnalyticsEvent.ConversationOpened(page != null, link.brought))
         if (page != null) { closeSheet(); store.openExchange(page.id, entry.conversationAnchor) } else { rowWillToggle(); shown = !shown }
     }
-    // On the left edge and at the step of the requests' lines around it.
-    Column(Modifier.fillMaxWidth().padding(top = Space.s6, bottom = Space.s2)) {
+    // Center the whole record, including the status and chevron.
+    Column(Modifier.fillMaxWidth().padding(top = Space.s6, bottom = Space.s2), horizontalAlignment = Alignment.CenterHorizontally) {
         val large = largeText()
         HeadAndRest(large, Space.s6, Modifier.plainButton(enabled = opens, action = open)
             .clearAndSetSemantics { contentDescription = label; if (opens) onClick(hint) { open(); true } }
@@ -119,11 +119,12 @@ import com.kyant.shapes.RoundedRectangle
     }
 }
 
-/** Talks in a row that are over and brought nothing here (iOS `MoreTalks`): one line, which opens to their capsules. */
-@Composable internal fun MoreTalks(owner: String, entries: List<Entry>, state: AppState, store: AppStore) {
+/** Rounds in a row that are over and brought nothing here (iOS `MoreRounds`): one line, which opens to their capsules. */
+@Composable internal fun MoreRounds(owner: String, entries: List<Entry>, state: AppState, store: AppStore) {
     val count = entries.size
-    val label = if (count == 1) tr("1 more talk") else fill(tr("{count} more talks"), "count" to count.toString())
-    FoldLine(label, leading = true, onOpen = { Analytics.capture(AnalyticsEvent.ConversationUnfolded(FoldedRows.Talks, count)) }) {
+    val label = if (count == 1) tr("1 more round") else fill(tr("{count} more rounds"), "count" to count.toString())
+    val collapse = if (count == 1) tr("Collapse 1 round") else fill(tr("Collapse {count} rounds"), "count" to count.toString())
+    FoldLine(label, expandedLabel = collapse, onOpen = { Analytics.capture(AnalyticsEvent.ConversationUnfolded(FoldedRows.Talks, count)) }) {
         for (entry in entries) key(entry.id) { entry.conversationLink?.let { ConversationCapsuleRow(owner, entry, it, state, store) } }
     }
 }

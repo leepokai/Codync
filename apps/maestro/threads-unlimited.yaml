@@ -79,6 +79,11 @@ onFlowComplete:
     timeout: 10000
 # Tapped, the field selects its number, so typing replaces it: 5 over 12 is 5 (unselected, 125 would be refused and 12 kept).
 - tapOn: "Settings"
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "At most"
+      LAST: "At most"
 - scrollUntilVisible:
     element:
       id: "threads-at-once"
@@ -87,11 +92,8 @@ onFlowComplete:
     id: "threads-at-once"
 - inputText: "5"
 - pressKey: Enter
-- scrollUntilVisible:
-    element: "Details"
-    direction: UP
-    timeout: 60000
-- tapOn: "Details"
+- tapOn: "Close details"
+- tapOn: "${output.bot.name}, view details"
 - extendedWaitUntil:
     visible: "4 / 5"
     timeout: 10000

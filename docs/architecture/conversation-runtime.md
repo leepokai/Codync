@@ -120,7 +120,7 @@ runs on (`setThreadModel`, [a thread's model](../features/work.md#a-threads-mode
 keep them apart: the **computer lock** (`screen/lock.rs`, one per computer: one session's turn uses the computer
 at a time, from its first `computer` call until that turn ends or waits on the user, a `computer` call still
 running keeping it until that call ends; others wait up to two minutes) and the **team lock** (`chat/manage/writes.rs`, one per computer: a change to the team is checked against
-what its approval card showed, at the moment it is written)
+what its approval card showed and its manager's own settings, at the moment it is written)
 ([computer use](../features/computer-use.md), [team management](../features/bot-collaboration.md#team-management)).
 
 **Not threads.** A [follow-up](../features/follow-ups.md) is one later turn the bot sets for itself in its own chat

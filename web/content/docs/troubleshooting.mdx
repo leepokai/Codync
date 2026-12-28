@@ -11,7 +11,7 @@ The desktop app says **The host isn't running**, with **Try again**, and a line 
 
 ## Quitting Codync stops it
 
-On macOS and Windows, **Quit Codync** (⌘Q or Ctrl+Q) asks for confirmation before stopping the app and its bundled host. Your bots stop, routines such as **Check in** pause, and your phone can't reach this computer until Codync opens again. To keep everything running, close the window. Codync stays in the menu bar or system tray.
+On macOS and Windows, **Quit Codync** (⌘Q or Ctrl+Q) asks for confirmation before stopping the app and its bundled host. Your bots stop, routines such as **Check in** pause, and your phone can't reach this computer until Codync opens again. To keep everything running, close the window. Codync stays in the menu bar or system tray. On a Mac where you turned off **Show in menu bar**, it keeps running without an icon there: open Codync again to see its window.
 
 With **Open at login** on, signing in starts the app and host without opening a chat window. With it off, both wait for you to open Codync. You can change this in Settings.
 
@@ -78,6 +78,10 @@ On a minimal Linux system or container the host needs the system's certificates:
 - Look under the last message: it says what the bot is doing and for how long. An approval card or a choice card waits for your answer.
 - **Stop** ends the running turn. See [Stopping a turn](/docs/conversations#stopping-a-turn).
 - If the conversation has gone wrong, take it back with [Rewinding the chat](/docs/conversations#rewinding-the-chat), or start a [fresh conversation](/docs/conversations#fresh-conversations).
+
+## The phone app is slow or uses a lot of battery
+
+The app's glass (the see-through bars and buttons) takes work to draw. It turns nearly solid by itself, with nothing to set: on Android in battery saver, on a phone low on memory, and when drawing has proved slow on that phone; on the iPhone in Low Power Mode and on models with less than 4 GB of memory. The iPhone's own bars and menus stay see-through. If the app is still slow, update it, then turn on battery saver or Low Power Mode and see whether that helps.
 
 ## Don't reset to fix a problem
 

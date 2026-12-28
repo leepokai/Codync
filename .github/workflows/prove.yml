@@ -35,11 +35,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - name: The base's copy of the script
+      - name: The base's copy of the script, with what it imports
         run: |
           mkdir "$RUNNER_TEMP/base"
-          git archive HEAD^1 tools/pr-prove.mjs tools/after-code-change/plan.mjs tools/temp-home.mjs tools/temp-home-guard.mjs |
-            tar -x -C "$RUNNER_TEMP/base"
+          git archive HEAD^1 tools | tar -x -C "$RUNNER_TEMP/base"
           git config --global user.name ci
           git config --global user.email ci@invalid
       - id: plan

@@ -25,6 +25,7 @@ struct CapsuleWords: View {
         styled.font(.body)
             .foregroundStyle(Palette.text)
             .textRenderer(CapsuleRenderer())
+            .environment(\.layoutDirection, ReadingDirection.of(text))
             // Read as typed: the symbol stands for the `/`.
             .accessibilityLabel(text)
     }

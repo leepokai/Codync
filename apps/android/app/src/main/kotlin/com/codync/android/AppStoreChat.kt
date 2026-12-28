@@ -15,18 +15,27 @@ fun AppStore.openBot(id: String?) {
     // Leaving a chat drops the call "Talk to Codync" asked for there, waiting or not (iOS `cancelVoiceCallRequest`).
     val leaving = id != state.value.selectedBot
     if (leaving) callWait?.cancel()
-    if (id != null) residents.touch(id)
-    // The chat left gives its extra rows back, so it pages its earlier ones again if opened later.
-    if (leaving) state.value.selectedBot?.let { left ->
-        windows.remove(left)
+    // The chat left gives its extra rows back, so it pages its earlier ones again if opened later; so does one held for a thread.
+    if (leaving) {
+        val left = setOfNotNull(state.value.selectedBot, heldChat)
+        windows.keys.removeAll(left)
         mutableState.update { it.copy(historyEnd = it.historyEnd - left) }
+        heldChat = null
     }
-    mutableState.update { it.copy(selectedBot = id, trace = false, callRequest = it.callRequest.takeUnless { leaving },
+    mutableState.update { it.copy(selectedBot = id, backTo = if (leaving) it.backFrom(id) else it.backTo, trace = false, callRequest = it.callRequest.takeUnless { leaving },
         detailsRequest = it.detailsRequest.takeUnless { leaving }, cardRequest = it.cardRequest.takeUnless { leaving }) }
     if (id != null) { opened(this); acknowledgeVisible() }
     // The open chat swaps its preview for its window.
     if (leaving) contextScope.launch { refresh() }
 }
+/**
+ * Where back goes from [id] opened over the chat now open: that chat for a conversation between bots, else the list; the
+ * list too when that chat is [id] itself (a conversation opened back from the one it was opened over).
+ */
+private fun AppState.backFrom(id: String?): String? =
+    if (bots.none { it.id == id && it.conversation != null }) null
+    else (if (bots.any { it.id == selectedBot && it.conversation != null }) backTo else selectedBot).takeUnless { it == id }
+
 fun AppStore.showTrace(show: Boolean) { mutableState.update { it.copy(trace = show) } }
 
 /**
@@ -42,30 +51,71 @@ fun AppStore.requestCall(botId: String) {
     }
 }
 
-/** Opens [botId]'s chat with its details over it; the chat takes the request (`takeDetailsRequest`). */
-internal fun AppStore.openDetails(botId: String) {
+/** Opens [botId]'s chat with its details over it, on [tab]; the chat takes the request (`takeDetailsRequest`). */
+internal fun AppStore.openDetails(botId: String, tab: DetailsTab = DetailsTab.Details) {
     openBot(botId)
-    mutableState.update { it.copy(detailsRequest = botId) }
+    mutableState.update { it.copy(detailsRequest = botId to tab) }
 }
 
-/** Once. */
-internal fun AppStore.takeDetailsRequest(botId: String): Boolean {
-    if (state.value.detailsRequest != botId) return false
+/** Once: what [botId]'s details were asked to open on, or null when they weren't. */
+internal fun AppStore.takeDetailsRequest(botId: String): DetailsRequest? {
+    val (asked, tab) = state.value.detailsRequest ?: return null
+    if (asked != botId) return null
     mutableState.update { it.copy(detailsRequest = null) }
-    return true
+    return DetailsRequest(tab)
 }
 
-/** Opens [botId]'s chat at the card its [item] waits on (iOS `requestCard`); the chat takes the request (`takeCardRequest`). */
-internal fun AppStore.openCard(botId: String, item: WorkItem) {
+/** Opens [botId]'s chat at the card its [task] waits on (iOS `requestCard`); the chat takes the request (`takeCardRequest`). */
+internal fun AppStore.openCard(botId: String, task: WorkTask) {
     openBot(botId)
-    mutableState.update { it.copy(cardRequest = botId to item) }
+    mutableState.update { it.copy(cardRequest = botId to task) }
 }
 
-/** Once. */
-internal fun AppStore.takeCardRequest(botId: String): Boolean {
+/** Once, counting whether the chat [found] the card. */
+internal fun AppStore.takeCardRequest(botId: String, found: Boolean): Boolean {
     if (state.value.cardRequest?.first != botId) return false
     mutableState.update { it.copy(cardRequest = null) }
+    Analytics.capture(AnalyticsEvent.NeedsYouOpened(if (found) NeedsYouTarget.Card else NeedsYouTarget.NoCard))
     return true
+}
+
+/**
+ * Pages [botId]'s open chat back for the card its [task] waits on while the rows loaded don't hold it (iOS
+ * `card(for:in:)`); the chat takes the request once it holds the card. One it can't find drops the request, and the
+ * chat stays where it was.
+ */
+internal fun AppStore.pageToCard(botId: String, task: WorkTask) = action(historyKey(botId)) {
+    val found = { pendingCard(state.value.entries.filter { it.botId == botId }, task) != null }
+    try {
+        // None named (nothing waits in the chat, or an older host): no earlier page holds it.
+        pageUntil(found, more = { task.card != null && state.value.selectedBot == botId && botId !in state.value.historyEnd }) { pageHistory(botId) }
+    } finally {
+        if (!found() && state.value.cardRequest == (botId to task)) takeCardRequest(botId, found = false)
+    }
+}
+
+/**
+ * Keeps [botId]'s chat in memory while one of its threads is open outside it, for what the thread put there, and pages
+ * it back for the card [task] waits on (null: none) while the rows loaded don't hold it (desktop `cardOf`, iOS
+ * `card(for:in:)`).
+ */
+internal fun AppStore.holdChat(botId: String, task: WorkTask?) = action(historyKey(botId)) {
+    heldChat = botId
+    refresh()
+    if (task?.card == null) return@action
+    val found = { pendingCard(state.value.entries.filter { it.botId == botId }, task) != null }
+    pageUntil(found, more = { botId !in state.value.historyEnd }) { pageHistory(botId) }
+}
+
+/** How many older pages opening a task's card loads to find it, like the iPhone. */
+private const val CARD_PAGES = 5
+
+/** Pages back ([page]) until [found], while [more] can come, [CARD_PAGES] pages at most. */
+internal suspend fun pageUntil(found: () -> Boolean, more: () -> Boolean, page: suspend () -> Unit) {
+    repeat(CARD_PAGES) {
+        if (found() || !more()) return
+        page()
+    }
 }
 
 /** Once: a chat that already has a call takes it too, so it can't start one later. */
@@ -78,24 +128,82 @@ fun AppStore.takeCallRequest(botId: String): Boolean {
 /** The chat being read (iOS `ReadingConversation`): the open one, still on screen under Full conversation. */
 internal val AppState.readingChats: List<String> get() = listOfNotNull(selectedBot)
 
-/** The chats events make unread while they're on screen: a message in one, or its bot counting unread. */
+/** What is read now: the open chat, and the threads a thread chat on screen shows (their thread bots' ids, which
+ *  `markRead` takes to mark a thread seen); one in a hidden tab isn't. */
+internal val AppStore.reading: List<String> get() = readingNow(state.value, threadViews)
+
+internal fun readingNow(state: AppState, views: ThreadViews): List<String> = state.readingChats + views.onScreen
+
+/** The threads among [chats] a thread chat on screen shows: these are seen as they're read. */
+internal fun threadsSeen(chats: List<String>, views: ThreadViews): List<String> = chats.filter { it in views.onScreen }
+
+/** The chats events make unread while they're on screen: a message in one, or its bot counting unread messages. A
+ *  thread on screen likewise: a message in it, or its row turning white or red (it said something, it ended); amber
+ *  waits for the answer. */
 internal fun readAfter(events: List<MirrorEvent>, chats: List<String>): List<String> = chats.filter { chat ->
     events.any { event ->
         when (event) {
             is MirrorEvent.EntryChanged -> event.entry.isChat && event.entry.botId == chat
-            is MirrorEvent.BotChanged -> event.bot.id == chat && event.bot.unread > 0
+            is MirrorEvent.ThreadEntryChanged -> event.entry.isChat && event.thread == chat
+            is MirrorEvent.BotChanged -> event.bot.id == chat && event.bot.unseen > 0 ||
+                event.bot.work.any { it.thread == chat && it.dot?.clearsOnOpen == true }
             else -> false
         }
     }
 }
 
-/** Marks the chats on screen read (`chats`: only these); the host ignores it when nothing there is unread. */
-internal fun AppStore.acknowledgeVisible(chats: List<String> = state.value.readingChats) {
-    if (!foreground || channel?.state?.value !is LinkState.Ready) return
-    for (chat in chats) action("read:" + chat) { channel?.call("markRead", body("botId" to chat)) }
+/** [bots] with the rows of the [seen] threads without their white or red dot; an amber one stays until answered. */
+internal fun withSeenThreads(bots: List<Bot>, seen: Set<String>): List<Bot> {
+    if (seen.isEmpty()) return bots
+    // A task without a thread is never seen: `null in seen` throws on the ConcurrentHashMap key set AppStore keeps.
+    fun cleared(task: WorkTask) = task.thread?.let { it in seen } == true && task.dot?.clearsOnOpen == true
+    return bots.map { bot ->
+        if (bot.work.none(::cleared)) bot else bot.copy(work = bot.work.map { if (cleared(it)) it.copy(dot = null) else it })
+    }
 }
 
-/** The entries of a host reply (`callEntries`, `botConversation`). */
+/** The chats whose alert (`alerts`: bot, or a thread, → the alert's kind) events have dealt with, here or on another
+ *  device: a reply once nothing is unread, a question once the bot (or a thread of its) no longer waits. A failure
+ *  never counted unread, so a chat's stays. A thread's alert goes with its row's dot: once seen (on any device), and a
+ *  question once its card is answered. */
+internal fun readChats(events: List<MirrorEvent>, alerts: Map<String, String>): List<String> {
+    val bots = events.filterIsInstance<MirrorEvent.BotChanged>().associateBy { it.bot.id }.values.map { it.bot }
+    val chats = bots.filter { bot ->
+        bot.unread == 0 && when (alerts[bot.id]) {
+            "done" -> true
+            // A thread's question waits outside the chat.
+            "needsInput" -> "needsYou" !in setOf(bot.status, bot.outsideStatus)
+            else -> false
+        }
+    }.map { it.id }
+    val threads = bots.flatMap { it.work }.filter { task ->
+        val thread = task.thread ?: return@filter false
+        when (alerts[thread]) {
+            "needsInput" -> task.dot != NotificationDot.NeedsYou
+            null -> false
+            else -> task.dot == null
+        }
+    }.mapNotNull { it.thread }
+    return chats + threads
+}
+
+/** Marks the chats on screen read (`chats`: only these), and the threads on screen seen: a thread's white or red dot
+ *  goes here at once, as the host clears it on every device. The host ignores it when nothing there is new. */
+internal fun AppStore.acknowledgeVisible(chats: List<String> = reading) {
+    if (!foreground || channel?.state?.value !is LinkState.Ready) return
+    for (chat in chats) action("read:" + chat) { channel?.call("markRead", body("botId" to chat)) }
+    val threads = threadsSeen(chats, threadViews)
+    if (threads.isEmpty()) return
+    seenThreads += threads
+    mutableState.update { it.copy(bots = withSeenThreads(it.bots, seenThreads)) }
+}
+
+/** The bots [events] changed have the host's word on their threads again: what was seen here no longer lies over them. */
+internal fun AppStore.forgetSeenThreads(events: List<MirrorEvent>) {
+    for (event in events) if (event is MirrorEvent.BotChanged) event.bot.work.mapNotNull { it.thread }.forEach(seenThreads::remove)
+}
+
+/** The entries of a host reply (`callEntries`). */
 internal fun entriesOf(response: JsonElement): List<Entry> =
     response.jsonObject["entries"]?.jsonArray?.map { Entry.decode(it.jsonObject) }.orEmpty()
 
@@ -129,10 +237,11 @@ private suspend fun AppStore.pageHistory(id: String) {
     if (!withContext(Dispatchers.IO) { requireNotNull(database).hasOlder(id, before) } && !fetchHistoryPage(id, before)) return
     // The older rows are on the phone now. The window grows over them whatever they hold, so a page of only tool or
     // thought rows moves the chat too.
-    if (state.value.selectedBot == id) windows[id] = residency().widened(id)
+    // ponytail: a thread's chat held outside it ([holdChat]) keeps its widened window until another chat opens; drop it as the thread closes if memory shows.
+    windows[id] = residency().widened(id)
     refresh()
     // The window grew and the same rows came back: this chat's memory budget is spent.
-    if (floors[id] == before && state.value.selectedBot == id) mutableState.update { it.copy(historyEnd = it.historyEnd + (id to HistoryEnd.MemoryFull)) }
+    if (floors[id] == before) mutableState.update { it.copy(historyEnd = it.historyEnd + (id to HistoryEnd.MemoryFull)) }
 }
 
 /** Stores the computer's page of [id]'s rows older than [before]. Whether it held any. */
@@ -223,32 +332,28 @@ internal suspend fun AppStore.deliver(send: PendingSend) {
         if (withContext(Dispatchers.IO) { requireNotNull(database).hasNonce(send.botId, send.nonce) }) return
         savePending(send)
         val active = channel
-        if (active?.state?.value is LinkState.ComputerOffline && send.files.isEmpty()) {
+        // The mailbox seals to the key the computer's own hello pinned: without one, nothing can wait in the relay.
+        val boxKey = state.value.computer.pinnedBoxKey
+        if (active?.state?.value is LinkState.ComputerOffline && send.files.isEmpty() && boxKey != null) {
             savePending(send.copy(status = SendStatus.Waiting))
-            try { active.enqueue(send); return }
+            try { active.enqueue(send, boxKey); ReviewPrompt.promptSent(application, send); return }
             catch (error: IOException) {
                 if (error.message != "hostOnline") throw error
                 // Relay presence can lag; use the same nonce after the channel becomes ready.
             }
         }
         val connection = ready()
-        val ids = mutableListOf<String>()
-        var completed = 0L
         val total = send.files.sumOf { it.size }
-        for (file in send.files) {
-            val id = UUID.randomUUID().toString()
-            HostFiles(connection).upload(send.botId, id, file) { offset ->
-                val percent = if (total == 0L) 100 else ((completed + offset) * 100 / total).toInt()
-                mutableState.update { it.copy(uploadProgress = it.uploadProgress + (send.nonce to percent)) }
-            }
-            completed += file.size
-            ids.add(id)
-            withContext(Dispatchers.IO) { attachments.cache(id, file) }
+        val ids = uploadFiles(connection, send) { sent ->
+            val percent = if (total == 0L) 100 else (sent * 100 / total).toInt()
+            mutableState.update { it.copy(uploadProgress = it.uploadProgress + (send.nonce to percent)) }
         }
         val result = connection.call("send", send.body(ids))
         val entry = Entry.decode(result.jsonObject.getValue("entry").jsonObject)
         withContext(Dispatchers.IO) { requireNotNull(database).receive(listOf(entry)) }
         refresh()
+        // Only once it arrived, so a resend counts once.
+        ReviewPrompt.promptSent(application, send)
         val bot = state.value.bots.firstOrNull { it.id == send.botId }
         if (bot != null && PushPreferences.tasks(application) && application.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) {
             val watch = withContext(Dispatchers.IO) { feed.start(bot) }
@@ -266,6 +371,23 @@ internal suspend fun AppStore.deliver(send: PendingSend) {
     }
 }
 
+/**
+ * Uploads [send]'s files for its `send` (to [taskId]'s thread when given), each cached as sent: their upload ids. Each
+ * attempt takes new ids, so a retry never appends to a half-sent file. [progress] hears the bytes of all of them sent so far.
+ */
+internal suspend fun AppStore.uploadFiles(connection: EncryptedChannel, send: PendingSend, taskId: String? = null,
+    progress: (Long) -> Unit = {}): List<String> {
+    var completed = 0L
+    return send.files.map { file ->
+        // A recalled message's file is on the computer already.
+        file.upload ?: UUID.randomUUID().toString().also { id ->
+            HostFiles(connection).upload(send.botId, id, file, taskId) { offset -> progress(completed + offset) }
+            completed += file.size
+            withContext(Dispatchers.IO) { attachments.cache(id, file) }
+        }
+    }
+}
+
 /** A send that failed. With no relay holding it, a message waits here until the computer can be reached (`reconcileMailbox`). */
 internal fun afterFailure(send: PendingSend, cloud: String?, error: Exception): PendingSend =
     if (cloud == null && error is IOException && error !is HostError) send.copy(status = SendStatus.Held)
@@ -274,7 +396,7 @@ internal fun afterFailure(send: PendingSend, cloud: String?, error: Exception): 
 /** Can't reach a computer with no relay: text waits on this phone until it can (iOS `BotStore.holdsOnPhone`). */
 internal fun holdsOnPhone(cloud: String?, link: LinkState): Boolean = cloud == null && when (link) {
     LinkState.Connecting -> true
-    is LinkState.Failed -> link.status !in listOf(403, 426)
+    is LinkState.Failed -> !link.isTerminal
     else -> false
 }
 
@@ -300,7 +422,7 @@ fun AppStore.decide(entry: Entry, option: String) = action("decision:" + entry.i
 }
 
 /** A queued message goes now: into the running turn when the agent can take it, else as the next turn (the host decides). */
-internal fun AppStore.steer(entry: Entry) = command("steer", body("botId" to entry.botId, "entryId" to entry.id), "steer:" + entry.id)
+internal fun AppStore.steer(entry: Entry) = command("steer", body("botId" to entry.botId, "entryId" to entry.id), queuedKey(entry))
 
 /** A queued message never goes out: gone at once, back if the computer refuses (its error shows). */
 internal fun AppStore.unqueue(entry: Entry) {
@@ -320,6 +442,9 @@ internal fun withRemovals(entries: List<Entry>, pending: Map<String, Long>): Lis
 
 /** Carries on with the bot's current conversation instead of the handoff. */
 internal fun AppStore.keepConversation(entry: Entry) = command("keepConversation", body("entryId" to entry.id), "handoff:" + entry.id)
+
+/** Continue on a chain paused near its usage limit: the bot gets "Continue" from the user; the notice's update drops the button. */
+internal fun AppStore.continueChain(entry: Entry) = command("continueChain", body("entryId" to entry.id), "continue:" + entry.id)
 
 /** Saves the user's version of a handoff that hasn't been sent; whether it did (its error shows). */
 internal suspend fun AppStore.editHandoff(entry: Entry, text: String): Boolean = try {

@@ -9,7 +9,7 @@ import { setShowInDock, showInDock } from './dock'
 import { identity } from './environment'
 import { islandSupported, type Island } from './island'
 import { islandLabel } from '../shared/island'
-import { resolvedLanguage, translate } from '../renderer/lib/l10n'
+import { resolvedLanguage, translate } from '../shared/l10n'
 import { launchAtLogin, setLaunchAtLogin } from './login-item'
 
 interface Deps {
@@ -19,6 +19,8 @@ interface Deps {
   host: HostController
   updates: Updates
   island: Island
+  /** The full Quit (`FullQuit`). */
+  quit: () => void
 }
 
 const resources = () => (app.isPackaged ? process.resourcesPath : join(__dirname, '../../resources'))
@@ -58,7 +60,7 @@ export class Tray {
   }
 
   /** Menu-bar labels are a system menu, so they translate here. Slots are filled after lookup. */
-  private tr(text: string) {
+  tr(text: string) {
     const preference = this.summary?.language ?? resolvedLanguage('system', app.getLocale())
     return translate(text, preference, 'en')
   }
@@ -97,7 +99,7 @@ export class Tray {
     items.push({ label: this.tr(status), enabled: false })
     items.push({ label: this.tr('Open {name}').replaceAll('{name}', app.getName()), icon: this.symbol('macwindow'), accelerator: 'CmdOrCtrl+O', click: () => this.deps.openChat() })
     if (state.kind === 'running') {
-      items.push({ label: this.tr('Pair iPhone…'), icon: this.symbol('qrcode'), enabled: s?.canPair ?? false, click: () => this.deps.openPairing() })
+      items.push({ label: this.tr('Pair phone…'), icon: this.symbol('qrcode'), enabled: s?.canPair ?? false, click: () => this.deps.openPairing() })
     }
     items.push({ type: 'separator' })
 
@@ -134,7 +136,7 @@ export class Tray {
               { label: this.tr(bot.detail), enabled: false },
               { label: this.tr('Open conversation'), click: () => send({ kind: 'openBot', ref: bot.ref }) },
             ]
-            if (bot.working) submenu.push({ label: this.tr('Stop task'), click: () => send({ kind: 'stopBot', ref: bot.ref }, false) })
+            if (bot.working) submenu.push({ label: this.tr('Stop'), click: () => send({ kind: 'stopBot', ref: bot.ref }, false) })
             items.push({ label: bot.name, icon: this.image(bot.avatar), submenu })
           }
         }
@@ -148,7 +150,7 @@ export class Tray {
     items.push({ type: 'separator' })
     // Settings and Quit close the menu as a pair; the version lives in Settings → Updates.
     items.push({ label: this.tr('Settings'), icon: this.symbol('gearshape'), submenu: this.settingsMenu() })
-    items.push({ label: this.tr('Quit {name}').replaceAll('{name}', app.getName()), icon: this.symbol('power'), accelerator: 'CmdOrCtrl+Q', click: () => app.quit() })
+    items.push({ label: this.tr('Quit {name}').replaceAll('{name}', app.getName()), icon: this.symbol('power'), accelerator: 'CmdOrCtrl+Q', click: () => this.deps.quit() })
     this.tray.setContextMenu(Menu.buildFromTemplate(items))
   }
 
@@ -240,6 +242,7 @@ export class Tray {
         checked: this.launchAtLogin,
         click: () => {
           this.launchAtLogin = setLaunchAtLogin(!this.launchAtLogin)
+          void this.deps.host.syncLoginStart()
           this.rebuild()
         },
       },

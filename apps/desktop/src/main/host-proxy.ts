@@ -1,6 +1,7 @@
 import { app, ipcMain, type WebContents } from 'electron'
 import type { CallError } from '../shared/ipc'
-import { noteAnalyticsSetting } from './analytics'
+import { noteHostAnswer } from './analytics'
+import { streamStamp } from './stream-stamp'
 
 // Loopback HTTP + SSE for the renderer. The host has no CORS (it's a loopback API for local
 // apps), so requests leave from the main process.
@@ -35,12 +36,13 @@ async function call(baseURL: string, token: string, method: string, body: unknow
     let message = `Host error ${res.status}`
     try {
       message = (JSON.parse(text) as { error?: string }).error ?? message
+    // eslint-disable-next-line no-restricted-syntax -- a body that isn't JSON keeps the status as the message
     } catch {}
     throw { status: res.status, message } satisfies CallError
   }
   const value: unknown = text ? JSON.parse(text) : {}
-  // The main process keeps the analytics setting for when there's no host (`host_setup_failed`).
-  noteAnalyticsSetting(baseURL, method, value)
+  // The main process keeps the analytics setting and host id for when there's no host (`host_setup_failed`).
+  noteHostAnswer(baseURL, method, value)
   return value
 }
 
@@ -63,7 +65,7 @@ function stream(sender: WebContents, id: string, url: string, token: string) {
   // A closed stream sends nothing more: the page that reloaded may have given its id to a new stream.
   const open = () => streams.get(key) === controller
   const send = (channel: string, payload: unknown) => {
-    if (open() && !sender.isDestroyed()) sender.send(channel, id, payload)
+    if (open() && !sender.isDestroyed()) sender.send(channel, id, payload, ...streamStamp())
   }
   void (async () => {
     // Idle timeout, not a total one: the host pings every 15 s, so silence this long means it's gone.

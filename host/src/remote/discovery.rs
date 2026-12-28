@@ -87,10 +87,16 @@ fn publish(daemon: &ServiceDaemon, hub: &Hub, urls: &str) -> Result<String> {
 pub async fn run(hub: Arc<Hub>) {
     let mut advertising: Option<Advertising> = None;
     let mut account = hub.cloud.account_changed.subscribe();
-    // Tried again each round; analytics hears of it once.
+    // Tried again each round (a minute): analytics hears of it once, `host.log` once per failure streak (the
+    // retries go to `debug`).
     let mut reported = false;
-    let mut failed = |hub: &Hub, stage, e: &anyhow::Error| {
-        tracing::info!(error = format!("{e:#}"), "not advertising on the local network");
+    let mut failing = false;
+    let mut failed = |hub: &Hub, stage, e: &anyhow::Error, failing: &mut bool| {
+        if std::mem::replace(failing, true) {
+            tracing::debug!(error = format!("{e:#}"), "not advertising on the local network");
+        } else {
+            tracing::info!(error = format!("{e:#}"), "not advertising on the local network");
+        }
         if !std::mem::replace(&mut reported, true) {
             analytics::discovery_failed(hub, stage);
         }
@@ -107,12 +113,24 @@ pub async fn run(hub: Arc<Hub>) {
                 None
             }
             (None, false) => None,
-            (None, true) => Advertising::start(&hub, urls).inspect_err(|e| failed(&hub, DiscoveryStage::Start, e)).ok(),
+            (None, true) => match Advertising::start(&hub, urls) {
+                Ok(started) => {
+                    failing = false;
+                    Some(started)
+                }
+                Err(e) => {
+                    failed(&hub, DiscoveryStage::Start, &e, &mut failing);
+                    None
+                }
+            },
             (Some(mut running), true) => {
                 if running.urls != urls {
                     match publish(&running.daemon, &hub, &urls) {
-                        Ok(_) => running.urls = urls,
-                        Err(e) => failed(&hub, DiscoveryStage::Update, &e),
+                        Ok(_) => {
+                            running.urls = urls;
+                            failing = false;
+                        }
+                        Err(e) => failed(&hub, DiscoveryStage::Update, &e, &mut failing),
                     }
                 }
                 Some(running)

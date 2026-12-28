@@ -1,5 +1,5 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
+use crate::LockExt;
 use crate::remote::identity::Identity;
 use crate::store::{BotConfig, Device, DeviceAccount, DeviceSource, Scope, Store, now_ms};
 use axum::extract::ws::{Message as AxMessage, WebSocket, WebSocketUpgrade};
@@ -9,12 +9,24 @@ use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use ed25519_dalek::SigningKey;
 use hkdf::Hkdf;
 use sha2::Sha256;
-use x25519_dalek::StaticSecret;
 
 fn temp_hub() -> Arc<Hub> {
     let dir = std::env::temp_dir().join(format!("codync-relay-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     open_hub(&dir)
+}
+
+#[test]
+fn an_outage_is_logged_once_however_many_retries_it_takes() {
+    let mut outage = None;
+    assert!(Outage::note(&mut outage, false), "the first connection failing starts one");
+    assert!(!Outage::note(&mut outage, false), "a retry failing is the same outage");
+    assert!(!Outage::note(&mut outage, false));
+    assert_eq!(outage.unwrap().attempts, 3);
+    assert!(Outage::note(&mut outage, true), "a connection that had lasted ends: a new outage");
+    assert_eq!(outage.unwrap().attempts, 1);
+    outage = None;
+    assert!(Outage::note(&mut outage, false), "a connection that got ready ends, however soon: a new outage");
 }
 
 /// The host over `dir`'s database and identity, as `serve` opens it after a restart.
@@ -36,13 +48,16 @@ struct Fake {
     /// State pulls to fail (500) before answering.
     state_failures: std::sync::Mutex<u32>,
     signatures_ok: std::sync::Mutex<Vec<bool>>,
+    /// The first connection goes quiet once ready, as one whose network went away: it stays open, takes nothing and
+    /// says nothing.
+    goes_quiet: std::sync::atomic::AtomicBool,
     /// Each request's path and its `Codync-Relay-Token`, in order.
     relay_tokens: std::sync::Mutex<Vec<(String, Option<String>)>>,
 }
 
 fn note_token(f: &Fake, req: &Request) {
     let token = req.headers().get("codync-relay-token").and_then(|v| v.to_str().ok()).map(str::to_owned);
-    f.relay_tokens.lock().unwrap().push((req.uri().path().to_owned(), token));
+    f.relay_tokens.locked().push((req.uri().path().to_owned(), token));
 }
 
 fn check_sig(req: &Request, sign_pub: &[u8; 32], authority: &str) -> bool {
@@ -68,7 +83,7 @@ async fn fake_cloud(fake: Arc<Fake>, hub: Arc<Hub>) -> String {
             post(move |State(f): State<Arc<Fake>>, req: Request| async move {
                 note_token(&f, &req);
                 let ok = req.headers().contains_key("codync-sig");
-                f.signatures_ok.lock().unwrap().push(ok);
+                f.signatures_ok.locked().push(ok);
                 axum::Json(json!({"computerId": cid, "owned": false}))
             }),
         )
@@ -76,13 +91,13 @@ async fn fake_cloud(fake: Arc<Fake>, hub: Arc<Hub>) -> String {
             "/v1/host/state",
             get(move |State(f): State<Arc<Fake>>, req: Request| async move {
                 note_token(&f, &req);
-                f.signatures_ok.lock().unwrap().push(check_sig(&req, &sign_pub, &a1));
-                let mut failures = f.state_failures.lock().unwrap();
+                f.signatures_ok.locked().push(check_sig(&req, &sign_pub, &a1));
+                let mut failures = f.state_failures.locked();
                 if *failures > 0 {
                     *failures -= 1;
                     return (axum::http::StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({}))).into_response();
                 }
-                axum::Json(f.state.lock().unwrap().clone()).into_response()
+                axum::Json(f.state.locked().clone()).into_response()
             }),
         )
         .route(
@@ -100,13 +115,13 @@ async fn fake_cloud(fake: Arc<Fake>, hub: Arc<Hub>) -> String {
 async fn fake_do(f: Arc<Fake>, mut ws: WebSocket) {
     while let Some(Ok(AxMessage::Text(t))) = ws.recv().await {
         let v: Value = serde_json::from_str(t.as_str()).unwrap();
-        f.from_host.lock().unwrap().push(v.clone());
+        f.from_host.locked().push(v.clone());
         let reply = match v["t"].as_str().unwrap() {
             "acl" => {
                 let d = crypto::unb64(v["d"].as_str().unwrap()).unwrap();
                 let acl: Value = serde_json::from_slice(&d).unwrap();
                 let ver = acl["ver"].as_i64().unwrap();
-                let mut stored = f.stored_ver.lock().unwrap();
+                let mut stored = f.stored_ver.locked();
                 if ver <= *stored {
                     json!({"t": "error", "code": "staleVersion", "ver": *stored})
                 } else {
@@ -114,8 +129,12 @@ async fn fake_do(f: Arc<Fake>, mut ws: WebSocket) {
                     json!({"t": "acl.ok", "ver": ver})
                 }
             }
+            "ping" => json!({"t": "pong"}),
+            "ready" if f.goes_quiet.swap(false, Ordering::AcqRel) => {
+                return std::future::pending().await;
+            }
             "ready" => {
-                let script: Vec<Value> = f.script.lock().unwrap().drain(..).collect();
+                let script: Vec<Value> = f.script.locked().drain(..).collect();
                 for m in script {
                     ws.send(AxMessage::Text(m.to_string().into())).await.unwrap();
                 }
@@ -131,18 +150,17 @@ async fn fake_do(f: Arc<Fake>, mut ws: WebSocket) {
 fn seal_mailbox(hub: &Hub, device: &SigningKey, nonce: &str, plain: &[u8]) -> String {
     let cid = hub.identity.cid_raw();
     let dk = device.verifying_key().to_bytes();
-    let eph = StaticSecret::from(crypto::random::<32>());
-    let epk = crypto::x25519_pub(&eph);
-    let ss = crypto::x25519(&eph, &hub.identity.box_pub()).unwrap();
-    let salt = [b"codync/mbox/v1".as_slice(), &cid, &dk, &epk].concat();
+    let box_pub = hub.identity.box_pub();
+    let (kem_ct, ss) = crypto::kem_encapsulate(&box_pub).unwrap();
+    let salt = crypto::sha256(&[b"codync/mbox/v2", &cid, &dk, &box_pub, &kem_ct]);
     let mut key = [0u8; 32];
-    Hkdf::<Sha256>::new(Some(&salt), &ss).expand(b"codync/mbox-key/v1", &mut key).unwrap();
+    Hkdf::<Sha256>::new(Some(&salt), &ss).expand(b"codync/mbox-key/v2", &mut key).unwrap();
     let aad = [dk.as_slice(), nonce.as_bytes()].concat();
     let ct = chacha20poly1305::ChaCha20Poly1305::new(&key.into())
         .encrypt(&[0u8; 12].into(), Payload { msg: plain, aad: &aad })
         .unwrap();
-    let sig = crypto::sign(device, &[b"codync/mbox/v1".as_slice(), &cid, &epk, &ct].concat());
-    b64(&[epk.as_slice(), &sig, &ct].concat())
+    let sig = crypto::sign(device, &[b"codync/mbox/v2".as_slice(), &cid, &kem_ct, &ct].concat());
+    b64(&[kem_ct.as_slice(), &sig, &ct].concat())
 }
 
 fn test_owner() -> Value {
@@ -157,8 +175,8 @@ fn in_an_account(hub: &Hub) {
 
 async fn wait_for(f: &Fake, pred: impl Fn(&[Value]) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !pred(&f.from_host.lock().unwrap()) {
-        assert!(Instant::now() < deadline, "timed out; host sent {:?}", f.from_host.lock().unwrap());
+    while !pred(&f.from_host.locked()) {
+        assert!(Instant::now() < deadline, "timed out; host sent {:?}", f.from_host.locked());
         sleep(Duration::from_millis(20)).await;
     }
 }
@@ -167,14 +185,14 @@ async fn wait_for(f: &Fake, pred: impl Fn(&[Value]) -> bool) {
 async fn a_computer_in_no_account_connects_only_while_a_phone_may_pair() {
     let hub = temp_hub();
     let fake = Arc::new(Fake::default());
-    *fake.state.lock().unwrap() = json!({"owner": null, "requests": [], "grants": []});
+    *fake.state.locked() = json!({"owner": null, "requests": [], "grants": []});
     let base = fake_cloud(fake.clone(), hub.clone()).await;
     hub.store.kv_set("test_cloud_url", &base).unwrap();
     tokio::spawn(run(hub.clone()));
     while !hub.cloud_synced.load(Ordering::Acquire) {
         sleep(Duration::from_millis(10)).await;
     }
-    assert!(fake.from_host.lock().unwrap().is_empty(), "it read its state without opening a socket");
+    assert!(fake.from_host.locked().is_empty(), "it read its state without opening a socket");
     assert!(!hub.cloud.status().connected);
 
     hub.pairing.locked().issue();
@@ -183,11 +201,48 @@ async fn a_computer_in_no_account_connects_only_while_a_phone_may_pair() {
 }
 
 #[tokio::test]
+async fn a_connection_that_goes_quiet_is_replaced_and_one_that_answers_stays() {
+    let hub = temp_hub();
+    in_an_account(&hub);
+    let fake = Arc::new(Fake::default());
+    fake.goes_quiet.store(true, Ordering::Release);
+    *fake.state.locked() = json!({"owner": test_owner(), "requests": [], "grants": []});
+    let base = fake_cloud(fake.clone(), hub.clone()).await;
+    hub.store.kv_set("test_cloud_url", &base).unwrap();
+    tokio::spawn(run(hub.clone()));
+    let connections = || fake.relay_tokens.locked().iter().filter(|(path, _)| path == "/v1/relay/host").count();
+    wait_for(&fake, |m| m.iter().filter(|v| v["t"] == "ready").count() == 2).await;
+    assert_eq!(connections(), 2);
+    wait_for(&fake, |m| m.iter().filter(|v| v["t"] == "ping").count() >= 4).await;
+    assert_eq!(connections(), 2, "a relay that answers keeps its connection");
+}
+
+#[tokio::test]
+async fn a_connection_that_takes_no_more_data_is_replaced_and_counted() {
+    let hub = temp_hub();
+    in_an_account(&hub);
+    let fake = Arc::new(Fake::default());
+    fake.goes_quiet.store(true, Ordering::Release);
+    *fake.state.locked() = json!({"owner": test_owner(), "requests": [], "grants": []});
+    let base = fake_cloud(fake.clone(), hub.clone()).await;
+    hub.store.kv_set("test_cloud_url", &base).unwrap();
+    tokio::spawn(run(hub.clone()));
+    wait_for(&fake, |m| m.iter().any(|v| v["t"] == "ready")).await;
+    // More than the socket's buffers hold, so the write waits for a relay that reads nothing.
+    hub.control.listens.pushes.send(json!({"t": "assistant.task", "task": "x".repeat(32 << 20)})).unwrap();
+    wait_for(&fake, |m| m.iter().filter(|v| v["t"] == "ready").count() == 2).await;
+    let sent = hub.analytics.take_events();
+    let dead: Vec<_> = sent.iter().filter(|e| e["event"] == "relay_connection_dead").collect();
+    assert_eq!(dead.len(), 1, "{sent:?}");
+    assert_eq!(dead[0]["properties"]["after"], "write");
+}
+
+#[tokio::test]
 async fn connects_publishes_acl_past_a_stale_version_and_delivers_mail() {
     let hub = temp_hub();
     let fake = Arc::new(Fake::default());
     // The relay remembers version 7 from before this database was deleted.
-    *fake.stored_ver.lock().unwrap() = 7;
+    *fake.stored_ver.locked() = 7;
     let grant_key = SigningKey::from_bytes(&crypto::random());
     let phone = SigningKey::from_bytes(&crypto::random());
     let dk = b64(phone.verifying_key().as_bytes());
@@ -206,7 +261,7 @@ async fn connects_publishes_acl_past_a_stale_version_and_delivers_mail() {
         })
         .unwrap();
     let injected = b64(grant_key.verifying_key().as_bytes());
-    *fake.state.lock().unwrap() = json!({"owner": test_owner(), "requests": [],
+    *fake.state.locked() = json!({"owner": test_owner(), "requests": [],
         "grants": [{"grantId": "grt_x", "deviceKey": injected, "deviceName": "x", "platform": "ios", "scopes": ["control"]}]});
 
     let cwd = std::env::temp_dir().to_string_lossy().into_owned();
@@ -219,12 +274,12 @@ async fn connects_publishes_acl_past_a_stale_version_and_delivers_mail() {
     let inner = json!({"m": "send", "b": {"botId": bot_id, "text": "hi", "clientNonce": nonce}, "ts": now_ms()});
     let blob = seal_mailbox(&hub, &phone, nonce, inner.to_string().as_bytes());
     let stranger = SigningKey::from_bytes(&crypto::random());
-    *fake.script.lock().unwrap() = vec![
+    *fake.script.locked() = vec![
         json!({"t": "mbox.item", "seq": 1, "from": dk, "nonce": nonce, "d": blob, "exp": now_ms() + 1000}),
         json!({"t": "mbox.item", "seq": 2, "from": dk, "nonce": nonce, "d": blob, "exp": now_ms() + 1000}),
         json!({"t": "mbox.item", "seq": 3, "from": b64(stranger.verifying_key().as_bytes()), "nonce": nonce, "d": blob, "exp": 0}),
         json!({"t": "open", "link": "L1", "dk": b64(stranger.verifying_key().as_bytes()), "pair": false}),
-        json!({"t": "data", "link": "L1", "m": {"t": "hello", "v": 1, "dk": dk}}),
+        json!({"t": "data", "link": "L1", "m": {"t": "hello", "v": 2, "dk": dk}}),
     ];
 
     let base = fake_cloud(fake.clone(), hub.clone()).await;
@@ -234,7 +289,7 @@ async fn connects_publishes_acl_past_a_stale_version_and_delivers_mail() {
 
     wait_for(&fake, |m| m.iter().filter(|v| v["t"] == "mbox.ack").count() == 3).await;
     wait_for(&fake, |m| m.iter().any(|v| v["t"] == "close" && v["link"] == "L1")).await;
-    let sent = fake.from_host.lock().unwrap().clone();
+    let sent = fake.from_host.locked().clone();
     let kinds: Vec<&str> = sent.iter().map(|v| v["t"].as_str().unwrap()).collect();
     assert_eq!(&kinds[..3], ["acl", "acl", "ready"], "stale ACL is re-signed once, then ready");
     let acl: Value = serde_json::from_slice(&crypto::unb64(sent[1]["d"].as_str().unwrap()).unwrap()).unwrap();
@@ -246,7 +301,7 @@ async fn connects_publishes_acl_past_a_stale_version_and_delivers_mail() {
         &crypto::unb64_n(sent[1]["sig"].as_str().unwrap()).unwrap(),
     )
     .unwrap();
-    assert!(fake.signatures_ok.lock().unwrap().iter().all(|ok| *ok));
+    assert!(fake.signatures_ok.locked().iter().all(|ok| *ok));
     assert!(hub.cloud_synced.load(Ordering::Acquire), "the state was applied on this connection");
 
     let acks: Vec<&Value> = sent.iter().filter(|v| v["t"] == "mbox.ack").collect();
@@ -281,17 +336,16 @@ async fn registers_webhooks_and_runs_public_deliveries_once() {
         json!({"t": "hook.item", "seq": seq, "hook": id, "delivery": delivery,
             "headers": {"Authorization": format!("Bearer {auth}"), "X-Delivery-Id": delivery}, "body": body, "at": now_ms()})
     };
-    *fake.script.lock().unwrap() =
-        vec![item(1, &key, "d1"), item(2, &key, "d1"), item(3, "wrong", "d2"), item(4, &key, "d3")];
+    *fake.script.locked() = vec![item(1, &key, "d1"), item(2, &key, "d1"), item(3, "wrong", "d2"), item(4, &key, "d3")];
 
-    *fake.state.lock().unwrap() = json!({"owner": test_owner(), "requests": [], "grants": []});
+    *fake.state.locked() = json!({"owner": test_owner(), "requests": [], "grants": []});
     let base = fake_cloud(fake.clone(), hub.clone()).await;
     hub.store.kv_set("test_cloud_url", &base).unwrap();
     in_an_account(&hub);
     tokio::spawn(run(hub.clone()));
 
     wait_for(&fake, |m| m.iter().filter(|v| v["t"] == "hook.ack").count() == 4).await;
-    let sent = fake.from_host.lock().unwrap().clone();
+    let sent = fake.from_host.locked().clone();
     let hooks = sent.iter().find(|v| v["t"] == "hooks").unwrap();
     assert_eq!(hooks["hooks"], json!([{"id": id, "key": key, "enabled": true}]), "registered right after ready");
     let acks: Vec<(Option<bool>, Option<bool>, Option<&str>)> = sent
@@ -305,14 +359,15 @@ async fn registers_webhooks_and_runs_public_deliveries_once() {
             (Some(true), None, None),
             (Some(true), None, None),
             (Some(false), Some(false), Some("unauthorized")),
-            (Some(false), Some(true), Some("busy")),
+            (Some(true), None, None),
         ],
-        "a redelivery reuses its run; a wrong key is dropped; a busy routine is retried later"
+        "a redelivery reuses its run; a wrong key is dropped; a delivery behind a queued run waits its turn"
     );
     let runs = hub.routines.list(&bot_id)["runs"].as_array().unwrap().clone();
-    assert_eq!(runs.len(), 1);
-    assert_eq!(runs[0]["event"], json!({"text": "deploy failed"}));
-    assert_eq!(runs[0]["deliveryId"], "d1");
+    let mut ids: Vec<&str> = runs.iter().filter_map(|r| r["deliveryId"].as_str()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["d1", "d3"], "one run per delivery");
+    assert!(runs.iter().all(|r| r["event"] == json!({"text": "deploy failed"})));
 
     // Pausing changes what the relay should refuse: the set goes out again.
     hub.routines.set_enabled(&hub.store, &bot_id, &id, false).unwrap();
@@ -343,10 +398,10 @@ async fn account_mail_waits_for_a_state_pull_instead_of_failing() {
             account: DeviceAccount::Unrecorded,
         })
         .unwrap();
-    *fake.state.lock().unwrap() =
+    *fake.state.locked() =
         json!({"owner": test_owner(), "requests": [], "grants": [{"grantId": "grt_a", "deviceKey": dk}]});
     // The pull on connect fails: without the fix the item below would be refused for good.
-    *fake.state_failures.lock().unwrap() = 1;
+    *fake.state_failures.locked() = 1;
     let cwd = std::env::temp_dir().to_string_lossy().into_owned();
     let cfg: BotConfig =
         serde_json::from_value(json!({"id": "", "name": "B", "cwd": cwd, "backend": "custom", "command": "true"}))
@@ -355,7 +410,7 @@ async fn account_mail_waits_for_a_state_pull_instead_of_failing() {
     let nonce = "9A1B2C3D-4F89-11D3-9A0C-0305E82C3301";
     let inner = json!({"m": "send", "b": {"botId": bot_id, "text": "hi", "clientNonce": nonce}, "ts": now_ms()});
     let blob = seal_mailbox(&hub, &phone, nonce, inner.to_string().as_bytes());
-    *fake.script.lock().unwrap() =
+    *fake.script.locked() =
         vec![json!({"t": "mbox.item", "seq": 1, "from": dk, "nonce": nonce, "d": blob, "exp": now_ms() + 1000})];
 
     let base = fake_cloud(fake.clone(), hub.clone()).await;
@@ -364,7 +419,7 @@ async fn account_mail_waits_for_a_state_pull_instead_of_failing() {
     tokio::spawn(run(hub.clone()));
 
     wait_for(&fake, |m| m.iter().any(|v| v["t"] == "mbox.ack")).await;
-    let sent = fake.from_host.lock().unwrap().clone();
+    let sent = fake.from_host.locked().clone();
     let ack = sent.iter().find(|v| v["t"] == "mbox.ack").unwrap();
     assert_eq!(ack["ok"], true, "delivered once the retried pull confirmed the grant: {ack}");
     assert!(hub.cloud_synced.load(Ordering::Acquire));
@@ -391,7 +446,7 @@ async fn a_private_relay_gets_its_token_only_to_enroll_and_never_changes_account
             account: DeviceAccount::Unrecorded,
         })
         .unwrap();
-    *fake.state.lock().unwrap() = json!({"owner": null, "grants": [], "requests": []});
+    *fake.state.locked() = json!({"owner": null, "grants": [], "requests": []});
     let cwd = std::env::temp_dir().to_string_lossy().into_owned();
     let cfg: BotConfig =
         serde_json::from_value(json!({"id": "", "name": "B", "cwd": cwd, "backend": "custom", "command": "true"}))
@@ -400,7 +455,7 @@ async fn a_private_relay_gets_its_token_only_to_enroll_and_never_changes_account
     let nonce = "5D6E7F80-4F89-11D3-9A0C-0305E82C3301";
     let inner = json!({"m": "send", "b": {"botId": bot_id, "text": "hi", "clientNonce": nonce}, "ts": now_ms()});
     let blob = seal_mailbox(&hub, &phone, nonce, inner.to_string().as_bytes());
-    *fake.script.lock().unwrap() =
+    *fake.script.locked() =
         vec![json!({"t": "mbox.item", "seq": 1, "from": dk, "nonce": nonce, "d": blob, "exp": now_ms() + 1000})];
     let routine = hub
         .routines
@@ -414,7 +469,7 @@ async fn a_private_relay_gets_its_token_only_to_enroll_and_never_changes_account
     tokio::spawn(run(hub.clone()));
 
     wait_for(&fake, |m| m.iter().any(|v| v["t"] == "mbox.ack")).await;
-    let sent = fake.from_host.lock().unwrap().clone();
+    let sent = fake.from_host.locked().clone();
     let ack = sent.iter().find(|v| v["t"] == "mbox.ack").unwrap();
     assert_eq!(
         (ack["ok"].as_bool(), ack["code"].as_str()),
@@ -422,7 +477,7 @@ async fn a_private_relay_gets_its_token_only_to_enroll_and_never_changes_account
         "refused, not held: {ack}"
     );
     assert_eq!(
-        *fake.relay_tokens.lock().unwrap(),
+        *fake.relay_tokens.locked(),
         [("/v1/host/register".to_owned(), Some("s3cret-token-value".to_owned())), ("/v1/relay/host".to_owned(), None)],
         "only enrolling carries the token, and a private relay's state is never pulled"
     );
@@ -461,6 +516,7 @@ async fn test_session(hub: Arc<Hub>) -> (Session, mpsc::UnboundedReceiver<Value>
         held: None,
         ready: true,
         retried: false,
+        outage: None,
     };
     (session, out_rx)
 }
@@ -512,20 +568,20 @@ impl RelayPhone {
     }
 
     async fn hello(&mut self, hub: &Hub) {
-        let ek = StaticSecret::from(crypto::random::<32>());
-        let ek_pub = crypto::x25519_pub(&ek);
+        let ek = crypto::KemSecret::generate();
+        let ek_pub = ek.public();
         let n = crypto::random::<32>();
         let dk = self.key.verifying_key().to_bytes();
         let cid = hub.identity.cid_raw();
         let sig = crypto::sign(&self.key, &crypto::hs1_input(&cid, &dk, &ek_pub, &n));
-        self.send(json!({"t": "hello", "v": 1, "dk": b64(&dk), "ek": b64(&ek_pub),
+        self.send(json!({"t": "hello", "v": 2, "dk": b64(&dk), "ek": b64(&ek_pub),
             "n": b64(&n), "sig": b64(&sig), "pair": false}))
             .await;
         let w = self.wire().await;
-        let ek_h: [u8; 32] = crypto::unb64_n(w["ek"].as_str().unwrap()).unwrap();
-        let th = crypto::transcript_hash(&cid, &dk, &ek_pub, &n, &ek_h);
+        let ct = crypto::unb64(w["ct"].as_str().unwrap()).unwrap();
+        let th = crypto::transcript_hash(&cid, &dk, &ek_pub, &n, &ct);
         crypto::verify(&hub.identity.sign_pub(), &th, &crypto::unb64_n(w["sig"].as_str().unwrap()).unwrap()).unwrap();
-        let keys = crypto::channel_keys(&crypto::x25519(&ek, &ek_h).unwrap(), &th);
+        let keys = crypto::channel_keys(&ek.decapsulate(&ct).unwrap(), &th);
         self.sealer = Some(crypto::Sealer::new(keys.d2h));
         self.opener = Some(crypto::Opener::new(keys.h2d, 16 << 20));
     }
@@ -615,8 +671,8 @@ async fn an_overflowed_link_reconnects_and_resumes_from_its_rev() {
     let hub = temp_hub();
     let key = phone_key(&hub);
     history(&hub, 1, 1);
-    let mut p = RelayPhone::open(&hub, key, "L1").await;
-    p.hello(&hub).await;
+    let mut p = Box::pin(RelayPhone::open(&hub, key, "L1")).await;
+    Box::pin(p.hello(&hub)).await;
     let (hello, _) = p.catch_up(1, 0).await;
     let rev = hello["ev"]["rev"].as_i64().unwrap();
     // A channel that never reads again: a full queue nobody drains, while the real channel's
@@ -638,7 +694,7 @@ async fn an_overflowed_link_reconnects_and_resumes_from_its_rev() {
     let dk = b64(key.verifying_key().as_bytes());
     session.on_message(&json!({"t": "open", "link": "L2", "dk": dk, "pair": false}).to_string()).await.unwrap();
     let mut p = RelayPhone { key, session, out, sealer: None, opener: None, link: "L2".into() };
-    p.hello(&hub).await;
+    Box::pin(p.hello(&hub)).await;
     let new = hub
         .store
         .insert_entry(&crate::store::Lane::main("b0"), crate::store::EntryKind::User, 1, &json!({"text": "new"}))
@@ -654,8 +710,8 @@ async fn a_link_whose_channel_waits_on_its_answers_stays_open() {
     let hub = temp_hub();
     let key = phone_key(&hub);
     history(&hub, 30, 250);
-    let mut phone = RelayPhone::open(&hub, key, "busy").await;
-    phone.hello(&hub).await;
+    let mut phone = Box::pin(RelayPhone::open(&hub, key, "busy")).await;
+    Box::pin(phone.hello(&hub)).await;
     phone.send(json!({"id": 1, "sub": "events", "b": {"since": 0, "client": "ios"}})).await;
     phone.fill_queues().await;
     // A burst read off the socket at once, each answered: the channel can't read the next one until
@@ -685,8 +741,8 @@ async fn after_a_host_restart_a_reconnecting_iphone_catches_up_only_new_messages
     let hub = open_hub(&dir);
     let key = phone_key(&hub);
     let bots = history(&hub, 30, 250);
-    let mut phone = RelayPhone::open(&hub, key.clone(), "before").await;
-    phone.hello(&hub).await;
+    let mut phone = Box::pin(RelayPhone::open(&hub, key.clone(), "before")).await;
+    Box::pin(phone.hello(&hub)).await;
     let (hello, _) = phone.catch_up(1, 0).await;
     assert_eq!(hello["ev"]["catchUp"], 30 * 201 + 1, "a first sync holds 200 entries and the bot per chat, plus icons");
     let rev = hello["ev"]["rev"].as_i64().unwrap();
@@ -708,8 +764,8 @@ async fn after_a_host_restart_a_reconnecting_iphone_catches_up_only_new_messages
                 .id
         })
         .collect();
-    let mut phone = RelayPhone::open(&hub, key, "after").await;
-    phone.hello(&hub).await;
+    let mut phone = Box::pin(RelayPhone::open(&hub, key, "after")).await;
+    Box::pin(phone.hello(&hub)).await;
     let (hello, events) = phone.catch_up(1, rev).await;
     assert_eq!(hello["ev"]["catchUp"], 3, "the icons snapshot and the two new messages");
     assert_eq!(events[0]["type"], "icons");

@@ -6,6 +6,7 @@ public struct BotRow: View {
     /// The agent whose logo marks the avatar, if any.
     let agent: String?
     @Environment(BotStore.self) private var model
+    @AppStorage(AgentPortrait.storageKey) private var portraitStyle = AgentPortrait.icon
 
     public init(bot: Bot, agent: String? = nil) {
         self.bot = bot
@@ -16,14 +17,31 @@ public struct BotRow: View {
     private let rowPadding: CGFloat = 10
     private let lineSpacing: CGFloat = 4
 
-    public var body: some View {
-        HStack(spacing: 12) {
-            AvatarWithStatus(bot: bot, members: model.members(of: bot), size: avatar)
+    /// Original picture: the agent's picture is the face on every row, a hidden one included (a group's, its members'
+    /// agents). Otherwise the character, with `agent`'s logo in the corner.
+    @ViewBuilder private var face: some View {
+        let members = model.members(of: bot)
+        switch portraitStyle {
+        case .original where bot.isGroup:
+            let registries = members.map { model.agentRegistry($0.runningAgent) }
+            AvatarCluster(count: registries.count, size: avatar) { index, side in
+                AgentIcon(registry: registries[index], size: side)
+            }
+        case .original:
+            AgentIcon(registry: model.agentRegistry(bot.runningAgent), size: avatar)
+        case .icon:
+            BotAvatar(bot: bot, members: members, size: avatar)
                 .overlay(alignment: .bottomLeading) {
                     if let agent {
                         AgentBadge(registry: model.agentRegistry(agent), size: avatar * 0.4)
                     }
                 }
+        }
+    }
+
+    public var body: some View {
+        HStack(spacing: 12) {
+            AvatarWithStatus(bot: bot, size: avatar) { face }
             VStack(alignment: .leading, spacing: lineSpacing) {
                 HStack(alignment: .firstTextBaseline) {
                     if bot.pinned {
@@ -42,12 +60,12 @@ public struct BotRow: View {
                     Spacer(minLength: 8)
                     Text(RelativeTime.day(Date(milliseconds: bot.lastAt)))
                         .font(.subheadline)
-                        .foregroundStyle(bot.unread > 0 ? Palette.text : Palette.tertiary)
+                        .foregroundStyle(bot.dot != nil ? Palette.text : Palette.tertiary)
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     preview
                     Spacer(minLength: 4)
-                    if bot.unread > 0 { UnreadBadge(count: bot.unread) }
+                    if let dot = bot.dot { NotificationDotView(dot) }
                 }
             }
         }
@@ -75,10 +93,10 @@ public struct BotRow: View {
         case .work:
             let work = WorkSections(bot.work)
             if work.working.isEmpty { line(work.counts(), color: Palette.secondary) } else { working(work.counts()) }
-        case .lastMessage where bot.status == "error":
+        case .lastMessage where bot.status == "failed":
             line(MessagePreview.text(bot.lastMessage ?? "Something went wrong"), color: Palette.danger)
         case .lastMessage:
-            line(MessagePreview.text(bot.lastMessage ?? (bot.isGroup ? "\(bot.members.count) bots" : "\(model.backendName(bot.backend)) · \(bot.managedWorkspace ? L10n.tr("Personal workspace") : bot.folderName)")),
+            line(MessagePreview.text(bot.lastMessage ?? (bot.isGroup ? "\(bot.members.count) bots" : "\(model.backendName(bot.backend)) · \(bot.folderName)")),
                  color: Palette.secondary)
         }
     }
@@ -94,21 +112,5 @@ public struct BotRow: View {
 
     private func line(_ text: String, color: Color) -> some View {
         Text(text).font(.subheadline).foregroundStyle(color).lineLimit(1)
-    }
-}
-
-/// An unread count in an accent capsule: a bot's, or a folded section's.
-public struct UnreadBadge: View {
-    let count: Int
-
-    public init(count: Int) { self.count = count }
-
-    public var body: some View {
-        Text("\(count)")
-            .font(.caption2.bold())
-            .foregroundStyle(Palette.onAccent)
-            .padding(.horizontal, 6)
-            .frame(minWidth: 18, minHeight: 18)
-            .background(Palette.accentFill, in: Capsule())
     }
 }

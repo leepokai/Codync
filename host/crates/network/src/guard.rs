@@ -1,7 +1,6 @@
 //! Keeps agents from talking too much. Every message can wake an agent and cost a turn, so the
 //! receiving computer enforces budgets, whatever the sender's agents were told:
 //!
-//! - a chain of handoffs (A asks B, B's answer makes A ask C, …) ends after [`MAX_HOPS`];
 //! - each pair of agents gets a small burst, then one message every [`REFILL`];
 //! - a pair repeating itself word for word within [`REPEAT_WINDOW`] is refused.
 
@@ -9,7 +8,6 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::{Duration, Instant};
 
-pub const MAX_HOPS: u8 = 8;
 const BURST: f64 = 5.0;
 pub const REFILL: Duration = Duration::from_mins(2);
 pub const REPEAT_WINDOW: Duration = Duration::from_mins(10);
@@ -34,17 +32,8 @@ pub fn digest(parts: &[&str]) -> u64 {
     hasher.finish()
 }
 
-/// A chain of handoffs ends after [`MAX_HOPS`], on the sending computer and the receiving one.
-pub fn check_hops(hops: u8) -> Result<(), String> {
-    if hops > MAX_HOPS {
-        return Err(format!("this chain already had {MAX_HOPS} handoffs; ask your user before going on"));
-    }
-    Ok(())
-}
-
 impl Guard {
-    pub fn admit(&mut self, pair: String, hops: u8, said: u64, now: Instant) -> Result<(), String> {
-        check_hops(hops)?;
+    pub fn admit(&mut self, pair: String, said: u64, now: Instant) -> Result<(), String> {
         // A pair quiet for this long says nothing a new one wouldn't.
         let forget = REFILL.mul_f64(BURST).max(REPEAT_WINDOW);
         self.pairs.retain(|_, p| now.duration_since(p.at) < forget);
@@ -85,14 +74,14 @@ mod tests {
         let mut guard = Guard::default();
         let t = Instant::now();
         for n in 0..5 {
-            guard.admit("a>b".into(), 0, n, t).unwrap();
+            guard.admit("a>b".into(), n, t).unwrap();
         }
-        assert!(guard.admit("a>b".into(), 0, 9, t).unwrap_err().contains("slow down"));
+        assert!(guard.admit("a>b".into(), 9, t).unwrap_err().contains("slow down"));
         // Another pair has its own budget.
-        guard.admit("a>c".into(), 0, 1, t).unwrap();
+        guard.admit("a>c".into(), 1, t).unwrap();
         // One refill later, exactly one more.
-        guard.admit("a>b".into(), 0, 10, t + REFILL).unwrap();
-        assert!(guard.admit("a>b".into(), 0, 11, t + REFILL).is_err());
+        guard.admit("a>b".into(), 10, t + REFILL).unwrap();
+        assert!(guard.admit("a>b".into(), 11, t + REFILL).is_err());
     }
 
     #[test]
@@ -100,28 +89,20 @@ mod tests {
         let mut guard = Guard::default();
         let t = Instant::now();
         let said = digest(&["review src/auth.rs"]);
-        guard.admit("a>b".into(), 0, said, t).unwrap();
-        assert!(guard.admit("a>b".into(), 0, said, t).unwrap_err().contains("isn't delivered twice"));
+        guard.admit("a>b".into(), said, t).unwrap();
+        assert!(guard.admit("a>b".into(), said, t).unwrap_err().contains("isn't delivered twice"));
         // Something else is fine, and so is the same thing to another agent.
-        guard.admit("a>c".into(), 0, said, t).unwrap();
-        guard.admit("a>b".into(), 0, digest(&["and src/db.rs"]), t).unwrap();
-        guard.admit("a>b".into(), 0, said, t + REPEAT_WINDOW).unwrap();
-    }
-
-    #[test]
-    fn long_chains_stop() {
-        let mut guard = Guard::default();
-        let t = Instant::now();
-        guard.admit("a>b".into(), MAX_HOPS, 1, t).unwrap();
-        assert!(guard.admit("a>b".into(), MAX_HOPS + 1, 2, t).unwrap_err().contains("handoffs"));
+        guard.admit("a>c".into(), said, t).unwrap();
+        guard.admit("a>b".into(), digest(&["and src/db.rs"]), t).unwrap();
+        guard.admit("a>b".into(), said, t + REPEAT_WINDOW).unwrap();
     }
 
     #[test]
     fn quiet_pairs_are_forgotten() {
         let mut guard = Guard::default();
         let t = Instant::now();
-        guard.admit("a>b".into(), 0, 1, t).unwrap();
-        guard.admit("c>d".into(), 0, 1, t + REPEAT_WINDOW).unwrap();
+        guard.admit("a>b".into(), 1, t).unwrap();
+        guard.admit("c>d".into(), 1, t + REPEAT_WINDOW).unwrap();
         assert_eq!(guard.pairs.len(), 1);
     }
 }

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { SearchField } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
+import { AnchoredPanel } from '../../components/Menu'
 import { Text } from '../../components/Text'
-import { AnchoredPanel } from '../bots/parts'
 import { currentZone, matchZones, timeZoneOptions, zoneLabel, zoneOffset } from './time-zones'
 import { useTr } from '../../lib/use-language'
 import './routines.css'
@@ -77,7 +77,7 @@ function ZoneList({ zone, pick }: { zone: string; pick: (zone: string) => void }
           setHighlight(0)
         }}
       />
-      <div ref={list} className="zone-list" role="listbox" aria-label="Time zones">
+      <div ref={list} className="zone-list" role="listbox" aria-label={tr('Time zones')}>
         {matches.map((z, i) => (
           <button
             key={z.id}

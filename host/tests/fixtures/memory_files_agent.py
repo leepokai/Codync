@@ -10,6 +10,8 @@ import json
 import os
 import sys
 
+from prompt_tags import check, unwrap
+
 
 def send(value):
     print(json.dumps({"jsonrpc": "2.0", **value}), flush=True)
@@ -31,12 +33,12 @@ for line in sys.stdin:
                   "agentCapabilities": {"sessionCapabilities": {"systemPrompt": {}, "additionalDirectories": {}}}}
     elif method == "session/new":
         sessions += 1
-        # Unique across the bot's processes, as a real agent's ids are: a task has an agent process of its own.
+        # Unique across the bot's processes, as a real agent's ids are: a thread has an agent process of its own.
         result = {"sessionId": f"s{os.getpid()}-{sessions}"}
     elif method == "session/prompt":
         session = params["sessionId"]
         # The user's words come last, after any notice the host put before them.
-        text = params["prompt"][0]["text"]
+        text = unwrap(check(params["prompt"][0]["text"]))
         starts = [text.rfind(verb) for verb in ("WRITE ", "DELETE ", "READ ", "SHELL ") if verb in text]
         command = text[max(starts):] if starts else ""
         if command:

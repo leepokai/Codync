@@ -1,14 +1,15 @@
 import Foundation
 
 /// A scanned QR / pairing link (§4.1). Short-lived: only the resulting `Computer` is kept.
-/// `codync://pair?v=3&name=…&id=<computerId>&sk=…&bk=…&code=…&urls=a,b&cloud=…`
+/// `codync://pair?v=4&name=…&id=<computerId>&sk=…&code=…&urls=a,b&cloud=…`. No mailbox key: the first
+/// channel's `hello` pins it.
 public struct Pairing: Hashable, Sendable {
     public var computer: Computer
     public var code: String
 
     public enum Problem: LocalizedError, Sendable, Equatable {
         case notPairingLink
-        /// The computer runs a Codync that speaks another protocol version.
+        /// The computer runs a Codync that speaks another protocol version (before 2.58.1: no X-Wing channel).
         case outdatedHost
         case invalid
 
@@ -47,10 +48,9 @@ public struct Pairing: Hashable, Sendable {
         guard url.scheme == AppEnvironment.current.urlScheme, url.host() == "pair",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { throw .notPairingLink }
         let q = Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
-        guard q["v"] == "3" else { throw .outdatedHost }
-        guard let id = q["id"], let sk = q["sk"], let bk = q["bk"], let code = q["code"],
+        guard q["v"] == "4" else { throw .outdatedHost }
+        guard let id = q["id"], let sk = q["sk"], let code = q["code"],
               let skRaw = Data(base64URL: sk), skRaw.count == 32,
-              Data(base64URL: bk)?.count == 32,
               Data(base64URL: code)?.count == 16,
               RelayCrypto.computerId(signKey: skRaw) == id else { throw .invalid }
         let urls = directURLs((q["urls"] ?? "").split(separator: ",").map(String.init))
@@ -61,7 +61,7 @@ public struct Pairing: Hashable, Sendable {
         }
         guard !urls.isEmpty || cloud != nil else { throw .invalid }
         let name = q["name"].flatMap { $0.isEmpty ? nil : $0 } ?? "My computer"
-        return Pairing(computer: Computer(id: id, name: name, signKey: sk, boxKey: bk, urls: urls, cloud: cloud), code: code)
+        return Pairing(computer: Computer(id: id, name: name, signKey: sk, urls: urls, cloud: cloud), code: code)
     }
 
     init(computer: Computer, code: String) {

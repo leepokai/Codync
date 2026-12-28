@@ -1,0 +1,11 @@
+# Threads at once, in a bot's Settings, set to a typed number (Specific number must be chosen): `NUMBER` is the count.
+# The field applies when it is submitted, and a number past what the host allows goes back to the old one.
+appId: com.pokai.Codync.ios.dev
+---
+# The tap lands past the number, so the cursor is at its end: erasing only takes what is before the cursor.
+- tapOn:
+    id: "threads-at-once"
+    point: "80%,50%"
+- eraseText: 3
+- inputText: ${NUMBER}
+- pressKey: Enter

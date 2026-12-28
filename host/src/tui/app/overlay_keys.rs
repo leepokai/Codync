@@ -3,10 +3,12 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
 
+use crate::analytics::reported::{Reported, UnhideSource};
+
 use super::super::manage::{AnalyticsSheet, Reply};
 use super::{
-    ACTIONS, Action, After, App, Bot, ConfirmAct, Dir, Editor, FILTERS, FolderMode, FolderPicker, Goto, GotoItem,
-    Overlay, PairCode, contains, fuzzy,
+    ACTIONS, Action, After, App, Bot, ConfirmAct, Dir, Editor, FILTERS, Field, FolderMode, FolderPicker, Goto,
+    GotoItem, Overlay, PairCode, contains, fuzzy,
 };
 
 impl App {
@@ -16,6 +18,7 @@ impl App {
         let mut bots: Vec<&Bot> = self
             .bots
             .values()
+            .filter(|b| !b.conversation)
             .filter(|b| want.is_none_or(|m| b.roster_mark() == m))
             .filter(|b| fuzzy(q, &[&b.name, &b.backend]) || contains(q, &[&b.cwd, &b.last_message]))
             .collect();
@@ -30,15 +33,16 @@ impl App {
         if want.is_none() {
             // First among the actions, so they show without scrolling past the long list.
             let unhide = super::super::l10n::tr("Unhide");
-            let mut hidden: Vec<&Bot> =
-                self.bots.values().filter(|b| b.hidden && fuzzy(q, &[&b.name, "Unhide", unhide.as_ref()])).collect();
-            hidden.sort_by(|a, b| a.name.cmp(&b.name));
-            items.extend(hidden.into_iter().map(|b| GotoItem::Unhide(b.id.clone())));
+            let hidden = self.hidden_bots().into_iter().filter(|b| fuzzy(q, &[&b.name, "Unhide", unhide.as_ref()]));
+            items.extend(hidden.map(|b| GotoItem::Unhide(b.id.clone())));
             items.extend(
                 ACTIONS
                     .iter()
-                    .filter(|(label, _, _)| {
-                        let translated = super::super::l10n::tr(label);
+                    .filter(|(_, _, a)| *a != Action::ResetCredentials || self.credentials_reset)
+                    .filter(|(_, _, a)| !matches!(a, Action::ThreadKeep(_)) || self.thread_keep_days.is_some())
+                    .filter(|(_, _, a)| *a != Action::AutoResend || self.auto_resend.is_some())
+                    .filter(|(label, _, a)| {
+                        let translated = super::palette_label(label, *a);
                         fuzzy(q, &[label, translated.as_ref()])
                     })
                     .map(|(_, _, a)| GotoItem::Action(*a)),
@@ -55,13 +59,20 @@ impl App {
             Action::Memory => self.open_memory(),
             Action::Details => self.open_details(),
             Action::Library => self.open_library(),
+            Action::NewSession => self.ask_new_session(),
             Action::RefreshAgents => self.call("refreshBackends", json!({}), After::Backends),
             Action::Pair => self.open_pair(),
             Action::Network => self.open_network(),
+            Action::McpAccess => self.open_mcp_access(),
             Action::Usage => self.overlays.push(Overlay::Usage(0)),
             Action::CheckUpdate => self.call("checkHostUpdate", json!({}), After::Update),
             Action::Analytics => self.toggle_analytics(),
             Action::AutoOrder => self.toggle_auto_order(),
+            Action::AutoResend => self.toggle_auto_resend(),
+            Action::ThreadKeep(days) => self.set_thread_keep(days),
+            Action::NotifyLevel(level) => self.pick_notification_level(level),
+            Action::ComputerName => self.ask_computer_name(),
+            Action::ResetCredentials => self.ask_reset_credentials(),
             Action::AboutAnalytics => self.overlays.push(Overlay::Analytics(AnalyticsSheet::default())),
             Action::Appearance(mode) => match super::super::appearance::select(mode) {
                 Ok(()) => self.flash(&format!("Appearance: {}", mode.name())),
@@ -76,8 +87,16 @@ impl App {
             } else {
                 "Thinking details off"
             }),
+            Action::RoutineRuns => self.toggle_routine_runs(),
             Action::Keys => self.overlays.push(Overlay::Help(Editor::default())),
         }
+    }
+
+    /// Show routine runs: this terminal's chats draw routines' run lines, or leave them out.
+    fn toggle_routine_runs(&mut self) {
+        let on = super::super::routine_runs::toggle();
+        self.track(Reported::RoutineRunsShown { on });
+        self.flash(if on { "Routine runs show in the chats" } else { "Routine runs hidden from the chats" });
     }
 
     pub(super) fn overlay_key(&mut self, k: KeyEvent) {
@@ -100,9 +119,12 @@ impl App {
                     let changed = After::Sheet(Reply::Changed);
                     match &c.act {
                         ConfirmAct::Delete(id) => self.call("deleteBot", json!({"botId": id}), After::Nothing),
-                        ConfirmAct::KeepHarnessMemory(id) => {
-                            self.call("updateBot", json!({"id": id, "harnessMemory": true}), changed);
+                        ConfirmAct::NewSession(id) => self.call("newSession", json!({"botId": id}), After::Nothing),
+                        ConfirmAct::KeepBothMemories { bot, turn_on } => {
+                            self.track(Reported::MemoryBothOnAnswered { confirmed: true });
+                            self.call("updateBot", json!({"id": bot, turn_on.key(): true}), changed);
                         }
+                        ConfirmAct::DeleteMemoryFile { .. } => self.memory_confirmed(&c.act),
                         ConfirmAct::DeleteRoutine(bot, id) => {
                             self.call("deleteRoutine", json!({"botId": bot, "id": id}), changed);
                         }
@@ -111,38 +133,75 @@ impl App {
                             json!({"botId": bot, "id": id, "rotate": true}),
                             After::Sheet(Reply::Webhook),
                         ),
-                        ConfirmAct::RemoveConnector(id) => self.call("removeConnector", json!({"id": id}), changed),
+                        ConfirmAct::RemoveConnector(id) => {
+                            self.call("removeConnector", json!({"id": id}), changed);
+                            // Its page, under the question, goes with it.
+                            if matches!(self.overlays.last(), Some(Overlay::Connector(p)) if p.id == *id) {
+                                self.overlays.pop();
+                            }
+                        }
                         ConfirmAct::RemoveSkill(id) => self.call("removeSkill", json!({"id": id}), changed),
-                        ConfirmAct::StopWork { bot, item } => self.stop_work(bot, item),
+                        ConfirmAct::ResetCredentials => self.ask_delete_credentials(),
+                        ConfirmAct::DeleteCredentials => {
+                            self.call("resetCredentials", json!({}), After::CredentialsReset);
+                        }
+                        ConfirmAct::StopWork { bot, task } => self.stop_work(bot, task),
+                        ConfirmAct::DeleteWorkflow(id) => {
+                            self.call(
+                                "deleteWorkflow",
+                                json!({"id": id}),
+                                After::Sheet(Reply::Workflow(super::super::manage::WorkflowReply::Deleted)),
+                            );
+                        }
+                        ConfirmAct::AppsBare(id) => self.set_sandbox(id, &json!({"isolateApps": false})),
+                        ConfirmAct::RejectWorkflowStep(id) => {
+                            self.call("decideWorkflowStep", json!({"stepId": id, "approved": false}), changed);
+                        }
+                        ConfirmAct::Rewind { bot, entry } => self.rewind(bot, entry, false),
                     }
                     None
                 }
-                KeyCode::Esc | KeyCode::Char('q') => None,
+                KeyCode::Char('f') if matches!(c.act, ConfirmAct::Rewind { .. }) => {
+                    if let ConfirmAct::Rewind { bot, entry } = &c.act {
+                        self.rewind(bot, entry, true);
+                    }
+                    None
+                }
+                KeyCode::Esc | KeyCode::Char('q') => {
+                    if matches!(c.act, ConfirmAct::KeepBothMemories { .. }) {
+                        self.track(Reported::MemoryBothOnAnswered { confirmed: false });
+                    }
+                    None
+                }
                 _ => Some(Overlay::Confirm(c)),
             },
             Overlay::NewBot(n) => self.new_bot_key(n, k),
             Overlay::Folder(p) => self.folder_key(p, k),
             Overlay::Form(f) => self.form_key(f, k),
+            Overlay::ProjectFiles(s) => self.project_files_key(s, k),
             Overlay::Group(g) => self.group_key(g, k),
             Overlay::Memory(m) => self.memory_key(m, k),
-            Overlay::BotChat(c) => Self::bot_chat_key(c, k),
-            Overlay::Task(s) => self.task_key(s, k),
+            Overlay::Thread(s) => self.thread_key(s, k),
+            Overlay::Plan(p) => self.plan_key(p, k),
             Overlay::CutIn(c) => self.cut_in_key(c, k),
             Overlay::AllWork(p) => self.all_work_key(p, k),
             Overlay::DevServers(sheet) => self.dev_servers_key(sheet, k),
             Overlay::Details(l) => self.details_key(l, k),
             Overlay::Routine(f) => self.routine_key(f, k),
-            Overlay::Computer(bot) => self.computer_key(bot, k),
+            Overlay::Computer(page) => self.computer_key(page, k),
             Overlay::Library(l) => self.library_key(l, k),
-            Overlay::Gear(g) => Self::gear_key(g, k),
+            Overlay::Gear(g) => self.gear_key(g, k),
             Overlay::Market(m) => self.market_key(m, k),
             Overlay::Agent(a) => self.agent_key(a, k),
             Overlay::Fields(f) => self.fields_key(f, k),
             Overlay::KeyImport(i) => self.key_import_key(i, k),
             Overlay::Skill(s) => self.skill_key(s, k),
+            Overlay::Connector(p) => self.connector_key(p, k),
             Overlay::Analytics(s) => s.key(k),
             Overlay::Network(n) => self.network_key(n, k),
+            Overlay::Mcp(s) => self.mcp_key(s, k),
             Overlay::WhatsNew(s) => s.key(k),
+            Overlay::Kofi(s) => s.key(k),
             // A phone that scanned the code waits for this computer to let it in.
             o @ Overlay::Pair(_)
                 if !self.pairing_requests.is_empty() && matches!(k.code, KeyCode::Char('y' | 'w' | 'n')) =>
@@ -151,6 +210,7 @@ impl App {
                 // Answering the last question closes a sheet opened only for it.
                 (!(matches!(o, Overlay::Pair(PairCode::QuestionOnly)) && self.pairing_requests.is_empty())).then_some(o)
             }
+            Overlay::Workflows(sheet) => self.workflows_key(*sheet, k),
             // A new code: after a failure, or in place of the one shown.
             o @ Overlay::Pair(PairCode::QuestionOnly) if k.code == KeyCode::Char('r') => Some(o),
             Overlay::Pair(_) if k.code == KeyCode::Char('r') => {
@@ -210,9 +270,7 @@ impl App {
                         self.start_typing();
                     }
                     Some(GotoItem::Action(a)) => self.run_action(*a),
-                    Some(GotoItem::Unhide(id)) => {
-                        self.call("updateBot", json!({"id": id, "hidden": false}), After::Nothing);
-                    }
+                    Some(GotoItem::Unhide(id)) => self.unhide_bot(id, UnhideSource::Palette),
                     None => {}
                 }
                 return None;
@@ -346,8 +404,19 @@ impl App {
         if path.is_empty() {
             return;
         }
+        if let Some(Overlay::Form(f)) = self.overlays.last()
+            && f.current() == Field::SandboxFolders
+        {
+            let id = f.bot_id.clone();
+            self.sandbox_folder_chosen(&id, &path);
+            return;
+        }
         if let Some(Overlay::Form(f)) = self.overlays.last_mut() {
-            f.cwd = path;
+            if f.projects.is_some() {
+                f.add_project(path);
+            } else {
+                f.cwd = path;
+            }
         }
     }
 }

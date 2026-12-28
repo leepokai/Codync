@@ -2,13 +2,13 @@ import { isGroup, type Bot } from '../../shared/models.ts'
 import type { MenuItem } from '../components/Menu'
 import type { BotStore } from '../store/bot-store'
 
-/** A bot row's "Make lead agent"; none for the lead, a group, or while its computer runs a host where the lead can't change. */
+/** A bot row's "Make lead agent"; none for the lead, a group, or until its computer answered (`hasLeadChoice`). */
 export function makeLeadItems(bot: Bot, store: BotStore): MenuItem[] {
   if (bot.lead || isGroup(bot) || !store.hasLeadChoice) return []
   return [{ title: 'Make lead agent', icon: 'star', action: () => store.setLead(bot) }]
 }
 
-/** Whether a bot row offers Delete: an older host keeps its lead. */
+/** Whether a bot row offers Delete: the lead's waits for its computer's answer (`hasLeadChoice`). */
 export function offersDelete(bot: Bot, store: BotStore): boolean {
   return !bot.lead || store.hasLeadChoice
 }

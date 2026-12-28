@@ -3,19 +3,23 @@ import { EventEmitter } from 'node:events'
 import path from 'node:path'
 import { test } from 'node:test'
 import { AuthenticationEnded, BrowserAuthentication } from '../main/browser-authentication.ts'
+import * as clerkError from '../main/clerk-error.ts'
 import { loadMainModule } from './test-support/main-module.ts'
 
 const opened: string[] = []
 const revoked: string[] = []
 const dropped: string[] = []
 const retries: (() => void)[] = []
+let savedSession: string | null = null
 const platform = { open: async (url: string) => { opened.push(url) } }
 const browser = new BrowserAuthentication((url) => platform.open(url))
 const handleURL = (url: string) => browser.handleURL(url)
 const { AccountService } = loadMainModule<typeof import('../main/account.ts')>('account', {
   'node:events': { EventEmitter }, 'node:fs': { promises: {} }, 'node:path': path,
-  electron: { app: { getVersion: () => '2.33.1' }, ipcMain: {}, safeStorage: {} },
+  electron: { app: { getVersion: () => '2.33.1', getPath: () => '/data' }, ipcMain: {}, safeStorage: {} },
   './auth': { authenticate: browser.authenticate.bind(browser), AuthenticationEnded },
+  './clerk-error': clerkError,
+  './sealed-file': { readSealed: async () => savedSession, writeSealed: async () => {} },
   './cloud': {
     revokeThisDevice: async (_base: string, token: string, userId: string) => { revoked.push(`${userId} ${token}`) },
     dropDeviceKey: async (userId: string) => { dropped.push(userId) },
@@ -32,6 +36,8 @@ const until = async (check: () => boolean) => {
   for (let i = 0; i < 50 && !check(); i++) await new Promise<void>((done) => setImmediate(done))
   assert.ok(check())
 }
+/** A sign-in's end as a plain object: the service runs in a sandbox of its own, whose objects strict `deepEqual` tells apart. */
+const end = (value: object | null) => value && { ...value }
 const response = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status })
 
 test('closing the external browser leaves the app usable; retry and a stale nonce do not consume the current sign-in', async () => {
@@ -58,7 +64,7 @@ test('closing the external browser leaves the app usable; retry and a stale nonc
   assert.equal(account.state.error, null)
   const second = account.signIn('google')
   await until(() => opened.length === 2)
-  assert.equal(await first, 'cancelled')
+  assert.deepEqual(end(await first), { reason: 'cancelled' })
   handleURL('test.codync://callback?rotating_token_nonce=stale')
   await until(() => verified.length === 1 && !account.state.busy)
   assert.equal(user(), null)
@@ -82,14 +88,15 @@ test('browser launch and callback network failures reset loading and allow a ret
     throw new Error('Network unavailable')
   }
   platform.open = async () => { throw new Error('No browser') }
-  assert.equal(await account.signIn('google'), 'error')
+  // What it ran into, never the error's text: neither a fetch nor Clerk said anything.
+  assert.deepEqual(end(await account.signIn('google')), { reason: 'error', cause: 'other' })
   assert.equal(account.state.busy, false)
   platform.open = async (url) => { opened.push(url) }
   opened.length = 0
   const retry = account.signIn('apple')
   await until(() => opened.length === 1)
   handleURL('test.codync://callback?rotating_token_nonce=current')
-  assert.equal(await retry, 'error')
+  assert.deepEqual(end(await retry), { reason: 'error', cause: 'other' })
   assert.equal(account.state.busy, false)
   assert.match(account.state.error ?? '', /Couldn't sign in/)
 })
@@ -160,9 +167,9 @@ test('a saved session stays restoring until Clerk answers; only Clerk turning it
     () => response({ response: activeUser }),
   ]
   globalThis.fetch = async () => answers.shift()!()
-  type Restoring = { deviceToken: string | null; restore(): Promise<void>; state: InstanceType<typeof AccountService>['state'] }
+  savedSession = 'saved'
+  type Restoring = { restore(): Promise<void>; state: InstanceType<typeof AccountService>['state'] }
   const restoring = new AccountService() as unknown as Restoring
-  restoring.deviceToken = 'saved'
   const restored = restoring.restore()
   for (let tries = 1; tries <= 3; tries++) {
     await until(() => retries.length === 1)
@@ -175,7 +182,17 @@ test('a saved session stays restoring until Clerk answers; only Clerk turning it
 
   globalThis.fetch = async () => response({ errors: [{ message: 'Signed out' }] }, 401)
   const declined = new AccountService() as unknown as Restoring
-  declined.deviceToken = 'saved'
   await declined.restore()
   assert.deepEqual([declined.state.ready, declined.state.user], [true, null])
+  savedSession = null
+})
+
+test('a sign-in Clerk turns down, or cannot be reached for, says which', async () => {
+  const account = new AccountService()
+  globalThis.fetch = async () => response({ errors: [{ code: 'oauth_access_denied', message: 'Denied' }] }, 422)
+  assert.deepEqual(end(await account.signIn('github')), { reason: 'error', cause: 'refused' })
+  globalThis.fetch = async () => { throw new TypeError('fetch failed') }
+  assert.deepEqual(end(await account.signIn('github')), { reason: 'error', cause: 'network' })
+  globalThis.fetch = async () => new Response('<html>captive portal</html>', { status: 200 })
+  assert.deepEqual(end(await account.signIn('github')), { reason: 'error', cause: 'network' })
 })

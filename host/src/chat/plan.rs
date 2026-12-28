@@ -1,13 +1,14 @@
 //! A bot keeps a visible checklist of its work with the `chat` server's `update_plan`, for agents that have no task
-//! list of their own (Claude Code through its ACP adapter has none here). It is the same `plan` entry an agent's own
+//! list of their own. It is the same `plan` entry an agent's own
 //! ACP plan makes: written once per turn and replaced on each call, so the clients show one checklist that moves,
 //! above the message box, and the full conversation keeps it.
 
+use crate::agent::bot::{Cmd, Handed, hand_over};
 use crate::hub::Hub;
-use crate::store::{EntryKind, Lane};
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::time::Duration;
 
 pub const TOOL: &str = "update_plan";
 
@@ -17,6 +18,8 @@ several things), keep the user's checklist current with update_plan: all the ste
 and completed as you go. They see it above their message box. Don't use it for a single answer, and don't \
 repeat the list in your messages.";
 
+/// How long the bot's actor has to take a checklist.
+const WRITTEN: Duration = Duration::from_secs(10);
 const MAX_ITEMS: usize = 30;
 const MAX_CHARS: usize = 300;
 const STATUSES: [&str; 3] = ["pending", "in_progress", "completed"];
@@ -73,32 +76,13 @@ pub fn checked(args: &Value) -> Result<Vec<Value>> {
     Ok(out)
 }
 
+/// The bot's actor writes it, as it does an agent's own plan: in the running turn's lane, one per turn.
 pub async fn call(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     let entries = checked(args)?;
-    let (hub, bot) = (hub.clone(), bot.to_owned());
-    let count = entries.len();
-    tokio::task::spawn_blocking(move || {
-        let turn = hub.store.max_turn(&bot);
-        let data = json!({"entries": entries, "author": bot});
-        // This turn's checklist, if the bot already wrote one: it moves in place.
-        let kept = hub
-            .store
-            .history(&bot, i64::MAX, 200)?
-            .into_iter()
-            .rev()
-            .find(|e| e.kind == "plan" && e.turn == turn && e.data["author"] == bot.as_str());
-        match kept {
-            Some(e) => {
-                hub.set_entry(&e.id, &data);
-            }
-            None => {
-                hub.add_entry(&Lane::main(&bot), EntryKind::Plan, turn, &data);
-            }
-        }
-        anyhow::Ok(())
-    })
-    .await??;
-    Ok(json!({"saved": true, "steps": count}))
+    let steps = entries.len();
+    let written = |reply| Cmd::Plan { entries: Value::Array(entries), reply };
+    hand_over(hub, bot, Handed::Plan, WRITTEN, written).await?;
+    Ok(json!({"saved": true, "steps": steps}))
 }
 
 #[cfg(test)]

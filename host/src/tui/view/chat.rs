@@ -5,15 +5,16 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use super::super::app::{App, Click, Editor, Entry, Mark, SlashAction, Status, match_ranges};
-use super::super::l10n::tr;
+use super::super::app::{App, Bot, Click, Editor, Entry, Mark, SlashAction, Status, match_ranges};
+use super::super::l10n::{self, tr};
 use super::super::md::{truncate, width as w};
+use super::avatar::avatar;
 use super::buffer::{fill, hline, put, put_line, restyle, rput, u};
 use super::queue::queue_band;
 use super::set_cursor;
-use super::style::{avatar, rgb, spin, theme};
+use super::style::{rgb, spin, theme};
 use super::time::elapsed;
-use super::transcript::{Built, build_chat};
+use super::transcript::{Built, build_chat, level_word};
 
 pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     let t = theme();
@@ -45,23 +46,34 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     let mut sx = rput(buf, r.right() - 1, r.y, &status, ss.add_modifier(Modifier::BOLD));
     sx = super::dev_servers::in_header(buf, r, sx, app, &b);
     let room = sx.saturating_sub(x + 2);
-    if b.group {
+    // A conversation is named by its two sides already: the level held there follows.
+    if b.conversation {
+        if let Some(level) = b.level.as_deref().and_then(level_word) {
+            put(buf, x, r.y, room, &format!(" {} ", tr(level)), t.chip());
+        }
+    } else if b.group {
         let names: Vec<String> = b.members.iter().map(|m| app.author_name(Some(m))).collect();
         put(buf, x, r.y, room, &truncate(&format!("group · {}", names.join(", ")), usize::from(room)), t.secondary);
     } else if !narrow {
-        let mode = match b.mode.as_deref() {
-            _ if b.auto => "approve all",
+        let (agent_id, profile) = b
+            .agent_step
+            .as_deref()
+            .map_or((b.backend.as_str(), b.login_profile.as_deref()), |agent| (agent, b.step_login_profile.as_deref()));
+        let mode = match b.running_mode.as_deref().or(b.mode.as_deref()) {
             None => "ask",
-            Some(id) => app.mode_name(&b.backend, id),
+            Some(id) => app.mode_name(agent_id, profile, id),
         };
         let fast = match (b.fast_mode, b.fast_refusal().is_some()) {
             (true, true) => " · ⚡ refused",
             (true, false) => " · ⚡ fast",
             _ => "",
         };
-        let cwd =
-            truncate(&b.folder(&app.home), usize::from(room).saturating_sub(w(&b.backend) + w(mode) + w(fast) + 6));
-        put(buf, x, r.y, room, &format!("{} · {cwd} · {mode}{fast}", b.backend), t.secondary);
+        // On a fallback, the agent it runs on and why ("↪ Using Codex: Claude Code reached its usage limit, resets 15:00").
+        let agent = super::fallbacks::chat_step_title(app, &b).unwrap_or_else(|| b.backend.clone());
+        let cwd = truncate(&b.folder(&app.home), usize::from(room).saturating_sub(w(&agent) + w(mode) + w(fast) + 6));
+        put(buf, x, r.y, room, &format!("{agent} · {cwd} · {mode}{fast}"), t.secondary);
+    } else if let Some(title) = super::fallbacks::chat_step_title(app, &b) {
+        put(buf, x, r.y, room, &truncate(&title, usize::from(room)), t.secondary);
     }
     let mut top = r.y + 1;
     if !narrow {
@@ -91,12 +103,17 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     // The message it replies to, then attached files: a row each above the text.
     let quote = app.replying_to().map(Entry::quoted);
     let qh = u16::from(quote.is_some());
-    let files = app.draft_files();
-    let fh = u16::from(!files.is_empty());
+    let (files, uploaded) = (app.draft_files(), app.draft_uploaded());
+    let fh = u16::from(!files.is_empty() || !uploaded.is_empty());
     let box_top = r.bottom().saturating_sub(ch + qh + fh + 2);
     let typing = app.typing && app.overlays.is_empty();
     let rule = if typing { t.text } else { t.line };
     hline(buf, r.x, box_top, r.width, rule);
+    // Held below Allow, what the user types in a conversation is held too; the bot's own chat never is.
+    if let Some(level) = b.level.as_deref().and_then(level_word).filter(|level| b.conversation && *level != "Allow") {
+        let held = l10n::fill(&tr("You type at {level} here too"), &[("level", &tr(level))]);
+        put(buf, r.x + 2, box_top, r.width.saturating_sub(4), &format!(" {held} · p {} ", tr("Private chat")), t.dim);
+    }
     hline(buf, r.x, box_top + qh + fh + ch + 1, r.width, rule);
     if let Some(quote) = quote {
         let quote = super::roster::plain(&quote);
@@ -113,13 +130,9 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         rput(buf, r.right() - 1, box_top + 1, hint, t.dim);
     }
     if fh > 0 {
-        let names: Vec<String> = files
-            .iter()
-            .map(|p| format!("▤ {}", p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()))
-            .collect();
         let hint = if draft.text.is_empty() { "⌫ removes" } else { "" };
         let row = box_top + qh + 1;
-        put(buf, r.x + 3, row, r.width.saturating_sub(u(w(hint)) + 6), &names.join("  "), t.secondary);
+        put(buf, r.x + 3, row, r.width.saturating_sub(u(w(hint)) + 6), &file_names(files, uploaded), t.secondary);
         rput(buf, r.right() - 1, row, hint, t.dim);
     }
     let comp_top = box_top + qh + fh;
@@ -132,13 +145,16 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     if draft.text.is_empty() {
         // The apps' wording.
         let placeholder = if let Some(pick) = &app.pick {
-            let artifact = app.lane(&b.id).iter().any(|e| &e.id == pick && e.artifact().is_some());
-            if artifact {
-                "j k pick · o open in the browser · f save as HTML · ↵ reply · 1–6 react · c copy · esc"
+            let picked = app.lane(&b.id).into_iter().find(|e| &e.id == pick);
+            let keys = if picked.as_ref().is_some_and(|e| e.pending()) {
+                "its keys answer it"
+            } else if picked.as_ref().is_some_and(|e| e.artifact().is_some()) {
+                "j k pick · o open in the browser · f save as HTML · ↵ reply · 1–6 react · c copy"
             } else {
-                "j k pick · ↵ reply · 1–6 react · f save files · c copy · esc"
-            }
-            .to_owned()
+                "j k pick · ↵ reply · 1–6 react · f save files · c copy"
+            };
+            let quoted = picked.is_some_and(|e| e.quotes().is_some());
+            format!("{keys}{} · esc", if quoted { " · q quoted message" } else { "" })
         } else if app.reply.is_some() {
             tr("Reply…").into_owned()
         } else if b.group {
@@ -150,28 +166,31 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         put(buf, r.x + 3, comp_top + 1, r.width.saturating_sub(4), &placeholder, t.dim);
         used = w(&placeholder);
     } else {
+        // The commands the draft names stand out (the apps' capsules). Its lines hold its characters in order, new
+        // lines left out, so each one's place in the draft gives its style.
+        let capsule: Vec<bool> = app
+            .capsule_pieces(&draft.text, crate::market::Words::User)
+            .into_iter()
+            .flat_map(|(capsule, s)| s.chars().filter(|c| *c != '\n').map(move |_| capsule))
+            .collect();
+        let mut at: usize = clines.iter().take(first).map(|l| l.chars().count()).sum();
         for (i, l) in clines.iter().skip(first).take(usize::from(ch)).enumerate() {
-            put(buf, r.x + 3, comp_top + 1 + u(i), r.width.saturating_sub(4), l, t.text);
+            let mut spans: Vec<Span> = Vec::new();
+            for (k, c) in l.chars().enumerate() {
+                let style = if capsule.get(at + k).copied().unwrap_or(false) { t.chip() } else { t.text };
+                match spans.last_mut() {
+                    Some(last) if last.style == style => last.content.to_mut().push(c),
+                    _ => spans.push(Span::styled(c.to_string(), style)),
+                }
+            }
+            at += l.chars().count();
+            put_line(buf, r.x + 3, comp_top + 1 + u(i), r.width.saturating_sub(4), &Line::from(spans));
         }
     }
     // Only a turn in this chat holds a message back; in a group a new one ends the round instead.
-    let here = b.works_here();
-    let chip = if typing {
-        match b.status {
-            Status::Working if here && b.group => "goes in after this reply",
-            Status::Working if here => "sends after this turn",
-            Status::NeedsInput if here => "sends after the approval",
-            _ => "",
-        }
-    } else if app.pick.is_some() {
-        if draft.text.is_empty() { "" } else { "↵ replies to it · esc cancels" }
-    } else if matches!(b.status, Status::Working | Status::NeedsInput) {
-        "s stops"
-    } else {
-        "i to type · r reply"
-    };
-    if (draft.text.is_empty() || !typing) && used + w(chip) + 6 <= usize::from(r.width) {
-        rput(buf, r.right() - 1, comp_top + 1, chip, t.dim);
+    let chip = chip(app, &b, typing, draft.text.is_empty());
+    if (draft.text.is_empty() || !typing) && used + w(&chip) + 6 <= usize::from(r.width) {
+        rput(buf, r.right() - 1, comp_top + 1, &chip, t.dim);
     }
     if typing {
         let cy = comp_top + 1 + u(cursor.1.saturating_sub(first));
@@ -245,6 +264,33 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     find_bar(buf, body, app);
 }
 
+/// The keys on the composer's right: what a message does while a turn runs, else what the chat's keys do; `b` only
+/// while it runs on a fallback, `s` on a turn waiting for a limit to reset.
+fn chip(app: &App, b: &Bot, typing: bool, empty: bool) -> String {
+    // Only a turn in this chat holds a message back; in a group a new one ends the round instead.
+    let here = b.works_here();
+    let keys = if typing {
+        match b.status {
+            Status::Working if here && b.group => "goes in after this reply",
+            Status::Working if here => "sends after this turn",
+            Status::NeedsYou if here => "sends after the approval",
+            _ => "",
+        }
+    } else if app.pick.is_some() {
+        if empty { "" } else { "↵ replies to it · esc cancels" }
+    } else if b.busy() {
+        "s stops"
+    } else if app.pending_resend(&b.id).is_some() {
+        "i to type · s cancels the resend"
+    } else {
+        "i to type · r reply"
+    };
+    if typing || app.pick.is_some() || !b.on_fallback() {
+        return keys.to_owned();
+    }
+    format!("{keys} · {}", tr("b switches back"))
+}
+
 /// Each match of the find in the message text drawn: (line, column, width). Also keeps the count and the shown match
 /// in step with them.
 // ponytail: matches within one drawn line; a match a wrap splits isn't found.
@@ -315,16 +361,26 @@ fn command_menu(buf: &mut Buffer, body: Rect, app: &App) {
         let y = body.bottom() - n + u(row);
         let bg = if i == sel { t.sel } else { t.panel };
         fill(buf, Rect::new(body.x, y, body.width, 1), bg);
-        let name = if i == sel { t.bold } else { t.text };
+        // One listed but unavailable here (Plan without plan mode) is dimmed; picking it says why.
+        let unavailable = app.unavailable(c);
+        let name = if unavailable {
+            t.dim
+        } else if i == sel {
+            t.bold
+        } else {
+            t.text
+        };
         let x = put(buf, body.x + 3, y, 26, &truncate(&format!("/{}", c.name), 26), name.patch(bg)) + 2;
         let hint = match (i == sel, c.action) {
             (false, _) => "",
-            (true, SlashAction::Skill | SlashAction::Agent) => "tab fills in",
+            (true, _) if unavailable => "↵ why",
+            (true, SlashAction::Skill | SlashAction::Agent { .. }) => "tab fills in",
             (true, _) => "↵ runs",
         };
         let rx = rput(buf, body.right() - 1, y, hint, t.dim.patch(bg));
         let room = usize::from(rx.saturating_sub(x + 1));
-        put(buf, x, y, u(room), &truncate(&c.about(), room), t.secondary.patch(bg));
+        let about = if unavailable { t.dim } else { t.secondary };
+        put(buf, x, y, u(room), &truncate(&c.about(), room), about.patch(bg));
     }
 }
 
@@ -378,6 +434,14 @@ pub(super) fn with_bg(lines: Vec<Line<'static>>, width: usize, bg: Style) -> Vec
         .collect()
 }
 
+/// The files going with the next message, as the row over a composer shows them.
+/// The draft's files: those already on the computer (a recalled message's `uploaded`), then those dropped on it.
+pub(super) fn file_names(files: &[std::path::PathBuf], uploaded: &[serde_json::Value]) -> String {
+    let on_computer = uploaded.iter().map(|f| f["name"].as_str().unwrap_or_default().to_owned());
+    let dropped = files.iter().map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+    on_computer.chain(dropped).map(|name| format!("▤ {name}")).collect::<Vec<_>>().join("  ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -410,6 +474,30 @@ mod tests {
             f.query = Editor::with("  ");
         }
         assert!(find_hits(&mut app, &built).is_empty(), "spaces alone find nothing");
+    }
+
+    #[tokio::test]
+    async fn the_composer_hints_b_on_a_fallback_and_s_on_a_waiting_resend() {
+        use crate::tui::app::{Msg, test_app};
+        use serde_json::json;
+        let mut app = test_app();
+        let bot = |app: &mut App, more: serde_json::Value| {
+            let mut v = json!({"id": "a", "name": "A", "backend": "claude"});
+            v.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
+            app.on_msg(Msg::Event(json!({"type": "bot", "bot": v})));
+            app.bots["a"].clone()
+        };
+        let own = bot(&mut app, json!({}));
+        assert_eq!(chip(&app, &own, false, true), "i to type · r reply");
+        let on = bot(&mut app, json!({"agentStep": {"step": 1, "agent": "codex"}}));
+        assert_eq!(chip(&app, &on, false, true), "i to type · r reply · b switches back");
+        let busy = bot(&mut app, json!({"agentStep": {"step": 1, "agent": "codex"}, "status": "working"}));
+        assert_eq!(chip(&app, &busy, false, true), "s stops · b switches back");
+        assert_eq!(chip(&app, &busy, true, true), "sends after this turn", "typing: what the message does");
+        app.on_msg(Msg::Event(json!({"type": "entry", "entry": {"id": "n", "botId": "a", "seq": 1, "kind": "notice",
+            "turn": 1, "data": {"text": "No agent could answer", "resend": {"at": 1, "state": "pending"}}}})));
+        let waits = bot(&mut app, json!({}));
+        assert_eq!(chip(&app, &waits, false, true), "i to type · s cancels the resend");
     }
 
     #[test]

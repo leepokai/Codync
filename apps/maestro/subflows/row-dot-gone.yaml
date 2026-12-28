@@ -1,0 +1,18 @@
+# The list row whose title matches ${TITLE} doesn't show the dot ${ID} (the other side of row-dot.yaml).
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertNotVisible:
+          id: "${ID}"
+          text: ".*${TITLE}.*"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertNotVisible:
+          id: "${ID}"
+          childOf:
+            containsChild: ".*${TITLE}.*"

@@ -7,7 +7,8 @@ use role::rules;
 use super::speech::{call_so_far, spoken};
 use super::tools::{runtime, waiting};
 use crate::hub::{BotStatus, Hub};
-use crate::store::{BotConfig, Entry, EntryKind, Lane, Permission};
+use crate::prompt::{Element, Tag};
+use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use crate::voice::Provider;
 use codync_mem::files::{self as mf, MAIN};
 use std::path::Path;
@@ -61,10 +62,10 @@ pub async fn instructions(
 ) -> String {
     let tenths = if provider == Some(Provider::OpenAi) { OPENAI_TENTHS } else { 10 };
     let cap = |n: usize| n * tenths / 10;
-    let project = super::project::now(&cfg.cwd).await;
+    let project = super::project::now(crate::agent::workspace::work_folder(cfg)).await;
     let (h, c, l) = (hub.clone(), cfg.clone(), language.map(str::to_owned));
     let sections = tokio::task::spawn_blocking(move || background(&h, &c, l.as_deref())).await.unwrap_or_default();
-    let mut out = vec![rules(hub, cfg, google_search)];
+    let mut out = Vec::new();
     let caps = &CAPS;
     let named = [
         ("Now", "this computer's clock and the user's phone", sections.now, caps.now),
@@ -81,10 +82,11 @@ pub async fn instructions(
     for (title, from, body, n) in named {
         let body = body.trim();
         if !body.is_empty() {
-            out.push(format!("## {title} (from {from})\n{}", crate::agent::acp::truncate(body, cap(n))));
+            out.push(format!("## {title} (from {from})\n{}", codync_agent::acp::truncate(body, cap(n))));
         }
     }
-    out.join("\n\n")
+    let background = Element::new(Tag::CallBackground).data(&out.join("\n\n"));
+    format!("{}\n\n{background}", rules(hub, cfg, google_search))
 }
 
 #[derive(Default)]
@@ -119,7 +121,7 @@ fn now(language: Option<&str>) -> String {
     if let Some(language) = language.filter(|l| !l.trim().is_empty()) {
         lines.push(format!(
             "The phone's language setting: {} (only for speaking before the user has; then follow the language they speak)",
-            crate::agent::acp::truncate(language.trim(), 40)
+            codync_agent::acp::truncate(language.trim(), 40)
         ));
     }
     lines.join("\n")
@@ -145,14 +147,14 @@ fn layer(hub: &Hub, bot: Option<&str>, owner: &str, shared: bool) -> String {
 }
 
 fn user(hub: &Hub, cfg: &BotConfig) -> String {
-    if cfg.is_group() || !crate::chat::memory::shared(cfg) {
+    if cfg.is_group() || !crate::chat::memory::on(cfg) || !crate::chat::memory::shared(cfg) {
         return String::new();
     }
     layer(hub, None, &cfg.id, true)
 }
 
 fn remembers(hub: &Hub, cfg: &BotConfig) -> String {
-    if cfg.is_group() {
+    if cfg.is_group() || !crate::chat::memory::on(cfg) {
         return String::new();
     }
     layer(hub, Some(&cfg.id), &cfg.id, false)
@@ -174,19 +176,24 @@ fn bot(hub: &Hub, cfg: &BotConfig) -> String {
     }
     let model = cfg.model.as_deref().map(|m| format!(", model {m}")).unwrap_or_default();
     lines.push(format!("Runs on: {}{model}", crate::agent::fallback::name(&cfg.backend)));
-    let project = Path::new(&cfg.cwd).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    lines.push(format!("Folder: {} (project {project})", cfg.cwd));
-    // What the bot does before it acts: the agent's mode, then what Codync does with what still asks.
+    let folder = crate::agent::workspace::work_folder(cfg);
+    let project = Path::new(folder).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    lines.push(format!("Folder: {folder} (project {project})"));
+    // What the bot does before it acts: the agent's mode, then what comes of what still asks.
     let mode = match cfg.mode.as_deref() {
-        None => "the agent's default mode".to_owned(),
-        Some(crate::agent::modes::AUTO) => "the agent's Auto mode (it decides what's safe)".to_owned(),
+        None | Some(codync_agent::modes::ASK) => "the agent's default mode".to_owned(),
+        Some(codync_agent::modes::AUTO) => "the agent's Auto mode (it decides what's safe)".to_owned(),
+        Some(codync_agent::modes::APPROVE) => {
+            "the agent's default mode, every request approved automatically".to_owned()
+        }
         Some(mode) => format!("the agent's {mode} mode"),
     };
-    let rest = match cfg.permission {
-        Permission::Ask => "what it still asks about comes to the user as an approval card",
-        Permission::Auto => "Codync approves what it still asks about automatically",
+    let rest = if codync_agent::modes::asks_nothing(cfg.mode.as_deref()) {
+        "Codync's own actions (dev servers, team changes) run without asking"
+    } else {
+        "what it still asks about, and Codync's own actions (dev servers, team changes), come to the user as approval cards"
     };
-    lines.push(format!("Approvals: {mode}; {rest}"));
+    lines.push(format!("Permissions: {mode}; {rest}"));
     if !cfg.connectors.is_empty() {
         lines.push(format!("Connectors: {}", cfg.connectors.join(", ")));
     }
@@ -209,8 +216,8 @@ fn work(hub: &Hub, cfg: &BotConfig, recent: &[Entry]) -> String {
     let status = match rt.status {
         BotStatus::Idle => "idle",
         BotStatus::Working => "working",
-        BotStatus::NeedsInput => "waiting for the user",
-        BotStatus::Error => "stopped on an error",
+        BotStatus::NeedsYou => "waiting for the user",
+        BotStatus::Failed => "stopped on an error",
     };
     let mut lines = vec![format!("Status: {status}")];
     if !rt.activity.trim().is_empty() {
@@ -229,7 +236,7 @@ fn work(hub: &Hub, cfg: &BotConfig, recent: &[Entry]) -> String {
     {
         lines.push(format!("Last failure: {}", spoken(failure.data["text"].as_str().unwrap_or_default(), 300)));
     }
-    lines.extend(crate::chat::tasks::lines(hub, cfg, "Its").filter(|_| !cfg.is_group()));
+    lines.extend(crate::chat::work::lines(hub, cfg, "Its").filter(|_| !cfg.is_group()));
     lines.join("\n")
 }
 
@@ -268,7 +275,7 @@ fn conversation(hub: &Hub, cfg: &BotConfig, recent: &[Entry]) -> String {
 }
 
 /// When something happened, on this computer's clock (as "Now" reads).
-fn local_time(ms: i64) -> String {
+pub(crate) fn local_time(ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(ms)
         .map_or_else(|| "unknown date".into(), |t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
 }
@@ -276,7 +283,7 @@ fn local_time(ms: i64) -> String {
 fn others(hub: &Hub, cfg: &BotConfig) -> String {
     let rows = hub.store.bots().unwrap_or_default();
     rows.iter()
-        .filter(|r| !r.deleted && r.config.id != cfg.id)
+        .filter(|r| !r.deleted && r.config.id != cfg.id && r.config.conversation.is_none())
         .map(|r| {
             let about = r.config.description.trim();
             if about.is_empty() { format!("- {}", r.config.name) } else { format!("- {}: {about}", r.config.name) }
@@ -311,7 +318,7 @@ fn shared(recent: &[Entry]) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::store::{BotKind, Permission, Store};
+    use crate::store::{BotKind, Store};
     use codync_mem::files::{Author, Cause, Change};
     use serde_json::json;
 
@@ -328,6 +335,7 @@ pub(crate) mod tests {
             id: id.into(),
             kind: BotKind::Agent,
             members: vec![],
+            conversation: None,
             name: name.into(),
             description: "Keeps the shop's site running".into(),
             avatar_color: "blue".into(),
@@ -336,32 +344,59 @@ pub(crate) mod tests {
             command: None,
             login_profile: None,
             cwd: cwd.into(),
-            permission: Permission::Ask,
             mode: None,
             model: Some("opus".into()),
             model_options: std::collections::BTreeMap::new(),
             fast_mode: false,
             fallbacks: vec![],
+            thread_agent: None,
+            thread_fallbacks: Vec::new(),
+            thread_mode: None,
+            thread_fast_mode: None,
+            thread_compaction: None,
             self_fallbacks: true,
             pinned: false,
             position: 0,
             hidden: false,
+            plain: false,
+            plan: false,
+            workflow: None,
             section: None,
             notify: None,
+            notification_level: None,
+            projects: vec![],
+            project_settings: None,
+            sandbox: crate::sandbox::Sandbox::default(),
+            shared_folders: std::collections::BTreeMap::new(),
             connectors: vec!["github".into()],
             skills: vec![],
             computer: false,
             manage_team: false,
+            agent_messaging: false,
             offered_to_network: true,
             reachable_by_assistants: true,
             created_by: None,
             shared_memory: Some(true),
             harness_memory: false,
+            codync_memory: true,
+            remember_person: true,
+            dream_agent: None,
+            dream_model_rule: crate::store::DreamModelRule::Cheapest,
+            dream_models: std::collections::BTreeMap::new(),
+            dream_idle_minutes: None,
+            dream_batch: None,
             compaction: codync_mem::compaction::Threshold::Early,
+            idle_compaction: true,
+            cache_warming: false,
             auto_name: false,
-            task_of: None,
-            max_agents: 3,
-            task_worktrees: true,
+            thread_of: None,
+            max_threads: Some(3),
+            worktree_mode: crate::store::WorktreeMode::SideBySide,
+            slow_near_limit: false,
+            slow_near_limit_percent: 75,
+            pause_near_limit: false,
+            pause_near_limit_percent: 90,
+            limits: crate::store::Limits::default(),
             lead: false,
             created_at: 0,
         }
@@ -433,8 +468,8 @@ pub(crate) mod tests {
         ] {
             assert!(gemini.contains(heading), "{heading} is there");
         }
-        let approvals = "Approvals: the agent's Auto mode (it decides what's safe); what it still asks about comes to \
-                         the user as an approval card";
+        let approvals = "Permissions: the agent's Auto mode (it decides what's safe); what it still asks about, and \
+                         Codync's own actions (dev servers, team changes), come to the user as approval cards";
         for fact in ["Lives in Taipei", "The shop deploys from main", "zh-TW", "github", "Owen", approvals] {
             assert!(gemini.contains(fact), "{fact} reaches the voice");
         }

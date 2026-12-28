@@ -10,8 +10,8 @@ use std::path::{Component, Path};
 use zip::ZipArchive;
 
 /// More entries than this, or more bytes once inflated, and the file is refused.
-const MAX_ENTRIES: usize = 5_000;
-const MAX_BYTES: u64 = 500 * 1024 * 1024;
+pub(super) const MAX_ENTRIES: usize = 5_000;
+pub(super) const MAX_BYTES: u64 = 500 * 1024 * 1024;
 
 pub struct Archive {
     zip: ZipArchive<File>,
@@ -124,12 +124,12 @@ fn is_folder(rest: &str) -> bool {
 }
 
 /// What a Mac's zip adds, left out without a word.
-fn is_noise(path: &str) -> bool {
+pub(super) fn is_noise(path: &str) -> bool {
     path.starts_with("__MACOSX/") || path.rsplit('/').next() == Some(".DS_Store")
 }
 
 /// Secrets, nested archives and version-control or package folders: never copied onto this computer.
-fn is_refused(path: &str) -> bool {
+pub(super) fn is_refused(path: &str) -> bool {
     let parts: Vec<&str> = Path::new(path)
         .components()
         .filter_map(|c| match c {

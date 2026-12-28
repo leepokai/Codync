@@ -44,16 +44,21 @@ whatever the automatic-download setting and restarts into it in the background a
 local host is idle, without the focus and input conditions, for as long as the request lasts
 (ten minutes). A staged update also installs when quitting. Manual installation can interrupt work.
 The release it finds is the one the release gate marked latest, so it always works with the
-iPhone app in the App Store
-([holding releases](../reference/compatibility.md#holding-releases-for-the-app-store)).
+phone apps in the App Store and on Google Play
+([holding releases](../reference/compatibility.md#holding-releases-for-the-stores)).
+
+A turn still running when the host stops goes on in the same agent process on macOS and Linux, and the new
+host takes it over ([agents that outlive a host restart](../architecture/agent-shim.md)).
 
 Before replacement on macOS, Codync unregisters its screen helper and stops the host
 (`codync-host stop`), which runs from inside the app; on Linux the installed host keeps
 running. If stopping fails, installation pauses with a retry action, and an install that
-fails afterwards starts the host again. A
+fails afterwards starts the host again. A Quit with a staged release whose host can't stop
+doesn't quit: the app keeps running, and closing a window sends it to the background again
+(`quitCanceled`, `QuitLifecycle.cancelQuit`). A
 persistent restart marker makes the next app launch reinstall the host service from
 the new bundle; remote screen registration is restored when the host reports that
-it is enabled. Ordinary Quit keeps the host running when no update is staged.
+it is enabled.
 
 The desktop window's close-to-background handler also listens to Electron's native
 `before-quit-for-update` event. On macOS, `quitAndInstall()` closes windows before
@@ -65,6 +70,35 @@ Installation requests are single-flight while the host stops and the installer
 starts. An updater error during shutdown cancels that pending installation and
 restores the host after the stop finishes; an installer exception also restores
 the host and leaves the staged release available to retry.
+
+### Quit
+
+On macOS and Windows the app's Quit (the tray or menu bar menu's **Quit Codync**, the app menu's, ⌘Q / Ctrl+Q)
+stops all of Codync (`FullQuit`, `apps/desktop/src/main/full-quit.ts`): a system alert says, in plain words, that
+bots stop, routines don't run and the phone can't reach the computer until Codync opens again, and that closing the
+window keeps them going (`quit-prompt.ts`). Confirmed, the app runs `codync-host quit`, which stops the host and its
+agents (the agent shims too) and removes the service (the launchd plist, the Windows Run value), so nothing starts at
+login; then the app quits, installing a staged update on the way out as before. The next launch finds no service and
+installs it again (`HostController.refresh`). Only a host the app runs as its service stops (`ownsService`): Linux's
+installed host, a host started by hand and a development host are left alone, without the prompt. Closing the window,
+logging out and shutting down are not a Quit: the host keeps running until then, and the next login starts it only
+with Open at login (below). `app_quit` reports
+the outcome (`quit`, sent before the host stops; `canceled`; `stop_failed`, after which the app still quits).
+
+### At login
+
+A host inside the app updates only through the app, and the app doesn't open at login by default, so a host that
+started at login on its own ran old code for good. On macOS and Windows the host's service now starts at login only
+when the app does: **Open at login** (Settings, and the menu bar or tray's Settings) decides both. At login the chat window loads hidden. On launch the app probes an installed service and runs install if nothing answers, including after a login with the setting off. The app runs
+`codync-host login on|off` (`HostController.syncLoginStart`) at each launch, after each install and whenever the
+switch changes; `host_login_start_failed {on}` reports a failure. The service stays installed either way, so a host
+already running keeps running (and launchd or the runner still restarts it after a crash):
+
+- macOS: `launchctl enable|disable gui/<uid>/<label>`, kept by launchd across restarts. launchd refuses to load a
+  disabled job, so `start` and `install` enable it for the load and disable it again (`service::unix::bootstrap`).
+- Windows: the Run entry's on/off under `HKCU\…\Explorer\StartupApproved\Run` (first byte 2 on, 3 off), the switch
+  Task Manager's Startup apps shows; the Run value stays, so the app still finds the service.
+- Linux is unchanged: the app doesn't run the host there, and `systemctl --user enable|disable` decides.
 
 ### Recovering from a failed update
 
@@ -115,8 +149,8 @@ or `brew reinstall leepokai/codync/codync-host`, then run `codync-host install`.
 saved bots, so it is not a complete application uninstall.
 
 Reinstalling gets the latest release, which can be older than what is installed while a
-newer release waits for App Review
-([holding releases](../reference/compatibility.md#holding-releases-for-the-app-store)); then
+newer release waits for a store's review (App Store or Google Play)
+([holding releases](../reference/compatibility.md#holding-releases-for-the-stores)); then
 download the installed version from its release page instead.
 
 After reinstalling, confirm the app version and that the computer reconnects.
@@ -126,7 +160,7 @@ be reinstalled on the Mac mini, not on the computer displaying its SSH entry.
 
 ### Desktop updater regression tests
 
-Run `cd apps/desktop && npm run typecheck && npm test`. The updater tests load the
+Run `cd apps/desktop && npm run typecheck && npm run lint && npm test`. The updater tests load the
 actual main-process modules with fake Electron, service commands, network and
 timers; they never stop a real host or replace an installed app. Coverage includes
 manual and idle installation, renderer state broadcasts, download errors, repeated
@@ -142,9 +176,9 @@ not the rendering itself.
 
 The release workflow publishes `latest-mac.yml`, `latest.yml` and `latest-linux*.yml`
 after the app archives they point at. Installs read the release GitHub marks *latest*,
-which only the release gate sets: once every feed is up and the App Store has an iPhone
-app the release serves
-([holding releases](../reference/compatibility.md#holding-releases-for-the-app-store)).
+which only the release gate sets: once every feed is up and the App Store and Google Play have
+phone apps the release serves
+([holding releases](../reference/compatibility.md#holding-releases-for-the-stores)).
 `latest.yml` lists both Windows installers (x64 and ARM64), and electron-updater picks the
 one matching the installed app; it is published only after both Windows builds succeed, so a
 failed ARM64 build holds the whole release until it is re-run.
@@ -174,14 +208,17 @@ require a local connection, including an SSH tunnel.
 
 `installHostUpdate` is also open to paired devices: it's what a client's **Update now**
 calls when a computer is too old for it, and what **Update** on the computer's Codync row
-calls: in the phones' Computer management, and in the desktop's Settings > Computers for SSH
+calls: in the phones' Computer management, and on the desktop's Computers page for SSH
 computers (and this computer on Linux; on macOS and Windows this computer's Codync is the app,
 on its Updates page). That row compares `hello.version` with `hello.latestVersion`, the latest
 release `update::release_watch` looks up at start and every 6 hours (a failed lookup is tried
 again after 1, 5, 25, then every 30 minutes), and `checkHostUpdate` records too. It's null on
 development builds, until a lookup succeeds, on Windows (no host update manifests), and on a
 Homebrew host, which `brew` updates; then the row shows only the version. Otherwise it says
-*Up to date* or *Version 2.29.0 is available.* `hello.canUpdate` says whether it can work there:
+*Up to date* or *Version 2.29.0 is available.*, and next to **Update** also *Bots and threads won't be
+interrupted.* when `hello.keepsWork` is true: its bots' agents run under shims, so a turn running when the
+host restarts goes on, and an idle agent keeps what it runs in the background ([agent shim](../architecture/agent-shim.md); macOS and Linux from 2.56.0). The
+desktop's own Updates page (this computer's `hello`) and the TUI's check say the same. `hello.canUpdate` says whether it can work there:
 a release host the installed service runs, or one the desktop app bundles while that app is
 open (it polls `/health?app=true` every 5 seconds; `canUpdate` needs a poll in the last 15).
 Both cases are decided in one place, `update::route`. A standalone host schedules the
@@ -210,6 +247,19 @@ The host bundled in the Mac desktop app is updated with the app. Homebrew hosts 
 Development builds must be rebuilt. The independent updater refuses to overwrite
 those installations. The Linux desktop app uses the installed host, which updates
 with the commands above, independently of the app.
+
+## Update telemetry
+
+What the updaters run into goes to PostHog as categories, never messages
+([analytics events](../reference/analytics-events.md)): `host_started` says how the host was installed
+(`install`) and whether it updates itself (`auto_update`); `host_update_finished` how a standalone host's update
+ended, what started it and the stage a failure stopped at (`update::Stage`, an `anyhow` context on each step's
+error). Pending results survive later checks and retries in `update-state.json` until the running host
+queues them for analytics. Cloud computers follow cloud orders and report `auto_update: false`.
+`app_update_failed` records where the desktop app's
+own update failed and a category of why (`apps/desktop/src/shared/update-failure.ts`). A host the desktop app
+bundles updates only while the app runs: one whose app stays closed reports nothing about updates and keeps its
+version.
 
 ## Release configuration
 

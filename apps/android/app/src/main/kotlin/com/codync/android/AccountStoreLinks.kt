@@ -25,13 +25,14 @@ internal fun AccountStore.pair(text: String, via: PairedVia) {
         state.first { !it.loading }
         mutableState.update { it.copy(pairing = true, error = null) }
         try {
-            val link = Pairing.shortCode(text)?.let { code -> (cloud ?: throw IOException(SIGN_IN_FOR_SHORT_CODE)).pairingLink(code) } ?: text
+            val link = Pairing.shortCode(text)?.let { code -> (cloud ?: throw PairingStop(PairingCause.ShortCodeNeedsAccount, SIGN_IN_FOR_SHORT_CODE)).pairingLink(code) } ?: text
             val client = cloud
             // Signed out: not over the Codync relay, and only a computer in no account lets it in (iOS `AccountStore.pair`).
             val pairing = Pairing.parse(link, BuildConfig.URL_SCHEME).let { if (client == null && relayHost(it.computer.cloud) == null) it.withoutRelay else it }
-            if (pairing.computer.urls.isEmpty() && pairing.computer.cloud == null) throw IOException(NO_DIRECT_ADDRESS)
+            if (pairing.computer.urls.isEmpty() && pairing.computer.cloud == null) throw PairingStop(PairingCause.NoDirectAddress, NO_DIRECT_ADDRESS)
             val old = state.value.computers.firstOrNull { it.id == pairing.computer.id }
-            require(old == null || old.signKey == pairing.computer.signKey) { "This computer's identity changed. Start over before pairing again." }
+            // Turned away as the computer would (iOS: `unauthorized`).
+            if (old != null && old.signKey != pairing.computer.signKey) throw SecurityException("This computer's identity changed. Start over before pairing again.")
             val identity = withContext(Dispatchers.IO) { local.identity() }
             mutableState.update { it.copy(pairingCheck = pairing.checkCode(identity)) }
             val certificate = client?.let { accountProof() }
@@ -52,9 +53,9 @@ internal fun AccountStore.pair(text: String, via: PairedVia) {
             }
         } catch (error: CancellationException) { throw error }
         catch (error: Exception) {
-            val reason = PairingFailure.of(error)
-            Analytics.capture(AnalyticsEvent.PairingFailed(reason))
-            mutableState.update { it.copy(pairingUnreachable = reason == PairingFailure.Unreachable || reason == PairingFailure.Timeout) }
+            val failed = AnalyticsEvent.PairingFailed.of(error)
+            Analytics.capture(failed)
+            mutableState.update { it.copy(pairingUnreachable = failed.reason == PairingFailure.Unreachable || failed.reason == PairingFailure.Timeout) }
             showError(error)
         }
         finally { mutableState.update { it.copy(pairing = false, pairingCheck = null) } }
@@ -75,7 +76,7 @@ private suspend fun AccountStore.accountProof(): DeviceCertificate {
         null
     }
     val proof = fresh ?: cached?.takeIf { it.expiresAt > System.currentTimeMillis() }
-        ?: throw IOException(NO_PROOF)
+        ?: throw PairingStop(PairingCause.NoCertificate, NO_PROOF)
     deviceCertificate = proof
     return proof
 }
@@ -139,6 +140,54 @@ private suspend fun <T> bestEffort(what: String, step: suspend () -> T): T? = tr
 internal suspend fun AccountStore.activated(): AccountContext = state.first { current -> !current.loading &&
     (current.account.ready || !current.account.configured || current.account.error != null) &&
     current.contextId == LocalStore.referenceId(current.account.userId ?: "local") }
+
+/** Opens the Workflows tab on one computer, and one workflow when [id] is set. */
+internal fun AccountStore.focusWorkflows(computerId: String, id: String? = null, runId: String? = null, stepId: String? = null) {
+    openBot(null)
+    stores.value.forEach { store ->
+        if (store.id == computerId) {
+            if (id == null) store.openWorkflows() else store.showWorkflow(id, runId, stepId)
+        } else store.closeWorkflows()
+    }
+    mutableState.update { it.copy(error = null, navigationRequest = it.navigationRequest + 1, navigationPage = LinkPage.Workflows) }
+}
+
+/** Opens a notification's `codync://bot` [uri] once its account is active: checks it names this account and a paired
+ *  computer, then, unless the account changed meanwhile, runs [then] with where it points. Each failure shows why. */
+internal fun AccountStore.openNotification(uri: Uri, then: (BotDestination) -> Unit) {
+    linkJob?.cancel()
+    linkJob = viewModelScope.launch {
+        val completed = withTimeoutOrNull(30_000) {
+            val ready = activated()
+            val destination = try { BotDestination.parse(uri.toString(), BuildConfig.URL_SCHEME) }
+            catch (_: Exception) {
+                mutableState.update { it.copy(error = "This notification has an invalid destination.") }
+                return@withTimeoutOrNull true
+            }
+            if (destination.scope != ready.contextId) {
+                mutableState.update { it.copy(error = "Switch to the account used by this notification to open its bot.") }
+                return@withTimeoutOrNull true
+            }
+            if (store(destination.computerId) == null) {
+                mutableState.update { it.copy(error = "This notification's computer is no longer paired here.") }
+                return@withTimeoutOrNull true
+            }
+            if (state.value.generation == ready.generation) then(destination)
+            true
+        }
+        if (completed == null) mutableState.update { it.copy(error = "Couldn't open this notification yet. Reconnect and try again.") }
+    }
+}
+
+/** A thread's alert ([threadId] in its bot's `codync://bot` link): the Threads tab, which opens the thread once its
+ *  computer's roster has it (iOS `pendingThread`). */
+fun AccountStore.openThreadLink(uri: Uri, threadId: String) = openNotification(uri) { destination ->
+    navigate(LinkPage.Threads)
+    mutableState.update { it.copy(threadLink = ThreadLink(destination.computerId, destination.botId, threadId)) }
+}
+
+/** The Threads tab opened the notification's thread. */
+internal fun AccountStore.threadLinkOpened() = mutableState.update { it.copy(threadLink = null) }
 
 /** Closes what's open, then shows [page] over the roster. */
 private fun AccountStore.navigate(page: LinkPage) {

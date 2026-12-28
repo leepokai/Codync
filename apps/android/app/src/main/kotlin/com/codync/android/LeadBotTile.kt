@@ -23,7 +23,7 @@ class LeadBotTile : TileService() {
         val (label, state, symbol) = when {
             feed.computerId == null -> Triple("Bots", "Connect a computer", "desktopcomputer")
             urgent == null -> Triple("Bots", "All quiet", "moon.zzz.fill")
-            urgent.status == "needsInput" -> Triple(urgent.name, "Needs you", "hand.raised.fill")
+            urgent.status == "needsYou" -> Triple(urgent.name, "Needs you", "hand.raised.fill")
             else -> Triple(urgent.name, "Working", "ellipsis.bubble.fill")
         }
         tile.label = label
@@ -45,7 +45,7 @@ class LeadBotTile : TileService() {
         unlockAndRun {
             if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-            else @Suppress("DEPRECATION") startActivityAndCollapse(intent)
+            else @Suppress("DEPRECATION") startActivityAndCollapse(intent) // The Intent form is the only one before Android 14, which this branch is.
         }
     }
 }

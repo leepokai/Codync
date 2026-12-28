@@ -111,3 +111,22 @@
 .call-gap-wide {
   padding-top: 24px;
 }
+
+/* A call's conversation, in its sheet. */
+.bot-conversation {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--background);
+}
+.bot-conversation-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* So `.message.agent` sizes against the sheet, not the window. */
+  container-type: inline-size;
+}
+.bot-conversation-rows {
+  padding: 0 16px 8px;
+}

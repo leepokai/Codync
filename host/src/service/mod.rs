@@ -6,7 +6,7 @@
 //! Everything here is blocking (`std::fs`, `std::process`): async callers go
 //! through `spawn_blocking`.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -17,17 +17,19 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 mod addresses;
-pub use addresses::{addresses, interface_addresses, public_addresses};
+pub use addresses::{addresses, interface_addresses, is_tailscale, public_addresses};
 pub mod bind;
 
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]
-pub use unix::{install, installed, require_executable, start, started_by_service, stop, uninstall};
+pub use unix::{install, installed, require_executable, set_login_start, start, started_by_service, stop, uninstall};
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{install, installed, require_executable, start, started_by_service, stop, uninstall};
+pub use windows::{
+    install, installed, require_executable, set_login_start, start, started_by_service, stop, uninstall,
+};
 
 static BINARY_IDENTITY: OnceLock<(String, String)> = OnceLock::new();
 
@@ -53,12 +55,26 @@ pub fn current_exe() -> std::io::Result<PathBuf> {
     })
 }
 
+/// Opens a link or file with this computer's default app for it (a web page: the browser). Whether it started.
+pub fn open(target: &std::ffi::OsStr) -> bool {
+    let mut command = if cfg!(windows) {
+        let mut c = Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    } else {
+        Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" })
+    };
+    let opener = command.arg(target).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    // Waited for, so the host, which runs for days, keeps no exited opener around.
+    opener.map(|mut opener| std::thread::spawn(move || opener.wait())).is_ok()
+}
+
 pub fn binary_identity() -> Option<&'static (String, String)> {
     BINARY_IDENTITY.get()
 }
 
 /// How long a stopping host may take: its bots get 5 s, then its agents and dev servers up to 10 s to end by themselves
-/// and 15 s to end from their leaves up (`agent/acp.rs`, `agent/process.rs`), then its analytics are sent (3 s). launchd
+/// and 15 s to end from their leaves up (`codync_agent::acp`, `codync_agent::process`), then its analytics are sent (3 s). launchd
 /// waits as long before it kills the host (`ExitTimeOut`), which would leave its agents running.
 const HOST_EXIT: Duration = Duration::from_secs(40);
 
@@ -80,6 +96,21 @@ fn wait_for_host_exit() -> Result<()> {
     }
 }
 
+/// Once this host's own service has stopped, `port` must be free: another program on it (another
+/// user's Codync host, say) leaves the new service failing to start while `install` said it was started.
+/// Loopback is tried too: every local client dials it, and on macOS a wildcard bind succeeds beside a
+/// listener on `127.0.0.1` alone.
+fn ensure_port_free(port: u16) -> Result<()> {
+    for addr in [bind::load()?, std::net::Ipv4Addr::LOCALHOST.into()] {
+        std::net::TcpListener::bind((addr, port)).map_err(|e| {
+            anyhow::anyhow!(
+                "port {port} is taken by another program ({e}), such as another user's Codync host: install on a free port with `codync-host install --port <port>` and open it with `codync-host tui --port <port>`"
+            )
+        })?;
+    }
+    Ok(())
+}
+
 pub const DEFAULT_PORT: u16 = crate::environment::Environment::current().port();
 /// Marker between our command and a wrapped user status line.
 const STATUSLINE_MARK: &str = " statusline --";
@@ -92,18 +123,16 @@ pub(crate) fn home() -> PathBuf {
     dirs::home_dir().expect("HOME must be set: Codync keeps its data and agent settings there")
 }
 
-pub fn data_dir() -> PathBuf {
-    std::env::var_os("CODYNC_HOME").map_or_else(default_data_dir, PathBuf::from)
-}
-
 #[cfg(not(test))]
-fn default_data_dir() -> PathBuf {
-    home().join(crate::environment::Environment::current().data_folder())
+pub fn data_dir() -> PathBuf {
+    std::env::var_os("CODYNC_HOME")
+        .map_or_else(|| home().join(crate::environment::Environment::current().data_folder()), PathBuf::from)
 }
 
-/// Unit tests never see a real host's data: tests that start a hub run its start-up clean-up, which deletes files.
+/// Unit tests never see a real host's data, not even the folder `CODYNC_HOME` names (a bot's shell names its host's):
+/// tests that start a hub run its start-up clean-up, which deletes files.
 #[cfg(test)]
-fn default_data_dir() -> PathBuf {
+pub fn data_dir() -> PathBuf {
     std::env::temp_dir().join(format!("codync-unit-{}", std::process::id()))
 }
 
@@ -123,14 +152,6 @@ pub fn lock_host() -> Result<std::fs::File> {
     fs2::FileExt::try_lock_exclusive(&file)
         .context("another codync-host is already running for this data directory")?;
     Ok(file)
-}
-
-fn run(cmd: &str, args: &[&str]) -> Result<()> {
-    let ok = Command::new(cmd).args(args).status().with_context(|| format!("running {cmd}"))?.success();
-    if !ok {
-        bail!("{cmd} {} failed", args.join(" "));
-    }
-    Ok(())
 }
 
 /// Holds a sleep inhibitor while any bot is working.
@@ -169,7 +190,9 @@ impl KeepAwake {
                         .stderr(Stdio::null())
                         .spawn()
                 };
-                self.0 = child.map_err(|error| tracing::warn!(%error, "can't keep the machine awake")).ok();
+                self.0 = child
+                    .map_err(|error| tracing::warn!(error = format!("{error:#}"), "can't keep the machine awake"))
+                    .ok();
             }
             (false, true) => {
                 if let Some(mut c) = self.0.take() {
@@ -243,13 +266,12 @@ fn pct(s: &str) -> String {
     out
 }
 
-/// What the pairing QR carries (spec §4.1): public keys and a one-time code, no secrets
-/// that outlive the code.
+/// What the pairing QR carries (spec §4.1): the signing key and a one-time code, no secrets
+/// that outlive the code. The X-Wing box key (1.6 KB) comes over the channel instead.
 pub struct PairingQr<'a> {
     pub name: &'a str,
     pub computer_id: &'a str,
     pub sign_key: &'a str,
-    pub box_key: &'a str,
     pub code: &'a str,
     pub urls: &'a [String],
     pub cloud: Option<&'a str>,
@@ -257,12 +279,11 @@ pub struct PairingQr<'a> {
 
 pub fn pairing_url(q: &PairingQr) -> String {
     let mut url = format!(
-        "{}://pair?v=3&name={}&id={}&sk={}&bk={}&code={}&urls={}",
+        "{}://pair?v=4&name={}&id={}&sk={}&code={}&urls={}",
         crate::environment::Environment::current().url_scheme(),
         pct(q.name),
         q.computer_id,
         q.sign_key,
-        q.box_key,
         q.code,
         pct(&q.urls.join(","))
     );
@@ -344,8 +365,11 @@ pub fn restore_statusline(settings: &Path) -> Result<()> {
 /// The command our wrapper wraps (empty when it wraps nothing), or `None`
 /// when `cmd` isn't ours.
 fn unwrap_statusline(cmd: &str) -> Option<String> {
-    // Ours always starts with the quoted host path followed by ` statusline`.
-    if !cmd.starts_with('\'') || !cmd.contains("' statusline") {
+    // Ours always starts with the quoted host path followed by ` statusline`: this host, or one that moved.
+    let (program, _) = cmd.strip_prefix('\'')?.split_once("' statusline")?;
+    let program = Path::new(program);
+    let named = program.file_name().is_some_and(|name| name == "codync-host" || name == "codync-host.exe");
+    if !named && current_exe().ok().as_deref() != Some(program) {
         return None;
     }
     let Some((_, rest)) = cmd.split_once(STATUSLINE_MARK) else { return Some(String::new()) };
@@ -372,13 +396,60 @@ mod tests {
         serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap()
     }
 
+    /// The test runners give tests an empty home of their own (`tools/temp-home.mjs`), so no test reads or writes the
+    /// real `~/.codync`, the agents' logins or `~/.ssh`. Windows resolves the home without `HOME`, so it is checked
+    /// on Unix (docs/guides/test-stack.md#tests-never-see-the-real-home).
+    #[cfg(unix)]
+    #[test]
+    fn tests_run_in_a_temporary_home() {
+        let temp = std::env::var_os("CODYNC_TEST_HOME").filter(|t| !t.is_empty());
+        assert!(
+            temp.is_some() && dirs::home_dir().map(PathBuf::into_os_string) == temp,
+            "host tests ran in the real home folder ({:?}): run them through `node ../tools/temp-home.mjs cargo nextest run …`",
+            dirs::home_dir()
+        );
+    }
+
+    #[test]
+    fn install_refuses_a_port_another_program_holds() {
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = held.local_addr().unwrap().port();
+        assert!(ensure_port_free(port).unwrap_err().to_string().contains("--port"));
+        drop(held);
+        // Linux 7 frees a closed listener's port a moment after the close returns.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while let Err(e) = ensure_port_free(port) {
+            assert!(Instant::now() < deadline, "{e:#}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     #[test]
     fn unit_tests_keep_out_of_the_real_data_folder() {
-        assert!(
-            std::env::var_os("CODYNC_HOME").is_some() || !data_dir().starts_with(home()),
-            "{}",
-            data_dir().display()
-        );
+        assert!(!data_dir().starts_with(home()), "{}", data_dir().display());
+    }
+
+    /// A bot's shell names its host's data folder in `CODYNC_HOME`: unit tests run from there leave it alone.
+    #[test]
+    fn unit_tests_leave_the_folder_codync_home_names_alone() {
+        let named = std::env::temp_dir().join(format!("codync-named-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&named).unwrap();
+        let run = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "service::tests::writes_its_data_folder", "--ignored", "--test-threads=1"])
+            .env("CODYNC_HOME", &named)
+            .output()
+            .unwrap();
+        let out = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success() && out.contains("1 passed"), "{out}{}", String::from_utf8_lossy(&run.stderr));
+        let touched: Vec<_> = std::fs::read_dir(&named).unwrap().map(|e| e.unwrap().file_name()).collect();
+        std::fs::remove_dir_all(&named).unwrap();
+        assert!(touched.is_empty(), "a unit test wrote {touched:?} into the folder CODYNC_HOME names");
+    }
+
+    #[test]
+    #[ignore = "run by unit_tests_leave_the_folder_codync_home_names_alone"]
+    fn writes_its_data_folder() {
+        std::fs::create_dir_all(data_dir().join("bots")).unwrap();
     }
 
     #[test]
@@ -399,7 +470,6 @@ mod tests {
             name: "Kevin's Mac",
             computer_id: "cid",
             sign_key: "sk",
-            box_key: "bk",
             code: "c0de",
             urls: &urls,
             cloud: None,
@@ -407,7 +477,7 @@ mod tests {
         assert_eq!(
             pairing_url(&q),
             format!(
-                "{}://pair?v=3&name=Kevin%27s%20Mac&id=cid&sk=sk&bk=bk&code=c0de&urls=http%3A%2F%2F100.1.2.3%3A19222%2Chttp%3A%2F%2Fa%3A1",
+                "{}://pair?v=4&name=Kevin%27s%20Mac&id=cid&sk=sk&code=c0de&urls=http%3A%2F%2F100.1.2.3%3A19222%2Chttp%3A%2F%2Fa%3A1",
                 crate::environment::Environment::current().url_scheme()
             )
         );
@@ -448,6 +518,11 @@ mod tests {
         assert!(read(&f).get("statusLine").is_none());
         let f = temp_settings(&settings("sh ~/mine.sh"));
         assert!(!refresh_statusline(&f).unwrap(), "the user's own line stays theirs");
+        // Also one that only looks like ours: another program's `statusline`.
+        let f = temp_settings(&settings("'/usr/local/bin/my-helper' statusline"));
+        assert!(!refresh_statusline(&f).unwrap());
+        restore_statusline(&f).unwrap();
+        assert_eq!(read(&f)["statusLine"]["command"], "'/usr/local/bin/my-helper' statusline");
     }
 
     /// Runs the settings command the way Claude Code does (one shell), with the host
@@ -456,14 +531,14 @@ mod tests {
     fn run_statusline(cmd: &str) -> String {
         let exe = format!("'{}'", current_exe().unwrap().to_string_lossy());
         let args = cmd.strip_prefix(&exe).expect("our wrapper");
-        let out = crate::shell::line(&format!("printf '%s\\0' {args}")).std().output().unwrap();
+        let out = codync_agent::shell::line(&format!("printf '%s\\0' {args}")).std().output().unwrap();
         let printed = String::from_utf8(out.stdout).unwrap();
         let cli = <crate::Cli as clap::Parser>::try_parse_from(
             std::iter::once("codync-host").chain(printed.split_terminator('\0')),
         )
         .unwrap();
         let Some(crate::Sub::Statusline { command, wrapped, .. }) = cli.cmd else { panic!("not statusline") };
-        let out = crate::shell::line(&command.unwrap_or_else(|| wrapped.join(" "))).std().output().unwrap();
+        let out = codync_agent::shell::line(&command.unwrap_or_else(|| wrapped.join(" "))).std().output().unwrap();
         String::from_utf8(out.stdout).unwrap()
     }
 
@@ -471,7 +546,7 @@ mod tests {
     #[test]
     fn a_wrapped_status_line_keeps_its_shell_quoting() {
         for original in ["printf '%s|' 'a b' c", r#"/bin/sh -c 'X="a  b"; printf "%s|" "$X"' && printf ok"#] {
-            let expected = crate::shell::line(original).std().output().unwrap();
+            let expected = codync_agent::shell::line(original).std().output().unwrap();
             let f = temp_settings(&json!({"statusLine": {"type": "command", "command": original}}).to_string());
             ensure_statusline(&f).unwrap();
             let cmd = read(&f)["statusLine"]["command"].as_str().unwrap().to_owned();

@@ -8,20 +8,31 @@ public struct SharedFile: Codable, Hashable, Sendable, Identifiable {
     public let sha256: String
     /// A sound the chat plays in place, as the computer stamps it; missing (an older computer) means a plain file card.
     public let playsInChat: Bool
+    /// How the app shows the file in place, as the computer stamps it; missing means it is only downloaded.
+    public let preview: Preview?
 
-    public init(id: String, name: String, size: Int64, sha256: String, playsInChat: Bool = false) {
+    public enum Preview: String, Codable, Sendable {
+        case pdf
+        /// Shown as its source, never run.
+        case text
+    }
+
+    public init(id: String, name: String, size: Int64, sha256: String, playsInChat: Bool = false, preview: Preview? = nil) {
         self.id = id
         self.name = name
         self.size = size
         self.sha256 = sha256
         self.playsInChat = playsInChat
+        self.preview = preview
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(id: try c.decode(String.self, forKey: .id), name: try c.decode(String.self, forKey: .name),
                   size: try c.decode(Int64.self, forKey: .size), sha256: try c.decode(String.self, forKey: .sha256),
-                  playsInChat: try c.decodeIfPresent(Bool.self, forKey: .playsInChat) ?? false)
+                  playsInChat: try c.decodeIfPresent(Bool.self, forKey: .playsInChat) ?? false,
+                  // A kind this app doesn't know stays download only.
+                  preview: try c.decodeIfPresent(String.self, forKey: .preview).flatMap(Preview.init))
     }
 
     /// The largest shared image the phone fetches whole to show.

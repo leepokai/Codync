@@ -31,7 +31,7 @@ extension BotStore {
                     apply(event)
                     // An event that restarted the stream leaves the refetch to the new one.
                     guard !Task.isCancelled else { return }
-                    if case let .hello(_, _, _, _, _, catchUp) = event {
+                    if case let .hello(_, _, _, _, _, _, catchUp) = event {
                         // A host before 2.32.0 doesn't say how long its catch-up is: the held entries go first.
                         catchUpLeft = catchUp ?? 0
                     } else if catchUpLeft > 0 {
@@ -39,7 +39,7 @@ extension BotStore {
                     } else {
                         continue
                     }
-                    if catchUpLeft == 0 { finishRefetch() }
+                    if catchUpLeft == 0 { finishCatchUp() }
                 }
             } catch is CancellationError {
                 return
@@ -51,6 +51,8 @@ extension BotStore {
                     return
                 }
             }
+            // Waiting for the next stream, the roster can fall behind. A cancelled task's stream is already replaced.
+            if !Task.isCancelled { streamCaughtUp = false }
             try? await Task.sleep(for: .seconds(backoff))
             backoff = min(backoff * 2, 20)
         }
@@ -77,10 +79,29 @@ extension BotStore {
         // hello first: whatever the version change shows (notices, reminders) reads it.
         guard epoch == iconsEpoch else { return }
         iconsRevision = -1
+        let opening = hello == nil, shown = showsBotThreadStatus
         hello = h
+        // The Threads list opened sorted by another switch than the computer's: it moves now.
+        if opening, let move = AnalyticsEvent.ThreadListMove.status(shown: shown, cached: cachedBotThreadStatus, now: showsBotThreadStatus) {
+            Analytics.shared.capture(.threadListMovedOnOpen(move))
+        }
+        resetOlderThreads()
         applyIcons(h.icons ?? [:], revision: h.iconsRevision ?? 0)
         noteSyncStamp(Self.syncStamp(h))
         noteHostVersion(HostVersion(version: h.version, minApp: h.minApp))
+        // A reconnect, including the one a lagged stream asks for, fills the pin rows in again.
+        if h.workflows == true {
+            Task { [weak self] in
+                guard let self else { return }
+                await self.reloadWorkflows()
+                // Workflow events are live only: an open detail or run can miss the run ending or an approval
+                // while the phone was away. Bump both reloads after the summaries are back.
+                workflowReload += 1
+                workflowRunReload += 1
+            }
+        } else {
+            workflows = []
+        }
     }
 
     /// A copy synced under another mirror format or host schema may lack fields or hold rows a migration changed:
@@ -105,7 +126,7 @@ extension BotStore {
         switch event {
         case let .icons(icons, revision):
             applyIcons(icons, revision: revision)
-        case let .hello(id, hostRev, newUsage, newScreen, newNetwork, _):
+        case let .hello(id, hostRev, newUsage, newScreen, newNetwork, setups, _):
             if let hostId, hostId != id {
                 // Different host database: start over.
                 resetMirror()
@@ -114,6 +135,9 @@ extension BotStore {
             setUsage(newUsage)
             screen = newScreen
             network = newNetwork
+            // A run that ended while this app was away is no news: only changes seen live are.
+            resyncAgentSetups(setups ?? [])
+            runsSetups = setups != nil
             let hostRewound = hostRev < rev
             if hostRewound { rev = 0 }
             windowFloors = requestedSince > 0 && !hostRewound ? loadedFloors() : [:]
@@ -121,19 +145,22 @@ extension BotStore {
             bump(rev)
         case .bot(let received):
             let bot = putHostBot(received)
-            dropEndedTasks()
+            dropEndedThreads()
             bump(bot.rev)
             onBotUpdated?(bot)
             onRosterChanged?()
-            if bot.unread > 0 { acknowledgeVisibleConversations(bot.id) }
+            if bot.unseen > 0 { acknowledgeVisibleConversations(bot.id) }
+            acknowledgeVisibleThreads(of: bot)
         case let .botDeleted(id, r):
+            let elsewhere = deletedHere.remove(id) == nil
             removeComposerDrafts(for: id)
             bots[id] = nil
             entries[id] = nil
-            dropEndedTasks()
+            dropEndedThreads()
             windowFloors[id] = nil
             bump(r)
             if selection == id { selection = nil }
+            onBotDeleted?(id, elsewhere)
             onRosterChanged?()
         case let .entry(e):
             if Self.isOutsideLoadedWindow(e, floor: windowFloors[e.botId], held: entries[e.botId]?.contains { $0.id == e.id } == true) {
@@ -144,10 +171,10 @@ extension BotStore {
             if let card = e.data.artifact { artifacts.announce(card) }
             bump(e.rev)
             acknowledgeVisibleConversations(e.botId, entry: e)
-        case let .taskEntry(task, e):
-            // ponytail: re-sorts the task's transcript on every entry; insert in place if tasks grow past hundreds.
-            taskEntries[task] = (taskEntries[task] ?? []).mergingTaskEntries([e])
+        case let .threadEntry(thread, e):
+            putThreadEntry(e, thread: thread)
             bump(e.rev)
+            acknowledgeVisibleConversations(thread, entry: e)
         case let .call(cue):
             // The computer decides what the voice hears; this device hands each cue over once.
             guard let id = UUID(uuidString: cue.call), let call = voiceCalls[id], cue.seq > heardCues[id, default: 0] else { break }
@@ -155,14 +182,25 @@ extension BotStore {
             call.hear(cue)
         case let .usage(u):
             setUsage(u)
+        case let .models(backend, loginProfile, list):
+            keepModels(list, for: AgentLogin(backend: backend, loginProfile: loginProfile))
         case let .screen(s):
             screen = s
         case let .network(view):
             network = view
+        case let .agentSetups(setups):
+            applyAgentSetups(setups)
         case let .name(name):
             hello?.name = name
         case let .autoOrder(on):
             hello?.autoOrder = on
+        case let .botThreadStatus(on):
+            hello?.botThreadStatus = on
+        case let .autoResend(on):
+            hello?.autoResend = on
+        case let .threadKeepDays(days):
+            hello?.threadKeepDays = days
+            resetOlderThreads()
         case let .artifact(artifact):
             artifacts.upsert(artifact)
         case .resync:
@@ -181,6 +219,15 @@ extension BotStore {
                 // A newer host this app can't follow: stop syncing and ask for an update.
                 if mismatch != nil { restartEvents() }
             }
+        case let .workflow(event):
+            applyWorkflow(event)
+        case let .botComputers(botId):
+            botComputersReload[botId, default: 0] += 1
+        }
+        // Workflow and bot computers events carry no rev and are not part of the bot mirror.
+        switch event {
+        case .workflow, .botComputers: return
+        default: break
         }
         scheduleSave()
     }
@@ -189,9 +236,11 @@ extension BotStore {
         iconsRevision = -1
         composerDrafts = [:]
         persistComposerDrafts()
+        removeComposerFiles { _ in true }
         bots = [:]
         entries = entries.mapValues { $0.filter { $0.id.hasPrefix("local-") } }.filter { !$0.value.isEmpty }
-        taskEntries = [:]
+        threadEntries = [:]
+        resetOlderThreads(forget: true)
         selection = nil
         onRosterChanged?()
         rev = 0
@@ -200,6 +249,8 @@ extension BotStore {
         windowFloors = [:]
         screen = nil
         refetched = nil
+        workflows = []
+        deletedWorkflows = []
         saveCache()
     }
 
@@ -233,6 +284,14 @@ extension BotStore {
         if !caughtUp && rev >= catchUpRev { caughtUp = true }
     }
 
+    /// This stream's catch-up is over: what was cut short is dropped, and the roster matches the host.
+    private func finishCatchUp() {
+        finishRefetch()
+        streamCaughtUp = true
+        // `rosterIsCurrent` turned true even if no bot changed.
+        onRosterChanged?()
+    }
+
     /// Per bot, the lowest synced `seq` in the mirror (optimistic entries don't count).
     /// Only entries the mirror had at `requestedSince`: newer ones (a send's RPC response landing
     /// before this hello) come again in this catch-up and say nothing about the window.
@@ -252,11 +311,11 @@ extension BotStore {
         return e.seq < floor
     }
 
-    /// A task no item names any more is gone from the computer too; its transcript goes with it.
-    private func dropEndedTasks() {
-        guard !taskEntries.isEmpty else { return }
-        let named = Set(bots.values.flatMap(\.work).compactMap(\.task))
-        taskEntries = taskEntries.filter { named.contains($0.key) }
+    /// A thread no task names any more is gone from the computer too; its transcript goes with it.
+    private func dropEndedThreads() {
+        guard !threadEntries.isEmpty else { return }
+        let named = Set(bots.values.flatMap(\.work).compactMap(\.thread))
+        threadEntries = threadEntries.filter { named.contains($0.key) }
     }
 
     func upsert(_ e: Entry) {

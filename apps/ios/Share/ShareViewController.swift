@@ -10,7 +10,7 @@ final class ShareViewController: UIViewController, UIAdaptivePresentationControl
         let items = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
         let share = ShareModel(items: items) { [weak self] sent in self?.end(sent: sent) }
         self.share = share
-        let host = UIHostingController(rootView: ShareSheet(share: share))
+        let host = UIHostingController(rootView: NavigationStack { ShareSheet(share: share) })
         addChild(host)
         host.view.frame = view.bounds
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]

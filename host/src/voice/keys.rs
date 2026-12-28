@@ -3,6 +3,7 @@
 //! so nothing on the computer but the keeper ever holds it again.
 
 use super::{Provider, server};
+use crate::LockExt;
 use crate::keeper::client;
 use crate::keeper::record::{GEMINI, Keep, OPENAI, Record};
 use crate::market::vault;
@@ -155,7 +156,7 @@ pub(super) fn save(store: &Store, p: Provider, key: &str) -> Result<()> {
         }
         return client::put_proxied(store, &slot(p), &p.record(key), &Keep::default());
     }
-    let _guard = store.connector_lock.lock().map_err(|_| anyhow!("credential storage is busy"))?;
+    let _guard = store.connector_lock.locked();
     let mut keys = load(store)?;
     keys.set(p, key.to_owned());
     vault::write(store, SLOT, &serde_json::to_string(&keys)?)
@@ -163,7 +164,6 @@ pub(super) fn save(store: &Store, p: Provider, key: &str) -> Result<()> {
 
 #[cfg(all(test, unix))]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
 
     #[test]

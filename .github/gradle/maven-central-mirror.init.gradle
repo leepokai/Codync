@@ -1,0 +1,10 @@
+// CI only (.github/workflows/android.yml, android-e2e.yml copy it into Gradle's init.d). Maven Central
+// (repo.maven.apache.org) answers GitHub's runners in AWS regions (us-east-1, us-west-2) with HTTP 429, which Gradle
+// reports as "Plugin [id: 'org.jetbrains.kotlin.jvm', …] was not found", and a retry on the same runner fails again
+// (2026-12-11: every phone build that failed ran there). Google's mirror of Maven Central goes first, for plugins and
+// dependencies; the repositories settings.gradle.kts names follow it.
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+beforeSettings { settings ->
+    settings.pluginManagement.repositories.maven { name = 'MavenCentralMirror'; url = mirror }
+    settings.dependencyResolutionManagement.repositories.maven { name = 'MavenCentralMirror'; url = mirror }
+}

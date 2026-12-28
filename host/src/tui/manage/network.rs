@@ -1,6 +1,7 @@
 //! The networks of the user's computers (codync-network) this computer is in: who is in each,
 //! inviting, creating or joining another (`network_setup.rs`), leaving, roles, removal,
-//! recovery, each network's rules (`network_rules.rs`), and the cloud assistants switch. The TUI
+//! recovery, each network's rules (`network_rules.rs`), the account's cloud assistant apps
+//! (`network_assistants.rs`) and the cloud assistants switch. The TUI
 //! runs on the computer, so it gets everything the desktop app does.
 
 use crossterm::event::{KeyCode, KeyEvent};
@@ -44,6 +45,18 @@ pub enum Step {
     /// The network's rules, and the one picked.
     Rules(usize),
     NewRule(RuleForm),
+    /// The account's cloud assistant apps, and the one picked.
+    Assistants(usize),
+    /// `client`: the one picked, by its client id: the list may change under the dialog.
+    RenameAssistant {
+        at: usize,
+        client: String,
+        name: Editor,
+    },
+    ForgetAssistant {
+        at: usize,
+        client: String,
+    },
 }
 
 /// A new network's recovery code, and whose it is (named from the host's answer: the sheet may
@@ -64,6 +77,8 @@ pub enum NetReply {
     /// Done: flash this and show the list again.
     Done(&'static str),
     Assistants,
+    /// `setSessionWakes`: the `network` event brings the change.
+    Wakes,
 }
 
 impl NetworkSheet {
@@ -102,6 +117,11 @@ impl NetworkSheet {
     /// What the host says of this computer as a whole (`assistantsAvailable`, `assistants`).
     pub fn says(&self, flag: &str) -> bool {
         self.view.as_ref().is_some_and(|v| v[flag] == true)
+    }
+
+    /// The computer's limit on a session's wakes by push (`sessionWakes`); `None` from a host without it.
+    pub fn session_wakes(&self) -> Option<crate::store::Limit> {
+        self.view.as_ref().and_then(|v| serde_json::from_value(v["sessionWakes"].clone()).ok())
     }
 
     /// The shown network's name.
@@ -149,8 +169,11 @@ impl App {
     pub(in crate::tui) fn network_changed(&mut self, view: &Value) {
         self.network = view.clone();
         for o in &mut self.overlays {
-            if let Overlay::Network(n) = o {
-                n.show(view.clone());
+            match o {
+                Overlay::Network(n) => n.show(view.clone()),
+                // A change made elsewhere (an app's level, a bot's switch) shows, unless the sheet's own is on its way.
+                Overlay::Mcp(s) if !s.saving() => s.rules = view["accessRules"].clone(),
+                _ => {}
             }
         }
     }
@@ -206,6 +229,7 @@ impl App {
                     view["assistants"] = v["assistants"].clone();
                 }
             }
+            NetReply::Wakes => {}
         }
         if let Some(message) = flash {
             self.flash(message);
@@ -226,6 +250,9 @@ impl App {
             Step::Leave => self.leave_key(&mut n, k),
             Step::Rules(at) => self.rules_key(&mut n, at, k),
             Step::NewRule(form) => self.rule_form_key(&mut n, form, k),
+            Step::Assistants(at) => super::network_assistants::assistants_key(&n, at, k),
+            Step::RenameAssistant { at, client, name } => self.rename_assistant_key(&mut n, at, client, name, k),
+            Step::ForgetAssistant { at, client } => self.forget_assistant_key(&mut n, at, client, k),
         };
         Some(Overlay::Network(n))
     }
@@ -317,8 +344,25 @@ impl App {
                 n.net = super::super::app::cycle(n.net, by, count);
                 n.cursor = 0;
             }
+            KeyCode::Char('g') if !n.cloud_assistants().is_empty() => n.step = Step::Assistants(0),
             KeyCode::Char('a') if n.says("assistantsAvailable") => {
                 self.net("setAssistants", json!({"enabled": !n.says("assistants")}), NetReply::Assistants);
+            }
+            // The session wake-up limit: u on or off, - + its number while it's on.
+            KeyCode::Char(c @ ('u' | '-' | '+' | '=')) if n.session_wakes().is_some() => {
+                let Some(l) = n.session_wakes() else { return Some(Overlay::Network(n)) };
+                let next = super::super::app::pressed(
+                    crate::network::sessions::WAKES,
+                    l,
+                    c == 'u',
+                    if c == '-' { -1 } else { 1 },
+                );
+                if next != l {
+                    if let Some(view) = &mut n.view {
+                        view["sessionWakes"] = json!(next);
+                    }
+                    self.net("setSessionWakes", json!(next), NetReply::Wakes);
+                }
             }
             // A computer can be in several networks: these work whether it's in one or not.
             KeyCode::Char('c') if n.view.is_some() => n.step = Step::Create(Setup::default()),
@@ -381,6 +425,25 @@ pub(super) mod tests {
 
     pub(in crate::tui::manage) fn owner() -> Box<NetworkSheet> {
         sheet(&[network("home", "owner", &json!([]))])
+    }
+
+    #[tokio::test]
+    async fn the_session_wake_limit_turns_on_and_steps_within_its_scale() {
+        let mut app = test_app();
+        let mut n = owner();
+        assert_eq!(n.session_wakes(), None, "a host without it");
+        n.view.as_mut().expect("a view")["sessionWakes"] = json!({"on": false, "at": 12});
+        let mut press = |n, c| match app.network_key(n, key(KeyCode::Char(c))) {
+            Some(Overlay::Network(n)) => n,
+            _ => panic!("the sheet stays"),
+        };
+        let n = press(n, '+');
+        assert_eq!(n.session_wakes(), Some(crate::store::Limit { on: false, at: 12 }), "off, its number stays");
+        let n = press(n, 'u');
+        let n = press(n, '-');
+        assert_eq!(n.session_wakes(), Some(crate::store::Limit { on: true, at: 10 }));
+        let n = (0..40).fold(n, |n, _| press(n, '+'));
+        assert_eq!(n.session_wakes(), Some(crate::store::Limit { on: true, at: 60 }), "stops at the top");
     }
 
     #[tokio::test]

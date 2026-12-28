@@ -28,6 +28,8 @@ codync-host status
 
 The script puts `codync-host` in `~/.local/bin` (`/usr/local/bin` as root; override with `CODYNC_BIN_DIR`), checks its SHA-256, and restarts the service on upgrade. `install` saves the current `PATH` into the service, so install Node and the agents first. If you add an agent later and the host doesn't find it, run `codync-host install` again. `install` needs a real login session (SSH login, not `sudo su user`), otherwise `systemctl --user` can't reach the user's service manager.
 
+One port holds one host: when another user on the machine already runs one on 19222 (a Codync Cloud computer runs `codync-agent`'s there), `install` stops with the port's error instead of leaving a service that can't bind, and `codync-host tui` against that host says it refuses this user's token (`data_dir()/token`) instead of offering `I`. Install yours on a free port (`codync-host install --port 19223`) and open it with `codync-host tui --port 19223`; `I` in the TUI installs on the TUI's own `--port`. Linux writes the unit only once the port is free, so a refused install keeps the previous unit.
+
 Other commands work the same as on a desktop: `codync-host pair`, `codync-host tui`, `codync-host uninstall` (keeps data in `~/.codync`). Logs go to the journal: `journalctl --user -u codync-host -f`.
 
 ## Reaching it from the phone
@@ -43,11 +45,11 @@ The host listens on `0.0.0.0:19222` unless `install --bind` saved another addres
 
 ## Limitations on a headless server
 
-- **Remote screen and the `computer` tool need a display.** They run on a desktop session (portals) or a plain X server, a virtual one included (`Xvfb`, with `DISPLAY` in the host's service environment), through GStreamer (`apps/screen-linux/`; packages in [remote screen](../features/remote-screen.md#cloud-computers)). The feature turns itself on only while a display is running, so on a server without one it stays off and nothing else is affected. Codync Cloud computers get such a display by themselves.
+- **Remote screen and the `computer` tool need a display.** They run on a desktop session (portals) or a plain X server, a virtual one included (`Xvfb`, with `DISPLAY` in the host's service environment), Remote screen through GStreamer (`apps/screen-linux/`, glibc 2.34+, GStreamer 1.20+; packages in [remote screen](../features/remote-screen.md#cloud-computers)); `codync-screen` is optional, and `install.sh` says what it lacks. On X11 or Sway the `computer` tool needs neither Codync Screen nor Remote screen: the host runs `cua-driver` (libX11, libXi, libxkbcommon, glibc 2.30) and reads `type_login`'s field over AT-SPI itself, so it works on Ubuntu 22.04 too ([computer use](../features/computer-use.md#the-driver)). Remote screen turns itself on only while a display is running, so on a server without one it stays off and nothing else is affected. Codync Cloud computers get such a display by themselves.
 - **No desktop app.** The Linux desktop app (`codync`, AppImage/deb/tar.gz) needs a graphical session; it uses the installed `codync-host`. On a server, use the phone, the desktop app on another computer over SSH, or `codync-host tui`.
 - **Keep-awake is a no-op.** The host tries `systemd-inhibit` while a bot works; VMs don't sleep, and failure only logs a warning.
 - **One of the account's computers.** A VM pairs like any other computer; the phones show it beside the rest, under its own heading.
-- **Usage limits** come from the local Claude and Codex installs, same as on a desktop.
+- **Usage limits** come from the local Claude and Codex installs, same as on a desktop. Where Claude runs on a `claude setup-token` token (`CLAUDE_CODE_OAUTH_TOKEN`), its limits show after a bot's first turn, and only the windows Claude reports with it ([Claude's rate-limit event](../features/usage-limits.md#claudes-rate-limit-event)).
 
 ## Verification — 2026-09-26
 

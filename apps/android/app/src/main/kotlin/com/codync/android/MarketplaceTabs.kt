@@ -28,11 +28,12 @@ import kotlinx.coroutines.launch
 
 internal enum class ExtensionSection(val title: String, val icon: String, val source: String) {
     Agents("Agents", "terminal", "Agents come from the ACP registry and install on {name}."),
+    Logins("Login profiles", "person.2", "Each agent runs on the login {name} already has, or on a login profile of its own: another account or an API key."),
     Connectors("Connectors", "point.3.connected.trianglepath.dotted", "Connectors come from the official MCP Registry and install on {name}."),
     Skills("Skills", "book.pages", "Skills come from Anthropic and install on {name}."),
 }
 
-/** Agents, Connectors, Skills: the chosen row is filled, like a side tab. */
+/** Agents, Login profiles, Connectors, Skills: the chosen row is filled, like a side tab. */
 @Composable internal fun ExtensionRail(selection: ExtensionSection, select: (ExtensionSection) -> Unit) {
     Column(Modifier.width(168.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         for (section in ExtensionSection.entries) {

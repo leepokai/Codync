@@ -8,49 +8,114 @@ on:
     branches: [dev]
     paths: ["host/**", "apps/screen-linux/**", "packaging/**", ".github/workflows/host.yml"]
   pull_request:
-    paths: ["host/**", "packaging/updates/**", "docs/reference/fixtures/remote-relay-vectors.json", ".github/workflows/host.yml"]
+    # labeled: the ready-to-merge label starts a pull request's final run (final-run.yml).
+    types: [opened, synchronize, reopened, labeled]
+    paths: ["host/**", "packaging/updates/**", "docs/reference/fixtures/remote-relay-vectors.json", "apps/ios/Kit/Sources/CodyncKit/Resources/Languages/**", "apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/**", "apps/project.yml", ".github/workflows/release-desktop.yml", ".github/workflows/host.yml"]
 
 # A newer push to the same PR supersedes the run in progress; tag and dev runs always finish (dev runs queue, so
 # channel uploads never overlap).
+# Another label's run (which runs nothing) has a group of its own, so it never cancels one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'ready-to-merge' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 jobs:
-  # Tags ship a commit its PR already tested.
-  test:
-    if: github.event_name == 'pull_request'
-    strategy:
-      matrix:
-        # Windows hosts ship inside the desktop app (release-desktop.yml), so no release archive below.
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+  # Every push of a pull request: formatting and clippy, minutes where the whole suite below takes about 24. The tests
+  # of what a branch changed ran on its writer's computer before the push (tools/host-tests.py, which the pre-push hook
+  # requires): docs/guides/after-code-change.md#host-tests-before-each-push.
+  lint:
+    # The final run's head was linted on its push.
+    if: github.event_name == 'pull_request' && github.event.action != 'labeled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: host
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install Rust (rust-toolchain.toml)
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-nextest
+          shared-key: host-test
+          save-if: false
       # Cargo only warns when a patch stops applying (vendor/noq-udp/CODYNC.md).
       - name: The noq-udp patch applies
-        if: runner.os == 'Linux'
         run: |
           if grep -q '^\[\[patch.unused\]\]' Cargo.lock || grep -A2 '^name = "noq-udp"' Cargo.lock | grep -q '^source'; then
             echo 'noq-udp no longer comes from vendor/noq-udp: see vendor/noq-udp/CODYNC.md'; exit 1
           fi
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  # The pull request's final run decides whether the whole suite runs now (final-run.yml,
+  # docs/guides/pr-loops.md); a label other than ready-to-merge starts nothing.
+  final:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/final-run.yml
+    permissions:
+      statuses: write
+      pull-requests: write
+
+  # The whole suite on each OS, on a pull request's final run (every push of a release PR into main). Tags ship a
+  # commit its PR already tested.
+  test:
+    needs: final
+    if: needs.final.outputs.run == 'true'
+    strategy:
+      # One OS failing still shows how the others fare.
+      fail-fast: false
+      matrix:
+        # Windows hosts ship inside the desktop app (release-desktop.yml), so no release archive below.
+        # macOS only on release pull requests (docs/guides/test-stack.md#macos-only-on-release-pull-requests).
+        os: ${{ fromJSON(github.base_ref == 'main' && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust (rust-toolchain.toml)
+        run: rustup toolchain install
+      # Restored from the cache rust-cache.yml saves on dev; pull requests only read it, so they don't
+      # crowd the repository's 10 GB of caches with a copy each (a PR's own copy evicted the shared one).
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: host
+          shared-key: host-test
+          save-if: false
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-nextest
+      # Linux's formatting and clippy are the lint job's; clippy also reads each OS's own cfg code.
+      - if: runner.os != 'Linux'
+        run: cargo clippy --workspace --all-targets -- -D warnings
       # Each test in its own process (`host/.config/nextest.toml`): fixture hosts share no
       # process-global locks, so Windows runs them side by side too, and a test that only passes
-      # on a retry shows as FLAKY instead of failing the run. The host has no doctests.
-      - run: cargo nextest run --workspace --profile ci
+      # on a retry shows as FLAKY instead of failing the run. The host has no doctests. In an empty home of
+      # their own (tools/temp-home.mjs), never the runner's: the host's `tests_run_in_a_temporary_home` checks it.
+      - run: node ../tools/temp-home.mjs cargo nextest run --workspace --profile ci
+      # The run above has the runner's default Linux sandbox, Landlock: Ubuntu 24.04's AppArmor refuses bubblewrap's
+      # user namespaces. The sandbox's tests again under bubblewrap, where they fail instead of skipping without it.
+      - name: Sandbox tests under bubblewrap
+        if: runner.os == 'Linux'
+        env:
+          CODYNC_TEST_BUBBLEWRAP: "1"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          node ../tools/temp-home.mjs cargo nextest run -p codync-sandbox --profile ci
+          node ../tools/temp-home.mjs cargo nextest run --test bot_sandbox_e2e --profile ci
 
   # Tags publish to GitHub's releases; dev pushes publish the same archives, signed alike, to the dev channel (R2),
   # from this repository only (a fork has neither key). Each platform builds with no secret and a read-only token;
@@ -62,17 +127,18 @@ jobs:
       matrix:
         include:
           # musl: one static binary that runs on any distro, whatever its glibc.
-          # codync-screen (Remote screen on Linux) links the system GStreamer 1.22+, so it is built
-          # for glibc on Ubuntu 24.04 and ships next to the host in the same archive.
-          - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl, name: linux-x86_64 }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, name: linux-arm64 }
+          # codync-screen (Remote screen on Linux) links the system's GStreamer and glibc, so it is built on the
+          # oldest Ubuntu it supports (22.04: GStreamer 1.20, glibc 2.35) and ships next to the host in the same archive.
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-musl, name: linux-x86_64 }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-musl, name: linux-arm64 }
           - { os: macos-latest, target: aarch64-apple-darwin, name: macos-arm64 }
           - { os: macos-latest, target: x86_64-apple-darwin, name: macos-x86_64 }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # rustup reads the pin from the folder it runs in (host/rust-toolchain.toml).
@@ -84,7 +150,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y musl-tools libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev
+          sudo apt-get install -y musl-tools libunwind-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev
       - name: Build
         working-directory: host
         # Vendored C (dbus) would call libgcc's outline atomics, which a static musl link lacks.
@@ -92,7 +158,7 @@ jobs:
           CFLAGS_aarch64_unknown_linux_musl: -mno-outline-atomics
           CODYNC_ENV: main  # released hosts use the main cloud; local builds use dev
         run: |
-          VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          VERSION=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "codync-host").version')
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             test "v$VERSION" = "$GITHUB_REF_NAME" || { echo 'Host version must match release tag'; exit 1; }
           fi
@@ -104,6 +170,10 @@ jobs:
         run: |
           rustup toolchain install
           cargo build --release
+          # The oldest glibc the docs promise (docs/features/remote-screen.md).
+          NEEDS=$(objdump -T target/release/codync-screen | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1)
+          echo "codync-screen needs $NEEDS"
+          test "$(printf '%s\nGLIBC_2.34\n' "$NEEDS" | sort -V | tail -n 1)" = GLIBC_2.34
       - name: Package
         run: |
           NAME=codync-host-${{ matrix.name }}
@@ -126,7 +196,7 @@ jobs:
           MIN_APP=$(sed -n 's/^pub const MIN_APP: &str = "\([0-9.]*\)";$/\1/p' host/src/compat.rs)
           test -n "$MIN_APP" || { echo 'MIN_APP not found in host/src/compat.rs'; exit 1; }
           printf '{"version":"%s","minApp":"%s"}\n' "$VERSION" "$MIN_APP" > codync-host-compat.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: codync-host-${{ matrix.name }}
           path: |
@@ -139,18 +209,20 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 50 # covers the 30 min wait for the dev cloud deploy below
     permissions:
       contents: write
+      actions: read
     env:
       # The channel this run publishes to: a host takes only manifests that point into its own channel.
       RELEASES: ${{ github.ref_type == 'tag' && 'https://github.com/leepokai/Codync/releases' || 'https://dev-releases.codync.dev' }}
     steps:
       # Only the signer and the public key it checks against.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: packaging/updates
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: codync-host-*
           path: dist
@@ -168,7 +240,7 @@ jobs:
               "dist/codync-host-$platform.tar.gz" --version "v$VERSION" --platform "$platform" --base "$RELEASES"
           done
       - if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           make_latest: false
           files: |
@@ -178,7 +250,7 @@ jobs:
             dist/codync-host-compat.json
       # The update manifests last: the release gate takes a release with all its feeds as fully uploaded.
       - if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           make_latest: false
           files: |
@@ -186,6 +258,21 @@ jobs:
             dist/codync-host-*.update.json.sig
       # The dev channel has no latest mark to hold: the version's own folder first, then `latest/`, each with the
       # update manifests last, as on GitHub. A rebuilt version replaces its files (versions are bumped by hand).
+      # A dev host never meets an older dev cloud (#741): the channel waits for the newest dev cloud deploy
+      # (cloudflare-deploy.yml, which runs on every push and retries what an earlier one left) and publishes only if it succeeded, so a
+      # failed cloud deploy holds every host upload after it until it is fixed and rerun.
+      - name: Wait for the newest dev cloud deploy
+        if: github.ref_type == 'branch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 60); do
+            run=$(gh run list --workflow cloudflare-deploy.yml --branch dev --limit 1 --json status,conclusion --jq '.[0] // empty')
+            [ -z "$run" ] && exit 0
+            [ "$(jq -r .status <<<"$run")" = completed ] && break
+            sleep 30
+          done
+          [ "$(jq -r .conclusion <<<"$run")" = success ] || { echo "::error::the newest dev cloud deploy did not succeed: the dev channel stays as it was"; exit 1; }
       - name: Publish to the dev channel
         if: github.ref_type == 'branch'
         working-directory: dist

@@ -5,7 +5,8 @@ import Testing
 
 @MainActor
 private func shortcutStore(_ storage: SharedStore.Context, remote: FakeRemote) -> BotStore {
-    let computer = Computer(id: UUID().uuidString, name: "Mac", signKey: "unused", boxKey: "unused")
+    var computer = randomComputer("Mac")
+    computer.cloud = nil
     return BotStore(computer: computer, storage: storage) { _ in remote }
 }
 

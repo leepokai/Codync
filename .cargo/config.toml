@@ -1,0 +1,5 @@
+# Found from any folder of the repository (CI, the desktop app's host build, a worktree).
+[env]
+# Microsoft's mxc-sdk (codync-sandbox on Windows) routes Required telemetry to Microsoft from Windows release builds
+# unless this is set; empty keeps every build unrouted (docs/plans/codync-sandbox.md, "MXC's telemetry").
+MXC_TELEMETRY_COMPONENT_PATH = ""

@@ -12,8 +12,8 @@ Cloudflare API、D1、裝置目錄、雲端授權／撤權與中繼由 Claude Co
 前後端整合時以已驗證的 Clerk user ID 作帳號關聯；不要把目前手機的配對資料分區誤認為已完成後端 ownership。新增 API 後應接到 `CloudClient`／account store，而非重新複製一套登入流程。
 
 > **2026-09-25 更新：實作以 [遠端連線實作規格](../reference/remote-relay.md) 為準。** 與本文不同之處：
-> - Cloudflare 中繼（Workers + 每台電腦一個 Durable Object）是第一版的**主要**離家連線路徑；LAN／Tailscale 直連是替代，Tailscale 不是必要條件。
-> - 中繼**端對端加密**：直連與中繼共用同一套 E2E channel（Ed25519 + X25519 + HKDF-SHA256 + ChaCha20-Poly1305），Worker／DO 只看得到密文與路由 metadata。
+> - Cloudflare 中繼（Cloudflare Workers + 每台電腦一個 Durable Object）是第一版的**主要**離家連線路徑；LAN／Tailscale 直連是替代，Tailscale 不是必要條件。
+> - 中繼**端對端加密**：直連與中繼共用同一套 E2E channel（Ed25519 + X25519 + HKDF-SHA256 + ChaCha20-Poly1305），Cloudflare Worker／DO 只看得到密文與路由 metadata。
 > - Host 是授權權威：本機 QR 配對與帳號 grant 都寫進 host 的已授權裝置表，host 簽署 ACL 發佈到 DO；無帳號的本機模式也能用中繼。
 > - 電腦離線時，DO 保存手機→電腦的加密 mailbox（24 小時、可取消、依序投遞）。
 > - Computer ID 由 host 公鑰推導；D1 表名、API 路徑與欄位以規格 §8 為準（`computers`、`/v1/computers`…）。
@@ -90,16 +90,16 @@ SQLite 是資料庫引擎；本機 SQLite 存在使用者電腦，D1 的資料�
 | 服務 | 用途 | 導入階段 |
 |---|---|---|
 | Clerk | 原生登入、session、身分驗證 | 第一版 |
-| Workers，新增 `codync-api` | 帳號 API、claim、授權、撤權、webhook | 第一版 |
+| Cloudflare Workers，新增 `codync-api` | 帳號 API、claim、授權、撤權、webhook | 第一版 |
 | D1 | 管理資料與事件去重 | 第一版 |
-| 現有 `codync-relay` Worker | APNs 與 Live Activities | 延用並升級 |
+| 現有 `codync-relay` Cloudflare Worker | APNs 與 Live Activities | 延用並升級 |
 | Durable Objects | 每台 host 的 E2E 中繼、presence、離線 mailbox、即時撤權 | 第一版 |
 | R2 | 使用者明確選擇的附件／備份 | 有實際需求再導入 |
 | Queues | 推播與 webhook 的背景處理、重試 | 量體或可靠性需要時導入 |
-| Workers KV | 非關鍵設定快取 | 非必要；不作為授權與撤權權威來源 |
+| Cloudflare Workers KV | 非關鍵設定快取 | 非必要；不作為授權與撤權權威來源 |
 | TURN 服務 | WebRTC 無法直連時的媒體轉送 | 遠端畫面階段另行評估 |
 
-先新增 `cloud/` 放帳號與裝置 API，保留 `relay/` 的部署與 API，避免一開始就改壞既有推播。Workers 是雲端後端的執行位置，不需要另租常駐 VM。
+先新增 `cloud/` 放帳號與裝置 API，保留 `relay/` 的部署與 API，避免一開始就改壞既有推播。Cloudflare Workers 是雲端後端的執行位置，不需要另租常駐 VM。
 
 Cloudflare Tunnel 不列為第一版終端使用者的安裝依賴。帳號驗證、host 授權與跨網路傳輸是不同問題，不能靠加一個 Tunnel 就視為全部完成。
 
@@ -109,7 +109,7 @@ Cloudflare Tunnel 不列為第一版終端使用者的安裝依賴。帳號驗�
 flowchart TD
     IOS[iPhone App] --> CLERK[Clerk 登入]
     MAC[Mac App] --> CLERK
-    IOS --> API[Workers：Codync API]
+    IOS --> API[Cloudflare Workers：Codync API]
     MAC --> API
     API --> D1[(D1：電腦歸屬與裝置授權)]
     HOST[codync-host] -->|機器身分、授權更新| API
@@ -173,7 +173,7 @@ claim 必須綁定使用者、host 公鑰、nonce 與到期時間；只傳 `host
 | host daemon | 專用機器金鑰／機器憑證 | 回報自身狀態、取得自身待辦授權、確認請求 |
 | 已授權手機到 host | 短效 host grant + 裝置持有金鑰證明 | 執行 grant 允許的 host 操作 |
 
-Worker 驗證 Clerk token 的簽章、issuer、到期與適用的 audience／authorized-party 設定，從已驗證的 `sub` 取得 user ID。依實際 Clerk token 格式核對 claims，不能假設所有 token 都含同一組欄位。
+Cloudflare Worker 驗證 Clerk token 的簽章、issuer、到期與適用的 audience／authorized-party 設定，從已驗證的 `sub` 取得 user ID。依實際 Clerk token 格式核對 claims，不能假設所有 token 都含同一組欄位。
 
 每次查詢、更新都帶 owner 範圍並檢查帳號／host／grant 是否仍有效。不信任 client body 裡的 owner ID；知道另一個 host ID 不構成權限。JWT 驗證使用維護中的函式庫，快取 JWKS 並支援 key rotation。
 
@@ -189,7 +189,7 @@ Worker 驗證 Clerk token 的簽章、issuer、到期與適用的 audience／aut
 
 ### 7.3 明確的撤權時效
 
-帳號型 grant 採 15 分鐘 lease，由 host 拉取授權狀態時延長。撤權時 Worker 立即通知 DO 封鎖該裝置並提醒 host 拉取狀態；另有每 5 分鐘輪詢與 lease 到期作後備。
+帳號型 grant 採 15 分鐘 lease，由 host 拉取授權狀態時延長。撤權時 Cloudflare Worker 立即通知 DO 封鎖該裝置並提醒 host 拉取狀態；另有每 5 分鐘輪詢與 lease 到期作後備。
 
 雲端不可達時，不允許無限延長帳號型遠端存取。lease 到期後停止該裝置的讀寫與 screen control，即使 SSE／WebSocket 已建立也要檢查到期並關閉。host 上原有本機任務可繼續執行。
 
@@ -199,7 +199,7 @@ Worker 驗證 Clerk token 的簽章、issuer、到期與適用的 audience／aut
 
 ### 7.4 秘密與傳輸
 
-- Clerk publishable key 可存在 App；Clerk secret、APNs key、雲端簽章私鑰只放 Worker secrets。
+- Clerk publishable key 可存在 App；Clerk secret、APNs key、雲端簽章私鑰只放 Cloudflare Worker secrets。
 - iOS／macOS 的裝置私鑰與 grant 放 Keychain；widget 使用必要的 Keychain access group，不將 token 放 App Group UserDefaults。
 - host 私鑰使用 OS 安全儲存或受限制權限的檔案；Linux 至少使用專屬使用者與 `0600`。
 - 所有遠端連線（LAN、Tailscale、中繼）都走同一套 E2E channel；長效 token 只接受 loopback。
@@ -292,7 +292,7 @@ API 使用 `/v1`，錯誤固定為 `{ error: { code, message }, requestId }`。�
 
 1. 每台 host 對應一個 Durable Object，host 與手機分別完成身分與 grant 驗證。
 2. 定義版本化 envelope：`requestId`、`hostId`、`deviceId`、`method`、`payload`、`deadline`、protocol version。
-3. Worker／DO 做路由與連線管理，host 再驗證操作權限；不提供任意 URL 代理或任意 TCP 轉送。
+3. Cloudflare Worker／DO 做路由與連線管理，host 再驗證操作權限；不提供任意 URL 代理或任意 TCP 轉送。
 4. 保留 `clientNonce`、`rev` 與去重；斷線後從 host 補齊事件，不靠 DO 保存完整聊天。
 5. 設定每帳號／host 的連線數、訊息大小、in-flight requests、backpressure、逾時與頻寬預算。
 6. Durable Object 重啟／休眠不能遺失必要的認證上下文；重連需重新驗證，未完成 mutation 回報結果未知並透過 ID 查詢。
@@ -306,7 +306,7 @@ WebRTC 優先直連，必要時使用 TURN；憑證需短效且受裝置授權�
 
 | 位置 | 預計修改 |
 |---|---|
-| `cloud/`（新增） | Workers API、D1 migrations、驗證／授權模組、API 測試、Wrangler 設定 |
+| `cloud/`（新增） | Cloudflare Workers API、D1 migrations、驗證／授權模組、API 測試、Wrangler 設定 |
 | `relay/` | ticket 升級、subscription 驗證、限流與相容遷移 |
 | `apps/shared/AccountSession.swift`（已提取共用） | 從 Mac 提取兩端共用 Clerk wrapper，以 target sources 引入 |
 | `apps/ios/App/`、`apps/macos/App/` | App lifecycle、登入、登出清理、各平台 callback |
@@ -392,18 +392,18 @@ WebRTC 優先直連，必要時使用 TURN；憑證需短效且受裝置授權�
 | 刪帳號 | 重複／亂序 webhook、禁止重新發 grant、撤權、metadata 清理與最小 tombstone |
 | 本機能力 | 未登入仍可本機執行；雲端故障不破壞本機 SQLite／現有工作 |
 
-Worker 執行 typecheck 與具 D1 binding 的整合測試；Rust 執行 auth／遷移測試；Swift 執行登入狀態、Keychain 與帳號切換測試。最後使用兩個測試帳號、兩台手機／模擬器與實際 Mac 驗證，不以編譯成功代替 OAuth／跨裝置驗收。
+Cloudflare Worker 執行 typecheck 與具 D1 binding 的整合測試；Rust 執行 auth／遷移測試；Swift 執行登入狀態、Keychain 與帳號切換測試。最後使用兩個測試帳號、兩台手機／模擬器與實際 Mac 驗證，不以編譯成功代替 OAuth／跨裝置驗收。
 
 ## 16. 部署、監控、成本與回滾
 
-- local、dev、main（production） 使用不同 Clerk instance／D1／Worker secrets；release 不含測試 key 或 dev API URL。
+- local、dev、main（production） 使用不同 Clerk instance／D1／Cloudflare Worker secrets；release 不含測試 key 或 dev API URL。
 - 部署順序：相容的雲端 API → 新 host → 新手機 → 關閉舊配對／ticket 路徑。每步設定最低協定版本與遙測指標。
 - D1 schema 使用先擴充再移除；migration 前做可還原備份並演練還原。回滾不能把已撤銷 grant 恢復為有效。
 - 初期採帳號 allowlist 與功能旗標。關閉雲端功能時保留本機工作能力，但不得靜默恢復舊的不安全遠端權限。
 - 監控 API 錯誤率／延遲、claim 成功率、撤權延遲、heartbeat、連線數、推播失敗、D1 讀寫量；log 做秘密過濾。
 - audit events 建議保留 30 天；過期 challenge／request 定期清理。刪帳號後的最低限度 tombstone、備份保留與清除期限在正式隱私政策中定義。
 - 第一版 heartbeat 建議 60 秒一次、降低 D1 寫入頻率至約 5 分鐘一次；authorization polling 30 秒一次。100 台常在線 host 的 30 秒輪詢約為每日 288,000 次，需納入預算。
-- 明確區分 Workers requests、D1 rows read/written、DO 活躍時間／訊息、log、推播及未來 TURN 頻寬；不預設免費額度一定夠。
+- 明確區分 Cloudflare Workers requests、D1 rows read/written、DO 活躍時間／訊息、log、推播及未來 TURN 頻寬；不預設免費額度一定夠。
 - 若輪詢成本過高，提早導入 DO 連線通知屬里程碑調整；不要為省成本把撤權查核改成無期限快取。
 - 設定每帳號裝置數／申請頻率／claim 次數與預算告警；具體商業上限待量測後確定。
 

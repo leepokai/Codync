@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setMaxListeners } from 'node:events'
-import type { AppLanguage } from './l10n.ts'
+import type { AppLanguage } from '../../shared/l10n.ts'
 import type { TraySummary } from '../../shared/ipc.ts'
 
 test('Additional languages persist their identifiers and reach the tray language contract', async (t) => {

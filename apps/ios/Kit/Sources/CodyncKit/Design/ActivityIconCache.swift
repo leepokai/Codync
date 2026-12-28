@@ -42,16 +42,20 @@ public enum ActivityIconCache {
         return try? JSONDecoder().decode(ActivityReference.self, from: data)
     }
 
-    /// Remove superseded PNGs, preserving references belonging to other computers and activities.
+    /// Remove superseded PNGs, preserving references belonging to other computers and activities, and a PNG written in
+    /// the last minute: it runs off the main thread, so an activity about to start on a PNG just written isn't listed yet.
     public static func prune(context: String) throws {
         guard let directory = directory(context), FileManager.default.fileExists(atPath: directory.path) else { return }
-        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])
         var retained = Set(Activity<BotActivityAttributes>.activities.filter { $0.attributes.iconContext == context }.compactMap { $0.attributes.currentCustomIconName })
         for file in files where file.lastPathComponent.hasPrefix("activity-") && file.pathExtension == "json" {
             let reference = try JSONDecoder().decode(ActivityReference.self, from: Data(contentsOf: file))
             if !reference.name.isEmpty { retained.insert(reference.name) }
         }
-        for file in files where file.pathExtension == "png" && !retained.contains(file.lastPathComponent) {
+        let recent = { (file: URL) in
+            (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { -$0.timeIntervalSinceNow < 60 } ?? false
+        }
+        for file in files where file.pathExtension == "png" && !retained.contains(file.lastPathComponent) && !recent(file) {
             try FileManager.default.removeItem(at: file)
         }
     }

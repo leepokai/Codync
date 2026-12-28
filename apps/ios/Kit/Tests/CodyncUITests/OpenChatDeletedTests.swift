@@ -1,0 +1,77 @@
+import CryptoKit
+import Foundation
+import Testing
+@testable import CodyncKit
+@testable import CodyncUI
+
+@MainActor @Test func aBotDeletedElsewhereClosesItsOpenChatOnly() async throws {
+    let suite = "OpenChatDeleted.\(UUID().uuidString)"
+    defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let storage = SharedStore.Context(accountID: nil, suite: suite)
+    let key = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation
+    storage.computers = [Computer(id: RelayCrypto.computerId(signKey: key), name: "Mac", signKey: key.base64URL)]
+    let remote = FakeRemote(.ready(.direct))
+    let accounts = AccountStore(storage: storage, cloud: nil) { computer in
+        BotStore(computer: computer, storage: storage) { _ in remote }
+    }
+    defer { accounts.retire() }
+    let computer = try #require(accounts.computers.first)
+    let store = try #require(accounts.store(for: computer.id))
+    let open = BotReference(accountId: nil, computerId: computer.id, botId: "b1")
+    accounts.selection = open
+    #expect(await until { await remote.subscribed })
+    await remote.emit(#"{"type":"hello","hostId":"h1","rev":2}"#)
+    await remote.emit(#"{"type":"bot","rev":3,"bot":{"id":"b1","name":"Ada","rev":3}}"#)
+    await remote.emit(#"{"type":"bot","rev":4,"bot":{"id":"b2","name":"Bo","rev":4}}"#)
+    #expect(await until { store.bots["b2"] != nil })
+
+    // Another bot going leaves the open chat as it is.
+    await remote.emit(#"{"type":"bot","rev":5,"bot":{"id":"b2","deleted":true,"rev":5}}"#)
+    #expect(await until { store.bots["b2"] == nil })
+    #expect(accounts.selection == open)
+
+    // The open chat's own bot going takes the phone back to the list.
+    await remote.emit(#"{"type":"bot","rev":6,"bot":{"id":"b1","deleted":true,"rev":6}}"#)
+    #expect(await until { accounts.selection == nil })
+
+    // A bot deleted on this phone isn't one deleted elsewhere, even when an update of it arrives first.
+    await remote.emit(#"{"type":"bot","rev":7,"bot":{"id":"b3","name":"Cy","rev":7}}"#)
+    #expect(await until { store.bots["b3"] != nil })
+    var elsewhere: [Bool] = []
+    store.onBotDeleted = { _, other in elsewhere.append(other) }
+    store.delete(try #require(store.bots["b3"]))
+    await remote.emit(#"{"type":"bot","rev":8,"bot":{"id":"b3","name":"Cy","rev":8}}"#)
+    await remote.emit(#"{"type":"bot","rev":9,"bot":{"id":"b3","deleted":true,"rev":9}}"#)
+    #expect(await until { elsewhere == [false] })
+}
+
+@MainActor @Test func aRefusedDeleteBringsTheBotBackAndLaterDeletesCountAsElsewhere() async throws {
+    let suite = "OpenChatDeleted.\(UUID().uuidString)"
+    defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let storage = SharedStore.Context(accountID: nil, suite: suite)
+    let key = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation
+    storage.computers = [Computer(id: RelayCrypto.computerId(signKey: key), name: "Mac", signKey: key.base64URL)]
+    let remote = FakeRemote(.ready(.direct))
+    let accounts = AccountStore(storage: storage, cloud: nil) { computer in
+        BotStore(computer: computer, storage: storage) { _ in remote }
+    }
+    defer { accounts.retire() }
+    let computer = try #require(accounts.computers.first)
+    let store = try #require(accounts.store(for: computer.id))
+    accounts.selection = BotReference(accountId: nil, computerId: computer.id, botId: "b1")
+    #expect(await until { await remote.subscribed })
+    await remote.emit(#"{"type":"hello","hostId":"h1","rev":2}"#)
+    await remote.emit(#"{"type":"bot","rev":3,"bot":{"id":"b1","name":"Ada","rev":3}}"#)
+    #expect(await until { store.bots["b1"] != nil })
+
+    store.composerDrafts["b1"] = "Unsent"
+    await remote.refuse("deleteBot", "Not now")
+    store.delete(try #require(store.bots["b1"]))
+    #expect(await until { store.bots["b1"] != nil && store.lastError != nil })
+    #expect(store.composerDrafts["b1"] == "Unsent")
+
+    var elsewhere: [Bool] = []
+    store.onBotDeleted = { _, other in elsewhere.append(other) }
+    await remote.emit(#"{"type":"bot","rev":4,"bot":{"id":"b1","deleted":true,"rev":4}}"#)
+    #expect(await until { elsewhere == [true] })
+}

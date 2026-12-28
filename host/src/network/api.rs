@@ -2,12 +2,14 @@
 //! made at the computer (loopback only, like pairing a device).
 
 use super::saved::{self, Saved};
+use super::sessions::{Listed, Live, Session};
 use super::{Slot, default_name, start_node, take_in};
 use crate::LockExt;
 use crate::hub::Hub;
 use anyhow::{Context, Result, bail};
-use codync_network::{Connector, Node, Role, Rule};
+use codync_network::{Access, Connector, Node, Role, Rule};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -20,15 +22,85 @@ pub fn emit(hub: &Hub) {
 /// (`networks`, the default first), each with its `key` (the network's own id, the same on every
 /// computer in it), its computers as last heard, what this computer may do there (`canInvite`,
 /// `canRecover`) and to each (`canRemove`, `canPromote`), and its rules;
-/// plus the cloud assistants switch, and whether they can reach this computer at all
-/// (`assistantsAvailable`). Never an invite: phones read it too.
+/// plus whether any cloud row lets assistants in (`assistants`, older apps' switch), whether they can reach this
+/// computer at all (`assistantsAvailable`), the account's assistant apps (`cloudAssistants`) and the access rules,
+/// grouped (`accessRules`); and the computer's limit on a session's wakes by push (`sessionWakes`, `{on, at}`). Never an
+/// invite: phones read it too.
 pub fn status(hub: &Hub) -> Value {
     let networks: Vec<Value> = hub.network.slots().iter().filter(|s| s.node.name().is_some()).map(network).collect();
     json!({
-        "joined": !networks.is_empty(), "networks": networks,
-        "assistants": crate::chat::team::assistant::enabled(&hub.store),
+        "joined": !networks.is_empty(), "networks": networks, "sessions": sessions(hub),
+        "assistants": crate::access::assistants_on(&hub.store),
         "assistantsAvailable": crate::chat::team::assistant::available(hub),
+        "cloudAssistants": crate::remote::assistants::view(hub),
+        "accessRules": crate::access::api::view(hub),
+        "sessionWakes": super::sessions::wake_limit(&hub.store),
     })
+}
+
+/// How often the listed sessions are looked at again while the host runs.
+const LIVE_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Looks again at what the listed sessions' agents do, in the background; the `network` event
+/// brings a change.
+fn refresh_live(hub: &Arc<Hub>) {
+    tokio::spawn(look_again(hub.clone()));
+}
+
+/// Keeps the listed sessions' state current, so a Network page left open follows them: a change is
+/// a `network` event. ponytail: looks every `LIVE_EVERY` whether or not a page is open (a registry
+/// read and one `ps` per listed session); a client's "page open" signal if that ever costs.
+pub fn follow_live(hub: &Arc<Hub>) {
+    let hub = hub.clone();
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(LIVE_EVERY);
+        every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            every.tick().await;
+            look_again(hub.clone()).await;
+        }
+    });
+}
+
+async fn look_again(hub: Arc<Hub>) {
+    let started = crate::store::now_ms();
+    let listed: Vec<Session> = listed(&hub).into_iter().map(|l| l.session).collect();
+    if listed.is_empty() {
+        return;
+    }
+    let read = tokio::task::spawn_blocking(move || {
+        listed.iter().filter_map(|s| Some((s.key.clone(), Live::read(s, &listed)?))).collect::<HashMap<_, _>>()
+    });
+    if let Ok(now) = read.await
+        && hub.network.sessions.renew_live(now, started)
+    {
+        emit(&hub);
+    }
+}
+
+/// The coding agents' sessions on this computer the apps show (`Sessions::listed`), a rule that
+/// names one (allowing or denying it) keeping it listed.
+fn listed(hub: &Hub) -> Vec<Listed> {
+    let slots = hub.network.slots();
+    let named = |s: &Session| {
+        slots.iter().any(|slot| slot.node.rules().iter().any(|r| r.to_agent.eq_ignore_ascii_case(&s.address)))
+    };
+    hub.network.sessions.listed(&hub.store, named)
+}
+
+/// The sessions in the apps' order: each with its address, title, kind (and the registry id of its
+/// logo), how it gets its mail (`tier`), what its agent does, and whether it folds under the older ones.
+fn sessions(hub: &Hub) -> Vec<Value> {
+    listed(hub)
+        .into_iter()
+        .map(|Listed { session: s, state, older }| {
+            json!({
+                "address": s.address, "title": s.title, "kind": s.kind,
+                "registry": super::sessions::registry(s.kind), "tier": s.tier, "levels": super::sessions::LEVELS,
+                "state": state, "runs": state.is_some_and(Live::runs), "older": older, "seen": s.seen,
+            })
+        })
+        .collect()
 }
 
 fn network(slot: &Slot) -> Value {
@@ -51,14 +123,15 @@ fn network(slot: &Slot) -> Value {
         "id": slot.id, "key": node.network_id(), "name": slot.name, "computer": node.name(), "role": mine,
         "canInvite": mine.is_some_and(Role::invites), "canRecover": mine.is_some_and(|r| r != Role::Owner),
         "connector": slot.connector,
-        "computers": computers, "rules": node.rules(),
+        "computers": computers, "rules": node.rules(), "defaultAccess": node.default_access(),
     })
 }
 
 /// `networkView`: `status`, asking the others in the background when what they offer is stale;
 /// the `network` event brings what they answer. Before the first bot listing it asks without
 /// counting as asked, so that listing still waits for the answers (`Network::directory`).
-pub fn view(hub: &Hub) -> Value {
+pub fn view(hub: &Arc<Hub>) -> Value {
+    refresh_live(hub);
     let never = hub.network.asked.locked().is_none();
     if never || hub.network.due().is_some() {
         for slot in hub.network.slots() {
@@ -80,7 +153,7 @@ async fn add<T>(
     let _one = hub.network.changing.lock().await;
     let mut all = saved::load(&hub.store);
     let id = saved::new_id(&all);
-    let saved = Saved { id: id.clone(), name: saved::free_name(&all, name)?, connector, rules: Vec::new() };
+    let saved = Saved::new(id.clone(), saved::free_name(&all, name)?, connector);
     let (node, inbox) = start_node(&saved).await?;
     let made = match first(&node).await {
         Ok(it) => it,
@@ -141,6 +214,8 @@ pub async fn leave(hub: &Arc<Hub>, network: Option<&str>) -> Result<Value> {
     let mut all = saved::load(&hub.store);
     all.retain(|s| s.id != slot.id);
     saved::save(&hub.store, &all)?;
+    crate::access::drop_network(&hub.store, &slot.id)?;
+    crate::remote_work::prune(hub, &slot.id, None);
     tokio::task::spawn_blocking(move || std::fs::remove_dir_all(saved::dir(&slot.id)))
         .await?
         .context("couldn't delete the network's folder")?;
@@ -154,6 +229,26 @@ fn joined(hub: &Hub, network: Option<&str>) -> Result<Slot> {
         bail!("this computer isn't in {} yet", slot.name);
     }
     Ok(slot)
+}
+
+/// Whether this computer is in the network with id `key`.
+pub fn is_in(hub: &Hub, key: &str) -> bool {
+    hub.network.slots().iter().any(|s| s.node.network_id().as_deref() == Some(key))
+}
+
+/// A one-time invite into a network for a cloud computer (`remote::network_invites`).
+pub struct CloudInvite {
+    pub invite: String,
+    /// The network's connector, as *Add to the network* gives a computer managed over SSH.
+    pub connector: String,
+    /// The network's id.
+    pub network: String,
+}
+
+pub fn invite_for_cloud(hub: &Hub, network: Option<&str>) -> Result<CloudInvite> {
+    let slot = joined(hub, network)?;
+    let id = slot.node.network_id().context("this computer isn't in that network yet")?;
+    Ok(CloudInvite { invite: slot.node.invite()?, connector: slot.connector.to_string(), network: id })
 }
 
 /// `networkInvite`: a one-time invite and when it stops working (Unix ms).
@@ -190,20 +285,30 @@ pub fn recover(hub: &Hub, network: Option<&str>, code: &str) -> Result<Value> {
     Ok(json!({}))
 }
 
-/// `setNetworkRules`: who on a network's other computers may write to this computer's bots, in
-/// order (the first match decides); an empty list lets everyone.
-pub async fn set_rules(hub: &Hub, network: Option<&str>, rules: &Value) -> Result<Value> {
-    let rules: Vec<Rule> =
+/// `setNetworkRules`: who on one network's other computers may write to this computer's bots, in order (the first
+/// match decides), replacing only that network's rows of the access rules (`setAccessRules` takes the whole table);
+/// `default`: what a computer no rule matches gets there ([`super::DEFAULT_ACCESS`] until the user sets it). Either may
+/// be left out, and stays.
+pub async fn set_rules(hub: &Hub, network: Option<&str>, rules: &Value, default: &Value) -> Result<Value> {
+    use crate::access::{Level, api::to_mailbox};
+    let default: Option<Access> =
+        serde_json::from_value(default.clone()).context("defaultAccess is deny, ask, auto or allow")?;
+    let mut rules: Option<Vec<Rule>> =
         serde_json::from_value(rules.clone()).context("rules are {fromComputer, fromAgent, toAgent, access}")?;
+    anyhow::ensure!(rules.is_some() || default.is_some(), "rules or defaultAccess is required");
+    for r in rules.iter_mut().flatten() {
+        r.access = to_mailbox(hub, &r.to_agent, Level::of(r.access)).access();
+    }
     // The saved list has one writer at a time: a create or join holds it while its node starts.
     let _one = hub.network.changing.lock().await;
     let slot = joined(hub, network)?;
-    slot.node.set_rules(rules.clone())?;
-    let mut all = saved::load(&hub.store);
-    if let Some(saved) = all.iter_mut().find(|s| s.id == slot.id) {
-        saved.rules = rules;
+    if let Some(rules) = &rules {
+        crate::access::set_network(&hub.store, &slot.id, rules)?;
     }
-    saved::save(&hub.store, &all)?;
-    emit(hub);
+    if let Some(access) = default {
+        saved::update(&hub.store, &slot.id, |saved| saved.default_access = Some(access))?;
+        slot.node.set_default_access(access);
+    }
+    crate::access::api::applied(hub);
     Ok(status(hub))
 }

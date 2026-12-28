@@ -1,0 +1,78 @@
+# The Bots list's Hidden section on the phones: a hidden bot shows under "Hidden" at the bottom, folded until the heading
+# is tapped, dimmed, opening its chat on a tap; touch and hold, then Unhide puts it back in the list and on the host. The phone must already be
+# signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart
+# from `welcome`, whose clearState undoes that; the flow makes and hides its own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags hidden-section \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - hidden-section
+onFlowComplete:
+  - runScript:
+      file: hidden-section.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: hidden-section.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+# A bot hidden a moment ago can take a while to reach the phone's list; folded, the section shows only its heading.
+# The heading reads "Hidden" with its count ("Hidden, 1 bot" where it speaks as one, on Android).
+- scrollUntilVisible:
+    element: "Hidden(, [0-9]+ bots?)?"
+    timeout: 30000
+# The phone keeps the fold: a run that left it unfolded folds it first.
+- runFlow:
+    when:
+      visible: ${output.bot.name}
+    commands:
+      - tapOn: "Hidden(, [0-9]+ bots?)?"
+- assertNotVisible: ${output.bot.name}
+- takeScreenshot: ${maestro.platform}-hidden-folded
+- tapOn: "Hidden(, [0-9]+ bots?)?"
+- scrollUntilVisible:
+    element: ${output.bot.name}
+    timeout: 10000
+- takeScreenshot: ${maestro.platform}-hidden-unfolded
+# A tap on the dimmed row opens its chat; started again, the app lands on the list, where Hidden stays unfolded.
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "${output.bot.name}, view details"
+    timeout: 10000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- scrollUntilVisible:
+    element: ${output.bot.name}
+    timeout: 20000
+- longPressOn: ${output.bot.name}
+- assertNotVisible: "Hide from list"
+- assertVisible: "New session"
+- tapOn: "Unhide"
+- runScript:
+    file: hidden-section.js
+    env:
+      SHOWN: "true"

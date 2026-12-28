@@ -1,4 +1,4 @@
-use super::detected::{Detected, agent_programs, changes, servers_in, still_in_tree};
+use super::detected::{Detected, agent_programs, changes, commands_serving, servers_in, still_in_tree};
 use super::logs::{last_lines, read_end};
 use super::platform::same_boot;
 use super::ports::{Listening, Port, sockets_of, urls_with};
@@ -6,7 +6,7 @@ use super::scan::SETTLE_MS;
 use super::tools::tidied;
 use super::{DevServers, Live, Saved, Status};
 use crate::LockExt;
-use crate::agent::process::{JobProcess, descendants, parse_ps};
+use codync_agent::process::{JobProcess, descendants, parse_ps};
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::Path;
@@ -124,6 +124,33 @@ fn processes_sharing_a_socket_are_one_server() {
 }
 
 #[test]
+fn servers_count_once_per_command_that_started_them() {
+    // `npm run dev` starting a web and an API server apart, and `npm test` beside it listening on nothing.
+    let tree = [
+        process(10, 1, "claude"),
+        process(11, 10, "zsh"),
+        process(12, 11, "npm"),
+        process(13, 12, "node"),
+        process(14, 12, "node"),
+        process(15, 10, "zsh"),
+        process(16, 15, "npm"),
+    ];
+    let listening = [row(13, "127.0.0.1:5173"), row(14, "127.0.0.1:3000")];
+    let programs = vec!["claude".to_owned()];
+    let servers = servers_in(&tree, "codync-host", &programs, &listening);
+    assert_eq!(pids(&servers), [[13], [14]], "two servers");
+    assert_eq!(commands_serving(&tree, &programs, &servers), 1, "from one command");
+    let apart = [row(13, "127.0.0.1:5173"), row(16, "127.0.0.1:3000")];
+    let servers = servers_in(&tree, "codync-host", &programs, &apart);
+    assert_eq!(commands_serving(&tree, &programs, &servers), 2, "each command's own server");
+    // The agent's leader isn't in its tree: a command right under it is its own.
+    let under_leader =
+        [process(11, 10, "zsh"), process(13, 11, "node"), process(15, 10, "zsh"), process(16, 15, "node")];
+    let servers = servers_in(&under_leader, "codync-host", &[], &apart);
+    assert_eq!(commands_serving(&under_leader, &[], &servers), 2);
+}
+
+#[test]
 fn ports_the_system_hands_out_are_not_a_servers() {
     let tree = [process(1, 900, "node")];
     assert_eq!(pids(&servers_in(&tree, "codync-host", &[], &[row(1, "127.0.0.1:49152")])), Vec::<Vec<u32>>::new());
@@ -177,7 +204,9 @@ fn a_boot_is_the_same_only_when_both_times_are_known_and_close() {
 #[test]
 fn one_folder_written_two_ways_is_one_folder() {
     let plain = Path::new("/site/web");
-    for written in ["/site/web/", "/site/web/.", "/site/./web", "/site//web"] {
+    for written in
+        ["/site/web/", "/site/web/.", "/site/./web", "/site//web", "/site/app/../web", "/w/task/../../site/web"]
+    {
         assert_eq!(tidied(Path::new(written)), plain, "{written}");
     }
 }
@@ -287,4 +316,19 @@ fn a_log_that_cant_be_read_says_so_and_a_missing_one_is_empty() {
     assert_eq!(read_end(&folder.join("none.log")).expect("no file yet"), "");
     assert!(read_end(&folder).is_err(), "a folder isn't a log");
     std::fs::remove_dir_all(&folder).expect("cleaning up a test's folder");
+}
+
+#[test]
+fn a_worktree_that_went_takes_the_servers_that_ran_in_it() {
+    let hub = crate::chat::calls::context::tests::hub();
+    let servers = &hub.dev_servers;
+    for (id, folder) in
+        [("app", "/w/task/apps/desktop"), ("top", "/w/task"), ("beside", "/w/task-2"), ("other", "/site")]
+    {
+        servers.add_stopped(&hub.store, id, folder);
+    }
+    assert_eq!(servers.forget_folder(&hub, Path::new("/w/task")), 2);
+    let known = |id| servers.knows(&hub.store, id);
+    assert!(!known("app") && !known("top"), "gone, saved record too");
+    assert!(known("beside") && known("other"), "a folder named like it isn't in it");
 }

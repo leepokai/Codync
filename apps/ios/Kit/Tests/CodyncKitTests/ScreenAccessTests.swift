@@ -27,4 +27,12 @@ struct ScreenAccessTests {
         state.computerUse = true
         #expect(state.controlReady)
     }
+
+    @Test func botsUseTheComputerWhenTheHostSaysSoRemoteScreenOrNot() {
+        var state = ScreenState()
+        state.platform = "linux"
+        state.computerUse = true
+        #expect(!state.available)
+        #expect(state.controlReady)
+    }
 }

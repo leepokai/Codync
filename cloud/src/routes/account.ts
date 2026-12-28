@@ -9,6 +9,7 @@ import {
   ApiError,
   audit,
   body,
+  BOX_KEY_LENGTHS,
   computerView,
   device,
   effectiveStatus,
@@ -181,7 +182,7 @@ export async function completeClaim(c: Ctx, [claimId]: string[]) {
  * signed-in desktop app, or from the computer itself with a ticket (`hostClaim`). */
 export async function finishClaim(c: Ctx, userId: string, claimId: string, b: Body) {
   const signKey = key(b, "signKey", 32);
-  const boxKey = key(b, "boxKey", 32);
+  const boxKey = key(b, "boxKey", BOX_KEY_LENGTHS);
   const sig = fromB64url(b.sig, 64);
   const computerId = str(b, "computerId", 22);
   const name = str(b, "name");

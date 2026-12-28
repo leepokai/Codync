@@ -48,7 +48,7 @@ internal val DREAMS_INFO = InfoSheetContent("Dreaming", listOf(
     InfoPoint("plus.circle", "Adds and takes out", "Green lines are memories it added. Red lines are ones it took out because they went out of date or moved into a note. It can also add a line to a note."),
     InfoPoint("text.bubble", "Only your words", "What it adds quotes something you typed yourself; pasted text, the bot's replies and other bots don't count. It never rewrites what you wrote. It may also put a passed date in the past tense, and before memory fills up it moves detail, word for word, into notes by topic, keeping one line per topic that points to its note."),
     InfoPoint("lock.shield", "Kept apart", "It runs in its own session, away from the chat, and fixed checks decide what it may save."),
-    InfoPoint("eye", "A record", "This tab only shows what it did. To change a memory, tell the bot."),
+    InfoPoint("eye", "A record", "This tab only shows what it did. To change a memory, edit it under About you or This bot, or tell the bot."),
 ))
 
 @Composable internal fun InfoSheet(content: InfoSheetContent) {

@@ -30,6 +30,8 @@ pub enum Msg {
 #[derive(Clone)]
 pub enum After {
     Nothing,
+    /// `markRead` for this chat or thread (its id): failed, it is sent again after a pause.
+    Read(String),
     /// A permission card's answer arrived (or couldn't).
     Answered(String),
     Sent(String),
@@ -37,8 +39,22 @@ pub enum After {
     Hello,
     /// `track`: fire and forget; analytics never surfaces an error.
     Tracked,
+    /// `refreshThreadPr` answered for thread `thread`, asked while its task's `pr` was `asked`. An error says
+    /// nothing.
+    ThreadPr {
+        thread: String,
+        asked: Option<crate::chat::work::pull::Pull>,
+    },
     Analytics,
+    /// The host rewound this bot's chat (`rewind`): its message goes back to the box.
+    Rewound(String),
+    /// A queued message came back for the box (`recallQueued`): the `botId` and, for a thread's, `taskId` it was
+    /// asked with.
+    Recalled(Value),
     AutoOrder,
+    AutoResend,
+    ThreadKeep,
+    CredentialsReset,
     History(String),
     Dirs(String),
     WorkspaceSelected(String),
@@ -58,16 +74,30 @@ pub enum After {
     Sheet(Reply),
     /// The network sheet's calls.
     Network(super::super::manage::NetReply),
+    /// The MCP access sheet's calls.
+    Mcp(super::super::manage::McpReply),
     /// A move in the Usage chooser, to this row.
     UsageOrder(usize),
+    /// A bot's sandbox, changed or read again (`setBotSandbox`, `botSandbox`).
+    BotSandbox,
+    /// `setBotSandbox`'s answer, which the next change waits for.
+    SandboxSaved,
+    /// What was typed on this field of a bot's sandbox went out to be added: refused, it comes back to be fixed.
+    SandboxItem(super::Field, String),
+    /// `setProjectSettings` for bot `bot`, whose answer was `before` until it was shown changed: failed, it is
+    /// shown so again (its offer open again).
+    ProjectSettings {
+        bot: String,
+        before: super::project_settings::Answer,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status {
     Idle,
     Working,
-    NeedsInput,
-    Error,
+    NeedsYou,
+    Failed,
 }
 
 /// What a bot's row shows, highest priority first.
@@ -165,6 +195,36 @@ impl Entry {
         }
     }
 
+    /// Of memory and context, only a fresh conversation gets a line: memory lives in the bot's memory settings, a
+    /// summary keeps the same conversation going, and a kept handoff changed nothing.
+    pub fn is_silent_notice(&self) -> bool {
+        self.kind == Kind::Notice
+            && (self.data["memory"].is_object()
+                || self.data["memoryFile"].is_object()
+                || self.data["compaction"].is_object()
+                || self.data["handoff"]["status"] == "kept")
+    }
+
+    /// The routine whose run this line announces. The failure notices (`retry`; `error` style from hosts before 2.21)
+    /// and "Created routine" (no `runId`) name a routine too.
+    pub fn routine_run(&self) -> Option<&str> {
+        let announces = self.kind == Kind::Notice
+            && self.data["runId"].is_string()
+            && self.data.get("retry").is_none()
+            && self.data["style"] != "error";
+        announces.then(|| self.data["routineId"].as_str()).flatten()
+    }
+
+    /// A routine run's status line: its "Routine · <name>" or an automatic "Trying again" after a failure, which
+    /// Show routine runs off hides. A failure that waits on the user (`error` style), "Created routine" (no `runId`)
+    /// and a workflow's lines (a `runId`, no `routineId`) aren't.
+    pub fn is_routine_status(&self) -> bool {
+        self.kind == Kind::Notice
+            && self.data["routineId"].is_string()
+            && self.data["runId"].is_string()
+            && self.data["style"] != "error"
+    }
+
     pub fn is_final(&self) -> bool {
         self.kind == Kind::Agent && self.data["final"].as_bool().unwrap_or(false)
     }
@@ -196,6 +256,11 @@ impl Entry {
         self.kind == Kind::User || self.is_final() || self.data["connectionRequest"].is_object()
     }
 
+    /// The id of the message this one quotes (`replyTo`): `q` shows it.
+    pub fn quotes(&self) -> Option<&str> {
+        self.data["replyTo"]["id"].as_str()
+    }
+
     /// An artifact card's artifact id (`docs/features/artifacts.md`): `o` opens it, `f` saves it.
     pub fn artifact(&self) -> Option<&str> {
         if self.is_final() { self.data["artifact"]["id"].as_str() } else { None }
@@ -221,11 +286,31 @@ impl Entry {
         self.kind == Kind::Notice && self.data["retry"] == true && self.data["runId"].is_string()
     }
 
-    /// A notice for a bot-to-bot message or request (`chat::team`).
-    pub fn is_bot_message(&self) -> bool {
+    /// A chain paused near its usage limit, whose notice lets it go on (`F`, `continueChain`).
+    pub fn continues(&self) -> bool {
+        self.kind == Kind::Notice && self.data["continueChain"] == true
+    }
+
+    /// The plan thread a chat's notice tells of (`planThread`: a plan opened, or work started from it), which `↵`
+    /// opens: its task's id.
+    pub fn plan_thread(&self) -> Option<&str> {
+        (self.kind == Kind::Notice).then(|| self.data["planThread"]["id"].as_str()).flatten()
+    }
+
+    /// The conversation this notice leads to, drawn as its capsule (docs/design/ui-conventions.md#conversation-capsule):
+    /// a message of it (`data.conversation`), or what it settled on (`data.conclusion`).
+    pub fn conversation(&self) -> Option<&str> {
+        let of = |field: &str, key: &str| self.data[field][key].as_str().filter(|id| !id.is_empty());
+        (self.kind == Kind::Notice)
+            .then(|| of("conversation", "id").or_else(|| of("conclusion", "conversation")))
+            .flatten()
+    }
+
+    /// Whether it is a capsule: one that says what a conversation settled on may lead nowhere (a report that came home
+    /// without its conversation).
+    pub fn capsule(&self) -> bool {
         self.kind == Kind::Notice
-            && self.data["botMessage"].is_object()
-            && ["sourceBotId", "targetBotId", "text"].iter().all(|k| self.data["botMessage"][k].is_string())
+            && (self.data["conversation"]["id"].is_string() || self.data["conclusion"].is_object())
     }
 
     pub fn pending(&self) -> bool {
@@ -246,18 +331,41 @@ impl Entry {
         if self.kind == Kind::Decision { self.choices() } else { self.options().into_iter().map(|o| o.0).collect() }
     }
 
+    /// What a thread was told: the host's words, another thread's or an outside app's (`mcp`), never typed by the user.
+    pub fn told(&self) -> bool {
+        self.kind == Kind::User && (self.data["from"] == "host" || self.data["mcp"].is_object())
+    }
+
+    /// In a conversation between bots, the author's thread that asked, which `↵` opens: its bot's and its task's ids;
+    /// none where the host hides which it is.
+    pub fn asking_thread(&self) -> Option<(&str, &str)> {
+        let from = &self.data["fromThread"];
+        (self.kind == Kind::Agent && from["titleHidden"] != true)
+            .then(|| Some((from["botId"].as_str()?, from["taskId"].as_str()?)))
+            .flatten()
+    }
+
     /// A message of the user's waiting for its turn: it shows above the composer, not in the chat.
     pub fn queued(&self) -> bool {
         self.kind == Kind::User && self.data["status"] == "queued"
+    }
+
+    /// Another computer's bot asking to use this computer (a `remoteGrant` stored action's card, `actionKind`): it
+    /// reads Allow / Decline, answered with `a` / `d`.
+    pub fn is_grant_request(&self) -> bool {
+        use crate::actions::Kind as Action;
+        self.kind == Kind::Permission
+            && self.data["actionKind"].as_str().and_then(Action::parse) == Some(Action::RemoteGrant)
     }
 
     /// Approval options in the apps' order: allow once, allow always, reject once, reject always.
     pub fn options(&self) -> Vec<(String, String, String)> {
         let rank = |k: &str| match k {
             "allow_once" => 0,
-            "allow_always" => 1,
-            "reject_once" => 2,
-            "reject_always" => 3,
+            "allow_conversation" => 1,
+            "allow_always" => 2,
+            "reject_once" => 3,
+            "reject_always" => 4,
             _ => 9,
         };
         let mut o: Vec<(String, String, String)> = self.data["options"]

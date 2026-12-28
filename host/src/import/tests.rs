@@ -77,6 +77,37 @@ fn an_export_reads_into_bots_and_groups() {
     for expected in ["Bad", "Broken", "agents/sales/skills/x", "Empty"] {
         assert!(warnings.contains(expected), "{expected} in {warnings}");
     }
+    assert!(plan.failed.contains(&"Bad".to_owned()), "a left-out agent is named: {:?}", plan.failed);
+}
+
+#[test]
+fn what_an_import_cuts_off_is_said() {
+    let routine = json!({"name": "Tick", "instruction": "Go.", "schedule": {"kind": "weekdays", "time": "08:30"}});
+    let routines: Vec<Value> = (0..65).map(|_| routine.clone()).collect();
+    let mut agents: Vec<Value> =
+        (0..201).map(|i| json!({"key": format!("bot-{i}"), "name": format!("Bot {i}")})).collect();
+    agents[0]["routines"] = routines.clone().into();
+    agents[0]["memories"] = (0..513).map(|i| format!("Fact {i}.")).collect::<Vec<_>>().into();
+    let mut channels: Vec<Value> = (0..201)
+        .map(|i| json!({"key": format!("group-{i}"), "name": format!("Group {i}"), "members": ["bot-0"]}))
+        .collect();
+    channels[0]["routines"] = routines.into();
+    let manifest =
+        json!({"format": "codync-bot-import", "version": 1, "agents": agents, "channels": channels}).to_string();
+    let (plan, _) = read(&[("codync-import.json", manifest.as_bytes())]).unwrap();
+    assert_eq!((plan.bots.len(), plan.groups.len()), (200, 200));
+    assert_eq!((plan.bots[0].routines.len(), plan.bots[0].memories.len()), (64, 512));
+    assert_eq!(plan.groups[0].routines.len(), 64);
+    let warnings = plan.warnings.join("\n");
+    for expected in [
+        "The export: an import reads only the first 200 of its 201 agents",
+        "The export: an import reads only the first 200 of its 201 group chats",
+        "Bot 0: an import reads only the first 64 of its 65 routines",
+        "Bot 0: an import reads only the first 512 of its 513 memories",
+        "Group 0: an import reads only the first 64 of its 65 routines",
+    ] {
+        assert!(warnings.contains(expected), "{expected} in {warnings}");
+    }
 }
 
 #[test]
@@ -149,11 +180,7 @@ fn entries_that_leave_the_archive_or_link_are_skipped() {
 
 #[tokio::test]
 async fn an_import_makes_bots_and_one_group_and_rolls_a_failed_bot_back() {
-    let dir = std::env::temp_dir().join(format!("codync-import-hub-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let store = crate::store::Store::open(&dir.join("t.db")).unwrap();
-    let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
-    let hub = crate::hub::Hub::new(store, "test".into(), identity, "token".into(), 0);
+    let (hub, dir) = hub("import-hub");
     let mut manifest = export();
     manifest["agents"][0]["skills"] = json!([]);
     manifest["agents"][1] = json!({"key": "ops", "name": "Ops",
@@ -184,8 +211,121 @@ async fn an_import_makes_bots_and_one_group_and_rolls_a_failed_bot_back() {
     assert_eq!(lead, research["id"].as_str().unwrap(), "the export's lead leads");
     let warnings = done["warnings"].to_string();
     assert!(warnings.contains("Couldn't import Ops") && warnings.contains("Again"), "{warnings}");
+    assert_eq!(done["failed"], json!(["Ops"]), "a failed bot is named, so a move keeps its export: {done}");
     // Tasks the hub spawned can still hold the database open, which Windows won't delete;
     // the folder is in the temp dir, so a failed cleanup doesn't fail the test.
+    drop(hub);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A hub on a store in a fresh temporary folder (the folder, to remove after).
+fn hub(name: &str) -> (std::sync::Arc<crate::hub::Hub>, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("codync-{name}-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = crate::store::Store::open(&dir.join("t.db")).unwrap();
+    let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
+    (crate::hub::Hub::new(store, "test".into(), identity, "token".into(), 0), dir)
+}
+
+#[tokio::test]
+async fn an_export_reads_back_as_the_same_bots() {
+    let (hub, dir) = hub("export-hub");
+    let schedules = [
+        json!({"kind": "weekdays", "time": "08:30"}),
+        json!({"kind": "interval", "amount": 2, "unit": "hours"}),
+        json!({"kind": "once", "date": "2031-01-01", "time": "09:00"}),
+    ];
+    let routines: Vec<Value> = schedules
+        .iter()
+        .map(|s| json!({"name": "Digest", "instruction": "Summarize.", "timezone": "Asia/Taipei", "schedule": s}))
+        .collect();
+    let manifest = json!({
+        "format": "codync-bot-import", "version": 1,
+        "agents": [
+            {"key": "a", "name": "研究", "description": "Find sources.", "avatarColor": "cyan", "avatarShape": "hex",
+             "skills": ["agents/a/skills/brief"], "routines": routines, "memories": ["The user reports in EUR."]},
+            {"key": "b", "name": "銷售", "description": "Sell."},
+            {"key": "c", "name": format!("{} b", "a".repeat(47)), "description": "Long."}
+        ],
+        "channels": [{"key": "desk", "name": "Desk", "members": ["a", "b"], "lead": "b"}],
+        "settings": {"sidebarSections": [{"name": "Desk work", "agentKeys": ["a"]}]}
+    })
+    .to_string();
+    let source = zip(&[
+        ("codync-import.json", manifest.as_bytes()),
+        ("agents/a/skills/brief/SKILL.md", b"---\nname: Brief\ndescription: Write briefs\n---\nDo it."),
+        ("agents/a/skills/brief/ref.md", b"ref"),
+    ]);
+    let done = super::apply(&hub, &json!({"path": source})).await.unwrap();
+    std::fs::remove_file(source).unwrap();
+    assert_eq!(done["bots"].as_array().unwrap().len(), 3, "{done}");
+    let id = done["bots"].as_array().unwrap().iter().find(|b| b["name"] == "研究").unwrap()["id"].as_str().unwrap();
+    // What an export doesn't carry: a webhook, and what the import would leave out of a skill.
+    hub.routines
+        .save(&hub, id, &json!({"name": "On push", "instruction": "Check.", "triggers": [{"type": "webhook"}]}))
+        .unwrap();
+    let brief = crate::market::skills(&hub.store).into_iter().find(|s| s.name == "Brief").unwrap().dir();
+    std::fs::create_dir_all(brief.join("node_modules")).unwrap();
+    std::fs::write(brief.join("node_modules/x.js"), "x").unwrap();
+    std::fs::write(brief.join(".DS_Store"), "x").unwrap();
+    let icons = json!({"icons": {format!("bot:{id}"): {"slot": 0, "dataUrl": "data:image/png;base64,iVBORw0KGgo=", "tinted": false}},
+                       "iconsRevision": 1});
+    hub.store.kv_set("custom_icons_v1", &icons.to_string()).unwrap();
+
+    let out = dir.join("export.zip");
+    let exported = super::export(&hub, &json!({"path": out})).await.unwrap();
+    assert_eq!((exported["bots"].as_u64(), exported["groups"].as_u64()), (Some(3), Some(1)), "{exported}");
+    assert!(exported["warnings"].to_string().contains("On push"), "{exported}");
+    assert!(!dir.join("export.zip.part").exists());
+    let mut archive = Archive::open(&out).unwrap();
+    let plan = manifest::read(&mut archive, 1_700_000_000_000).unwrap();
+    assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
+    assert!(archive.skipped.is_empty(), "nothing the import leaves out: {:?}", archive.skipped);
+    let keys: Vec<&str> = plan.bots.iter().map(|b| b.key.as_str()).collect();
+    assert_eq!(keys.len(), 3, "names without ASCII letters, or too long, still get keys of their own: {keys:?}");
+    let research = plan.bots.iter().find(|b| b.name == "研究").unwrap();
+    assert_eq!(research.description, "Find sources.");
+    assert_eq!((research.avatar_color.as_deref(), research.avatar_shape.as_deref()), (Some("cyan"), Some("hex")));
+    assert_eq!(research.section.as_deref(), Some("Desk work"));
+    let avatar = research.avatar.clone().expect("the custom icon");
+    assert_eq!(archive.read(&avatar, 1024).unwrap(), b"\x89PNG\r\n\x1a\n");
+    assert_eq!(research.memories, ["The user reports in EUR."]);
+    assert_eq!(research.routines.len(), 3, "each kind of schedule carries over");
+    assert_eq!(research.skills.len(), 1);
+    assert_eq!(archive.under(&research.skills[0]).len(), 2, "the skill's whole folder");
+    let sales = plan.bots.iter().find(|b| b.name == "銷售").unwrap();
+    assert_eq!(plan.groups[0].members[0], sales.key, "the group's lead stays first");
+    drop(hub);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn an_export_says_what_an_import_would_cut_off() {
+    let (hub, dir) = hub("export-capped");
+    let manifest = json!({"format": "codync-bot-import", "version": 1, "agents": [{"key": "a", "name": "Busy"}]});
+    let source = zip(&[("codync-import.json", manifest.to_string().as_bytes())]);
+    let done = super::apply(&hub, &json!({"path": source})).await.unwrap();
+    std::fs::remove_file(source).unwrap();
+    let id = done["bots"][0]["id"].as_str().unwrap();
+    for i in 0..65 {
+        let routine = json!({"name": format!("Check {i}"), "instruction": "x", "triggers": [{"type": "interval", "seconds": 1800}]});
+        hub.routines.save(&hub, id, &routine).unwrap();
+    }
+    let exported = super::export(&hub, &json!({"path": dir.join("export.zip")})).await.unwrap();
+    let warnings = exported["warnings"].to_string();
+    assert!(warnings.contains("Busy: an import reads only the first 64 of its 65 routines"), "{warnings}");
+    drop(hub);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn an_export_needs_bots_and_a_file_in_a_folder() {
+    let (hub, dir) = hub("export-refused");
+    let out = dir.join("export.zip");
+    for path in [json!(out), json!("export.zip"), json!(dir)] {
+        assert!(super::export(&hub, &json!({"path": path})).await.is_err(), "{path}");
+    }
+    assert!(!out.exists() && !dir.join("export.zip.part").exists(), "a failed export leaves no file");
     drop(hub);
     let _ = std::fs::remove_dir_all(dir);
 }

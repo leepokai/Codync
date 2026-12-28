@@ -4,7 +4,7 @@ import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.*
 import kotlinx.coroutines.Dispatchers
@@ -66,8 +66,8 @@ class ShortcutAndShareTest {
         try {
             runBlocking(Dispatchers.Main) {
                 activate(accounts)
-                requireNotNull(accounts.store(mac.id)).mutableState.update { it.copy(bots = listOf(Bot("lead-mac", "Mac lead", lead = true))) }
-                store.mutableState.update { it.copy(bots = listOf(Bot("lead-linux", "Linux lead", lead = true))) }
+                seed(requireNotNull(accounts.store(mac.id)), Bot("lead-mac", "Mac lead", lead = true))
+                seed(store, Bot("lead-linux", "Linux lead", lead = true))
                 accounts.chooseShortcutLead(linux.id)
                 accounts.talkToLead()
                 withTimeout(10_000) { accounts.linkJob?.join() }
@@ -90,6 +90,7 @@ class ShortcutAndShareTest {
         try {
             runBlocking(Dispatchers.Main) {
                 activate(accounts)
+                seed(store, Bot("bot", "Fixture bot"))
                 store.editDraft("bot", "typed")
                 val shared = SharedContent("shared", emptyList())
                 accounts.share(shared)

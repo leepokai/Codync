@@ -102,13 +102,66 @@ function agentLines(vars: [string, string][]): string[] {
     `for b in codync-screen cua-driver; do if [ -f "$HOME/.local/bin/$b" ]; then sudo -n install -o ${AGENT} -g ${AGENT} -m 0755 "$HOME/.local/bin/$b" "$AH/.local/bin/$b"; fi; done`,
     `sudo -n install -o ${AGENT} -g ${AGENT} -m 0600 "$HOME/.codync/managed.json" "$AH/.codync/managed.json"`,
     "rm -f ~/.codync/managed.json",
+    // Its own port when it was set up before (a second setup), else the first free one from the default: another host
+    // on the machine keeps its own (a user's, installed before Codync added the machine).
+    `P="$(sudo -n ${portOf('"$AH/.config/systemd/user/codync-host.service"')})"`,
+    // The port of a host taken over (`OP`) stays free, so it can be put back if its move fails.
+    'if [ -z "$P" ]; then P=19222; while [ "$P" = "$OP" ] || ss -Hltn "sport = :$P" 2>/dev/null | grep -q .; do P=$((P + 1)); done; fi',
     `sudo -n install -d -o ${AGENT} -g ${AGENT} -m 0755 "$AH/.config" "$AH/.config/systemd" "$AH/.config/systemd/user" "$AH/.config/systemd/user/codync-host.service.d"`,
     writeFile('"$AH/.config/systemd/user/codync-host.service.d/codync-cloud.conf"', ["[Service]", ...envLines([...vars, ["DISPLAY", DESKTOP_DISPLAY]])], AGENT),
     `sudo -n loginctl enable-linger ${AGENT}`,
     'for _ in $(seq 60); do [ -S "/run/user/$AU/bus" ] && break; sleep 1; done',
-    `${asAgent} "$AH/.local/bin/codync-host" install`,
+    `${asAgent} "$AH/.local/bin/codync-host" install --port "$P"`,
   ];
 }
+
+/** Reads the `--port` a host's unit serves on. */
+const portOf = (unit: string) => `sed -n 's/.*--port[ =]\\([0-9][0-9]*\\).*/\\1/p' ${unit} 2>/dev/null | head -n 1`;
+
+/** Where the bots of a host the provider's user already ran go, between the two hosts. */
+const MOVED = ".codync-moved.zip";
+
+/** A machine the user added from their provider account may run a host of its own already, as the provider's user (one
+ * a sandbox service installed). First, while its own binary is still in place, its bots are exported; then its service
+ * is stopped and its unit set aside (`install.sh` would restart a unit that runs its binary, and that host would take
+ * the claim ticket). Its data folder stays, and until its bots have moved any failed step puts it back as it was. */
+const takeOverLines = [
+  "MOVED=",
+  "OP=",
+  // A provider's exec runs outside a login session: its user manager is found by its runtime folder.
+  ': "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"; export XDG_RUNTIME_DIR',
+  'export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"',
+  'OU="$(systemctl --user show -P FragmentPath codync-host.service 2>/dev/null || true)"',
+  'restore() { mv "$OU.codync-moved" "$OU"; systemctl --user daemon-reload || true; systemctl --user enable --now codync-host.service || true; }',
+  'if [ -n "$OU" ] && [ -f "$OU" ]; then',
+  `  OP="$(${portOf('"$OU"')})"; OP="\${OP:-19222}"`,
+  "  MOVED=export",
+  `  if "$HOME/.local/bin/codync-host" export "$HOME/${MOVED}" --port "$OP" >/dev/null; then MOVED=ok; fi`,
+  "  systemctl --user disable --now codync-host.service || true",
+  '  mv "$OU" "$OU.codync-moved"',
+  "  systemctl --user daemon-reload || true",
+  "  trap restore EXIT",
+  "fi",
+];
+
+/** The moved bots go to Codync's host, which says how the move went (`cloud_bots_moved`), an export that failed too.
+ * When they didn't make it, the earlier host's unit is put back and started, with its data as it was. */
+const movedLines = [
+  'if [ -n "$MOVED" ]; then',
+  `  if [ "$MOVED" = ok ]; then sudo -n install -o ${AGENT} -g ${AGENT} -m 0600 "$HOME/${MOVED}" "$AH/${MOVED}" && rm -f "$HOME/${MOVED}"; fi`,
+  "  trap - EXIT",
+  `  if ! ${asAgent} "$AH/.local/bin/codync-host" import "$AH/${MOVED}" --moved --port "$P"; then restore; fi`,
+  "fi",
+];
+
+/** Machines with little memory (E2B's default sandbox has 512 MiB) get 2 GiB of swap, so agents and the desktop fit. */
+const SWAP =
+  `if [ "$(awk '/MemTotal/ {print $2}' /proc/meminfo)" -lt 2000000 ] && [ -z "$(swapon --show=NAME --noheadings 2>/dev/null)" ]; then { sudo -n fallocate -l 2G /swapfile && sudo -n chmod 600 /swapfile && sudo -n mkswap /swapfile >/dev/null && sudo -n swapon /swapfile && echo '/swapfile none swap sw 0 0' | sudo -n tee -a /etc/fstab >/dev/null; } || echo "Codync: couldn't add swap" >&2; fi`;
+
+/** The agents' user runs its services under its own systemd user manager, which logind starts (`enable-linger`) over
+ * D-Bus. A machine without them (E2B's `base` template: systemd, no D-Bus, no logind) gets them first. */
+const SESSION_BUS =
+  'if ! systemctl is-active --quiet systemd-logind 2>/dev/null; then sudo -n env DEBIAN_FRONTEND=noninteractive apt-get update -qq && sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq dbus libpam-systemd >/dev/null && sudo -n systemctl start dbus systemd-logind; fi';
 
 /** What the desktop needs: a virtual display, an Xfce session, GStreamer with an H.264 encoder (x264) and ICE
  * (libnice) for the screen helper, and what it uses for the clipboard (xclip), reading windows for bots (AT-SPI) and
@@ -190,6 +243,9 @@ export function setupScript(env: Env): string {
   const releases = releasesUrl(env);
   const lines = [
     "set -eu",
+    SESSION_BUS,
+    ...takeOverLines,
+    SWAP,
     `curl -fsSL ${releases}/latest/download/install.sh | CODYNC_RELEASES_URL=${releases} sh -s -- --host-only`,
     'export PATH="$HOME/.local/bin:$PATH"',
   ];
@@ -205,7 +261,7 @@ export function setupScript(env: Env): string {
   }
   // The host and the keeper update from the same channel.
   const vars: [string, string][] = [["CODYNC_RELEASES_URL", releases], ...hostEnv(env.CLOUD_HOST_ENV)];
-  lines.push(...keeperLines(vars), ...agentLines(vars), PROVIDER_AGENTS, ...desktopLines());
+  lines.push(...keeperLines(vars), ...agentLines(vars), ...movedLines, PROVIDER_AGENTS, ...desktopLines());
   return `${lines.join("\n")}\n`;
 }
 

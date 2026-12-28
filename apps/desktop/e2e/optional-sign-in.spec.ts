@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import type { CloudStatus } from '../src/shared/models.ts'
 import { pairAsSignedOutPhone } from './phone.ts'
-import { api, attach, freezeHost, openGeneralSettings, sandbox, setPref } from './sandbox.ts'
+import { api, attach, freezeHost, openPage, sandbox, setPref } from './sandbox.ts'
 
 // docs/plans/optional-sign-in.md.
 
@@ -110,29 +110,26 @@ test('signed in, a computer in no account is asked about once, and Add to accoun
     await expect(prompt).toHaveCount(0)
     expect(await owner(page)).toBeNull()
     await page.reload()
+    // eslint-disable-next-line no-restricted-syntax -- checks that the prompt does NOT come back after a reload.
     await page.waitForTimeout(3_000)
     await expect(prompt).toHaveCount(0)
 
-    await openGeneralSettings(page)
-    await page.getByRole('dialog').getByRole('button', { name: 'Computers', exact: true }).click()
+    await openPage(page, 'Computers')
     await expect(page.getByText('Not in an account: only Wi-Fi and Tailscale reach it.')).toBeVisible()
 
-    // Windows has no signal that freezes a process.
-    if (process.platform !== 'win32') {
-      // A computer that doesn't answer: nothing to agree to yet, then a warning that can't name anyone.
-      const thaw = freezeHost()
-      try {
-        await page.getByRole('button', { name: 'Add to account' }).click()
-        await expect(question).toBeVisible()
-        await expect(add).toBeDisabled()
-        await expect(prompt.getByText('Phones paired without this account lose access and must pair again.')).toBeVisible({ timeout: 30_000 })
-        await expect(add).toBeEnabled()
-      } finally {
-        thaw()
-      }
-      await prompt.getByRole('button', { name: 'Not now' }).click()
-      await expect(prompt).toHaveCount(0)
+    // A computer that doesn't answer: nothing to agree to yet, then a warning that can't name anyone.
+    const thaw = freezeHost()
+    try {
+      await page.getByRole('button', { name: 'Add to account' }).click()
+      await expect(question).toBeVisible()
+      await expect(add).toBeDisabled()
+      await expect(prompt.getByText('Phones paired without this account lose access and must pair again.')).toBeVisible({ timeout: 30_000 })
+      await expect(add).toBeEnabled()
+    } finally {
+      thaw()
     }
+    await prompt.getByRole('button', { name: 'Not now' }).click()
+    await expect(prompt).toHaveCount(0)
 
     await page.getByRole('button', { name: 'Add to account' }).click()
     await expect(question).toBeVisible()

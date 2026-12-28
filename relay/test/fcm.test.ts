@@ -62,8 +62,21 @@ assert.equal(exchanges, 1);
 const ticket = { p: "fcm" as const, t: "CaseSensitiveToken", k: "alert" as const, c: "local", h: "A".repeat(22) };
 const alert = { alert: { title: "Codync", body: "A bot needs you" }, data: { botId: "bot", computerId: ticket.h, ctx: "local", sealed: "ciphertext" } };
 assert.equal(fcmData(ticket, alert).sealed, "ciphertext");
+assert.equal("silent" in fcmData(ticket, alert), false);
+assert.equal(fcmData(ticket, { ...alert, silent: true }).silent, "1");
+assert.equal("workflowId" in fcmData(ticket, alert), false);
+const stepAlert = fcmData(ticket, { ...alert, data: { ...alert.data, workflowId: "flow", stepId: "step", nodeId: "node" } });
+assert.deepEqual([stepAlert.workflowId, stepAlert.stepId, "runId" in stepAlert, "nodeId" in stepAlert], ["flow", "step", false, false]);
+// A thread's alert opens that thread.
+const threadAlert = fcmData(ticket, { ...alert, data: { ...alert.data, threadId: "thread-0b9d2a64-6f0e-4f43-9b6f-3d1f4f0c2a11" } });
+assert.equal(threadAlert.threadId, "thread-0b9d2a64-6f0e-4f43-9b6f-3d1f4f0c2a11");
+assert.equal("threadId" in fcmData(ticket, alert), false);
 assert.throws(() => fcmData(ticket, { ...alert, data: { ...alert.data, ctx: "other" } }));
-assert.throws(() => fcmData(ticket, { ...alert, data: { ...alert.data, sealed: undefined } }));
+// Tickets registered before X-Wing push keys carry only the generic alert, with no sealed payload.
+const genericAlert = fcmData(ticket, { ...alert, data: { ...alert.data, sealed: undefined } });
+assert.equal("sealed" in genericAlert, false);
+assert.equal(genericAlert.body, alert.alert.body);
+assert.throws(() => fcmData(ticket, { ...alert, data: { ...alert.data, sealed: 42 as unknown as string } }));
 const task = { ...ticket, k: "liveactivity" as const, b: "bot", r: "00112233-4455-6677-8899-aabbccddeeff" };
 const taskData = fcmData(task, { liveActivity: { event: "update", contentState: { status: "working", activity: "" } } });
 assert.equal(taskData.kind, "task");

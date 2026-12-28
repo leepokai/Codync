@@ -39,8 +39,11 @@ internal object AlertConversations {
         val shortcut = ShortcutInfoCompat.Builder(context, id).setShortLabel(chat.name.ifBlank { context.getString(R.string.app_name) })
             .setIcon(chatFace).setIntent(open).setLongLived(true).setIsConversation()
             .apply { if (speaker == null) setPerson(sender) }.build()
+        builder.setStyle(style)
+        // A conversation between bots is in no list, the launcher's included.
+        if (chat.conversation != null) return
         ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
-        builder.setStyle(style).setShortcutInfo(shortcut)
+        builder.setShortcutInfo(shortcut)
     }
 
     /** An account's conversations leave with it: bot names and faces never outlive the account on this phone. */

@@ -4,9 +4,9 @@ import {
 } from '@shared/island'
 import { VOICE_SHORTCUT_KEYS, type VoiceKey, type VoiceShortcut } from '@shared/voice-shortcut'
 import { Observable } from '../../lib/observable'
-import { pref } from '../../lib/prefs'
-import { Dictation } from '../thread/dictation'
-import { dictationPlatform } from '../thread/dictation-platform'
+import { pref, prefs } from '../../lib/prefs'
+import { Dictation } from '../chat/dictation'
+import { dictationPlatform } from '../chat/dictation-platform'
 
 /** The bare notch peeks at once and opens after a rest; the compact island opens sooner. */
 const OPEN_FROM_PEEK_MS = 650
@@ -112,7 +112,10 @@ export class IslandModel extends Observable {
   /** How to talk from any app, under the message field until the shortcut is first used. */
   get voiceTip() {
     const key = VOICE_SHORTCUT_KEYS[this.shortcut]
-    return key && !voiceShortcutUsed.get() ? `Tip: double-tap ${key} to talk from any app, then tap it once to send.` : null
+    if (!key || voiceShortcutUsed.get()) return null
+    return prefs.voiceShortcutTap.get() === 'stop'
+      ? `Tip: double-tap ${key} to talk from any app, then tap it once to stop.`
+      : `Tip: double-tap ${key} to talk from any app, then tap it once to send.`
   }
 
   /** A click on the closed island opens it and keeps it open. */
@@ -153,13 +156,21 @@ export class IslandModel extends Observable {
     this.update(() => (this.messageRef = bots[(at + 1) % bots.length]!.ref))
   }
 
+  /** From the message field: re-renders now so an IME's composition survives (#761). */
   setDraft(text: string) {
-    this.update(() => (this.draft = text))
+    this.update(() => (this.draft = text), 'now')
+  }
+
+  /** The message field lost an IME composition to a stale re-render: the failure event of #761. */
+  compositionReset() {
+    window.codync.island.track({ event: 'island_composition_reset' })
   }
 
   send() {
     const bot = this.messageBot
     if (!bot || !this.draft.trim()) return
+    // Sent once the words still on their way are in the field, with what was typed.
+    if (this.dictation.busy) return this.dictation.finish(() => this.send())
     window.codync.island.send(bot.ref, this.draft)
     this.close()
   }
@@ -205,7 +216,7 @@ export class IslandModel extends Observable {
     this.keyboard = false
   }
 
-  /** A double tap opens the message field and listens; the next tap sends what was said once the last words are in. */
+  /** A double tap opens the message field and listens; the next tap sends what was said once the last words are in, or only stops. */
   private voiceKey(key: VoiceKey) {
     if (!this.dictation.shortcutKey(key, () => this.send())) return
     voiceShortcutUsed.set(true)
@@ -286,7 +297,7 @@ export class IslandModel extends Observable {
     })
   }
 
-  private update(change: () => void) {
+  private update(change: () => void, notify: 'batched' | 'now' = 'batched') {
     change()
     const frame = this.frame
     if (frame.width !== this.shape.width || frame.height !== this.shape.height) {
@@ -299,6 +310,7 @@ export class IslandModel extends Observable {
       this.keys = keys
       window.codync.island.setKeys(keys)
     }
-    this.changed()
+    if (notify === 'now') this.changedNow()
+    else this.changed()
   }
 }

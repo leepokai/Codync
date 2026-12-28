@@ -5,6 +5,7 @@ import { Button, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { RecordingPill } from '../../components/RecordingPill'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
+import { useCompositionReset } from '../../lib/use-composition-reset'
 import { useModel } from '../../lib/observable'
 import { useTr } from '../../lib/use-language'
 import { avatarColor, withAlpha } from '../../lib/theme'
@@ -26,7 +27,7 @@ export function Wings({ model, peek }: { model: IslandModel; peek: boolean }) {
   const cluster = useRef<HTMLSpanElement>(null)
   useFlip(cluster)
   if (!focus) return null
-  const label = focus.status === 'needsInput' ? 'Needs you' : `${model.activeCount} working`
+  const label = focus.status === 'needsYou' ? 'Needs you' : `${model.activeCount} working`
   return (
     <div className={`island-wings ${peek ? 'peeking' : ''}`}>
       {model.screen.notch || peek ? null : <span className="island-wings-label">{label}</span>}
@@ -43,11 +44,11 @@ export function Wings({ model, peek }: { model: IslandModel; peek: boolean }) {
               {others.map((b) => (
                 <span key={b.ref} data-flip={b.ref} className={`island-cluster-bot ${arrivals.has(b.ref) ? 'island-swap' : ''}`}>
                   <CharacterAvatar customIcon={b.customIcon} shape={b.shape} color={b.color} size={11} mood={moodOf(b)} dark />
-                  {b.status === 'needsInput' ? <StatusDot bot={b} /> : null}
+                  {b.status === 'needsYou' ? <StatusDot bot={b} /> : null}
                 </span>
               ))}
             </span>
-          ) : focus.status === 'needsInput' ? (
+          ) : focus.status === 'needsYou' ? (
             <span className="island-dot needs-you" />
           ) : (
             <ThinkingOrb size={14} color="#F5F6F8" />
@@ -60,6 +61,7 @@ export function Wings({ model, peek }: { model: IslandModel; peek: boolean }) {
 
 /** The bot in focus with its latest steps, and the other bots as pills. */
 export function Overview({ model }: { model: IslandModel }) {
+  const tr = useTr()
   const focus = model.focus
   const others = model.others(4)
   const swap = useSwap(focus?.ref)
@@ -70,7 +72,7 @@ export function Overview({ model }: { model: IslandModel }) {
   const steps = focus.steps.length ? focus.steps : [{ title: focus.detail, kind: 'other' }]
   return (
     <div className="island-row-cards">
-      <button className={`island-card island-focus ${others.length ? '' : 'alone'}`} onClick={() => model.openBot(focus.ref)} title="Open conversation">
+      <button className={`island-card island-focus ${others.length ? '' : 'alone'}`} onClick={() => model.openBot(focus.ref)} title={tr('Open conversation')}>
         <span key={focus.ref} className={`island-swap-slot ${swap}`}>
           <BigCharacter bot={focus} size={70} mood={moodOf(focus)} badge={badgeOf(focus)} />
           <span className="island-focus-text">
@@ -115,7 +117,7 @@ export function Empty({ model }: { model: IslandModel }) {
     <div className="island-card island-empty">
       {focus ? <BigCharacter bot={focus} size={62} mood="idle" badge={null} /> : null}
       <span className="island-empty-text">
-        <span className="island-title">Nothing running right now.</span>
+        <span className="island-title">{tr('Nothing running right now.')}</span>
         <span className="island-subtitle">{focus ? tr('Your bots are idle. Message one from here, or open Codync.') : tr('Create a bot in Codync to get started.')}</span>
       </span>
       {focus ? <Button onClick={() => model.setTab('message')}>Message a bot</Button> : <Button onClick={() => model.newBot()}>New bot</Button>}
@@ -124,7 +126,7 @@ export function Empty({ model }: { model: IslandModel }) {
 }
 
 /** Deny on the left, the main allow on the right. */
-const optionOrder = (kind: string) => ({ reject_always: 0, reject_once: 1, allow_always: 2, allow_once: 3 })[kind] ?? 1.5
+const optionOrder = (kind: string) => ({ reject_always: 0, reject_once: 1, allow_always: 2, allow_conversation: 3, allow_once: 4 })[kind] ?? 1.5
 
 export function Approval({ model, card }: { model: IslandModel; card: IslandPermission }) {
   const options = [...card.options].sort((a, b) => optionOrder(a.kind) - optionOrder(b.kind))
@@ -133,7 +135,7 @@ export function Approval({ model, card }: { model: IslandModel; card: IslandPerm
     <div className="island-with-minis">
       <div className="island-card island-alert" style={{ background: `${veil(AMBER, 0.42)}, var(--island-card)` }}>
         <div key={card.entryId} className={`island-swap-slot ${swap}`}>
-          <BigCharacter bot={card.bot} size={56} mood="needsInput" badge="needsInput" onOpen={() => model.openBot(card.ref)} />
+          <BigCharacter bot={card.bot} size={56} mood="needsYou" badge="needsYou" onOpen={() => model.openBot(card.ref)} />
           <div className="island-alert-text">
             <AgentRow color={card.bot.color} name={card.bot.name} subtitle={`${card.bot.backend} ${card.headline.charAt(0).toLowerCase()}${card.headline.slice(1)}`} />
             {card.title ? <div className="island-code">{card.title}</div> : null}
@@ -193,6 +195,7 @@ export function Message({ model }: { model: IslandModel }) {
   const tr = useTr()
   const hint = dictation.error ?? model.voiceTip
   const swap = useSwap(bot?.ref)
+  const composition = useCompositionReset(() => model.compositionReset())
   if (!bot) return null
   return (
     <div className="island-with-minis">
@@ -207,7 +210,7 @@ export function Message({ model }: { model: IslandModel }) {
               className={`island-chip ${swap}`}
               style={{ background: withAlpha(avatarColor(bot.color), 0.16), color: `color-mix(in srgb, ${avatarColor(bot.color)} 55%, white)` }}
               onClick={() => model.nextMessageBot()}
-              title="Choose a bot"
+              title={tr('Choose a bot')}
             >
               <CharacterAvatar customIcon={bot.customIcon} shape={bot.shape} color={bot.color} size={18} mood={moodOf(bot)} dark />
               {bot.name}
@@ -228,6 +231,7 @@ export function Message({ model }: { model: IslandModel }) {
               placeholder={tr('Message {name}…').replaceAll('{name}', () => bot.name)}
               value={model.draft}
               onChange={(e) => model.setDraft(e.target.value)}
+              {...composition}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') model.close()
               }}

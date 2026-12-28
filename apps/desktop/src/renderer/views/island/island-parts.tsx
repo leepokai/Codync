@@ -3,13 +3,15 @@ import type { IslandBot } from '@shared/island'
 import { CharacterAvatar, type Mood } from '../../components/Avatar'
 import { Icon } from '../../components/Icon'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
+import { useTr } from '../../lib/use-language'
+import { fill } from '@shared/fill'
 import { useArrivals, useFlip } from './island-motion'
 import { avatarColor, palette, withAlpha } from '../../lib/theme'
 
 // Pieces the island's views share: the big character with its glow and
 // badge, the agent row, the column of other bots and the key hint on a button.
 
-export type Badge = 'working' | 'needsInput' | 'finished' | 'failed' | null
+export type Badge = 'working' | 'needsYou' | 'finished' | 'failed' | null
 
 /** State colors: amber needs you, green done, red failed (Codync's palette has no others). */
 export const AMBER = palette(true).warning
@@ -17,14 +19,14 @@ export const GREEN = '#34D399'
 export const RED = '#F4505E'
 
 export const moodOf = (bot: Pick<IslandBot, 'status'>): Mood =>
-  bot.status === 'needsInput' ? 'needsInput' : bot.status === 'working' ? 'working' : 'idle'
+  bot.status === 'needsYou' ? 'needsYou' : bot.status === 'working' ? 'working' : 'idle'
 
 export const badgeOf = (bot: Pick<IslandBot, 'status'>): Badge =>
-  bot.status === 'needsInput' ? 'needsInput' : bot.status === 'working' ? 'working' : bot.status === 'error' ? 'failed' : null
+  bot.status === 'needsYou' ? 'needsYou' : bot.status === 'working' ? 'working' : bot.status === 'failed' ? 'failed' : null
 
 function glowOf(badge: Badge, color: string) {
   switch (badge) {
-    case 'needsInput':
+    case 'needsYou':
       return AMBER
     case 'finished':
       return GREEN
@@ -45,6 +47,7 @@ export function BigCharacter({ bot, size, mood, badge, onOpen }: {
   badge: Badge
   onOpen?: () => void
 }) {
+  const tr = useTr()
   const glow = glowOf(badge, bot.color)
   const inner = (
     <>
@@ -55,7 +58,7 @@ export function BigCharacter({ bot, size, mood, badge, onOpen }: {
   )
   const style = { width: size, height: size }
   return onOpen ? (
-    <button className="island-big" style={style} onClick={onOpen} title="Open conversation" aria-label="Open conversation">
+    <button className="island-big" style={style} onClick={onOpen} title={tr('Open conversation')} aria-label={tr('Open conversation')}>
       {inner}
     </button>
   ) : (
@@ -66,25 +69,26 @@ export function BigCharacter({ bot, size, mood, badge, onOpen }: {
 }
 
 export function StateBadge({ badge, small = false }: { badge: Badge; small?: boolean }) {
+  const tr = useTr()
   if (!badge) return null
   if (badge === 'working' && !small) {
     return (
-      <span className="island-badge orb" aria-label="Working">
+      <span className="island-badge orb" aria-label={tr('Working')}>
         <ThinkingOrb size={14} color="#F5F6F8" />
       </span>
     )
   }
   if (badge === 'working') {
     return (
-      <span className={`island-badge dots ${small ? 'small' : ''}`} aria-label="Working">
+      <span className={`island-badge dots ${small ? 'small' : ''}`} aria-label={tr('Working')}>
         <i />
         <i />
         <i />
       </span>
     )
   }
-  const color = badge === 'needsInput' ? AMBER : badge === 'finished' ? GREEN : RED
-  const label = badge === 'needsInput' ? 'Needs you' : badge === 'finished' ? 'Done' : 'Failed'
+  const color = badge === 'needsYou' ? AMBER : badge === 'finished' ? GREEN : RED
+  const label = badge === 'needsYou' ? 'Needs you' : badge === 'finished' ? 'Done' : 'Failed'
   return (
     <span className={`island-badge ${small ? 'small' : ''}`} style={{ background: color }} aria-label={label}>
       <Icon name={badge === 'finished' ? 'checkmark' : 'exclamationmark'} size={small ? 5 : 8} weight="black" scaled={false} />
@@ -105,13 +109,14 @@ export function AgentRow({ color, name, subtitle }: { color: string; name: strin
 
 /** The other bots down the right edge; each opens its conversation. */
 export function MiniColumn({ bots, onOpen }: { bots: IslandBot[]; onOpen: (ref: string) => void }) {
+  const tr = useTr()
   const arrivals = useArrivals(bots.map((b) => b.ref))
   const column = useRef<HTMLDivElement>(null)
   useFlip(column)
   return (
     <div ref={column} className="island-minis">
       {bots.map((b) => (
-        <button key={b.ref} data-flip={b.ref} className={`island-mini ${arrivals.has(b.ref) ? 'island-swap' : ''}`} title={b.name} aria-label={`Open ${b.name}`} onClick={() => onOpen(b.ref)}>
+        <button key={b.ref} data-flip={b.ref} className={`island-mini ${arrivals.has(b.ref) ? 'island-swap' : ''}`} title={b.name} aria-label={fill(tr('Open {name}'), { name: b.name })} onClick={() => onOpen(b.ref)}>
           <CharacterAvatar customIcon={b.customIcon} shape={b.shape} color={b.color} size={18} mood={moodOf(b)} dark />
           <StatusDot bot={b} />
         </button>
@@ -122,7 +127,7 @@ export function MiniColumn({ bots, onOpen }: { bots: IslandBot[]; onOpen: (ref: 
 
 /** A small dot on a mini character: amber needs you, white working, red failed. */
 export function StatusDot({ bot }: { bot: Pick<IslandBot, 'status'> }) {
-  const color = bot.status === 'needsInput' ? AMBER : bot.status === 'working' ? '#F5F6F8' : bot.status === 'error' ? RED : null
+  const color = bot.status === 'needsYou' ? AMBER : bot.status === 'working' ? '#F5F6F8' : bot.status === 'failed' ? RED : null
   return color ? <span className="island-status-dot" style={{ background: color }} /> : null
 }
 

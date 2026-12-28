@@ -1,0 +1,24 @@
+# Waits for a list row whose title matches ${TITLE} to show the dot ${ID} (dot-unread, dot-failed, dot-needsYou).
+# iPhone reads the row as one element, the row tagged with its dot and titled; on Android the row's node and its dot
+# both carry the tag, and Maestro then matches the dot, not the row: so the dot inside the row that holds the title.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "${ID}"
+            text: ".*${TITLE}.*"
+          timeout: 20000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "${ID}"
+            childOf:
+              containsChild: ".*${TITLE}.*"
+          timeout: 20000

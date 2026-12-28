@@ -24,13 +24,16 @@ public extension Palette {
 }
 
 public extension UsageProvider {
-    /// Claude keeps its orange; everyone else is ink, like the rest of the app.
-    var tint: Color { id == "claude" ? Color(hex: 0xD97757) : Palette.accent }
+    /// Claude keeps its orange (its brand color); everyone else is ink, like the rest of the app.
+    var tint: Color { (id == "claude" ? AgentBrand.color(registry: logoRegistry) : nil) ?? Palette.accent }
+
+    /// The registry id this agent's logo and brand colors go by.
+    var logoRegistry: String { registry ?? (["claude", "codex"].contains(id) ? "\(id)-acp" : id) }
 
     /// The name of this agent's logo in this bundle, when it has one. A host or a saved widget that
     /// doesn't name the registry id: Claude and Codex run through ACP adapters, others go by their own id.
     var logoAsset: String? {
-        let name = "agent-\(registry ?? (["claude", "codex"].contains(id) ? "\(id)-acp" : id))"
+        let name = "agent-\(logoRegistry)"
         return UIImage(named: name, in: .module, compatibleWith: nil) == nil ? nil : name
     }
 
@@ -45,11 +48,7 @@ public extension UsageProvider {
 
 public extension UsageWindow {
     /// "Session" for the 5-hour window, "Opus" for "Weekly · Opus", else the label.
-    var title: String {
-        if label == "5-hour" { return "Session" }
-        if let model = label.split(separator: " · ").dropFirst().first { return String(model) }
-        return label
-    }
+    var title: String { Self.title(ofLabel: label) }
 
     /// "62% used": the share of the cap already spent, said so (a bare percent reads as what's left).
     var usedText: String {
@@ -84,7 +83,7 @@ public struct ProviderMascot: View {
             if style == .original, let logo = provider.logoAsset {
                 Image(logo, bundle: .module)
                     .resizable().scaledToFit().padding(size * 0.08)
-                    .foregroundStyle(provider.tint)
+                    .foregroundStyle(AgentBrand.style(registry: provider.logoRegistry))
             } else {
                 CharacterAvatar(shape: provider.mascotShape, tint: provider.tint, size: size, mood: full ? .needsInput : .idle)
                     .overlay(alignment: .topTrailing) {

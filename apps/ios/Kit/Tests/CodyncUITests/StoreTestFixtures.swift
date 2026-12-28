@@ -48,6 +48,13 @@ actor FakeRemote: RemoteTransport {
 
     func setReadFailure(_ fail: Bool) { failReadReceipts = fail }
     private(set) var calls: [String] = []
+    /// What the newest call of each method carried, where it was all text.
+    private(set) var bodies: [String: [String: String]] = [:]
+    /// What the newest call of each method carried, as sent.
+    private(set) var rawBodies: [String: Data] = [:]
+    /// A method the computer refuses, with its sentence.
+    private var refusals: [String: String] = [:]
+    func refuse(_ method: String, _ sentence: String?) { refusals[method] = sentence }
     private var failures: [String: Int] = [:]
     /// The next `count` calls of `method` fail as if the link dropped under them.
     func fail(_ method: String, times count: Int) { failures[method] = count }
@@ -67,6 +74,23 @@ actor FakeRemote: RemoteTransport {
         if !heldUsageOrders.isEmpty { heldUsageOrders.removeFirst().resume() }
     }
 
+    /// The apps `mcpClients` lists; `mcpClientRevoke` takes one away.
+    private var mcpApps = ["a", "b"]
+    private var holdsMcpApps = false
+    private var heldMcpApps: CheckedContinuation<Void, Never>?
+    /// The next `mcpClients` answers what it read only once `answerMcpApps` is called.
+    func holdNextMcpApps() { holdsMcpApps = true }
+    func answerMcpApps() { heldMcpApps?.resume(); heldMcpApps = nil }
+
+    private func readMcpApps(_ body: Data) async throws -> Data {
+        let reply = try respond("mcpClients", body)
+        if holdsMcpApps {
+            holdsMcpApps = false
+            await withCheckedContinuation { heldMcpApps = $0 }
+        }
+        return reply
+    }
+
     private func receiveUsageOrder(_ body: Data) async {
         let ids = (try? JSONSerialization.jsonObject(with: body) as? [String: [String]])?["ids"]
         usageOrders.append(ids ?? [])
@@ -74,6 +98,10 @@ actor FakeRemote: RemoteTransport {
     }
 
     var cancelResult = MailboxCancel.cancelled
+
+    /// The `agentModels` answer; by default an empty list, where no test has set one.
+    private var agentModelsAnswer = #"{"models":[]}"#
+    func setAgentModels(_ json: String) { agentModelsAnswer = json }
 
     private var hello = #"{"hostId":"h1","name":"Mac","version":"3.0.0","os":"macos","backends":[],"rev":0}"#
     /// What `hello` answers from now on (a host updated in place keeps its link).
@@ -101,11 +129,18 @@ actor FakeRemote: RemoteTransport {
         guard !isShutdown else { throw HostError.unreachable }
         calls.append(method)
         record(.called(method))
+        bodies[method] = (try? JSONSerialization.jsonObject(with: body)) as? [String: String]
+        rawBodies[method] = body
+        if let sentence = refusals[method] { throw HostError.http(400, sentence) }
         if let left = failures[method], left > 0 {
             failures[method] = left - 1
             throw HostError.unreachable
         }
         switch method {
+        case "agentModels":
+            return Data(agentModelsAnswer.utf8)
+        case "agentSetup":
+            return Data(#"{"term":"t1"}"#.utf8)
         case "hello":
             return Data(hello.utf8)
         case "markRead":
@@ -126,6 +161,16 @@ actor FakeRemote: RemoteTransport {
             return Data(#"{"instructions":"Be the relay.","tools":[],"credential":"token-\#(n)"}"#.utf8)
         case "setUsageOrder":
             return Data(#"{"providers":[]}"#.utf8)
+        case "mcpClients":
+            let rows = mcpApps.enumerated().map { #"{"id":"\#($1)","label":"App \#($1)","access":"ask","createdAt":\#($0),"expiresAt":0}"# }
+            return Data(#"{"clients":[\#(rows.joined(separator: ","))]}"#.utf8)
+        case "mcpClientRevoke":
+            let id = (try JSONSerialization.jsonObject(with: body) as? [String: String])?["id"]
+            mcpApps.removeAll { $0 == id }
+            return Data("{}".utf8)
+        case "olderThreads":
+            let row = #"{"botId":"b1","id":"t1","title":"Old","status":"done","thread":"th-1","createdAt":1,"endedAt":5}"#
+            return Data(#"{"threads":[\#(row)],"more":false}"#.utf8)
         case "createBot", "updateBot":
             // The host's reply bot, which never carries a custom icon (icons sync on their own).
             let id = (try JSONSerialization.jsonObject(with: body) as? [String: Any])?["id"] as? String ?? "new"
@@ -137,6 +182,7 @@ actor FakeRemote: RemoteTransport {
 
     nonisolated func call(_ method: String, body: Data, timeout: TimeInterval) async throws -> Data {
         if method == "setUsageOrder" { await receiveUsageOrder(body) }
+        if method == "mcpClients" { return try await readMcpApps(body) }
         return try await respond(method, body)
     }
 
@@ -152,7 +198,31 @@ actor FakeRemote: RemoteTransport {
     private func addMailbox(_ c: AsyncStream<MailboxEvent>.Continuation) { mailboxSinks.append(c) }
 
     nonisolated func stream(_ request: HostStreamRequest) -> AsyncThrowingStream<Data, Error> {
-        AsyncThrowingStream { c in Task { await self.addEvents(c) } }
+        if case .term = request { return AsyncThrowingStream { c in Task { await self.playTerm(c) } } }
+        return AsyncThrowingStream { c in Task { await self.addEvents(c) } }
+    }
+
+    /// How each setup terminal subscription goes, in order; once they are used up, a subscription stays open and quiet.
+    enum TermRun: Sendable { case end, fail, exit(Int), outputThenFail(after: Duration) }
+    private var termRuns: [TermRun] = []
+    private(set) var termSubscriptions = 0
+    func scriptTerm(_ runs: [TermRun]) { termRuns = runs }
+    private func playTerm(_ c: AsyncThrowingStream<Data, Error>.Continuation) {
+        termSubscriptions += 1
+        guard !termRuns.isEmpty else { return }
+        switch termRuns.removeFirst() {
+        case .end: c.finish()
+        case .fail: c.finish(throwing: HostError.unreachable)
+        case let .outputThenFail(after):
+            c.yield(Data(#"{"type":"output","data":"T3BlbiB0aGlzIGxpbms="}"#.utf8))
+            Task {
+                try? await Task.sleep(for: after)
+                c.finish(throwing: HostError.unreachable)
+            }
+        case let .exit(code):
+            c.yield(Data(#"{"type":"exit","code":\#(code)}"#.utf8))
+            c.finish()
+        }
     }
 
     nonisolated func states() -> AsyncStream<LinkState> {
@@ -198,7 +268,7 @@ actor FakeRemote: RemoteTransport {
 func randomComputer(_ name: String) -> Computer {
     let sk = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation
     return Computer(id: RelayCrypto.computerId(signKey: sk), name: name, signKey: sk.base64URLForTests,
-                    boxKey: Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation.base64URLForTests,
+                    boxKey: (try! XWingMLKEM768X25519.PrivateKey()).publicKey.rawRepresentation.base64URLForTests,
                     cloud: URL(string: "https://cloud.example.dev"))
 }
 
@@ -231,4 +301,12 @@ func botEvent(_ id: String, name: String, rev: Int) -> String {
 
 extension FakeRemote {
     func setCancelResult(_ result: MailboxCancel) { cancelResult = result }
+}
+
+extension FakeRemote {
+    /// The events stream ends with the link still up.
+    func endEvents() {
+        for s in eventSinks { s.finish() }
+        eventSinks = []
+    }
 }

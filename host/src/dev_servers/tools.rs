@@ -2,12 +2,15 @@
 
 use super::run::{create, launch, stop};
 use super::{View, check_room, logs, report};
+use crate::actions::{self, Ask, Gate, Kind};
 use crate::analytics::Event;
+use crate::analytics::Refused;
+use crate::chat::own_action::OwnAction;
 use crate::hub::Hub;
-use crate::store::{BotConfig, Permission};
+use crate::store::BotConfig;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -22,7 +25,7 @@ const WAIT_POLL: Duration = Duration::from_millis(200);
 const ANSWER_LINES: usize = 20;
 
 /// What a bot's instructions say about them.
-pub const BRIEF: &str = "Long-running programs: start a dev server, a watch build or anything else that keeps running with start_dev_server, not in the background of your shell. It keeps running when your session or agent stops, and the user sees its port and can stop it. Short commands stay in your shell.";
+pub const BRIEF: &str = "Start a dev server, a watch build or anything else that keeps running with start_dev_server, not in the background of your shell. It keeps running when your session or agent stops, and the user sees its port and can stop it. Short commands stay in your shell.";
 
 pub fn tools() -> Vec<Value> {
     vec![
@@ -34,7 +37,7 @@ pub fn tools() -> Vec<Value> {
                 "properties": {
                     "command": {"type": "string", "description": "The command line, e.g. npm run dev."},
                     "name": {"type": "string", "description": "A short name the user sees, e.g. web. Default: the folder's name."},
-                    "folder": {"type": "string", "description": "Where to run it, absolute or relative to your working directory. Default: your working directory."},
+                    "folder": {"type": "string", "description": "Where to run it, absolute or relative to your default project (a thread: its own folder). Default: that folder."},
                 },
                 "required": ["command"],
             },
@@ -72,10 +75,10 @@ pub fn tools() -> Vec<Value> {
     ]
 }
 
-/// `caller`: the bot whose agent calls. A task's servers are its bot's: the user sees and stops them there, and
+/// `caller`: the bot whose agent calls. A thread's servers are its bot's: the user sees and stops them there, and
 /// they count toward its limit.
 pub async fn call(hub: &Arc<Hub>, caller: &str, name: &str, args: &Value) -> Result<Value> {
-    let bot = &crate::chat::tasks::owner(&hub.store, caller);
+    let bot = &crate::chat::work::owner(&hub.store, caller);
     match name {
         START => start(hub, caller, bot, args).await,
         "list_dev_servers" => Ok(json!({"servers": hub.dev_servers.wire(bot)})),
@@ -102,24 +105,18 @@ async fn start(hub: &Arc<Hub>, caller: &str, bot: &str, args: &Value) -> Result<
     let command = arg(args, "command")?.to_owned();
     let cfg = hub.store.bot(caller)?.filter(|row| !row.deleted).map(|row| row.config).context("unknown bot")?;
     let folder = folder_for(&cfg, args["folder"].as_str()).await?;
-    let on_a_card = cfg.permission != Permission::Auto;
     let servers = &hub.dev_servers;
     if let Some(id) = servers.same(bot, &folder, &command) {
-        // A stopped one comes back, with no second card if someone allowed it; under Auto nobody did.
-        if !servers.view(bot, &id)?.status.active() {
-            if !servers.approved(&id) {
-                check_room(hub, bot)?;
-                ask(hub, &cfg, &command, &folder).await?;
-                if on_a_card {
-                    servers.note_approved(&hub.store, &id);
-                }
+        // A stopped one comes back, with no second card if someone allowed it; in a mode that asks nothing nobody did.
+        let active = servers.view(bot, &id)?.status.active();
+        if active || servers.approved(&id) {
+            if !active {
+                launch(hub, &id).await?;
             }
-            launch(hub, &id).await?;
+            return answer(hub, bot, &id, true).await;
         }
-        return answer(hub, bot, &id, true).await;
     }
     check_room(hub, bot)?;
-    ask(hub, &cfg, &command, &folder).await?;
     let name = args["name"]
         .as_str()
         .map(str::trim)
@@ -127,10 +124,39 @@ async fn start(hub: &Arc<Hub>, caller: &str, bot: &str, args: &Value) -> Result<
         .map(str::to_owned)
         .or_else(|| Path::new(&folder).file_name().map(|name| name.to_string_lossy().into_owned()))
         .unwrap_or_else(|| "dev server".to_owned());
-    let (id, reused) = create(hub, bot, name, command, folder, on_a_card).await?;
+    let ask = Ask {
+        kind: Kind::DevServer,
+        detail: format!("{command}\n{folder}"),
+        payload: json!({"bot": bot, "name": name, "command": command, "folder": folder}),
+        title: "Start a dev server".to_owned(),
+        gate: Gate::Own(OwnAction::DevServer, &cfg),
+        deadline: actions::deadline(),
+    };
+    let started = actions::ask(hub, caller, ask).await;
+    if started.as_ref().is_err_and(|e| e.downcast_ref::<Refused>().is_some_and(|r| r.category == "denied")) {
+        report(hub, Event::DevServerStarted, "outcome", "refused");
+    }
+    started
+}
+
+/// The start [`start`] asked for, once allowed (`carded`: on a card), from its payload.
+pub(crate) async fn execute(hub: &Arc<Hub>, payload: &Value, carded: bool) -> Result<Value> {
+    let (bot, command, folder) = (field(payload, "bot")?, field(payload, "command")?, field(payload, "folder")?);
+    let servers = &hub.dev_servers;
+    if let Some(id) = servers.same(bot, folder, command) {
+        if carded {
+            servers.note_approved(&hub.store, &id);
+        }
+        if !servers.view(bot, &id)?.status.active() {
+            launch(hub, &id).await?;
+        }
+        return answer(hub, bot, &id, true).await;
+    }
+    let name = field(payload, "name")?.to_owned();
+    let (id, reused) = create(hub, bot, name, command.to_owned(), folder.to_owned(), carded).await?;
     if reused {
         // A parallel start added it while this one waited on its card, and it may have ended since.
-        if on_a_card {
+        if carded {
             servers.note_approved(&hub.store, &id);
         }
         launch(hub, &id).await?;
@@ -138,21 +164,26 @@ async fn start(hub: &Arc<Hub>, caller: &str, bot: &str, args: &Value) -> Result<
     answer(hub, bot, &id, reused).await
 }
 
-/// Under Ask, waits on the approval card with the command and folder.
-async fn ask(hub: &Hub, cfg: &BotConfig, command: &str, folder: &str) -> Result<()> {
-    let detail = format!("{command}\n{folder}");
-    let answered = crate::chat::manage::approve(hub, cfg, "Start a dev server".to_owned(), detail).await;
-    if answered.is_err() {
-        report(hub, Event::DevServerStarted, "outcome", "refused");
-    }
-    answered
+/// A host that found [`execute`] cut off: the server it made for that folder and command, if it got that far.
+pub(crate) async fn check(hub: &Arc<Hub>, payload: &Value) -> Option<Result<Value>> {
+    let (bot, command, folder) =
+        (field(payload, "bot").ok()?, field(payload, "command").ok()?, field(payload, "folder").ok()?);
+    let id = hub.dev_servers.same(bot, folder, command)?;
+    Some(answer(hub, bot, &id, true).await)
+}
+
+fn field<'a>(payload: &'a Value, key: &str) -> Result<&'a str> {
+    payload[key].as_str().ok_or_else(|| anyhow!("this dev server's start has no {key}"))
 }
 
 /// A folder must exist: the error then says so, not a failed start. Written one way, so a folder written two ways
-/// (`.`, a trailing separator) is one server.
+/// (`.`, `..`, a trailing separator) is one server, and one outside a worktree isn't taken for in it
+/// (`DevServers::forget_folder`).
 async fn folder_for(cfg: &BotConfig, asked: Option<&str>) -> Result<String> {
     let asked = asked.map(str::trim).filter(|folder| !folder.is_empty());
-    let path = asked.map_or_else(|| PathBuf::from(&cfg.cwd), |folder| Path::new(&cfg.cwd).join(folder));
+    // Code work is in the bot's default project, or the thread's own folder.
+    let base = Path::new(crate::agent::workspace::work_folder(cfg));
+    let path = asked.map_or_else(|| base.to_path_buf(), |folder| base.join(folder));
     let found = tokio::fs::metadata(&path).await.is_ok_and(|meta| meta.is_dir());
     if !found {
         bail!("no folder at {}", path.display());
@@ -161,7 +192,17 @@ async fn folder_for(cfg: &BotConfig, asked: Option<&str>) -> Result<String> {
 }
 
 pub(super) fn tidied(path: &Path) -> PathBuf {
-    path.components().collect()
+    let mut tidy = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir if matches!(tidy.components().next_back(), Some(Component::Normal(_))) => {
+                tidy.pop();
+            }
+            part => tidy.push(part),
+        }
+    }
+    tidy
 }
 
 /// Waits for a port or for it to end, then says how it went. A restart's answer comes the same way.

@@ -1,6 +1,6 @@
 use super::*;
 use crate::remote::identity::Identity;
-use crate::usage::{Provider, Usage, Window};
+use crate::usage::{Checked, Provider, Usage, Window};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -37,7 +37,7 @@ impl Fixture {
         let store = Store::open(&dir.join("test.db")).unwrap();
         let hub = Hub::new(store, "lead-test".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
         hub.start().unwrap();
-        Self { hub, command: crate::shell::python(&agent), dir }
+        Self { hub, command: codync_agent::shell::python(&agent), dir }
     }
 
     fn cfg(&self, name: &str) -> BotConfig {
@@ -136,7 +136,7 @@ async fn check_ins_wait_while_the_plan_is_nearly_used_up() {
                 text: None,
             }],
             source: "agent",
-            updated_at: 0,
+            checked: Checked { updated_at: crate::store::now_ms(), failed_at: None },
             default_login_profile: None,
             login_profiles: Vec::new(),
         }],
@@ -144,6 +144,9 @@ async fn check_ins_wait_while_the_plan_is_nearly_used_up() {
     };
     f.hub.update_usage(|usage| *usage = used(40.0));
     assert!(!check_in_waits(&f.hub, &routine, &lead, &scheduled));
+    f.hub.update_usage(|usage| *usage = used(90.0));
+    assert!(!check_in_waits(&f.hub, &routine, &lead, &scheduled), "off unless the user turns the brake on");
+    f.hub.update_bot(&json!({"id": lead, "limits": {"backgroundNearLimit": {"on": true}}})).unwrap();
     f.hub.update_usage(|usage| *usage = used(90.0));
     assert!(check_in_waits(&f.hub, &routine, &lead, &scheduled));
     assert!(!check_in_waits(&f.hub, &routine, &lead, &test), "a test run the user asked for still runs");
@@ -168,7 +171,7 @@ async fn the_lead_speaks_first_on_a_call() {
     assert_eq!(opening.data["call"], "c1", "the opening is the call's, kept in its conversation");
 
     // A lead whose last turn failed still opens the next call.
-    f.hub.set_runtime(&lead, |r| r.status = BotStatus::Error);
+    f.hub.set_runtime(&lead, |r| r.status = BotStatus::Failed);
     call_started(&f.hub, &lead, None).unwrap();
     until(|| f.agent_texts(&lead).len() == 2, "the lead opens again").await;
     f.shutdown().await;

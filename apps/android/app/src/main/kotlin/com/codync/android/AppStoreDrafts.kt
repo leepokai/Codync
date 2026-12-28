@@ -26,15 +26,15 @@ fun AppStore.addDraftFiles(botId: String, files: List<OutgoingFile>) {
     updateDraft(current.copy(files = current.files + files))
 }
 
-fun AppStore.removeDraftFile(botId: String, file: OutgoingFile) = action("draft-file:" + file.path) {
+fun AppStore.removeDraftFile(botId: String, file: OutgoingFile) = action("draft-file:" + file.key) {
     val current = state.value.drafts[botId] ?: return@action
     updateDraft(current.copy(files = current.files - file))
     draftWriter?.join()
-    check(savedDrafts.values.none { draft -> draft.files.any { it.path == file.path } }) { "Couldn't save the attachment removal. Retry before leaving this chat." }
+    check(savedDrafts.values.none { draft -> draft.files.any { it.key == file.key } }) { "Couldn't save the attachment removal. Retry before leaving this chat." }
     if (state.value.pending.none { send -> send.files.any { it.path == file.path } }) withContext(Dispatchers.IO) { attachments.discard(file) }
 }
 
-private fun AppStore.updateDraft(draft: ComposerDraft) {
+internal fun AppStore.updateDraft(draft: ComposerDraft) {
     val book = draftBook ?: return
     val drafts = if (draft.text.isEmpty() && draft.files.isEmpty()) state.value.drafts - draft.botId else state.value.drafts + (draft.botId to draft)
     book.validate(drafts.values, checkPaths = false)
@@ -71,7 +71,8 @@ fun AppStore.sendDraft(key: String, botId: String, text: String, replyTo: ReplyQ
         persistDrafts()
         draftWriter?.join()
         check(savedDrafts[key] == draft) { "Couldn't save this draft. Retry to send it." }
-        val send = PendingSend(draft.nonce, botId, draft.text.trim(), System.currentTimeMillis(), files = draft.files, replyTo = replyTo)
+        val send = PendingSend(draft.nonce, botId, draft.text.trim(), System.currentTimeMillis(), files = draft.files, replyTo = replyTo,
+            pasted = draft.pasted)
         lastSentNonce = send.nonce
         savePending(send)
         mutableState.update { it.copy(drafts = it.drafts - key) }
@@ -99,10 +100,36 @@ internal suspend fun AppStore.sendShared(botId: String, text: String, files: Lis
     return if (state.value.actualConnection is LinkState.Ready) ShareOutcome.Sent else ShareOutcome.Queued
 }
 
-fun AppStore.importFiles(uris: List<Uri>, onImported: (List<OutgoingFile>) -> Unit) = action("attachments") {
-    val files = importAll(uris)
-    discardOnFailure(files) { onImported(files) }
+/**
+ * [uris] copied in and added to draft [draftKey]. A paste ([pastedFrom]) is counted as `composer_files_pasted`, a clip
+ * with no file it could read, or one whose files couldn't be copied in, as failed.
+ */
+internal fun AppStore.importDraftFiles(draftKey: String, uris: List<Uri>, pastedFrom: PasteFrom? = null) {
+    fun pasted(files: Int, failure: PasteFailure? = null) =
+        pastedFrom?.let { Analytics.capture(AnalyticsEvent.ComposerFilesPasted(it, files, failure)) }
+    if (uris.isEmpty()) { pasted(0, PasteFailure.Unreadable); return }
+    action("attachments") {
+        val files = try { importAll(uris) } catch (error: Exception) {
+            if (error !is CancellationException) pasted(0, PasteFailure.Unreadable)
+            throw error
+        }
+        discardOnFailure(files) { addDraftFiles(draftKey, files) }
+        pasted(files.size)
+    }
 }
+
+/**
+ * The camera card's [shot] made an upright JPEG and added to draft [draftKey] (iOS `CameraCard`'s attach); [shot] is
+ * deleted either way. Null once it is in the draft, else why not.
+ */
+internal suspend fun AppStore.attachCameraPhoto(draftKey: String, shot: File, at: Long = System.currentTimeMillis()): CameraFailure? = try {
+    val file = attachments.importPhoto(shot, cameraPhotoName(at))
+    discardOnFailure(listOf(file)) { addDraftFiles(draftKey, listOf(file)) }
+    null
+} catch (error: CancellationException) { throw error }
+catch (_: AttachmentFiles.PhotoTooLarge) { CameraFailure.TooLarge }
+catch (error: Exception) { showError(error); CameraFailure.Encode }
+finally { withContext(NonCancellable + Dispatchers.IO) { shot.delete() } }
 
 /** [uris] copied into this account's outgoing files; none stay when one of them fails. */
 internal suspend fun AppStore.importAll(uris: List<Uri>): List<OutgoingFile> {

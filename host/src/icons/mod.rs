@@ -3,6 +3,7 @@ mod cleanup;
 mod image;
 pub(crate) use cleanup::run as cleanup_loop;
 mod source;
+pub(crate) use source::public_ip;
 mod storage;
 #[cfg(test)]
 mod tests;
@@ -25,6 +26,13 @@ pub(crate) struct Icon {
     /// A normalized, metadata-free PNG. Sent only over existing authenticated channels.
     pub data_url: String,
     pub tinted: bool,
+}
+
+impl Icon {
+    /// The PNG its data URL holds.
+    pub fn png(&self) -> Option<Vec<u8>> {
+        STANDARD.decode(self.data_url.strip_prefix("data:image/png;base64,")?).ok()
+    }
 }
 
 #[derive(Default, Serialize, Deserialize)]

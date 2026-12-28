@@ -5,6 +5,7 @@
 //! (`profile`), ends this. The description stays the user's: it holds standing instructions.
 
 use crate::hub::Hub;
+use crate::prompt::{Element, Tag};
 use crate::store::Store;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -57,7 +58,7 @@ pub async fn observe(hub: &Arc<Hub>, bot_id: &str, turn: Turn) -> Result<()> {
     }
     let patch = json!({"id": bot_id, "name": name, "autoName": false});
     let hub2 = hub.clone();
-    tokio::task::spawn_blocking(move || hub2.update_bot(&patch)).await??;
+    tokio::task::spawn_blocking(move || hub2.team_writes.host_update(&hub2, &patch)).await??;
     hub.store.kv_set(&key(bot_id), "[]")?;
     tracing::info!(bot = %bot_id, "named from its conversations");
     Ok(())
@@ -77,7 +78,7 @@ fn user_prompt(turns: &[Turn]) -> String {
         .map(|t| format!("User: {}\nBot: {}", t.user.trim(), t.agent.trim()))
         .collect::<Vec<_>>()
         .join("\n\n");
-    format!("Conversations so far, oldest first:\n\n{body}")
+    Element::new(Tag::ChatSnapshot).ours("Conversations so far, oldest first:").data(&body).to_string()
 }
 
 fn parse(raw: &str) -> Option<String> {

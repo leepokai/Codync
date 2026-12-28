@@ -1,4 +1,5 @@
 use super::*;
+use crate::LockExt;
 use crate::market::{save_connectors, update_connector, update_connectors, vault};
 use crate::store::Store;
 use serde_json::json;
@@ -141,7 +142,7 @@ async fn replacement_endpoint_receives_only_explicit_headers_and_requires_new_si
     let app = Router::new().route(
         "/mcp",
         routing::post(move |headers: HeaderMap| {
-            captured.lock().unwrap().push(headers);
+            captured.locked().push(headers);
             async { StatusCode::UNAUTHORIZED }
         }),
     );
@@ -156,7 +157,7 @@ async fn replacement_endpoint_receives_only_explicit_headers_and_requires_new_si
     assert_eq!(c.id, old.id);
     assert_eq!(c.headers, BTreeMap::from([("X-New".into(), "explicit".into())]));
     {
-        let requests = seen.lock().unwrap();
+        let requests = seen.locked();
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0]["x-new"], "explicit");
         assert!(!requests[0].contains_key("authorization"));

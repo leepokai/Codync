@@ -9,8 +9,9 @@ const env = (over: Partial<Env>) => over as Env;
 describe("cloud computer setup", () => {
   it("installs the release, then a test build and the service environment when the cloud names them", () => {
     const plain = setupScript(env({})).trimEnd().split("\n");
-    expect(plain.slice(0, 3)).toEqual([
-      "set -eu",
+    const curl = plain.findIndex((l) => l.startsWith("curl "));
+    expect(plain[0]).toBe("set -eu");
+    expect(plain.slice(curl, curl + 2)).toEqual([
       "curl -fsSL https://github.com/leepokai/Codync/releases/latest/download/install.sh | CODYNC_RELEASES_URL=https://github.com/leepokai/Codync/releases sh -s -- --host-only",
       'export PATH="$HOME/.local/bin:$PATH"',
     ]);
@@ -27,7 +28,7 @@ describe("cloud computer setup", () => {
 
   it("installs from this cloud's release channel, and has the host and the keeper update from it", () => {
     const script = setupScript(env({ HOST_RELEASES_URL: "https://dev-releases.codync.dev" }));
-    expect(script.split("\n")[1]).toBe(
+    expect(script.split("\n").find((l) => l.startsWith("curl "))).toBe(
       "curl -fsSL https://dev-releases.codync.dev/latest/download/install.sh | CODYNC_RELEASES_URL=https://dev-releases.codync.dev sh -s -- --host-only",
     );
     const keeper = script.split("\n").find((l) => l.includes("codync-keeper/codync-host keeper"));
@@ -54,7 +55,7 @@ describe("cloud computer setup", () => {
     expect(lines[at("codync-cloud.conf")]).toContain("Environment=CODYNC_CLOUD_URL=http://127.0.0.1:4000");
     expect(lines[at("codync-cloud.conf")]).toContain("sudo -n -u codync-agent tee");
     expect(at("enable-linger codync-agent")).toBeGreaterThan(at("enable --now codync-keeper"));
-    const install = lines.findIndex((l) => /^sudo -n -u codync-agent env HOME="\$AH" .* "\$AH\/\.local\/bin\/codync-host" install$/.test(l));
+    const install = lines.findIndex((l) => /^sudo -n -u codync-agent env HOME="\$AH" .* "\$AH\/\.local\/bin\/codync-host" install --port "\$P"$/.test(l));
     expect(install).toBeGreaterThan(at("enable-linger codync-agent"));
     // Agents the image installs on first run as root are installed after the host.
     expect(at('"$L" --install "$h"')).toBeGreaterThan(install);
@@ -90,5 +91,36 @@ describe("cloud computer setup", () => {
     expect(() => hostEnv("CODYNC_CLOUD_URL=x';rm")).toThrow();
     expect(() => setupScript(env({ CLOUD_HOST_BINARY_URL: "http://a/b';rm -rf ~" }))).toThrow();
     expect(machineName(env({ CLOUD_MACHINE_PREFIX: "codync-e2e" }), "user_2abcdefghiJKLMnop", "cm_xY_z-9Q")).toBe("codync-e2e-ijklmnop-y0z-9q");
+  });
+  it("takes over a host the machine ran before, keeping its data, and installs on a free port", () => {
+    const lines = setupScript(env({})).trimEnd().split("\n");
+    const at = (needle: string) => lines.findIndex((l) => l.includes(needle));
+    // The user's own host: its bots exported with its own binary before the release replaces it, then turned off.
+    const takeOver = at('export "$HOME/.codync-moved.zip"');
+    expect(at("FragmentPath codync-host.service")).toBeLessThan(takeOver);
+    expect(takeOver).toBeLessThan(at("install.sh"));
+    expect(at("systemctl --user disable --now codync-host.service")).toBeGreaterThan(takeOver);
+    // Its unit is set aside, so install.sh can't restart it (it would take the claim ticket), and put back if any later
+    // step fails before its bots moved.
+    const aside = at('mv "$OU" "$OU.codync-moved"');
+    expect(aside).toBeGreaterThan(takeOver);
+    expect(at("trap restore EXIT")).toBeGreaterThan(aside);
+    expect(at("trap restore EXIT")).toBeLessThan(at("install.sh"));
+    expect(lines[at("restore() {")]).toContain("systemctl --user enable --now codync-host.service");
+    // Its data folder stays, so a failed move loses nothing.
+    expect(lines.join("\n")).not.toMatch(/rm -r[f]? [^\n]*\.codync( |\/|$)/);
+    // A second setup keeps the port; a first one takes the first free one, never the taken-over host's.
+    expect(at("--port[ =]")).toBeLessThan(at('install --port "$P"'));
+    expect(lines[at("P=19222")]).toContain('while [ "$P" = "$OP" ] || ss -Hltn "sport = :$P"');
+    // The bots go to Codync's host, which reports how it went, the failed export too; a failed move restores the host.
+    const moved = at("--moved");
+    expect(moved).toBeGreaterThan(at('install --port "$P"'));
+    expect(lines[moved]).toContain('import "$AH/.codync-moved.zip" --moved --port "$P"; then restore; fi');
+    expect(at("trap - EXIT")).toBeLessThan(moved);
+    // A machine without logind (E2B) gets it before anything needs a user manager.
+    expect(at("systemd-logind")).toBeLessThan(takeOver);
+    expect(lines[at("systemd-logind")]).toContain("apt-get install -y -qq dbus libpam-systemd");
+    // Little memory gets swap.
+    expect(lines[at("MemTotal")]).toContain("swapon /swapfile");
   });
 });

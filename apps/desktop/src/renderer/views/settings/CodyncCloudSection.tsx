@@ -5,8 +5,8 @@ import { Dialog, Sheet } from '../../components/Overlay'
 import { ProviderIcon } from '../../components/ProviderIcon'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { limitCloudName, machineActions, machineStatus, type CloudMachine, type MachineAction } from '../../lib/cloud-computer'
-import { fill } from '../../lib/fill'
+import { deleteMessage, limitCloudName, machineActions, machineStatus, type CloudMachine, type MachineAction } from '../../lib/cloud-computer'
+import { fill } from '@shared/fill'
 import { useModel, useModels } from '../../lib/observable'
 import { useTr } from '../../lib/use-language'
 import { useAccount } from '../../store/account'
@@ -57,11 +57,6 @@ export function CodyncCloudSection() {
     for (const p of model.providers) model.clearError(`key:${p.provider}`)
     setCreating(true)
   }
-  // Closed, its failure was seen: New cloud computer under it shows only a removal asked from its own row.
-  const closeKey = () => {
-    if (keyFor) model.clearError(`key:${keyFor}`)
-    setKeyFor(null)
-  }
   return (
     <>
       <CardSection
@@ -92,7 +87,7 @@ export function CodyncCloudSection() {
       <Sheet open={creating} onClose={() => setCreating(false)}>
         <NewCloudComputerSheet model={model} openKey={setKeyFor} />
       </Sheet>
-      <Sheet open={keyFor !== null} onClose={closeKey}>
+      <Sheet open={keyFor !== null} onClose={() => setKeyFor(null)}>
         {keyFor ? <CloudKeySheet model={model} provider={keyFor} done={() => setKeyFor(null)} /> : null}
       </Sheet>
       <Dialog
@@ -105,7 +100,7 @@ export function CodyncCloudSection() {
       <Dialog
         open={asking?.action === 'delete'}
         title={fill(tr('Delete {name}?'), { name: asking?.machine.name ?? '' })}
-        message={tr("Erases everything on it: bots, chats, files and sign-ins. This can't be undone.")}
+        message={asking ? tr(deleteMessage(asking.machine)) : ''}
         actions={asking ? [{ title: 'Delete', destructive: true, action: () => void model.delete(asking.machine.cloudComputerId) }] : []}
         onClose={() => setAsking(null)}
       />

@@ -3,6 +3,7 @@
 pub mod artifacts;
 pub mod files;
 mod icons;
+pub mod old_host;
 
 use futures::StreamExt;
 use serde_json::{Value, json};
@@ -16,7 +17,8 @@ use super::app::{After, Msg};
 use super::manage::Reply;
 
 /// Methods that start an agent or download something: they can take minutes.
-const SLOW: [&str; 7] = [
+const SLOW: [&str; 10] = [
+    "agentMcp",
     "agentAuth",
     "agentAuthenticate",
     "agentModels",
@@ -24,9 +26,30 @@ const SLOW: [&str; 7] = [
     "installConnector",
     "installSkill",
     "importConnectors",
+    // Starts the connector to list its tools: as long as a check (90 s).
+    "connectorDetails",
+    // Saves the keys, then checks the connector before answering (up to 90 s).
+    "credentialUpdateConnector",
 ];
 
 pub const NOT_INSTALLED: &str = "The Codync host isn't set up on this computer yet.";
+/// Opens the message of a host that answers on the port but refuses this user's token file (`token_refused`).
+const TOKEN_REFUSED: &str = "The Codync host on this port isn't yours";
+
+/// A host answers on the port but refuses this user's token file: it is another user's or another install's,
+/// so installing again here can't help (the new service can't take the port).
+pub(in crate::tui) fn token_refused() -> String {
+    let file = crate::service::data_dir().join("token");
+    format!(
+        "{TOKEN_REFUSED}: it refuses your token ({}), so it belongs to another user or install. Start your own on a free port with `codync-host install --port <port>`, then run `codync-host tui --port <port>`.",
+        file.display()
+    )
+}
+
+/// Whether `error` is `call`'s answer from a host that refuses this user's token.
+pub fn is_token_refused(error: &str) -> bool {
+    error.starts_with(TOKEN_REFUSED)
+}
 
 /// How long a command keeps trying while the host can't be reached (it is restarting, say).
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -84,7 +107,11 @@ impl Client {
                 Err(_) => return Err(format!("Can't reach codync-host at {}. Is it running?", self.base)),
             }
         };
-        let ok = res.status().is_success();
+        let status = res.status();
+        if status == reqwest::StatusCode::UNAUTHORIZED && self.token.is_none() {
+            return Err(token_refused());
+        }
+        let ok = status.is_success();
         let v: Value = res.json().await.unwrap_or(Value::Null);
         if ok { Ok(v) } else { Err(v["error"].as_str().unwrap_or("The host refused that.").to_owned()) }
     }
@@ -116,7 +143,7 @@ impl Client {
     }
 
     /// Uploads `files` in 384 KiB chunks (under the channel's message limit, like the apps), then sends
-    /// `body` with them attached. The reply comes back as `Msg::Reply(after, …)`.
+    /// `body` with them attached; a `taskId` in it puts them in that task's thread. The reply comes back as `Msg::Reply(after, …)`.
     pub fn spawn_send_files(&self, mut body: Value, files: Vec<PathBuf>, after: After, tx: UnboundedSender<Msg>) {
         use base64::Engine as _;
         const CHUNK: usize = 384 * 1024;
@@ -139,7 +166,7 @@ impl Client {
                         let done = end == data.len();
                         c.call(
                             "upload",
-                            &json!({"botId": body["botId"], "uploadId": id, "name": name,
+                            &json!({"botId": body["botId"], "taskId": body["taskId"], "uploadId": id, "name": name,
                                     "offset": offset, "data": chunk, "done": done}),
                         )
                         .await?;
@@ -150,7 +177,10 @@ impl Client {
                     }
                     ids.push(id);
                 }
-                body["attachments"] = ids.into();
+                // After those already on the computer (a recalled message's), sent again by id.
+                let mut all = body["attachments"].as_array().cloned().unwrap_or_default();
+                all.extend(ids.into_iter().map(Value::from));
+                body["attachments"] = all.into();
                 c.call("send", &body).await
             };
             let _ = tx.send(Msg::Reply(after, upload.await));
@@ -353,6 +383,34 @@ mod tests {
         let _ = socket.read(&mut [0; 4096]).await.unwrap();
         socket.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}").await.unwrap();
         assert_eq!(call.await.unwrap(), Ok(serde_json::json!({})));
+    }
+
+    #[tokio::test]
+    async fn a_refused_token_file_names_the_way_out() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let _ = socket.read(&mut [0; 4096]).await;
+                let body = br#"{"error":"invalid token"}"#;
+                // Said, as each connection answers once: the next call would else take this one from the pool as it ends.
+                let head =
+                    format!("HTTP/1.1 401 Unauthorized\r\nconnection: close\r\ncontent-length: {}\r\n\r\n", body.len());
+                let _ = socket.write_all(&[head.as_bytes(), body].concat()).await;
+            }
+        });
+        let dir = crate::service::data_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        if !dir.join("token").exists() {
+            std::fs::write(dir.join("token"), "not-the-hosts").unwrap();
+        }
+        let from_file = super::Client::new(&base, None).call("hello", &serde_json::json!({})).await.unwrap_err();
+        assert!(super::is_token_refused(&from_file), "{from_file}");
+        assert!(from_file.contains("--port"), "{from_file}");
+        // A token given on the command line keeps the host's own answer.
+        let given = super::Client::new(&base, Some("t")).call("hello", &serde_json::json!({})).await;
+        assert_eq!(given, Err("invalid token".to_owned()));
     }
 
     #[test]

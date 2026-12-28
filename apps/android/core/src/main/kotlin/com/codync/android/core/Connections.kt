@@ -60,10 +60,13 @@ fun externalHttps(value: String): URI {
     val field: String? = null, val location: String? = null, val site: String? = null,
     val backend: String? = null, val logo: String? = null,
     /** Agent sign-in requests: the login profile to sign in (or give keys), when it isn't the computer's own login. */
-    val loginProfile: String? = null) {
+    val loginProfile: String? = null,
+    /** Folder trust requests: the folder the agent refused to start in until it's trusted. */
+    val folder: String? = null) {
     val canConnect: Boolean get() = status == "pending" && when (kind) {
         "login", "secret" -> true
         "agent" -> !backend.isNullOrBlank()
+        "folderTrust" -> !folder.isNullOrBlank()
         "app" -> !toolkit.isNullOrBlank()
         "connection" -> !connectorId.isNullOrBlank() || !registryName.isNullOrBlank()
         else -> false
@@ -129,7 +132,7 @@ class AppConnectionSession(parent: CoroutineScope, private val transport: AppCon
                     }
                     if (receive(response)) return@withTimeoutOrNull true
                 }
-                @Suppress("UNREACHABLE_CODE") false
+                @Suppress("UNREACHABLE_CODE") false // The loop only leaves by return; the compiler still wants the block to end in a value.
             }
             if (completed == null) mutableState.update { it.copy(error = "Timed out waiting for sign-in. Check installed apps before trying again.") }
         }

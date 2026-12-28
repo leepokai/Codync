@@ -19,6 +19,7 @@ export function validate(p: SSHProfile): string | null {
     let ok = false
     try {
       ok = isAbsoluteKeyPath(p.identityFile) && statSync(p.identityFile).isFile()
+    // eslint-disable-next-line no-restricted-syntax -- a missing or unreadable key file leaves ok false
     } catch {}
     if (!ok) return "The key file doesn't exist."
   }

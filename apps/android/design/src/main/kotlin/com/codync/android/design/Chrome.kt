@@ -37,6 +37,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -63,10 +67,20 @@ import kotlin.math.roundToInt
     }
 }
 
+/** How tall a [ScreenHeader] is. */
+val SCREEN_HEADER_HEIGHT = 52.dp
+
 /** A full screen's top bar: leading, centered title, trailing. */
 @Composable fun ScreenHeader(leading: @Composable RowScope.() -> Unit = {}, title: @Composable () -> Unit = {},
-    trailing: @Composable RowScope.() -> Unit = {}) {
-    Box(Modifier.fillMaxWidth().height(52.dp).background(Palette.background).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+    trailing: @Composable RowScope.() -> Unit = {}) = HeaderBar(Palette.background, leading, title, trailing)
+
+/** A [ScreenHeader] with no fill, floating over content that scrolls under it (a `ScrollEdge` keeps it legible). */
+@Composable fun FloatingScreenHeader(leading: @Composable RowScope.() -> Unit = {}, title: @Composable () -> Unit = {},
+    trailing: @Composable RowScope.() -> Unit = {}) = HeaderBar(Color.Transparent, leading, title, trailing)
+
+@Composable private fun HeaderBar(fill: Color, leading: @Composable RowScope.() -> Unit, title: @Composable () -> Unit,
+    trailing: @Composable RowScope.() -> Unit) {
+    Box(Modifier.fillMaxWidth().height(SCREEN_HEADER_HEIGHT).background(fill).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.semantics(mergeDescendants = true) { heading() }) { title() }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             leading()
@@ -102,21 +116,33 @@ import kotlin.math.roundToInt
     else ModalHeader({ heading() }, trailing)
 }
 
-/** One tab of the system tab bar. */
-class TabItem<T>(val value: T, val title: String, val systemImage: String, val iconSize: Dp = 28.dp)
+/** A tab's dot at its icon's corner, no number (iOS: `tabDot`, the tab badge's `●` on a clear badge): its [color], what TalkBack says
+ *  ([label], translated) and what UI tests find it by ([tag]). */
+class TabDot(val color: Color, val label: String, val tag: String)
+
+/** One tab of the system tab bar; [dot] shows at its icon's corner, none when all is seen. */
+class TabItem<T>(val value: T, val title: String, val systemImage: String, val dot: TabDot? = null)
 
 /** The iOS 26 tab bar: a floating glass capsule whose selection pill slides between tabs. */
 @Composable fun <T> GlassTabBar(selection: T, tabs: List<TabItem<T>>, select: (T) -> Unit, modifier: Modifier = Modifier) {
     val index = tabs.indexOfFirst { it.value == selection }.coerceAtLeast(0)
-    val pill by animateDpAsState(TAB_WIDTH * index, Motion.layout(), label = "Tab selection")
-    Box(modifier.glass(Capsule()).padding(4.dp)) {
-        Box(Modifier.offset(x = pill).size(TAB_WIDTH, 54.dp).clip(Capsule()).background(Palette.text.copy(alpha = 0.07f)))
+    BoxWithConstraints(modifier.glass(Capsule()).padding(4.dp)) {
+        // A narrow window shares its width among the tabs.
+        val width = minOf(TAB_WIDTH, maxWidth / tabs.size)
+        val pill by animateDpAsState(width * index, Motion.layout(), label = "Tab selection")
+        Box(Modifier.offset(x = pill).size(width, 54.dp).clip(Capsule()).background(Palette.text.copy(alpha = 0.07f)))
         Row {
             for (tab in tabs) {
                 val on = tab.value == selection
-                Column(Modifier.size(TAB_WIDTH, 54.dp).clip(Capsule()).selectable(on, role = Role.Tab) { select(tab.value) },
+                Column(Modifier.size(width, 54.dp).clip(Capsule()).selectable(on, role = Role.Tab) { select(tab.value) },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Symbol(tab.systemImage, size = tab.iconSize, height = 28.dp, tint = Palette.text)
+                    Box {
+                        Symbol(tab.systemImage, size = 28.dp, tint = Palette.text)
+                        tab.dot?.let { dot ->
+                            Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = 1.dp).size(TAB_DOT).clip(CircleShape).background(dot.color)
+                                .semantics { contentDescription = dot.label; testTagsAsResourceId = true }.testTag(dot.tag))
+                        }
+                    }
                     Text(tr(tab.title), style = Type.system(10f).medium, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -124,14 +150,19 @@ class TabItem<T>(val value: T, val title: String, val systemImage: String, val i
     }
 }
 
-private val TAB_WIDTH = 90.dp
+private val TAB_WIDTH = 82.dp
+
+/** A tab's dot: small, at its icon's corner without covering it (docs/design/notification-dots.md). */
+private val TAB_DOT = 8.dp
 
 /**
  * `NavigationStack`: the top screen slides in from the right over the one below, which drifts
  * left and dims; the system back gesture drags it away like the iOS edge swipe.
  */
-@Composable fun <T : Any> NavStack(stack: List<T>, key: (T) -> Any, pop: () -> Unit, modifier: Modifier = Modifier,
+@Composable fun <T : Any> NavStack(pages: List<T>, key: (T) -> Any, pop: () -> Unit, modifier: Modifier = Modifier,
     content: @Composable (T) -> Unit) {
+    // Two pages under one key would take the same keyed slot and saved state, which Compose refuses.
+    val stack = onePerKey(pages, key)
     val holder = rememberSaveableStateHolder()
     var shown by remember { mutableStateOf(stack) }
     val away = remember { Animatable(0f) }
@@ -157,19 +188,29 @@ private val TAB_WIDTH = 90.dp
     }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val width = with(LocalDensity.current) { maxWidth.toPx() }
-        val below = shown.getOrNull(shown.size - 2)
-        if (below != null && away.value > 0f) Box(Modifier.fillMaxSize()
-            .offset { IntOffset((-0.3f * width * (1f - away.value)).roundToInt(), 0) }) {
-            holder.SaveableStateProvider(key(below)) { content(below) }
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.12f * (1f - away.value))))
-        }
         val top = shown.lastOrNull() ?: return@BoxWithConstraints
-        Box(Modifier.fillMaxSize().offset { IntOffset((width * away.value).roundToInt(), 0) }
-            .graphicsLayer { shadowElevation = if (away.value > 0f) 16f else 0f }) {
-            holder.SaveableStateProvider(key(top)) { content(top) }
+        val below = shown.getOrNull(shown.size - 2)?.takeIf { away.value > 0f }
+        // One keyed slot per page: once the top page has slid away, the page under it becomes the top in the same
+        // composition, its state kept (in two separate slots it was composed anew before the old one saved its state,
+        // and a list lost its open search on Back).
+        for (page in listOfNotNull(below, top)) androidx.compose.runtime.key(key(page)) {
+            val under = page != top
+            Box(Modifier.fillMaxSize()
+                .offset { IntOffset(if (under) (-0.3f * width * (1f - away.value)).roundToInt() else (width * away.value).roundToInt(), 0) }
+                .graphicsLayer { shadowElevation = if (!under && away.value > 0f) 16f else 0f }) {
+                holder.SaveableStateProvider(key(page)) { content(page) }
+                if (under) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.12f * (1f - away.value))))
+            }
         }
     }
 }
+
+/** [pages] with one page per key: a page whose key comes again goes back to that place, as Back would return there. */
+internal fun <T> onePerKey(pages: List<T>, key: (T) -> Any): List<T> =
+    pages.fold(emptyList()) { kept, page ->
+        val at = kept.indexOfFirst { key(it) == key(page) }
+        if (at >= 0) kept.take(at) + page else kept + page
+    }
 
 /** A tappable row that dims while pressed (`Button { } .buttonStyle(.plain)`). */
 @Composable fun Modifier.plainButton(enabled: Boolean = true, role: Role = Role.Button, action: () -> Unit): Modifier {
@@ -177,6 +218,6 @@ private val TAB_WIDTH = 90.dp
     return clickable(source, null, enabled = enabled, role = role, onClick = action).graphicsLayer { alpha = if (pressed) 0.6f else 1f }
 }
 
-/** A quiet "Beta" pill beside a feature still in beta (Network, Codync Cloud; iOS `BetaTag`). */
+/** A quiet "Beta" pill beside a feature still in beta (iOS `BetaTag`). */
 @Composable fun BetaTag() = Text(tr("Beta"), style = Type.caption.semibold, color = Palette.secondary,
     modifier = Modifier.clip(Capsule()).background(Palette.bubbleAgent).padding(horizontal = 7.dp, vertical = 2.dp))

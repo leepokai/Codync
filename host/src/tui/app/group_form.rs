@@ -12,6 +12,7 @@ impl App {
             name: Editor::default(),
             about: Editor::default(),
             members: vec![],
+            limits: std::collections::BTreeMap::new(),
             field: GroupField::Bots,
             cursor: 0,
             error: None,
@@ -35,18 +36,25 @@ impl App {
     pub(super) fn group_key(&mut self, mut g: GroupForm, k: KeyEvent) -> Option<Overlay> {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let n = self.group_candidates(&g.members).len();
-        let about = g.group_id.is_some();
         match k.code {
             KeyCode::Esc => return None,
             KeyCode::Enter => self.save_group(&mut g),
             KeyCode::Char('s') if ctrl => self.save_group(&mut g),
-            KeyCode::Tab => g.field = g.field.next(about),
-            KeyCode::BackTab => g.field = g.field.prev(about),
-            KeyCode::Down if g.field != GroupField::Bots => g.field = g.field.next(about),
+            KeyCode::Tab => g.field = g.step(1),
+            KeyCode::BackTab => g.field = g.step(-1),
+            KeyCode::Down if g.field != GroupField::Bots => g.field = g.step(1),
             KeyCode::Down => g.cursor = (g.cursor + 1).min(n.saturating_sub(1)),
-            KeyCode::Up if g.field == GroupField::About => g.field = GroupField::Name,
-            KeyCode::Up if g.field == GroupField::Bots && g.cursor == 0 => g.field = g.field.prev(about),
-            KeyCode::Up if g.field == GroupField::Bots => g.cursor -= 1,
+            KeyCode::Up if g.field == GroupField::Name => {}
+            KeyCode::Up if g.field != GroupField::Bots || g.cursor == 0 => g.field = g.step(-1),
+            KeyCode::Up => g.cursor -= 1,
+            // A limit: space on or off, ←→ its number while it's on.
+            KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right if matches!(g.field, GroupField::Limit(_)) => {
+                let GroupField::Limit(key) = g.field else { unreachable!("matched above") };
+                if let Some(l) = g.limits.get_mut(&key) {
+                    let d = if k.code == KeyCode::Left { -1 } else { 1 };
+                    *l = super::pressed(key.scale(), *l, k.code == KeyCode::Char(' '), d);
+                }
+            }
             KeyCode::Char(' ') if g.field == GroupField::Bots => {
                 let id = self.group_candidates(&g.members).get(g.cursor).map(|b| b.id.clone());
                 if let Some(id) = id {
@@ -84,6 +92,9 @@ impl App {
         g.error = None;
         if let Some(id) = &g.group_id {
             body["id"] = id.clone().into();
+            if !g.limits.is_empty() {
+                body["limits"] = json!(g.limits);
+            }
             self.call("updateBot", body, After::Saved);
         } else {
             body["id"] = "".into();
@@ -126,5 +137,42 @@ mod tests {
             fields.push(g.field);
         }
         assert_eq!(fields, [GroupField::About, b, n]);
+    }
+
+    #[test]
+    fn an_edited_groups_limits_turn_on_and_step_within_their_scale() {
+        let mut app = test_app();
+        let limits = json!({"groupRounds": {"on": false, "at": 3}, "groupReplies": {"on": false, "at": 10}, "waitingTasks": {"on": false, "at": 20}});
+        let group = json!({"id": "g", "kind": "group", "name": "Team", "members": [], "limits": limits});
+        app.bots.insert("g".into(), Bot::parse(&group).expect("a group"));
+        app.selected = Some("g".into());
+        app.edit_bot();
+        let Some(Overlay::Group(mut g)) = app.overlays.pop() else { panic!("the group editor opens") };
+        let rounds = GroupField::Limit(crate::store::LimitKey::GroupRounds);
+        assert_eq!(
+            g.fields(),
+            [
+                GroupField::Name,
+                GroupField::About,
+                rounds,
+                GroupField::Limit(crate::store::LimitKey::GroupReplies),
+                GroupField::Bots
+            ],
+            "only a group's own limits"
+        );
+        g.field = rounds;
+        let mut press = |g, code| match app.group_key(g, KeyEvent::from(code)) {
+            Some(Overlay::Group(g)) => g,
+            _ => panic!("stays open"),
+        };
+        let g = press(g, KeyCode::Right);
+        assert!(!g.limits[&crate::store::LimitKey::GroupRounds].on, "off, the arrows leave it alone");
+        let g = press(g, KeyCode::Char(' '));
+        let g = (0..20).fold(g, |g, _| press(g, KeyCode::Right));
+        assert_eq!(
+            g.limits[&crate::store::LimitKey::GroupRounds],
+            crate::store::Limit { on: true, at: 10 },
+            "stops at the top"
+        );
     }
 }

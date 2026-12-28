@@ -1,10 +1,8 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { createPortal } from 'react-dom'
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { CharacterAvatar } from '../../components/Avatar'
 import { RowLabel, Switch } from '../../components/Controls'
-import { useEscape, usePresence } from '../../components/Overlay'
-import { anchorPlacement } from '../../components/Menu'
 import { VStack } from '../../components/Stack'
+import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { AVATAR_COLORS, AVATAR_SHAPES } from '../../lib/theme'
 import './bots.css'
@@ -21,12 +19,18 @@ export function Field({ label, detail, children }: { label: string; detail?: str
 }
 
 /** An on/off row: title and a short note, the switch on the right. */
-export function SwitchRow({ title, detail, on, onChange }: { title: string; detail?: string | null; on: boolean; onChange: (on: boolean) => void }) {
+export function SwitchRow({ title, detail, on, disabled = false, onChange }: { title: string; detail?: string | null; on: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
   return (
-    <Switch on={on} onChange={onChange}>
+    <Switch on={on} disabled={disabled} onChange={onChange}>
       <RowLabel label={title} detail={detail} />
     </Switch>
   )
+}
+
+/** Names a group of rows inside a card. */
+export function GroupLabel({ title }: { title: string }) {
+  const tr = useTr()
+  return <Text as="div" size="footnote" weight="semibold" tone="secondary">{tr(title)}</Text>
 }
 
 /** A multi-line field that grows with its text between `minRows` and `maxRows` (`axis: .vertical`). */
@@ -76,22 +80,3 @@ export function AvatarPicker({ shape, color, onShape, onColor }: { shape: string
   )
 }
 
-/** A floating panel next to `anchor` that a click anywhere else closes (kit `AnchoredPanel`). */
-export function AnchoredPanel({ open, onClose, anchor, children }: { open: boolean; onClose: () => void; anchor: RefObject<HTMLElement | null>; children: ReactNode }) {
-  const { mounted, shown } = usePresence(open, 120)
-  const [rect, setRect] = useState<DOMRect | null>(null)
-  const layer = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    if (open && anchor.current) setRect(anchor.current.getBoundingClientRect())
-  }, [open, anchor])
-  useEscape(open, onClose, layer)
-  if (!mounted || !rect) return null
-  return createPortal(
-    <div ref={layer} className={`anchored ${shown ? 'shown' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="anchored-panel" style={anchorPlacement(rect).style}>
-        {children}
-      </div>
-    </div>,
-    document.body,
-  )
-}

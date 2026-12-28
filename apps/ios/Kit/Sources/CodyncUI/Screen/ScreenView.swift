@@ -34,19 +34,26 @@ public struct ScreenView: View {
     }
 
     private var screen: ScreenState? { model.screen }
-    private var agent: Bot? { screen?.agentBot.flatMap { model.bots[$0] } }
+    /// Who is using the computer: a bot here, or another computer's ("lead on laptop").
+    private var agentName: String? { screen?.agentShown { model.bots[$0]?.name } }
     /// The idle pause counts while the picture is live and the app in front.
     private var idleCounts: Bool { session?.phase == .live && scenePhase == .active }
+    /// The key row, shown with the keyboard while in control.
+    private var keysShown: Bool { keyboard && interactive }
 
     public var body: some View {
         ZStack {
+            // Orientation from the whole window: the view itself shrinks with the keyboard, which on a small
+            // phone would read as landscape.
             Color.black.ignoresSafeArea()
+                .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width } action: { portrait = $0 }
             if let session, let display, screen?.available == true {
                 ScreenCanvasView(session: session, display: display, mode: mode, interactive: interactive,
                                  keyboard: keyboard, armed: $armed, zoomed: $zoomed, resetToken: resetToken)
-                    .ignoresSafeArea(.container)
-                    // Portrait: the screen moves above the keyboard. Landscape: the keyboard
-                    // overlays it, since shrinking there would leave the screen too small.
+                    // Portrait with the keys up: the screen fits above them and the keyboard. Otherwise it
+                    // fills the window; in landscape the keys and keyboard overlay it, since shrinking there
+                    // would leave the screen too small.
+                    .ignoresSafeArea(.container, edges: portrait && keysShown ? [] : .all)
                     .ignoresSafeArea(portrait ? [] : .keyboard)
                 status(session)
             } else if ScreenNotice(model) == nil, let prompt = ScreenNotice(pause) {
@@ -56,9 +63,8 @@ public struct ScreenView: View {
             }
         }
         .overlay(alignment: .top) { topBar }
-        .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width } action: { portrait = $0 }
         .safeAreaInset(edge: .bottom) {
-            if keyboard && interactive {
+            if keysShown {
                 ModifierBar(armed: $armed) { session?.send(["type": "key", "key": $0, "modifiers": armed]); armed = [] }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -133,8 +139,8 @@ public struct ScreenView: View {
     private var topBar: some View {
         HStack(spacing: 8) {
             OverlayButton("Close", "xmark") { if let close { close() } else { dismiss() } }
-            if let agent, !interactive {
-                AgentAtScreen(name: agent.name).transition(.opacity)
+            if let agentName, !interactive {
+                AgentAtScreen(name: agentName).transition(.opacity)
             }
             Spacer()
             // Allow an explicit rotation even when the user has enabled iOS rotation lock.

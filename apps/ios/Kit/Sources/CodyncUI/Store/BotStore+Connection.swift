@@ -10,6 +10,8 @@ extension BotStore {
         isActive = false
         stopTransport()
         saveCache()
+        // The account's files may be erased next (account switched, Start over): no write of this store lands after.
+        BackgroundWrite.flush()
         retired = true
         fileDownloads.retire()
         for call in calls { call.end() }
@@ -20,6 +22,7 @@ extension BotStore {
         onUsageChanged = nil
         onSent = nil
         onRosterChanged = nil
+        onBotDeleted = nil
         onComputerChanged = nil
         client = nil
         selection = nil
@@ -135,6 +138,7 @@ extension BotStore {
             guard !Task.isCancelled, !retired else { return }
             switch state {
             case let .ready(route):
+                if refusal != nil { Motion.animate { refusal = nil } }
                 setHostRoute(route)
                 if eventsTask == nil {
                     if connection != .online { setConnection(.connecting) }
@@ -148,9 +152,9 @@ extension BotStore {
             case .connecting:
                 stopEvents()
                 setConnection(.connecting)
-            case let .hostOffline(lastSeen):
+            case let .hostOffline(lastSeen, waking):
                 stopEvents()
-                setConnection(.computerOffline(lastSeen: lastSeen))
+                setConnection(.computerOffline(lastSeen: lastSeen, waking: waking))
                 if let remote = transport as? any RemoteTransport {
                     Task { [weak self] in await self?.reconcileQueued(remote) }
                 }
@@ -160,8 +164,20 @@ extension BotStore {
             case let .failed(message):
                 stopEvents()
                 setConnection(.offline(message))
+            case let .refused(mismatch):
+                stopEvents()
+                noteRefusal(mismatch)
             }
         }
+    }
+
+    /// The update notice (`mismatch`) shows instead of a connection problem; sync stays stopped until it connects.
+    private func noteRefusal(_ mismatch: VersionMismatch) {
+        if mismatch != refusal {
+            Motion.animate { refusal = mismatch }
+            Analytics.shared.capture(.channelVersionRefused(needs: .init(mismatch)))
+        }
+        setConnection(.offline(HostError.versionRefused(mismatch).localizedDescription))
     }
 
     /// Connection changes animate wherever they show (banners, headers, captions, rows).

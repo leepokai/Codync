@@ -93,11 +93,18 @@ export function oneOf<T extends string>(b: Body, key: string, allowed: readonly 
   return v as T;
 }
 
-/** A base64url field of exactly `len` bytes; returns the original string. */
-export function key(b: Body, name: string, len: number): string {
-  if (!fromB64url(b[name], len)) throw new ApiError("badRequest", `Invalid ${name}`);
+/** A base64url field of exactly `len` bytes (or one of the lengths `len` lists); returns the original string. */
+export function key(b: Body, name: string, len: number | readonly number[]): string {
+  const bytes = fromB64url(b[name]);
+  if (!bytes || !(typeof len === "number" ? [len] : len).includes(bytes.length)) throw new ApiError("badRequest", `Invalid ${name}`);
   return b[name] as string;
 }
+
+/**
+ * A host's mailbox key (`boxKey`, remote-relay.md §1): X-Wing (1216 bytes) from host 2.58.1, X25519 (32 bytes) before
+ * it. The cloud keeps serving those older hosts; it only stores the key and never seals with it.
+ */
+export const BOX_KEY_LENGTHS = [32, 1216] as const;
 
 // ---- auth ----
 
@@ -107,15 +114,19 @@ interface User {
   createdAt: number;
 }
 
+/** Whether a deleted account's row loses its email. */
+export const forgetsDeletedEmail = (env: Env) => env.FORGET_DELETED_EMAIL === "1";
+
 export async function user(c: Ctx): Promise<User> {
   const clerk = await verifyClerk(c.req, c.env);
   if (!clerk) throw new ApiError("unauthenticated");
+  // A deleted user's session token verifies until it expires: it must not put the email back.
   const row = await c.env.DB.prepare(
     `INSERT INTO accounts(user_id, email, created_at) VALUES (?1, ?2, ?3)
-     ON CONFLICT(user_id) DO UPDATE SET email = COALESCE(excluded.email, accounts.email)
+     ON CONFLICT(user_id) DO UPDATE SET email = IIF(?4 AND accounts.status = 'deleted', NULL, COALESCE(excluded.email, accounts.email))
      RETURNING status, email, created_at`,
   )
-    .bind(clerk.userId, clerk.email, c.now)
+    .bind(clerk.userId, clerk.email, c.now, forgetsDeletedEmail(c.env))
     .first<{ status: string; email: string | null; created_at: number }>();
   if (!row || row.status === "deleted") throw new ApiError("accountDeleted");
   return { userId: clerk.userId, email: row.email, createdAt: row.created_at };

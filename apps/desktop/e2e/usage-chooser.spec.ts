@@ -1,24 +1,21 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, attach } from './sandbox.ts'
+import { api, attach, openPage, withUsageShown } from './sandbox.ts'
 
 type Usage = { providers: { id: string }[]; services: { id: string; name: string; shown: boolean }[] }
 
 async function openChooser(page: Page) {
-  await page.reload() // A settings window left open would cover the account button.
-  await page.locator('.sidebar-account').click()
-  await page.locator('.account-panel').getByText('Usage', { exact: true }).click()
+  await openPage(page, 'Usage')
   await page.getByRole('button', { name: 'Choose and arrange' }).first().click()
 }
 
-test('Settings > Usage chooses which agents show, and the host keeps the choice', async () => {
+test('The Usage page chooses which agents show, and the host keeps the choice', async () => {
   const { browser, page } = await attach()
   const usage = () => api<Usage>(page, 'usage', {})
   const { services } = await usage()
   const service = services.find((s) => s.id === 'cursor') ?? services[0]
   test.skip(!service, 'no agent on this computer can report its usage')
-  const shownAtStart = service.shown
+  const restore = await withUsageShown(page, service.id, false)
   try {
-    await api(page, 'setUsageShown', { id: service.id, shown: false })
     await openChooser(page)
     const row = page.locator('.settings-usage-chooser').getByRole('switch', { name: service.name })
     await expect(row).toHaveAttribute('aria-checked', 'false')
@@ -33,13 +30,13 @@ test('Settings > Usage chooses which agents show, and the host keeps the choice'
     expect(after.services.find((s) => s.id === service.id)?.shown).toBe(false)
     expect(after.providers.some((p) => p.id === service.id)).toBe(false)
   } finally {
-    await api(page, 'setUsageShown', { id: service.id, shown: shownAtStart }).catch(() => {})
+    await restore().catch(() => {})
     await page.reload().catch(() => {}) // Closes Settings, which would cover the next spec's window.
     await browser.close()
   }
 })
 
-test('dragging an agent in Settings > Usage changes its order, and the host keeps it', async () => {
+test('dragging an agent on the Usage page changes its order, and the host keeps it', async () => {
   const { browser, page } = await attach()
   const order = async () => (await api<Usage>(page, 'usage', {})).services.map((s) => s.id)
   const before = await order()
@@ -73,7 +70,7 @@ test('dragging an agent in Settings > Usage changes its order, and the host keep
 
 // Guards the row staying where it was moved and the order the moves end on. It can't tell the order they reach the
 // host in (latest-only.test.ts does), and the first answer can land before the second press.
-test('two quick moves in Settings > Usage end on the second, and the row stays there', async () => {
+test('two quick moves on the Usage page end on the second, and the row stays there', async () => {
   const { browser, page } = await attach()
   const order = async () => (await api<Usage>(page, 'usage', {})).services.map((s) => s.id)
   const before = await order()

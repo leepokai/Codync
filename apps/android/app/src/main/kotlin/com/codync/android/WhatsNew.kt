@@ -44,11 +44,15 @@ internal object WhatsNew {
     /** Until it's closed. */
     var isPresented by mutableStateOf(false)
 
-    /** After `Analytics.start`, whose onboarding record says whether this phone was set up before. */
-    fun start(context: Context) {
+    /**
+     * After `Analytics.start`, whose onboarding record says whether this phone was set up before. [seen]: this launch's
+     * own last seen version (the launch intent's `whatsNewSeen` extra, as the iPhone's `-whatsNewSeen` argument), for
+     * this launch only.
+     */
+    fun start(context: Context, seen: String? = null) {
         if (run != null) return
         val prefs = context.getSharedPreferences("codync-whats-new", Context.MODE_PRIVATE)
-        val started = WhatsNewRun(bundled(context), prefs.getString(SEEN, null), BuildConfig.VERSION_NAME, Analytics.onboarded,
+        val started = WhatsNewRun(bundled(context), seen ?: prefs.getString(SEEN, null), BuildConfig.VERSION_NAME, Analytics.onboarded,
             save = { prefs.edit().putString(SEEN, it).apply() }, capture = { Analytics.capture(AnalyticsEvent.WhatsNewShown) })
         run = started
         isPresented = started.due.isNotEmpty()

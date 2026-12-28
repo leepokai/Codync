@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { artifactFrameURL, artifactQuote, followsUser, hasLibrary, isArtifactURL, isArtifactViewer, readArtifactHTML, type Artifact } from './artifacts.ts'
+import { artifactFrameURL, artifactQuote, followsUser, isArtifactURL, isArtifactViewer, readArtifactHTML, type Artifact } from './artifacts.ts'
+import * as artifacts from './artifacts.ts'
 import { FILE_CHUNK_SIZE } from './files.ts'
 
 function version(text: string, updatedAt: number) {
@@ -38,12 +39,9 @@ test('HTML that fails its digest is refused', async () => {
   await assert.rejects(readArtifactHTML(read), /integrity/)
 })
 
-test('the Library needs a host that has it, and only a card takes messages about its artifact', () => {
-  assert.equal(hasLibrary('2.25.0'), true)
-  assert.equal(hasLibrary('2.24.3'), false)
-  assert.equal(hasLibrary(undefined), false)
+test('only a card takes messages about its artifact', () => {
   const { artifact } = version('x', 1)
-  assert.equal(artifactQuote(artifact), null, 'a routine published it')
+  assert.equal(artifactQuote(artifact), null, 'a group chat or another bot published it')
   assert.deepEqual(artifactQuote({ ...artifact, entryId: 'e' }), { id: 'e', author: 'b', text: 'Artifact: Report', artifact: 'a' })
 })
 
@@ -60,4 +58,29 @@ test('an artifact opens only what the user just followed in its viewer', () => {
   assert.equal(followsUser(900, 1_000, 1_100), false, 'a redirect on load right after the click that opened the viewer')
   assert.equal(followsUser(1_500, 1_000, 3_000), false, 'a script acting long after the last click')
   assert.equal(followsUser(0, 0, 10), false, 'no input yet')
+})
+
+const viewed = (html: string) => new TextDecoder().decode(artifacts.underViewerHeader(new TextEncoder().encode(html)))
+const INSET_STYLE = '<style>html{margin-top:60px!important;scroll-padding-top:60px}</style><script>'
+
+test("the viewer's artifact starts below its header, keeping its doctype first", () => {
+  const page = viewed('\uFEFF <!DOCTYPE html>\n<html><body><h1>Top</h1></body></html>')
+  assert.ok(page.startsWith(` <!DOCTYPE html>${INSET_STYLE}`))
+  assert.ok(page.endsWith('</script>\n<html><body><h1>Top</h1></body></html>'))
+})
+
+test("the viewer's artifact keeps the comments before its doctype ahead of the inset", () => {
+  const page = viewed('<!-- report -->\n<!doctype html><h1>Top</h1>')
+  assert.ok(page.startsWith(`<!-- report -->\n<!doctype html>${INSET_STYLE}`))
+  assert.ok(page.endsWith('</script><h1>Top</h1>'))
+})
+
+test("the viewer's artifact without a doctype gets the inset first", () => {
+  const page = viewed('<h1>Weekly report</h1>')
+  assert.ok(page.startsWith(INSET_STYLE))
+  assert.ok(page.endsWith('</script><h1>Weekly report</h1>'))
+})
+
+test("the viewer's script moves what the page pins to its top by the header's height", () => {
+  assert.match(viewed(''), /const inset = '60px'/)
 })

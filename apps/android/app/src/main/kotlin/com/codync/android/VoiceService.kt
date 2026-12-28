@@ -57,7 +57,7 @@ class VoiceService : Service() {
             NotificationChannel(CHANNEL, "Voice chat", NotificationManager.IMPORTANCE_LOW))
     }
     override fun onBind(intent: Intent?): IBinder? = null
-    @Suppress("DEPRECATION") override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    @Suppress("DEPRECATION") override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int { // isSpeakerphoneOn is saved so the call can put back the route it found; Android 12+ also saves communicationDevice.
         val id = intent?.getStringExtra(ID)
         if (intent?.action == START) {
             val request = pending?.takeIf { it.id == id }
@@ -103,7 +103,7 @@ class VoiceService : Service() {
         } else if (session == null) stopSelf(startId)
         return START_NOT_STICKY
     }
-    @Suppress("DEPRECATION") private fun chooseRoute() {
+    @Suppress("DEPRECATION") private fun chooseRoute() { // Before Android 12 the speaker and Bluetooth SCO calls are the only way to route call audio.
         if (previousMode == null || store?.state?.value?.voice?.id != callId) return
         if (Build.VERSION.SDK_INT >= 31) {
             val available = manager.availableCommunicationDevices
@@ -175,7 +175,7 @@ class VoiceService : Service() {
         }
         stopForeground(STOP_FOREGROUND_REMOVE); super.onDestroy()
     }
-    @Suppress("DEPRECATION") private fun releaseRoute() {
+    @Suppress("DEPRECATION") private fun releaseRoute() { // Before Android 12 the speaker and Bluetooth SCO calls are the only way to route call audio.
         focus?.let { manager.abandonAudioFocusRequest(it) }; focus = null
         if (previousMode != null && manager.mode == AudioManager.MODE_IN_COMMUNICATION) {
             if (Build.VERSION.SDK_INT >= 31) {

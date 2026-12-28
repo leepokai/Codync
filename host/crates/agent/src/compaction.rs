@@ -1,0 +1,35 @@
+//! How an agent summarizes its session when its app asks: ACP has no method for it (only the `usage_update` and
+//! `compaction_update` notifications), so an agent that can lists a `/` command (`available_commands_update`), and a
+//! prompt of that command runs it.
+
+/// The names agents list the command under, by preference: `compact` (OpenCode, pi, oh-my-pi, Copilot CLI, Mistral
+/// Vibe, Goose, `CodeBuddy`, Grok Build), then `compress` (Qwen Code, Hermes), then `summarize`. Gemini CLI's `/compress`
+/// works only in its terminal: over ACP it isn't listed, and the model would get it as plain text.
+const NAMES: [&str; 3] = ["compact", "compress", "summarize"];
+
+/// Agents that run a compaction command they leave out of their list: Kilo handles `/compact` (checked on 7.8.32).
+const UNLISTED: [(&str, &str); 1] = [("kilo", "compact")];
+
+/// The prompt that makes `agent` (its id) compact its session, from the names of the commands it lists (with or
+/// without the leading `/`); none when it has none of them.
+pub fn command<'a>(agent: &str, listed: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let listed: Vec<&str> = listed.into_iter().map(|n| n.trim().trim_start_matches('/')).collect();
+    NAMES
+        .into_iter()
+        .find(|name| listed.contains(name))
+        .or_else(|| UNLISTED.iter().find(|(id, _)| *id == agent).map(|&(_, name)| name))
+        .map(|name| format!("/{name}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_agents_own_name_for_compaction_is_found() {
+        assert_eq!(command("qwen-code", ["model", "compress", "summarize"]).as_deref(), Some("/compress"));
+        assert_eq!(command("opencode", ["/compact", "summarize"]).as_deref(), Some("/compact"), "the usual name first");
+        assert_eq!(command("kilo", ["model"]).as_deref(), Some("/compact"), "runs it without listing it");
+        assert_eq!(command("gemini", ["about", "init"]), None, "an agent that can't compact on request");
+    }
+}

@@ -1,32 +1,38 @@
 //! The models an agent offers, read from a session it opens for that alone.
 
-use super::{Started, probe_dir, start, text};
+use super::{Started, agent::start_for_models, probe_dir};
 use crate::LockExt;
-use crate::agent::acp::Incoming;
-use crate::hub::Hub;
-use crate::store::Store;
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
+use codync_agent::acp::Incoming;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::OnceCell;
 
-/// Model lists being fetched, by agent: a settings screen asks for one from several places at once (the model
-/// picker, Approvals), and each would otherwise start the agent. An ask after one came fetches afresh.
+type InFlightKey = (String, Option<String>);
+
+/// Model lists being fetched, by agent and login profile: a settings screen asks for one from several places at once
+/// (the model picker, Permissions), and each would otherwise start the agent. An ask after one came fetches afresh.
 #[derive(Default)]
-pub struct InFlight(Mutex<HashMap<String, Slot>>);
+pub struct InFlight(Mutex<HashMap<InFlightKey, Slot>>);
 
 /// One fetch's answer, for every ask that came while it ran (a failure as its text).
 type Slot = Arc<OnceCell<Result<Value, String>>>;
 
 impl InFlight {
-    async fn get(&self, agent: &str, fetch: impl Future<Output = Result<Value>>) -> Result<Value> {
-        let slot = self.0.locked().entry(agent.to_owned()).or_default().clone();
+    pub(crate) async fn get(
+        &self,
+        backend: &str,
+        login_profile: Option<&str>,
+        fetch: impl Future<Output = Result<Value>>,
+    ) -> Result<Value> {
+        let key = (backend.to_owned(), login_profile.map(str::to_owned));
+        let slot = self.0.locked().entry(key.clone()).or_default().clone();
         let answer = slot
             .get_or_init(|| async {
                 let answer = fetch.await.map_err(|e| format!("{e:#}"));
-                self.0.locked().remove(agent);
+                self.0.locked().remove(&key);
                 answer
             })
             .await;
@@ -34,15 +40,25 @@ impl InFlight {
     }
 }
 
-/// [`models`], shared with the asks for the same agent meanwhile.
-pub async fn shared_models(hub: &Hub, backend: &str) -> Result<Value> {
-    hub.model_lists.get(backend, models(&hub.store, backend)).await
+/// The agent gave no list within the minute it has (`model_list_fetched`'s `timed_out`).
+#[derive(Debug)]
+pub struct TimedOut;
+
+impl std::fmt::Display for TimedOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the agent's model list timed out")
+    }
 }
 
+impl std::error::Error for TimedOut {}
+
 /// Discover the agent's advertised models in an isolated, prompt-free session.
-/// This uses the same credentials as actual bot sessions and never reads project files.
-pub async fn models(store: &Store, backend: &str) -> Result<Value> {
-    let Started { acp, mut inbox, .. } = start(store, backend).await?;
+/// This uses the same credentials as actual bot sessions and never reads project files, and doesn't install the agent.
+pub async fn models(hub: &crate::hub::Hub, backend: &str, login_profile: Option<&str>) -> Result<Value> {
+    let login_profile = login_profile.filter(|s| !s.is_empty());
+    let running = crate::agent::login_profiles::hold(&hub.store, backend, login_profile)?;
+    let Started { acp, mut inbox, report, .. } = start_for_models(&hub.store, backend, login_profile).await?;
+    crate::analytics::agent_server_started(hub, backend, report);
     let result = tokio::time::timeout(Duration::from_mins(1), async {
         let request = acp.request("session/new", json!({"cwd": probe_dir(), "mcpServers": []}));
         tokio::pin!(request);
@@ -50,183 +66,155 @@ pub async fn models(store: &Store, backend: &str) -> Result<Value> {
             tokio::select! {
                 result = &mut request => break result?,
                 incoming = inbox.recv() => match incoming {
-                    Some(Incoming::Request { id, .. }) => {
-                        acp.respond_error(id, -32601, "not supported during model discovery").await?;
+                    Some(Incoming::Request(request)) => {
+                        request.refuse(codync_agent::acp::METHOD_NOT_FOUND, "not supported during model discovery").await?;
                     }
-                    Some(Incoming::Notification { .. }) => {}
+                    Some(Incoming::Notification { .. } | Incoming::Update(_)) => {}
                     Some(Incoming::Closed { .. }) | None => bail!("agent closed during model discovery"),
                 }
             }
         };
-        // Cursor lists each model's options (effort, fast…) only through its own method.
-        let options = if backend == "cursor" {
-            acp.request("cursor/list_available_models", json!({})).await.unwrap_or_default()
-        } else {
-            Value::Null
-        };
-        let mut catalog = model_catalog(&session, &options);
-        catalog["modes"] =
-            crate::agent::modes::Modes::from_session(&session, backend).map_or(json!([]), |m| m.catalog());
-        if backend != "cursor" {
-            discover_options(&acp, &session, &mut catalog).await?;
-        }
-        Ok(catalog)
+        codync_agent::acp::models::catalog(&acp, &session, backend).await
     })
     .await;
     acp.kill().await;
-    result.context("the agent's model list timed out")?
+    drop(running);
+    let mut catalog = result.map_err(|_| TimedOut)??;
+    offer_own_modes(&mut catalog);
+    Ok(catalog)
 }
 
-/// Probe model-dependent settings in the disposable discovery session, never in a bot's session.
-async fn discover_options(acp: &crate::agent::acp::Acp, session: &Value, catalog: &mut Value) -> Result<()> {
-    let Some(sid) = session["sessionId"].as_str() else { return Ok(()) };
-    let Some(config) = model_config(session).and_then(|c| c["id"].as_str()) else { return Ok(()) };
-    let current = catalog["currentModelId"].clone();
-    let Some(models) = catalog["models"].as_array_mut() else { return Ok(()) };
-    for model in models {
-        let response = if model["id"] == current {
-            session.clone()
-        } else {
-            match acp
-                .request(
-                    "session/set_config_option",
-                    json!({"sessionId": sid,
-                "configId": config, "value": model["id"]}),
-                )
-                .await
-            {
-                Ok(response) => response,
-                Err(error) => {
-                    model["options"] = json!([]);
-                    model["optionsError"] = format!("Couldn't load model settings: {error}").into();
-                    continue;
-                }
-            }
-        };
-        model["options"] = json!(reasoning_options(&response));
+/// An agent that lists no modes is offered Codync's two instead, in the same place: Ask (what it asks about waits
+/// for the user) and Approve automatically (`codync_agent::modes::{ASK, APPROVE}`).
+fn offer_own_modes(catalog: &mut Value) {
+    if catalog["modes"].as_array().is_none_or(Vec::is_empty) {
+        catalog["modes"] = own_modes();
     }
-    Ok(())
 }
 
-/// Only reasoning belongs here: permission/mode and Fast mode have their own controls.
-fn reasoning_options(session: &Value) -> Vec<Value> {
-    session["configOptions"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|o| {
-            o["category"] == "thought_level"
-                || (o["category"] != "mode"
-                    && matches!(
-                        o["id"].as_str(),
-                        Some("reasoning_effort" | "reasoning-effort" | "thought_level" | "effort")
-                    ))
-        })
-        .filter_map(parse_select_option)
-        .map(|mut option| {
-            option["kind"] = "reasoning".into();
-            // Inherit/reset has one dedicated control in every client, not a second effort level.
-            if let Some(values) = option["values"].as_array_mut() {
-                values.retain(|v| v["id"] != "default");
-            }
-            option
-        })
-        .collect()
+/// The model list of a bot's own command (`custom`), which only its sessions can tell: no models, and Codync's two
+/// modes, so its Permissions still choose between asking and approving.
+pub fn custom_models() -> Value {
+    json!({"models": [], "modes": own_modes()})
 }
 
-/// IDs are agent-defined: use the category, with legacy conventional IDs as a fallback.
-pub(crate) fn model_config(session: &Value) -> Option<&Value> {
-    let options = session["configOptions"].as_array()?;
-    let is_select = |v: &&Value| v["type"] == "select" || v.get("type").is_none();
-    options
-        .iter()
-        .filter(is_select)
-        .find(|v| v["category"] == "model")
-        .or_else(|| options.iter().filter(is_select).find(|v| v["id"] == "model" || v["id"] == "models"))
-}
-
-/// The model ids the agent lists, in its order.
-pub(crate) fn model_ids(session: &Value) -> Vec<String> {
-    let catalog = model_catalog(session, &Value::Null);
-    catalog["models"].as_array().into_iter().flatten().filter_map(|m| text(&m["id"])).collect()
-}
-
-/// `{models: [{id, name, description, options}], currentModelId, fastMode}`; `options` is
-/// Cursor's `cursor/list_available_models` answer (`Null` for other agents).
-fn model_catalog(session: &Value, options: &Value) -> Value {
-    fn collect(options: &Value, out: &mut Vec<Value>) {
-        for option in options.as_array().into_iter().flatten() {
-            if option["options"].is_array() {
-                collect(&option["options"], out);
-            } else if let Some(id) = text(&option["value"])
-                && !out.iter().any(|v| v["id"] == id)
-            {
-                out.push(json!({"id": id, "name": text(&option["name"]).unwrap_or(id),
-                    "description": text(&option["description"])}));
-            }
-        }
-    }
-    let mut models = Vec::new();
-    let current = if let Some(config) = model_config(session) {
-        collect(&config["options"], &mut models);
-        text(&config["currentValue"])
-    } else {
-        for model in session["models"]["availableModels"].as_array().into_iter().flatten() {
-            if let Some(id) = text(&model["modelId"])
-                && !models.iter().any(|v| v["id"] == id)
-            {
-                models.push(json!({"id": id, "name": text(&model["name"]).unwrap_or(id),
-                    "description": text(&model["description"])}));
-            }
-        }
-        text(&session["models"]["currentModelId"])
-    };
-    let initial_options = reasoning_options(session);
-    for model in &mut models {
-        let own = model_options(options, model["id"].as_str().unwrap_or_default());
-        model["options"] = json!(if options.is_null() { initial_options.clone() } else { own });
-    }
-    json!({"models": models, "currentModelId": current,
-        "defaultModelOptions": true,
-        "fastMode": crate::agent::config::fast_mode_config(session).is_some()})
-}
-
-/// One model's options as `[{id, name, values: [{id, name}], default}]`, from Cursor's
-/// `{models: [{value, configOptions}]}` (ACP select config options).
-fn model_options(options: &Value, model: &str) -> Vec<Value> {
-    let entry = options["models"].as_array().into_iter().flatten().find(|m| m["value"] == model);
-    entry.and_then(|m| m["configOptions"].as_array()).into_iter().flatten().filter_map(parse_select_option).collect()
-}
-
-fn parse_select_option(option: &Value) -> Option<Value> {
-    if option["type"] != "select" {
-        return None;
-    }
-    let id = text(&option["id"])?;
-    let mut values = Vec::new();
-    collect_values(&option["options"], &mut values);
-    if values.is_empty() {
-        return None;
-    }
-    Some(json!({"id": id, "name": text(&option["name"]).unwrap_or(id), "values": values,
-        "default": text(&option["currentValue"])}))
-}
-
-fn collect_values(options: &Value, out: &mut Vec<Value>) {
-    for value in options.as_array().into_iter().flatten() {
-        if value["options"].is_array() {
-            collect_values(&value["options"], out);
-        } else if let Some(id) = text(&value["value"])
-            && !out.iter().any(|v| v["id"] == id)
-        {
-            out.push(json!({"id": id, "name": text(&value["name"]).unwrap_or(id)}));
-        }
-    }
+fn own_modes() -> Value {
+    json!([
+        {"id": codync_agent::modes::ASK, "name": "Ask me",
+         "description": "You'll get an approval card and a notification whenever the agent asks."},
+        {"id": codync_agent::modes::APPROVE, "name": "Approve automatically",
+         "description": "Tool requests are approved automatically. Your agent's own settings (like Claude Code's permission rules) still apply."},
+    ])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hub::Hub;
+
+    #[test]
+    fn an_agent_without_modes_is_offered_codyncs_own() {
+        let ids = |modes: Value| {
+            let mut catalog = json!({"models": [], "modes": modes});
+            offer_own_modes(&mut catalog);
+            catalog["modes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| m["id"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(json!([])), ["ask", "approveAll"]);
+        assert_eq!(ids(json!([{"id": "plan", "name": "Plan"}])), ["plan"], "its own modes stay its only ones");
+    }
+
+    /// A registry agent nobody installed or used stays so, whichever way its build comes (an archive, npm, uv): its
+    /// model list says it isn't installed, without fetching or running it. One a bot runs on still lists its models.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn reading_models_never_installs_an_agent() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let hub = crate::chat::calls::context::tests::hub();
+        let dir = std::env::temp_dir().join(format!("codync-probe-only-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ran = dir.join("ran");
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/models_agent.py");
+        // Stand-ins for both installers: each leaves `ran` behind. uv's then installs the agent as its build's command
+        // (`uv tool install -- <package>` puts it in `$UV_TOOL_BIN_DIR`); npm's fails, as no bot runs on that one.
+        let agent_script = format!("#!/bin/sh\nexec python3 '{}'\n", fixture.display());
+        let installers = [
+            ("npm", "exit 1".to_owned()),
+            (
+                "uv",
+                format!(
+                    "mkdir -p \"$UV_TOOL_BIN_DIR\"\nprintf '%s' '{agent_script}' > \"$UV_TOOL_BIN_DIR/codync-probe-only\"\n\
+                     chmod +x \"$UV_TOOL_BIN_DIR/codync-probe-only\""
+                ),
+            ),
+        ];
+        for (installer, then) in installers {
+            let script = format!("#!/bin/sh\ntouch '{}'\n{then}\n", ran.display());
+            std::fs::write(dir.join(installer), script).unwrap();
+            std::fs::set_permissions(dir.join(installer), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        // The lookup finds the stand-ins, and the launch runs them rather than the computer's own.
+        let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap_or_default());
+        let package = |name: &str| json!({"package": name, "env": {"PATH": path}});
+        let platforms = ["darwin-aarch64", "darwin-x86_64", "linux-aarch64", "linux-x86_64"];
+        // Nothing listens on port 9: a download would fail, never install.
+        let build = json!({"archive": "http://127.0.0.1:9/agent.tar.gz", "cmd": "./agent"});
+        let binary: serde_json::Map<String, Value> =
+            platforms.iter().map(|p| ((*p).to_owned(), build.clone())).collect();
+        let agent = |id: &str, distribution: Value| json!({"id": id, "name": id, "version": "1.0.0", "distribution": distribution});
+        let registry = json!({"agents": [
+            agent("probe-only-archive", json!({"binary": binary})),
+            agent("probe-only-npx", json!({"npx": package("codync-probe-only@1.0.0")})),
+            agent("probe-only-uvx", json!({"uvx": package("codync-probe-only==1.0.0")})),
+        ]});
+        let data = crate::service::data_dir();
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("registry.json"), registry.to_string()).unwrap();
+
+        let search_path = codync_agent::backends::TestSearchPath::set(dir.clone());
+        let mut answers = Vec::new();
+        for id in ["probe-only-archive", "probe-only-npx", "probe-only-uvx"] {
+            let answer = models(&hub, id, None).await.map_err(|e| e.to_string());
+            answers.push((id, answer, data.join("agents").join(id).exists()));
+        }
+        let ran_unused = ran.exists();
+        let bot = json!({"id": "uses-uvx", "name": "b", "backend": "probe-only-uvx", "cwd": dir});
+        hub.store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
+        let configured = models(&hub, "probe-only-uvx", None).await;
+        hub.store.set_session("uses-uvx", Some("s1")).unwrap();
+        // Its agent may have been changed while the last one's session is still there.
+        let changed = models(&hub, "probe-only-uvx", None).await;
+        let ran_unused = ran_unused || ran.exists();
+        // What its first start on it notes (`auth/used.rs`).
+        hub.store.kv_set("agent.used.probe-only-uvx", "1").unwrap();
+        // Usage permits a model refresh, but never a download during a new bot's sign-in check.
+        let check = super::super::start_downloaded(&hub.store, "probe-only-uvx", None).await;
+        let ran_during_check = ran.exists();
+        let used = models(&hub, "probe-only-uvx", None).await;
+        drop(search_path);
+        std::fs::remove_file(data.join("registry.json")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let _ = std::fs::remove_dir_all(data.join("agents").join("probe-only-uvx"));
+        for (id, answer, installed) in answers {
+            assert_eq!(
+                answer.unwrap_err(),
+                format!("{id} isn't installed yet: Codync downloads it the first time a bot starts on it")
+            );
+            assert!(!installed, "{id}: nothing was installed");
+        }
+        assert!(!ran_unused, "neither npm nor uv ran");
+        assert!(!ran_during_check, "a past launch must not let the sign-in check run uv");
+        assert!(check.is_err_and(|e| e.is::<super::super::agent::NotDownloaded>()));
+        assert!(configured.is_err(), "a bot that never started on it hasn't installed it");
+        assert!(changed.is_err(), "a session says nothing of the agent a running host's bot is on");
+        assert_eq!(used.unwrap()["models"][0]["id"], "default-flash", "a bot runs on it");
+    }
 
     #[tokio::test]
     async fn asks_at_once_start_the_agent_once_and_later_ones_again() {
@@ -240,118 +228,92 @@ mod tests {
                 if ok { Ok(json!({"models": []})) } else { Err(anyhow::anyhow!("signed out")) }
             }
         };
-        let (a, b) = tokio::join!(lists.get("claude", fetch(true)), lists.get("claude", fetch(true)));
+        let (a, b) = tokio::join!(lists.get("claude", None, fetch(true)), lists.get("claude", None, fetch(true)));
         assert_eq!((a.unwrap(), b.unwrap()), (json!({"models": []}), json!({"models": []})));
         assert_eq!(started.load(std::sync::atomic::Ordering::SeqCst), 1);
-        assert_eq!(lists.get("claude", fetch(false)).await.unwrap_err().to_string(), "signed out", "a refresh fetches");
-        assert!(lists.get("claude", fetch(true)).await.is_ok());
+        assert_eq!(
+            lists.get("claude", None, fetch(false)).await.unwrap_err().to_string(),
+            "signed out",
+            "a refresh fetches"
+        );
+        assert!(lists.get("claude", None, fetch(true)).await.is_ok());
         assert_eq!(started.load(std::sync::atomic::Ordering::SeqCst), 3);
     }
 
     #[tokio::test]
-    async fn an_unavailable_model_keeps_other_models_and_their_options() {
-        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/model_options_agent.py");
-        let command = crate::shell::python(&fixture);
-        let (acp, _inbox) = crate::agent::acp::Acp::spawn(&command, env!("CARGO_MANIFEST_DIR"), &[]).unwrap();
-        let session = json!({"sessionId": "s1", "configOptions": [{"id": "model", "category": "model",
-            "type": "select", "currentValue": "first", "options": [
-                {"value": "first"}, {"value": "unavailable"}, {"value": "second"}]}]});
-        let mut catalog = model_catalog(&session, &Value::Null);
-        discover_options(&acp, &session, &mut catalog).await.unwrap();
-        acp.kill().await;
-        assert_eq!(catalog["models"].as_array().unwrap().len(), 3);
-        assert!(catalog["models"][1]["optionsError"].as_str().unwrap().contains("model not available"));
-        assert_eq!(catalog["models"][1]["options"], json!([]));
-        assert_eq!(catalog["models"][2]["options"][0]["default"], "high");
-        assert_eq!(catalog["defaultModelOptions"], true);
-    }
-
-    #[test]
-    fn reasoning_catalog_preserves_defaults_and_grouped_levels_without_permission_options() {
-        let session = json!({"models": {"currentModelId": "opus", "availableModels": [{"modelId": "opus"}]},
-        "configOptions": [
-            {"id": "effort", "category": "thought_level", "type": "select", "currentValue": "high",
-             "options": [{"group": "levels", "options": [{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}]}]},
-            {"id": "mode", "category": "mode", "type": "select", "options": [{"value": "bypassPermissions"}]},
-            {"id": "fast", "type": "boolean"}
-        ]});
-        let catalog = model_catalog(&session, &Value::Null);
-        let options = catalog["models"][0]["options"].as_array().unwrap();
-        assert_eq!(options.len(), 1);
-        assert_eq!(options[0]["id"], "effort");
-        assert_eq!(options[0]["default"], "high");
-        assert_eq!(options[0]["values"].as_array().unwrap().len(), 2);
-    }
-
-    #[test]
-    fn model_catalog_reads_grouped_config_and_preserves_agent_ids() {
-        let session = json!({"configOptions": [{
-            "id": "provider-model", "category": "model", "type": "select", "currentValue": "m2",
-            "options": [{"group": "a", "options": [
-                {"value": "m1", "name": "First"}, {"value": "m2", "name": "Second"},
-                {"value": "m1", "name": "Duplicate"}
-            ]}]
-        }], "models": {"availableModels": [{"modelId": "legacy", "name": "Legacy"}]}});
-        assert_eq!(model_config(&session).unwrap()["id"], "provider-model");
-        let result = model_catalog(&session, &Value::Null);
-        assert_eq!(result["currentModelId"], "m2");
-        assert_eq!(result["models"].as_array().unwrap().len(), 2);
-        assert_eq!(result["models"][0]["id"], "m1");
-        assert_eq!(result["models"][1]["name"], "Second");
-        assert_eq!(result["models"][1]["options"], json!([]));
-        assert_eq!(model_ids(&session), ["m1", "m2"]);
-    }
-
-    #[test]
-    fn model_catalog_reads_legacy_and_missing_lists() {
-        let result = model_catalog(
-            &json!({"models": {
-                "currentModelId": "a", "availableModels": [
-                    {"modelId": "a", "name": "Agent model", "description": "Available here"},
-                    {"name": "No ID"}
-                ]
-            }}),
-            &Value::Null,
+    async fn login_profiles_do_not_share_in_flight_slots() {
+        let lists = InFlight::default();
+        let started = std::sync::atomic::AtomicUsize::new(0);
+        let fetch = |label: &'static str| {
+            let started = &started;
+            async move {
+                started.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(25)).await;
+                Ok(json!({"models": [{"id": label}]}))
+            }
+        };
+        let (d1, d2, p1_a, p1_b, p2) = tokio::join!(
+            lists.get("gemini", None, fetch("default")),
+            lists.get("gemini", None, fetch("default-dup")),
+            lists.get("gemini", Some("pro-7"), fetch("pro")),
+            lists.get("gemini", Some("pro-7"), fetch("pro-dup")),
+            lists.get("gemini", Some("ultra-8"), fetch("ultra")),
         );
-        assert_eq!(result["models"].as_array().unwrap().len(), 1);
-        assert_eq!(result["models"][0]["description"], "Available here");
-        assert_eq!(
-            model_catalog(&json!({}), &Value::Null),
-            json!({"models": [], "currentModelId": null, "fastMode": false, "defaultModelOptions": true})
-        );
+        assert_eq!(d1.unwrap()["models"][0]["id"], "default");
+        assert_eq!(d2.unwrap()["models"][0]["id"], "default");
+        assert_eq!(p1_a.unwrap()["models"][0]["id"], "pro");
+        assert_eq!(p1_b.unwrap()["models"][0]["id"], "pro");
+        assert_eq!(p2.unwrap()["models"][0]["id"], "ultra");
+        assert_eq!(started.load(std::sync::atomic::Ordering::SeqCst), 3);
     }
 
-    #[test]
-    fn model_catalog_adds_cursor_model_options() {
-        let session = json!({"configOptions": [{"id": "model", "category": "model", "type": "select",
-            "currentValue": "grok-4.7", "options": [{"value": "grok-4.7", "name": "Grok 4.7"}, {"value": "auto"}]}]});
-        let listed = json!({"models": [{"value": "grok-4.7", "name": "Grok 4.7", "configOptions": [
-            {"id": "reasoning_effort", "name": "Reasoning", "category": "thought_level", "type": "select",
-             "currentValue": "high", "options": [{"value": "medium", "name": "Medium"}, {"value": "high", "name": "High"}]},
-            {"id": "fast", "type": "select", "currentValue": "true", "options": [{"value": "false", "name": "Off"}, {"value": "true"}]},
-            {"id": "verbose", "type": "boolean"}
-        ]}]});
-        let result = model_catalog(&session, &listed);
-        assert_eq!(
-            result["models"][0]["options"],
-            json!([
-                {"id": "reasoning_effort", "name": "Reasoning", "default": "high",
-                 "values": [{"id": "medium", "name": "Medium"}, {"id": "high", "name": "High"}]},
-                {"id": "fast", "name": "fast", "default": "true",
-                 "values": [{"id": "false", "name": "Off"}, {"id": "true", "name": "true"}]}
-            ])
-        );
-        assert_eq!(result["models"][1]["options"], json!([]));
-    }
+    #[tokio::test]
+    async fn models_holds_and_releases_login_profile_across_errors_and_concurrent_guards() {
+        use crate::agent::login_profiles::{self, Kind, Refused};
 
-    #[test]
-    fn model_config_prefers_category_and_ignores_unknown_types() {
-        let session = json!({"configOptions": [
-            {"id": "model", "type": "boolean"},
-            {"id": "models", "type": "select"},
-            {"id": "engine", "category": "model", "type": "select"}
-        ]});
-        assert_eq!(model_config(&session).unwrap()["id"], "engine");
-        assert!(model_config(&json!({"configOptions": [{"id": "model", "type": "boolean"}]})).is_none());
+        let dir = std::env::temp_dir().join(format!("codync-models-hold-unit-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).expect("memory store");
+        let own = login_profiles::add(&store, "not-installed-test-agent", Kind::ApiKey).await.expect("own profile");
+        let own_id = own["id"].as_str().expect("own id").to_owned();
+        let other = login_profiles::add(&store, "claude", Kind::ApiKey).await.expect("other profile");
+        let other_id = other["id"].as_str().expect("other id").to_owned();
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).expect("identity");
+        let hub = Hub::new(store, "models-hold-unit".into(), identity, "test".into(), 0);
+
+        // Missing profile fails cleanly with the same message as `start_with`.
+        let missing_err = models(&hub, "not-installed-test-agent", Some("missing-profile"))
+            .await
+            .expect_err("missing profile should fail");
+        assert!(missing_err.to_string().contains("removed from this computer"), "{missing_err:#}");
+
+        // Default (`None`), empty (`""` filtered by `models`), and another agent's profile hold no guard.
+        assert!(login_profiles::hold(&hub.store, "not-installed-test-agent", None).expect("none").is_none());
+        let cross = login_profiles::hold(&hub.store, "not-installed-test-agent", Some(&other_id)).expect("cross");
+        assert!(cross.is_none(), "another agent's profile runs on default login without holding");
+
+        // `models()` acquires `Running` in `hold`, then drops it when `start_with` fails so removal succeeds.
+        let start_err = models(&hub, "not-installed-test-agent", Some(&own_id))
+            .await
+            .expect_err("unknown backend should fail in start_with");
+        assert!(start_err.to_string().contains("isn't set up"), "{start_err:#}");
+
+        // Concurrent/nested `hold` guards keep `remove` refused until every guard drops (no self-lock or early release).
+        let first = login_profiles::hold(&hub.store, "not-installed-test-agent", Some(&own_id))
+            .expect("first hold")
+            .expect("guard");
+        let second = login_profiles::hold(&hub.store, "not-installed-test-agent", Some(&own_id))
+            .expect("second hold")
+            .expect("guard");
+        let err = login_profiles::remove(&hub, &own_id).await.expect_err("held by two guards");
+        assert_eq!(err.downcast_ref::<Refused>().map(|r| r.category), Some("in_use"));
+        drop(first);
+        let err = login_profiles::remove(&hub, &own_id).await.expect_err("still held by second guard");
+        assert_eq!(err.downcast_ref::<Refused>().map(|r| r.category), Some("in_use"));
+        drop(second);
+
+        login_profiles::remove(&hub, &own_id).await.expect("all guards dropped");
+        login_profiles::remove(&hub, &other_id).await.expect("other profile was never held");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

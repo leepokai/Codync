@@ -22,9 +22,11 @@ pub enum Via {
 
 /// `host_started`, once per start of the host; `service`: run by launchd, systemd or Windows' runner.
 /// `loopback`: listening on this computer only (`install --bind 127.0.0.1`).
-pub fn host_started(hub: &Hub, service: bool, loopback: bool) {
+/// `install`: how this host was installed and whether it updates itself (`update::install_report`).
+pub fn host_started(hub: &Hub, service: bool, loopback: bool, install: (crate::update::Method, bool)) {
     let version = env!("CARGO_PKG_VERSION");
-    let p = started(hub.store.kv_get(KV_STARTED).as_deref(), version, service, loopback);
+    let mut p = started(hub.store.kv_get(KV_STARTED).as_deref(), version, service, loopback);
+    p.extend(installed(install));
     if let Err(e) = hub.store.kv_set(KV_STARTED, version) {
         tracing::warn!(error = format!("{e:#}"), "couldn't save the version this host started as");
     }
@@ -44,6 +46,35 @@ fn started(last: Option<&str>, version: &str, service: bool, loopback: bool) -> 
     p
 }
 
+/// `host_started`'s `install` (`standalone`, `app`, `homebrew`, `development`) and `auto_update`: whether it updates
+/// itself (a standalone release with its service installed and automatic updates on; an app's host goes with the app).
+fn installed((method, automatic): (crate::update::Method, bool)) -> Map<String, Value> {
+    let method = match method {
+        crate::update::Method::Standalone => "standalone",
+        crate::update::Method::AppBundle => "app",
+        crate::update::Method::Homebrew => "homebrew",
+        crate::update::Method::Development => "development",
+    };
+    Map::from_iter([("install".into(), method.into()), ("auto_update".into(), automatic.into())])
+}
+
+/// `host_update_finished`: an update this host scheduled, or ran from a terminal, ended (`update::take_finished`).
+/// `stage`: where a failed one stopped; none when it installed.
+pub fn host_update_finished(hub: &Hub, trigger: crate::update::Trigger, stage: Option<crate::update::Stage>) {
+    capture(hub, Event::HostUpdateFinished, update_finished(trigger, stage));
+}
+
+fn update_finished(trigger: crate::update::Trigger, stage: Option<crate::update::Stage>) -> Map<String, Value> {
+    let mut p = Map::from_iter([
+        ("trigger".into(), serde_json::json!(trigger)),
+        ("outcome".into(), (if stage.is_some() { "failed" } else { "installed" }).into()),
+    ]);
+    if let Some(stage) = stage {
+        p.insert("stage".into(), serde_json::json!(stage));
+    }
+    p
+}
+
 /// How a Codync Cloud computer's keeper stood when its host started (`cloud_keeper_checked`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeeperState {
@@ -53,6 +84,30 @@ pub enum KeeperState {
     Locked,
     /// Nothing listening on its socket.
     Missing,
+}
+
+/// When the host reads the login shell's PATH for its agents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathStage {
+    /// As the host starts.
+    Startup,
+    /// After an install, or a client's `refreshBackends`.
+    Refresh,
+}
+
+/// `login_path_unreadable` (and a warning) when `state` says the login shell's PATH couldn't be read.
+pub fn login_path_checked(hub: &Hub, state: codync_agent::backends::LoginPath, stage: PathStage) {
+    if state == codync_agent::backends::LoginPath::Read {
+        return;
+    }
+    tracing::warn!(?stage, "couldn't read the login shell's PATH: agents may miss the user's tools");
+    let stage = match stage {
+        PathStage::Startup => "startup",
+        PathStage::Refresh => "refresh",
+    };
+    let mut p = Map::new();
+    p.insert("stage".into(), stage.into());
+    capture(hub, Event::LoginPathUnreadable, p);
 }
 
 /// `cloud_keeper_checked`, once per start of a cloud computer's host: how its keeper stood, and whether `sudo` still
@@ -77,6 +132,9 @@ pub enum SleepOutcome {
     Asleep,
     /// The cloud answered with an update to install instead.
     Update,
+    /// The cloud took it after the host declined the release it named again: this host's earlier try to install it
+    /// failed, so it sleeps instead of asking every few minutes.
+    Declined,
     /// Refused while a device is connected.
     InUse,
     /// Any other error.
@@ -88,6 +146,7 @@ pub fn cloud_sleep_asked(hub: &Hub, outcome: SleepOutcome, routine: bool) {
     let outcome = match outcome {
         SleepOutcome::Asleep => "asleep",
         SleepOutcome::Update => "update",
+        SleepOutcome::Declined => "declined",
         SleepOutcome::InUse => "in_use",
         SleepOutcome::Failed => "failed",
     };
@@ -148,6 +207,49 @@ pub fn phone_connected(hub: &Hub, key: &str, relayed: bool) {
     capture(hub, Event::PhoneConnected, p);
 }
 
+/// `channel_handshake_failed`: a device's `hello` got no `welcome`, counted once per device and reason per UTC day.
+pub fn handshake_failed(hub: &Hub, key: &str, reason: crate::remote::channel::HandshakeFailure) {
+    if !hub.analytics.first_today(&format!("handshake:{}:{key}", reason.as_str()), chrono::Utc::now().date_naive()) {
+        return;
+    }
+    let mut p = Map::new();
+    p.insert("reason".into(), reason.as_str().into());
+    p.insert("platform".into(), platform_of(hub, key).into());
+    capture(hub, Event::ChannelHandshakeFailed, p);
+}
+
+/// `alert_skipped`: a finished turn's notification wasn't sent because its own card already asked the user.
+pub fn alert_skipped(hub: &Hub, kind: crate::remote::push::AlertKind) {
+    let mut p = Map::new();
+    p.insert("kind".into(), serde_json::json!(kind));
+    p.insert("reason".into(), "cardWaits".into());
+    capture(hub, Event::AlertSkipped, p);
+}
+
+/// `alert_pushed`: a notification went to a phone, sounding or held silent by its level. Held until the relay
+/// accepts that phone's notification (`push::post_batch`).
+pub fn alert_pushed(
+    hub: &Hub,
+    kind: crate::remote::push::AlertKind,
+    source: crate::remote::push::AlertSource,
+    level: crate::store::NotificationLevel,
+    silent: bool,
+) -> Option<super::Pending> {
+    let mut p = Map::new();
+    p.insert("kind".into(), serde_json::json!(kind));
+    p.insert("source".into(), serde_json::json!(source));
+    p.insert("level".into(), serde_json::json!(level));
+    p.insert("silent".into(), silent.into());
+    super::prepare(hub, Event::AlertPushed, p)
+}
+
+/// `push_trimmed`: a sealed notification had to drop faces or trim its body to stay within the 4 KiB payload budget.
+pub fn push_trimmed(hub: &Hub, cut: crate::remote::push::Trim) {
+    let mut p = Map::new();
+    p.insert("cut".into(), cut.as_str().into());
+    capture(hub, Event::PushTrimmed, p);
+}
+
 /// `join_from_phone_answered`: the computer answered a paired phone's Add to account.
 pub fn join_from_phone_answered(hub: &Hub, approved: bool) {
     let mut p = Map::new();
@@ -176,20 +278,82 @@ impl Analytics {
     }
 }
 
-/// `remote_screen_finished`: how a viewer's screen session ended, on which client, whether through TURN, and how long
-/// it lasted from `screenPrepare`.
+/// `remote_screen_finished`: how a viewer's screen session ended, on which client, and the session's
+/// [`EndedViewer::fields`](crate::screen::EndedViewer::fields) (never an address).
 pub fn remote_screen_finished(hub: &Hub, key: &str, ended: &crate::screen::EndedViewer) {
-    let mut p = Map::new();
+    let mut p = ended.fields();
     p.insert("platform".into(), platform_of(hub, key).into());
-    p.insert("outcome".into(), ended.outcome.into());
-    p.insert("relay".into(), ended.relay.into());
-    p.insert("seconds".into(), ended.seconds.into());
     capture(hub, Event::RemoteScreenFinished, p);
+}
+
+/// `login_typed`: how a bot's `type_login` ended. Never the site, the page or anything of the login.
+pub fn login_typed(hub: &Hub, outcome: crate::screen::LoginOutcome) {
+    let mut p = Map::new();
+    p.insert("outcome".into(), serde_json::json!(outcome));
+    capture(hub, Event::LoginTyped, p);
+}
+
+/// `screen_peer_refused`: a process on `screen.sock` that wasn't Codync's helper (`side: host`), or
+/// a host the helper refused before it reached this one (`side: helper`). Never who it was.
+#[cfg(unix)]
+pub fn screen_peer_refused(
+    hub: &Hub,
+    side: crate::screen::PeerSide,
+    reason: codync_screen_protocol::Refusal,
+    count: u64,
+) {
+    let mut p = Map::new();
+    p.insert("side".into(), serde_json::json!(side));
+    p.insert("reason".into(), serde_json::json!(reason));
+    p.insert("platform".into(), std::env::consts::OS.into());
+    p.insert("count".into(), count.min(1000).into());
+    capture(hub, Event::ScreenPeerRefused, p);
+}
+
+/// `computer_capability`: what this computer can do for bots (`computerUse`) or viewers (`remoteScreen`), at start and
+/// whenever it settled at something else. `detail` (a package or version) stays here.
+pub fn computer_capability(hub: &Hub, capability: &crate::screen::Capability) {
+    let mut p = Map::new();
+    p.insert("feature".into(), serde_json::json!(capability.feature));
+    p.insert("level".into(), serde_json::json!(capability.level));
+    p.insert("platform".into(), std::env::consts::OS.into());
+    if let Some(reason) = capability.reason {
+        p.insert("reason".into(), serde_json::json!(reason));
+    }
+    if let Some(backend) = capability.backend {
+        p.insert("backend".into(), backend.into());
+    }
+    capture(hub, Event::ComputerCapability, p);
+}
+
+/// `computer_use_turned_off`: Remote screen stopped keeping bots off a GNOME or KDE computer where it was turned off, so
+/// this many `bots` had Use the computer turned off, once.
+#[cfg(any(target_os = "linux", test))]
+pub fn computer_use_turned_off(hub: &Hub, bots: usize) {
+    let mut p = Map::new();
+    p.insert("bots".into(), bots.into());
+    capture(hub, Event::ComputerUseTurnedOff, p);
+}
+
+/// `computer_refused`: a bot's `computer` call refused before it ran, `reason` `bot_off` (its Use the computer is off),
+/// `screen_off` (macOS: Remote screen is off) or `not_granted` (GNOME, KDE: the desktop's approval is missing, or the
+/// helper isn't running), and the `backend` that would have run it (`driver`, `portal`), with what keeps bots from
+/// using this computer now as `capability`.
+pub fn computer_refused(hub: &Hub, reason: &'static str, backend: &'static str) {
+    let [capability, _] = hub.screen.capabilities();
+    let mut p = Map::new();
+    p.insert("reason".into(), reason.into());
+    p.insert("backend".into(), backend.into());
+    if let Some(why) = capability.reason {
+        p.insert("capability".into(), serde_json::json!(why));
+    }
+    capture(hub, Event::ComputerRefused, p);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::analytics::tests::queued;
     use serde_json::json;
 
     #[test]
@@ -230,22 +394,49 @@ mod tests {
         assert_eq!(started(None, "2.20.0", true, true)["loopback"], json!(true));
     }
 
-    /// The events `report` queued on a throwaway host.
-    fn queued(report: impl FnOnce(&Hub)) -> Vec<Value> {
-        use crate::LockExt as _;
-        let dir = std::env::temp_dir().join(format!("codync-cloud-event-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
-        let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
-        let hub = Hub::new(store, "h".into(), identity, "t".into(), 0);
-        report(&hub);
-        let mut rx = hub.analytics.rx.locked().take().unwrap();
-        let mut sent = Vec::new();
-        while let Ok(super::super::Msg::Event(event)) = rx.try_recv() {
-            sent.push(event);
-        }
-        std::fs::remove_dir_all(&dir).unwrap();
-        sent
+    #[test]
+    fn a_start_says_how_the_host_was_installed() {
+        use crate::update::Method;
+        assert_eq!(
+            Value::Object(installed((Method::AppBundle, false))),
+            json!({"install": "app", "auto_update": false})
+        );
+        assert_eq!(
+            Value::Object(installed((Method::Standalone, true))),
+            json!({"install": "standalone", "auto_update": true})
+        );
+        assert_eq!(installed((Method::Homebrew, false))["install"], json!("homebrew"));
+    }
+
+    #[test]
+    fn a_finished_update_names_what_started_it_and_where_it_failed() {
+        use crate::update::{Stage, Trigger};
+        assert_eq!(
+            Value::Object(update_finished(Trigger::Automatic, None)),
+            json!({"trigger": "automatic", "outcome": "installed"})
+        );
+        assert_eq!(
+            Value::Object(update_finished(Trigger::Cloud, Some(Stage::NotAllowed))),
+            json!({"trigger": "cloud", "outcome": "failed", "stage": "not_allowed"})
+        );
+    }
+
+    #[test]
+    fn an_unreadable_login_path_is_reported_with_its_stage() {
+        use codync_agent::backends::LoginPath;
+        let sent = queued(|hub| {
+            login_path_checked(hub, LoginPath::Read, PathStage::Startup);
+            login_path_checked(hub, LoginPath::Unreadable, PathStage::Startup);
+            login_path_checked(hub, LoginPath::Unreadable, PathStage::Refresh);
+        });
+        let own = |e: &Value| json!({"event": e["event"], "stage": e["properties"]["stage"]});
+        assert_eq!(
+            sent.iter().map(own).collect::<Vec<_>>(),
+            [
+                json!({"event": "login_path_unreadable", "stage": "startup"}),
+                json!({"event": "login_path_unreadable", "stage": "refresh"}),
+            ]
+        );
     }
 
     #[test]
@@ -289,6 +480,7 @@ mod tests {
         let sent = queued(|hub| {
             cloud_sleep_asked(hub, SleepOutcome::Asleep, true);
             cloud_sleep_asked(hub, SleepOutcome::Update, false);
+            cloud_sleep_asked(hub, SleepOutcome::Declined, false);
             cloud_sleep_asked(hub, SleepOutcome::InUse, false);
             cloud_sleep_asked(hub, SleepOutcome::Failed, true);
         });
@@ -298,6 +490,7 @@ mod tests {
             [
                 json!({"event": "cloud_sleep_asked", "outcome": "asleep", "routine": true}),
                 json!({"event": "cloud_sleep_asked", "outcome": "update", "routine": false}),
+                json!({"event": "cloud_sleep_asked", "outcome": "declined", "routine": false}),
                 json!({"event": "cloud_sleep_asked", "outcome": "in_use", "routine": false}),
                 json!({"event": "cloud_sleep_asked", "outcome": "failed", "routine": true}),
             ]

@@ -2,12 +2,15 @@
 
 import { checkHostFloor, urgentUpdate } from "../app-versions";
 import { b64url, computerIdFor, fromB64url, randomId, sha256 } from "../auth";
+import * as assistants from "../assistant-clients";
 import { machineFor, nameComputer } from "../cloud-machines";
 import { finishClaim } from "./account";
+import { networkInvitesFor } from "./network-invites";
 import {
   ApiError,
   audit,
   body,
+  BOX_KEY_LENGTHS,
   effectiveStatus,
   host,
   key,
@@ -26,7 +29,7 @@ const SCOPES = '["control","screen"]';
 export async function hostRegister(c: Ctx) {
   const s = await signed(c);
   const b = body(c);
-  const boxKey = key(b, "boxKey", 32);
+  const boxKey = key(b, "boxKey", BOX_KEY_LENGTHS);
   const name = str(b, "name");
   const platform = oneOf(b, "platform", ["macos", "linux", "windows"] as const);
   const device = optStr(b, "device", 32);
@@ -198,16 +201,44 @@ export async function hostState(c: Ctx) {
       createdAt: r.created_at,
       expiresAt: r.expires_at,
     })),
+    // The account's cloud assistant apps, with their addresses (the same on every computer).
+    assistants: owner ? (await assistants.list(c.env, owner.user_id)).map(assistants.assistantView) : [],
     // A cloud computer's name, and its update that can't wait (`remote::managed` on the host installs it at once).
     ...(await cloudFor(c, comp)),
   };
 }
 
+/** `POST /v1/host/assistants/rename {clientId, name}`: any device of the computer's may rename one of the account's
+ * cloud assistants (an account name, not access). Every computer of the account hears of it. */
+export async function hostRenameAssistant(c: Ctx) {
+  const user = await ownerOf(c);
+  const b = body(c);
+  const done = await assistants.rename(c.env, user, str(b, "clientId", 2048), str(b, "name", 200));
+  if (!done.ok) throw new ApiError("conflict", done.error);
+  return { assistant: assistants.assistantView(done.assistant) };
+}
+
+/** `POST /v1/host/assistants/forget {clientId}`: its address stays retired; a later call registers it anew. */
+export async function hostForgetAssistant(c: Ctx) {
+  const user = await ownerOf(c);
+  await assistants.forget(c.env, user, str(body(c), "clientId", 2048));
+  return {};
+}
+
+/** The account of the calling computer: assistants are the account's. */
+async function ownerOf(c: Ctx): Promise<string> {
+  const comp = await host(c);
+  if (!comp.owner_user_id) throw new ApiError("forbidden", "This computer isn't in a Codync account.");
+  return comp.owner_user_id;
+}
+
+/** A cloud computer's name, its urgent update and its sealed invites into the owner's networks (`network-invites.ts`). */
 async function cloudFor(c: Ctx, comp: Awaited<ReturnType<typeof host>>) {
   const machine = await machineFor(c.env, comp.id);
   if (!machine) return {};
   const update = await urgentUpdate(c.env, comp, c.now);
-  return { name: machine.name, ...(update ? { update } : {}) };
+  const invites = await networkInvitesFor(c.env, comp.id, c.now);
+  return { name: machine.name, ...(update ? { update } : {}), ...(invites.length ? { networkInvites: invites } : {}) };
 }
 
 async function hostRequest(c: Ctx, computerId: string, id: string): Promise<RequestRow> {

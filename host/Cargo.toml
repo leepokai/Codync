@@ -1,6 +1,6 @@
 [package]
 name = "codync-host"
-version = "2.49.0"
+version = "2.65.0"
 edition = "2024"
 # iroh (codync-network) needs 1.91.
 rust-version = "1.91"
@@ -9,9 +9,9 @@ description = "Runs your coding-agent bots and serves the Codync apps"
 license = "Apache-2.0"
 repository = "https://github.com/leepokai/Codync"
 
-# The accounts, memory and network crates build here; memory is mirrored to its own repository (docs/design/bot-memory.md#packaging).
+# The agent, memory and network crates build here; memory is mirrored to its own repository (docs/design/bot-memory.md#packaging).
 [workspace]
-members = ["crates/accounts", "crates/memory", "crates/network"]
+members = ["crates/agent", "crates/computer", "crates/handoff-derive", "crates/memory", "crates/network", "crates/sandbox", "crates/screen-protocol", "tests/common"]
 # Patched dependencies (`[patch.crates-io]` below) build as they are, outside the workspace rules.
 exclude = ["vendor"]
 
@@ -22,8 +22,12 @@ base64 = "0.23.1"
 chacha20poly1305 = "0.11.0"
 chrono = "0.4.45"
 chrono-tz = "0.10.4"
-codync-accounts = { path = "crates/accounts" }
+codync-agent = { path = "crates/agent", features = ["usage"] }
+codync-computer = { path = "crates/computer" }
+codync-handoff-derive = { path = "crates/handoff-derive" }
 codync-mem = { path = "crates/memory" }
+codync-sandbox = { path = "crates/sandbox" }
+codync-screen-protocol = { path = "crates/screen-protocol" }
 # aws-lc-rs, like reqwest and tokio-tungstenite. With ring built in too (a `--workspace` build turns
 # on the crate's default), rustls has no default provider, so `main` installs one.
 codync-network = { path = "crates/network", default-features = false, features = ["tls-aws-lc-rs"] }
@@ -31,6 +35,8 @@ clap = { version = "4.6.7", features = ["derive", "env"] }
 croner = "3"
 crossterm = { version = "0.29", features = ["event-stream"] }
 dirs = "7.0.0"
+# A real path without Windows' `\\?\` prefix, as other programs key folders (Codex's trusted projects).
+dunce = "1.0.5"
 ed25519-dalek = "3.0.0"
 flate2 = "1.1.10"
 fs2 = "0.4.3"
@@ -38,33 +44,38 @@ futures = "0.3.34"
 gethostname = "1.1.0"
 getrandom = "0.4"
 hkdf = "0.13.0"
+httparse = "1.10"
 iana-time-zone = "0.1.65"
 if-addrs = "0.15.0"
+percent-encoding = "2.3"
 portable-pty = "0.9.0"
-qrcode = { version = "0.14.1", default-features = false }
+qrcode = { version = "0.15.0", default-features = false, features = ["std"] }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
+regex = "1.12.3"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "stream"] }
-rusqlite = { version = "0.40.2", features = ["bundled"] }
-rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std"] }
+rusqlite = { version = "0.41.0", features = ["bundled"] }
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std", "prefer-post-quantum"] }
 semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.151", features = ["preserve_order"] }
 sha2 = "0.11.0"
 hmac = "0.13.0"
 # Already built for reqwest's URL handling; the TUI folds accents out of section names to sort them.
+# Walks a remote folder for another computer's bot (`remote_work::files`), `.gitignore` respected, as ripgrep does.
+ignore = "0.4"
 icu_normalizer = { version = "2.3.0", default-features = false, features = ["compiled_data"] }
 shlex = "2.0.1"
 tar = "0.4.46"
 tokio = { version = "1.53.1", features = ["full"] }
 tokio-stream = { version = "0.1.19", features = ["sync"] }
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
-toml_edit = { version = "0.25.15", default-features = false, features = ["parse"] }
+toml_edit = { version = "0.25.15", default-features = false, features = ["parse", "display"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 unicode-width = "0.2"
 url = "2.5.8"
 uuid = { version = "1.26.1", features = ["v4", "v7"] }
-x25519-dalek = { version = "3.0.0", features = ["static_secrets"] }
+x-wing = "0.1.1"
 
 zeroize = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
@@ -72,9 +83,20 @@ resvg = { version = "0.49", default-features = false }
 zip = { version = "9.2.0", default-features = false, features = ["deflate"] }
 listeners = "0.6.1"
 mdns-sd = "0.21.7"
+boa_engine = { version = "0.20" }
+boa_parser = "0.20"
+boa_ast = "0.20"
+boa_interner = "0.20"
+
+[dev-dependencies]
+codync-agent = { path = "crates/agent", features = ["test-support", "usage"] }
+common = { package = "codync-test-support", path = "tests/common" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3.6.3", features = ["apple-native"] }
+# Checking the code signature of the process on screen.sock (src/screen/peer.rs).
+security-framework = "3.7"
+core-foundation = "0.10"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6.3", features = ["sync-secret-service", "crypto-rust", "vendored"] }
@@ -82,15 +104,29 @@ dbus-secret-service = { version = "4.1.0", features = ["vendored"] }
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6.3", features = ["windows-native"] }
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_Security", "Win32_System_SystemInformation"] }
+windows-registry = "0.6.1"
+# A project's folder linked into a bot's folder without Developer Mode (agent/project_settings/links.rs).
+junction = { version = "2.1.0", default-features = false }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_Security", "Win32_System_SystemInformation"] }
+
+[lints]
+workspace = true
 
 # rust-skills lint-* rules: all default groups plus pedantic, with the
-# library-oriented pedantic lints turned off for this binary crate.
-[lints.rust]
+# library-oriented pedantic lints turned off for this binary crate. The host and the tests' shared code
+# (tests/common) use them; the mirrored, published crates keep their own copy.
+[workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 unused_qualifications = "warn"
 
-[lints.clippy]
+[workspace.lints.clippy]
+# Pedantic lints that only count or guess and fire on correct code here: independent flags mirrored from JSON,
+# drawing code's x / y / w, hex colors, percentages from counts. Turned off, not silenced one by one.
+struct_excessive_bools = "allow"
+many_single_char_names = "allow"
+similar_names = "allow"
+unreadable_literal = "allow"
+cast_precision_loss = "allow"
 correctness = { level = "deny", priority = -1 }
 suspicious = { level = "warn", priority = -1 }
 style = { level = "warn", priority = -1 }
@@ -104,6 +140,9 @@ module_name_repetitions = "allow"
 too_many_lines = "allow"
 unwrap_used = "warn"
 dbg_macro = "warn"
+# An `allow` says why, so a silenced lint is a decision, not an escape hatch.
+allow_attributes_without_reason = "warn"
+allow_attributes = "warn"
 todo = "warn"
 undocumented_unsafe_blocks = "warn"
 

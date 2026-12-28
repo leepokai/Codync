@@ -11,9 +11,8 @@ import org.junit.Test
 class PairingQrTest {
     private fun code(): String {
         val keys = vectors().getValue("keys") as kotlinx.serialization.json.JsonObject
-        val fields = mapOf("v" to "3", "id" to requireNotNull(keys.text("computerId")), "name" to "Acceptance computer",
-            "sk" to requireNotNull(keys.text("hostSignPub")), "bk" to requireNotNull(keys.text("hostBoxPub")),
-            "code" to ByteArray(16) { 8 }.base64Url(), "urls" to "http://192.168.1.2:19222")
+        val fields = mapOf("v" to "4", "id" to requireNotNull(keys.text("computerId")), "name" to "Acceptance computer",
+            "sk" to requireNotNull(keys.text("hostSignPub")), "code" to ByteArray(16) { 8 }.base64Url(), "urls" to "http://192.168.1.2:19222")
         return "codync://pair?" + fields.entries.joinToString("&") { "${it.key}=${URLEncoder.encode(it.value, "UTF-8")}" }
     }
     private fun pixels(value: String, size: Int = 512): ByteArray {
@@ -35,8 +34,9 @@ class PairingQrTest {
         val decoder = PairingQr("codync")
         assertNull(decoder.decode(pixels("https://example.test"), 512, 512))
         for (value in listOf("codync://pair?v=2", code() + "&code=duplicate")) assertTrue(decoder.decode(pixels(value), 512, 512) is PairingScan.Invalid)
-        val obsolete = decoder.decode(pixels("codync://pair?v=2"), 512, 512) as PairingScan.Invalid
-        assertTrue(obsolete.message.contains("Update Codync"))
+        // A host from before X-Wing shows a v3 code (with its classical box key): the computer needs the update.
+        val obsolete = decoder.decode(pixels(code().replace("v=4", "v=3") + "&bk=" + "A".repeat(43)), 512, 512) as PairingScan.Invalid
+        assertEquals(PairingProblem.Kind.OutdatedHost.message, obsolete.message)
         assertNull(decoder.decode(ByteArray(128 * 128) { 127 }, 128, 128))
     }
 

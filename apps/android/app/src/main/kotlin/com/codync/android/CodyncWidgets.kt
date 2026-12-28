@@ -139,7 +139,7 @@ private fun style(size: Float, color: Ink, weight: FontWeight = FontWeight.Norma
     }
 }
 
-private fun providerName(id: String) = when (id) { "claude" -> "Claude"; "codex" -> "Codex"; else -> id }
+private fun providerName(id: String) = when (id) { "claude" -> "Claude Code"; "codex" -> "Codex"; else -> id }
 
 @Composable private fun Empty(title: String, message: String) {
     Column(GlanceModifier.fillMaxSize()) {
@@ -151,7 +151,7 @@ private fun providerName(id: String) = when (id) { "claude" -> "Claude"; "codex"
 
 /** Claude keeps its orange; Codex gets its blue in gauges; everyone else is ink. */
 private fun gaugeTint(context: Context, id: String): Int = when (id) {
-    "claude" -> 0xFFD97757.toInt()
+    "claude" -> claudeOrange.toArgb()
     "codex" -> if (dark(context)) 0xFF70ACDC.toInt() else 0xFF326FAD.toInt()
     else -> ink.getColor(context).toArgb()
 }
@@ -166,9 +166,9 @@ private fun dark(context: Context) = context.resources.configuration.uiMode and 
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val logo = agentIconRes(provider.logoRegistry)
             if (WidgetStore.originalIcons(context) && logo != null) Image(ImageProvider(logo), provider.name, GlanceModifier.size(22.dp),
-                colorFilter = ColorFilter.tint(if (provider.id == "claude") ColorProvider(day = Color(0xFFD97757), night = Color(0xFFD97757)) else ink))
+                colorFilter = ColorFilter.tint(agentBrand(provider.logoRegistry)?.let { ColorProvider(day = it.color, night = it.color) } ?: ink))
             else Face(context, if (provider.id == "codex") "hex" else "blob", "gray", 22.dp,
-                highlight = if (provider.id == "claude") 0xFFD97757.toInt() else null)
+                highlight = if (provider.id == "claude") claudeOrange.toArgb() else null)
             Spacer(GlanceModifier.width(7.dp))
             Text(provider.name, GlanceModifier.defaultWeight(), style = style(13f, ink, FontWeight.Medium), maxLines = 1)
             if (layout != ProviderLayout.Small) Text(phrase("Usage"), style = style(10f, secondary, FontWeight.Medium))
@@ -315,11 +315,11 @@ private fun ticks(percent: Double, tint: Int, red: Int): Bitmap {
     Image(ImageProvider(bitmap), null, GlanceModifier.size(size))
 }
 
-private fun rank(bot: WidgetBot) = when (bot.status) { "needsInput" -> 0; "working" -> 1; else -> 2 }
+private fun rank(bot: WidgetBot) = when (bot.status) { "needsYou" -> 0; "working" -> 1; else -> 2 }
 
 private fun stateWord(bot: WidgetBot): Pair<String, Ink> = when (bot.status) {
-    "needsInput" -> "Needs you" to attention
-    "error" -> "Failed" to danger
+    "needsYou" -> "Needs you" to attention
+    "failed" -> "Failed" to danger
     "working" -> "Working" to ink
     else -> "Ready" to secondary
 }
@@ -327,7 +327,7 @@ private fun stateWord(bot: WidgetBot): Pair<String, Ink> = when (bot.status) {
 /** Who needs you and who's still working: a count, then the bots in that order. */
 @Composable private fun BotsCard(context: Context, feed: WidgetFeed, layout: ProviderLayout, sample: Boolean) {
     val bots = feed.bots.sortedBy(::rank)
-    val needs = bots.count { it.status == "needsInput" }
+    val needs = bots.count { it.status == "needsYou" }
     val working = bots.count { it.status == "working" }
     val count = if (needs > 0) needs else if (working > 0) working else bots.size
     val label = if (needs > 0) (if (needs == 1) "Needs you" else "Need you") else if (working > 0) "Working" else if (bots.isEmpty()) "No bots yet" else "All quiet"
@@ -384,7 +384,7 @@ private fun stateWord(bot: WidgetBot): Pair<String, Ink> = when (bot.status) {
                 Face(context, bot.avatarShape, bot.avatarColor, 24.dp, customIcon = bot.customIcon)
                 Spacer(GlanceModifier.width(7.dp))
                 Text(bot.name, GlanceModifier.defaultWeight(), style = style(11f, ink, FontWeight.Medium), maxLines = 1)
-                Text(word, style = style(10f, tint, if (bot.status == "needsInput") FontWeight.Medium else FontWeight.Normal), maxLines = 1)
+                Text(word, style = style(10f, tint, if (bot.status == "needsYou") FontWeight.Medium else FontWeight.Normal), maxLines = 1)
             }
         }
         if (bots.isEmpty()) Text("Create your first bot in Codync.", style = style(12f, secondary))
@@ -435,11 +435,11 @@ class BotsWidgetReceiver : CodyncWidgetReceiver() { override val glanceAppWidget
 class TeamWidgetReceiver : CodyncWidgetReceiver() { override val glanceAppWidget = TeamWidget() }
 
 abstract class CodyncWidgetReceiver : GlanceAppWidgetReceiver() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        super.onUpdate(context, manager, ids)
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
         WidgetRefreshWorker.schedule(context, WidgetStore.feed(context).computerId != null)
     }
-    override fun onDeleted(context: Context, ids: IntArray) { WidgetStore.remove(context, ids); super.onDeleted(context, ids) }
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) { WidgetStore.remove(context, appWidgetIds); super.onDeleted(context, appWidgetIds) }
     override fun onDisabled(context: Context) { super.onDisabled(context); WidgetRefreshWorker.schedule(context, WidgetStore.feed(context).computerId != null) }
 }
 

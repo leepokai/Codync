@@ -16,7 +16,7 @@ pub struct Listening {
 /// One port as clients show it: `local` works on this computer, `remote` from other devices. Empty `remote`: the
 /// server listens only on this computer, as most dev servers do by default.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[allow(clippy::struct_field_names, reason = "the wire's name")]
+#[expect(clippy::struct_field_names, reason = "JSON field name on the wire: clients read `port`")]
 pub struct Port {
     pub port: u16,
     pub local: String,

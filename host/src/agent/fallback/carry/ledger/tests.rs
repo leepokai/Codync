@@ -75,9 +75,12 @@ fn a_command_of_several_lines_is_one_line_with_its_own_ending() {
         run(2, "failed", "cat > config.py <<'EOF'\nAPI_URL = 1\nEOF"),
         run(1, "completed", "cat > config.py  <<'EOF'\n  API_URL = 1\nEOF\n"),
     ];
-    let text = Ledger::of(&tools, &[]).render().expect("a ledger");
+    let text = Ledger::of(&tools, &[]).render().expect("a ledger").to_string();
     assert!(
-        text.contains("failed ones first:\n- cat > config.py <<'EOF' API_URL = 1 EOF (failed)\n</ledger>"),
+        text.ends_with(&format!(
+            "failed ones first:\n- cat > config.py <<'EOF' API_URL = 1 EOF (failed)\n{}",
+            Tag::Ledger.close()
+        )),
         "{text}"
     );
 }
@@ -96,8 +99,11 @@ fn the_ledger_is_an_index_with_what_it_leaves_out_counted() {
     let mut tools: Vec<Entry> =
         (0..14).rev().map(|i| edit(100 + i, "completed", &format!("/repo/f{i}.rs"), false)).collect();
     tools.push(run(1, "failed", "cargo test"));
-    let text = Ledger::of(&tools, &[("web".to_owned(), vec![5173])]).render().expect("a ledger");
-    assert!(text.starts_with("<ledger>\n") && text.ends_with("\n</ledger>"), "{text}");
+    let text = Ledger::of(&tools, &[("web".to_owned(), vec![5173])]).render().expect("a ledger").to_string();
+    assert!(
+        text.starts_with(&(Tag::Ledger.open() + "\n")) && text.ends_with(&format!("\n{}", Tag::Ledger.close())),
+        "{text}"
+    );
     for line in [
         "Files changed, newest first:\n- /repo/f13.rs (modified)",
         "- /repo/f4.rs (modified)\n- and 4 more",
@@ -116,12 +122,13 @@ fn a_long_path_or_line_is_cut() {
     let long = format!("/repo/{}.rs", "x".repeat(400));
     let text = Ledger::of(&[edit(2, "completed", &long, false), run(1, "completed", &"y".repeat(400))], &[])
         .render()
-        .expect("a ledger");
+        .expect("a ledger")
+        .to_string();
     assert!(text.lines().all(|line| line.chars().count() < 300), "{text}");
 }
 
 #[test]
 fn nothing_left_behind_adds_nothing() {
     let read = tool(1, json!({"title": "Read a.rs", "toolKind": "read", "status": "completed"}));
-    assert_eq!(Ledger::of(&[read], &[]).render(), None);
+    assert!(Ledger::of(&[read], &[]).render().is_none());
 }

@@ -1,5 +1,6 @@
 import Foundation
 import os
+import Synchronization
 
 /// Which Chinese writing the interface uses. Traditional is its own table, not a conversion of Simplified.
 public enum ChineseScript: Sendable {
@@ -49,14 +50,25 @@ public enum AppLanguage: String, CaseIterable, Sendable, Identifiable, Hashable 
         return shared
     }
 
-    public static func preference(in store: UserDefaults = defaults) -> AppLanguage {
+    /// `defaults`, built once: every `L10n.tr` asks for the choice, and building the App Group's UserDefaults for each
+    /// string held the main thread for seconds on a long screen (the iPhone CI's "main thread busy" hangs, 2026-12-12).
+    /// The choice itself is read each time, so the widget extension follows a change the app makes while it runs.
+    private static let kept = Mutex<UserDefaults>(defaults)
+
+    /// The choice in `store`; without one, the app's own (`defaults`).
+    public static func preference(in store: UserDefaults? = nil) -> AppLanguage {
         _ = LanguageUpdates.shared.revision
-        return AppLanguage(rawValue: store.string(forKey: storageKey) ?? "") ?? .system
+        if let store { return stored(in: store) }
+        return kept.withLock { stored(in: $0) }
     }
 
-    public static func setPreference(_ language: AppLanguage, in store: UserDefaults = defaults) {
-        store.set(language.rawValue, forKey: storageKey)
+    public static func setPreference(_ language: AppLanguage, in store: UserDefaults? = nil) {
+        (store ?? defaults).set(language.rawValue, forKey: storageKey)
         LanguageUpdates.shared.changed()
+    }
+
+    private static func stored(in store: UserDefaults) -> AppLanguage {
+        AppLanguage(rawValue: store.string(forKey: storageKey) ?? "") ?? .system
     }
 
     public static func systemIsChinese(languages: [String] = Locale.preferredLanguages) -> Bool {
@@ -118,7 +130,7 @@ public enum L10n {
     private static let catalogs = Dictionary(uniqueKeysWithValues: [AppLanguage.ja, .ko, .fr, .de, .es, .ptBR, .ru, .it].map { ($0, load($0.catalogName)) })
 
     /// A missing or malformed table is logged and left empty, so the interface stays in English.
-    private static func load(_ name: String) -> [String: String] {
+    static func load(_ name: String) -> [String: String] {
         guard let url = Bundle.module.url(forResource: name, withExtension: "json") else {
             log.error("\(name, privacy: .public) phrases are missing from the app bundle")
             return [:]
@@ -219,8 +231,12 @@ public enum L10n {
     }
 
     private static let localizableSlots: Set<String> = [
-        "{hint}", "{error}", "{setup}", "{kind}", "{when}", "{status}", "{reason}", "{shortcut}", "{changes}",
+        "{hint}", "{error}", "{setup}", "{kind}", "{when}", "{status}", "{reason}", "{shortcut}", "{changes}", "{tool}",
     ]
+    /// Slots that only ever hold a number, so free text ("…the host service isn't installed") never fills "{count} installed".
+    private static let numericSlots: Set<String> = ["{count}", "{unread}", "{cap}"]
+    /// A version slot holds only a version ("2.47.0", "2.47.0-dev"), so "You have reached your limit." never fills "You have {version}.".
+    private static let versionShape = #"^\d+(\.\d+)*(-[\w.]+)?$"#
 
     private static func fill(
         _ text: String,
@@ -247,7 +263,10 @@ public enum L10n {
                 guard pos < text.endIndex else { return nil }
                 end = text.endIndex
             }
-            caps[token] = String(text[pos..<end])
+            let value = String(text[pos..<end])
+            if numericSlots.contains(token), !value.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == "," || $0 == ".") }) { return nil }
+            if token == "{version}", value.range(of: versionShape, options: .regularExpression) == nil { return nil }
+            caps[token] = value
             pos = end
         }
         guard pos == text.endIndex else { return nil }

@@ -1,12 +1,12 @@
 //! After a host restart, what was running starts again; from then on, what listens is read and clients told.
 
 use super::run::launch;
-use super::{DevServers, KV_PREFIX, Live, Saved, Status, detected, forget, platform, ports, save};
+use super::{Agent, DevServers, KV_PREFIX, Live, Saved, Status, detected, forget, platform, ports, save};
 use crate::LockExt;
-use crate::agent::process::Process;
 use crate::hub::Hub;
 use crate::store::now_ms;
 use anyhow::Result;
+use codync_agent::process::Process;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,6 +23,7 @@ pub async fn scan_loop(hub: Arc<Hub>) {
     if let Err(error) = resume(&hub).await {
         tracing::warn!(error = format!("{error:#}"), "couldn't restore dev servers");
     }
+    hub.dev_servers.restored.send_replace(true);
     let mut interfaces = Vec::new();
     loop {
         scan(&hub, &mut interfaces).await;
@@ -86,16 +87,26 @@ impl DevServers {
     pub(super) fn agents_running(&self) -> Vec<detected::RunningAgent> {
         let mut agents = self.agents.locked();
         agents.retain(|_, agent| agent.acp.strong_count() > 0);
-        agents
-            .values()
-            .filter_map(|agent| {
-                Some(detected::RunningAgent {
-                    bot: agent.bot.clone(),
-                    acp: agent.acp.upgrade()?,
-                    programs: agent.programs.clone(),
-                })
-            })
-            .collect()
+        agents.values().filter_map(Agent::running).collect()
+    }
+
+    /// How many of the commands the agent of `id` (a bot or a thread) ran left a server listening, read now.
+    pub async fn agent_serving_commands(&self, id: &str) -> usize {
+        let agent = self.agents.locked().get(id).and_then(Agent::running);
+        match agent {
+            Some(agent) => detected::serving_commands(&agent).await,
+            None => 0,
+        }
+    }
+}
+
+impl Agent {
+    fn running(&self) -> Option<detected::RunningAgent> {
+        Some(detected::RunningAgent {
+            bot: self.bot.clone(),
+            acp: self.acp.upgrade()?,
+            programs: self.programs.clone(),
+        })
     }
 }
 

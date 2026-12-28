@@ -1,12 +1,15 @@
 // Phone/host compatibility: each side names the oldest version of the other it still works
 // with (docs/reference/compatibility.md). Mirrors host/src/compat.rs.
 
+import type { VersionRefusal } from './ipc'
+
+/** `version` null: a host that turned the channel's handshake down without saying its version (before 2.58.1). */
 export type VersionMismatch =
   | { kind: 'updateApp'; minimum: string }
-  | { kind: 'updateHost'; version: string; minimum: string }
+  | { kind: 'updateHost'; version: string | null; minimum: string }
 
-/** The oldest host this app works with. */
-export const MIN_HOST = '2.26.0'
+/** The oldest host this app works with: 2.58.1, the first with the X-Wing channel (remote-relay.md §6.2). */
+export const MIN_HOST = '2.58.1'
 
 /** `Codync-App`, sent on every request to the Codync cloud: it keeps an account's cloud computer on a host this app can use. */
 export const appHeader = (appVersion: string) => `desktop/${appVersion}; minHost=${MIN_HOST}`
@@ -42,4 +45,16 @@ export function checkVersions(app: string, hostVersion: string, minApp: string |
   if (minApp && isBelow(app, minApp)) return { kind: 'updateApp', minimum: minApp }
   if (isBelow(hostVersion, MIN_HOST)) return { kind: 'updateHost', version: hostVersion, minimum: MIN_HOST }
   return null
+}
+
+/**
+ * Which side must update when a computer turns the channel's handshake down (`reject unsupportedVersion`, or a bare
+ * close `4400`), as on the phones: one that doesn't say its version is from before 2.58.1 and must update (`known`: its
+ * version, if this app heard it before); one that does needs a newer app, from its `minApp` when that is above this
+ * app's version, else from its own version.
+ */
+export function refusalMismatch(app: string, refusal: VersionRefusal, known: string | null): VersionMismatch {
+  if (refusal.version === null) return { kind: 'updateHost', version: known, minimum: MIN_HOST }
+  const minimum = refusal.minApp && isBelow(app, refusal.minApp) ? refusal.minApp : refusal.version
+  return { kind: 'updateApp', minimum }
 }

@@ -59,7 +59,7 @@ struct AccessRenewalTests {
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [RenewalCloudStub.self]
-        let identity = DeviceIdentity(signing: .init(), push: .init())
+        let identity = DeviceIdentity(signing: .init(), push: try! .init())
         RenewalCloudStub.state.withLock { $0 = .init(deviceKey: identity.publicKey) }
         let cloud = CloudClient(baseURL: URL(string: "https://cloud.test")!, identity: identity,
                                 session: URLSession(configuration: config)) { "token" }
@@ -69,7 +69,7 @@ struct AccessRenewalTests {
                                 cloud: URL(string: "https://cloud.test"))
         computer.color = "blue"
         computer.route = .directOnly
-        computer.notifications = false
+        computer.notificationLevel = .off
         storage.computers = [computer]
         let accounts = AccountStore(storage: storage, cloud: cloud) { computer in
             BotStore(computer: computer, storage: storage) { _ in FakeRemote(.connecting) }
@@ -101,7 +101,7 @@ struct AccessRenewalTests {
         #expect(accounts.pendingAccess[id] == nil)
         #expect(storage.computers.first?.color == "blue")
         #expect(storage.computers.first?.route == .directOnly)
-        #expect(storage.computers.first?.notifications == false)
+        #expect(storage.computers.first?.notificationLevel == .off)
         #expect(storage.computers.first?.urls == computer.urls)
     }
 
@@ -111,7 +111,7 @@ struct AccessRenewalTests {
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [RenewalCloudStub.self]
-        let identity = DeviceIdentity(signing: .init(), push: .init())
+        let identity = DeviceIdentity(signing: .init(), push: try! .init())
         RenewalCloudStub.state.withLock { $0 = .init(deviceKey: identity.publicKey, stallFirstRequest: true) }
         let cloud = CloudClient(baseURL: URL(string: "https://cloud.test")!, identity: identity,
                                 session: URLSession(configuration: config)) { "token" }

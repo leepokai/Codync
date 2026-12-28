@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test'
 import { resolve } from 'node:path'
-import { api, attach } from './sandbox.ts'
+import { fixtureCommand } from './fixture-command.ts'
+import { api, attach, shoot } from './sandbox.ts'
 
-type Entry = { id: string; turn: number; kind: string; data: { decision?: boolean; status?: string; selected?: string; from?: string } }
+type Entry = { id: string; turn: number; kind: string; data: { decision?: boolean; status?: string; selected?: string; from?: string; decisionId?: string } }
 
 test('choice buttons preserve numeric labels and show the same answer after a language switch', async ({}, testInfo) => {
   const { browser, page } = await attach()
@@ -12,13 +13,11 @@ test('choice buttons preserve numeric labels and show the same answer after a la
     await page.evaluate(() => localStorage.setItem('appLanguage', JSON.stringify('en')))
     await page.reload()
     const offline = page.getByRole('button', { name: 'Continue without an account', exact: false })
-    await expect(page.locator('.sidebar-account').or(offline).first()).toBeVisible()
+    await expect(page.locator('.nav-rail').or(offline).first()).toBeVisible()
     if (await offline.isVisible()) await offline.click()
-    await expect(page.locator('.sidebar-account')).toBeVisible()
+    await expect(page.locator('.nav-rail')).toBeVisible()
     const fixture = resolve(__dirname, '../../../host/tests/fixtures/team_agent.py')
-    const command = process.platform === 'win32'
-      ? `python -X utf8 -u "${fixture}"`
-      : `python3 -X utf8 -u '${fixture.replaceAll("'", "'\\''")}'`
+    const command = fixtureCommand(fixture)
     const name = `Choice e2e ${Date.now()}`
     const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
       name, backend: 'custom', command, connectors: [], skills: [], notify: false,
@@ -34,7 +33,7 @@ test('choice buttons preserve numeric labels and show the same answer after a la
     await card.getByRole('button', { name: 'Expand', exact: true }).click()
     await expect(card.locator('.decision-card-question')).not.toHaveClass(/line-clamp/)
     await expect(card).toContainText('Fifth line matters')
-    await card.screenshot({ path: testInfo.outputPath('decision-en-pending-expanded.png') })
+    await shoot(card, testInfo.outputPath('decision-en-pending-expanded.png'))
     await card.getByRole('button', { name: '2', exact: true }).click()
     await expect(card.locator('button.decision-option')).toHaveCount(0)
     await expect(page.locator('.transcript')).toContainText('Asked:')
@@ -44,7 +43,8 @@ test('choice buttons preserve numeric labels and show the same answer after a la
     expect(decision?.data.selected).toBe('2')
     const replies = history.entries.filter((e) => e.kind === 'user' && e.data.from === 'decision')
     expect(replies).toHaveLength(1)
-    expect(replies[0].turn).toBe(decision?.turn)
+    // The card returns at once and stays open past its turn: the press is the user's next message, a turn of its own.
+    expect(replies[0].turn).toBeGreaterThan(decision?.turn ?? Infinity)
     await api(page, 'send', { botId, text: `ASK Wait for the build?|Yes|${'x'.repeat(200)}` })
     const expiring = page.locator('.decision-card').last()
     await expect(expiring.locator('button.decision-option')).toHaveCount(2)
@@ -65,14 +65,16 @@ test('choice buttons preserve numeric labels and show the same answer after a la
     const ownCard = after.entries.filter((e) => e.data.decision).at(-1)
     expect(ownCard?.data.status).toBe('answered')
     expect(ownCard?.data.selected).toBe('Neither, go up')
-    expect(after.entries.filter((e) => e.kind === 'user' && e.data.from === 'decision')).toHaveLength(2)
+    // Own words stay the user's ordinary message (the bot's call already returned), marked as the card's answer.
+    const ownWords = after.entries.filter((e) => e.kind === 'user' && e.data.decisionId === ownCard?.id)
+    expect(ownWords.map((e) => e.data.from)).toEqual([undefined])
     await page.evaluate(() => localStorage.setItem('appLanguage', JSON.stringify('zh')))
     await page.reload()
     await page.locator('.roster-row', { hasText: name }).click()
     await expect(card).toContainText('2')
     await expect(page.locator('.decision-card').nth(1)).toContainText('没有回答，机器人已继续')
     await expect(card.locator('button.decision-option')).toHaveCount(0)
-    await card.screenshot({ path: testInfo.outputPath('decision-zh-answered.png') })
+    await shoot(card, testInfo.outputPath('decision-zh-answered.png'))
   } finally {
     if (botId) {
       await api(page, 'stop', { botId }).catch(() => {})

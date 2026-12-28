@@ -7,7 +7,7 @@ import { Hono } from 'hono'
 import { getRequestListener } from '@hono/node-server'
 import { HTTPException } from 'hono/http-exception'
 import { WebSocketServer } from 'ws'
-import { COMPUTER_ID, computerIdFor, fromB64url } from './codec.ts'
+import { COMPUTER_ID, computerIdFor, fromB64url, type WebCryptoBytes } from './codec.ts'
 import { publicAuthority, verifyCodyncSig } from './sig.ts'
 import type { RelayStore } from './store.ts'
 import { Rooms } from './room.ts'
@@ -18,6 +18,11 @@ const REGISTER_WINDOW_MS = 60_000
 const REGISTER_LIMIT = 10
 const REJECT_LIMIT = 30
 const PLATFORMS = ['macos', 'linux', 'windows'] as const
+/**
+ * A host's mailbox key (`boxKey`, remote-relay.md §1): X-Wing (1216 bytes) from host 2.58.1, X25519 (32 bytes) before
+ * it. The relay only stores it, so it takes both.
+ */
+const BOX_KEY_LENGTHS: readonly number[] = [32, 1216]
 
 /** Equal-length compare. A length mismatch is a miss; the token is not a secret length. */
 function sameToken(given: string, expected: string): boolean {
@@ -87,7 +92,8 @@ interface Registration {
 /** The register body's fields, checked. */
 function parseRegister(body: Record<string, unknown>): Registration {
   const { boxKey, name, version, platform, device } = body
-  if (!fromB64url(boxKey, 32) || typeof name !== 'string' || !name.trim() || name.length > 100) refuse(400, 'badRequest', 'Invalid register')
+  const box = fromB64url(boxKey)
+  if (!box || !BOX_KEY_LENGTHS.includes(box.length) || typeof name !== 'string' || !name.trim() || name.length > 100) refuse(400, 'badRequest', 'Invalid register')
   if (typeof version !== 'string' || !version.trim() || version.length > 32) refuse(400, 'badRequest', 'Invalid register')
   if (typeof platform !== 'string' || !PLATFORMS.includes(platform as (typeof PLATFORMS)[number])) refuse(400, 'badRequest', 'Invalid platform')
   if (device != null && (typeof device !== 'string' || device.length > 32)) refuse(400, 'badRequest', 'Invalid device')
@@ -95,7 +101,7 @@ function parseRegister(body: Record<string, unknown>): Registration {
 }
 
 /** Reads at most `MAX_BODY` bytes, including a request with no `Content-Length`. */
-async function limitedBody(request: Request): Promise<Uint8Array> {
+async function limitedBody(request: Request): Promise<WebCryptoBytes> {
   const declared = request.headers.get('content-length')
   if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > MAX_BODY)) {
     await request.body?.cancel().catch(() => {
@@ -174,11 +180,11 @@ export async function startRelay(options: {
 
   /** Any key can sign, so callers spend the nonce (`rememberNonce`) only once the request is
    * otherwise allowed: unknown keys never add rows. */
-  async function verify(header: string | undefined, method: string, url: URL, body: Uint8Array): Promise<Signed | null> {
+  async function verify(header: string | undefined, method: string, url: URL, body: WebCryptoBytes): Promise<Signed | null> {
     const signed = await verifyCodyncSig(header, method, authority, url.pathname + url.search, body, now())
     if (!signed) return null
     // `verifyCodyncSig` already checked `kid` is a 32-byte key.
-    const pub = fromB64url(signed.kid, 32) as Uint8Array
+    const pub = fromB64url(signed.kid, 32)!
     return { kid: signed.kid, nonce: signed.nonce, computerId: await computerIdFor(pub) }
   }
 

@@ -67,7 +67,8 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
 pub fn checked_name(name: &str) -> Result<&str> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
-        bail!("name must be nonempty and at most {MAX_NAME_CHARS} characters");
+        let why = format!("name must be nonempty and at most {MAX_NAME_CHARS} characters");
+        return Err(crate::analytics::Refused::error("input", why));
     }
     Ok(name)
 }
@@ -76,7 +77,8 @@ pub fn checked_name(name: &str) -> Result<&str> {
 pub fn checked_instructions(text: &str) -> Result<&str> {
     let text = text.trim();
     if text.chars().count() > MAX_INSTRUCTIONS_CHARS {
-        bail!("instructions must be at most {MAX_INSTRUCTIONS_CHARS} characters");
+        let why = format!("instructions must be at most {MAX_INSTRUCTIONS_CHARS} characters");
+        return Err(crate::analytics::Refused::error("input", why));
     }
     Ok(text)
 }

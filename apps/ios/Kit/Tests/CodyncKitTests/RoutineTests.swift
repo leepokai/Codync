@@ -151,3 +151,54 @@ import Testing
     #expect(RoutineSchedulePreview(draft: draft, triggers: [cron], summary: "").cronExpression == "0 9 * * 1-5")
     #expect(RoutineSchedulePreview(draft: draft, triggers: [RoutineTrigger(type: "webhook")], summary: "").cronExpression == nil)
 }
+
+private struct SaveRecorder: HostTransport {
+    actor Bodies {
+        var last = Data()
+        func keep(_ body: Data) { last = body }
+    }
+    let bodies = Bodies()
+    func call(_ method: String, body: Data, timeout: TimeInterval) async throws -> Data {
+        await bodies.keep(body)
+        return Data(#"{"routine":{"id":"r","botId":"b","name":"N","instruction":"I","triggers":[],"enabled":true,"createdAt":0,"updatedAt":0,"triggerDescriptions":[],"folder":"/srv/app"}}"#.utf8)
+    }
+    func stream(_ request: HostStreamRequest) -> AsyncThrowingStream<Data, Error> { AsyncThrowingStream { $0.finish() } }
+    func states() -> AsyncStream<LinkState> { AsyncStream { $0.finish() } }
+}
+
+@Test func savingARoutineSetsOrClearsItsFolder() async throws {
+    let transport = SaveRecorder()
+    let client = HostClient(transport: transport)
+    func save(_ folder: String?) async throws -> (Routine, [String: Any]) {
+        let routine = try await client.saveRoutine(botId: "b", id: "r", name: "N", instruction: "I",
+                                                   schedule: RoutineScheduleDraft(), timeoutSeconds: "3600", folder: folder)
+        let body = try #require(JSONSerialization.jsonObject(with: await transport.bodies.last) as? [String: Any])
+        return (routine, body)
+    }
+    let (routine, set) = try await save("/srv/app")
+    #expect(routine.folder == "/srv/app")
+    #expect(set["folder"] as? String == "/srv/app")
+    #expect(try await save(nil).1["folder"] is NSNull)
+}
+
+@Test func aFolderIsNamedByItsLastComponent() {
+    #expect("/Users/me/code/app".folderName == "app")
+    #expect(#"C:\code\app"#.folderName == "app")
+}
+
+@Test func aRoutinesOwnTimeoutStaysAmongThePhonesChoices() {
+    let presets = Routine.timeoutChoices(saved: nil)
+    #expect(presets.first == 60 && presets.last == 86_400)
+    #expect(Routine.timeoutChoices(saved: 3600) == presets)
+    #expect(Routine.timeoutChoices(saved: 90) == [60, 90] + presets.dropFirst())
+    #expect(Routine.timeoutChoices(saved: 0) == presets)
+}
+
+@Test func aRoutineWaitingForItsAgentSaysWhatTheUserHasToDo() throws {
+    let waiting = #"{"routines":[{"id":"r","botId":"b","name":"Check","instruction":"Check status","triggers":[],"enabled":true,"createdAt":0,"updatedAt":0,"triggerDescriptions":["Every day"],"needsSetup":{"agent":"claude","name":"Claude Code","setup":"sign_in","since":0}},{"id":"m","botId":"b","name":"Build","instruction":"Build","triggers":[],"enabled":true,"createdAt":0,"updatedAt":0,"triggerDescriptions":[],"needsSetup":{"agent":"codex","name":"Codex","setup":"install","since":0}},{"id":"o","botId":"b","name":"Old","instruction":"Old","triggers":[],"enabled":true,"createdAt":0,"updatedAt":0,"triggerDescriptions":[]}],"runs":[]}"#
+    let routines = try JSONDecoder().decode(RoutineListing.self, from: Data(waiting.utf8)).routines
+    #expect(routines[0].waitingLine() == "Waiting for Claude Code sign-in")
+    #expect(routines[0].waitingLine { "<\($0)>" } == "<Waiting for Claude Code sign-in>")
+    #expect(routines[1].waitingLine() == "Waiting for Codex to be installed")
+    #expect(routines[2].waitingLine() == nil, "a routine from a host before it isn't waiting")
+}

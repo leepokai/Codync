@@ -8,13 +8,14 @@ import Reveal from "../components/reveal";
 import { SiteFooter, SiteHeader } from "../components/site-chrome";
 import { CODYNC_MEM_CRATE, CODYNC_MEM_DOCS, CODYNC_MEM_REPO, GITHUB } from "../links";
 import MemoryFiles from "./memory-files";
+import { canonical } from "../site";
 
 // The memory crate Codync's bots run on (host/crates/memory), for Rust developers building their own agents.
 export const metadata: Metadata = {
   title: "codync-mem: memory for coding-agent bots, in Rust",
   description:
     "codync-mem is the open-source Rust crate behind Codync's bot memory: Markdown files the bot keeps itself, deterministic checks on every change, and rules for who may change what. Apache 2.0.",
-  alternates: { canonical: "/codync-mem" },
+  ...canonical("/codync-mem"),
 };
 
 const principles = [

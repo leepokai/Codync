@@ -102,18 +102,13 @@ pub fn put(store: &Store, slot: &str, value: &str) -> Result<()> {
 
 /// Saves `record` in `slot`, keeping what `keep` names from the record before it (same upstream only).
 pub fn put_proxied(store: &Store, slot: &str, record: &Record, keep: &Keep) -> Result<()> {
-    let send = |record: &Record| {
-        let request = Request::PutProxied { slot: slot.into(), record: Box::new(record.clone()), keep: keep.clone() };
-        call(store, &request).map(|_: bool| ())
-    };
-    match send(record) {
-        // A keeper from before connection revisions refuses the field as a bad request. Without it, that keeper
-        // still ends the slot's grants when its origin or headers change, only not on a path-only edit.
-        Err(e) if !record.auth_revision.is_empty() && e.to_string() == "the keeper refused: bad request" => {
-            send(&Record { auth_revision: String::new(), ..record.clone() })
-        }
-        answer => answer,
-    }
+    let request = Request::PutProxied { slot: slot.into(), record: Box::new(record.clone()), keep: keep.clone() };
+    call(store, &request).map(|_: bool| ())
+}
+
+/// Whether `error` is a keeper from before connection revisions refusing a record that has one.
+pub fn predates_revisions(error: &anyhow::Error) -> bool {
+    error.to_string() == "the keeper refused: bad request"
 }
 
 pub fn delete(store: &Store, slot: &str) -> Result<()> {
@@ -201,6 +196,13 @@ impl Grants {
 
     pub fn is_empty(&self) -> bool {
         self.tokens.is_empty()
+    }
+
+    /// Hands them to `acp`, revoked when it ends; none leave it holding nothing, so a keeper restart leaves it be.
+    pub fn held_by(self, acp: &codync_agent::acp::Acp) {
+        if !self.is_empty() {
+            acp.hold(self);
+        }
     }
 
     /// Takes over `other`'s grants: they are revoked with these.

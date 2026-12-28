@@ -1,6 +1,6 @@
-#![allow(clippy::unwrap_used)]
 //! Managed remotes use a different short grant on every target lookup.
 use super::*;
+use crate::LockExt;
 use crate::market::{Connector, connectors, save_connectors, update_connectors};
 use crate::store::Store;
 use axum::{Json, Router, http::HeaderMap, routing};
@@ -33,7 +33,7 @@ impl Managed {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let received = seen.clone();
         let sink = move |uri: axum::http::Uri, headers: HeaderMap| {
-            received.lock().unwrap().push((uri.path().to_owned(), headers));
+            received.locked().push((uri.path().to_owned(), headers));
             async { Json(json!({"jsonrpc":"2.0","id":1,"result":{}})) }
         };
         let read_store = store.clone();
@@ -53,7 +53,7 @@ impl Managed {
     }
 
     fn remote(&self) -> Remote {
-        Remote { port: self.port, token: "fixture".into(), connector: "remote".into(), endpoint: Mutex::new(None) }
+        Remote::new(self.port, "fixture".into(), "remote".into())
     }
 
     async fn send(&self, remote: &Remote) -> Result<()> {
@@ -77,7 +77,7 @@ async fn managed_grant_rotation_does_not_change_the_connector_identity() {
     for _ in 0..3 {
         fixture.send(&remote).await.unwrap();
     }
-    let seen = fixture.seen.lock().unwrap();
+    let seen = fixture.seen.locked();
     assert_eq!(seen.len(), 3);
     assert!(seen.iter().all(|(path, headers)| path == "/old" && headers["x-key"] == "first"));
 }
@@ -96,13 +96,16 @@ async fn managed_header_removal_replaces_the_keeper_record() {
     let record = fixture.keeper.keeper.record("connector:remote").unwrap().unwrap();
     assert!(!record.headers.contains_key("x-key"));
     assert_eq!(record.headers["x-other"], "retained");
-    assert!(fixture.send(&old).await.is_err(), "a saved credential edit invalidates an old proxy");
+    // A running proxy follows the saved edit, as a new one does.
+    fixture.send(&old).await.unwrap();
     fixture.send(&fixture.remote()).await.unwrap();
     {
-        let seen = fixture.seen.lock().unwrap();
-        assert_eq!(seen.len(), 2);
-        assert!(!seen[1].1.contains_key("x-key"));
-        assert_eq!(seen[1].1["x-other"], "retained");
+        let seen = fixture.seen.locked();
+        assert_eq!(seen.len(), 3);
+        for (_, headers) in &seen[1..] {
+            assert!(!headers.contains_key("x-key"));
+            assert_eq!(headers["x-other"], "retained");
+        }
     }
     update_connectors(&fixture.store, |all| {
         all[0].headers.clear();
@@ -111,9 +114,9 @@ async fn managed_header_removal_replaces_the_keeper_record() {
     })
     .unwrap();
     fixture.send(&fixture.remote()).await.unwrap();
-    let seen = fixture.seen.lock().unwrap();
-    assert_eq!(seen.len(), 3);
-    assert!(!seen[2].1.contains_key("x-key") && !seen[2].1.contains_key("x-other"));
+    let seen = fixture.seen.locked();
+    assert_eq!(seen.len(), 4);
+    assert!(!seen[3].1.contains_key("x-key") && !seen[3].1.contains_key("x-other"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -129,11 +132,14 @@ async fn managed_url_change_without_credentials_never_uses_the_previous_target()
         Ok(())
     })
     .unwrap();
-    assert!(fixture.send(&old).await.is_err());
+    // The running proxy goes to the new target too, never the previous one.
+    fixture.send(&old).await.unwrap();
     fixture.send(&fixture.remote()).await.unwrap();
-    let seen = fixture.seen.lock().unwrap();
-    assert_eq!(seen.len(), 2);
-    assert_eq!(seen[1].0, "/new");
-    assert!(!seen[1].1.contains_key("x-key") && !seen[1].1.contains_key("x-other"));
+    let seen = fixture.seen.locked();
+    assert_eq!(seen.len(), 3);
+    for (path, headers) in &seen[1..] {
+        assert_eq!(path, "/new");
+        assert!(!headers.contains_key("x-key") && !headers.contains_key("x-other"));
+    }
     assert_eq!(connectors(&fixture.store).unwrap()[0].headers, std::collections::BTreeMap::new());
 }

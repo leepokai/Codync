@@ -20,8 +20,12 @@ sealed interface HostUpdate {
 /** How long a requested update shows as under way before the card offers it again. */
 internal const val HOST_UPDATE_WAIT_MS = 10 * 60_000L
 
-/** `installHostUpdate` can update this computer from here (missing from older hosts: it can't). */
-internal val AppState.canUpdateHost get() = hello?.get("canUpdate")?.jsonPrimitive?.booleanOrNull == true
+/**
+ * `installHostUpdate` can update this computer from here (missing from older hosts: it can't). Not while it refuses this
+ * app's channel version: there is no channel to ask it over, whatever an earlier `hello` said.
+ */
+internal val AppState.canUpdateHost get() =
+    hello?.get("canUpdate")?.jsonPrimitive?.booleanOrNull == true && (connection as? LinkState.Failed)?.refusal == null
 
 /** A requested update still within its wait: the computer is updating. */
 internal fun HostUpdate?.updating(now: Long) = this is HostUpdate.Requested && now - at < HOST_UPDATE_WAIT_MS
@@ -38,8 +42,11 @@ internal data class HostUpdateNotice(val detail: String, val offersUpdate: Boole
 internal fun hostUpdateNotice(host: String, mismatch: VersionMismatch.UpdateHost, os: String?, canUpdate: Boolean,
     update: HostUpdate?, now: Long, translate: (String) -> String = { it }): HostUpdateNotice {
     if (update.updating(now)) return HostUpdateNotice(translate(updatingText(host)), false)
-    val needs = fill(translate("Codync on {host} is {version}; that computer needs Codync {minimum} or newer."),
-        "host" to host, "version" to mismatch.version, "minimum" to mismatch.minimum)
+    // A computer that refused the channel didn't say its version.
+    val needs = mismatch.version?.let { version ->
+        fill(translate("Codync on {host} is {version}; that computer needs Codync {minimum} or newer."),
+            "host" to host, "version" to version, "minimum" to mismatch.minimum)
+    } ?: fill(translate("{host} needs Codync {version} or newer."), "host" to host, "version" to mismatch.minimum)
     if (!canUpdate) return HostUpdateNotice("$needs ${translate(howToUpdate(os))}", false)
     return HostUpdateNotice(when (update) {
         is HostUpdate.Failed -> "$needs ${update.message}"
@@ -82,9 +89,12 @@ internal data class HostVersionLine(val version: String, val detail: List<String
     }
 }
 
-/** `latest` is the latest release the computer found (null while it doesn't know: then no verdict); `cloud`: a Codync Cloud computer. */
+/**
+ * `latest` is the latest release the computer found (null while it doesn't know: then no verdict); `cloud`: a Codync Cloud
+ * computer; `keepsWork`: its bots keep working through the update (`hello.keepsWork`).
+ */
 internal fun hostVersionLine(version: String, latest: String?, mismatch: VersionMismatch?, canUpdate: Boolean,
-    update: HostUpdate?, host: String, os: String?, now: Long, cloud: Boolean = false): HostVersionLine {
+    update: HostUpdate?, host: String, os: String?, now: Long, cloud: Boolean = false, keepsWork: Boolean = false): HostVersionLine {
     if (update.updating(now)) return HostVersionLine(version, listOf(updatingText(host)), accessory = HostVersionLine.Accessory.Updating)
     val minimum = (mismatch as? VersionMismatch.UpdateHost)?.minimum
     val available = latest?.takeIf { AppVersion.isBelow(version, it) }
@@ -95,7 +105,8 @@ internal fun hostVersionLine(version: String, latest: String?, mismatch: Version
     return when (update) {
         is HostUpdate.Failed -> HostVersionLine(version, listOf(update.message), warns = true, accessory = tryAgain)
         is HostUpdate.Requested -> HostVersionLine(version, listOf(notUpdatedText(host)), warns = true, accessory = tryAgain)
-        null -> HostVersionLine(version, listOf(due), warns = minimum != null, accessory = HostVersionLine.Accessory.Button("Update"))
+        null -> HostVersionLine(version, listOfNotNull(due, "Bots and threads won't be interrupted.".takeIf { keepsWork }),
+            warns = minimum != null, accessory = HostVersionLine.Accessory.Button("Update"))
     }
 }
 
@@ -104,7 +115,7 @@ internal fun AppState.hostVersionLine(now: Long): HostVersionLine? {
     val hello = hello ?: return null
     val version = hello.text("version") ?: return null
     return hostVersionLine(version, hello.text("latestVersion"), mismatch, canUpdateHost, hostUpdate, hostName, hello.text("os"), now,
-        cloudHosting != null)
+        cloudHosting != null, hello["keepsWork"]?.jsonPrimitive?.booleanOrNull == true)
 }
 
 /** Asks a computer that's behind to install the latest release (the update card's Update now). */

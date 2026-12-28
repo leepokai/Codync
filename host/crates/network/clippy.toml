@@ -2,3 +2,8 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 doc-valid-idents = ["SQLite", "OpenCode", "JSON-RPC", ".."]
+
+# A poisoned std mutex still holds good data: one panicking task must not wedge the node.
+disallowed-methods = [
+    { path = "std::sync::Mutex::lock", reason = "lock through the crate's locked() helper, which recovers a poisoned lock" },
+]

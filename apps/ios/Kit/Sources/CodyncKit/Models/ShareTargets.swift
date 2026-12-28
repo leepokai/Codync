@@ -31,7 +31,7 @@ public struct ShareTargets: Sendable {
         let ordered = (order ?? ComputerOrder()).orderedIDs(computers.map(\.id)).compactMap { id in computers.first { $0.id == id } }
         let rows = ordered.map { computer in
             let own = bots.filter { $0.computerId == computer.id }.map(\.bot)
-            return own.filter { !$0.hidden && (!$0.isGroup || !$0.members.isEmpty) }.map { bot in
+            return own.filter { !$0.hidden && !$0.isConversation && (!$0.isGroup || !$0.members.isEmpty) }.map { bot in
                 Row(recipient: ShareRecipient(computerId: computer.id, botId: bot.id), bot: bot,
                     members: bot.members.compactMap { id in own.first { $0.id == id } }, computerName: computer.name)
             }

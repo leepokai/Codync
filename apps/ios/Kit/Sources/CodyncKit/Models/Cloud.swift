@@ -36,7 +36,10 @@ public struct CloudHosting: Codable, Hashable, Sendable {
     public var state: CloudMachineState
 
     /// "Runs on Boat · EU", translated: under the computer's name.
-    public var runsOn: String {
+    public var runsOn: String { Self.runsOn(providerName: providerName, region: region) }
+
+    /// "Runs on Boat · EU", translated: under a computer's name, or one New cloud computer is about to make.
+    public static func runsOn(providerName: String, region: String) -> String {
         L10n.tr("Runs on {provider} · {region}").replacingOccurrences(of: "{provider}", with: providerName)
             .replacingOccurrences(of: "{region}", with: region)
     }
@@ -53,6 +56,9 @@ public enum CloudMachineState: String, Codable, Sendable {
 
     /// Asleep or falling asleep: a connection or a message wakes it, so it isn't offline.
     public var isAsleep: Bool { self == .stopped || self == .stopping }
+
+    /// Its offline computer's line where only the account's list is known: asleep.
+    public var offlineText: String? { isAsleep ? "Sleeping · wakes when you message" : nil }
 }
 
 /// One of the account's Codync Cloud computers (`GET` / `POST` / `PATCH /v1/cloud-computers`).
@@ -66,12 +72,19 @@ public struct CloudMachine: Decodable, Hashable, Sendable, Identifiable {
     /// Whether its provider keeps snapshots (earlier states, a backup) that *Delete snapshots* erases; older clouds
     /// don't say, and they all did.
     public var snapshots: Bool
+    /// Added from the provider account: deleting it leaves the machine there.
+    public var imported: Bool
 
     public var id: String { cloudComputerId }
     /// Created, but not in the account yet (nor failed): it's booting and installing the host.
     public var isPreparing: Bool { computerId == nil && hosting.state != .failed }
 
-    private enum CodingKeys: String, CodingKey { case cloudComputerId, name, computerId, snapshots }
+    /// How far a first run waiting for it got: still preparing, in the account and letting this device in, or failed.
+    public enum Start: Sendable { case preparing, connecting, failed }
+
+    public var start: Start { hosting.state == .failed ? .failed : isPreparing ? .preparing : .connecting }
+
+    private enum CodingKeys: String, CodingKey { case cloudComputerId, name, computerId, snapshots, imported }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -79,9 +92,20 @@ public struct CloudMachine: Decodable, Hashable, Sendable, Identifiable {
         name = try c.decode(String.self, forKey: .name)
         computerId = try c.decodeIfPresent(ComputerID.self, forKey: .computerId)
         snapshots = try c.decodeIfPresent(Bool.self, forKey: .snapshots) ?? true
+        imported = try c.decodeIfPresent(Bool.self, forKey: .imported) ?? false
         // Provider, region and state sit beside `computerId`.
         hosting = try CloudHosting(from: decoder)
     }
+}
+
+/// A machine already in the user's provider account that New cloud computer offers to add
+/// (`GET /v1/cloud-computers/importable`).
+public struct ImportableMachine: Decodable, Hashable, Sendable, Identifiable {
+    public var providerId: String
+    public var name: String
+    public var state: CloudMachineState
+
+    public var id: String { providerId }
 }
 
 /// The account's Codync Cloud as the cloud describes it (`GET /v1/cloud-computers`).
@@ -96,12 +120,14 @@ public struct CloudStatus: Decodable, Hashable, Sendable {
     public var providers: [CloudProvider]?
 }
 
-/// A provider the cloud can run the computer on, as it lists them: where it runs, how to make its key (worded by the
-/// cloud, so a new provider needs no app release) and the account's key for it.
+/// A provider the cloud can run the computer on, as it lists them: where it runs, what it costs, how to make its key
+/// (worded by the cloud, so a new provider needs no app release) and the account's key for it.
 public struct CloudProvider: Decodable, Hashable, Sendable, Identifiable {
     public var provider: String
     public var name: String
     public var region: String
+    /// What a computer there costs, in a phrase the app translates ("From $20 a month"); older clouds don't say.
+    public var plan: String?
     /// What its keys start with, for the field's placeholder (`boat_…`).
     public var keyPrompt: String
     public var setup: CloudKeySetup
@@ -113,6 +139,14 @@ public struct CloudProvider: Decodable, Hashable, Sendable, Identifiable {
     /// The account gave it a key that isn't turned down for its own sake: a computer can be made there (or tried again,
     /// when the provider said no for the plan or the account).
     public var isReady: Bool { credential.map { $0.blocking != true } ?? false }
+
+    /// The line under its name in New cloud computer, translated: what to fix while the provider turns the key down
+    /// (`isProblem`); else where it runs beside the key's hint, or without one what it costs (that it needs one, from
+    /// clouds that don't say).
+    public var detail: (text: String, isProblem: Bool) {
+        if let problem = credential?.problem { return (L10n.tr(problem), true) }
+        return ("\(region) · \(credential?.hint ?? L10n.tr(plan ?? "Add a key first"))", false)
+    }
 }
 
 /// A key the account gave a provider, as the cloud shows it: never the key itself.
@@ -132,9 +166,11 @@ public struct CloudProviderOffer: Decodable, Hashable, Sendable {
     public var url: URL
 }
 
-/// How the user makes a provider's key: commands to run, and the provider's page for doing it there instead.
+/// How the user makes a provider's key: steps on the provider's own page, or commands to run instead.
 public struct CloudKeySetup: Decodable, Hashable, Sendable {
     public var page: URL
+    /// Sentences the app translates, the last one always "Copy the key and paste it below."; older clouds send none.
+    public var steps: [String]?
     public var commands: String
 }
 

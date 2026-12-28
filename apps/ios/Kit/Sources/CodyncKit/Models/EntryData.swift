@@ -15,42 +15,78 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var retry: Bool?
     /// notice: the bot moved to another agent of its chain, or back to its own.
     public var agentSwitch: AgentSwitch?
+    /// notice: every agent of the chain was out of usage, so the message goes out again on its own when a limit resets.
+    public var resend: Resend?
+    /// notice: a model reached its own limit, and another model of the same login carries on.
+    public var modelFallback: ModelFallback?
     /// notice (error): the bot has no fallbacks and its agent ran out of usage or was rate limited: offer to add one.
     public var addFallback: Bool?
+    /// notice (error): the bot's sandbox kept the turn from starting, which its Sandbox settings fix.
+    public var sandboxSettings: Bool?
+    /// notice: the user started a new session here (the bot's menu or `/new`): a divider, nothing above it reaches the agent.
+    public var newSession: Bool?
+    /// notice: a bot chain paused near its usage limit; Continue (`continueChain`) lets it go on, once.
+    public var continueChain: Bool?
+    /// notice (info): offers the bot's chat this project's agent settings (`setProjectSettings`).
+    public var projectSettings: String?
+    /// The offer's answer: `on` or `off`; then it shows no actions.
+    public var projectSettingsAnswer: String?
     public var text: String?
     public var final: Bool?
     /// user: queued | sent | cancelled | failed, and before the computer has it: sending | waiting (in the relay) | held (on this phone) | delivering · tool: pending | in_progress | completed | failed · permission: pending | answered | cancelled | expired
     public var status: String?
     /// user: taken back while it waited (`unqueue`): it never went out, and no view reads it (`BotStore.chat`).
     public var removed: Bool?
+    /// user: a queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait.
+    public var steering: Bool?
     public var clientNonce: String?
     public var title: String?
     public var toolKind: String?
+    /// tool and permission: the call in words, for one of an MCP server's tools (host 2.58.3+); nil for a command or a
+    /// file, which keep `title` (docs/features/chat-messages.md, "Tool calls").
+    public var tool: ToolLabel?
+    /// tool and permission: the call's arguments, secrets hidden and long values cut by the host.
+    public var input: JSONValue?
     /// tool: whether it's the bot's own bookkeeping (composing its message, keeping its memory), left out of the
     /// working steps; `nil` from a host older than 2.25.0.
     public var bookkeeping: Bool?
+    /// tool: the agent's id for the call.
+    public var toolCallId: String?
+    /// tool: the call that launched the subagent making this one (Claude Code only).
+    public var parent: String?
+    /// tool: what a subagent's launch says about it (Claude Code only).
+    public var subagent: Subagent?
     public var output: String?
     public var diffs: [FileDiff]?
     public var locations: [Location]?
     public var options: [PermissionOption]?
+    /// permission: the bot's sandbox asks whether it may connect to a domain that isn't on its allowlist.
+    public var network: NetworkRequest?
     /// Additive notice card (its `status` is a `DecisionStatus`). Permission options retain their existing object format.
     public var decision: Bool?
     public var question: String?
     public var choices: [String]?
     public var recommended: Int?
+    /// decision: `false` when only an option answers it (an agent's own question); missing: own words answer it too.
+    public var ownWords: Bool?
     public var selected: String?
+    /// decision: the bot's chat answered a thread's card for the user, on their word in their message `message`.
+    public var forUser: ForUser?
+    /// permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again
+    /// to the next one: its new card is below.
+    public var askedAgain: Bool?
+    /// permission: the kind of Codync's own action an approval card asks about (`remoteGrant`: another computer's bot
+    /// asks to use this one); nil for an agent's request, and from a host that doesn't say.
+    public var actionKind: String?
     public var command: String?
     public var detail: String?
     public var cwd: String?
     public var entries: [PlanItem]?
     /// notice: info | error
     public var style: String?
-    /// Structured conversation data added to the existing team-tool notice.
-    public var botMessage: BotMessage?
+    /// notice: a request between two bots, opening their conversation.
+    public var conversation: ConversationLink?
     public var heading: String?
-    public var delegationId: String?
-    public var sourceBotId: String?
-    public var targetBotId: String?
     /// The bot that wrote it (a group shows who spoke).
     public var author: String?
     /// user: the message it replies to, as the computer quoted it.
@@ -74,14 +110,41 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var pasted: [String]?
     /// user: `voice` when a call's voice model wrote it for the user (`send_to_bot`).
     public var from: String?
+    /// user, in a thread: the thread that sent it.
+    public var fromThread: ThreadSender?
+    /// user, in a thread: the chat passed it on.
+    public var relay: Bool?
+    /// user, in a thread: another bot's answer to what the thread asked it.
+    public var botReply: Bool?
+    /// user, in a thread: the level the turn that read it was lowered to (`ask`, `auto`); nil when it wasn't.
+    public var held: String?
+    /// notice: what a conversation settled on.
+    public var conclusion: Conclusion?
     /// notice: what was said on a realtime call, oldest first.
     public var transcript: [CallLine]?
     /// agent: an artifact card, the bot's artifact as published then (the newest version shows).
     public var artifact: ArtifactRef?
-    /// permission: the background task that asks (`WorkItem.swift`); the card sits in its bot's chat.
+    /// A card or message a thread put in its bot's chat: the thread (`WorkTask.swift`), with the title of its task.
+    public var thread: ThreadRef?
+    /// The task that thread works on.
     public var task: TaskRef?
-    /// permission: the item that task works on.
-    public var item: ItemRef?
+    /// user: the outside app that wrote it over MCP (host `work::external`).
+    public var mcp: MCPSender?
+    /// notice in a bot's chat (`Planning · …`, `Working from plan · …`): the plan thread a tap opens, by its task id.
+    public var planThread: ThreadRef?
+    /// user: the first message of a plan thread opened from the chat, with the chat's last messages it opened with
+    /// (plain text), folded above the topic as "From the chat".
+    public var planContext: String?
+    /// notice in a plan thread (`Plan saved · v3 · …`): the version a tap opens.
+    public var planDoc: PlanVersion?
+    /// notice in a plan thread (`Working · … started`): the working threads it started (task ids).
+    public var planWork: [String]?
+    /// agent in a group: the member's line about a task it started there (`GroupTask.swift`); `text` is its English.
+    public var groupTask: GroupTask?
+
+    /// Whether the user wrote it themselves, not the host (`from == "host"`) or an outside app: only in the user's own
+    /// words does a skill later in the text count (host `market::Words`).
+    public var userWrote: Bool { from != "host" && mcp == nil }
 
     public init(text: String? = nil, status: String? = nil, clientNonce: String? = nil) {
         self.text = text
@@ -138,8 +201,63 @@ public struct ReplyQuote: Codable, Hashable, Sendable {
     }
 }
 
+/// A tool call in words (`tool` on a tool or permission entry): the host reads every way an agent names an MCP tool.
+/// It decodes whatever a newer host sends: a missing field is empty, and `icon` stays a string.
+public struct ToolLabel: Codable, Hashable, Sendable {
+    /// The server as Codync names it (`chat`), or the outside one's.
+    public var server: String
+    public var name: String
+    /// An English sentence the apps translate through their `{token}` phrases ("Add task: Fix login").
+    public var title: String
+    /// What its symbol stands for (`task`, `workflow`, `mcp`, …).
+    public var icon: String
+    /// An outside service's domain, for its logo.
+    public var site: String?
+
+    public init(server: String, name: String, title: String, icon: String, site: String? = nil) {
+        self.server = server
+        self.name = name
+        self.title = title
+        self.icon = icon
+        self.site = site
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        server = (try? c.decodeIfPresent(String.self, forKey: .server)) ?? ""
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+        title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+        icon = (try? c.decodeIfPresent(String.self, forKey: .icon)) ?? "mcp"
+        site = try? c.decodeIfPresent(String.self, forKey: .site)
+    }
+}
+
+public extension EntryData {
+    /// The call's arguments as name and value rows, by name; nil when it kept none.
+    var toolParams: [(name: String, value: String)]? {
+        guard case let .object(map)? = input, !map.isEmpty else { return nil }
+        return map.keys.sorted().map { ($0, map[$0]?.text ?? "") }
+    }
+
+    /// The other computer a remote tool's call ran on (`remote_read`, `remote_bash`, … take `computer`), shown beside
+    /// the tool's name; nil for any other call.
+    var remoteComputer: String? {
+        guard tool?.server == "remote", case let .object(map)? = input, let name = map["computer"]?.string else { return nil }
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// An approval card asking to let another computer's bot use this computer (`remoteGrant`).
+    var isGrantRequest: Bool { actionKind == "remoteGrant" }
+}
+
 /// A memory line from an older host, known only to keep it out of the chat.
 public struct MemoryLine: Codable, Hashable, Sendable {}
+
+/// The outside app that wrote a message over MCP.
+public struct MCPSender: Codable, Hashable, Sendable {
+    public var label: String
+}
 
 /// One bot's emoji on a message.
 public struct BotReaction: Codable, Hashable, Sendable {
@@ -191,16 +309,46 @@ public struct Attachment: Codable, Hashable, Sendable, Identifiable {
 }
 
 
+/// Who answered a thread's choice card for the user (`forUser`): the user's message that gave the bot their answer.
+public struct ForUser: Codable, Hashable, Sendable {
+    public var message: String?
+}
+
 /// A choice card's (`request_decision`) lifecycle, as the host writes it in `status`.
 public enum DecisionStatus: String, Sendable {
     case pending, answered, expired
 }
 
 public extension EntryData {
-    /// A background task put it in the chat (a card, a file, a voice note, an artifact): its line names the task,
+    /// A thread put it in the chat (a card, a file, a voice note, an artifact): its line names the thread's task,
     /// and typing in the chat doesn't answer it.
-    var isFromTask: Bool { !(task?.title.isEmpty ?? true) || !(item?.id.isEmpty ?? true) }
+    var isFromThread: Bool { !(thread?.title.isEmpty ?? true) || !(task?.id.isEmpty ?? true) }
+
+    /// A choice card takes the user's own words: not a thread's, nor one only an option answers.
+    var takesOwnWords: Bool { !isFromThread && ownWords != false }
+
+    /// What a decided choice card says: the option picked (marked when the bot answered it for the user), or that
+    /// it went unanswered.
+    var decisionOutcome: String {
+        guard decisionStatus == .answered else {
+            return askedAgain == true ? L10n.tr("Asked again below") : L10n.tr("No answer — the bot moved on")
+        }
+        let chosen = selected ?? L10n.tr("Answered")
+        return forUser == nil ? chosen : "\(chosen) · \(L10n.tr("Answered for you"))"
+    }
 
     /// A choice card's status; nil for a value this app doesn't know.
     var decisionStatus: DecisionStatus? { status.flatMap(DecisionStatus.init(rawValue:)) }
+}
+
+/// The thread that sent a message to another thread of its bot: its task's id and title.
+public struct ThreadSender: Codable, Hashable, Sendable {
+    public var taskId: String
+    public var title: String
+    /// The bot whose work the thread is, on a message in a conversation between bots.
+    public var botId: String?
+    /// `title` is the host's stand-in for one the reader may not see: it never shows.
+    public var titleHidden: Bool?
+    /// The outside app that started the thread.
+    public var app: MCPSender?
 }

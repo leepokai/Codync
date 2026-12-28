@@ -1,4 +1,6 @@
-import type { Network, NetworkRule, NetworkView } from '@shared/network'
+import type { Limit } from '@shared/limits'
+import type { AccessLevel, AccessRow, Network, NetworkRule, NetworkView } from '@shared/network'
+import { accessTable, changedRow, withRow } from '../lib/access-rules'
 import type { BotStore } from './bot-store'
 
 /**
@@ -19,9 +21,8 @@ async function call<T>(store: BotStore, method: string, body: object = {}, timeo
 export async function refreshNetwork(store: BotStore) {
   try {
     store.setNetwork(await call<NetworkView>(store, 'networkView'))
-  } catch {
-    // A host without the network screens, or one that went away: the next connection reads it again.
-  }
+  // eslint-disable-next-line no-restricted-syntax -- a host without the network screens, or one that went away: the next connection reads it again
+  } catch {}
 }
 
 async function changing<T>(store: BotStore, work: () => Promise<T>): Promise<T> {
@@ -35,6 +36,9 @@ export const copyOf = (net: Network, other: BotStore) => other.network?.networks
 
 /** An empty field is the host's default. */
 const orNull = (text: string) => text.trim() || null
+
+/** The whole access table, in order (loopback only, like who is in the network). */
+const saveAccess = (store: BotStore, rows: AccessRow[]) => changing(store, () => call(store, 'setAccessRules', { rows }))
 
 export const network = {
   /** Asks every computer in every network now. */
@@ -52,15 +56,48 @@ export const network = {
     changing(store, () => call(store, 'networkJoin', { invite: invite.trim(), network: orNull(networkName), name: orNull(name), connector }, SLOW)),
   leave: (store: BotStore, network: string) => changing(store, () => call(store, 'networkLeave', { network })),
   invite: (store: BotStore, network: string) => call<{ invite: string; expiresAt: number }>(store, 'networkInvite', { network }),
-  /** Puts `other`, a computer this app manages over SSH, in `net`: an invite made here, used there with the same connector. */
+  /**
+   * Puts `other` in `net`: an invite made here, used there with the same connector. A computer this app manages over SSH
+   * joins through its tunnel; a cloud computer, which takes `network*` calls only at itself, gets the invite sealed to
+   * its box key through the Codync cloud from this computer's host, and joins on its own (its `network` event follows).
+   */
   add: async (store: BotStore, net: Network, other: BotStore) => {
-    const { invite } = await network.invite(store, net.id)
-    await network.join(other, invite, '', '', net.connector)
+    if (other.isLoopback) {
+      const { invite } = await network.invite(store, net.id)
+      await network.join(other, invite, '', '', net.connector)
+    } else {
+      await call(store, 'networkInviteCloud', { network: net.id, computerId: other.computer.id, boxKey: other.computer.boxKey }, SLOW)
+    }
     await refreshNetwork(store)
   },
   promote: (store: BotStore, network: string, computer: string) => changing(store, () => call(store, 'networkPromote', { network, computer })),
   remove: (store: BotStore, network: string, computer: string, cascade: boolean) =>
     changing(store, () => call(store, 'networkRemove', { network, computer, cascade })),
   recover: (store: BotStore, network: string, code: string) => changing(store, () => call(store, 'networkRecover', { network, code: code.trim() })),
-  setRules: (store: BotStore, network: string, rules: NetworkRule[]) => changing(store, () => call(store, 'setNetworkRules', { network, rules })),
+  /** A network's rules: the host replaces that network's rows of the computer's access rules. */
+  setRules: (store: BotStore, net: Network, rules: NetworkRule[]) => changing(store, () => call(store, 'setNetworkRules', { network: net.id, rules })),
+  /** Row `at` of access rules group `kind` at `level` (`null`: deleted), saving the whole table (loopback only). */
+  setAccessRow: (store: BotStore, kind: string, at: number, level: AccessLevel | null) =>
+    saveAccess(store, accessTable(changedRow(store.network?.accessRules ?? [], kind, at, level))),
+  /** `row` first in access rules group `kind`, replacing one for the same sender and bot. */
+  addAccessRow: (store: BotStore, kind: string, row: AccessRow) => saveAccess(store, accessTable(withRow(store.network?.accessRules ?? [], kind, row))),
+  /** This computer's own row, between its threads and bots. */
+  setLocalAccess: (store: BotStore, local: AccessLevel) => changing(store, () => call(store, 'setAccessRules', { local })),
+  /** What a computer no rule matches gets in `net`. */
+  setDefaultAccess: (store: BotStore, net: Network, defaultAccess: AccessLevel) => changing(store, () => call(store, 'setNetworkRules', { network: net.id, defaultAccess })),
+  /** A cloud assistant's address is the account's: the host changes it there, for every computer. */
+  renameAssistant: (store: BotStore, clientId: string, name: string) => changing(store, () => call(store, 'renameAssistant', { clientId, name })),
+  forgetAssistant: (store: BotStore, clientId: string) => changing(store, () => call(store, 'forgetAssistant', { clientId })),
+  /** The computer's limit on a session's wakes by push: shown at once, put back if the host refuses it. */
+  setSessionWakes: async (store: BotStore, limit: Limit) => {
+    const view = store.network
+    if (!view) return
+    store.setNetwork({ ...view, sessionWakes: limit })
+    try {
+      await call(store, 'setSessionWakes', limit)
+    } catch (e) {
+      if (store.network) store.setNetwork({ ...store.network, sessionWakes: view.sessionWakes })
+      throw e
+    }
+  },
 }

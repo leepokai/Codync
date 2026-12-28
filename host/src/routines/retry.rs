@@ -12,11 +12,11 @@ use super::{
 const DELAYS: [i64; 3] = [60, 300, 900];
 
 /// Whether run `id` used a tool that may have changed something. A run that never began didn't;
-/// one whose check fails counts as acted. `task`: the task that worked it in the box, whose one turn is the run
+/// one whose check fails counts as acted. `thread`: the thread that worked it in the box, whose one turn is the run
 /// (a run in the chat is the turn its line took).
-pub fn acted(hub: &Hub, id: &str, task: Option<&str>) -> bool {
-    let turn = match task {
-        Some(task) => Some((task.to_owned(), hub.store.max_turn(task))),
+pub fn acted(hub: &Hub, id: &str, thread: Option<&str>) -> bool {
+    let turn = match thread {
+        Some(thread) => Some((thread.to_owned(), hub.store.max_turn(thread))),
         None => hub.store.entry(&notice_id(id)).map(|notice| (notice.bot_id, notice.turn)),
     };
     let Some((chat, turn)) = turn else { return false };
@@ -95,6 +95,7 @@ pub fn withdraw(hub: &Hub, runs: &[String]) {
 impl Routines {
     /// `retryRoutineRun`: does a failed run's work again, with the event it had.
     pub fn retry(&self, hub: &Hub, bot: &str, run_id: &str) -> Result<Value> {
+        let cap = super::queue_cap(&hub.store, bot);
         let run = self.change(&hub.store, |s| {
             let old = s
                 .runs
@@ -109,7 +110,7 @@ impl Routines {
             if !may_run(routine, &s.runs[old].event) {
                 bail!(Refused::Paused);
             }
-            if busy(s, &routine.id) {
+            if busy(s, &routine.id, cap) {
                 bail!(Refused::Busy);
             }
             let run = new_run(routine, std::mem::take(&mut s.runs[old].event), None);
@@ -204,6 +205,10 @@ mod tests {
         let mut running = new_run(&s.routines[0], Value::Null, None);
         running.status = Status::Running;
         s.runs.push(running);
+        super::super::tests::limit_queue(&hub.store, 16);
+        for _ in 0..16 {
+            s.runs.push(new_run(&s.routines[0], Value::Null, None));
+        }
         hub.routines
             .change(&hub.store, |state| {
                 *state = s;
@@ -214,7 +219,7 @@ mod tests {
         assert_eq!(refused(hub.routines.retry(&hub, "bot", &id).unwrap_err()), Refused::Busy);
         hub.routines
             .change(&hub.store, |s| {
-                s.runs[1].status = Status::Succeeded;
+                s.runs[1..].iter_mut().for_each(|r| r.status = Status::Succeeded);
                 s.routines[0].enabled = false;
                 Ok(())
             })

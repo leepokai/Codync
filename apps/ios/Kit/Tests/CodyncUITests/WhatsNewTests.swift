@@ -39,14 +39,10 @@ private func due(seen: String?, current: String, usedBefore: Bool = true) -> [St
     let all = try Announcement.load()
     for feature in all.flatMap(\.features) where feature.media != nil { #expect(feature.clip != nil, "\(feature.title)") }
     let notes = all.flatMap(\.phrases)
-    let languages = URL(filePath: #filePath).deletingLastPathComponent()
-        .appending(path: "../../Sources/CodyncKit/Resources/Languages").standardized
-    let catalogs = try FileManager.default.contentsOfDirectory(at: languages, includingPropertiesForKeys: nil)
-        .filter { $0.pathExtension == "json" }
-    #expect(!catalogs.isEmpty)
-    for url in catalogs {
-        let catalog = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url))
-        for note in notes { #expect(catalog[note] != nil, "\(url.lastPathComponent): \(note)") }
+    for language in AppLanguage.allCases where language != .system && language != .en {
+        let catalog = L10n.load(language.catalogName)
+        #expect(!catalog.isEmpty, "\(language)")
+        for note in notes { #expect(catalog[note] != nil, "\(language): \(note)") }
     }
 }
 

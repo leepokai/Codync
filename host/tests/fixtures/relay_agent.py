@@ -5,7 +5,23 @@ otherwise it answers "<name> answered", after editing `<name>.txt` while `<name>
 (ACP's -32000); while `<name>.revoked` exists, only a process started before it does (it holds the sign-in that file
 replaced). While `<name>.refusal` exists, every prompt answers `refusal` with the file's text as
 `_meta["codebuddy.ai/errorMessage"]`, the way CodeBuddy's CLI reports an error (an empty file: a plain refusal).
-Sessions load (`<name>-s<n>`) unless `<name>.noload` exists; every request goes to `<name>.jsonl` in its folder."""
+While `<name>.quota` exists, every prompt streams Antigravity's quota notice as text and answers `refusal`.
+While `<name>.agy_quota` exists, every prompt streams `agy acp`'s `\n⚠ Individual quota reached... Resets in 3h50m12s.\n`
+chunk and answers `end_turn`; while `<name>.agy_quota_mid` exists, it edits `a.txt` and streams a progress note first,
+then streams `\n⚠ Individual quota reached... Resets in 3h35m26s.\n` and answers `end_turn`; while `<name>.agy_quota_prose`
+exists, it streams the same chunk in the middle of a reply discussing the bug and answers `end_turn`.
+While `<name>.error.json` exists, prompts return the JSON-RPC error object in that file.
+While `<name>.errored` exists, every prompt ends the way pi-acp (0.0.33, 0.0.34) ends a turn whose model request
+failed: `end_turn` with no reply, with pi's error only in the notification Codync's pi extension sends.
+While `<name>.toolless` exists, every reply is followed by that extension's notification that pi's MCP support is off.
+Sessions load (`<name>-s<n>`) unless `<name>.noload` exists; while `<name>.commands` exists, a new session lists the
+agent's `/review` command. It takes any model but `missing` (`session/set_model`); while `<name>.limit.<model>`
+exists, a prompt on that model reports that model's own weekly limit used up (Claude's adapter's `_claude/rateLimit`,
+the login's other windows with room) and fails with the usage-limit error. Every request goes to
+`<name>.jsonl` in its folder. While `<name>.nostart` exists, it quits as it starts, saying it needs signing in.
+While `<name>.unreachable` exists, every prompt fails the way Claude's adapter (0.114) reports an API it can't reach:
+the network down, or a firewall in the way. While `<name>.authtext` exists, every prompt fails with an internal error
+whose text alone says it's about signing in (no ACP code, no category)."""
 
 import json
 import os
@@ -14,12 +30,21 @@ import time
 
 STARTED = time.time()
 NAME = sys.argv[1]
+if os.path.exists(f"{NAME}.nostart"):
+    sys.exit("Error: Authentication required")
 LIMIT = {
     "code": -32603,
     "message": "Internal error: You've hit your limit · resets 3pm (Asia/Taipei)",
     "data": {"errorKind": "rate_limit"},
 }
+UNREACHABLE = {
+    "code": -32603,
+    "message": "Internal error: API Error: Connection refused \u2014 a firewall or proxy may be blocking it (ECONNREFUSED)",
+    "data": {"errorKind": "server_error"},
+}
 sessions = 0
+model = None
+WEEK = 7 * 24 * 3600
 
 
 def send(value):
@@ -39,26 +64,111 @@ for line in sys.stdin:
     with open(f"{NAME}.jsonl", "a", encoding="utf-8") as log:
         log.write(json.dumps({"method": method, "params": params}) + "\n")
     if method == "initialize":
-        # Both ways to reopen a session, like codex-acp; only `session/load` is answered, as the host should prefer it.
+        # Both ways to reopen a session, like codex-acp; only `session/resume` is answered, as the host should prefer it.
         capabilities = {"loadSession": True, "sessionCapabilities": {"resume": {}}}
         send({"id": message["id"], "result": {"protocolVersion": 1, "agentCapabilities": capabilities}})
     elif method == "session/new":
         sessions += 1
         send({"id": message["id"], "result": {"sessionId": f"{NAME}-s{sessions}"}})
-    elif method == "session/load" and os.path.exists(f"{NAME}.noload"):
+        if os.path.exists(f"{NAME}.commands"):
+            commands = [{"name": "review", "description": "Review the changes"}]
+            update(f"{NAME}-s{sessions}", {"sessionUpdate": "available_commands_update", "availableCommands": commands})
+    elif method == "session/resume" and os.path.exists(f"{NAME}.noload"):
         send({"id": message["id"], "error": {"code": -32603, "message": "Internal error: session not found"}})
-    elif method == "session/load":
+    elif method == "session/resume" or (method == "session/set_model" and params.get("modelId") != "missing"):
+        if method == "session/set_model":
+            model = params.get("modelId")
         send({"id": message["id"], "result": {}})
     elif method == "session/prompt":
         sid = params["sessionId"]
         revoked = os.path.exists(f"{NAME}.revoked") and os.path.getmtime(f"{NAME}.revoked") > STARTED
-        if os.path.exists(f"{NAME}.signedout") or revoked:
+        if os.path.exists(f"{NAME}.unreachable"):
+            send({"id": message["id"], "error": UNREACHABLE})
+        elif os.path.exists(f"{NAME}.authtext"):
+            send({"id": message["id"], "error": {"code": -32603, "message": "Internal error: Authentication failed"}})
+        elif os.path.exists(f"{NAME}.signedout") or revoked:
             send({"id": message["id"], "error": {"code": -32000, "message": "Authentication required"}})
+        elif os.path.exists(f"{NAME}.error.json"):
+            with open(f"{NAME}.error.json", encoding="utf-8") as f:
+                send({"id": message["id"], "error": json.load(f)})
+        elif os.path.exists(f"{NAME}.quota"):
+            for text in ["Usage Limit Reached", "\nYou have reached your current quota for this period."]:
+                update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+            send({"id": message["id"], "result": {"stopReason": "refusal"}})
+        elif os.path.exists(f"{NAME}.agy_quota"):
+            notice = "\n\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s.\n"
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": notice}})
+            send({"id": message["id"], "result": {"stopReason": "end_turn"}})
+        elif os.path.exists(f"{NAME}.agy_quota_mid"):
+            diff = {"type": "diff", "path": "a.txt", "oldText": "", "newText": "wip\n"}
+            tool = {"toolCallId": "m1", "title": "Edit a.txt", "kind": "edit", "status": "completed", "content": [diff]}
+            update(sid, {"sessionUpdate": "tool_call", **tool})
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "CI checks still running."}})
+            notice = "\n\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h35m26s.\n"
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": notice}})
+            send({"id": message["id"], "result": {"stopReason": "end_turn"}})
+        elif os.path.exists(f"{NAME}.agy_quota_prose"):
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "The error was:"}})
+            notice = "\n\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s.\n"
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": notice}})
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "This reply only quotes it."}})
+            send({"id": message["id"], "result": {"stopReason": "end_turn"}})
         elif os.path.exists(f"{NAME}.refusal"):
             with open(f"{NAME}.refusal", encoding="utf-8") as f:
                 error = f.read()
             meta = {"_meta": {"codebuddy.ai/errorMessage": error}} if error else {}
             send({"id": message["id"], "result": {"stopReason": "refusal", **meta}})
+        elif os.path.exists(f"{NAME}.errored"):
+            update(sid, {"sessionUpdate": "session_info_update", "_meta": {"piAcp": {"queueDepth": 0, "running": True}}})
+            error = '[codync: turn failed] 503: {"message":"queued: upstream busy, try again in 60s"}'
+            notify = {"_meta": {"piAcp": {"notify": {"level": "error"}}}}
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": error}, **notify})
+            update(sid, {"sessionUpdate": "usage_update", "used": 7611, "size": 128000})
+            update(sid, {"sessionUpdate": "session_info_update", "_meta": {"piAcp": {"queueDepth": 0, "running": False}}})
+            send({"id": message["id"], "result": {"stopReason": "end_turn"}})
+        elif os.path.exists(f"{NAME}.toolless"):
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"{NAME} answered"}})
+            notify = {"_meta": {"piAcp": {"notify": {"level": "error"}}}}
+            text = {"type": "text", "text": "[codync: tools missing] off"}
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": text, **notify})
+            send({"id": message["id"], "result": {"stopReason": "end_turn"}})
+        elif model and os.path.exists(f"{NAME}.limit.{model}"):
+            resets = int(time.time()) + WEEK
+            windows = {
+                "five_hour": {"utilization": 0.1, "resetsAt": resets, "status": "allowed"},
+                "seven_day_overage_included": {"utilization": 1.0, "resetsAt": resets, "status": "rejected"},
+            }
+            rate = {"status": "rejected", "rateLimitType": "seven_day_overage_included", "resetsAt": resets,
+                    "unifiedWindows": windows}
+            update(sid, {"sessionUpdate": "usage_update", "used": 1000, "size": 100000, "_meta": {"_claude/rateLimit": rate}})
+            send({"id": message["id"], "error": LIMIT})
+        elif os.path.exists(f"{NAME}.limit_rich"):
+            update(sid, {
+                "sessionUpdate": "plan",
+                "entries": [
+                    {"content": "Build MCP card", "status": "completed", "priority": "high"},
+                    {"content": "Commit and test", "status": "in_progress", "priority": "high"},
+                ],
+            })
+            diff = {"type": "diff", "path": "src/McpCard.tsx", "oldText": "Failed", "newText": "Failed to connect"}
+            update(sid, {"sessionUpdate": "tool_call", "toolCallId": "e1", "title": "Edit src/McpCard.tsx",
+                         "kind": "edit", "status": "completed", "content": [diff]})
+            heredoc = "cd /repo\ncat > shot.ts <<'E'\nline1\nline2\nE\nnpm run e2e"
+            for i in range(2):
+                update(sid, {"sessionUpdate": "tool_call", "toolCallId": f"b{i}", "title": heredoc,
+                             "kind": "execute", "status": "completed",
+                             "rawInput": {"command": heredoc, "description": "Capture MCP screenshot"}})
+            commit = 'git commit -m "feat: MCP card\n\nShows the connect error in full."'
+            for i, status in enumerate(["failed", "failed", "completed"]):
+                update(sid, {"sessionUpdate": "tool_call", "toolCallId": f"g{i}", "title": commit,
+                             "kind": "execute", "status": status})
+            update(sid, {"sessionUpdate": "agent_message_chunk",
+                         "content": {"type": "text", "text": "Finished UI updates; committing next."}})
+            update(sid, {"sessionUpdate": "tool_call", "toolCallId": "c1", "title": "cargo test",
+                         "kind": "execute", "status": "failed"})
+            update(sid, {"sessionUpdate": "agent_message_chunk",
+                         "content": {"type": "text", "text": "You've hit your 5-hour limit · resets 3:50am (Asia/Taipei)"}})
+            send({"id": message["id"], "error": LIMIT})
         elif os.path.exists(f"{NAME}.limit"):
             diff = {"type": "diff", "path": "a.txt", "oldText": "", "newText": "the edit's own text\n"}
             tool = {"toolCallId": "t1", "title": "Edit a.txt", "kind": "edit", "status": "completed", "content": [diff]}

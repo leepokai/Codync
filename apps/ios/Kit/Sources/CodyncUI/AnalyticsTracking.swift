@@ -18,3 +18,11 @@ extension View {
         })
     }
 }
+
+extension OpenURLAction {
+    /// Opens `url` and records `link_opened` as `link` (Android's `UriHandler.open`, the desktop's `openLink`).
+    func open(_ url: URL, as link: AnalyticsEvent.Link) {
+        Analytics.shared.capture(.linkOpened(link))
+        callAsFunction(url)
+    }
+}

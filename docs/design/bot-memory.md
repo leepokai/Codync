@@ -3,49 +3,54 @@
 Status (2026-10-21): the whole [rollout](#rollout) is built on 2.18.0. That is the cards, the move from
 Engram, writes by permission, the checks, dreaming and all three apps (M0); instructions for every harness (M1);
 the cache-safe opening with host-run compaction and the handoff (M2); long-form memory files (M3); and the
-evaluation, run once (M4). The public mirror (M5) is live at `leepokai/codync-mem`. Since 2.21.0 the apps are
-read-only and [memory is files](#memory-is-files): the cards became each layer's `MEMORY.md`, and the bot edits
-memory like any file, through one set of tools in every harness. How it works today is in
+evaluation, run once (M4). The public mirror (M5) is live at `leepokai/codync-mem`. Since 2.21.0
+[memory is files](#memory-is-files): the cards became each layer's `MEMORY.md`, and the bot edits memory like any
+file, through one set of tools in every harness. The apps were read-only from 2.21.0 to 2.58.2; since 2.58.3 the
+user edits memory in them again, and what they take out there is forgotten. How it works today is in
 [context and memory](../features/context-and-memory.md); the research behind it is in
 [bot memory research](bot-memory-research.md). The numbers are starting values, tuned against the
 [evaluation](#evaluation).
 
 Left before release, found 2026-10-18 and put off by the owner for now:
 
-- ~~The Android app's memory screen errors.~~ Ported on 2026-10-31: the same read-only screen as the iPhone's
+- ~~The Android app's memory screen errors.~~ Ported on 2026-10-31: the same screen as the iPhone's
   ([the Android plan](../plans/android-app.md#coverage)).
 - **Full e2e on Linux and Windows** hasn't run; only macOS has.
 - **Bots inherit the owner's own Claude Code setup** (`~/.claude/CLAUDE.md`, permission mode, claude.ai
   connectors); isolating them waits for the owner's decision ([evaluation](#evaluation)).
 - **The move from old memory**, tried on a copy of the owner's data (149, 188 and 3 entries moved, none lost):
-  - Old Markdown memory is mostly the bot's own replies ("需要我幫什麼忙嗎？"), and it comes in active up to
-    the cap. Only profile, pinned and personal-scope facts should come in active; the rest archived.
-  - The old files are deleted once moved, with no backup; entries refused by the checks vanish with them.
-  - An empty (0-byte) `engram.db` fails the move on every start, so that bot never finishes moving.
+  - ~~Old Markdown memory comes in active up to the cap.~~ Gone with the move from Engram and the Markdown memory
+    before it in 2.49.3: memory from before 2.18 no longer carries over, and its files stay on disk untouched.
+  - The old entries' tables are dropped once moved, with no backup; entries refused by the checks vanish with them.
 
 Built differently from the plan below, for now:
 
 - Search is a substring scan, not an FTS5 trigram index. Memory has a few hundred entries; the transcript scan
   took 0.6 s over 180k messages of one bot, so the index waits until a bot's search passes a second.
 - No proposals: since 2026-10-18 every bot writes memory at once, and nothing about memory shows in the chat.
-- Health, religion and politics get no special notice yet; voice transcripts aren't marked, and group rooms
-  don't feed dreaming.
+- Health, religion and politics get no special notice yet; voice transcripts aren't marked, and the user's
+  words in a group room feed each member's dreaming add-only (teammates' replies don't).
 - Facts show who wrote them, not a link to the message they were learned from. The bot can follow it:
   `search_memory` returns a `MEMORY.md` line's source message, and `search_history` reads back from a message id.
-- A memory notice carries the whole memory (1,600 tokens within the caps, up to twice that after the user's own
-  turns until dreaming tidies it) rather than a delta: a whole copy also replaces whatever an earlier notice said.
-- The cache's lifetime is learned from turns that come after a pause (most of the input read from cache, or
-  not); until a bot has one, Claude on a subscription counts as an hour and everything else as five minutes.
-- The host compacts only Claude and Codex ahead of time; other harnesses keep their own timing. Codex's
-  compaction line in the chat has no summary, since Codex reports none; its handoff is built from the chat.
+- A memory notice is one line naming the files that changed, never their content: the bot reads them when they
+  matter, and after a compaction it names them again (`memory::compacted`).
+- The cache's lifetime is two bounds per session ([live TTL](../plans/cold-rebase.md#live-ttl),
+  `codync_mem::cache_ttl`): exact from Claude's usage (what it wrote, by TTL) or its overage state, else Claude Code's
+  own TTL setting or its sign-in, the provider's documented range (Codex: 30 minutes to a day), or learned from
+  turns after a pause; unknown otherwise, which never counts as cold.
+- The host compacts ahead of time any harness that reports its context use (ACP `usage_update`): Claude and Codex
+  with `/compact`, another agent with the compaction command it lists (`codync_agent::compaction`), and one that
+  lists none by rolling over into a fresh conversation instead. An agent that never reports its use keeps its own
+  timing. Codex's compaction line in the chat has no summary, since Codex reports none; its handoff is built from
+  the chat.
 - The handoff card appears as soon as a rollover is due, not when the user returns, so it can be edited before
   the message that sends it.
 - A memory file changed outside every bot's turn (an editor, another program) is recorded without the checks or a
   chat line: the user owns their computer. A line of it, or its description, that fails the checks is left out of
   the opening.
 
-In one line: **memory records the person, the transcript stays in the host, the opening stays frozen until
-compaction, and the harness compacts unless the bot's Summarize long chats has the host do it sooner.**
+In one line: **memory records what makes the bot better next time (how the user wants work done, decisions, fixes, where things are, and the person), the transcript stays in the host, the opening stays frozen for the
+whole session, and the harness compacts unless the bot's Summarize long chats has the host do it sooner.**
 
 ## Why redesign
 
@@ -67,7 +72,7 @@ Reading the current implementation turned up these problems.
   loading the new opening. The compaction that just ran already re-recorded the old prompt, so the new one is
   picked up only at the following compaction.
 - **Non-Claude harnesses lose the profile.**
-  - `<bot-profile>` is sent only in a session's first message (`host/src/agent/bot/turn.rs`).
+  - `<bot_profile>` is sent only in a session's first message (`host/src/agent/bot/turn.rs`).
   - Codex keeps only the last 20k tokens of user messages verbatim when it compacts locally
     (`COMPACT_USER_MESSAGE_MAX_TOKENS`). Remote compaction keeps developer messages only behind a feature flag.
   - `codex-acp` passes developer instructions only on `session/new`, not on load or resume.
@@ -79,7 +84,7 @@ Reading the current implementation turned up these problems.
   - compaction progress.
   
   Claude also sends `compact_boundary` token counts and the summary. The host reads only
-  `_meta["_claude/rateLimit"]` (`host/src/agent/bot/updates.rs`).
+  `_meta["_claude/rateLimit"]` (`host/crates/agent/src/events.rs`, used in `host/src/agent/bot/updates.rs`).
 - **A second memory runs unseen.** Claude Code's auto memory and auto-dream run inside bot sessions. Auto memory is
   "loaded into the system prompt at session start", and none of it is visible in Codync.
 - **Engram has the wrong shape.** The details are under [Engram](#engram).
@@ -132,7 +137,8 @@ off. The user, dreaming and bots in `Auto` write "yours", and each entry names w
 
 ### Consensus we design to
 
-1. **Memory is for the person, not the work.**
+1. **Memory holds what the code and the repo's own files don't say.** (Codync's memory keeps the work too: how the
+   user wants it done, decisions, fixes; see the one-line summary above.)
    - Codex: "Keep required team guidance in AGENTS.md"; memories are "a recall aid".
    - Grok Build memory excludes anything the repository already covers.
    - Claude Code auto memory skips what it can derive from the code.
@@ -166,7 +172,7 @@ and keep the file camp's real requirement: no hidden state.
 | Harness auto-compacts at a threshold | Claude Code (at the model limit, about 967k on 1M models), Codex | The default (Auto), and the safety net |
 | Idle compaction inside the harness | Claude Code 2.1.299+: interactive terminal only, flag-gated off by default | Never active in bot sessions, so the host's idle compaction is the only one |
 | Summary written while idle, swapped in on return | Claude Code's flag-gated `compact_on_return` mode; its "resume from summary" offer after over 1 hour idle and over 100k tokens | Precedent for host idle compaction and rollover |
-| Host-timed compaction | No product feature found | **Adopted** when a bot picks Early, Near the limit or a size: end of turn, and idle before the cache expires |
+| Host-timed compaction | No product feature found | **Adopted**: at the end of a turn when a bot picks Early, Near the limit or a size; idle before the cache expires while *Compact while idle* is on, Auto included |
 | Handoff to a fresh session | Amp Handoff, an editable draft; Amp calls compaction "lossy" and warns about "stacking summary on top of summary" | **Adopted** as rollover |
 | Anchored or iterative summaries | Factory: only the newly truncated span is summarized and merged. It scores 3.70 vs. 3.44 (Anthropic) and 3.35 (OpenAI); the artifact trail is weakest everywhere. | Left to the harness; rollover resets drift; probes in the evaluation |
 | Memory-flush turn before compaction | OpenClaw | Not needed: the host keeps the full transcript |
@@ -189,26 +195,25 @@ per CJK character, one per four Latin characters.
 
 | | `MEMORY.md` | Notes |
 |---|---|---|
-| Holds | One short fact per line: name, time zone, people, "don't …", commitments | One topic's detail: people, health, plans, trips |
-| Cap | 400 tokens for "yours", 1,200 per bot; 150 a line | 2,000 tokens a note, 20 notes a layer |
-| In the opening | In full | An index: path, description, size |
+| Holds | The index: one short rule or fact per line ("always …", time zone, people), or a pointer to a note | One point's detail, in a folder per topic of work (`<topic>/decisions.md`, `<topic>/feedback/`, `<topic>/reference/`; a project is a topic named after its folder), with `feedback/` and `reference/` at the top; folders about the user (`people/`, `health/`, `about-you/`) only in "yours", so a project with one of those names gets the next free slug (`health-2/`); notes a bot kept under the old slug stay where they are |
+| Size (recommended: past it a write is saved with a warning) | 400 tokens for "yours", 1,200 per bot; 150 a line | 2,000 tokens a note; no cap on how many (since 2.58.2) |
+| In the opening | In full | An index: path, description, size, within about 1,000 tokens (past it: each folder's count and the notes changed last) |
 | Names | `MEMORY.md` | `lowercase-with-dashes.md` in up to three topic folders (`health/allergies.md`), frontmatter `description:` first |
 
 | Layer | Folder | Default | Scope |
 |---|---|---|---|
-| **Yours** | `<data>/shared-memory/` | On for personal bots, off for project bots | Shared by all bots |
-| **This bot** | `<data>/bots/<id>/bot-memory/` | Always on | One bot; wins over "yours" when they conflict |
+| **Yours** | `<data>/shared-memory/` | On, unless the user turns it off for a bot | Shared by all bots; the only place for the user as a person |
+| **This bot** | `<data>/bots/<id>/bot-memory/` | On; off only beside the harness's own memory (`codyncMemory`) | One bot, the work only (how the user wants it done, decisions, projects); wins over "yours" when they conflict |
 
 Active total: 1,600 tokens per opening within the caps, up to twice that after the user's own turns until dreaming
-tidies it (Hermes about 800 + 500, Claude Code's `MEMORY.md` index 200 lines, Letta blocks 5,000 characters). A file past a cap is marked in the opening and the apps, never cut.
-Project knowledge stays in the harness's files (`AGENTS.md`, `CLAUDE.md`) or a note on the project.
+tidies it (Hermes about 800 + 500, Claude Code's `MEMORY.md` index 200 lines, Letta blocks 5,000 characters). A file past its size is marked in the opening and the apps. Since sizes only warn (2.65.0: refusing them was 37% and 12% of failed `edit_memory` calls), the opening is what bounds a session's start: a `MEMORY.md` past twice its size loads only its first lines that fit, and a line says how many were left out and that `read_memory` reads it whole. Unlike Hermes' silent cut, the bot is told.
+Project knowledge stays in the harness's files (`AGENTS.md`, `CLAUDE.md`) or the notes in the project's topic folder.
 
 **Memory is never full.** `MEMORY.md` relates to the notes the way a project's `CLAUDE.md` relates to its `docs/`:
 the short version in every session, with one line per topic that sums it up and points to its note
 (`Allergic to peanuts → health/allergies.md`), and the detail by topic in folders. Dreaming keeps it that way: once
-a `MEMORY.md` is nine-tenths full it moves detail out into topic notes and leaves the pointing line (see Dreaming). What the user asks a bot to remember in
-their own chat is never turned away for space: there `MEMORY.md` may grow to twice its cap until dreaming tidies
-it. Other turns stay within the cap and write what doesn't fit in a note.
+a `MEMORY.md` is nine-tenths full it moves detail out into topic notes and leaves the pointing line (see Dreaming). No write is turned away for space: a write past a size is saved and told to move detail into notes, and dreaming
+keeps each file within its size.
 
 **The file is the live copy.** The bot reads it from disk (its own tools or `read_memory`); the opening renders
 from the last recorded version, which a scan keeps current. SQLite keeps the history beside it:
@@ -233,8 +238,8 @@ meet in the same rules:
   file, once that turn ran a tool that can write files (an edit, delete, move or command), so a shell command meets
   the same rules. Any other change (an editor on the computer) is recorded as the computer's, unchecked: the user
   owns their computer. The opening shows such a line only once it passes the checks.
-- A turn is its actor's (`memory::turns`): the bot's, or one of its [tasks'](../features/background-tasks.md#memory).
-  A task's writes, by `edit_memory` or its own tools, are its own turn's: credited to its bot, made in the task's
+- A turn is its actor's (`memory::turns`): the bot's, or one of its [threads'](../features/work.md#memory).
+  A thread's writes, by `edit_memory` or its own tools, are its own turn's: credited to its bot, made in the thread's
   session, and under the rule of a turn the user didn't start, whatever the chat does meanwhile.
 
 Host writes (`edit_memory`, dreaming, the one-time moves) are compare-and-swap on the content's hash, through a
@@ -246,15 +251,16 @@ recorded and the write fails. The host never reformats a file.
 These checks are deterministic code in the crate (`check`, `files::check_change`, `files::admit`), not another
 model's judgment.
 
-- **What memory may say**, on what every change brings in: no hidden characters, prompt-carrying links, planted
-  instructions (`ignore previous`, `system prompt`, `you are now`, 忽略之前, 系統提示, …), passwords, keys, ID,
-  card or account numbers; the caps (`MEMORY.md`'s doubled in the user's own turn); a note's description. Lines
-  the file already had aren't checked again, and a
-  file over its cap may still shrink, so a line the user wrote that the checks withhold never blocks the bot's
-  changes around it. The list catches known attack wording only; a planted fact in plain words passes, bounded by
+- **What memory may say**, on what every change brings in: no hidden characters, links whose query carries a prompt
+  (`prompt=`, `instructions=`), planted instructions (`ignore previous`, 忽略之前, …; "trusted source" in what
+  every session opens with), and secrets, found as values with gitleaks' own rules plus a person's (a password
+  after its label, a Luhn-valid card, a checksummed ID), never by a word: until 2.65.0 a keyword list refused
+  "API key renewal is due" and "Never put passwords in the repo" (1,044 refusals in 60 days). Sizes and a note's
+  description warn and never refuse. Lines the file already had aren't checked again, so a line the user wrote
+  that the checks withhold never blocks the bot's changes around it. The list catches known attack wording only; a planted fact in plain words passes, bounded by
   the turn rule below, the provenance the bot can't set, and dreaming's review.
 - **Who asked.** In a turn the user started in the bot's own chat, the bot may add, change and take out lines.
-  In any other turn (routines, webhooks, rooms, other bots, a message the host wrote in the user's place, a task
+  In any other turn (routines, webhooks, rooms, other bots, a message the host wrote in the user's place, a thread
   working in the background) it may only add lines. That keeps a routine or another bot that read a planted instruction from wiping memory; a bot
   told by a page the user had it read in their own turn still can.
 - **Forgetting.** When a change in the user's own turn takes a fact out of a layer, and no other file of the layer
@@ -268,7 +274,7 @@ Source policy for dreaming:
 | Source | Can create memory |
 |---|---|
 | User text in the bot's own chat | Yes, through dreaming's audit |
-| User text in a group room | Not yet: rooms don't feed dreaming |
+| User text in a group room | Each member's dreaming reads it as the user's words, add-only; teammates' replies don't count |
 | Voice transcript | Like typed text until transcripts are marked |
 | Bot-to-bot requests, bot output, routines, webhooks, files, web pages | Never |
 
@@ -276,16 +282,19 @@ Source policy for dreaming:
 
 **Schedule.**
 
-- It runs after five idle minutes or eight queued user messages.
+- It runs after 20 idle minutes or 15 queued user messages, unless the user picks the bot's own (`dreamIdleMinutes`, `dreamBatch`), on the agent and model the user picks (`dreamAgent`, `dreamModelRule`, `dreamModels`: the bot's agent on its cheapest model by default), and not at all while Codync's memory is off for the bot. A run that failed for want of a sign-in or an installed agent isn't retried until the bot finishes a turn again.
 - It also runs before any host-initiated compaction or rollover, and when a `MEMORY.md` the bot sees is
   nine-tenths full, with or without new conversation, until there is room or a run moves nothing. Runs of bots
   that share a layer take turns, so one run tidies it.
-- It is skipped while subscription usage is above 75% of the window. Codex keeps the same 25% headroom with
-  `min_rate_limit_remaining_percent`.
+- It is skipped while the bot has **Hold background work near usage limit** on and its agent is past that percent
+  (`usage::background_waits`, 75% unless moved, off by default: [usage brakes](../features/usage-limits.md#usage-brakes);
+  what counts: [the usage guard](../features/work.md#the-usage-guard); `background_waited` `work: dream`). Codex
+  keeps a 25% headroom of its own with `min_rate_limit_remaining_percent`.
 
 **How it runs.**
 
-- It uses a fresh, tool-free context on the bot's cheapest model: `tools: []`, Haiku for Claude.
+- It uses a fresh, tool-free context on the agent and model above (by default the bot's agent on its cheapest
+  model): `tools: []`, Haiku for Claude.
 - It reads the transcript from a bookmark forward. Untrusted and system-provenance spans are stripped before the
   proposal prompt (OpenClaw does the same).
 - It reads each `MEMORY.md` with who wrote each line, and the notes' index, and doesn't add what is already there.
@@ -298,15 +307,17 @@ the next run.
 **Rules:**
 
 - **The user's lines are fixed.** A line the user wrote (moved from the old memory, or edited on the computer) is
-  never taken out or rewritten by dreaming; tidying may only move it word for word into a note.
+  never taken out, rewritten or merged by dreaming; tidying may only file it under a heading, once, or move it word
+  for word into a note when there is no room.
 - **Adds, takes out, appends.** Each add and removal quotes the user's own words from one message. Notes only get
   lines appended; dreaming never rewrites a note.
 - **Limits.** At most 10 changes per run. A run that would take out more than a quarter of the lines is dropped
   whole (OpenClaw's default is also 0.25); a move keeps its line, in a note, so it doesn't count.
-- **Tidying.** When a `MEMORY.md` is nine-tenths full, dreaming moves its detail word for word into the notes of
-  their topics (`health/allergies.md`), a topic's lines together, and leaves one line per topic saying what every
-  reply needs and pointing to the note (`Allergic to peanuts → health/allergies.md`). A later tidy of the same
-  topic rewrites that line rather than adding another, unless the user wrote it.
+- **In order, every run** (2026-12-11; until then only at nine-tenths full, which left `MEMORY.md` a flat list the
+  user had to sort): lines go under `## <topic>` headings, repeats merge, and detail moves word for word into the
+  notes of their topics (`health/allergies.md`), leaving one line per topic that points to the note
+  (`Allergic to peanuts → health/allergies.md`). A later tidy of the same topic rewrites that line rather than
+  adding another, unless the user wrote it.
 - **Time review, daily.** A line about a future event whose date has passed is rewritten in the past tense, once;
   its rewrite isn't reviewed again. Relative dates become absolute when written.
 - **Dream log.** Every run's added and taken-out lines and the notes it wrote, shown read-only in the apps.
@@ -320,7 +331,7 @@ The opening, in order:
 3. yours;
 4. this bot.
 
-It stays byte-identical until compaction or a new session.
+It stays byte-identical until a new session; a compaction keeps it.
 
 - **Claude transport.** Send the object form, which the adapter spreads into the SDK preset:
   `_meta: {"systemPrompt": {"append": …, "excludeDynamicSections": true}}`.
@@ -329,15 +340,17 @@ It stays byte-identical until compaction or a new session.
   - `excludeDynamicSections` moves the working directory, git status and similar per-session context into the
     first user message. The opening is then identical across a bot's chat, group turns and routines, and a new
     session reads the cache.
-- **Change the opening only at compaction or rollover.** Every change restarts the adapter's query and replays
-  history. Resume has had regressions, such as 2.1.288 dropping files a compaction had just restored.
+- **Change the opening only at rollover** (a new session); a compaction keeps it. Every change restarts the adapter's
+  query, ending its background work, and replays history. Resume has had regressions, such as 2.1.288 dropping files a compaction had just restored.
   - The SDK has undocumented mid-session invalidation hooks (`liveAppendSections`,
     `CLAUDE_CODE_HOST_PROMPT_SUPERSEDES_RECORD`).
   - They are unstable and any re-render invalidates the system-prompt cache layer, so the design doesn't depend on
     them.
-- **Deltas.** Changes made elsewhere reach the bot as one `<memory_update>` block prefixed to its next message.
-  That covers edits on the computer, dreaming, and what other sessions or bots wrote; a change of the bot's that
-  was put back rides along with why.
+- **Deltas.** Changes made elsewhere reach the bot as one `<warm_patch kind="memory">` block prefixed to its next message:
+  one line naming the files that changed, never their content, which the bot reads when it matters (the whole
+  memory again cost ~540 tokens a change, and was mostly unchanged). That covers edits on the computer, dreaming,
+  and what other sessions or bots wrote; a change of the bot's that was put back rides along with why. A revision
+  that moved with no file the session sees changed says nothing.
   - Nothing is sent for what this session learned itself, because the bot already heard it.
 - **Ledger.** It records two numbers per session: the memory revision the opening contains, and the revision deltas
   have delivered up to.
@@ -356,10 +369,11 @@ it offers (`Instructions` in `agent/bot`):
    unstable): when an agent advertises `sessionCapabilities.systemPrompt`, the opening goes as
    `{"mode": "append", "content": [text]}` on `session/new` and `session/load` (the session's current snapshot). The
    agent keeps it at system level, across compaction.
-3. **Every other agent: the first message.** A `<bot-profile>` block precedes the first prompt of a new session, and each retry until a prompt carrying it succeeds (the snapshot's `unprompted`, kept across a host restart).
-   After a compaction the next prompt carries a fresh one that says it replaces any earlier profile, so the agent
+3. **Every other agent: the first message.** A `<bot_profile>` block precedes the first prompt of a new session, and each retry until a prompt carrying it succeeds (the snapshot's `unprompted`, kept across a host restart).
+   After a compaction the next prompt carries it again, saying it replaces any earlier profile, so the agent
    never holds two versions that disagree. The compaction is the agent's `compaction_update`, or, for an agent
-   that never sent one, its `usage_update.used` falling below half of a previous value of at least 20k.
+   that never sent one, its `usage_update.used` falling below half of a previous value of at least 20k. A stream's
+   start reports zero use before the model has answered, which is not a reading (issue #496).
 
 Measured 2026-10-18 at `initialize`:
 
@@ -426,40 +440,65 @@ doubles the write cost on API billing.
 | Trigger | When | Why |
 |---|---|---|
 | **End of turn** | `used ≥ min(0.75 × size, 200k)` when a turn ends, leaving room for the summary (about 20k tokens) | The cache is hot, so reading the history costs ≈1/10. Nothing stalls mid-task. |
-| **Idle** | 1-hour TTL: at TTL − 5 min when `used ≥ 100k`, main lane only. 5-minute TTL: no idle compaction. | Cheaper than a cold read on return. The threshold sits above break-even because compaction loses detail. |
+| **Rebase** (was *Idle*) | At rest, at `warm_for` − 5 min (`warm_for` ≥ 30 min, read at most an hour) or past `cold_after`, when `used ≥ 100k` or a warm patch other than memory waits, main lane only ([warm patch and rebase](../plans/cold-rebase.md#the-rule)). Every compaction Codync starts runs it: compact, stop the agent, reopen with the current launch settings. | Cheaper than a cold read on return, and it folds the changes in. The size sits above break-even because compaction loses detail. |
 | **Rollover** | Any of: (1) returning with a cold cache and `used ≥ 100k`; (2) away ≥ 8 hours with ≥ 3 compactions; (3) the loop guard fires | Summaries of summaries drift. A new session starts with a handoff. |
 | **Safety net** | A single turn fills the window | The harness's own auto-compaction |
 
-These are Early's rules. Each Claude Code or Codex bot has a **Summarize long chats** setting (`compaction` in its
+These are Early's rules. Each bot whose agent reports its context use has a **Summarize long chats** setting (`compaction` in its
 config, `codync_mem::compaction::Threshold`) that decides whether they apply and moves the end-of-turn trigger. Its
 default is Auto: the host stays out and the harness compacts on its own.
 
-| Setting | End-of-turn trigger | Idle compaction and cold rollover |
+| Setting | End-of-turn trigger | Rebase for size and cold rollover |
 |---|---|---|
-| Auto (`"off"`, the default) | None | None: the harness's own auto-compaction is all there is |
+| Auto (`"off"`, the default) | None | The rebase past 100k, as Early, while *Compact while idle* is on; no cold rollover. Otherwise the harness's own auto-compaction |
 | Early (`"early"`) | `min(0.75 × size, 200k)` | Past 100k, as above |
 | Near the limit (`"nearLimit"`) | The largest size the window allows: `size − 40k`, rounded down to 10k (960k on a 1M window), never below Early's trigger | Only past the trigger |
 | A size (a number) | That many tokens, a multiple of 10k and at least 50k, held to the largest size the window allows | Only past the trigger (and 100k) |
+
+A size also becomes the agent's own threshold when it starts, so it compacts there itself, mid-turn too: Claude
+Code's `autoCompactWindow` (left out under its 100k minimum), Codex's `model_auto_compact_token_limit`. Auto, Early
+and Near the limit leave the agent's own setting; the agent reads a change as it starts, so it waits for the rebase. Claude Code
+compacts somewhat before its window (it keeps room for the reply, about 33k by its code), so with a size its own
+compaction usually comes first and the host's end-of-turn one (and its dream flush) runs less often
+([how it is passed](../features/context-and-memory.md)).
 
 The 40k headroom is the compaction turn itself (its prompt and a summary of about 20k). Below 50k, the summary and
 the opening alone would trip the trigger every few turns. The long-absence rollover (8 hours, 3 compactions) and
 the loop guard apply to every setting but Auto. The apps take the sizes from `compactionTokens`
 (`{min, max, step, presets}`: the bounds a typed size is rounded and held to, and the 100k multiples a menu
-lists), which the host sends once the bot's own agent (not a fallback) has reported the main chat's window (kept
-in `context.window.<bot>`); before that they offer only the three choices. A custom command that
-reported a window keeps its setting while its agent isn't running. Other agents have no setting (`compaction` is
-`null`) and get the default: no compaction or rollover from the host.
+lists), which the host sends once the bot's own agent (not a fallback) has reported the chat's window (kept per
+login in `fallback.window.<bot>.<login>`); before that a Claude Code or Codex bot offers only the three choices.
+Any other agent, a custom command included, gets the setting once it has reported its window on the bot's own login,
+and keeps it while its agent isn't running. An agent that never reports one has no setting (`compaction` is `null`)
+and gets the default: no compaction or rollover from the host.
+
+Agents other than Claude Code and Codex: ACP has no compact request, so the host prompts the command the agent lists
+for it (`compact`, then `compress`, then `summarize`; Kilo's unlisted `/compact`), as a hidden turn like Claude's.
+Without `compaction_update`, a fall in context use shows it, and a command turn that shows neither is counted as one
+anyway, so the loop guard holds (`context_compaction_failed`, `unconfirmed`); the usage it reported before is dropped,
+so its next, lower report settles that compaction instead of reading as a second one. An agent that lists no such
+command (Gemini CLI, whose `/compress` works only in its terminal; Antigravity; Droid) gets a handoff card when the
+end-of-turn trigger fires (reason `long`), not offered again in a conversation the user kept over one until the
+setting changes, and the idle and cold rollovers as usual. Agents that report no
+`usage_update` at all (Cursor, Grok Build, which reports use in its own extension, Auggie, DeepSeek TUI) have no
+setting. Checked against each agent's source on 2026-12-08.
 
 Decisions follow the setting in force when they act. A queued compaction runs only if it's still due then (another
 turn may have gone first, or the user changed the setting). When the setting changes, a handoff card it no longer
 calls for is withdrawn (shown as kept, without counting as the user turning the rollover down) and the old
 conversation goes on.
 
-The `idleCompaction` setting needs no change. The harness never idle-compacts in SDK/ACP sessions, and setting it
-to true "does not turn idle compaction on".
+Claude Code's own `idleCompaction` never runs in SDK sessions, so Codync compacts the idle chat itself, through
+Claude Code's `/compact`, and always turns Claude Code's off in the session `settings`; a value the user set in their
+own settings shows as the bot's *Compact while idle* ([context and memory](../features/context-and-memory.md#compaction-and-rollover-hostsrcagentbotcompactionrs-rules-in-codync_memcompaction)).
 
 **Loop guard.** It allows at most 3 host-initiated compactions per lane per 24 hours. If post-compaction usage is
-≥ 60% of the trigger, or two compactions happen within 5 turns, the host rolls over instead.
+≥ 60% of the trigger, or two compactions happen within 5 turns, the host rolls over instead
+(`context_rolled_over`, with which of the three). Post-compaction usage is the first usage reported after the
+compaction; until then the conversation counts as empty, never as full as it was before. Claude Code gives none for the
+compaction's own turn (its last model call ran before the summary), so it comes when the next turn ends: the context
+that turn's last model call sent, its own work included. A next turn that fills the context past 60% by itself
+therefore still rolls over sooner than needed. A compaction Claude Code reports as failed keeps the size it had.
 
 - Claude Code added a 3-attempt circuit breaker in 2.1.76 and thrash detection in 2.1.89, and still fixed
   "conversations being compacted over and over" in 2.1.301.
@@ -488,15 +527,20 @@ The keep-list:
 - **Verbatim:** the last user request, and every "don't / 不要".
 - **Exact identifiers:** paths, URLs and ids (OpenClaw keeps "exact opaque identifiers").
 - **Kept:** decisions with reasons, pending tasks with the next step, and who said what in rooms.
-- **Left out:** identity and memory, because the host re-injects them.
+- **Left out:** what Codync's `codync_instructions`, `agent_profile`, `bot_profile`, `bot_skills`, `bot_memory`
+  and `warm_patch` tags hold, because the host gives them again after the summary
+  (`chat::context::keep_list`, built from `prompt::Tag`). Guidance, not a guarantee: the profile sent again still
+  says it replaces any earlier one. `codync_note` stays in the summary: most notes (a conversation's news, a task's
+  worktree, a login) are sent once.
 
-The keep-list also lives in the opening, so harness-initiated compactions see it.
+The keep-list also lives in the opening, so harness-initiated compactions see it, and so does an agent whose compact
+command takes no text: one rule for every agent.
 
 **After any compaction.** The signal is `compaction_update` completed, Claude's `compact_boundary`
 `pre_tokens`/`post_tokens`, or a sudden drop in `usage_update.used` for harnesses that don't notify. Then:
 
 1. Reset the ledger's delivered number to the opening's, and send one merged delta.
-2. Re-send `<bot-profile>` to non-Claude harnesses. Do the same after every resume.
+2. Re-send `<bot_profile>` to non-Claude harnesses. Do the same after every resume.
 3. Store the summary as a transcript entry and show an "Earlier conversation summarized" card.
    - Codex's `compaction_update` carries no summary. For Codex the host builds the card from its own transcript:
      the boundary plus the latest turns.
@@ -527,8 +571,8 @@ The user can keep it on per bot, for example to share the auto-memory directory 
 sessions in the terminal. The switch sits on the memory screen with an info button on what it costs: the bot may
 remember things twice, the two memories can disagree, and forgetting something in Codync doesn't reach Claude
 Code's notes. Codync then shows the folder's `MEMORY.md` read-only, so it isn't unseen. The same switch covers
-Copilot, CodeBuddy, WorkBuddy and (in a bot's own workspace) Qwen Code. Using it instead of Codync's memory is planned:
-[harness memory](../plans/harness-memory.md).
+Copilot, CodeBuddy, WorkBuddy and (in a bot's own workspace) Qwen Code. With it on, Codync's memory can go off so the harness's is
+the bot's only one: [harness memory](../plans/harness-memory.md).
 
 The adapter passes `claudeCode.options.settings` and `.env` through untouched, so these settings reach the SDK.
 
@@ -554,15 +598,21 @@ build.
 
 ### UI (all three clients)
 
-- **Two sections**, "About you" and the bot's own: each `MEMORY.md` as facts with who wrote them, read-only.
+- **Two sections**, "About you" and the bot's own: each shows its whole `MEMORY.md`, edited as text, then its notes
+  as folders (2026-12-11; before, one row per fact with its own menu, which the dream log made redundant)
+  ([the user's own edits](../features/context-and-memory.md)).
 - **A per-bot switch** for "yours".
 - **Bot writes:** nothing in the chat (changed 2026-10-18 at the owner's request: memory lines and cards cluttered the
-  chat). Every bot writes at once whatever its permission; the user reviews it in the memory settings, which are
-  read-only since 2.21.0 (the owner's call: the user changes memory by telling the bot).
+  chat). Every bot writes at once whatever its permission; the user reviews it in the memory settings, and changes it there or by telling the bot (read-only from 2.21.0 to
+  2.58.2).
 - **The dream log** (added green, archived red) with an info button saying what dreaming does.
-- **The harness's own memory switch** in the bot's section, off by default, with an info button; kept on, Claude Code's `MEMORY.md` shows read-only.
+- **"Remember things about you"** (`rememberPerson`) first in About you, on by default: the bot's own setting (a line under it says "This bot keeps what you tell it about yourself", or that it remembers only the work: switched off, or on for a bot that doesn't use "yours" while Codync's memory is on; the bot snapshot's `rememberingPerson`), for whichever memory the bot keeps. Off, About you still shows the shared facts: the switch only stops this bot adding to them.
+- **The harness's own memory switch** first in the bot's section, off by default, with an info button; kept on, Claude Code's `MEMORY.md` shows read-only.
+- **"Codync's memory"** beside it, only while the harness's is on, on by default. Turning on whichever leaves both on asks first (remembered twice, the two can disagree, both take context, Codync's edits don't reach the harness's), and a line under it says so while both are on.
+- **Dreaming's settings** above the dream log: Agent (Same as this bot or Pick one), Model (Same as the bot, Cheapest, Per agent), Runs after quiet time, Messages a run.
 - **"Shared" in place of the switch**, with an info button, where the harness keeps one memory every bot on it shares and Codync can't turn off (Gemini CLI, Hermes Agent: `harnessMemoryShared`).
-- **Notes** under each layer's facts: name, description, size and date, an over-cap mark, and a view to read one.
+- **Notes** under each layer's `MEMORY.md`: a folder tree; a note opens whole, and its menu renames, deletes or
+  brings back a version.
 - **In the chat**, only an editable handoff draft at rollover, folding to one line once sent; compactions and a
   kept handoff leave no line (2026-10-18, at the owner's request).
 

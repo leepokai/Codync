@@ -41,6 +41,7 @@ import Testing
     #expect(store.selection == nil)
     #expect(store.composerDraft(for: bot.id).isEmpty)
     store.saveCache()
+    BackgroundWrite.flush()
     let restored = BotStore(computer: computer, storage: storage) { _ in fake }
     defer { restored.retire() }
     #expect(restored.bots[bot.id] == nil)

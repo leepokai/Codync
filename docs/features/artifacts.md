@@ -10,26 +10,33 @@ Asked to change an artifact, the bot publishes it again under the same id, and e
 
 The built-in `chat` MCP server has two tools (`host/src/chat/artifacts.rs`):
 
-- `publish_artifact {path, title?, artifact?}`: the HTML file (absolute or relative to the bot's working directory,
-  up to 5 MiB, inline CSS and JS, libraries from a CDN allowed). Without `artifact` it makes a new artifact and needs
-  a title; with `artifact` (an id) it replaces that artifact's HTML, and its title when given. The answer names the
-  artifact's id.
+- `publish_artifact {path, title?, artifact?, notify?}`: the HTML file (absolute or relative to the bot's working
+  directory, up to 5 MiB, inline CSS and JS, libraries from a CDN allowed). Without `artifact` it makes a new artifact
+  and needs a title; with `artifact` (an id) it replaces that artifact's HTML, and its title when given. The answer
+  names the artifact's id. `notify: false` (default `true`) makes an update quiet: no new card in the chat; the
+  artifact's newest card (`entryId`) takes the new title and `updatedAt` instead, and the answer has `quiet: true`.
+  A new artifact, or one without a card yet, gets its card as usual.
 - `list_artifacts {}`: the bot's artifacts, newest first, with each one's id, title, last publish time and the path of
   its current HTML. To make changes the bot edits a copy and publishes that: the stored file is the live one, checked
   against its size and SHA-256 on every read.
 
 When to make one is part of every bot's instructions (`chat::outbox::INSTRUCTIONS`): an artifact instead of a long
 message, one artifact per subject, updated rather than made again. A session whose frozen instructions predate
-artifacts gets a one-line reminder of this with each message in the bot's own chat (`turn.rs`, like `send_file`'s).
+artifacts is told the current Messages paragraph once in the bot's own chat, recorded in `snapshot.told` until a
+compaction may have dropped it or its instructions are rendered anew (`context::Missing`).
 
-A publish in the bot's own chat also posts an artifact card there: a final `agent` entry with
-`{text: "Artifact: <title>", final: true, artifact: {id, title, updatedAt}}`. Older apps show the text. In a routine
-run, a group chat or a request from another bot the artifact is saved and in the chat's Library, but no card is
-posted (`card` in the answer says so), and the bot mentions it in its reply.
+A publish in the bot's own chat, or in a routine run (whose lane is that chat, in the chat or in a task), also posts
+an artifact card there, and one from the bot's chat in a group posts it in that room, signed by the bot (`author`): a final `agent` entry with `{text: "Artifact: <title>", final: true, artifact: {id, title,
+updatedAt}}`. Older apps show the text. In a request from another bot the artifact is saved and in the bot's Library,
+but no card is posted (`card` in the answer says so), and the bot mentions it in its reply. The same goes for a card
+the bot's actor doesn't take within 10 s: the call takes it back, so it is never posted later, and the answer still
+names the saved artifact ([sent, not streamed](chat-messages.md#messages-are-sent-not-streamed)). Wherever its card went, the
+artifact is the bot's: in the bot's Library, its `entryId` its newest card (in the bot's chat or a group's). A quiet
+update refreshes the artifact's existing card from any chat and answers `quiet: true`, with no such hint.
 
 A message about an artifact is a reply to its card: `replyTo` carries the artifact id and quotes it under its current
-title (`replies::quote`), and the bot reads `[Codync: this is about your artifact "<title>" (id …). Its current HTML is
-<path>; …]` instead of the quoted text (`artifacts::note`).
+title (`replies::quote`), and the bot reads a `<codync_note kind="artifact">` (`This is about your artifact "<title>" (id …). Its current HTML
+is <path>; …`) instead of the quoted text (`artifacts::note`).
 
 ## Host
 
@@ -45,6 +52,8 @@ title (`replies::quote`), and the bot reads `[Codync: this is about your artifac
     with files.
   - `readArtifact {botId, artifactId, offset}` → `{data: <base64>, size, artifact: Artifact}`, chunks of at most
     384 KiB like `readFile`.
+    `botId` is the chat showing it: the bot's, or a group for a member's card there (`artifacts::in_chat`), so the
+    apps read a card in a group the way they read one in a bot's chat; `renameArtifact` takes it the same way.
   - `renameArtifact {botId, artifactId, title}` → `{artifact}`. Titles are trimmed, 1–200 bytes, no control
     characters. The newest card (`entryId`) takes the new title too, so older apps and a cache that missed the rename
     show it.
@@ -52,9 +61,8 @@ title (`replies::quote`), and the bot reads `[Codync: this is about your artifac
   like every other change, so the catch-up (`/events?since=`) replays the artifacts changed after the client's cursor.
   Apps upsert what the events bring and fetch the `library` when they show it; one they can't read is skipped
   (no rewind), and older apps ignore it.
-- Additive: no `minApp` change. The apps show the Library only when the host's `hello` version is 2.25.0 or later
-  (an older host has no `library`); cards need no check, since only those hosts post them.
-- Analytics: `artifact_published {change, card}` and the `library` and `artifact` screens
+- Additive: no `minApp` change. Every app, whose `minHost` (2.58.1) is past 2.25.0, shows the Library without a version check (the desktop once the host's `hello` came); cards need no check, since only those hosts post them.
+- Analytics: `artifact_published {change, card, quiet, source}` (and on a failure `outcome: failed` with `error`) and the `library` and `artifact` screens
   ([analytics events](../reference/analytics-events.md)).
 
 ## Apps
@@ -72,13 +80,38 @@ All four clients show the same things; layout follows each platform.
   touchscreen tap in the artifact never reaches the main process, so it opens nothing).
   - Header: close (`xmark`, "Close artifact"), the title in the middle (tapping it renames the artifact: "Rename
     artifact", "Artifact title"), and a share action: desktop "Save as HTML" and "Open in browser"; iPhone and Android
-    the system share sheet with `<title>.html`.
+    the system share sheet with `<title>.html`. On the iPhone these sit in the sheet's system bar (`ModalHeader`: the
+    system Close, share as a system glass button); Android draws them as glass buttons at the same corners.
+    The artifact runs under the header, which blurs it there as it scrolls (the chat's soft scroll edge: the iPhone's
+    system bar, Android's `ScrollEdge` in a `GlassStage`, the desktop's `.scroll-edge`), and its page starts below the
+    header: the iPhone through the web view's content inset, Android and the desktop through what the viewer adds after
+    the page's doctype and any comments before it (`artifact-viewer-inset.ts`, mirrored by Android's
+    `ArtifactViewerInset.kt`; the card and the saved or shared file are unchanged): a top margin, and a script that moves
+    what the page pins to its top (`position: fixed`, or `sticky` against the page's own scroll, at `top: 0`) below the
+    header, as WebKit does by itself on the iPhone; a bar sticky inside its own scrolling box, or fixed inside a box that
+    holds it (a transform, a filter, containment), stays put. A box the page places from its window's top with no
+    positioned ancestor (`position: absolute`, such as a full-page `main` at `inset: 0`) moves down too. A page sized to the window (`html, body { height: 100% }`)
+    shrinks by the header so its bottom stays in view, and what the script writes goes back before each recheck, so a
+    later class, media query or the page's own value takes effect. Android draws the viewer's web view in a hardware
+    layer, since drawn straight into the blur's backdrop it left parts of the page unpainted.
   - Desktop: the viewer takes focus when it opens, so `Tab` reaches its close key and `Escape` closes it back to the
     chat. A field (the title being renamed, the message box) and the share menu keep `Escape` for themselves: there it
-    only cancels that, and the artifact stays open.
+    only cancels that, and the artifact stays open. Left open, it is there again when its conversation (a bot's chat, a
+    thread on the Threads page) comes back, with the panel beside it, at once and without taking the focus, until it is
+    closed or the app quits (`store/side-panels.ts`); its page loads again. What arrives in the conversation under it
+    stays unread until it closes. A thread shown as a tab of the details panel or beside a workflow keeps none: its
+    artifact closes when it leaves the view. The phones' viewer covers the whole screen and the terminal opens the browser, so
+    neither has one to bring back.
   - Bottom: a message box, "Message about “<title>”", that sends a reply to the artifact's card (`entryId`) to its
-    bot. It keeps a draft of its own (`<bot>/artifact/<id>`), apart from the chat's. The viewer stays open; when the bot publishes the artifact again, it reloads. An artifact without a card
-    (published in a routine run) has no message box: there is nothing to reply to.
+    bot. It keeps a draft of its own (`<bot>/artifact/<id>`), apart from the chat's. The box has its own space
+    below the page, not over it: on the desktop (`.artifact-layer` in `library.css`) the page gets shorter as the box
+    grows (more lines, attachments), so a button at the page's end, or one it pins to the bottom of its window, stays
+    clickable. The phones lay the box out below the page too (iPhone `safeAreaInset` in `ArtifactView.swift`, Android a
+    `Column` in `ArtifactViewer.kt`); that is read from the code, with such a page not yet checked on a device. The
+    viewer stays open; when the bot publishes the artifact again, it reloads. An artifact without a card has no
+    message box: there is nothing to reply to. The message goes to the
+    chat the viewer was opened from, quoting the card even when it is in another chat of the bot's (its own chat or a
+    group it is in, `replies::artifact_card_for`).
   - Loading shows the shared spinner; a failure shows "Couldn't open the artifact" with the error.
 - **Library**: the chat's artifacts and the files shared in it, grouped Today / Yesterday / This week (the last
   seven days) / Earlier. An artifact row is the artifact symbol and its title, opens the viewer, and its menu has
@@ -97,4 +130,4 @@ a sandboxed frame: the chat window's content security policy would block an arti
 What it opens goes to the browser by the Viewer's rule (`https`, `http` and `mailto` only): from the viewer only, after
 a click or Return/Space; cards open nothing.
 
-Not yet: public links (Grok Bot's "Anyone with the link"), deleting or pinning an artifact, artifacts in group chats.
+Not yet: public links (Grok Bot's "Anyone with the link"), deleting or pinning an artifact, a group's own Library.

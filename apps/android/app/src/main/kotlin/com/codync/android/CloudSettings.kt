@@ -25,11 +25,16 @@ import com.codync.android.core.CloudMachine
 import com.codync.android.core.CloudPlacement
 import com.codync.android.design.*
 
-/** "Runs on Boat · EU": under the computer's name. */
-@Composable internal fun CloudPlacement.runsOn(): String = tr("Runs on {provider} · {region}").replace("{provider}", providerName).replace("{region}", region)
+/** "Runs on Boat · EU": under the computer's name, or one New cloud computer is about to make. */
+@Composable internal fun runsOn(provider: String, region: String): String =
+    tr("Runs on {provider} · {region}").replace("{provider}", provider).replace("{region}", region)
 
-private val CloudMachine.stateLabel: String get() = when {
-    preparing -> "Preparing your cloud computer…"
+@Composable internal fun CloudPlacement.runsOn(): String = runsOn(providerName, region)
+
+private val CloudMachine.stateLabel: String get() = if (preparing) "Preparing your cloud computer…" else cloudStateLabel(state)
+
+/** A machine's state in words (translated where shown). */
+internal fun cloudStateLabel(state: String): String = when {
     state == "starting" -> "Starting"
     state == "running" -> "Running"
     state == "stopping" -> "Going to sleep"
@@ -40,9 +45,9 @@ private val CloudMachine.stateLabel: String get() = when {
 
 /**
  * Computers → Codync Cloud: the computers Codync runs for this account on the user's own provider accounts, each with its
- * menu (rename, its provider's key, delete its snapshots, delete it), and "+" for another on the provider picked in New
- * cloud computer, whose keys open from there too. Shown only to an account that has one or may create one (the feature
- * isn't public yet).
+ * menu (rename, its provider's key, delete its snapshots, delete it), and "+" for another (New cloud computer: provider,
+ * its key, name), whose saved keys open from there too. Shown only to an account that has one or may create one (the
+ * feature isn't public yet).
  */
 @Composable internal fun CloudSettings(state: AccountContext, store: AccountStore) {
     LaunchedEffect(state.generation) { store.refreshCloudMachines() }
@@ -88,22 +93,16 @@ private val CloudMachine.stateLabel: String get() = when {
     CodyncSheet(keyFor, { keyFor = null }) { CloudKeySheet(it, offer, state, store) }
     NameDialog(naming, "Name", { naming = null }, { it.take(CLOUD_NAME_LIMIT) })
     val snapshots = lastOf(confirmSnapshots)
-    CodyncDialog("Delete snapshots?", confirmSnapshots != null, { confirmSnapshots = null },
+    ConfirmationDialog("Delete snapshots?", confirmSnapshots != null, { confirmSnapshots = null },
         "Erases your cloud computer's earlier saved states and its backup. The computer and what's on it now stay.") {
         listOf(DialogAction("Delete", destructive = true) { snapshots?.let { store.deleteCloudSnapshots(it.cloudComputerId) } })
     }
     val deleting = lastOf(confirmDelete)
-    CodyncDialog(tr("Delete {name}?").replace("{name}", deleting?.name.orEmpty()), confirmDelete != null, { confirmDelete = null },
-        "Erases everything on it: bots, chats, files and sign-ins. This can't be undone.") {
+    ConfirmationDialog(tr("Delete {name}?").replace("{name}", deleting?.name.orEmpty()), confirmDelete != null, { confirmDelete = null },
+        if (deleting?.imported == true) "Takes it out of Codync. The machine and what's on it stay in your provider account."
+        else "Erases everything on it: bots, chats, files and sign-ins. This can't be undone.") {
         listOf(DialogAction("Delete", destructive = true) { deleting?.let { store.deleteCloudComputer(it.cloudComputerId) } })
     }
-}
-
-/** [item] while it's set, else the last one: a dialog keeps its words while it fades away. */
-@Composable private fun <T : Any> lastOf(item: T?): T? {
-    var last by remember { mutableStateOf(item) }
-    if (item != null) last = item
-    return last
 }
 
 /** A cloud computer: its provider's logo, its name, where it runs and how it is (or what to fix while its provider turns

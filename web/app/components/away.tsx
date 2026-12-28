@@ -50,7 +50,7 @@ export default function Away() {
           <Reveal delay={0.1}>
             <Card
               id="network"
-              title="Bots on your other computers (beta)"
+              title="Bots on your other computers"
               body="Put your computers in a private network and a bot on one can ask a bot on another. They connect peer to peer."
             >
               <NetworkPanel />

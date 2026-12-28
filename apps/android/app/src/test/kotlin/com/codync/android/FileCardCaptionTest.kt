@@ -51,9 +51,10 @@ class FileCardCaptionTest {
 
     @Test fun `a loaded sound shows elapsed over duration`() {
         assertEquals("0:07 / 0:48", detail(file, null, loaded(7.0)))
-        assertEquals("0:07 / 0:48 · Downloaded", detail(file, FileDownloadState.Saved, loaded(7.0)))
+        assertEquals("0:07 / 0:48 · Downloaded", detail(file, FileDownloadState.Saved(FileDestination.Share), loaded(7.0)))
         assertEquals("380 KB", detail(file, null))
-        assertEquals("380 KB · Downloaded", detail(file, FileDownloadState.Saved))
+        assertEquals("380 KB · Downloaded", detail(file, FileDownloadState.Saved(FileDestination.Share)))
+        assertEquals("380 KB · Saved to Downloads", detail(file, FileDownloadState.Saved(FileDestination.Downloads)))
     }
 
     @Test fun `an hour of sound shows hours`() {

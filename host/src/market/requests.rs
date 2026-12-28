@@ -1,12 +1,14 @@
 //! Durable, non-secret connection requests. Only the client submits credentials;
 //! tools receive status, never credential values.
 use super::connectors;
+use crate::analytics::{self, Event};
+use crate::prompt::NoteKind;
 use crate::{
-    agent::bot::Cmd,
+    agent::bot::{Cmd, Refresh},
     hub::Hub,
     store::{Entry, EntryKind, Lane, now_ms},
 };
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -21,6 +23,9 @@ pub(super) enum RequestKind {
     Login,
     /// The bot's own agent (Claude Code…) needs signing in; posted by the host, not a tool.
     Agent,
+    /// The bot's agent (Cursor) refused a folder it doesn't trust: may it trust it? Posted by the host, answered with
+    /// `answerFolderTrust` (`folder_trust`), never through `finishConnectionRequest`.
+    FolderTrust,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -29,6 +34,10 @@ pub(super) enum RequestStatus {
     Pending,
     Ready,
     Cancelled,
+    /// A password, login or connector request nobody answered in [`MAX_AGE`].
+    Expired,
+    /// The user said Not now to a folder trust card (`folder_trust`).
+    Declined,
 }
 
 fn has_status(request: &Value, status: RequestStatus) -> bool {
@@ -52,6 +61,8 @@ pub fn tools() -> Value {
 
 pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result<Value> {
     hub.store.bot(bot)?.filter(|b| !b.deleted && !b.config.is_group()).ok_or_else(|| anyhow!("unknown bot"))?;
+    // A card a group chat raises in its room is its bot's: the bot's connectors change, and the room shows who.
+    let asker = crate::chat::work::chat_owner(hub, bot);
     match name {
         "search_connectors" => super::browse_connectors(&hub.store, text(args, "query")?, "").await,
         "list_connectors" => super::list_connectors(&hub.store),
@@ -67,8 +78,8 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
                 .add_entry(
                     &lane,
                     EntryKind::Notice,
-                    hub.store.max_turn(bot),
-                    &json!({"text":reason,"connectionRequest":{"kind":RequestKind::Login,"status":RequestStatus::Pending,"title":site,"site":site,"botId":bot}}),
+                    hub.store.max_turn(&asker),
+                    &json!({"text":reason,"connectionRequest":{"kind":RequestKind::Login,"status":RequestStatus::Pending,"title":site,"site":site,"botId":asker}}),
                 )
                 .ok_or_else(|| anyhow!("Could not save login request"))?;
             Ok(json!({"requestId":entry.id,"status":"waitingForUser"}))
@@ -87,8 +98,8 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
                 .and_then(|v| v["items"].as_array()?.iter().find(|t| t["slug"] == toolkit.as_str()).cloned());
             let title = listed.as_ref().and_then(|t| t["name"].as_str()).unwrap_or(&toolkit).to_owned();
             let logo = listed.as_ref().map_or(Value::Null, |t| t["logo"].clone());
-            let entry = hub.add_entry(&lane,EntryKind::Notice,hub.store.max_turn(bot),&json!({"text":reason,"connectionRequest":{
-                "kind":RequestKind::App,"status":RequestStatus::Pending,"title":title,"logo":logo,"botId":bot,"toolkit":toolkit,"connectorId":format!("{}{}",super::composio::PREFIX,toolkit)
+            let entry = hub.add_entry(&lane,EntryKind::Notice,hub.store.max_turn(&asker),&json!({"text":reason,"connectionRequest":{
+                "kind":RequestKind::App,"status":RequestStatus::Pending,"title":title,"logo":logo,"botId":asker,"toolkit":toolkit,"connectorId":format!("{}{}",super::composio::PREFIX,toolkit)
             }})).ok_or_else(|| anyhow!("Could not save connection request"))?;
             Ok(json!({"requestId":entry.id,"status":"waitingForUser"}))
         }
@@ -120,7 +131,7 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
             }
             let lane = hub.runtime(bot).lane.unwrap_or_else(|| Lane::main(bot));
             let request = json!({"kind":if secret {RequestKind::Secret} else {RequestKind::Connection}, "status":RequestStatus::Pending, "title":title,
-                "registryName":registry, "connectorId":installed, "botId":bot,
+                "registryName":registry, "connectorId":installed, "botId":asker,
                 "field":if secret {args["field"].clone()} else {Value::Null},
                 "location":if secret {args["location"].clone()} else {Value::Null}});
             let reason: String = text(args, "reason")?.chars().take(400).collect();
@@ -128,7 +139,7 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
                 .add_entry(
                     &lane,
                     EntryKind::Notice,
-                    hub.store.max_turn(bot),
+                    hub.store.max_turn(&asker),
                     &json!({"text":reason,"connectionRequest":request}),
                 )
                 .ok_or_else(|| anyhow!("Could not save connection request"))?;
@@ -136,6 +147,43 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
         }
         _ => bail!("Unknown connection tool"),
     }
+}
+
+/// Expires the password, login and connector requests older than [`MAX_AGE`], now and every ten minutes, so none
+/// keeps its bot's dot for good.
+pub fn watch_age(hub: &Arc<Hub>) {
+    let hub = Arc::clone(hub);
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_mins(10));
+        loop {
+            tick.tick().await;
+            if let Err(error) = expire_old(&hub, now_ms()).await {
+                tracing::warn!(error = format!("{error:#}"), "couldn't expire old requests");
+            }
+        }
+    });
+}
+
+async fn expire_old(hub: &Hub, now: i64) -> Result<()> {
+    let _guard = MUTATION.lock().await;
+    for card in hub.store.requests_waiting_since_before(now - MAX_AGE)? {
+        let kind = card.data["connectionRequest"]["kind"].clone();
+        // Read again under the emission lock: a rewind or answer since the query above leaves the card as it is.
+        let mut expired = false;
+        hub.edit_entry(&card.id, |e| {
+            if e.data["removed"] == true || !has_status(&e.data["connectionRequest"], RequestStatus::Pending) {
+                return Ok(false);
+            }
+            e.data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Expired)?;
+            expired = true;
+            Ok(true)
+        })?;
+        if expired {
+            let properties = serde_json::Map::from_iter([("kind".to_owned(), kind)]);
+            analytics::capture(hub, Event::ConnectionRequestExpired, properties);
+        }
+    }
+    Ok(())
 }
 
 fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
@@ -168,6 +216,8 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
     let e = pending(hub, id, args["cancel"] == true)?;
     let request = &e.data["connectionRequest"];
     let kind: RequestKind = serde_json::from_value(request["kind"].clone())?;
+    // An older app shows a folder trust card as a connector's, with a Connect button that lands here.
+    ensure!(kind != RequestKind::FolderTrust, "Update the app to answer this card: Trust or Not now.");
     if args["cancel"] == true {
         let mut data = e.data.clone();
         data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Cancelled)?;
@@ -188,12 +238,12 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
             text(args, "value")?,
         )?;
         let note = format!(
-            "[Login for {} saved as `{}`{}. Type it with the computer tool type_login; the password is never shown to you. Continue the task.]",
+            "Login for {} saved as `{}`{}. Type it with the computer tool type_login; the password is never shown to you. Continue your work.",
             login.site,
             login.id,
             if login.username.is_empty() { String::new() } else { format!(" (username {})", login.username) }
         );
-        return complete(hub, &e, id, note);
+        return complete(hub, &e, id, NoteKind::Login, &note);
     }
     let connector_id = request["connectorId"]
         .as_str()
@@ -232,33 +282,50 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
         enabled.push(connector_id.to_owned());
     }
     hub.update_bot(&json!({"id":bot,"connectors":enabled}))?;
-    hub.send_cmd(bot, Cmd::RefreshTools)?;
+    hub.send_cmd(bot, Cmd::RefreshTools(Refresh::Asked))?;
     let note = format!(
-        "[Connection setup completed: {}. Credentials were submitted securely and are not in this conversation. Continue the task.]",
+        "Connection setup completed: {}. Credentials were submitted securely and are not in this conversation. Continue your work.",
         request["title"].as_str().unwrap_or("Connector")
     );
-    complete(hub, &e, id, note)
+    complete(hub, &e, id, NoteKind::Connection, &note)
 }
 
 /// Marks a request ready and resumes its bot once with `note`.
-fn complete(hub: &Arc<Hub>, e: &Entry, id: &str, note: String) -> Result<Value> {
+/// The chat shows `note` as written; the bot reads it as a `<codync_note>` of `kind` (a site, a username and a
+/// connector's title are outside words).
+fn complete(hub: &Arc<Hub>, e: &Entry, id: &str, kind: NoteKind, note: &str) -> Result<Value> {
     let bot = text(&e.data["connectionRequest"], "botId")?.to_owned();
     let mut data = e.data.clone();
     data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Ready)?;
     let entry = hub.set_entry(id, &data).ok_or_else(|| anyhow!("Could not complete request"))?;
     let lane = Lane::main(&e.bot_id);
+    let text = kind.element().data(note).to_string();
     let (ack, added) = hub.add_entry_once(
         &format!("connection-ack-{id}"),
         &lane,
         EntryKind::User,
         0,
-        // Written for the user, not by them: memory doesn't take it as their words.
-        &json!({"text":note,"status":"queued","from":"host"}),
+        // Written for the user, not by them: memory doesn't take it as their words. A resend reads `told`.
+        &json!({"text": note, (crate::chat::prompt::TOLD): &text, "status": "queued", "from": "host"}),
     )?;
     if added {
-        hub.send_cmd(&bot, Cmd::Send { lane, entry_id: ack.id, text: note })?;
+        hub.send_cmd(&resumed(hub, e, &bot)?, Cmd::Send { lane, entry_id: ack.id, text })?;
     }
     Ok(json!({"entry":entry}))
+}
+
+/// Who goes on after `bot`'s request `e`: the bot, or for a card in a group its group chat there, which asked, set
+/// up as the bot is now (`chat::group::chats`).
+fn resumed(hub: &Arc<Hub>, e: &Entry, bot: &str) -> Result<String> {
+    if !hub.store.bot(&e.bot_id)?.is_some_and(|row| row.config.is_group()) {
+        return Ok(bot.to_owned());
+    }
+    let member = hub.store.bot(bot)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("Unknown bot"))?.config;
+    let group = hub.store.bot(&e.bot_id)?.map(|row| row.config.members).unwrap_or_default();
+    if !group.iter().any(|m| m == bot) {
+        bail!("The requesting bot left the group");
+    }
+    Ok(crate::chat::group::chats::sync(hub, &e.bot_id, &member)?.0)
 }
 
 #[cfg(test)]
@@ -272,7 +339,7 @@ pub(super) mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let store = Store::open(Path::new(":memory:")).unwrap();
         let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
-        let cfg: BotConfig = serde_json::from_value(json!({"id":"bot","name":"bot","backend":"fixture","cwd":dir,"command":crate::shell::python(&agent),"notify":false})).unwrap();
+        let cfg: BotConfig = serde_json::from_value(json!({"id":"bot","name":"bot","backend":"fixture","cwd":dir,"command":codync_agent::shell::python(&agent),"notify":false})).unwrap();
         store.save_bot(&cfg).unwrap();
         let python = if cfg!(windows) { "python" } else { "python3" };
         let c: super::super::Connector = serde_json::from_value(json!({"id":"fixture","name":"Fixture","command":python,"args":[PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/credential_mcp.py")]})).unwrap();
@@ -314,6 +381,38 @@ pub(super) mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// A request a member makes from its group chat in a group is the member's, in the room.
+    #[tokio::test]
+    async fn a_request_from_a_group_chat_is_its_bots_in_the_room() {
+        let (hub, dir) = fixture();
+        let group = hub
+            .create_bot(
+                serde_json::from_value(json!({"id":"","kind":"group","name":"Crew","members":["bot"]})).unwrap(),
+            )
+            .unwrap();
+        let group = group["id"].as_str().unwrap().to_owned();
+        let member = hub.store.bot("bot").unwrap().unwrap().config;
+        let (thread, ..) = crate::chat::group::chats::sync(&hub, &group, &member).unwrap();
+        hub.set_runtime(&thread, |r| r.lane = Some(Lane::main(&group)));
+        let r = call(
+            &hub,
+            &thread,
+            "request_secret",
+            &json!({"connectorId":"fixture","field":"API_KEY","location":"env","reason":"Connect the test service"}),
+        )
+        .await
+        .unwrap();
+        let id = r["requestId"].as_str().unwrap();
+        let card = hub.store.entry(id).unwrap();
+        assert_eq!((card.bot_id.as_str(), &card.data["connectionRequest"]["botId"]), (group.as_str(), &json!("bot")));
+        finish(&hub, &json!({"entryId":id,"value":"test-private-key"})).await.unwrap();
+        assert!(hub.store.bot("bot").unwrap().unwrap().config.connectors.contains(&"fixture".to_owned()));
+        let synced = hub.store.bot(&thread).unwrap().unwrap().config;
+        assert!(synced.connectors.contains(&"fixture".to_owned()), "its group chat goes on with the connector");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn remote_control_devices_cannot_retrieve_credentials_or_forge_requests() {
         let caller =
@@ -322,6 +421,27 @@ pub(super) mod tests {
             assert!(crate::api::devices::permit(&caller, method).is_err());
         }
         assert!(crate::api::devices::permit(&caller, "connectorRequestFinish").is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_request_nobody_answers_expires_after_a_day() {
+        let (hub, dir) = fixture();
+        let r = call(&hub, "bot", "request_login", &json!({"site":"github.com","reason":"Sign in"})).await.unwrap();
+        let id = r["requestId"].as_str().unwrap();
+        expire_old(&hub, now_ms()).await.unwrap();
+        assert_eq!(hub.store.badge("bot", i64::MAX).waiting, 1, "still within its day");
+        expire_old(&hub, now_ms() + MAX_AGE + 1000).await.unwrap();
+        let card = hub.store.entry(id).unwrap();
+        assert_eq!(card.data["connectionRequest"]["status"], "expired");
+        assert_eq!(hub.store.badge("bot", i64::MAX).waiting, 0);
+        // One a rewind took back no longer waits: it isn't expired, or counted, a day later.
+        let r = call(&hub, "bot", "request_login", &json!({"site":"gitlab.com","reason":"Sign in"})).await.unwrap();
+        let taken = hub.store.entry(r["requestId"].as_str().unwrap()).unwrap();
+        hub.rewind_entries("bot", taken.seq, taken.turn).unwrap();
+        expire_old(&hub, now_ms() + MAX_AGE + 1000).await.unwrap();
+        assert_eq!(hub.store.entry(&taken.id).unwrap().data["connectionRequest"]["status"], "pending");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]
@@ -346,6 +466,10 @@ pub(super) mod tests {
         let history = hub.store.history("bot", i64::MAX, 100).unwrap();
         let history = serde_json::to_string(&history).unwrap();
         assert!(history.contains("type_login") && !history.contains("hunter2-private"));
+        // The chat shows the note as written; a resend of it reads the tagged note the bot heard.
+        let ack = hub.store.entry(&format!("connection-ack-{id}")).unwrap();
+        let told = NoteKind::Login.element().data(ack.data["text"].as_str().unwrap()).to_string();
+        assert_eq!(ack.data[crate::chat::prompt::TOLD], told);
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

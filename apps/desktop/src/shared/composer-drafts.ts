@@ -30,7 +30,8 @@ export class ComposerDrafts {
           }
         }
       }
-    } catch { /* A damaged or unavailable store must not prevent typing. */ }
+    // eslint-disable-next-line no-restricted-syntax -- a damaged or unavailable store must not prevent typing
+    } catch {}
   }
 
   subscribe = (listener: () => void) => {

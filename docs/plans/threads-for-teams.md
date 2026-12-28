@@ -2,7 +2,8 @@
 
 Reply threads (Slack's "reply in thread") gave way to quote replies in 2.20.1: a reply is now a
 message in the chat that quotes the one it answers ([groups and replies](../features/groups-and-replies.md)).
-The team plan may bring threads back, so this page records what they were and where their code is.
+The team plan may bring threads back, so this page records what they were and where their code is. The word
+now names something else: a [thread](../features/work.md) is where a bot does a task away from its chat.
 
 ## Getting the code back
 
@@ -18,8 +19,8 @@ git checkout ecc955018da2 -- apps/ios/Kit/Sources/CodyncUI/Thread/RepliesView.sw
 ```
 
 Threads plugged in where quote replies live now: host `store/model.rs` `Lane` and
-`agent/bot/session.rs` `slot`, TUI `app/mod.rs` `reply`, desktop `ThreadView.tsx` `replyTo`, iPhone
-`ThreadView.swift` `replyingTo`, Android `ChatScreen.kt` `replyId`.
+`agent/bot/session.rs` `slot`, TUI `app/mod.rs` `reply`, desktop `ChatView.tsx` `replyTo`, iPhone
+`ChatView.swift` `replyingTo`, Android `ChatScreen.kt` `replyId`.
 
 ## What threads were
 
@@ -31,13 +32,13 @@ Threads plugged in where quote replies live now: host `store/model.rs` `Lane` an
   (`thread_intro`). Nothing said in a thread reached the main session.
 - **Groups:** a thread was its own room. Room epochs were keyed by lane (`group/root`), members saw
   `[Group chat: "…", in a thread - …]` and the root line, and Stop ended every room of the group.
-- **Read state:** the main chat and each thread were read separately (kv `read.<root>`); a bot's
+- **Read state:** the chat and each thread were read separately (kv `read.<root>`); a bot's
   badge was the sum, and `markRead` took `threadId` or `all`.
 - **Summaries:** the host kept `data.thread = {count, lastAt, authors, unread}` on each root, which
   clients showed under it ("3 replies · 1 new").
 - **Routines** ran in a thread of their own (`routine-<run>`, the run's notice as root); the result
-  was copied into the main chat as `routine-result-<run>`. Runs now talk in the chat from their own
-  session (`routines::session_slot`).
+  was copied into the chat as `routine-result-<run>`. Runs are now tasks a thread of the bot takes
+  ([other sources](../features/work.md#other-sources)), on every bot.
 - **Wire:** `send.threadId`, `thread {botId, rootId}`, `markRead.threadId`, entry `threadId`, bot
   `workingThread`, analytics `message_sent.in_thread` and the `thread` screen.
 
@@ -46,10 +47,9 @@ each thread's first user reply got a `replyTo` quoting its root.
 
 ## Session fork, as it was implemented
 
-Threads were the first user of ACP `session/fork` (a draft RFD, "Session Fork"). Forking is in use again: a
-[background task](../features/background-tasks.md#how-a-tasks-session-begins)'s first session is a fork of the
-bot's main one (`fork_owner_session` in `host/src/agent/bot/session.rs`), with the same request and the same steps
-after it. What follows is the thread fork as it was, in `host/src/agent/bot/session.rs` at `ecc955018da2`: the fork
+Threads were the first user of ACP `session/fork` (a draft RFD, "Session Fork"). Forking was in use again for a
+while: a thread's first session was a fork of the bot's main one (`fork_owner_session`), until
+[threads stopped forking](../features/work.md#how-a-threads-session-begins) the chat's session. What follows is the thread fork as it was, in `host/src/agent/bot/session.rs` at `ecc955018da2`: the fork
 branch of `ensure_session` (lines 200–236) and `thread_intro` (lines 62–95).
 
 - **Capability.** At `initialize`, `launch.rs` set `SessionCaps.fork` when the agent advertised
@@ -57,7 +57,7 @@ branch of `ensure_session` (lines 200–236) and `thread_intro` (lines 62–95).
 - **When it forked.** `ensure_session(slot)` for a slot (a thread root) with no session of its own yet,
   while the bot had a main session and the agent could fork. Routine runs went through the same path
   (their slot was the `routine-<run>` thread), so with a forking agent every run started as a copy of
-  the main chat and got the thread intro quoting its "Routine · …" notice. That was a side effect, not a
+  the chat and got the thread intro quoting its "Routine · …" notice. That was a side effect, not a
   design; runs now start fresh.
 - **The request.** `session/fork` with the usual session params (`cwd`, `mcpServers`, `sessionId` = the
   main session, `additionalDirectories` for the memory folders) plus the **main session's** frozen
@@ -82,7 +82,7 @@ branch of `ensure_session` (lines 200–236) and `thread_intro` (lines 62–95).
 - **Verified** (docs/design/bot-memory.md, 2026-10-18 run): a thread forked from a chat knew a memory card
   saved just before it and one saved earlier. The same doc had found that a fork carried no `_meta` (Codync
   sent none and the adapter forwarded none); that is why the fork sends the parent's instructions. The same doc planned starting a thread from a handoff instead
-  of a fork when the main chat is nearly full; the fork branch never checked that.
+  of a fork when the chat is nearly full; the fork branch never checked that.
 
 ## Where it lived (at `ecc955018da2`)
 
@@ -157,10 +157,10 @@ branch of `ensure_session` (lines 200–236) and `thread_intro` (lines 62–95).
 ## Worth reusing for teams
 
 - **Forked sessions** are the cheap way to give a topic its own context: the fork shares the chat's
-  cached prompt and history, and nothing flows back. [Background tasks](../features/background-tasks.md)
+  cached prompt and history, and nothing flows back. [Threads](../features/work.md)
   run in one today, so a team member working on a sub-task needs no fork code of its own.
 - **Lanes** (`chat` + an optional sub-conversation) were the one type the queue, rooms, read state
-  and traces keyed on. A sub-conversation today would plug in as a task bot working an item of the
+  and traces keyed on. A sub-conversation today would plug in as a thread bot working a task of the
   bot's box (its own actor, session and transcript), not as a field added back to `Lane`.
 - **Rooms per lane** let a group hold several conversations at once without their room turns ending
   each other.

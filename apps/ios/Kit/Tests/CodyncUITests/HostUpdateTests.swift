@@ -59,6 +59,15 @@ import Testing
         == HostVersionLine(version: "2.28.0", detail: ["Updating Codync on Mac. This takes a few minutes."], accessory: .updating))
 }
 
+@Test func anUpdateToAComputerThatKeepsItsBotsWorkingSaysSo() {
+    let line = { (keepsWork: Bool) in
+        HostVersionLine.make(version: "2.56.0", latest: "2.57.0", mismatch: nil, offer: .available(last: nil), host: "Mac", os: "macos",
+                             keepsWork: keepsWork).detail
+    }
+    #expect(line(true) == ["Version 2.57.0 is available.", "Bots and threads won't be interrupted."])
+    #expect(line(false) == ["Version 2.57.0 is available."])
+}
+
 @Test func aComputerTooOldOrAnUpdateThatDidntTakeIsAProblem() {
     let behind = VersionMismatch.updateHost(version: "2.20.0", minimum: "2.26.0")
     let old = HostVersionLine.make(version: "2.20.0", latest: nil, mismatch: behind, offer: .available(last: nil), host: "Mac", os: "linux")
@@ -84,13 +93,13 @@ import Testing
     let (storage, suite) = context()
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     let fake = FakeRemote(.ready(.relay))
-    await fake.setHello(helloJSON(version: "2.28.0", canUpdate: true, latestVersion: "2.30.0"))
+    await fake.setHello(helloJSON(version: "2.58.1", canUpdate: true, latestVersion: "2.60.0"))
     let store = BotStore(computer: randomComputer("Mac"), storage: storage, appVersion: VersionMismatch.minHost) { _ in fake }
     defer { store.retire() }
     store.setActive(true)
     #expect(await until { store.hello != nil })
     #expect(store.hostVersionLine()
-        == HostVersionLine(version: "2.28.0", detail: ["Version 2.30.0 is available."], accessory: .button("Update")))
+        == HostVersionLine(version: "2.58.1", detail: ["Version 2.60.0 is available."], accessory: .button("Update")))
     // Asked, the row shows it under way until the wait is over, then offers it again.
     store.requestHostUpdate()
     #expect(store.hostVersionLine()?.accessory == .updating)
@@ -104,10 +113,26 @@ import Testing
     let mismatch = VersionMismatch.updateHost(version: "2.20.0", minimum: "2.26.0")
     let host = UpdateNeededText.detail(mismatch, host: "Mac", os: nil, instructions: false)
     #expect(host == "Codync on Mac is 2.20.0; that computer needs Codync 2.26.0 or newer.")
+    // A computer that refused the handshake without naming its version.
+    let unnamed = UpdateNeededText.detail(.updateHost(version: nil, minimum: "2.58.1"), host: "Mac", os: nil, instructions: false)
+    #expect(unnamed == "Mac needs Codync 2.58.1 or newer.")
     let cloud = UpdateNeededText.detail(mismatch, host: "Cloud", os: nil, cloud: true)
     #expect(cloud == "Your cloud computer is updating to Codync 2.26.0 or newer; this app reconnects when it is done.")
     let translated = UpdateNeededText.detail(mismatch, host: "Mac", os: "linux", translate: {
         L10n.tr($0, preference: .zhHant)
     })
     #expect(translated == "Mac 上的 Codync 是 2.20.0；需要把那台電腦上的 Codync 升級到 2.26.0 或更高版本。 請在那台電腦上執行 codync-host update。")
+}
+
+@Test func aStalledUpdateSpeaksTheAppLanguage() {
+    // The filled sentence goes through the catalog's "{name} didn't finish updating…" template at display time.
+    let stalled = UpdateNeededText.notUpdated(.requested(at: .now), host: "Mac")
+    #expect(L10n.tr(stalled, preference: .zh) == "Mac 没有完成更新。请再试一次，或在那台电脑上更新 Codync。")
+}
+
+@Test func updateCardActionsSpeakTheAppLanguage() {
+    // Translated through `L10n.tr` before the cards get them: a `Button` built from a plain `String` shows it verbatim.
+    #expect(L10n.tr("Update now", preference: .zhHant) == "立即更新")
+    #expect(L10n.tr("Update Codync", preference: .zhHant) == "更新 Codync")
+    #expect(L10n.tr("Update", preference: .zhHant) == "更新")
 }

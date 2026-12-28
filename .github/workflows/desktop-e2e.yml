@@ -1,0 +1,97 @@
+name: Desktop e2e
+
+# The desktop Playwright suite (apps/desktop/e2e) on a headless sandbox, as `after-code-change` runs it
+# (docs/guides/test-stack.md#in-ci): the host this commit builds, the stand-in agent CLIs, no window on
+# the screen. Nightly on dev, by hand, and on PRs that change the desktop app or the host: after-code-change runs only a change's own specs
+# locally, so the whole suite has to meet it here. A PR into dev runs it on Linux; release PRs into main, the nightly and
+# manual runs on macOS (docs/guides/test-stack.md#macos-only-on-release-pull-requests). Windows runs beside them on
+# release PRs, the nightly and manual runs, and on a PR into dev that touches Windows (the `windows` job below).
+# Each OS is one call of desktop-e2e-platform.yml.
+on:
+  schedule:
+    - cron: "0 19 * * *" # 03:00 in Taiwan; schedules run from the default branch, so the job checks out dev
+  workflow_dispatch:
+    inputs:
+      windows_only:
+        description: Run only the Windows jobs (skips macOS).
+        type: boolean
+        default: false
+  pull_request:
+    # labeled: the ready-to-merge label starts a pull request's final run (final-run.yml).
+    types: [opened, synchronize, reopened, labeled]
+    paths: ["apps/desktop/**", "host/**", ".github/workflows/desktop-e2e*.yml", "tools/ci-e2e-summary.mjs", "tools/ci-burn-in.mjs", "tools/ci-desktop-host.sh", "packaging/cua-driver/**"]
+
+# A newer push to the same PR supersedes the run in progress; another label's run (which runs nothing) has a group of its
+# own, so it never cancels one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'ready-to-merge' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # The pull request's final run decides whether the jobs run now (final-run.yml,
+  # docs/guides/pr-loops.md); a label other than ready-to-merge starts nothing.
+  final:
+    uses: ./.github/workflows/final-run.yml
+    permissions:
+      statuses: write
+      pull-requests: write
+
+  # Linux for a PR into dev, macOS for the rest.
+  desktop:
+    needs: final
+    if: ${{ needs.final.outputs.run == 'true' && !inputs.windows_only }}
+    uses: ./.github/workflows/desktop-e2e-platform.yml
+    with:
+      runner: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && 'ubuntu-24.04' || 'macos-26' }}
+      shards: 2
+      burn-in: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' }}
+    secrets:
+      CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
+
+  # Whether Windows runs: always, but on a PR into dev only when it touches what behaves differently there: what
+  # after-code-change's full tier names for Linux and Windows (tools/after-code-change/plan.mjs: the desktop main process
+  # and preload, its packaging, the host's service, screen and shell), the host's binaries and the app's host check,
+  # the cua-driver native-host.mjs bundles, the sandbox these specs run on, a file named for Windows, or Windows-only
+  # code (docs/guides/test-stack.md#windows-in-ci).
+  scope:
+    needs: final
+    if: needs.final.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      windows: ${{ steps.scope.outputs.windows }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # The merge commit's base, which the change is compared with.
+      - id: scope
+        env:
+          INTO_DEV: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' }}
+          PATHS: '^(apps/desktop/src/(main|preload)/|apps/desktop/src/shared/host-|apps/desktop/(electron-builder[^/]*|package(-lock)?\.json|native/|resources/)|apps/desktop/tools/(dev|native-host)\.mjs$|apps/desktop/e2e/(sandbox\.ts$|own-host/|playwright)|host/src/(service|screen|bin)/|host/crates/(computer|screen-protocol)/|host/crates/agent/src/shell\.rs$|\.github/workflows/desktop-e2e|tools/ci-desktop-host|packaging/cua-driver/)|^(apps/desktop|host)/.*windows'
+          CODE: '^[+-].*(cfg\(windows\)|target_os = "windows"|win32|isWindows)'
+        run: |
+          windows=true
+          if [ "$INTO_DEV" = true ]; then
+            git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/files"
+            git diff HEAD^1 HEAD -- host apps/desktop > "$RUNNER_TEMP/diff"
+            if ! grep -qiE "$PATHS" "$RUNNER_TEMP/files" && ! grep -qE "$CODE" "$RUNNER_TEMP/diff"; then windows=false; fi
+          fi
+          echo "windows=$windows" | tee -a "$GITHUB_OUTPUT"
+
+  windows:
+    needs: scope
+    if: needs.scope.outputs.windows == 'true'
+    uses: ./.github/workflows/desktop-e2e-platform.yml
+    with:
+      runner: windows-latest
+      # Three shards: a Windows runner takes longer over the suite than Linux and macOS ones.
+      shards: 3
+      own-host: true
+      tag: w
+    secrets:
+      CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}

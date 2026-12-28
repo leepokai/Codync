@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Artifact, LibraryItem } from '@shared/artifacts'
+import { fill } from '@shared/fill'
 import { isImageName, type Attachment, type SharedFile } from '@shared/models'
 import { DropdownMenu, IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -9,8 +10,9 @@ import { libraryGroups } from '../../lib/library-groups'
 import { useTr } from '../../lib/use-language'
 import { useScreenViewed } from '../../store/analytics'
 import { useStore } from '../../store/context'
-import { AttachmentImage, AttachmentViewer, attachmentSymbol } from '../thread/Attachments'
-import { byteCount, downloadAction, downloadDetail } from '../thread/file-card'
+import { AttachmentImage, AttachmentViewer, attachmentSymbol } from '../chat/Attachments'
+import { FilePreview } from '../chat/FilePreview'
+import { byteCount, downloadAction, downloadDetail } from '../chat/file-card'
 import { artifactShareItems, renameArtifact, TitleField } from './ArtifactParts'
 
 /**
@@ -42,7 +44,7 @@ export function LibraryView({ botId, openArtifact }: { botId: string; openArtifa
       {items.length === 0 ? (
         <VStack gap={4} className="outlined-card library-empty">
           <Text size="callout" weight="semibold">{tr('Library is empty')}</Text>
-          <Text size="callout" tone="secondary">{tr('Artifacts {name} makes and files shared in this chat show here.').replace('{name}', store.bots.get(botId)?.name ?? '')}</Text>
+          <Text size="callout" tone="secondary">{fill(tr('Artifacts {name} makes and files shared in this chat show here.'), { name: store.bots.get(botId)?.name ?? '' })}</Text>
         </VStack>
       ) : (
         libraryGroups(items).map(({ group, items }) => (
@@ -121,17 +123,22 @@ function ArtifactRow({ artifact, open, onError }: { artifact: Artifact; open: ()
   )
 }
 
-/** A file the bot shared: saved like its card in the chat. */
+/** A file the bot shared: previewed and saved like its card in the chat. */
 function FileRow({ entryId, file }: { entryId: string; file: SharedFile }) {
   const store = useStore()
   const state = store.fileDownloads.states.get(file.id)
   const busy = state?.kind === 'downloading'
+  const [previewing, setPreviewing] = useState(false)
+  const name = <Name name={file.name} detail={downloadDetail(state, file)} failed={state?.kind === 'failed'} />
   return (
     <Row
       leading={<Icon name={attachmentSymbol(file.name)} size={16} color="var(--secondary)" />}
       trailing={<IconButton title={downloadAction(state)} icon={busy ? 'xmark' : 'arrow.down.to.line'} onClick={() => (busy ? store.fileDownloads.cancel(file.id) : void store.fileDownloads.save(store.client, entryId, file))} />}
     >
-      <Name name={file.name} detail={downloadDetail(state, file)} failed={state?.kind === 'failed'} />
+      {file.preview ? <>
+        <button className="library-row-open" onClick={() => setPreviewing(true)}>{name}</button>
+        <FilePreview entryId={entryId} file={file} open={previewing} close={() => setPreviewing(false)} />
+      </> : name}
     </Row>
   )
 }

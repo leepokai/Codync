@@ -2,25 +2,20 @@
 //! still makes the message that turn's (its reply, memory, a fallback's retry), and anything else, no answer included,
 //! leaves it for the next turn.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-mod common;
-
 use common::host::Host;
 use common::steer::{entries, entry, idle, queue_behind_a_turn, status};
 use common::{eventually, python_missing};
 use serde_json::{Value, json};
-use std::path::PathBuf;
 use std::time::Duration;
 
 /// What a nameless bot's finished turns recorded, for it to learn from.
 async fn recorded_exchange(host: &Host, bot: &str) -> Value {
-    let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("open the host's store");
     let recorded = || -> Option<String> {
         db.query_row("SELECT v FROM kv WHERE k = ?", [format!("naming.turns.{bot}")], |r| r.get(0)).ok()
     };
     eventually("the turn's exchange was recorded", Duration::from_secs(20), async || recorded().is_some()).await;
-    serde_json::from_str(&recorded().unwrap()).unwrap()
+    serde_json::from_str(&recorded().expect("eventually saw it recorded")).expect("valid JSON")
 }
 
 /// `args` make the agent end the turn and then answer without taking the message, or not answer in time: the bot stays
@@ -35,7 +30,7 @@ async fn it_goes_next(args: &str) {
     })
     .await;
     let prompt = &host.requests(&bot, "session/prompt")[1]["params"]["prompt"][0]["text"];
-    assert!(prompt.as_str().unwrap().contains("second"), "{prompt}");
+    assert!(prompt.as_str().expect("a string").contains("second"), "{prompt}");
     let (first, second) = (entry(&host, &bot, &first).await, entry(&host, &bot, &second).await);
     assert_eq!(second["data"]["status"], "sent");
     assert_ne!(second["turn"], first["turn"], "a turn of its own");
@@ -46,9 +41,7 @@ async fn it_goes_next(args: &str) {
 async fn it_goes_with_its_turn_to_the_next_agent(args: &str) {
     let host = Host::start().await;
     let bot = host.fixture_bot("Carries", "steer_agent.py", args).await;
-    let standin = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/relay_agent.py");
-    let standin = format!("{} standin", common::python_agent(&standin));
-    let fallbacks = json!([{"backend": "codex", "command": standin}]);
+    let fallbacks = json!([{"backend": "codex", "command": common::fixture_command("relay_agent.py", "standin")}]);
     host.call("updateBot", json!({"id": bot, "fallbacks": fallbacks})).await;
     let (_, second) = queue_behind_a_turn(&host, &bot).await;
     host.call("steer", json!({"botId": bot, "entryId": second})).await;
@@ -57,8 +50,11 @@ async fn it_goes_with_its_turn_to_the_next_agent(args: &str) {
         log.iter().find(|r| r["method"] == "session/prompt").map(|r| r["params"]["prompt"][0]["text"].clone())
     };
     eventually("the next agent took the turn on", Duration::from_secs(30), async || prompt().await.is_some()).await;
-    let prompt = prompt().await.unwrap();
-    assert!(prompt.as_str().unwrap().contains("first") && prompt.as_str().unwrap().contains("second"), "{prompt}");
+    let prompt = prompt().await.expect("eventually saw the prompt");
+    assert!(
+        prompt.as_str().expect("a string").contains("first") && prompt.as_str().expect("a string").contains("second"),
+        "{prompt}"
+    );
     assert_eq!(status(&host, &bot, &second).await, "sent");
 }
 

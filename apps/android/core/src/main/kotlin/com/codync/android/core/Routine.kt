@@ -15,13 +15,27 @@ import java.util.Locale
     val createdAt: Long = 0, val updatedAt: Long = 0,
     val triggerDescriptions: List<String> = emptyList(), val nextRunAt: Long? = null,
     val timeoutSeconds: Int? = null, val lastError: String? = null,
+    /** The folder its runs work in, each in a thread of its own; null: where the bot works. */
+    val folder: String? = null,
+    /** Its agent needs the user (a sign-in, an install): its scheduled runs wait until that agent works. */
+    val needsSetup: RoutineSetupNeed? = null,
 ) {
+    /** A routine waiting for its agent: the line saying so, through `tr`; null when it isn't waiting. */
+    fun waitingLine(tr: (String) -> String = { it }): String? {
+        val need = needsSetup ?: return null
+        val text = if (need.setup == "install") "Waiting for {agent} to be installed" else "Waiting for {agent} sign-in"
+        return tr(text).replace("{agent}", need.name)
+    }
+
     val keepsOriginal: Boolean get() = triggers.size != 1 || triggers.single()["type"]?.jsonPrimitive?.content !in listOf("cron", "webhook")
     val hasWebhook: Boolean get() = triggers.any { it["type"]?.jsonPrimitive?.content in listOf("webhook", "event") }
 
     /** When it runs: each schedule line through `tr`, joined. */
     fun scheduleLine(tr: (String) -> String = { it }): String = triggerDescriptions.joinToString(" · ", transform = tr)
 }
+
+/** What a routine waits for: `agent`'s id, its `name`, and what the user has to do (`sign_in`, `install`). */
+@Serializable data class RoutineSetupNeed(val agent: String, val name: String, val setup: String)
 
 @Serializable data class RoutineRun(
     val id: String, val routineId: String, val botId: String, val status: String,
@@ -63,6 +77,7 @@ import java.util.Locale
     /** The row's second line, in `tr`'s language: what's happening now, else when it runs. */
     fun summary(routine: Routine, tr: (String) -> String = { it }): String {
         runs.firstOrNull { it.routineId == routine.id && it.isActive }?.let { return tr(it.label) }
+        routine.waitingLine(tr)?.let { return it }
         if (routine.lastError != null) return tr("Schedule needs attention")
         runs.firstOrNull { it.routineId == routine.id }?.takeIf { it.status in listOf("failed", "interrupted") }
             ?.let { return tr("Last run {status}").replace("{status}", tr(it.label).lowercase()) }
@@ -114,8 +129,20 @@ val routineRepeats = listOf("hourly" to "Hourly", "daily" to "Daily", "weekdays"
 
 enum class TimeoutUnit { Hour, Minute, Second }
 
+/**
+ * The timeouts the phones offer (seconds), 1 minute to the host's 24-hour limit; a routine's own other value (one typed
+ * on the desktop, or set by the bot) is kept among them, in order. iOS `Routine.timeoutChoices`.
+ */
+fun routineTimeoutChoices(saved: Long?): List<Long> {
+    val presets = listOf(60L, 300L, 600L, 900L, 1800L, 3600L, 7200L, 10800L, 21600L, 43200L, 86400L)
+    if (saved == null || saved <= 0 || saved in presets) return presets
+    return (presets + saved).sorted()
+}
+
 data class RoutineDraft(val id: String? = null, val name: String = "", val instruction: String = "",
-    val schedule: RoutineScheduleDraft = RoutineScheduleDraft(), val timeoutSeconds: String = "3600") {
+    val schedule: RoutineScheduleDraft = RoutineScheduleDraft(), val timeoutSeconds: String = "3600",
+    /** The run folder, sent whole each time: null puts it back to the bot's folder. */
+    val folder: String? = null) {
     /** The timeout as whole hours, else whole minutes, else seconds; null when it isn't a number (shown as typed). */
     val timeoutParts: Pair<Long, TimeoutUnit>? get() {
         val seconds = timeoutSeconds.toLongOrNull() ?: return null
@@ -129,5 +156,6 @@ data class RoutineDraft(val id: String? = null, val name: String = "", val instr
     fun body(botId: String): JsonObject = buildJsonObject {
         put("botId", botId); id?.let { put("id", it) }; put("name", name); put("instruction", instruction)
         put("schedule", WireJson.encodeToJsonElement(schedule)); put("timeoutSeconds", timeoutSeconds)
+        put("folder", folder)
     }
 }

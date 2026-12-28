@@ -1,0 +1,33 @@
+# The / list after CJK text, then Return in a CJK + emoji draft: the iPhone's field once handed back a UTF-16 caret
+# that crashed the composer here (docs/guides/composer.md). Same setup as `skill-mid-text` (its script makes the bot
+# and skill). iPhone only: Maestro can't type CJK on Android, whose field keeps Int offsets and never had the crash.
+appId: com.pokai.Codync.ios.dev
+tags:
+  - composer
+onFlowComplete:
+  - runScript:
+      file: skill-mid-text.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: skill-mid-text.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+      - tapOn: ${output.bot.name}
+      - tapOn: "Ask .*"
+      - inputText: "日本語 /"
+      - assertVisible: ${output.skill.name}
+      - takeScreenshot: skill-mid-text-cjk-list
+      - tapOn: ${output.skill.name}
+      - assertVisible: "日本語 /${output.skill.id} ?"
+      - inputText: "中文👨‍👩‍👧‍👦"
+      - pressKey: Enter
+      - inputText: "次の行"
+      - assertVisible: "日本語 /${output.skill.id} 中文👨‍👩‍👧‍👦\n次の行"
+      - takeScreenshot: skill-mid-text-cjk-newline

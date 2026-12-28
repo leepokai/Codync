@@ -1,0 +1,15 @@
+# The model panel is open (a chat's or a new thread's model chip): Close and the system Search button in its bar on
+# iPhone, the search button under the agent chip on Android.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible: "Close"
+      - assertVisible: "Search"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible: "Search models"

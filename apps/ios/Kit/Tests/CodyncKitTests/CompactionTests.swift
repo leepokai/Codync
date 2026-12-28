@@ -18,6 +18,8 @@ private func bot(_ extra: String) throws -> Bot {
     let sized = try bot(#","compaction":"early","compactionTokens":{"min":50000,"max":260000,"step":10000,"presets":[100000,200000]}"#)
     #expect(sized.compactionTokens == TokenRange(min: 50_000, max: 260_000, step: 10_000, presets: [100_000, 200_000]))
     #expect(try bot(#","compaction":"early","compactionTokens":null"#).compactionTokens == nil, "window not known yet")
+    #expect(try bot(#","compaction":"off","agentCompactSize":400000"#).agentCompactSize == 400_000)
+    #expect(try bot(#","compaction":"off""#).agentCompactSize == nil, "the agent's own size isn't known")
 }
 
 @Test func theDraftSendsCompactionOnlyWhereTheHostOffersIt() throws {
@@ -48,4 +50,15 @@ private func bot(_ extra: String) throws -> Bot {
     for bad in ["abc", "", "0", "-5", "1e300", "nan"] {
         #expect(TokenRange.typed(bad) == nil, "\(bad)")
     }
+}
+
+@Test func aModelPanelShowsTheChoiceShortAndItsMenuInFull() {
+    #expect(CompactionThreshold.tokens(350_000).value(own: nil) == CompactionText("350K", verbatim: true))
+    #expect(CompactionThreshold.off.value(own: 400_000) == CompactionText("400K", verbatim: true), "Auto shows the agent's own size")
+    #expect(CompactionThreshold.off.value(own: nil) == CompactionText("Auto"))
+    #expect(CompactionThreshold.nearLimit.value(own: 400_000) == CompactionText("Near the limit"))
+    #expect(CompactionThreshold.off.label(own: 400_000) == CompactionText("Default", own: "400K"))
+    #expect(CompactionThreshold.off.label(own: nil) == CompactionText("Auto (default)"))
+    #expect(CompactionThreshold.early.label(own: nil) == CompactionText("Early"))
+    #expect(CompactionThreshold.tokens(120_000).label(own: 400_000) == CompactionText("120K", verbatim: true))
 }

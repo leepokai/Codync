@@ -4,10 +4,13 @@ import { sectionNames } from '../lib/roster-sections.ts'
 import type { BotStore } from '../store/bot-store'
 import type { Naming } from './NameDialog'
 
-/** A bot row's "Move to section"; none while its computer runs a host without sections. */
-export function moveToSectionItems(bot: Bot, store: BotStore, askName: (naming: Naming) => void): MenuItem[] {
+/**
+ * A bot row's "Move to section": the sections `among` (its computer's; in the merged list every shown
+ * computer's); none while its computer runs a host without sections.
+ */
+export function moveToSectionItems(bot: Bot, store: BotStore, askName: (naming: Naming) => void, among: Iterable<{ section?: string }> = store.bots.values()): MenuItem[] {
   if (!store.hasRosterSections) return []
-  const others = sectionNames(store.bots.values()).filter((name) => name !== bot.section)
+  const others = sectionNames(among).filter((name) => name !== bot.section)
   const submenu: MenuItem[] = [
     ...others.map((name) => ({ title: name, icon: 'tray', verbatim: true, action: () => store.sections.move(bot, name) })),
     { title: 'New section…', icon: 'plus', divider: others.length > 0, action: () => askName({ title: 'New section', name: '', save: (name) => store.sections.move(bot, name) }) },

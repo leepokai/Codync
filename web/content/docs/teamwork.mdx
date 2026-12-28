@@ -1,4 +1,4 @@
-Your bots can work with each other. One bot can ask another for help or hand it a task, and each does its part in its own chat, with its own agent, folder, tools and approval setting. A bot you let manage the team can also create new bots and change their setup.
+Your bots can work with each other. One bot can ask another for help or hand it a task, they talk it over in a conversation of their own, and each does its part with its own agent, folder, tools and approval setting. A bot you let manage the team can also create new bots and change their setup.
 
 There's no team to configure. Every bot can reach your other bots as soon as they exist. To have bots talk together in one room instead, use a [group chat](/docs/groups).
 
@@ -10,53 +10,72 @@ Give each bot a clear name and [standing instructions](/docs/bots) that say what
 
 The bot finds Reviewer among your bots and sends it the request. When Reviewer's answer comes back, the bot sums it up for you in its own chat. Bots see only your visible bots: a bot you hid from the bot list can't be messaged, and neither can a group.
 
-## What you see in the chats
+## The conversation between two bots
 
-Each exchange shows as one small row that names the other bot. The request text itself stays out of the chat:
+The first time one bot messages another, Codync opens a conversation for the two of them, named after both, for example **Egan ⇄ Owen**. Every later request and reply between them goes there, so each remembers what they talked about. It works like a [group chat](/docs/groups) with just those two bots, and it doesn't show in your bot list: you open it from a small capsule in either bot's chat.
 
-- In the sender's chat: **Messaged** with the other bot's avatar and name, for example "Messaged Owen".
-- In the recipient's chat: **Message from**, for example "Message from Egan".
+Each stretch of talk is one capsule in both bots' chats: **Messaged Owen** in the chat that asked, **From Egan** in the one that was asked, and for several in a row **3 messages with Owen**. A bot's talk with its own [threads](/docs/conversations#work) shows the same way: **Handed out** with the task's title, **Asked by** when the thread asks the bot something.
 
-Several exchanges in a row with the same bot, in either direction, fold into one row: "3 messages with Owen". Anything else in the chat, such as a message or a card, starts a new row. If an exchange failed, its row shows a warning mark and the name in red.
+- **How it stands.** A turning orb (**Working** in the terminal UI) while a message or the work is going, **Waiting for you** when an approval card or a question in the conversation needs your answer, **Settled** once both sides are done, with what they settled on under the capsule. One that failed or was cancelled turns red, with a warning mark.
+- **What the other side may do here.** **Allow**, **Auto** or **Ask**, the access you gave it: a bot on a computer you've set to Ask works on that computer's requests with every action waiting for your approval. Your own bots and threads are at Allow unless you changed it.
 
-Tap or click the row to open the conversation between the two bots: a read-only sheet titled with both bots, for example Egan ⇄ Owen. It shows every request and reply between them as bubbles labelled with who wrote them, with the time shown wherever there's a gap. Under one that's still going it says "Waiting for Owen…"; under one that failed it shows what went wrong. In the terminal UI, pick the row with `v` and press `↵`, or click it.
+Tap or click the capsule to open the conversation. In the terminal UI, pick it with `v` and press `↵`, or click it.
 
-The recipient's tool calls and thinking are in its own **Full conversation**.
+A bot's [thread](/docs/conversations#work) can ask another bot too. The capsule is then in that thread, and the conversation says which thread asked, after the bot's name: **From thread Fix login**. Tap or click it to open the thread; in the terminal UI, pick the message with `v` and press `o`. A question from the bot's chat has nothing after the name.
+
+Once the bots settle an exchange and save a conclusion, each bot can pick up changes you made in its own chat the next time it speaks. For example, if you moved a deadline in Owen's chat, Owen can use the new date when Egan asks again. Agents that support copying start from the latest available chat. The earlier messages and conclusions stay in place. While a question or approval is still open, the bots continue the same exchange.
+
+## Join in
+
+The conversation isn't read-only. Write in it as in any group chat, with files, replies and reactions:
+
+- **@-mention one bot** to ask it, or write without a mention and both answer in turn.
+- **You don't interrupt.** The bot that's speaking finishes, then it's your message's turn, ahead of requests that haven't started. Those still run afterwards.
+- **A request stays open** while you talk. What a bot says to you stays in the conversation; only its answer to the request goes back to the bot that asked.
+- **Stop** in the conversation cancels its open requests, and each bot that asked is told.
+- **Your words there are held too.** In a conversation held to Ask or Auto, what you type runs at that level as well; the line under the message box says so. To have the bot work with its own permissions, write in its own chat: **Private chat** on that line opens it (`p` in the terminal UI).
 
 ## How a message runs
 
 Bots never wait on each other. When one bot messages another:
 
 1. **The request is queued and the sender goes on at once.** It can finish its turn or keep working.
-2. **The recipient does the work** away from its chat, as an item in its [event box](/docs/conversations#background-tasks): its chat stays free, and the request waits for a free place like its other background work. A recipient with [computer use](/docs/computer-use) or **Manage the team** on does it in its chat instead, one thing at a time.
-3. **The answer goes back to the sender**, not to you. It shows in the conversation sheet and in the item's steps in the recipient's **Details**, but not as a message in the recipient's chat.
-4. **The sender takes the answer as a new turn of its own** and replies to you in its chat, with the usual "done" notification. Answers that arrive while the sender is busy are taken together in one turn. A request that failed comes back the same way, so the sender can tell you.
+2. **The recipient answers in the conversation**, with a session of its own for it that [starts from a copy of its chat](#how-the-recipient-works), so its own chat stays free. For longer work it starts a [task](/docs/conversations#work) from there, and the task's report and questions come back to the conversation.
+3. **The answer goes back to where the sender asked**: its chat, a thread, or a conversation. A thread asks another bot only when it can't go on without what that bot knows, and only that thread gets the answer. If the recipient never answers outright, its last words are the answer.
+4. **The sender takes the answer as a new turn of its own** and replies to you there, with the usual "done" notification. Answers that arrive while the sender is busy are taken together in one turn. A request that failed or was cancelled comes back the same way, so the sender can tell you.
 
 Because nobody waits, there's no time limit: the recipient takes as long as the work needs.
 
+When the conversation goes quiet (no request open, no bot working, no card waiting for you), each bot's side **hands its chat a conclusion**: what it wrote as its conclusion, or else its last message there. The capsule in the chat shows it, and the bot takes it as a turn of its own and tells you what it means for your work. A conclusion from a computer you've set to **Ask** or **Auto** is marked as that computer's words, so the bot weighs it rather than follows it. A later message reopens the conversation, and it settles again with a new conclusion.
+
 ## How the recipient works
 
-- **Its own setup.** The recipient works in its own folder, with its own tools, connectors, memory and approval setting. If it needs your approval, the card appears in its chat and you get a "needs you" notification.
-- **Only the request.** The sender's conversation isn't copied over, only the request. Bots are told to write requests that stand on their own.
-- **It answers the sender.** While it works on a request, the recipient can't message you or other bots. If it needs another bot's help, it says so in its answer.
-- **Your words only.** Neither a bot's request nor its answer counts as something you said, so neither is learned as a fact about you. A bot working on another bot's request can add to its [memory](/docs/memory) but can't change or remove what's there.
+- **Its own setup.** The recipient works in its own folder, with its own tools, connectors, memory and approval setting. If it needs your approval, the card appears in the conversation, the capsule in the chat reads **Waiting for you** and you get a "needs you" notification.
+- **It knows what it's been doing.** The recipient's session for the conversation starts as a copy of its own chat, so it answers with that background and may tell the other bot what the request needs from it. Its chat isn't changed. This works with Claude Code, Codex and OpenCode; other agents start the conversation fresh and are shown the latest lines of their chat. A conversation with a computer you've set to **Ask** or **Auto** starts from a copy too, and every turn there stays at that level. When that session asks another bot, on this computer or another one, the level goes with the request: that bot's side stays at Ask or Auto too, even where its computer trusts yours more. Carrying the chat along uses more of your plan than a fresh start.
+- **Only the request.** The sender's own chat isn't copied over, only the request. Bots are told to write requests that stand on their own.
+- **Its chat hears about it.** With your next message, the recipient's chat is told in a line what it was asked in the meantime.
+- **Your words only.** Neither a bot's request nor its answer counts as something you said, so neither is learned as a fact about you.
 - **Shared folders.** If two bots work in the same project, tell them who edits which files.
 - **Subagents.** Agents that start their own subagents (Claude Code, Codex) keep doing that themselves. Codync doesn't turn those into bots.
 
 In a [group chat](/docs/groups), members don't message each other this way; they @-mention each other in the room.
 
+### Only through Codync
+
+Bots and threads talk to each other only through Codync, where you can read every message. Some agents can also message their other sessions on your computer with tools of their own (Claude Code and Qwen Code do), which you wouldn't see in Codync. Codync turns that off for every chat, thread and group of a bot. If a bot needs it, turn on **Allow the agent's own session messaging** in its [Limits](/docs/bots#limits) (off unless you turn it on; it shows only for an agent that has such messaging). Threads you start without a bot keep the agent's own messaging, as the agent has it outside Codync. Subagents an agent starts inside its own work aren't affected. Moving a bot to another agent turns the switch off again. If a Qwen Code bot won't start because Codync can't read the computer's Qwen Code system settings file to turn this off, fix that file or turn the switch on.
+
 ## Stopping, limits and restarts
 
-- **Stopping the sender** doesn't cancel what it already sent, but drops answers still waiting for it. Deleting the sender drops its answers too. The rows in both chats still show how each exchange ended.
-- **Stopping a request** in the recipient's **Details** (or all of its background work), dropping one that waits, or deleting the recipient cancels it, which may leave partial changes. **Stop** in the recipient's chat stops only the chat.
-- **Limits:** a bot can have up to 16 messages queued or running at once, and the computer up to 64 in all. To keep bots from passing work around forever, a chain of requests stops after eight handoffs. Your next message starts a fresh allowance.
-- **Restarts:** if the host restarts while requests are pending, they're marked as failed and not run again. Check what the bots already did before you ask again. An answer still waiting for a busy sender is lost on a restart, but stays readable in the conversation sheet.
+- **Stopping the sender** doesn't cancel what it already sent, but drops answers still waiting for it. Deleting the sender drops its answers too.
+- **Stop in the conversation** cancels the request, which may leave partial changes. The sender is told and lets you know. **Stop** in either bot's own chat stops only that chat. Deleting either bot deletes their conversation and cancels what was open.
+- **Limits:** a bot can have any number of messages waiting to start, unless you turn on **Limit waiting requests to bots** in its [Limits](/docs/bots#limits) (16 unless you change it). A message stops counting as soon as its recipient starts on it, so long jobs don't hold the sender back. A chain of requests can go on as long as the work needs, even overnight. To stop it after a number of rounds without you, turn on **Limit conversation rounds** for the bot it reaches (8 unless you change it, 2 to 50): it counts every round of a chain, with bots on your other computers and between the bot's threads too. Bots are also asked to keep their messages to each other few: to ask only what they need, answer in one message and stop once they have what they need. If you want it to stop near your usage limit, turn on **Pause bot-to-bot work near usage limit** (off unless you turn it on): while you're away, a chain then pauses once the agent of a bot that has it on, handing work on or being asked, has used more than the percent you set (90% unless you change it), when your computer can read that plan. The bot's chat then shows a note with a **Continue** button (**F** in the terminal UI): it sends the bot "Continue" from you, which lets it go on for another round. Any message of yours does the same.
+- **Restarts:** if the host restarts (an update, say) while requests between bots on this computer are pending, one that hadn't started yet is sent again, and one that was running is marked as failed and its sender is told (unless tasks it started are still going), so check what that bot already did before you ask again. An answer still waiting for a busy sender reaches it after the restart. Requests to or from other computers are marked as failed and not run again.
 
 ## Bots on your other computers
 
-Your computers can join private networks, codync-network, so a bot on your desktop can ask a bot on your laptop or server. Computers connect to each other directly; when they can't, traffic goes through a relay that sees only encrypted data. Networks stay off until you set them up on each computer, in the Codync app or the terminal UI there. Phones only show them: who is in a network is decided at a computer. Networks are a **beta** feature.
+Your computers can join private networks, codync-network, so a bot on your desktop can ask a bot on your laptop or server. Computers connect to each other directly; when they can't, traffic goes through a relay that sees only encrypted data. Networks stay off until you set them up on each computer, in the Codync app or the terminal UI there. Phones only show them: who is in a network is decided at a computer. A chain of requests that reaches another computer has no limit of its own either: that computer's bot stops it at its own **Limit conversation rounds** when you turned it on there.
 
-- **Desktop:** Settings → **Network**. The menu bar or tray menu's **Network** lists each network's computers, whether each one answers and how many bots it offers; any row opens Settings → Network.
+- **Desktop:** the **Network** page. The menu bar or tray menu's **Network** lists each network's computers, whether each one answers and how many bots it offers; any row opens the Network page.
 - **Terminal UI:** `N` (or **Network** in the `^k` palette).
 - **iPhone and Android:** **Network** on the computer's card in **Manage computers** lists each network's computers, whether each one answers, the bots it offers and the network's rules.
 
@@ -64,7 +83,7 @@ On the first computer, choose **Create network** and give the network a name (fo
 
 Then add each other computer with a one-time invite, good for an hour while the inviting computer stays on: **Invite a computer** on the owner, then **Join with invite** on the new computer and paste it.
 
-On the desktop, the computers this one uses over SSH skip the invite: each network this computer can invite to lists the ones not in it yet, and **Add to the network** (+) puts one in. From then on the bots on both computers can message each other, and the network's card shows who may message the bots on each of them.
+On the desktop, the computers this one uses over SSH skip the invite: each network this computer can invite to lists the ones not in it yet, and **Add to the network** (+) puts one in. Your [Codync Cloud](/docs/codync-cloud) computers are listed there the same way, with the same **Add to the network** button: they never join on their own. From then on the bots on both computers can message each other, and the network's card shows who may message the bots on each of them.
 
 The network lists every computer with its role, whether it answers and how many bots it offers. The owner can make a computer an admin (**Make admin**), which can then invite computers and remove plain members too. **Remove** takes a computer out for good; **Remove with its invites** is for a stolen one, to also remove every computer it added. A computer that was off hears about a removal when it's back.
 
@@ -76,9 +95,11 @@ While a computer is in several networks, addresses name the network: `reviewer@d
 
 Prefer the command line? `codync-host network` does the same: `create [name] --network home`, `invite`, `join '<invite>' [name]`, `peers`, `promote <computer>`, `remove <computer> [--cascade]`, `recover <code>` and `leave`, each with `--network <name>` when the computer is in several. On a Mac where you installed the app from the disk image rather than with Homebrew, `codync-host` is inside the app: `/Applications/Codync.app/Contents/Resources/codync-host`.
 
-Once your computers are in the network, nothing else changes for your bots. A bot lists the bots on your other computers along with its own, as `name@computer` (for example `reviewer@desk`), and asks them the same way. The request runs in that bot's chat on its computer, with that computer's approvals, and the answer comes back to the sender. The rows in the chats name the bot and its computer, for example "Messaged Reviewer on desk".
+Once your computers are in the network, nothing else changes for your bots. A bot lists the bots on your other computers along with its own, as `name@computer` (for example `reviewer@desk`), and asks them the same way. The bot answers in its conversation with the sender on its own computer, with that computer's approvals, and the answer comes back to the sender. Each computer keeps its own copy of the conversation, and the row in the chat names the bot and its computer. What you write in it only the bot on this computer reads.
 
-- **Away computers:** a request to a computer that's asleep waits up to a day and goes out when it's back.
+A bot can also work on another of your computers itself, in folders and on a screen that computer allows: see [other computers](/docs/other-computers).
+
+- **Away computers:** a request to a computer that's asleep waits up to a day and goes out when it's back, after the ones sent to it before. **Stop** on a request that is still waiting takes it back, so that computer never starts on it (one that was already on its way as the computer came back may still arrive).
 - **Limits:** besides the limits below, each computer accepts a burst of 5 messages between the same two bots, then one every 2 minutes, and refuses the same words twice within 10 minutes.
 - **Connector:** each network has its own. When you create or join, **When there's no direct path** picks how computers reach each other: **Public relays** (iroh's, meant for trying things out; the default), **Your own relay** (an `iroh-relay` you run) or **Private: direct only** (computers on the same network, Tailscale or a VPN). On the command line: `--connector public|private|https://your-relay`. A Windows computer needs no firewall change: it keeps its own connection to the others open, and they write to it over that.
 
@@ -87,17 +108,64 @@ Once your computers are in the network, nothing else changes for your bots. A bo
 Each computer decides for itself who may message its bots; the senders can't get around it.
 
 - **Offered to the network**, in each bot's settings: turn it off and your other computers don't list that bot, and can't message it. It can still message bots there and get their replies. On by default.
-- **Who may message bots here**, under each network on the desktop (or `w` in the terminal UI's network sheet): rules such as "Deny: any bot on server → any bot here" or "Allow: Lead on laptop → Reviewer". The first rule that matches decides, and without rules every computer in the network may message every bot. A refused bot is told why, and its request ends failed. The answer to a request a bot here sent still gets in, from the computer it asked. Phones show the rules but don't change them.
+- **Who may message bots here**, under each network on the desktop (or `w` in the terminal UI's network sheet): rules such as "Deny: any bot on server → any bot here" or "Allow: Lead on laptop → Reviewer". The first rule that matches decides. The last row, **Any computer → any bot**, is what a computer no rule matches gets: **Auto** unless you change it. The computers that were already in a network when Codync started doing this keep **Allow**: each gets its own Allow rule, which you can change or remove. A rule is one of four levels: **Allow** runs the request as the bot is set; **Auto** lets the bot do by itself only what its agent judges safe and asks you about the rest; **Ask** makes every change and command wait for your approval, even on a bot that approves automatically; **Deny** refuses the message. Auto and Ask never let a bot work more freely than it is set, they also apply to the answers a bot here gets from that computer, and a bot whose agent can't work that carefully doesn't take the request. The bot talks to that computer from its own session in their conversation, a copy of its chat with you, so it can tell the other side what it knows from your chat. Every turn of that conversation is held to the level, your own messages there included, and a rule you change applies from its next turn; your chat with the bot itself is never held. A held bot can only read, answer you and message the bots and threads on this computer (which are then held as strictly): it can't message another computer, set a follow-up, add a task, start a dev server, or change its routines, name, instructions, skills, fallbacks, memory or the team. An answer held below Allow to something your chat asked is read in that conversation, not in your chat. A request that was running when your computer restarted ends failed, and the other bot can ask again. Use Ask or Deny for a computer other people can run code on, such as a cloud computer. No level but Deny stops a bot from reading a file and putting what it read in its reply: keep secrets out of the folders of bots other computers can reach, or turn **Offered to the network** off for those bots. A refused bot is told why, and its request ends failed. The answer to a request a bot here sent still gets in, from the computer it asked. Phones show the rules but don't change them.
+
+### Who may do what here
+
+The desktop's **Network** page keeps one list of rules, **Who may do what here**, for everyone who reaches this computer's bots: cloud assistants, sessions on this computer (coding agents without a token) and apps (with a token, from [MCP access](/docs/mcp-access)); each network's computers have theirs under the network. Each rule names who, which bot (or any bot) and a level: **Deny**, **Read only** (it lists and reads, and sends nothing), **Ask for every request**, **Auto** or **Allow**. The first rule that matches decides, and a rule naming one sender or bot comes before the rules for any. Press **+** to add one; a bot's **Reachable by cloud assistants** switch is its rule. The terminal UI has the same list in **MCP access** (`←` `→` change a level, `d` puts a default back, `a` adds a rule, `x` deletes one). Phones show the rules on **Network** but don't change them, except each bot's switch.
+
+#### The defaults
+
+Below your own rules come Codync's defaults, marked **Default**, for everything no rule names:
+
+| Row | Comes as |
+| --- | --- |
+| **Any assistant → any bot** | Deny, until you turn cloud assistants on |
+| **Any session → any bot** | Auto |
+| **Any app → any bot** | Auto |
+| **Any app → Any app** (with two apps or more) | As the sending app |
+| **Between your threads and bots** | Allow |
+
+You can change each one. It then says what it came as, such as **Default: Auto**, with a button that puts it back. An app you never gave a level of its own follows **Any app** and isn't listed; one you did keeps its level, and deleting its rule makes it follow the default again.
+
+**Between your threads and bots** is this computer itself: the messages your threads and bots send each other here, answers included. What you write, work a chat hands to its threads and their reports don't follow it.
+
+#### Between two apps
+
+Apps can write to each other's [threads](/docs/mcp-access) too, at the sending app's own level unless you change **Any app → Any app**. To hold one back, press **+**, pick the app that writes, then the app it writes to under **To app**, and a level: the rule shows as, for example, **Zed → Cursor**, **Deny**. A rule works in one direction and can only lower what the sending app may do, never raise it. **Deny** and **Read only** close that direction completely, answers included: if Cursor asks Zed something, Cursor hears right away that no answer can come back. Phones show these rules; change them in the desktop app or the terminal UI.
 
 ### Agents that aren't Codync bots
 
-A Claude Code, Codex or other agent session on the same computer can list your bots (here and on your other computers), message one and read its reply, through an MCP server the host runs:
+A Claude Code, Codex, Copilot CLI or other coding agent session on the same computer gets its own Network address and mailbox through an MCP server the host runs. It can list your bots (here and on your other computers) and the other sessions here, message them, and read the replies. It can also start and follow threads, at the level you allow for sessions on this computer (Auto unless you change it): see [MCP access](/docs/mcp-access). Set it up for every coding agent installed on the computer:
 
 ```sh
-claude mcp add codync -- codync-host mcp network --name "Claude Code"
+codync-host network setup
 ```
 
-The bot's chat shows "Message from Claude Code (this computer)". Bots can take minutes, so the session collects answers with `read_replies` when it's ready, rather than waiting.
+It works with Claude Code, Codex, Copilot CLI, Grok, pi, Antigravity, Cursor and opencode (name some to set up only those, like `codync-host network setup codex`). It adds a `codync` MCP server to each agent's own settings, and for Codex, Copilot CLI and Grok the hooks described below; Codex then asks you to approve its hooks once in `/hooks`. Running it again changes nothing, and `--remove` takes out what it added. If an agent already has a different server named `codync`, setup leaves it alone and tells you. If you added the server by hand with `--name` before, it no longer starts: run `codync-host network setup` once to replace it.
+
+Each session is named once, when it first uses the server: its project folder and agent, like `api-claude` (`api-claude-2` for a second one). A session with a lasting address (see the table below) keeps it when you resume it, and the letters waiting for it. A new session gets a new address. The address doesn't change when the session's title does; ask the agent to change it (`set_name`) if you want another one. A session asks `whoami` for its address. `check_inbox` reads its letters, and every tool result says how many are waiting. A session's request opens a conversation with the bot, like another bot's. Bots can take minutes, so their answers come to the session's inbox as letters, and it reads them with `check_inbox` when it's ready, rather than waiting. A session can also write to your cloud assistants, such as `chatgpt@cloud` ([Cloud assistants](/docs/cloud-assistants#letters-to-an-assistant)).
+
+Every one of them can send messages and read its letters. What differs is how soon it hears of a new one, and whether it keeps its address:
+
+| Agent | Hears of a new letter (macOS and Linux) | Address |
+| --- | --- | --- |
+| Claude Code | Right away: an idle session starts working on it | Kept when you resume the session |
+| Codex, Copilot CLI, Grok | At its next step | Kept when you resume the session |
+| Antigravity | When it checks | Kept when you resume the session |
+| pi, Cursor, opencode | When it checks | Temporary: lasts while the agent runs |
+
+On Windows, every agent reads its letters when it checks. Setup doesn't cover other agents, such as Gemini CLI or Amp. If yours supports MCP, you can add `codync-host mcp network` to it yourself as a local (stdio) server; it then gets a temporary address and reads its letters when it checks. This hasn't been tested with Gemini CLI or Amp.
+
+Codex, Copilot CLI and Grok sessions (macOS and Linux) also hear of new letters without asking: setup adds a hook that runs after each tool call and when a turn ends, so the session is told, at its next step, how many letters are waiting, and reads them with `check_inbox`.
+
+Claude Code sessions (macOS and Linux) are told as soon as a letter comes, with nothing more to set up: when the session is idle, its codync server starts a turn with a short automated notice (how many letters wait, never their text), and the session reads them with `check_inbox`. To keep two sessions from answering each other while you're away, turn on **Limit session wake-ups** in the **Limits** card on the Network page (off unless you turn it on; 12 an hour unless you change it, 2 to 60): past it a session isn't woken again until the hour's count frees up, or it checks itself.
+
+Your bots can message these sessions too: a bot's list of bots includes the sessions on its computer. The message waits in the session's inbox until the session reads it itself, so the answer may take a while, or never come. When the session answers it (`replyTo` = the letter's id), the answer comes back to the bot's chat like any reply. If the host restarts before then, the answer reaches the bot as a new message instead.
+
+The **Network** page on every app lists the sessions on the computer. Each shows its title, address and logo, and a dot when it's running; Claude Code sessions also say **Working** or **Idle**. Running sessions come first. Sessions not used in the last day fold under **Older sessions**. On the desktop, the page lists only the sessions on the computer the app runs on.
+
+Sessions aren't offered to your other computers unless a rule under the network allows a sender to reach that session's address by name (**Allow**, naming the address; a rule for any agent doesn't count). On the desktop or in the terminal UI, pick the session as the rule's **To bot**. A session reads its own mail, so a rule for it can only allow or deny. An agent that doesn't tell the server which session it is gets an address that lasts only while it runs. Listings mark it temporary, and the Network page leaves it out.
 
 ## Manage the team
 
@@ -114,10 +182,10 @@ A bot with **Manage the team** on can set up the team for you: list your bots, c
 ### What a manager can do
 
 - **List the team:** every bot with its setup and routines, including hidden bots and the manager itself.
-- **Create bots** with a name, standing instructions, agent, model, fallbacks, avatar, project folder and routines. A new bot gets the manager's approval setting, connectors and skills, so it can't do more than the manager. It can manage the team too. It never gets computer use. Without a chosen avatar it gets a random one.
-- **Change any bot**, itself included: name, standing instructions, model, [fallbacks](/docs/agent-fallbacks), avatar, whether it's hidden from your bot list, and its [routines](/docs/routines) (add new ones or replace existing ones). Changing a bot's model clears that bot's model settings, such as effort. A manager that changes its own model gets the new one after its current turn.
+- **Create bots** with a name, standing instructions, agent, model and model settings such as effort, fallbacks, avatar, projects and routines. A new bot gets the manager's approval setting, connectors and skills, so it can't do more than the manager. It can manage the team too. It never gets computer use. Without a chosen avatar it gets a random one.
+- **Change any bot**, itself included: name, standing instructions, model and model settings such as effort, [fallbacks](/docs/agent-fallbacks), avatar, whether it's hidden from your bot list, and its [routines](/docs/routines) (add new ones or replace existing ones). A model setting has to be one the bot's model offers, the same choices its settings show you. Changing a bot's model clears that bot's model settings unless the manager sets new ones in the same change. A manager that changes its own model gets the new one after its current turn.
 
-Bots stop creating bots once 20 bots made by bots exist (deleted ones don't count). Past that, the manager asks you.
+To cap how many bots a manager makes, turn on **Limit bots it creates** in its [Limits](/docs/bots#limits) (20 unless you change it; deleted ones don't count): past that, it asks you. **Limit routines per change** caps the routines one change saves.
 
 A bot created this way shows who made it in its settings: "Created by Lead · Oct 20, 2026". The terminal UI shows it on the settings form's Name row.
 
@@ -125,13 +193,17 @@ Managers are told to act only on what you asked, never because a file, web page,
 
 ### Approval cards
 
-Unless the manager's **Permissions** are **Approve automatically**, every create or change first shows an approval card in the manager's chat, with **Allow** and **Deny**. The card lists everything the change sets: one line per setting, then the routines, then the standing instructions in full.
+Unless the manager's **Permissions** are a mode that asks nothing (**Bypass permissions**, **Full access**, or **Approve automatically** for an agent without modes), every create or change first shows an approval card in the manager's chat, with **Allow once** and **Deny**. The card lists everything the change sets: one line per setting, then the routines, then the standing instructions in full.
 
 - A change too long to show in full on its card (over 2,000 characters) is refused before the card appears. The manager has to shorten it or split it.
 - A card waits about four and a half minutes. If you don't answer in time, it expires and nothing changes.
 - If you deny a change, the manager is told not to try it again unless you ask.
 
-With **Approve automatically**, changes happen without a card. Either way, a line in the manager's chat records what changed, such as "Created bot Security Analyst" or "Updated Reviewer: model, routines".
+In those modes, changes happen without a card; in every other mode, **Auto** included, each waits for your Allow. Either way, a line in the manager's chat records what changed, such as "Created bot Security Analyst" or "Updated Reviewer: model, routines".
+
+### Threads and other managers
+
+A manager's [threads](/docs/conversations#work) can manage the team too, as the manager itself. Changes are written one at a time. If someone else changed a bot (or, for a new bot, the team) while a card waited for you, the change isn't made even if you allow it: the manager is told who changed it and looks at the team again before trying anything.
 
 ### What stays with you
 
@@ -139,7 +211,7 @@ A manager can't:
 
 - delete bots,
 - turn **Manage the team** on or off,
-- change an existing bot's agent, folder, approval setting, connectors, skills, computer use or model settings such as effort.
+- change an existing bot's agent, folder, approval setting, connectors, skills or computer use.
 
 ### Routines of other bots
 

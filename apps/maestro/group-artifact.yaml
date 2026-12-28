@@ -1,0 +1,59 @@
+# A member's file and artifact in a group (docs/features/groups-and-replies.md): from its chat in the group the bot's
+# send_file and publish_artifact post their cards in the room, and the artifact's card opens the viewer, which reads the
+# HTML through the group. The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own group there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags artifacts \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e ARTIFACT_AGENT="$PWD/host/tests/fixtures/artifact_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - artifacts
+onFlowComplete:
+  - runScript:
+      file: group-artifact.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: group-artifact.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- extendedWaitUntil:
+    visible: ${output.group}
+    timeout: 30000
+- tapOn: ${output.group}
+- runScript:
+    file: group-artifact.js
+    env:
+      SEND: share-file
+# Android reads the card as one label, "notes.txt, 5 bytes".
+- extendedWaitUntil:
+    visible: "notes\\.txt.*"
+    timeout: 30000
+- runScript:
+    file: group-artifact.js
+    env:
+      SEND: make-artifact
+- extendedWaitUntil:
+    visible: "Artifact"
+    timeout: 30000
+- tapOn: "Artifact"
+# The viewer's title and the page's own heading: the second shows only once the HTML was read through the group.
+- extendedWaitUntil:
+    visible:
+      text: "Weekly report"
+      index: 1
+    timeout: 30000
+- assertNotVisible: "Couldn't open the artifact"
+- takeScreenshot: group-artifact-open

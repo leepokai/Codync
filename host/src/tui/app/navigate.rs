@@ -3,16 +3,67 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
-use super::{After, App, Focus, Item, Msg, TraceMode, Width, copy, group};
+use super::{After, App, Entry, Focus, Item, Msg, TraceMode, Width, copy, group};
+use crate::analytics::reported::Reported;
 
 impl App {
-    /// `codync-host install` with this same binary, for when nothing is listening yet.
+    /// `bot`'s chat on screen with the keys, at its newest message, `pick` picked (an entry's id).
+    pub(in crate::tui) fn show_chat(&mut self, bot: &str, pick: Option<String>) {
+        self.select(bot);
+        self.chat_page = true;
+        self.focus = Focus::Chat;
+        self.chat_scroll = 0;
+        self.pick = pick;
+    }
+
+    /// The conversation of two bots a line in this chat links to; `esc` comes back.
+    pub(in crate::tui) fn open_conversation(&mut self, id: &str) {
+        if !self.bots.contains_key(id) {
+            return;
+        }
+        let from = self.selected.clone();
+        self.show_chat(id, None);
+        self.came_from = from;
+    }
+
+    /// Back to the chat the conversation on screen was opened from, if it was.
+    pub(in crate::tui) fn leave_conversation(&mut self) -> bool {
+        if !self.bot().is_some_and(|b| b.conversation) {
+            return false;
+        }
+        let Some(from) = self.came_from.take() else { return false };
+        self.show_chat(&from, None);
+        true
+    }
+
+    /// From a conversation to the chat of a bot that is one of its sides: the one it was opened from, else the first.
+    pub(super) fn leave_to_chat(&mut self) {
+        let Some(talk) = self.bot() else { return };
+        let mut here = talk.members.iter().filter(|m| self.bots.contains_key(*m));
+        let from = self.came_from.as_ref();
+        let home = here.clone().find(|m| Some(*m) == from).or_else(|| here.next()).cloned();
+        if let Some(home) = home {
+            self.came_from = None;
+            self.show_chat(&home, None);
+        }
+    }
+
+    /// `I` installs and starts the host here: offered while this computer's host can't be reached, not when one
+    /// answers but refuses this user's token (another user's host on the port, which a new install can't take).
+    pub(in crate::tui) fn offers_install(&self) -> bool {
+        self.bots.is_empty()
+            && self.on_this_computer
+            && self.error.as_deref().is_some_and(|e| !crate::tui::net::is_token_refused(e))
+    }
+
+    /// `codync-host install` on this TUI's port with this same binary, for when nothing is listening yet.
     pub(super) fn install_host(&mut self) {
         let Ok(exe) = std::env::current_exe() else { return };
         self.flash("Installing the host…");
         let tx = self.tx.clone();
+        let port = self.port.to_string();
         tokio::spawn(async move {
-            let out = tokio::process::Command::new(exe).arg("install").output().await;
+            let out = tokio::process::Command::new(exe).args(["install", "--port", &port]).output().await;
             let r = match out {
                 Ok(o) if o.status.success() => Ok(Value::Null),
                 Ok(o) => Err(String::from_utf8_lossy(&o.stderr).trim().to_owned()),
@@ -93,7 +144,7 @@ impl App {
         }
     }
 
-    pub(super) fn answer(&mut self, entry: &str, option: &str) {
+    pub(in crate::tui) fn answer(&mut self, entry: &str, option: &str) {
         // One answer per card: while it is on its way, the card spins and takes no other.
         if self.answering.contains_key(entry) {
             return;
@@ -119,41 +170,48 @@ impl App {
     }
 
     pub(super) fn answer_kind(&mut self, key: char) {
-        let Some(e) = self.pending_of(super::model::Kind::Permission) else { return };
-        let (entry, opts) = (e.id.clone(), e.options());
+        let Some(e) = self.pending_of(super::model::Kind::Permission).cloned() else { return };
+        if self.answer_card_kind(&e, key) && key == 'N' {
+            self.start_typing();
+        }
+    }
+
+    /// y / a / n / N on approval card `e`: the option of that kind it offers. Whether it offers one.
+    pub(in crate::tui) fn answer_card_kind(&mut self, e: &Entry, key: char) -> bool {
         let want: &[&str] = match key {
             'y' => &["allow_once", "allow_always"],
             'a' => &["allow_always", "allow_once"],
             _ => &["reject_once", "reject_always"],
         };
-        let pick = want.iter().find_map(|k| opts.iter().find(|(_, _, kind)| kind == k));
-        match pick {
-            Some((option, _, _)) => {
-                let option = option.clone();
-                self.answer(&entry, &option);
-                if key == 'N' {
-                    self.start_typing();
-                }
-            }
-            None => self.flash("That choice isn't offered; use 1–9"),
-        }
+        let opts = e.options();
+        let Some((option, _, _)) = want.iter().find_map(|k| opts.iter().find(|(_, _, kind)| kind == k)) else {
+            self.flash("That choice isn't offered; use 1–9");
+            return false;
+        };
+        self.answer(&e.id, option);
+        true
     }
 
     /// `r`: moves the pick through the chat's messages (none picked: the newest).
     pub(super) fn step_pick(&mut self, d: isize) {
         let Some(id) = self.selected.clone() else { return };
-        // A run of exchanges with one peer is one pick: its first entry.
         let lane = self.chat(&id);
-        let picks: Vec<(String, bool)> = group(&id, &lane)
+        let picks: Vec<(String, bool)> = group(&lane, super::super::routine_runs::shown())
             .into_iter()
             .filter_map(|item| match item {
                 Item::Entry(e)
-                    if e.is_message() || e.is_bot_message() || e.unfolds() || e.retries() || e.adds_fallback() =>
+                    if e.is_message()
+                        || e.unfolds()
+                        || e.retries()
+                        || e.continues()
+                        || e.adds_fallback()
+                        || e.opens_sandbox()
+                        || e.plan_thread().is_some() =>
                 {
                     Some((e.id.clone(), e.is_message()))
                 }
-                Item::Group(g) => Some((g.first.id.clone(), false)),
-                Item::Entry(_) => None,
+                Item::Conversation(run) => Some((run[0].id.clone(), false)),
+                Item::Entry(_) | Item::Runs { .. } => None,
             })
             .collect();
         if picks.is_empty() {
@@ -172,45 +230,50 @@ impl App {
     pub(super) fn pick_key(&mut self, k: KeyEvent) -> bool {
         let Some(id) = self.selected.clone() else { return false };
         let picked = self.pick.as_ref().and_then(|p| self.lane(&id).into_iter().find(|e| &e.id == p).cloned());
+        // A picked card waiting for an answer: its own keys answer it (`to_answer`).
+        if picked.as_ref().is_some_and(Entry::pending) && matches!(k.code, KeyCode::Char('1'..='9')) {
+            return false;
+        }
         match k.code {
             KeyCode::Char('j') | KeyCode::Down => self.step_pick(1),
             KeyCode::Char('k') | KeyCode::Up => self.step_pick(-1),
             KeyCode::Char('C') => self.open_connection(),
-            KeyCode::Char('F') => self.retry_failed_run(),
+            KeyCode::Char('F') => self.retry_or_continue(),
             KeyCode::Char('A') if picked.as_ref().is_some_and(|e| self.fallback_owner(&id, e).is_some()) => {
                 if let Some(e) = picked {
                     self.add_fallback(&id, &e);
                 }
             }
-            KeyCode::Enter if picked.as_ref().is_some_and(super::Entry::is_bot_message) => {
+            KeyCode::Char('A') if picked.as_ref().is_some_and(|e| self.sandbox_owner(&id, e).is_some()) => {
                 if let Some(e) = picked {
-                    self.open_bot_chat(&e.id);
+                    self.open_sandbox(&id, &e);
                 }
             }
-            KeyCode::Char('c') if picked.as_ref().is_some_and(super::Entry::is_bot_message) => {
-                if let Some(e) = picked {
-                    let lane = self.lane(&id);
-                    let grouped = group(&id, &lane).iter().any(|i| matches!(i, Item::Group(g) if g.first.id == e.id));
-                    if grouped {
-                        self.flash("Bot conversations are read-only");
-                    } else {
-                        copy(&super::Exchange::of(&id, &e).map(|x| x.text).unwrap_or_default());
-                        self.flash("Copied");
-                    }
+            KeyCode::Enter if picked.as_ref().and_then(Entry::conversation).is_some() => {
+                if let Some(conversation) = picked.as_ref().and_then(Entry::conversation) {
+                    self.open_conversation(conversation);
                 }
             }
-            KeyCode::Char('r' | 'f' | '1'..='6') if picked.as_ref().is_some_and(super::Entry::is_bot_message) => {
-                self.flash("Bot conversations are read-only");
+            // `o`: the thread that asked (`↵` replies, as on any message).
+            KeyCode::Char('o') if picked.as_ref().and_then(Entry::asking_thread).is_some() => {
+                if let Some((bot, task)) = picked.as_ref().and_then(Entry::asking_thread) {
+                    self.open_thread_ask(bot, task);
+                }
+            }
+            KeyCode::Enter if picked.as_ref().and_then(Entry::plan_thread).is_some() => {
+                if let Some(plan) = picked.as_ref().and_then(Entry::plan_thread) {
+                    self.open_plan_thread(&id, plan);
+                }
             }
             KeyCode::Enter if picked.as_ref().is_some_and(|e| e.data["connectionRequest"]["status"] == "pending") => {
                 self.open_connection();
             }
             KeyCode::Char('o') if picked.as_ref().is_some_and(|e| e.artifact().is_some()) => {
-                if let Some(artifact) = picked.as_ref().and_then(super::Entry::artifact) {
+                if let Some(artifact) = picked.as_ref().and_then(Entry::artifact) {
                     self.fetch_artifact(&id, artifact, crate::tui::net::artifacts::ArtifactTo::Browser);
                 }
             }
-            KeyCode::Char('o') if picked.as_ref().is_some_and(super::Entry::unfolds) => {
+            KeyCode::Char('o') if picked.as_ref().is_some_and(Entry::unfolds) => {
                 if let Some(e) = picked
                     && !self.unfolded.remove(&e.id)
                 {
@@ -233,6 +296,21 @@ impl App {
                     self.call("keepConversation", json!({"entryId": e.id}), After::Answered(e.id.clone()));
                 }
             }
+            // `q`: picks the message the picked one quotes, which brings it on screen (the apps' tap on a quote).
+            // Never the quit it is outside picking: one press too many on a chain of quotes would close the app.
+            KeyCode::Char('q') => match picked.as_ref().and_then(Entry::quotes) {
+                Some(quoted) => {
+                    // ponytail: only among the loaded messages, as in the apps.
+                    let found = self.lane(&id).iter().any(|e| e.id == quoted);
+                    self.track(Reported::QuoteOpened { found });
+                    if found {
+                        self.pick = Some(quoted.to_owned());
+                    } else {
+                        self.flash("That message isn't loaded");
+                    }
+                }
+                None => self.flash("This message quotes nothing"),
+            },
             KeyCode::Enter | KeyCode::Char('r') => match picked {
                 Some(e) if !e.takes_reply() => self.flash("Only messages take replies"),
                 Some(e) => {
@@ -258,10 +336,37 @@ impl App {
                     self.flash("Copied");
                 }
             }
+            KeyCode::Char('z') => {
+                if let Some(e) = picked {
+                    self.ask_rewind(&id, &e);
+                }
+            }
             KeyCode::Esc => self.pick = None,
             _ => return false,
         }
         true
+    }
+
+    /// `F`, on the picked notice, else the newest in this chat: runs a failed routine run's work again, or continues a
+    /// bot chain paused near its usage limit.
+    pub(super) fn retry_or_continue(&mut self) {
+        let Some(bot) = self.selected.clone() else { return };
+        let notice = self
+            .lane(&bot)
+            .into_iter()
+            .filter(|e| (e.retries() || e.continues()) && self.pick.as_ref().is_none_or(|id| *id == e.id))
+            .max_by_key(|e| e.seq);
+        match notice {
+            Some(e) if e.continues() => {
+                self.call("continueChain", json!({"entryId": e.id}), After::Nothing);
+                self.flash("Continuing…");
+            }
+            Some(e) => {
+                self.call("retryRoutineRun", json!({"botId": bot, "runId": e.data["runId"]}), After::Nothing);
+                self.flash("Trying it again");
+            }
+            None => self.flash("No failed routine run to try again here"),
+        }
     }
 
     /// Moves the selected bot one place up (-1) or down (+1) and saves the order, staying in its band
@@ -303,8 +408,25 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Bot, test_app};
+    use super::super::{Bot, Msg, test_app};
+    use crossterm::event::{KeyCode, KeyEvent};
     use serde_json::json;
+
+    #[tokio::test]
+    async fn enter_on_a_picked_plan_notice_opens_the_plan_thread() {
+        let mut app = test_app();
+        let work = json!([{"id": "p", "title": "Plan login", "status": "working", "thread": "thread-p",
+            "kind": "plan"}]);
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "work": work}})));
+        app.selected = Some("a".into());
+        let notice = json!({"id": "n", "botId": "a", "seq": 1, "kind": "notice", "turn": 1,
+            "data": {"text": "Planning · Plan login", "planThread": {"id": "p", "title": "Plan login"}}});
+        app.on_msg(Msg::Event(json!({"type": "entry", "entry": notice})));
+        app.step_pick(-1);
+        assert_eq!(app.pick.as_deref(), Some("n"), "it can be picked");
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert!(matches!(app.overlays.last(), Some(super::super::Overlay::Thread(s)) if s.task == "p"));
+    }
 
     #[tokio::test]
     async fn reordering_stays_inside_a_band() {

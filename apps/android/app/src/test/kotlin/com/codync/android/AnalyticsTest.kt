@@ -23,20 +23,48 @@ class AnalyticsTest {
         assertEquals("""{"notifications":"not_asked","widgets":2}""", json(AnalyticsEvent.AppOpened(NotificationAccess.NotAsked, 2)))
         // A widget count the launcher couldn't give is left out, not sent as null.
         assertEquals("""{"notifications":"allowed"}""", json(AnalyticsEvent.AppOpened(NotificationAccess.Allowed, null)))
+        assertEquals("""{"level":"needed"}""", json(AnalyticsEvent.NotificationLevelSet(com.codync.android.core.NotificationLevel.Needed)))
         assertEquals("""{"setting":"live_activities","on":false}""", json(AnalyticsEvent.SettingChanged(PhoneSetting.LiveActivities, false)))
         assertEquals("""{"via":"link","computer":"fbfcd4f4fe9f876c"}""", json(AnalyticsEvent.ComputerPaired(PairedVia.Link, "tZ1WMzsVltt-fj7mUDwZsg")))
         assertEquals("{}", json(AnalyticsEvent.SignedOut))
         assertEquals("""{"reason":"declined"}""", json(AnalyticsEvent.AddToAccountFailed(AddToAccountFailure.Declined)))
+        assertEquals("channel_version_refused", AnalyticsEvent.ChannelVersionRefused(UpdateSide.Host).name)
+        assertEquals("""{"needs":"host"}""", json(AnalyticsEvent.ChannelVersionRefused.of(com.codync.android.core.VersionRefusal(null, null))))
+        assertEquals("""{"needs":"app"}""", json(AnalyticsEvent.ChannelVersionRefused.of(com.codync.android.core.VersionRefusal("99.0.0", "99.0.0"))))
         assertEquals("dev_server_action", AnalyticsEvent.DevServerAction(DevServerUse.Copy).name)
         assertEquals("""{"action":"copy"}""", json(AnalyticsEvent.DevServerAction(DevServerUse.Copy)))
         assertEquals("""{"outcome":"played"}""", json(AnalyticsEvent.VoiceNotePlayed(null)))
         assertEquals("""{"outcome":"failed","error":"load"}""", json(AnalyticsEvent.VoiceNotePlayed(VoiceNoteFailure.Load)))
+        assertEquals("dictation_sound_late", AnalyticsEvent.DictationSoundLate(900).name)
+        assertEquals("""{"delay_ms":900,"pill_shown":true}""", json(AnalyticsEvent.DictationSoundLate(900)))
         assertEquals("share_sent", AnalyticsEvent.ShareSent(ShareOutcome.Sent, 0, true, false).name)
         assertEquals("""{"outcome":"queued","files":0,"text":true,"recent":true}""", json(AnalyticsEvent.ShareSent(ShareOutcome.Queued, 0, true, true)))
         assertEquals("""{"outcome":"failed","error":"read","files":2,"text":false,"recent":false}""",
             json(AnalyticsEvent.ShareSent(ShareOutcome.Failed, 2, false, false, ShareError.Read)))
+        assertEquals("composer_files_pasted", AnalyticsEvent.ComposerFilesPasted(PasteFrom.Field, 1).name)
+        assertEquals("""{"from":"field","files":1,"outcome":"attached"}""", json(AnalyticsEvent.ComposerFilesPasted(PasteFrom.Field, 1)))
+        assertEquals("""{"from":"menu","files":0,"outcome":"failed","error":"unreadable"}""",
+            json(AnalyticsEvent.ComposerFilesPasted(PasteFrom.Menu, 0, PasteFailure.Unreadable)))
+        assertEquals("composer_camera_opened", AnalyticsEvent.ComposerCameraOpened.name)
+        assertEquals("{}", json(AnalyticsEvent.ComposerCameraOpened))
+        assertEquals("composer_camera_closed", AnalyticsEvent.ComposerCameraClosed(CameraEnding(CameraOutcome.Attached), CameraLens.Back).name)
+        assertEquals("""{"outcome":"attached","lens":"back"}""",
+            json(AnalyticsEvent.ComposerCameraClosed(CameraEnding(CameraOutcome.Attached), CameraLens.Back)))
+        assertEquals("""{"outcome":"failed","lens":"front","error":"too_large"}""",
+            json(AnalyticsEvent.ComposerCameraClosed(CameraEnding(CameraOutcome.Failed, CameraFailure.TooLarge), CameraLens.Front)))
+        assertEquals("plan_unavailable", AnalyticsEvent.PlanUnavailable("agent", PlanUnavailableAt.Menu).name)
+        assertEquals("""{"reason":"temp_folder","at":"command"}""", json(AnalyticsEvent.PlanUnavailable("temp_folder", PlanUnavailableAt.Command)))
+        assertEquals("draft_files_restore_failed", AnalyticsEvent.DraftFilesRestoreFailed(2).name)
+        assertEquals("""{"files":2}""", json(AnalyticsEvent.DraftFilesRestoreFailed(2)))
+        assertEquals("review_requested", AnalyticsEvent.ReviewRequested(5).name)
+        assertEquals("""{"prompts":5,"policy":"v2"}""", json(AnalyticsEvent.ReviewRequested(5)))
+        assertEquals("review_request_failed", AnalyticsEvent.ReviewRequestFailed(ReviewFailure.NoPlayStore).name)
+        assertEquals("""{"error":"no_play_store"}""", json(AnalyticsEvent.ReviewRequestFailed(ReviewFailure.NoPlayStore)))
+        assertEquals(ReviewFailure.Other, ReviewFailure.of(IOException("no review")))
         assertEquals("""{"link":"install_link"}""", json(AnalyticsEvent.LinkOpened(OutboundLink.InstallLink)))
         assertEquals("""{"step":"choose"}""", json(AnalyticsEvent.OnboardingStepViewed(OnboardingStep.Choose)))
+        assertEquals("""{"step":"cloud"}""", json(AnalyticsEvent.OnboardingStepViewed(OnboardingStep.Cloud)))
+        assertEquals("""{"via":"cloud"}""", json(AnalyticsEvent.OnboardingCompleted(OnboardingVia.Cloud)))
         assertEquals("""{"action":"copy_image","from":"menu","outcome":"done"}""",
             json(AnalyticsEvent.ImagePreviewAction(ImageAction.CopyImage, ImageFrom.Menu)))
         assertEquals("""{"action":"zoom","from":"viewer","outcome":"done"}""", json(AnalyticsEvent.ImagePreviewAction(ImageAction.Zoom, ImageFrom.Viewer)))
@@ -46,6 +74,22 @@ class AnalyticsTest {
             assertEquals("""{"action":"download","from":"viewer","outcome":"failed","error":"$wire"}""",
                 json(AnalyticsEvent.ImagePreviewAction(ImageAction.Download, ImageFrom.Viewer, error)))
         }
+        assertEquals("chat_file_saved", AnalyticsEvent.ChatFileSaved(FileDestination.Downloads).name)
+        assertEquals("""{"to":"downloads","outcome":"done"}""", json(AnalyticsEvent.ChatFileSaved(FileDestination.Downloads)))
+        assertEquals("""{"to":"share","outcome":"done"}""", json(AnalyticsEvent.ChatFileSaved(FileDestination.Share)))
+        for ((error, wire) in listOf(FileSaveError.Busy to "busy", FileSaveError.Transfer to "transfer", FileSaveError.Write to "write",
+            FileSaveError.Share to "share")) {
+            assertEquals("""{"to":"downloads","outcome":"failed","error":"$wire"}""", json(AnalyticsEvent.ChatFileSaved(FileDestination.Downloads, error)))
+        }
+        assertEquals("connector_detail_opened", AnalyticsEvent.ConnectorDetailOpened(ConnectorFrom.Chat, ConnectorState.NeedsRuntime).name)
+        assertEquals("""{"from":"chat","state":"needs_runtime"}""", json(AnalyticsEvent.ConnectorDetailOpened(ConnectorFrom.Chat, ConnectorState.NeedsRuntime)))
+        assertEquals("connector_connect_tapped", AnalyticsEvent.ConnectorConnectTapped(ConnectorFrom.Extensions, ConnectStep.Setup).name)
+        assertEquals("""{"from":"extensions","step":"sign_in"}""", json(AnalyticsEvent.ConnectorConnectTapped(ConnectorFrom.Extensions, ConnectStep.SignIn)))
+        assertEquals("connector_connect_finished", AnalyticsEvent.ConnectorConnectFinished(ConnectorFrom.Chat, ConnectOutcome.Connected).name)
+        assertEquals("""{"from":"extensions","outcome":"cancelled"}""", json(AnalyticsEvent.ConnectorConnectFinished(ConnectorFrom.Extensions, ConnectOutcome.Cancelled)))
+        // `error` is only there when the Connect failed.
+        assertEquals("""{"from":"extensions","outcome":"failed","error":"sign_in"}""",
+            json(AnalyticsEvent.ConnectorConnectFinished(ConnectorFrom.Extensions, ConnectOutcome.Failed(ConnectFailure.SignIn))))
         assertEquals("""{"computers":2,"keys":"moved"}""", json(AnalyticsEvent.SignedOutPairingsMoved(2, MovedKeys.Moved)))
         assertEquals("""{"computers":1,"keys":"rescan"}""", json(AnalyticsEvent.SignedOutPairingsMoved(1, MovedKeys.Rescan)))
         assertEquals("""{"engine":"gemini","reconnects":1,"stuck":"none","failure":"connection","ready_ms":1200}""",
@@ -66,6 +110,31 @@ class AnalyticsTest {
         assertEquals(PairingFailure.Timeout, PairingFailure.of(IOException("Late", java.net.SocketTimeoutException())))
         assertEquals(PairingFailure.Unreachable, PairingFailure.of(IOException("Offline")))
         assertEquals(PairingFailure.Other, PairingFailure.of(IllegalArgumentException("Use Start over")))
+        assertEquals(PairingFailure.Unauthorized, PairingFailure.of(SecurityException("This computer's identity changed.")))
+    }
+
+    @Test fun `a pairing that failed as other says what it ran into, as on the iPhone`() {
+        fun json(error: Throwable) = JsonObject(AnalyticsEvent.PairingFailed.of(error).properties).toString()
+        assertEquals("""{"reason":"other","cause":"no_direct_address"}""", json(PairingStop(PairingCause.NoDirectAddress, "No address")))
+        assertEquals("""{"reason":"other","cause":"no_certificate"}""", json(PairingStop(PairingCause.NoCertificate, "Offline")))
+        assertEquals("""{"reason":"other","cause":"short_code_needs_account"}""", json(PairingStop(PairingCause.ShortCodeNeedsAccount, "Sign in")))
+        assertEquals("""{"reason":"other","cause":"cloud"}""", json(CloudError(404, "notFound")))
+        assertEquals("""{"reason":"other","cause":"host"}""", json(HostError(500, "Broken")))
+        assertEquals("""{"reason":"other","cause":"decode"}""", json(kotlinx.serialization.SerializationException("Bad JSON")))
+        assertEquals("""{"reason":"other","cause":"other"}""", json(IllegalStateException("Odd")))
+        // Other reasons carry no cause.
+        assertEquals("""{"reason":"unreachable"}""", json(IOException("Offline")))
+    }
+
+    @Test fun `a sign-in error says what it ran into, never its text`() {
+        assertEquals(SignInCause.Provider, SignInCause.of(IllegalStateException("access_denied"), provider = true, answered = false))
+        assertEquals(SignInCause.Network, SignInCause.of(RuntimeException("Failed", java.net.UnknownHostException()), provider = false, answered = false))
+        assertEquals(SignInCause.Refused, SignInCause.of(null, provider = false, answered = true))
+        assertEquals(SignInCause.Other, SignInCause.of(null, provider = false, answered = false))
+        assertEquals("""{"provider":"google","reason":"error","cause":"refused"}""",
+            JsonObject(AnalyticsEvent.SignInFailed(SignInProvider.Google, SignInFailure.Error, SignInCause.Refused).properties).toString())
+        assertEquals("""{"provider":"google","reason":"cancelled"}""",
+            JsonObject(AnalyticsEvent.SignInFailed(SignInProvider.Google, SignInFailure.Cancelled).properties).toString())
     }
 
     @Test fun `a refused Boat key is told apart from a save that failed`() {
@@ -108,6 +177,22 @@ class AnalyticsTest {
         val properties = CrashReports.properties(error).toString()
         assert("IllegalStateException" in properties)
         assert("secret prompt text" !in properties)
+    }
+
+    @Test fun `an ANR is an AppHang error in the version that hung, as the iPhone's hangs are`() {
+        val properties = JsonObject(CrashReports.hangProperties("2.57.3")).toString()
+        assert(""""type":"AppHang"""" in properties)
+        assert(""""${'$'}exception_level":"error"""" in properties)
+        assert(""""process":"android"""" in properties)
+        assert(""""app_version":"2.57.3"""" in properties)
+    }
+
+    @Test fun `only ANRs newer than the mark are sent, none on the first launch, and the mark moves to the newest exit`() {
+        val exits = listOf(true to 300L, false to 400L, true to 100L)
+        assert(CrashReports.newHangs(exits, since = null) == (0 to 400L))
+        assert(CrashReports.newHangs(exits, since = 200L) == (1 to 400L))
+        assert(CrashReports.newHangs(exits, since = 300L) == (0 to 400L))
+        assert(CrashReports.newHangs(emptyList(), since = 500L) == (0 to 500L))
     }
 
     @Test fun `a session ends after half an hour idle or a day in all`() {

@@ -34,6 +34,14 @@ import Testing
     #expect(RosterSection.onScreen(bots) { $0 }.map(\.id) == shown([]))
 }
 
+@Test func searchFindsBotsByNameInTheListsOrderFoldedSectionsIncluded() throws {
+    let bots = try [#"{"id":"a","name":"Alpha","section":"Work"}"#, #"{"id":"b","name":"Beta"}"#, #"{"id":"g","name":"Gamma","section":"Work"}"#]
+        .map { try JSONDecoder().decode(Bot.self, from: Data($0.utf8)) }
+    #expect(RosterSection.onScreen(bots, order: ["", "Work"], matching: "ma") { $0 }.map(\.id) == ["g"])
+    #expect(RosterSection.onScreen(bots, order: ["Work", ""], matching: "A") { $0 }.map(\.id) == ["a", "g", "b"])
+    #expect(RosterSection.onScreen(bots, matching: "zeta") { $0 }.isEmpty)
+}
+
 @Test func mergingIntoANewGroupKeepsItsDisplayedPosition() {
     var order = RosterSectionOrder(data: Data())
     order.set(["Work", ""], on: "mac")
@@ -41,4 +49,22 @@ import Testing
     order.set(displayed, on: "mac")
     order.rename("Work", to: "Home", on: "mac")
     #expect(order.saved(on: "mac") == ["", "Home"])
+}
+
+@Test func groupByStatusStandsTheBotsInNoSectionByStatusGroupEachInItsOrderWhilePinsAndSectionsStay() throws {
+    let bots = try [#"{"id":"idle1"}"#, #"{"id":"pin","status":"needsYou","pinned":true}"#, #"{"id":"work","status":"working"}"#,
+                    #"{"id":"sec","status":"needsYou","section":"Work"}"#, #"{"id":"asks","status":"needsYou"}"#,
+                    #"{"id":"new","dot":"unread"}"#, #"{"id":"idle2"}"#]
+        .map { try JSONDecoder().decode(Bot.self, from: Data($0.utf8)) }
+    let lines = RosterSection.lines(bots, folded: [], byStatus: true) { $0 }.map { line in
+        switch line {
+        case let .header(section): "[\(section.name)]"
+        case .label: "[Bots]"
+        case let .status(group, count): "\(group.rawValue) \(count)"
+        case let .bot(bot): bot.id
+        }
+    }
+    #expect(lines == ["pin", "[Work]", "sec", "[Bots]", "needsYou 1", "asks", "unread 1", "new", "working 1", "work", "rest 2", "idle1", "idle2"])
+    // Off: the roster's order, no headings.
+    #expect(RosterSection.lines(bots, folded: [], byStatus: false) { $0 }.filter { if case .status = $0 { true } else { false } }.isEmpty)
 }

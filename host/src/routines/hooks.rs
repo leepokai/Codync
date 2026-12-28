@@ -21,7 +21,8 @@ pub enum Refused {
     /// Unknown routine or wrong key: told apart nowhere, so ids can't be probed.
     Unauthorized,
     Paused,
-    /// The routine is already running; the sender (or the cloud queue) tries again later.
+    /// As many runs of the routine wait as its bot's `limits.routineQueue` (or the hidden `HARD_QUEUED`) allows; the
+    /// sender (or the cloud queue) tries again later.
     Busy,
     Invalid(String),
 }
@@ -46,7 +47,7 @@ impl std::fmt::Display for Refused {
         match self {
             Self::Unauthorized => f.write_str("invalid webhook key or signature"),
             Self::Paused => f.write_str("routine is paused"),
-            Self::Busy => f.write_str("routine already has an active run"),
+            Self::Busy => f.write_str("routine has as many runs queued as it may hold; try again later"),
             Self::Invalid(why) => f.write_str(why),
         }
     }
@@ -158,7 +159,6 @@ fn github(name: &str, payload: &Value) -> Value {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
 
     const KEY: &str = "0123456789abcdef0123456789abcdef";

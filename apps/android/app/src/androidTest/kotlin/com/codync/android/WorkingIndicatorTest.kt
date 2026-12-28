@@ -6,13 +6,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.Entry
@@ -20,6 +21,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -68,7 +70,7 @@ class WorkingIndicatorTest {
         compose.setContent {
             Hosted {
                 list = rememberLazyListState()
-                rememberFollowing(list, "message", 1, working = true, bottom = 0.dp)
+                rememberFollowing(list, "first", "message", 1, working = true, bottom = 0.dp)
                 LazyColumn(Modifier.size(320.dp).testTag("conversation"), state = list, contentPadding = PaddingValues(0.dp)) {
                     items(30) { Box(Modifier.height(48.dp)) { Text("Message $it") } }
                     item("working") { WorkingIndicator(Bot("bot", "Bot", status = "working", activity = activity.value), emptyList(), details = false) }
@@ -97,5 +99,95 @@ class WorkingIndicatorTest {
         compose.mainClock.advanceTimeBy(1000)
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(place, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset) }
+    }
+
+    /** The keyboard or a taller composer raises the bottom padding: the end stays in view, a reader scrolled up stays put. */
+    @Test fun bottomPaddingKeepsTheEndButNotAReaderScrolledUp() {
+        compose.mainClock.autoAdvance = false
+        val bottom = mutableStateOf(0.dp)
+        lateinit var list: LazyListState
+        compose.setContent {
+            Hosted {
+                list = rememberLazyListState()
+                rememberFollowing(list, "first", "message", 1, working = false, bottom = bottom.value)
+                LazyColumn(Modifier.size(320.dp).testTag("conversation"), state = list, contentPadding = PaddingValues(bottom = bottom.value)) {
+                    items(30) { Box(Modifier.height(48.dp)) { Text("Message $it") } }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertFalse(list.canScrollForward)
+            bottom.value = 300.dp
+        }
+        // One frame: the end is asked for in the composition that reads the new padding, with no glide to wait for.
+        compose.mainClock.advanceTimeByFrame()
+        compose.runOnIdle { assertFalse(list.canScrollForward) }
+        compose.onNodeWithTag("conversation").performTouchInput { swipeDown() }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        var place = 0 to 0
+        compose.runOnIdle {
+            place = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+            bottom.value = 0.dp
+        }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(place, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset) }
+    }
+
+    /** Hundreds of rows loaded above at once (an opened chat's window replacing its preview) leave the newest in view. */
+    @Test fun rowsLoadedAboveKeepTheEnd() {
+        compose.mainClock.autoAdvance = false
+        val oldest = mutableStateOf(280)
+        lateinit var list: LazyListState
+        compose.setContent {
+            Hosted {
+                list = rememberLazyListState()
+                rememberFollowing(list, "message ${oldest.value}", "message 299", 1, working = false, bottom = 0.dp)
+                LazyColumn(Modifier.size(320.dp), state = list) {
+                    items((oldest.value until 300).toList(), key = { it }) { Box(Modifier.height(48.dp)) { Text("Message $it") } }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertFalse(list.canScrollForward)
+            oldest.value = 0
+        }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.runOnIdle { assertFalse(list.canScrollForward) }
+        compose.onNodeWithText("Message 299").assertIsDisplayed()
+    }
+
+    /** A new last row, laid out under the message box, is glided to: the rows are seen moving up instead of jumping there. */
+    @Test fun aNewLastRowIsGlidedTo() {
+        compose.mainClock.autoAdvance = false
+        val count = mutableStateOf(30)
+        lateinit var list: LazyListState
+        compose.setContent {
+            Hosted {
+                list = rememberLazyListState()
+                rememberFollowing(list, "message 0", "message ${count.value - 1}", 1, working = false, bottom = 100.dp, mine = true)
+                LazyColumn(Modifier.size(320.dp), state = list, contentPadding = PaddingValues(bottom = 100.dp)) {
+                    items((0 until count.value).toList(), key = { it }) { Box(Modifier.height(48.dp)) { Text("Message $it") } }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertFalse(list.canScrollForward)
+            count.value = 31
+        }
+        // Partway through the 0.4 s glide the list is still on its way down.
+        compose.mainClock.advanceTimeBy(100)
+        compose.runOnIdle { assertTrue(list.canScrollForward) }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        compose.runOnIdle { assertFalse(list.canScrollForward) }
     }
 }

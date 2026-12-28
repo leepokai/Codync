@@ -1,10 +1,6 @@
 //! Voice calls on a real host driving scripted agents: what a call hands the bot, and the replies to it, are the
 //! call's while it lasts; a reply to a typed message, or one after the call ended, shows in the chat as usual.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -15,7 +11,8 @@ async fn wait_for(host: &Host, chat: &str, seen: usize, pred: impl Fn(&Value) ->
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let history = host.call("history", json!({"botId": chat})).await;
-        if let Some(e) = history["entries"].as_array().unwrap().iter().filter(|e| pred(e)).nth(seen) {
+        if let Some(e) = history["entries"].as_array().expect("entries is a list").iter().filter(|e| pred(e)).nth(seen)
+        {
             return e.clone();
         }
         assert!(Instant::now() < deadline, "timed out; history: {history}");
@@ -38,7 +35,7 @@ async fn cue(events: &mut tokio::sync::mpsc::UnboundedReceiver<Value>, call: &st
         let event =
             tokio::time::timeout_at(deadline, events.recv()).await.expect("no cue in time").expect("stream ended");
         if event["type"] == "call" && event["call"] == call && event["kind"] == kind {
-            return event["text"].as_str().unwrap().to_owned();
+            return event["text"].as_str().expect("text is a string").to_owned();
         }
     }
 }
@@ -52,7 +49,7 @@ async fn replies_are_the_calls_while_it_lasts() {
     let host = Host::start().await;
     // Each turn asks to edit a file, then answers with how it was approved.
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fake_agent.py");
-    let bot = json!({"name": "Mika", "backend": "custom", "command": common::python_agent(&agent), "permission": "ask",
+    let bot = json!({"name": "Mika", "backend": "custom", "command": common::python_agent(&agent),
         "connectors": [], "notify": false});
     let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
     let mut events = host.events().await;
@@ -64,7 +61,7 @@ async fn replies_are_the_calls_while_it_lasts() {
     assert_eq!(host.call("callTool", body).await["result"]["sent"], true);
     let relayed = wait_for(&host, &bot, 0, |e| e["kind"] == "user").await;
     assert_eq!((relayed["data"]["call"].as_str(), relayed["data"]["from"].as_str()), (Some("c1"), Some("voice")));
-    assert!(relayed["data"]["text"].as_str().unwrap().contains("«改一下 a.txt»"), "{relayed}");
+    assert_eq!(relayed["data"]["callWords"], "改一下 a.txt", "{relayed}");
 
     wait_for(&host, &bot, 0, pending).await;
     // The voice hears of the approval from the computer, worded for an on-device call's listener.
@@ -110,6 +107,22 @@ async fn replies_are_the_calls_while_it_lasts() {
         .map(|e| (e["kind"].as_str().unwrap(), e["data"]["call"].as_str().unwrap()))
         .collect();
     assert_eq!(kinds, [("user", "c1"), ("user", "c1"), ("agent", "c1"), ("user", "c1")], "{carried}");
+}
+
+/// #1324: a reply saved piece by piece as it streams keeps its call, also when the user speaks in Speech mode, whose
+/// words go out as ordinary messages marked with the call.
+#[tokio::test]
+async fn a_reply_that_streams_in_pieces_stays_the_calls() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "streaming_agent.py", "").await;
+    host.call("startCall", json!({"botId": bot, "callId": "c1", "mode": "device"})).await;
+    for n in 0..2 {
+        let said = json!({"botId": bot, "text": "count", "clientNonce": format!("n{n}"), "call": "c1"});
+        host.call("send", said).await;
+        let reply = wait_for(&host, &bot, n, reply).await;
+        assert_eq!(reply["data"]["text"], "One two three four five.");
+        assert_eq!(reply["data"]["call"], "c1", "the chat shows it beside the call: {reply}");
+    }
 }
 
 #[tokio::test]

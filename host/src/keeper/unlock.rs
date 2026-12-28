@@ -31,7 +31,9 @@ pub async fn run(keeper: Arc<Keeper>, cloud: String) {
                 tracing::info!("the keeper has its vault key");
                 return;
             }
-            Err(e) => tracing::info!(error = format!("{e:#}"), retry_secs = wait.as_secs(), "no vault key yet"),
+            // The first answer says why; the retries (every few seconds while a claim lands) only in `debug`.
+            Err(e) if wait == FIRST_WAIT => tracing::info!(error = format!("{e:#}"), "no vault key yet"),
+            Err(e) => tracing::debug!(error = format!("{e:#}"), retry_secs = wait.as_secs(), "no vault key yet"),
         }
         tokio::time::sleep(wait).await;
         wait = (wait * 2).min(if started.elapsed() < CLAIM_TIME { SOON } else { MAX_WAIT });

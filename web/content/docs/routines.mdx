@@ -1,6 +1,6 @@
-A routine is a task a bot does on its own: on a schedule, at a set time, or whenever another service sends it a webhook. Use one for a morning summary, a nightly check of a repository, or a review each time a pull request opens.
+A routine is work a bot does on its own: on a schedule, at a set time, or whenever another service sends it a webhook. Use one for a morning summary, a nightly check of a repository, or a review each time a pull request opens.
 
-Each routine belongs to one bot and runs on your computer, with that bot's agent, folder, tools and approval setting. Its results show up in the bot's chat.
+Each routine belongs to one bot and runs on your computer, with that bot's agent, tools and approval setting, in the bot's folder or one you pick for the routine. Its results show up in the bot's chat.
 
 The lead bot Codync sets up comes with one routine, **Check in**, twice a day; it's an ordinary routine you can change, pause or delete, and it stays with that bot if you pick another lead. See [Your lead bot](/docs/bots#your-lead-bot).
 
@@ -24,7 +24,7 @@ Tell the bot what you want, in its chat:
 
 Type your request directly in the chat. To set up a routine by hand, use **+** in the routine list (`n` in the terminal UI).
 
-The bot saves it with Codync's built-in routine tools; your system's cron isn't involved. It asks only about what's missing or unclear, such as the time zone. It checks that the tools, sign-ins and files the task needs are there, looks at its existing routines so it doesn't make a duplicate, then saves and tells you what it saved: the schedule, time zone, next run and whether it's on. A "Created routine" line appears in the chat; tap it to open the routine.
+The bot saves it with Codync's built-in routine tools; your system's cron isn't involved. It asks only about what's missing or unclear, such as the time zone. It checks that the tools, sign-ins and files the routine needs are there, looks at its existing routines so it doesn't make a duplicate, then saves and tells you what it saved: the schedule, time zone, next run and whether it's on. A "Created routine" line appears in the chat; tap it to open the routine.
 
 Ask the bot for what the iPhone and desktop editors don't offer: a one-time run, an interval, events from GitHub, or several triggers on one routine.
 
@@ -34,7 +34,7 @@ Choose **+** (**Set up a routine**) in the routine list, or press `n` in the ter
 
 - **Name** and **Instruction**: what the bot should do each time it runs.
 - **When to run**: **Schedule** or **Webhook**.
-- **Run settings**: the **Timeout**.
+- **Folder** and **Timeout**: on the iPhone and Android both are under **Run settings**; on the desktop **Folder** follows the instruction and **Run settings** holds the **Timeout**. **Folder** is where its runs work. Without one a run works in the bot's folder; with one, each run works in that folder in a thread of its own (on the Threads page), so it can work in a project while the bot stays in its own folder. In the terminal UI type the folder's full path. If the folder is gone when a run starts, the run fails and says so. A routine of a bot that worked in a project before it [moved to its own folder](/docs/bots#bots-that-worked-in-a-project) got that project as its folder, so its runs still work there, unless the bot has computer use or **Manage the team** on.
 
 Choose **Create routine** to save it (desktop: ⌘S or Ctrl+S; terminal UI: Ctrl+S). Open a routine from the list to change it, then choose **Save changes**.
 
@@ -42,7 +42,7 @@ For a schedule, pick how often it repeats (**Hourly**, **Daily**, **Weekdays**, 
 
 In the terminal UI you type when it runs: `daily 09:00`, `weekdays 09:00`, `weekly mon 09:00`, `hourly :30`, `every 2h`, a date and time like `2026-11-02 14:30`, a cron expression, or `webhook`. Add a time zone at the end; Tab completes it.
 
-If the bot set up triggers the editor doesn't offer, the editor shows them as **Set by bot** and keeps them until you pick Schedule or Webhook instead.
+If the bot set up triggers the editor doesn't offer (a one-off time, an interval, several triggers), the editor keeps them as a third choice, shown with the routine's schedule (**Set by bot** in the desktop's picker), with the note "Set up by the bot. Pick Schedule or Webhook to replace it." They stay until you pick Schedule or Webhook instead.
 
 ## Triggers
 
@@ -60,28 +60,31 @@ For one more look at something in a conversation you're already having ("check t
 
 ## Test, pause, delete
 
-- **Test run** (the play button in the editor; `r` in the terminal UI's list) runs the routine now. It does the real task, side effects included, and works on a paused routine. If a retry is waiting, Test run runs it now. The bot doesn't test a routine it just created unless you ask it to.
+- **Test run** (the play button in the editor; `r` in the terminal UI's list) runs the routine now. It does the real work, side effects included, and works on a paused routine. If a retry is waiting, Test run runs it now; if a run is under way, the new one waits for it to finish (up to 16 can wait). The bot doesn't test a routine it just created unless you ask it to.
 - **Pause** with the routine's switch (space in the terminal UI). A paused routine has no next run and refuses webhook deliveries. Pausing cancels runs that haven't started; a run already under way can finish.
 - **Delete** with the trash button (`x` in the terminal UI). It cancels pending runs. What the routine already posted stays in the chat.
 
 ## Where results appear
 
-A run posts in the bot's chat: a line with the routine's name, such as "Routine · Morning summary", then the bot's reply, which is the result. The run's steps are in its item's details (the bot's **Details**, under **Threads** while it runs and **Recent** after). Tap the routine line to open the routine.
+A run posts in the bot's chat: a line with the routine's name, such as "Routine · Morning summary", then the bot's reply, which is the result. The run has its own thread (on the **Threads** tab, and in the bot's **Details** under **Threads** while it runs and **Recent** after). Tap the routine line to open the routine.
+
+Runs of one routine with nothing between them share one line with a count, such as "Routine · Morning summary (13)". A reply, your message, another routine or a failed run starts a new line; time alone doesn't, so a routine that runs twice a day keeps one line, with the time of its latest run above it.
+
+To keep these lines out of your chats, turn off **Show routine runs** in Settings, under **Chat** (on the terminal UI: `Ctrl-K`, **Show routine runs**). It's on by default and only changes the device you set it on. With it off, a run's line and an automatic "Trying again" line no longer show, but the run's reply still does, and so does a failed run that needs you (with its retry button), "Created routine" and "Updated routine". Runs still happen, alert you and keep their threads; the routine's run history is in its details.
 
 - A successful run sends you a notification with its reply.
-- If there's nothing to report and the instruction allows silence, the run finishes without a message.
+- If there's nothing to report and the instruction allows silence, the run finishes without a message: a reply that is `(pass)`, or whose last line ends with `(pass)` right after a finished sentence ("Nothing new. (pass)"), is not posted. Anything the bot wrote before it stays in the run's steps.
 - A run that fails leaves a "Routine could not finish" line and notifies you.
 - Replying to a result continues your normal conversation with the bot, with the result quoted.
 
-The routine list also shows what each routine is doing, such as Queued, Running, Resuming after restart, Failed, Interrupted or Retrying at a time.
+The routine list also shows what each routine is doing, such as Queued, Running, Resuming after restart, Failed, Interrupted, Retrying at a time, or Waiting for an agent's sign-in.
 
 ### How a run works
 
-- **Away from the chat.** A run is an item in the bot's [event box](/docs/conversations#background-tasks): another session of the bot does it, so the chat stays free and you can keep writing to the bot while a routine runs. That session is a new one each time and doesn't see your conversation with the bot: it knows the bot's instructions, its memory and the routine's own prompt, and what a routine carries from one run to the next is its [progress note](#progress-from-one-run-to-the-next). When the run ends, its session and the agent started for it stop.
-- **Its turn in the box.** A run waits for a free place like the bot's other background work (**Agents at once** in the bot's **Settings**), so several routines of one bot can run side by side. In the bot's **Details** you can stop a run, drop one that waits, and try a failed one again. **Stop** in the chat doesn't stop a run.
-- **In the chat instead.** A bot with [computer use](/docs/computer-use) or **Manage the team** on runs its routines in its chat, one at a time, each in a fresh session that doesn't see your conversation; a message you send during a run waits until the run ends, and the run's steps are in **Full conversation**.
+- **Away from the chat.** A run is a [task](/docs/conversations#work) of the bot: a thread of the bot does it, so the chat stays free and you can keep writing to the bot while a routine runs. The thread's session is a new one each time and doesn't see your conversation with the bot: it knows the bot's instructions, its memory and the routine's own prompt, and what a routine carries from one run to the next is its [progress note](#progress-from-one-run-to-the-next). When the run ends, its session and the agent started for it stop.
+- **Its turn in the event box.** A run waits for a free thread like the bot's other tasks (**Threads at once** in the bot's **Settings**), so several routines of one bot can run side by side. In the bot's **Details** you can stop a run, drop one that waits, and try a failed one again. **Stop** in the chat doesn't stop a run.
 - **No backlog.** Runs that came due while the host couldn't run them don't pile up. The routine runs once, then keeps its schedule.
-- **Approvals.** Unless the bot's **Permissions** are **Approve automatically**, a run that needs approval waits for you on a card in the chat, within its timeout.
+- **Approvals.** A run follows the bot's **Permissions**: what needs your approval waits for you on a card in the chat, within its timeout.
 
 ### Progress from one run to the next
 
@@ -98,6 +101,7 @@ Codync retries a failed run only when retrying can't repeat work:
 
 - **Nothing changed yet.** If the run failed before using any tool that changes things (for example, the agent was rate limited or didn't start), Codync tries again after 1, 5 and 15 minutes. The chat shows an info line like "Trying again in 5 minutes." without a notification.
 - **It already acted, ran out of time, or the retries failed.** The failure line notifies you and has a **Try again** button (`F` in the terminal UI) that runs the same work again. Only a routine's latest failure keeps the button.
+- **Its agent needs you.** If the run failed because its agent isn't signed in or isn't installed, trying again can't help, so Codync doesn't. The routine waits for that agent instead: the chat shows "Routine paused: Claude Code needs you to sign in. It runs again once Claude Code works." with one notification, the routine list shows "Waiting for Claude Code sign-in" (or "to be installed"), and its scheduled runs are skipped, apart from one a day that checks again. It runs again on its own as soon as the agent works: you sign in from the card in the chat, any of the bot's messages to that agent goes through, the agent gets installed, or the bot moves to another agent. **Test run**, or switching the routine off and on, tries again at once. Webhook deliveries still run their own events while it waits; one that fails the same way leaves a quiet note with its own **Try again**, with no new notification.
 
 Pausing or deleting the routine cancels a waiting retry; stopping the bot doesn't. A paused routine isn't retried automatically, and Try again doesn't work on it until you resume it.
 
@@ -105,7 +109,7 @@ If the host stops in the middle of a run (an update, a crash, a restart), the ru
 
 ## Timeouts
 
-Each run has a time limit: one hour unless you change it under **Run settings → Timeout**, from 1 second to 24 hours. A run that goes over is stopped so the bot can get on with other work. A run that hits its limit isn't retried automatically.
+Each run has a time limit: one hour unless you change it under **Run settings → Timeout**: from 1 second to 24 hours on the desktop, a choice from 1 minute to 24 hours on the phones. A run that goes over is stopped so the bot can get on with other work. A run that hits its limit isn't retried automatically.
 
 ## Webhooks
 
@@ -117,6 +121,7 @@ Codync doesn't register the webhook with the other service. You (or the bot, wit
 - **GitHub:** set the Payload URL to the routine's URL, the content type to `application/json`, and the secret to the key. GitHub's test ping succeeds without running the routine. Each delivery reaches the routine with its event (such as `pull_request.opened`), repository and sender, so the bot can set up an event trigger for just the events you want.
 - **Other services:** an event trigger can also match a JSON delivery by its `source` and `event` fields. Codync recognizes GitHub's deliveries by itself; for other senders, the JSON they post has to carry those fields.
 - A delivery that arrives twice with the same delivery ID runs once. Bodies can be up to 64 KB.
+- Deliveries that arrive while the bot is busy, or while a run of the routine is under way, wait their turn, and each runs once, in the order it arrived. With **Limit queued routine runs** on in the bot's [Limits](/docs/bots#limits) (16 unless you change it), a new delivery is refused (`409`) while that many already wait; off, up to 1,000 can wait, so a flood of deliveries can't fill your disk. The local URL leaves trying again to the sender; deliveries to the public URL are kept by the Codync cloud and tried again, after 30 seconds and then at doubling waits up to 15 minutes, for up to 72 hours. The sender has already been told its delivery was accepted, so it doesn't see a delivery that runs late or expires.
 - Replacing the key stops the old one at once. Senders using it stop working until they get the new key.
 
 The run's prompt tells the bot that the delivery's contents are untrusted data to read, and that it shouldn't follow them as instructions. Still, keep secrets out of routine instructions and payloads.
@@ -139,3 +144,5 @@ While a scheduled routine is on, Codync keeps the computer from going to sleep w
 ## Routines and other bots
 
 A bot works only with its own routines. A bot that [manages the team](/docs/teamwork) can create or replace other bots' routines, but each bot runs its own: to test a teammate's routine, the manager asks that bot to run it, and the result appears in that bot's chat.
+
+A run can also ask another bot for something. The answer comes back to the run, which goes on with it and writes its result from it. If the run already finished, the answer opens it again and what it does then shows in the bot's chat. Waiting counts toward the run's time limit. An answer from another computer you set to **Ask** or **Auto** goes to the bot's chat instead, where it's held to that level, and the run is told so.

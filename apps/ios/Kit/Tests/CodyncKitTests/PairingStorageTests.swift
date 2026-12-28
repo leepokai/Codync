@@ -6,8 +6,8 @@ private let v = Vectors.shared
 
 private func link(_ overrides: [String: String?] = [:]) -> String {
     var q: [String: String?] = [
-        "v": "3", "name": "Kevin's Mac", "id": v.str("keys", "computerId"), "sk": v.str("keys", "hostSignPub"),
-        "bk": v.str("keys", "hostBoxPub"), "code": v.str("pairing", "code"),
+        "v": "4", "name": "Kevin's Mac", "id": v.str("keys", "computerId"), "sk": v.str("keys", "hostSignPub"),
+        "code": v.str("pairing", "code"),
         "urls": "http://192.168.1.5:19222,http://100.64.1.2:19222", "cloud": "https://codync-cloud-staging.example.workers.dev",
     ]
     for (k, value) in overrides { q[k] = value }
@@ -16,12 +16,13 @@ private func link(_ overrides: [String: String?] = [:]) -> String {
     return comps.string!
 }
 
-@Test func parsesPairingV3() throws {
+@Test func parsesPairingV4() throws {
     let p = try Pairing.parse(link())
     #expect(p.computer.id == v.str("keys", "computerId"))
     #expect(p.computer.name == "Kevin's Mac")
     #expect(p.computer.signKey == v.str("keys", "hostSignPub"))
-    #expect(p.computer.boxKey == v.str("keys", "hostBoxPub"))
+    // No mailbox key in the link: the first channel's hello pins it.
+    #expect(p.computer.boxKey == nil)
     #expect(p.computer.urls == ["http://192.168.1.5:19222", "http://100.64.1.2:19222"])
     #expect(p.computer.cloud?.absoluteString == "https://codync-cloud-staging.example.workers.dev")
     #expect(p.code == v.str("pairing", "code"))
@@ -43,10 +44,11 @@ private func link(_ overrides: [String: String?] = [:]) -> String {
 @Test func rejectsBadPairingLinks() {
     #expect(throws: Pairing.Problem.outdatedHost) { try Pairing.parse(link(["v": nil])) }
     #expect(throws: Pairing.Problem.outdatedHost) { try Pairing.parse(link(["v": "2"])) }
+    // A host before 2.58.1 (classical channel, a `bk` in its link) has to update before it pairs.
+    #expect(throws: Pairing.Problem.outdatedHost) { try Pairing.parse(link(["v": "3", "bk": v.str("keys", "hostSignPub")])) }
     #expect(throws: Pairing.Problem.invalid) { try Pairing.parse(link(["id": "AAAAAAAAAAAAAAAAAAAAAA"])) }
     #expect(throws: Pairing.Problem.invalid) { try Pairing.parse(link(["code": nil])) }
     #expect(throws: Pairing.Problem.invalid) { try Pairing.parse(link(["code": "short"])) }
-    #expect(throws: Pairing.Problem.invalid) { try Pairing.parse(link(["bk": nil])) }
     #expect(throws: Pairing.Problem.invalid) { try Pairing.parse(link(["cloud": "http://evil.example.com"])) }
     #expect(throws: Pairing.Problem.invalid) { try Pairing.parse(link(["urls": nil, "cloud": nil])) }
     #expect(throws: Pairing.Problem.notPairingLink) { try Pairing.parse("https://example.com") }

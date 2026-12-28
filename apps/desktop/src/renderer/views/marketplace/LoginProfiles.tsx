@@ -6,7 +6,7 @@ import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
 import { useStore } from '../../store/context'
-import { fill } from '../../lib/fill.ts'
+import { fill } from '@shared/fill'
 import { keyDetail } from '../../lib/login-profile-keys'
 import { useTr } from '../../lib/use-language'
 import { ErrorText, OptionRow, useBusyAction } from './pieces'
@@ -24,8 +24,12 @@ export interface OwnLogin {
  * key). Each can be named; others are added, signed in or given keys, and removed. Bots pick theirs in their
  * own settings. Any agent takes API keys; an account signs in with the agent's own CLI, so it needs that installed.
  */
-export function LoginProfiles({ backend, own, signIn, editKeys, signInNow, children }: {
+export function LoginProfiles({ backend, title = 'Login profiles', footer = 'A bot picks its login profile under Agent in its settings. Bots that pick none use the default one.', own, signIn, editKeys, signInNow, children }: {
   backend: Backend
+  /** The card's heading: the agent's name and logo where several agents' cards stand together. */
+  title?: ReactNode
+  /** The note under the card; none where the page says it once for every agent. */
+  footer?: string | null
   own: OwnLogin
   /** Opens the sign-in terminal for an account profile. */
   signIn: (loginProfile: string) => void
@@ -55,7 +59,7 @@ export function LoginProfiles({ backend, own, signIn, editKeys, signInNow, child
 
   const mine = backend.defaultLoginProfile
   return (
-    <CardSection title="Login profiles" footer="A bot picks its login profile under Agent in its settings. Bots that pick none use the default one.">
+    <CardSection title={title} footer={footer}>
       <LoginProfileLine
         name={mine?.name ?? tr('Default login profile')}
         label={mine?.label ?? null}
@@ -68,6 +72,7 @@ export function LoginProfiles({ backend, own, signIn, editKeys, signInNow, child
       {(backend.loginProfiles ?? []).map((profile) => (
         <LoginProfileLine
           key={profile.id}
+          id={profile.id}
           name={profile.name ?? tr('New login profile')}
           label={profile.label ?? null}
           detail={profile.kind === 'apiKey' ? keyDetail(profile).map((part) => tr(part)) : [
@@ -111,7 +116,9 @@ export function LoginProfiles({ backend, own, signIn, editKeys, signInNow, child
  * One login profile: its name, which the pencil turns into a field (Enter saves, Escape leaves it; an empty
  * name goes back to who it signs in), what's known of it, and its actions.
  */
-function LoginProfileLine({ name, label, detail, rename, children }: {
+function LoginProfileLine({ id, name, label, detail, rename, children }: {
+  /** The login profile's id (none for the default login), which the row carries as `data-login-profile`. */
+  id?: string
   name: string
   label: string | null
   detail: (string | null | undefined)[]
@@ -125,7 +132,7 @@ function LoginProfileLine({ name, label, detail, rename, children }: {
     if (typed.trim() !== (label ?? '')) rename(typed)
   }
   return (
-    <HStack gap={10} className="agent-step-row login-profile">
+    <HStack gap={10} className="agent-step-row login-profile" data-login-profile={id}>
       <VStack as="span" gap={2} grow>
         {editing ? (
           <input

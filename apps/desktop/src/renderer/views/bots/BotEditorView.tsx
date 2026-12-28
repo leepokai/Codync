@@ -1,32 +1,39 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fastModeRefusal, fastModeShown } from '@shared/fast-mode'
-import { restLine, restOf, withBackend } from '@shared/fallbacks'
-import { draftOf, type Bot, type BotDraft } from '@shared/models'
-import { MAX_AGENTS } from '@shared/work'
-import { AgentIcon } from '../../components/AgentIcon'
+import { BOT_LEVELS } from '@shared/alerts'
+import { restLine, restOf, threadsOptions, withBackend, withThreadBackend, withThreadSettings } from '@shared/fallbacks'
+import { draftOf, type Bot, type BotDraft, type CompactionThreshold } from '@shared/models'
 import { CharacterAvatar } from '../../components/Avatar'
-import { CardSection, DropdownMenu, IconButton, Pill, Spinner, Stepper, ValueRow } from '../../components/Controls'
+import { CardSection, ChoicePicker, DropdownMenu, IconButton, Pill, Spinner, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
+import { AnchoredPanel } from '../../components/Menu'
 import { ModalHeader, Sheet, SheetPage, useDismiss } from '../../components/Overlay'
-import { HStack } from '../../components/Stack'
+import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { controlReady } from '../../lib/screen-state'
+import { cacheSwitches } from '../../lib/compaction-options'
+import { computerUseImpossible, computerUseNote } from '../../lib/screen-capability'
 import { useStore } from '../../store/context'
 import { useAgentModels } from './agent-models'
-import { LoginProfileRow } from './LoginProfileRow'
-import { AgentModelPicker } from './AgentModelPicker'
-import { ApprovalRow } from './ApprovalRow'
-import { CompactionRow } from './CompactionRow'
-import { agentChoice, AgentStepBanner, FallbacksRow } from './Fallbacks'
+import { ModelPicker } from './ModelPicker'
+import { useModeMenu } from './mode-menu'
+import { loginSeats } from './seats'
+import { AgentStepBanner, FallbacksRow } from './Fallbacks'
+import { AgentStepRow } from './AgentStepRow'
 import { errorText, isValid, lastPathComponent, normalized, useFollowSaved, usePlugins, type Plugins } from './drafts'
 import { FormSheet } from '../marketplace/pieces'
 import { SkillSheet, type SkillRef } from '../marketplace/SkillSheet'
-import { AnchoredPanel, AutoTextArea, AvatarPicker, Field, SwitchRow } from './parts'
-import { NetworkSwitches } from './NetworkSwitches'
+import { AutoTextArea, AvatarPicker, Field, SwitchRow } from './parts'
 import { FolderPicker } from './FolderPicker'
+import { GitStateLine } from './GitStateLine'
+import { LimitsSection } from './Limits'
+import { HomeFolderRow, ProjectsRow, WorktreeModeRow } from './ProjectsRows'
+import { ProjectSettingsRows } from './ProjectSettingsRows'
+import { withProject } from './projects'
+import { SandboxSection } from './SandboxSection'
 import './bots.css'
 import { useTr } from '../../lib/use-language'
 import { CustomIconEditor } from './CustomIconEditor'
+import { OtherComputers } from '../chat/OtherComputers'
 
 
 /** Edit a bot in a modal: the settings form plus Close / Save. New bots start in `NewBotView`. */
@@ -46,7 +53,7 @@ export function BotEditorView({ draft: initial }: { draft: BotDraft }) {
     setSaving(true)
     setError(null)
     store
-      .save(normalized(draft))
+      .save(normalized(draft, initial.id ? store.bots.get(initial.id) : undefined))
       .then(dismiss)
       .catch((e: unknown) => setError(errorText(e)))
       .finally(() => setSaving(false))
@@ -86,7 +93,7 @@ export function BotSettingsPanel({ botId }: { botId: string }) {
     if (!draft || !bot || JSON.stringify(draft) === JSON.stringify(draftOf(bot)) || !isValid(draft)) return
     const timer = setTimeout(() => {
       store
-        .save(normalized(draft))
+        .save(normalized(draft, bot))
         .then(() => setError(null))
         .catch((e: unknown) => setError(errorText(e)))
     }, 600)
@@ -124,10 +131,9 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
   const [viewingSkill, setViewingSkill] = useState<SkillRef | null>(null)
   const avatarRef = useRef<HTMLButtonElement>(null)
   const set = <K extends keyof BotDraft>(key: K, value: BotDraft[K]) => onChange((d) => ({ ...d, [key]: value }))
-  // Options belong to one model.
-  const setModel = useCallback((model: string | null) => onChange((d) => (d.model === model ? d : { ...d, model, modelOptions: {} })), [onChange])
-  const setModelOptions = useCallback((modelOptions: Record<string, string>) => onChange((d) => ({ ...d, modelOptions })), [onChange])
-  const models = useAgentModels(draft.backend)
+  const setModel = useCallback((model: string | null, modelOptions: Record<string, string>) => onChange((d) => ({ ...d, model, modelOptions })), [onChange])
+  const models = useAgentModels(draft.backend, draft.loginProfile, draft.id)
+  const modes = useModeMenu(draft.mode ?? null, models, (mode) => set('mode', mode))
   const saved = draft.id ? (store.bots.get(draft.id) ?? null) : null
 
   const backends = store.hello?.backends ?? []
@@ -141,20 +147,34 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
     </Field>
   )
   const ownRest = saved ? restOf(saved, draft, Date.now()) : null
+  const fastShown = (draft.backend !== 'custom' && models.catalog?.fastMode) || draft.fastMode || (saved?.backend === draft.backend && fastModeShown(saved))
+  const refusal = saved ? fastModeRefusal(saved) : null
+  // Every agent's logins, then a custom command.
+  const seats = [
+    ...loginSeats({ backends, on: draft, tr, pick: (b, loginProfile) => onChange((d) => withBackend(d, { backend: b.id, loginProfile })) }),
+    { key: 'custom', backend: 'custom', name: tr('Custom command'), on: draft.backend === 'custom', pick: () => onChange((d) => withBackend(d, { backend: 'custom' })) },
+  ]
+  // Only where Codync summarizes the chat or the agent sends pings (its bot says), in the panel's footer as in the
+  // chat's; the cache switches as the draft has them (the bot's own; one its agent's config decides as the bot has it).
+  const switches = saved ? cacheSwitches({
+    ...saved, idleCompaction: draft.idleCompaction ?? saved.idleCompaction, cacheWarming: draft.cacheWarming ?? saved.cacheWarming,
+  }, (patch) => onChange((d) => ({ ...d, ...patch })), store.backendName(saved.backend)) : null
+  const compaction = saved && switches && (saved.compaction !== null || switches.warm) ? {
+    selection: saved.compaction === null ? null : (draft.compaction ?? saved.compaction), sizes: saved.compactionTokens, own: saved.agentCompactSize,
+    pick: (threshold: CompactionThreshold) => set('compaction', threshold), ...switches,
+  } : null
   const agent = (
-    <AgentModelPicker key="agent" backend={draft.backend} models={models} selection={draft.model}
-      onChange={setModel} options={draft.modelOptions ?? {}} onOptionsChange={setModelOptions}
-      agents={[...backends.map(agentChoice), { id: 'custom', label: 'Custom command', leading: <AgentIcon registry="custom" size={14} /> }]}
-      onAgentChange={(id) => onChange((d) => withBackend(d, id))} fast={draft.fastMode ?? false}
-      fastControl={((draft.backend !== 'custom' && models.catalog?.fastMode) || draft.fastMode || (saved?.backend === draft.backend && fastModeShown(saved))) ?
-        <SwitchRow title="Fast mode" detail={saved ? fastModeRefusal(saved) : null} on={draft.fastMode ?? false} onChange={(on) => set('fastMode', on)} /> : null}>
-      {ownRest && <Text size="caption" tone="secondary">{restLine(ownRest, Date.now())}</Text>}
+    <ModelPicker key="agent" trigger="row" backend={draft.backend} models={models} seats={seats}
+      model={{ id: draft.model ?? null, options: draft.modelOptions ?? {} }} set={(m) => setModel(m.id, m.options)}
+      fast={fastShown ? { on: draft.fastMode ?? false, set: (on) => set('fastMode', on) } : null} modes={modes}
+      compaction={compaction}>
+      {ownRest && <Text size="caption" tone="secondary">{tr(restLine(ownRest, Date.now()))}</Text>}
       {backend && !backend.available && <Text size="caption" tone="attention">{backend.installHint}</Text>}
-      {draft.backend === 'custom' && <input className="field-box bot-command" value={draft.command ?? ''} placeholder="ACP command, e.g. my-agent --acp" spellCheck={false} onChange={(e) => set('command', e.target.value || null)} />}
-    </AgentModelPicker>
+      {draft.backend === 'custom' && <input className="field-box bot-command" value={draft.command ?? ''} placeholder={tr('ACP command, e.g. my-agent --acp')} spellCheck={false} onChange={(e) => set('command', e.target.value || null)} />}
+      {fastShown && refusal ? <Text size="caption" tone="attention">{refusal}</Text> : null}
+      <Text size="caption" tone="secondary">{tr('Changing the model starts a new agent session. Chat history is kept.')}</Text>
+    </ModelPicker>
   )
-  // Its own row under the picker, as on the phones. CardSection gives every child a row, so null when the host has none.
-  const loginProfile = backend?.loginProfiles ? <LoginProfileRow key="login" backend={backend} loginProfile={draft.loginProfile ?? null} onChange={(id) => set('loginProfile', id)} /> : null
   // While the bot runs on a fallback, the Agent card starts with it.
   const step = saved?.agentStep ? <AgentStepBanner key="step" bot={saved} /> : null
   // Only from a host that has them (its bots say).
@@ -168,23 +188,53 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
       onChange={(on) => set('selfFallbacks', on)}
     />,
   ] : null
-  // Only where Codync summarizes the chat (its bot says): CardSection gives every child a row.
-  const compaction = saved && saved.compaction !== null ? <CompactionRow key="compaction" draft={draft} bot={saved} onChange={onChange} /> : null
+  // The threads' footer, as the chat's card has it, from a host that has it: their own once changed, else the chat's.
+  const threads = threadsOptions(draft)
+  const threadsFooter = saved && store.changesThreadOptions ? {
+    mode: threads.mode,
+    setMode: (mode: string) => set('threadMode', mode),
+    fastMode: threads.fastMode,
+    setFast: (on: boolean) => set('threadFastMode', on),
+    // The cache switches are the bot's, not its threads'.
+    compaction: compaction?.selection != null && threads.compaction !== null ? { ...compaction, idle: null, warm: null, selection: threads.compaction, pick: (threshold: CompactionThreshold) => set('threadCompaction', threshold) } : null,
+  } : undefined
+  // Thread settings, from a host that has them: its threads' agent and fallbacks show once it's on, in its row (one
+  // setting, no lines inside it).
+  const threadSettings = saved && saved.threadFallbacks !== null ? (
+    <VStack key="thread-settings" gap={16}>
+      <SwitchRow
+        title="Thread settings"
+        detail="Threads run on an agent, model and fallbacks of their own, apart from the chat's."
+        on={!!draft.threadAgent}
+        onChange={(on) => onChange((d) => withThreadSettings(d, on, backends))}
+      />
+      {draft.threadAgent ? <>
+        <AgentStepRow
+          title="Threads' agent"
+          agent={draft.threadAgent}
+          bot={saved}
+          set={(change) => onChange((d) => (d.threadAgent ? { ...d, threadAgent: { ...d.threadAgent, ...change } } : d))}
+          pick={(backend, loginProfile) => onChange((d) => withThreadBackend(d, { backend, loginProfile }))}
+          footer={threadsFooter}
+        />
+        <FallbacksRow threads draft={draft} bot={saved} onChange={onChange} />
+      </> : null}
+    </VStack>
+  ) : null
 
   return (
-    <div className="bot-form">
+    <div className="bot-form scroll-edges">
       <div className="bot-form-content">
-        <CardSection title="Instructions">{instructions}</CardSection>
-        <CardSection title="Agent">
+        <CardSection title="Instructions" fold="bot.instructions">{instructions}</CardSection>
+        <CardSection title="Agent" fold="bot.agent">
           {step}
           {agent}
-          {loginProfile}
           {fallbacks}
-          {compaction}
+          {threadSettings}
         </CardSection>
-        <CardSection title="Profile">
+        <CardSection title="Profile" fold="bot.profile">
           <ValueRow label="Avatar">
-            <button ref={avatarRef} className="avatar-button small" title="Edit Bot avatar" aria-label="Edit Bot avatar" onClick={() => setPickingAvatar((p) => !p)}>
+            <button ref={avatarRef} className="avatar-button small" title={tr('Edit Bot avatar')} aria-label={tr('Edit Bot avatar')} onClick={() => setPickingAvatar((p) => !p)}>
               <CharacterAvatar shape={draft.avatarShape} color={draft.avatarColor} size={24} customIcon={draft.id ? store.icons[`bot:${draft.id}`] : undefined} />
             </button>
             <AnchoredPanel open={pickingAvatar} onClose={() => setPickingAvatar(false)} anchor={avatarRef}>
@@ -195,70 +245,84 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
             </AnchoredPanel>
           </ValueRow>
           <Field label="Name">
-            <input className="field-box" value={draft.name} placeholder="Name" onChange={(e) => set('name', e.target.value)} />
+            <input className="field-box" value={draft.name} placeholder={tr('Name')} onChange={(e) => set('name', e.target.value)} />
           </Field>
           {/* Only a row when a bot made it: CardSection gives every child a row. */}
           {saved?.createdBy ? <CreatedBy bot={saved} creator={saved.createdBy} /> : null}
         </CardSection>
 
-        <CardSection title="Workspace">
+        <CardSection title="Workspace" fold="bot.workspace">
           <ValueRow label="Computer">
             <Text truncate>{store.hostName}</Text>
           </ValueRow>
-          <ValueRow
-            label="Workspace"
-            detail={
-              draft.cwd
-                ? 'This project is the default starting folder. The bot can work elsewhere when you ask.'
-                : 'This bot has its own space for files. It can work in other folders when you ask.'
-            }
-          >
-            <DropdownMenu
-              title={draft.cwd || tr('A persistent workspace allocated for this bot')}
-              items={() => [
-                { title: 'Personal workspace', selected: !draft.cwd, action: () => set('cwd', '') },
-                { title: 'Choose project folder…', selected: !!draft.cwd, action: () => setPickingFolder(true) },
-              ]}
-            >
-              <Pill outlined className="workspace-pill">
-                <Text truncate className="workspace-pill-label">{draft.cwd ? lastPathComponent(draft.cwd) : tr(`Personal`)}</Text>
-                <Icon name="chevron.down" size={10} weight="semibold" color="var(--secondary)" />
-              </Pill>
-            </DropdownMenu>
-          </ValueRow>
-          <ApprovalRow draft={draft} catalog={models.catalog} onChange={onChange} />
-          {/* Only from a host that has the box (its bots say). */}
-          {saved && saved.maxAgents !== null ? (
-            <ValueRow label="Agents at once">
-              <Stepper label="Agents at once" value={draft.maxAgents ?? saved.maxAgents} min={1} max={MAX_AGENTS} onChange={(count) => set('maxAgents', count)} />
-            </ValueRow>
-          ) : null}
-          {/* Only where it matters (the bot's folder is in a git repository), from a host that has it. */}
-          {saved?.gitRepo && saved.taskWorktrees !== null ? (
+          {/* A host whose bots have projects keeps each in its own folder, which a new bot gets once it's created. */}
+          {store.hasProjects ? [
+            saved ? <HomeFolderRow key="home" bot={saved} /> : null,
+            <ProjectsRow key="projects" draft={draft} bot={saved} sharesFolders={store.fillsWorktrees} onChange={onChange} onAdd={() => setPickingFolder(true)} />,
+            // The saved default project's agent settings, from a host that has them.
+            saved?.projectSettings ? <ProjectSettingsRows key="project-settings" bot={saved} settings={saved.projectSettings} /> : null,
+            // Under the list, only where it matters: a project in a git repository.
+            saved?.projectGitRepos.some(Boolean) ? <WorktreeModeRow key="worktrees" draft={draft} bot={saved} onChange={onChange} /> : null,
+          ] : (
+            <VStack gap={6}>
+              <ValueRow
+                label="Workspace"
+                detail={
+                  draft.cwd
+                    ? 'This project is the default starting folder. The bot can work elsewhere when you ask.'
+                    : 'This bot has its own space for files. It can work in other folders when you ask.'
+                }
+              >
+                <DropdownMenu
+                  title={draft.cwd || tr('A persistent workspace allocated for this bot')}
+                  items={() => [
+                    { title: 'Own folder', selected: !draft.cwd, action: () => set('cwd', '') },
+                    { title: 'Choose project folder…', selected: !!draft.cwd, action: () => setPickingFolder(true) },
+                  ]}
+                >
+                  <Pill outlined className="workspace-pill">
+                    <Text truncate className="workspace-pill-label">{draft.cwd ? lastPathComponent(draft.cwd) : tr('Own folder')}</Text>
+                    <Icon name="chevron.down" size={10} weight="semibold" color="var(--secondary)" />
+                  </Pill>
+                </DropdownMenu>
+              </ValueRow>
+              {/* Of the saved folder, from a host that says (one with worktrees). */}
+              {saved && saved.threadWorktrees !== null ? <GitStateLine bot={saved} /> : null}
+            </VStack>
+          )}
+          {/* Only where it matters (a project folder in a git repository: a bot's own folder keeps all its work in
+              one place), from a host that has it and no projects. */}
+          {!store.hasProjects && saved?.gitRepo && !saved.managedWorkspace && saved.threadWorktrees !== null ? (
             <SwitchRow
-              title="Worktree per agent"
-              detail="Agents that work at once in this repository each get their own branch."
-              on={draft.taskWorktrees ?? saved.taskWorktrees}
-              onChange={(on) => set('taskWorktrees', on)}
+              title="Worktree per thread"
+              detail="Threads that work at once in this repository each get their own branch."
+              on={draft.threadWorktrees ?? saved.threadWorktrees}
+              onChange={(on) => set('threadWorktrees', on)}
             />
           ) : null}
         </CardSection>
 
-        <CardSection title="Activity">
+        {saved?.sandbox ? <SandboxSection bot={saved} sandbox={saved.sandbox} /> : null}
+
+        {saved ? <LimitsSection draft={draft} saved={saved} set={set} /> : null}
+
+        <CardSection title="Activity" fold="bot.activity">
           <SwitchRow title="Notifications" detail="Get notified when this bot finishes or needs you" on={draft.notify ?? true} onChange={(on) => set('notify', on)} />
+          {(draft.notify ?? true) && store.notificationLevels ? (
+            <ValueRow label="Notification level">
+              <ChoicePicker
+                selection={draft.notificationLevel ?? 'follow'}
+                options={BOT_LEVELS}
+                onChange={(level) => set('notificationLevel', level === 'follow' ? null : level)}
+              />
+            </ValueRow>
+          ) : null}
           {store.screen && !inspector ? (
             <SwitchRow
               title="Use the computer"
-              detail={
-                !controlReady(store.screen)
-                  ? 'Let this bot use apps. On that computer, open Codync → Settings → Computer access to set up permissions first.'
-                  : store.screen.enabled
-                  ? 'Let this bot see the screen and use the mouse and keyboard. You can watch and take over from your phone.'
-                  : store.screen.computerUse
-                    ? 'Let this bot see the screen and use the mouse and keyboard.'
-                    : "Let this bot see the screen and use the mouse and keyboard. On that computer, open Codync → Settings → Computer access to set up permissions first."
-              }
+              detail={computerUseNote(store.screen, tr)}
               on={draft.computer ?? false}
+              disabled={!draft.computer && computerUseImpossible(store.screen)}
               onChange={(on) => set('computer', on)}
             />
           ) : null}
@@ -271,8 +335,27 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
               onChange={(on) => set('manageTeam', on)}
             />
           ) : null}
-          <NetworkSwitches draft={draft} set={set} />
+          {/* Each only where it applies: the computer is in a network, cloud assistants are on. */}
+          {draft.offeredToNetwork !== undefined && store.network?.joined ? (
+            <SwitchRow
+              title="Offered to the network"
+              detail="Bots on your other computers can see and message this bot."
+              on={draft.offeredToNetwork}
+              onChange={(on) => set('offeredToNetwork', on)}
+            />
+          ) : null}
+          {draft.reachableByAssistants !== undefined && store.network?.assistants ? (
+            <SwitchRow
+              title="Reachable by cloud assistants"
+              detail="ChatGPT or Claude in your Codync account can see and message this bot."
+              on={draft.reachableByAssistants}
+              onChange={(on) => set('reachableByAssistants', on)}
+            />
+          ) : null}
         </CardSection>
+        {/* Beside Use the computer, the other computers it may work on; in the inspector the Computer tab has them.
+            They change at once, on each computer, not with Save. */}
+        {saved && !inspector ? <OtherComputers bot={saved} /> : null}
 
         <PluginToggles
           title="Connectors"
@@ -299,9 +382,10 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
       </FormSheet>
       <Sheet open={pickingFolder} onClose={() => setPickingFolder(false)} width={460} height={520}>
         <FolderPicker
-          start={draft.cwd || store.hello?.home || null}
+          start={(store.hasProjects ? draft.projects?.at(-1) : draft.cwd) || store.hello?.home || null}
           onPick={(path) => {
-            set('cwd', path)
+            if (store.hasProjects) onChange((d) => withProject(d, path))
+            else set('cwd', path)
             setPickingFolder(false)
           }}
         />

@@ -1,13 +1,15 @@
-//! The theme, and how bots and states look: colors, glyphs, avatars.
+//! The theme, and how bots and states look: colors and glyphs (their faces: `avatar`).
 
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
 use std::sync::LazyLock;
 
-use super::super::app::{App, Bot, Mark};
+use super::super::app::{App, Mark};
 
 pub struct Theme {
     pub color: bool,
+    /// The ground and text colors the avatars mix their grey ink from (`avatar::dot_style`).
+    pub ground: u32,
+    pub ink: u32,
     pub text: Style,
     pub bold: Style,
     pub secondary: Style,
@@ -15,7 +17,11 @@ pub struct Theme {
     pub line: Style,
     pub amber: Style,
     pub red: Style,
+    /// The failed dot's soft coral red: not `red`, which error text and destructive actions keep.
+    pub dot_failed: Style,
     pub green: Style,
+    /// A merged pull request's number (GitHub's purple).
+    pub purple: Style,
     pub code: Style,
     pub code_block: Style,
     pub band: Style,
@@ -27,6 +33,13 @@ pub struct Theme {
     pub removed: Style,
     pub on_color: Color,
     pub shade: Color,
+}
+
+impl Theme {
+    /// A skill a `/<id>` names, drawn as one chip (the composer's and a sent message's).
+    pub fn chip(&self) -> Style {
+        self.btn.add_modifier(Modifier::BOLD)
+    }
 }
 
 pub(super) fn rgb(hex: u32) -> Color {
@@ -52,11 +65,14 @@ pub fn theme() -> &'static Theme {
 }
 
 fn build_theme(light: bool, color: bool, explicit: bool) -> Theme {
-    let s = if explicit { Style::default().bg(rgb(if light { 0xFFFFFF } else { 0x0A0A0A })) } else { Style::default() };
+    let ground = if light { 0xFF_FF_FF } else { 0x0A_0A_0A };
+    let s = if explicit { Style::default().bg(rgb(ground)) } else { Style::default() };
     if !color {
         let rev = s.add_modifier(Modifier::REVERSED);
         return Theme {
             color,
+            ground,
+            ink: 0,
             text: s,
             bold: s.add_modifier(Modifier::BOLD),
             secondary: s,
@@ -64,7 +80,9 @@ fn build_theme(light: bool, color: bool, explicit: bool) -> Theme {
             line: s.add_modifier(Modifier::DIM),
             amber: s.add_modifier(Modifier::BOLD),
             red: s.add_modifier(Modifier::BOLD),
+            dot_failed: s.add_modifier(Modifier::BOLD),
             green: s,
+            purple: s,
             code: s.add_modifier(Modifier::BOLD),
             code_block: s,
             band: s,
@@ -92,6 +110,8 @@ fn build_theme(light: bool, color: bool, explicit: bool) -> Theme {
     let fg = |h| s.fg(rgb(h));
     Theme {
         color,
+        ground,
+        ink: text,
         text: if explicit { fg(text) } else { s },
         bold: (if explicit { fg(text) } else { s }).add_modifier(Modifier::BOLD),
         secondary: fg(second),
@@ -99,7 +119,9 @@ fn build_theme(light: bool, color: bool, explicit: bool) -> Theme {
         line: fg(line),
         amber: fg(if light { 0xB8700A } else { 0xF0A030 }),
         red: fg(red),
+        dot_failed: fg(if light { 0xC4503E } else { 0xE07A66 }),
         green: fg(green),
+        purple: fg(if light { 0x8250DF } else { 0xA371F7 }),
         code: s.bg(rgb(band)),
         code_block: s.bg(rgb(band)),
         band: s.bg(rgb(band)),
@@ -115,7 +137,12 @@ fn build_theme(light: bool, color: bool, explicit: bool) -> Theme {
 }
 
 pub fn bot_color(name: &str) -> Color {
-    let hex = match name {
+    rgb(bot_hex(name))
+}
+
+/// A bot color's RGB, the apps' `AvatarPalette`.
+pub fn bot_hex(name: &str) -> u32 {
+    match name {
         "black" => 0x8A8A8A,
         "brown" => 0x936439,
         "red" => 0xFF263C,
@@ -127,13 +154,12 @@ pub fn bot_color(name: &str) -> Color {
         "magenta" => 0xFF309B,
         "gray" => 0x777777,
         _ => 0x1084FE,
-    };
-    rgb(hex)
+    }
 }
 
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
-pub(super) fn spin(app: &App) -> &'static str {
+pub(in crate::tui) fn spin(app: &App) -> &'static str {
     SPINNER[usize::try_from(app.frame % 10).unwrap_or(0)]
 }
 
@@ -146,52 +172,6 @@ pub fn glyph(app: &App, m: Mark) -> (&'static str, Style) {
         Mark::Idle => ("○", t.dim),
         Mark::Error => ("×", t.red),
     }
-}
-
-pub(super) fn avatar(app: &App, b: &Bot) -> Line<'static> {
-    let t = theme();
-    if b.group {
-        // A group: its first two bots, like the apps' avatar stack.
-        let mut v: Vec<Span<'static>> = b.members.iter().take(2).map(|m| person(app, m)).collect();
-        v.resize(2, Span::raw(" "));
-        return Line::from(v);
-    }
-    Line::from(if t.color {
-        Span::styled("••", Style::default().fg(t.on_color).bg(bot_color(&b.color)).add_modifier(Modifier::BOLD))
-    } else {
-        Span::styled("[]", t.bold)
-    })
-}
-
-/// One cell for a bot id (its initial on its color) or `"user"` (Y), as in a group's avatar stack.
-pub(super) fn person(app: &App, id: &str) -> Span<'static> {
-    let t = theme();
-    if id == "user" {
-        return Span::styled("Y", t.text.patch(t.btn).add_modifier(Modifier::BOLD));
-    }
-    let Some(b) = app.bots.get(id) else { return Span::styled("?", t.dim) };
-    let initial: String = b.name.chars().next().map_or_else(|| "?".into(), |c| c.to_uppercase().collect());
-    let style = if t.color {
-        Style::default().fg(t.on_color).bg(bot_color(&b.color)).add_modifier(Modifier::BOLD)
-    } else {
-        t.bold
-    };
-    Span::styled(initial, style)
-}
-
-pub const FACE: [&str; 7] = [
-    "⠀⣤⣿⣿⣿⣿⣿⣿⣿⣿⣿⣤⠀",
-    "⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿",
-    "⣿⣿⣿⣿⠀⣿⣿⣿⠀⣿⣿⣿⣿",
-    "⣿⣿⣿⣿⣤⣿⣿⣿⣤⣿⣿⣿⣿",
-    "⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿",
-    "⠛⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠛",
-    "⠀⠀⠛⠛⠛⠛⠛⠛⠛⠛⠛⠀⠀",
-];
-
-pub(super) fn face_style(color: &str) -> Style {
-    let t = theme();
-    if t.color { Style::default().fg(bot_color(color)) } else { t.text }
 }
 
 #[cfg(test)]

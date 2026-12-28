@@ -230,12 +230,15 @@ import Testing
         BotStore(computer: saved, storage: storage) { _ in FakeRemote(.ready(.direct)) }
     }
     defer { account.retire() }
-    account.setNotifications(saved.id, false)
-    #expect(storage.computers.first?.notifications == false)
-    #expect(account.store(for: saved.id)?.computer.notifications == false)
-    account.setNotifications(saved.id, true)
-    #expect(storage.computers.first?.notifications == nil)
-    #expect(account.store(for: saved.id)?.computer.notifications == nil)
+    account.setNotificationLevel(saved.id, .off)
+    #expect(storage.computers.first?.notificationLevel == .off)
+    #expect(account.store(for: saved.id)?.computer.notificationLevel == .off)
+    account.setNotificationLevel(saved.id, .all)
+    #expect(storage.computers.first?.notificationLevel == .all)
+    #expect(account.store(for: saved.id)?.computer.notificationLevel == .all)
+    account.setNotificationLevel(saved.id, .important)
+    #expect(storage.computers.first?.notificationLevel == nil)
+    #expect(account.store(for: saved.id)?.computer.notificationLevel == nil)
 }
 
 
@@ -349,6 +352,39 @@ func helloJSON(version: String, minApp: String? = nil, backends: String = "[]", 
     #expect(await until { store.mismatch == nil })
     #expect(await until { await fake.subscribed })
     #expect(store.hostVersion == HostVersion(version: VersionMismatch.minHost, minApp: "2.3.0"))
+}
+
+/// A computer that refused this app's handshake shows the update notice, not a connection problem, and syncs once
+/// it's updated.
+@MainActor @Test func aRefusedHandshakeShowsTheUpdateNoticeUntilTheComputerConnects() async throws {
+    let (storage, suite) = context()
+    defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let refused = VersionMismatch.updateHost(version: nil, minimum: VersionMismatch.minHost)
+    let fake = FakeRemote(.refused(refused))
+    await fake.setHello(helloJSON(version: VersionMismatch.minHost))
+    let store = BotStore(computer: randomComputer("Mac"), storage: storage, appVersion: VersionMismatch.minHost) { _ in fake }
+    defer { store.retire() }
+    store.setActive(true)
+    #expect(await until { store.mismatch == refused })
+    #expect(!store.isUnreachable && !store.canReconnect)
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(await !fake.subscribed)
+    // Updated, it lets this app in.
+    await fake.set(.ready(.relay))
+    #expect(await until { store.mismatch == nil })
+    #expect(await until { await fake.subscribed })
+}
+
+/// This app too old for a computer: the notice asks to update this app.
+@MainActor @Test func aHandshakeRefusedForThisAppAsksToUpdateIt() async throws {
+    let (storage, suite) = context()
+    defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let fake = FakeRemote(.refused(.updateApp(minimum: "3.0.0")))
+    let store = BotStore(computer: randomComputer("Mac"), storage: storage, appVersion: VersionMismatch.minHost) { _ in fake }
+    defer { store.retire() }
+    store.setActive(true)
+    #expect(await until { store.mismatch == .updateApp(minimum: "3.0.0") })
+    #expect(await until { if case .offline = store.connection { true } else { false } })
 }
 
 @MainActor @Test func unreadableHelloStillSaysWhichSideToUpdate() async throws {
@@ -470,6 +506,7 @@ func helloJSON(version: String, minApp: String? = nil, backends: String = "[]", 
     #expect(store.chat("dex").map(\.id) == ["notice", "local-pending"])
     #expect(store.chat("dex").last?.data.text == "My unsent message")
     store.saveCache()
+    BackgroundWrite.flush()
     let bytes = try Data(contentsOf: url)
     let cache = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
     #expect(cache["rev"] as? Int == 77)
@@ -491,11 +528,11 @@ private func writeStaleCache(for computer: Computer, in storage: SharedStore.Con
 /// An update of the app or the host catches up from the cache's rev while the mirror format and the host's store
 /// schema (its version, on a host that sends none) stay; a change of either fetches everything again.
 @MainActor @Test(arguments: [
-    ("1:schema 8", #""schema":8,"#, Int64(77)),
-    ("1:schema 8", #""schema":9,"#, Int64(0)),
-    ("1:3.0.0", "", Int64(77)),
-    ("1:2.9.0", "", Int64(0)),
-    ("0:schema 8", #""schema":8,"#, Int64(0)),
+    ("\(BotStore.mirrorFormat):schema 8", #""schema":8,"#, Int64(77)),
+    ("\(BotStore.mirrorFormat):schema 8", #""schema":9,"#, Int64(0)),
+    ("\(BotStore.mirrorFormat):3.0.0", "", Int64(77)),
+    ("\(BotStore.mirrorFormat):2.9.0", "", Int64(0)),
+    ("\(BotStore.mirrorFormat - 1):schema 8", #""schema":8,"#, Int64(0)),
 ])
 func anUpdateKeepsTheCursorUnderTheSameSyncStamp(stamp: String, schema: String, since: Int64) async throws {
     let (storage, suite) = context()
@@ -546,6 +583,7 @@ func anUpdateKeepsTheCursorUnderTheSameSyncStamp(stamp: String, schema: String, 
     defer { store.retire() }
     func savedStamp() throws -> String? {
         store.saveCache()
+        BackgroundWrite.flush()
         return try (JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])?["stamp"] as? String
     }
     store.setActive(true)
@@ -563,7 +601,7 @@ func anUpdateKeepsTheCursorUnderTheSameSyncStamp(stamp: String, schema: String, 
     // A host before 2.32.0 doesn't say how long its catch-up is: the held entries go at its hello.
     await fake.emit(#"{"type":"hello","hostId":"h1","rev":80}"#)
     #expect(await until { store.chat("b1").map(\.id) == ["local-unsent"] })
-    #expect(try savedStamp() == "1:3.0.0")
+    #expect(try savedStamp() == "\(BotStore.mirrorFormat):3.0.0")
 }
 
 /// An unreadable event fetches everything again; the stream it ended doesn't finish that refetch.

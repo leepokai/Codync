@@ -24,3 +24,20 @@ import Testing
     #expect(data.decision == nil)
     #expect(data.choices == nil)
 }
+
+@Test func aCardAnsweredForTheUserSaysSo() throws {
+    let decode = { (json: String) in try JSONDecoder().decode(EntryData.self, from: Data(json.utf8)) }
+    let forUser = try decode(#"{"decision":true,"status":"answered","selected":"B","forUser":{"message":"m1"}}"#)
+    #expect(forUser.decisionOutcome == "B · \(L10n.tr("Answered for you"))")
+    let pressed = try decode(#"{"decision":true,"status":"answered","selected":"B"}"#)
+    #expect(pressed.decisionOutcome == "B")
+}
+
+/// The last host's card, whose question the agent asked again after a restart, points to its new card.
+@Test func aCardAskedAgainAfterARestartSaysSo() throws {
+    let decode = { (json: String) in try JSONDecoder().decode(EntryData.self, from: Data(json.utf8)) }
+    let again = try decode(#"{"decision":true,"status":"expired","askedAgain":true}"#)
+    #expect(again.decisionOutcome == L10n.tr("Asked again below"))
+    let expired = try decode(#"{"decision":true,"status":"expired"}"#)
+    #expect(expired.decisionOutcome == L10n.tr("No answer — the bot moved on"))
+}

@@ -1,0 +1,71 @@
+name: Final run
+
+# Whether a slow workflow (desktop-e2e.yml, android-e2e.yml, agent-upstream.yml, and host.yml's whole test suite) runs
+# its jobs now, called first by each: the outer loop of docs/guides/pr-loops.md. A pull request into dev from a branch
+# of this repository runs them only on its final run, the `labeled` event of the label ready-to-merge, which
+# `tools/pr-gate.py --final` adds once the gate says the inner loop is done (final_due: every check, review and
+# finding settled on the head). Any other event of such a pull request (a push, opened, reopened) defers them: it
+# leaves a pending commit status `final run: <workflow>` on its head, which holds the gate (pr-gate.py's `deferred`),
+# and takes the label off, so a new head never inherits an older one's final run and the next final run is a new
+# `labeled` event. The final run sets the status to success before its jobs start; a failing job then fails the gate as
+# any check does. A run for another label is skipped (so are its callers' jobs). Every other event (release pull
+# requests into main, pushes, the nightly, manual runs) and a fork's pull request (whose token can't post a status) run
+# in full, as before.
+on:
+  workflow_call:
+    outputs:
+      run:
+        description: "'true' when the calling workflow runs its jobs now, 'false' when they wait for the final run."
+        value: ${{ jobs.decide.outputs.run }}
+
+permissions: {}
+
+jobs:
+  decide:
+    if: github.event.action != 'labeled' || github.event.label.name == 'ready-to-merge'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+      pull-requests: write
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFERRABLE: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository }}
+          FINAL: ${{ github.event.action == 'labeled' }}
+          LABELED: ${{ contains(github.event.pull_request.labels.*.name, 'ready-to-merge') }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          # github.workflow is the calling workflow's name in a called one.
+          CONTEXT: "final run: ${{ github.workflow }}"
+          REPO: ${{ github.repository }}
+          SERVER: ${{ github.server_url }}
+          RUN: ${{ github.run_id }}
+        run: |
+          run=true
+          if [ "$DEFERRABLE" = true ]; then
+            if [ "$FINAL" = true ]; then
+              state=success description="Final run: the jobs run in full"
+            else
+              run=false state=pending description="Deferred to the final run (label ready-to-merge)"
+              # A new head starts back in the inner loop. Each deferring workflow tries; the first one takes it off.
+              if [ "$LABELED" = true ]; then
+                gh api -X DELETE "repos/$REPO/issues/$PR/labels/ready-to-merge" > /dev/null 2>&1 || true
+              fi
+            fi
+            # A token that can't post (a Dependabot pull request's is read-only) runs the jobs now: a deferral nobody
+            # sees would let the gate pass without them.
+            # The run's link: the gate needs a job of this very run to have succeeded (pr-gate.py's skipped_final()).
+            if ! gh api -X POST "repos/$REPO/statuses/$SHA" -f state="$state" -f context="$CONTEXT" \
+                -f description="$description" -f target_url="$SERVER/$REPO/actions/runs/$RUN" > /dev/null; then
+              echo "::warning::Could not post the final-run status; running the jobs now"
+              run=true
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [ "$run" = false ]; then
+            echo "Deferred to the pull request's final run (label \`ready-to-merge\`): docs/guides/pr-loops.md" >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -1,6 +1,12 @@
 package com.codync.android.core
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Serializable
@@ -8,25 +14,44 @@ data class Computer(
     val id: String,
     val name: String,
     val signKey: String,
+    /** The X-Wing mailbox key, pinned only from the computer's own `hello` over the channel (remote-relay §3.3). */
     val boxKey: String? = null,
     val urls: List<String> = emptyList(),
     val cloud: String? = null,
     val route: ConnectionRoute = ConnectionRoute.Automatic,
     /** The badge color picked on this phone (an `AvatarPalette` id). */
     val color: String? = null,
-    /** Whether this computer sends push alerts to this phone, switched on its card. */
-    val notifications: Boolean = true,
+    /** How much this computer pushes to this phone, picked on its card. */
+    val notificationLevel: NotificationLevel = NotificationLevel.Important,
 ) {
     /** Keeps what this phone picked (color, route, push) over a newer copy from pairing or the account (iOS `keepDevicePicks`). */
     fun keepingDevicePicks(previous: Computer?): Computer =
-        previous?.let { copy(color = it.color, route = it.route, notifications = it.notifications) } ?: this
+        previous?.let { copy(color = it.color, route = it.route, notificationLevel = it.notificationLevel) } ?: this
+
+    /**
+     * [boxKey]'s bytes (iOS `mailboxKey`); null until the computer's `hello` gave an X-Wing one, when nothing can wait in
+     * the relay's mailbox for it.
+     */
+    val pinnedBoxKey: ByteArray? get() = boxKey?.let { runCatching { it.decodeBase64Url(XWing.PUBLIC_SIZE) }.getOrNull() }
+
+    /** Saved with a key mailboxes can't seal to any more (a classical X25519 one): unpinned until the next `hello`. */
+    fun withoutStaleBoxKey(): Computer = if (boxKey != null && pinnedBoxKey == null) copy(boxKey = null) else this
 
     fun validate() {
         require(RelayCrypto.computerId(signKey.decodeBase64Url(32)) == id) { "This computer's identity changed. Pair it again." }
-        boxKey?.decodeBase64Url(32)
+        boxKey?.decodeBase64Url(XWing.PUBLIC_SIZE)
         require(urls.size <= MAX_URLS && urls.all(::isDirectUrl)) { "Invalid computer address" }
         require(cloud == null || isCloudUrl(cloud)) { "Invalid cloud address" }
     }
+}
+
+private val SavedJson = Json { ignoreUnknownKeys = true }
+
+/** The saved `computers.json`. A push switch from before levels stays off when it was off; on was never written. */
+fun decodeComputers(text: String): List<Computer> = SavedJson.parseToJsonElement(text).jsonArray.map { entry ->
+    val computer = SavedJson.decodeFromJsonElement<Computer>(entry)
+    if (entry.jsonObject["notifications"]?.jsonPrimitive?.booleanOrNull == false) computer.copy(notificationLevel = NotificationLevel.Off)
+    else computer
 }
 
 /** The computer Usage follows, in the app and its widget: the last active one while it's still here, else the first. */

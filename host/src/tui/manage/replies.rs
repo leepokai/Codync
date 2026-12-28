@@ -3,9 +3,10 @@
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-use super::super::app::{After, AgentModel, App, Entry, Overlay, Toggle, rename_fold};
+use super::super::app::{After, AgentModel, App, BotWork, Entry, ModelKey, Overlay, Toggle, rename_fold};
 use super::super::l10n::tr;
 use super::{Market, MemoryMode, Reply, Shell, open_browser, s};
+use crate::analytics::reported::{ConnectFailure, ConnectOutcome, ConnectorFrom, Reported};
 
 impl App {
     pub(in crate::tui) fn on_sheet_reply(&mut self, r: Reply, res: Result<Value, String>) {
@@ -25,6 +26,16 @@ impl App {
                         m.show(v.clone());
                         m.busy = false;
                         m.error = None;
+                    }
+                }
+                self.fetch_main_memory(&bot);
+            }
+            Reply::MemoryMain(bot) => {
+                for o in &mut self.overlays {
+                    if let Overlay::Memory(m) = o
+                        && m.bot == bot
+                    {
+                        m.main[usize::from(v["shared"] == true)] = Some(v.clone());
                     }
                 }
             }
@@ -49,6 +60,10 @@ impl App {
                     }
                 }
             }
+            Reply::MemoryEdited(bot) => self.memory_edited(&bot, &v),
+            Reply::MemoryNote(bot) => self.memory_note_fetched(&bot, &v),
+            Reply::MemoryImportSources(bot) => self.import_sources(&bot, &v),
+            Reply::MemoryImported(bot) => self.memory_imported(&bot, &v),
             Reply::SkillDetails(id) => {
                 for o in &mut self.overlays {
                     if let Overlay::Skill(s) = o
@@ -58,38 +73,35 @@ impl App {
                     }
                 }
             }
+            Reply::ConnectorDetails(id, check) => self.connector_loaded(&id, check, Ok(&v)),
+            Reply::ConnectorKeysSaved(id) => {
+                self.fields_saved(v, "Saved");
+                self.connector_keys_saved(&id);
+            }
             Reply::CallEntries(call) => {
                 self.call_entries.insert(call, entries_of(&v));
             }
-            Reply::TaskEntries(task) => self.task_fetched(&task, Ok(&v)),
+            Reply::ThreadEntries(thread) => self.thread_fetched(&thread, Ok(&v)),
+            Reply::Plan(task) => self.plan_read(&task, Ok(&v)),
+            Reply::ThreadSent(task) => self.thread_sent(&task, Ok(())),
             Reply::DevServerLogs(id) => {
                 let text = v["text"].as_str().unwrap_or_default().to_owned();
                 self.dev_server_logs(&id, Ok(text));
             }
-            Reply::BotChat { bot, peer } => {
-                let entries = entries_of(&v);
-                for o in &mut self.overlays {
-                    if let Overlay::BotChat(c) = o
-                        && c.bot == bot
-                        && c.peer == peer
-                    {
-                        c.fetched = Some(entries.clone());
-                    }
-                }
-            }
+            Reply::Workflow(reply) => self.workflow_reply(reply, &v),
             Reply::Routines(bot) => {
                 if v["routines"].is_array() {
-                    let (work, max_agents) = self.bots.get(&bot).map_or((&[][..], None), |b| (&b.work, b.max_agents));
+                    let w = BotWork::of(self.bots.get(&bot));
                     for o in &mut self.overlays {
                         if let Overlay::Details(l) = o
                             && l.bot == bot
                         {
                             // Follow-ups come and go with no key pressed: the cursor stays on the row it picked.
-                            let picked = l.picked(work, max_agents).map(|row| row.id().to_owned());
-                            l.items = Some(v["routines"].as_array().cloned().unwrap_or_default());
+                            let picked = l.picked(w).map(|row| row.id().to_owned());
+                            l.routines = Some(v["routines"].as_array().cloned().unwrap_or_default());
                             l.follow_ups = v["followUps"].as_array().cloned().unwrap_or_default();
                             l.runs = v["runs"].as_array().cloned().unwrap_or_default();
-                            l.keep_cursor(picked.as_deref(), work, max_agents);
+                            l.keep_cursor(picked.as_deref(), w);
                         }
                     }
                 } else {
@@ -97,7 +109,12 @@ impl App {
                     self.sheet("routines", json!({"botId": bot}), Reply::Routines(bot.clone()));
                 }
             }
+            Reply::OlderThreads(bot, asked) => self.older_threads(&bot, asked, Some(&v)),
+            Reply::FindThread { bot, task, asked } => self.thread_looked_for(&bot, &task, asked, &v),
             Reply::Library(bot) => self.library_loaded(&bot, v["items"].as_array().map_or(&[], Vec::as_slice)),
+            Reply::BotComputers(bot) => self.bot_computers_listed(&bot, Ok(&v)),
+            Reply::RemoteBrowse { bot, computer } => self.remote_browsed(&bot, &computer, Ok(&v)),
+            Reply::RemoteJobStopped(bot) => self.remote_job_stopped(&bot, Ok(())),
             Reply::Gear(backend) => {
                 let lists = super::gear::GearLists {
                     skills: super::gear::items(&v["skills"]),
@@ -111,6 +128,17 @@ impl App {
                     {
                         gear.lists = Some(lists.clone());
                         gear.failed = false;
+                    }
+                }
+            }
+            Reply::Mcp(backend, login, ask_id) => {
+                for overlay in &mut self.overlays {
+                    if let Overlay::Gear(gear) = overlay
+                        && gear.backend == backend
+                        && gear.login() == login.as_deref()
+                        && gear.ask_id == ask_id
+                    {
+                        gear.mcp = super::Mcp::parse(&v);
                     }
                 }
             }
@@ -178,32 +206,31 @@ impl App {
             }
             Reply::LoginKeys(backend) => self.login_keys_saved(&backend, &v),
             Reply::ShellVariables(login_profile) => self.shell_variables(&login_profile, Ok(&v)),
-            Reply::Setup(login_profile) => {
+            Reply::Setup { login_profile, install } => {
                 let Some(id) = v["term"].as_str() else { return };
                 let backend = match self.overlays.last() {
                     Some(Overlay::Agent(a)) => a.backend.clone(),
                     _ => String::new(),
                 };
                 let input = self.client.spawn_term(id.to_owned(), self.tx.clone());
+                // Said once over the output: leaving doesn't stop an install.
+                let out = if install {
+                    let note = tr("Runs on this computer on its own: ^] goes back to Codync and it keeps going.");
+                    format!("\x1b[2m{note}\x1b[0m\r\n").into_bytes()
+                } else {
+                    vec![]
+                };
                 self.shell =
-                    Some(Shell { id: id.to_owned(), input, backend, login_profile, exited: None, out: vec![] });
+                    Some(Shell { id: id.to_owned(), input, backend, login_profile, install, exited: None, out });
             }
-            Reply::FieldsSaved => {
-                if let Some(i) = self.overlays.iter().rposition(|o| matches!(o, Overlay::Fields(_))) {
-                    self.overlays.truncate(i);
-                }
-                // A renamed login profile comes back with the agents.
-                if let Some(agents) = v["backends"].as_array() {
-                    self.backends.clone_from(agents);
-                }
-                if let Some(Overlay::Agent(a)) = self.overlays.last_mut()
-                    && v.get("signedIn").is_some()
-                {
-                    a.auth = Some(v);
-                    a.busy = false;
-                }
-                self.flash("Saved");
-                self.refresh_sheets();
+            Reply::FieldsSaved => self.fields_saved(v, "Saved"),
+            Reply::ConnectorInstalled => {
+                self.connect_finished(ConnectOutcome::Connected, None);
+                self.fields_saved(v, "Connected");
+            }
+            Reply::ThreadRenamed { bot, task, title } => {
+                self.retitle_older(&bot, &task, &title);
+                self.on_sheet_reply(Reply::FieldsSaved, Ok(v));
             }
             Reply::SectionRenamed { from, to } => {
                 rename_fold(&mut self.folded, &from, to.as_deref());
@@ -232,32 +259,9 @@ impl App {
                     });
                 }
             }
-            Reply::Models(backend) => {
-                let mut list: Vec<_> =
-                    v["models"].as_array().into_iter().flatten().filter_map(AgentModel::parse).collect();
-                if v["defaultModelOptions"] == true
-                    && let Some(default) = v["models"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .find(|m| m["id"] == v["currentModelId"])
-                        .and_then(AgentModel::parse)
-                {
-                    list.insert(
-                        0,
-                        AgentModel {
-                            id: String::new(),
-                            name: "Default".into(),
-                            options: default.options,
-                            options_error: default.options_error,
-                        },
-                    );
-                }
-                if v["fastMode"] == true {
-                    self.fast_mode.insert(backend.clone());
-                }
-                self.modes.insert(backend.clone(), crate::tui::app::parse_modes(&v));
-                self.models.insert(backend, Some(list));
+            Reply::Models(key) => self.keep_models(key, &v),
+            Reply::ScopedModes(key) => {
+                self.scoped_modes.insert(key, Some(crate::tui::app::parse_modes(&v)));
             }
             Reply::Downloaded => {
                 let paths: Vec<String> =
@@ -273,10 +277,69 @@ impl App {
         }
     }
 
+    /// An agent login's model list (`agentModels`, or a `models` event's), its Fast mode and modes.
+    pub(in crate::tui) fn keep_models(&mut self, key: ModelKey, v: &Value) {
+        let mut list: Vec<_> = v["models"].as_array().into_iter().flatten().filter_map(AgentModel::parse).collect();
+        if v["defaultModelOptions"] == true
+            && let Some(default) = v["models"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|m| m["id"] == v["currentModelId"])
+                .and_then(AgentModel::parse)
+        {
+            list.insert(
+                0,
+                AgentModel {
+                    id: String::new(),
+                    name: "Default".into(),
+                    options: default.options,
+                    options_error: default.options_error,
+                },
+            );
+        }
+        if v["fastMode"] == true {
+            self.fast_mode.insert(key.clone());
+        } else {
+            self.fast_mode.remove(&key);
+        }
+        self.modes.insert(key.clone(), crate::tui::app::parse_modes(v));
+        self.models.insert(key, Some(list));
+    }
+
+    /// A Fields sheet's call went through: the sheet closes and `note` flashes.
+    fn fields_saved(&mut self, v: Value, note: &str) {
+        if let Some(i) = self.overlays.iter().rposition(|o| matches!(o, Overlay::Fields(_))) {
+            self.overlays.truncate(i);
+        }
+        // A renamed login profile comes back with the agents.
+        if let Some(agents) = v["backends"].as_array() {
+            self.backends.clone_from(agents);
+        }
+        if let Some(Overlay::Agent(a)) = self.overlays.last_mut()
+            && v.get("signedIn").is_some()
+        {
+            a.auth = Some(v);
+            a.busy = false;
+        }
+        self.flash(note);
+        self.refresh_sheets();
+    }
+
+    /// `connector_connect_finished` for a connector form's Connect (the terminal UI has only the Extensions one).
+    fn connect_finished(&mut self, outcome: ConnectOutcome, error: Option<ConnectFailure>) {
+        self.track(Reported::ConnectorConnectFinished { from: ConnectorFrom::Extensions, outcome, error });
+    }
+
     fn sheet_error(&mut self, r: &Reply, e: String) {
         match r {
-            Reply::Models(backend) => {
-                self.models.insert(backend.clone(), Some(vec![]));
+            // The page keeps what it has; the next try comes when the page opens again.
+            Reply::OlderThreads(bot, asked) => self.older_threads(bot, *asked, None),
+            Reply::Models(key) => {
+                self.models.insert(key.clone(), Some(vec![]));
+            }
+            Reply::ScopedModes(key) => {
+                self.scoped_modes.remove(key);
             }
             Reply::RoutineSaved => {
                 if let Some(Overlay::Routine(f)) = self.overlays.last_mut() {
@@ -284,13 +347,25 @@ impl App {
                     f.error = Some(e);
                 }
             }
-            Reply::FieldsSaved | Reply::SectionRenamed { .. } => match self.overlays.last_mut() {
-                Some(Overlay::Fields(f)) => {
-                    f.saving = false;
-                    f.error = Some(e);
+            Reply::ConnectorInstalled => {
+                self.connect_finished(ConnectOutcome::Failed, Some(ConnectFailure::Install));
+                self.sheet_error(&Reply::FieldsSaved, e);
+            }
+            Reply::ConnectorDetails(id, check) => self.connector_loaded(id, *check, Err(&e)),
+            // The keys are saved even when the check after them fails: the form says why, the page checks again.
+            Reply::ConnectorKeysSaved(id) => {
+                self.connector_keys_saved(id);
+                self.sheet_error(&Reply::FieldsSaved, e);
+            }
+            Reply::FieldsSaved | Reply::SectionRenamed { .. } | Reply::ThreadRenamed { .. } => {
+                match self.overlays.last_mut() {
+                    Some(Overlay::Fields(f)) => {
+                        f.saving = false;
+                        f.error = Some(e);
+                    }
+                    _ => self.flash(&e),
                 }
-                _ => self.flash(&e),
-            },
+            }
             Reply::LoginKeys(_) => self.login_keys_failed(e),
             Reply::ShellVariables(login_profile) => self.shell_variables(login_profile, Err(e)),
             Reply::Auth(backend) | Reply::LoginProfiles(backend) | Reply::LoginProfileAdded(backend) => {
@@ -326,19 +401,10 @@ impl App {
                 self.unfolded.retain(|id| !lines.contains(id));
                 self.flash(&e);
             }
-            Reply::TaskEntries(task) => self.task_fetched(task, Err(e)),
+            Reply::ThreadEntries(thread) => self.thread_fetched(thread, Err(e)),
+            Reply::Plan(task) => self.plan_read(task, Err(&e)),
+            Reply::ThreadSent(task) => self.thread_sent(task, Err(e)),
             Reply::DevServerLogs(id) => self.dev_server_logs(id, Err(e)),
-            Reply::BotChat { bot, peer } => {
-                for o in &mut self.overlays {
-                    if let Overlay::BotChat(c) = o
-                        && c.bot == *bot
-                        && c.peer == *peer
-                    {
-                        c.fetched.get_or_insert_with(Vec::new);
-                    }
-                }
-                self.flash(&e);
-            }
             Reply::SkillDetails(id) => {
                 for o in &mut self.overlays {
                     if let Overlay::Skill(s) = o
@@ -348,6 +414,9 @@ impl App {
                     }
                 }
             }
+            Reply::BotComputers(bot) => self.bot_computers_listed(bot, Err(&e)),
+            Reply::RemoteBrowse { bot, computer } => self.remote_browsed(bot, computer, Err(&e)),
+            Reply::RemoteJobStopped(bot) => self.remote_job_stopped(bot, Err(e)),
             Reply::Library(bot) => {
                 for o in &mut self.overlays {
                     if let Overlay::Library(l) = o
@@ -374,7 +443,29 @@ impl App {
                 }
                 self.flash(&e);
             }
-            Reply::Memory(_) | Reply::MemorySaved(_) | Reply::MemoryFile(_) | Reply::Routines(_) => {
+            Reply::Mcp(backend, login, ask_id) => {
+                for o in &mut self.overlays {
+                    if let Overlay::Gear(gear) = o
+                        && gear.backend == *backend
+                        && gear.login() == login.as_deref()
+                        && gear.ask_id == *ask_id
+                    {
+                        gear.mcp = super::Mcp::Failed;
+                    }
+                }
+            }
+            Reply::Workflow(reply) => self.workflow_failed(reply, &e),
+            Reply::MemoryEdited(_)
+            | Reply::MemoryNote(_)
+            | Reply::MemoryImportSources(_)
+            | Reply::MemoryImported(_) => {
+                self.memory_edit_failed(e);
+            }
+            Reply::Memory(_)
+            | Reply::MemoryMain(_)
+            | Reply::MemorySaved(_)
+            | Reply::MemoryFile(_)
+            | Reply::Routines(_) => {
                 for o in &mut self.overlays {
                     match o {
                         Overlay::Memory(m) => {
@@ -382,7 +473,7 @@ impl App {
                             m.error = Some(e.clone());
                         }
                         Overlay::Details(l) => {
-                            l.items.get_or_insert_with(Vec::new);
+                            l.routines.get_or_insert_with(Vec::new);
                         }
                         _ => {}
                     }
@@ -460,7 +551,6 @@ impl App {
     }
 }
 
-/// The entries in a host reply (`callEntries`, `botConversation`).
 /// What copying a routine's curl command says about where it works.
 fn webhook_copied(v: &Value) -> &'static str {
     if v["url"].is_string() {
@@ -472,6 +562,7 @@ fn webhook_copied(v: &Value) -> &'static str {
     }
 }
 
+/// The entries in a host reply (`callEntries`).
 fn entries_of(v: &Value) -> Vec<Entry> {
     v["entries"].as_array().into_iter().flatten().filter_map(Entry::parse).map(|(_, e)| e).collect()
 }

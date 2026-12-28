@@ -91,7 +91,7 @@ internal class WebRtcPeer(private val context: Context) : RealtimePeer {
     }
 
     /** One SDP step as a suspending call: `create` results come back as the description, `set` as Unit. */
-    @Suppress("UNCHECKED_CAST")
+    @Suppress("UNCHECKED_CAST") // T is SessionDescription for a create step and Unit for a set step; each caller names the one its step gives.
     private suspend fun <T> sdp(step: (SdpObserver) -> Unit): T = suspendCancellableCoroutine { done ->
         step(object : SdpObserver {
             override fun onCreateSuccess(description: SessionDescription) { if (done.isActive) done.resume(description as T) }
@@ -105,10 +105,17 @@ internal class WebRtcPeer(private val context: Context) : RealtimePeer {
 
 /** Loads WebRTC once per process, for voice calls and the remote screen. */
 internal object WebRtc {
+    /** Offers hybrid X25519MLKEM768 over DTLS 1.3 (falls back to classical ECDHE / DTLS 1.2 for older peers). */
+    private const val DTLS_PQC_FIELD_TRIAL = "WebRTC-EnableDtlsPqc/Enabled/"
     private var loaded = false
+
     @Synchronized fun load(context: Context) {
         if (loaded) return
-        PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context.applicationContext).createInitializationOptions())
+        PeerConnectionFactory.initialize(
+            PeerConnectionFactory.InitializationOptions.builder(context.applicationContext)
+                .setFieldTrials(DTLS_PQC_FIELD_TRIAL)
+                .createInitializationOptions(),
+        )
         loaded = true
     }
 }

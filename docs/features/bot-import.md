@@ -19,6 +19,23 @@ keeps what matters in them as memories.
 Phones and the terminal UI have no import screen: the export file is on the computer, and the CLI covers
 the terminal.
 
+## Export (`host/src/import/export.rs`)
+
+Settings → General → **Bots → Export…** (desktop; `app:saveExport` opens the save dialog in the main process and
+returns a path) or `codync-host export <file>` call `exportBots {path}` (loopback only, `LOCAL_ONLY`; hosts that
+have it say `hello.botExport`). It writes every bot and group chat (not thread or plain bots) in Codync's own
+`codync-import.json` format, so the import below reads it back: name, description, `provider` (the agent),
+`avatarColor` / `avatarShape`, the custom icon as `avatar.png`, the section (as `settings.sidebarSections`), each skill
+the bot has on or wrote (whole folder, without links or what the import leaves out; one that would take the file past
+the import's 5000 files or 500 MB is left out with a warning), routines (one per trigger: cron as `custom`, intervals in whole
+minutes, hours or days, future one-time runs; webhook and event triggers are left out with a warning) and the facts of
+its `MEMORY.md`. Groups become `channels` with their first member as lead. Keys come from the name (`bot`, `bot-2` for
+names without ASCII letters). The zip is written to `<file>.part` and renamed when complete. Chats, connectors, keys,
+workspace files and other memory notes aren't exported. Counts as `bots_exported` in analytics.
+
+Settings → General → **Bots** also opens the import sheet (**Import…**), beside **+ → Import bots…**. Phones and the
+terminal UI have neither, for the same reason as the import: the file is on the computer.
+
 ## Formats (`host/src/import/manifest.rs`)
 
 | Manifest | `format` | Written by |
@@ -27,10 +44,11 @@ the terminal.
 | `openbot-import.json` | `openbot-agent-import` | Other apps' Grok Bot export agents |
 | `openbot-transfer.json` | `openbot-instance-transfer` | Those apps' own transfer files (agents, memories, sections) |
 
-The three share one shape (agents with `key`, `name`, `title`, `description`, `avatar`, `skills`,
+The three share one shape (agents with `key`, `name`, `title`, `description`, `avatar`, optional `avatarColor` / `avatarShape`, `skills`,
 `routines`, `memories`, `files`; optional `channels`). `version` above 1 is refused. A manifest inside one
 top-level folder is found too. An agent, group or routine that doesn't check out is left out with a
-warning; the rest imports.
+warning; the rest imports. An import reads only the first 200 agents and 200 group chats, the first 64 routines of a
+bot or group and its first 512 memories; past those, both the import and the export say what is cut, with a warning.
 
 ## What each part becomes (`host/src/import/mod.rs`)
 

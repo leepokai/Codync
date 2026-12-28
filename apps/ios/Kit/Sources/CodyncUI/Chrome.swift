@@ -50,14 +50,16 @@ public struct BackButton: View {
 // MARK: - Modals
 
 public extension View {
-    /// Presents a Codync modal as the system bottom sheet.
-    /// Content titles itself with `ModalHeader` and closes with `\.dismissModal`.
-    func codyncSheet<Sheet: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Sheet) -> some View {
-        modifier(CodyncSheet(isPresented: isPresented, sheet: content))
+    /// Presents a Codync modal as the system bottom sheet, in a `NavigationStack` of its own.
+    /// Content titles itself with `ModalHeader` (the stack's system bar) and closes with `\.dismissModal`.
+    func codyncSheet<Sheet: View>(isPresented: Binding<Bool>, stack: SheetStack = .provided,
+                                  @ViewBuilder content: @escaping () -> Sheet) -> some View {
+        modifier(CodyncSheet(isPresented: isPresented, stack: stack, sheet: content))
     }
 
-    func codyncSheet<Item: Identifiable, Sheet: View>(item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Sheet) -> some View {
-        modifier(CodyncItemSheet(item: item, sheet: content))
+    func codyncSheet<Item: Identifiable, Sheet: View>(item: Binding<Item?>, stack: SheetStack = .provided,
+                                                      @ViewBuilder content: @escaping (Item) -> Sheet) -> some View {
+        modifier(CodyncItemSheet(item: item, stack: stack, sheet: content))
     }
 
     /// Presents a full-window layer the content draws itself (dialogs, the remote screen), fading in and out.
@@ -71,20 +73,44 @@ public extension View {
 /// Keeps the last item on screen while the sheet slides away after the item is cleared.
 private struct CodyncItemSheet<Item: Identifiable, Sheet: View>: ViewModifier {
     @Binding var item: Item?
+    let stack: SheetStack
     let sheet: (Item) -> Sheet
     @State private var last: Item?
 
     func body(content: Content) -> some View {
         let shown = Binding(get: { item != nil }, set: { if !$0 { item = nil } })
         content
-            .modifier(CodyncSheet(isPresented: shown, sheet: { (item ?? last).map(sheet) }))
+            .modifier(CodyncSheet(isPresented: shown, stack: stack, sheet: { (item ?? last).map(sheet) }))
             .onChange(of: item?.id, initial: true) { if item != nil { last = item } }
     }
+}
+
+/// The stack `.codyncSheet` puts its content in, its bar shown only while the content puts something there.
+private struct SheetStackRoot<Content: View>: View {
+    @ViewBuilder let content: Content
+    @State private var showsBar = false
+
+    var body: some View {
+        NavigationStack {
+            content
+                .toolbar(showsBar ? .automatic : .hidden, for: .navigationBar)
+                .onPreferenceChange(ShowsSystemBar.self) { shows in MainActor.assumeIsolated { showsBar = shows } }
+        }
+    }
+}
+
+/// Where a sheet's `NavigationStack` comes from.
+public enum SheetStack: Sendable {
+    /// `.codyncSheet` puts the content in one.
+    case provided
+    /// The content is a `NavigationStack` with a path of its own (the folder picker): stacks don't nest.
+    case own
 }
 
 /// The system sheet: its own slide, grabber and swipe down, nothing hand-built.
 @MainActor private struct CodyncSheet<Sheet: View>: ViewModifier {
     @Binding var isPresented: Bool
+    let stack: SheetStack
     let sheet: () -> Sheet
     @State private var held = Held<() -> Sheet>()
 
@@ -92,9 +118,14 @@ private struct CodyncItemSheet<Item: Identifiable, Sheet: View>: ViewModifier {
         let _ = (held.value = sheet)
         content.quietPresentation(shown: isPresented) {
             $0.sheet(isPresented: $isPresented) {
-                HeldView { held.value?() }
-                    .environment(\.dismissModal, DismissModalAction { isPresented = false })
-                    .presentationDragIndicator(.visible)
+                Group {
+                    switch stack {
+                    case .provided: SheetStackRoot { HeldView { held.value?() } }
+                    case .own: HeldView { held.value?() }
+                    }
+                }
+                .environment(\.dismissModal, DismissModalAction { isPresented = false })
+                .presentationDragIndicator(.visible)
             }
         }
     }
@@ -149,10 +180,12 @@ private struct HeldView<Content: View>: View {
     var body: some View { content() }
 }
 
-private struct FadeLayer<Layer: View>: View {
+struct FadeLayer<Layer: View>: View {
     let close: () -> Void
     let layer: (_ close: @escaping () -> Void) -> Layer
     @State private var shown = false
+    /// The layer's frame once it extends past the bars, in global space.
+    @State private var extent = CGRect.null
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -161,12 +194,26 @@ private struct FadeLayer<Layer: View>: View {
                 .environment(\.dismissModal, DismissModalAction { animateClose() })
                 // Preserve safe areas for controls (including the screen viewer's toolbar),
                 // but composite the fade over the whole screen so the scrim cannot be clipped.
-                .safeAreaPadding(geometry.safeAreaInsets)
+                .safeAreaPadding(extended(beyond: geometry))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .opacity(shown ? 1 : 0)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { extent = $0 }
                 .ignoresSafeArea(.container)
         }
         .onAppear { withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { shown = true } }
+    }
+
+    /// How far the layer reaches past the safe area, given back to its controls as padding. Measured rather
+    /// than read from the safe area insets: those include an open keyboard, which the layer doesn't extend
+    /// under, so the keyboard would count twice (the remote screen's key row floated mid-screen).
+    private func extended(beyond geometry: GeometryProxy) -> EdgeInsets {
+        extent.isNull ? geometry.safeAreaInsets : Self.overhang(of: extent, past: geometry.frame(in: .global))
+    }
+
+    /// How far `layer` reaches past `safe` on each edge (none where it stops inside).
+    nonisolated static func overhang(of layer: CGRect, past safe: CGRect) -> EdgeInsets {
+        EdgeInsets(top: max(0, safe.minY - layer.minY), leading: max(0, safe.minX - layer.minX),
+                   bottom: max(0, layer.maxY - safe.maxY), trailing: max(0, layer.maxX - safe.maxX))
     }
 
     private func animateClose() {
@@ -180,7 +227,10 @@ private struct FadeLayer<Layer: View>: View {
     }
 }
 
-/// Keeps the edge swipe back working on screens whose navigation bar we replaced.
+/// Keeps the swipe back working on screens whose navigation bar we replaced: the edge swipe and the swipe anywhere on
+/// the page (iOS 26), which the system refuses while its bar is hidden. Every page of a stack that hides the bar
+/// carries it, its root too: the page shown holds both swipes and gives them back to the system as it goes, so a
+/// native page in the same stack swipes as the system has it.
 public struct SwipeBackEnabler: UIViewControllerRepresentable {
     public init() {}
 
@@ -188,13 +238,36 @@ public struct SwipeBackEnabler: UIViewControllerRepresentable {
     public func updateUIViewController(_ controller: Controller, context: Context) {}
 
     public final class Controller: UIViewController, UIGestureRecognizerDelegate {
-        override public func didMove(toParent parent: UIViewController?) {
-            super.didMove(toParent: parent)
-            navigationController?.interactivePopGestureRecognizer?.delegate = self
+        /// Each swipe this page holds, with the system's delegate for it (never another page's).
+        private var held: [(swipe: UIGestureRecognizer, system: UIGestureRecognizerDelegate?)] = []
+
+        // On appearing, not on joining its parent: a page pushed inside a sheet joins it before the navigation
+        // controller holds it, and never got the swipe.
+        override public func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard let navigationController else { return }
+            held = [navigationController.interactivePopGestureRecognizer, navigationController.interactiveContentPopGestureRecognizer]
+                .compactMap { $0 }
+                .map { swipe in (swipe, (swipe.delegate as? Controller)?.system(of: swipe) ?? swipe.delegate) }
+            for (swipe, _) in held { swipe.delegate = self }
+        }
+
+        override public func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            for (swipe, system) in held where swipe.delegate === self { swipe.delegate = system }
+        }
+
+        private func system(of swipe: UIGestureRecognizer) -> UIGestureRecognizerDelegate? {
+            held.first { $0.swipe === swipe }?.system
         }
 
         public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            (navigationController?.viewControllers.count ?? 0) > 1
+            guard let navigationController, navigationController.viewControllers.count > 1 else { return false }
+            // The swipe anywhere starts only on a drag to the right, so the page still scrolls.
+            guard gestureRecognizer === navigationController.interactiveContentPopGestureRecognizer,
+                  let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+            let velocity = pan.velocity(in: pan.view)
+            return velocity.x > abs(velocity.y)
         }
     }
 }
@@ -207,7 +280,7 @@ public extension View {
     }
 }
 
-/// A quiet "Beta" pill beside a feature still in beta (Network, Codync Cloud).
+/// A quiet "Beta" pill beside a feature still in beta.
 public struct BetaTag: View {
     public init() {}
 

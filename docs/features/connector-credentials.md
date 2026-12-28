@@ -20,7 +20,7 @@ its selected host.
   service user. An unavailable keyring gives an actionable error. There is no
   plaintext, kernel-keyring-only or automatic ephemeral fallback.
 - A [Codync Cloud](../plans/codync-cloud.md) computer has no keyring and no vault of its own: its secrets live in
-  its keeper (`host/src/keeper/`), a separate process under its own system user, sealed with a key the Codync Worker
+  its keeper (`host/src/keeper/`), a separate process under its own system user, sealed with a key Codync's Cloudflare Worker
   hands only to that keeper and that never touches the disk. The host and its agents (another user, without sudo) use
   most of them through the keeper's local proxy without reading them; the ones a process has to receive (website
   logins, the 1Password token, stdio connectors' environment, unproxied agent variables, and a remote connector's URL,
@@ -29,6 +29,15 @@ its selected host.
 - Disposable hosts only (tests and [worktree sandboxes](../guides/dev-app.md#worktree-sandboxes)): a Dev build
   with `CODYNC_VAULT=folder` keeps the key in `<data dir>/vault.key`, protected by file permissions alone.
   A production build ignores the switch.
+
+`resetCredentials` (loopback only: the desktop's Computers page, Reset, Saved credentials, asked twice, the terminal palette's *Reset saved
+credentials…*) is the way out when the key is gone but sealed records remain (data moved to a new computer without its
+keychain, which otherwise fails every unlock with *the key … is missing*): it deletes every `vault:v1:` row,
+`vault.id` and `vault.initialized` and drops the cached key and a folder key; the next unlock makes a new key under a
+new id. The old keyring item stays, since a copy of this database elsewhere (a sandbox) may still use it. API key
+login profiles lose their variable names and sign-in with their values (`login_profiles::keys::forget_all`). It answers
+with the agents checked again. A Codync Cloud computer refuses it (its keeper holds the records); `hello`'s
+`credentialsReset` says whether a computer offers it.
 
 A host makes its key the first time something needs the vault, such as a connector, voice, credential or agent
 sign-in request, or a new bot once connectors are saved. A new computer's first start makes none.
@@ -68,7 +77,7 @@ A local connector is found and started the way a bot runs it (`shell::program`, 
 npm's `.cmd` shims on Windows too), in the folder of the first bot that has it on, or
 the host's folder when none does, so a relative path means the same thing in both.
 
-Installing a registry connector that is already installed (Add again after a failed
+Installing a registry connector that is already installed (Connect again after a failed
 check, or Connect on a request card) keeps it as it is when nothing new is typed and
 it would run the same way, so its sign-in survives. New values or another way to run
 it (package runtime or hosted) rebuild it in place, under the same id, so each bot
@@ -86,9 +95,11 @@ connector and bot choices unchanged. The name is checked again after verificatio
 under the save lock, so a concurrent install cannot introduce a collision. An unchanged
 name remains valid, including duplicates imported from a config. A new `name` or `description` alone starts nothing: it saves
 even while the server can't start, `verify` is null in the answer and no bot restarts.
-Otherwise the bots that have the connector on are told to rebuild their tools. An agent that
-can resume restarts whole before its next turn (not only this connector's process); one
-that can't keeps its session, and the old definition, until its next new session. A bot
+Otherwise the bots that have the connector on are told to rebuild their tools (`Cmd::RefreshTools`,
+`Actor::restart_stale`). An agent that can resume restarts whole before its next turn (not only this
+connector's process) and goes on in its session; one that can't starts again once its turn ends, in a
+new session told the conversation so far (the recap a move to another agent gets), so its next turn
+has the new definition without the user starting over. A bot
 that can't be told is logged and doesn't fail the saved edit (`host/src/market/connector_update.rs`).
 
 Custom URL connectors use the same loopback-only method with `url` and `headers`.
@@ -103,11 +114,61 @@ The saved connection is checked before and after verification; token refreshes m
 advance the same grant, but intervening edits cannot supply its readiness result.
 URL changes require explicit replacement headers,
 and clear the old OAuth grant. URL or header changes advance the revision and
-invalidate pending sign-ins and running proxies.
-On managed computers, the keeper record also carries this revision. A path-only or query-only URL edit retires old grants even when the origin and header values stay the same; metadata-only edits and unchanged URL retries keep them. A keeper from before the field refuses it, so the host sends that keeper the record without it: it still retires grants when the origin or headers change, but not on a path-only or query-only edit.
+invalidate pending sign-ins; a running proxy moves to the edited connection without
+the old server's session (one on the older SSE transport stops instead, and so does one
+whose new server needs a session: both answer that the tools reconnect from the next turn,
+when the bot's agent has started again on the new revision, as above).
+On managed computers, the keeper record also carries this revision. A path-only or query-only URL edit retires old grants even when the origin and header values stay the same; metadata-only edits and unchanged URL retries keep them. A keeper from before the field refuses it. It still gets the revision already saved, without the field, as it always did (another connector saved, a 1Password reference resolved), but an edit to a new revision fails with "this computer's keeper is out of date: update Codync on this computer first": saved without the revision, that keeper's live grants could carry the new secret to the old URL.
 
 See [remote edit details](../guides/connector-verification.md#editing-a-custom-remote-connector).
 Registry connectors are still refused.
+
+## Remote sign-in lifetime
+
+A remote connector's OAuth sign-in (`host/src/market/oauth.rs`) asks for the scopes the MCP server's resource
+metadata lists, plus `offline_access` (with `prompt=consent`, OpenID Connect §11) when the authorization server
+offers it and the list lacks it (MCP SEP-2207). Some servers give a refresh token only for that scope (Ory Hydra,
+behind Composio); without it the sign-in ended with its first access token, about an hour later. The bridge
+(`codync-host mcp remote`) asks the host for the URL and a fresh token before every message; a token a minute from
+expiring, or one the server just answered 401 to, is renewed with the refresh token, one renewal at a time per host.
+A token with no refresh token is used until it expires. The sign-in ends, and the connector shows as signed out until
+the user signs in again, when there is no refresh token left to use, the server refuses the refresh token
+(`invalid_grant`…), or it no longer knows Codync's client (its registration is then dropped too). Each end is logged
+(`connector sign-in ended`) and reported as `connector_sign_in_ended` with its `reason`; a server that can't be reached
+or answers 5xx keeps the sign-in. The agent reads "Sign in to … in Extensions first." and can ask with
+`request_connection`. On a Codync Cloud computer the keeper holds the tokens and renews them itself
+(`host/src/keeper/proxy.rs`), as early, and a token with no refresh token there too only once it has expired; once
+the keeper drops a sign-in it can't renew, the host's next `connectorTarget` after a 401 signs it out with reason
+`keeper`.
+
+PostHog (`oauth.posthog.com`) rotates refresh tokens: each refresh returns a new one, and the old one used more than
+two minutes later revokes every token of that sign-in (`REFRESH_TOKEN_REUSE_PROTECTION`); its access tokens last an
+hour and an unused refresh token 30 days. A `revoked` end on PostHog is that, or a sign-in ended on PostHog's side.
+
+## Connection health
+
+A remote connector whose server refuses its credential would otherwise look healthy: a custom URL connector with its
+own `Authorization` header lists `auth: "none"` whatever its server answers. So the host records each remote
+connector's last connection outcome (`host/src/market/health.rs`): `ok`, `rejected` or `failed`, with the HTTP status,
+an error the host writes from that status (never the server's text or a URL), the time, and the connection's
+`authRevision`. It lives in the plain key-value table (`connector_health`), not the vault: it holds no secret.
+
+- **The bridge reports it.** `connectorTarget` also returns `health`, the recorded state. After a message, the
+  `codync-host mcp remote` bridge works out what the server said: a 401 or 403 still answered after the stale-token
+  retry is `rejected`, any other error status or an unreachable server `failed`, a success `ok`. Only when that differs
+  from what the host recorded does it call `connectorHealth {id, authRevision, state, status}` (loopback only; awaited
+  before the agent's reply is written, with a 10 s limit, and only when the state changed). A report carries the health epoch (how many times the host cleared the connector's outcome) that `connectorTarget` returned when its request started, so a request begun before a sign-in or new key can't mark the new one refused when it ends later; the host ignores a report whose epoch moved. Errors that say nothing about the server (the host unreachable, an
+  edited connection) are not reported, and a report for an older revision is ignored.
+- **An ended sign-in records it too**: `oauth::end` records `rejected`.
+- **It clears** when the user signs in again (`connectorSignInFinish`, a device sign-in), saves new values
+  (`credentialUpdateConnector`, which then verifies), installs the connector again, or removes it; a URL or header
+  edit moves the revision, so the old outcome isn't shown.
+
+The `connectors` listing carries `health` (`{state, status, error, at}` or null) and `needsReconnect`: true when the
+OAuth sign-in ended or the health is `rejected`. Every client shows **Reconnect** for it on the library row and the
+connector's page: an OAuth connector signs in again, a key connector opens the key editor (`credentialUpdateConnector`,
+over the E2E channel from a phone), and one with nothing to re-enter is checked again. `auth` keeps its old meaning.
+A change is reported as `connector_health_changed` (`from` `rejected` to `ok` is a server taking the same credential back; after a Reconnect the recorded state is cleared first, so its first success is not reported).
 
 ## Conversation requests
 
@@ -123,7 +184,10 @@ acknowledgement in the original conversation. Repeated completed submissions
 return the completed entry. Verification failures remain pending so the user can
 correct credentials and retry. Current clients offer no way to cancel a request
 (it stays until it's done); `cancel: true` remains for older clients, and a
-cancelled request rejects submissions.
+cancelled request rejects submissions. A password, login, connector or app request nobody
+answers in 24 hours is marked `expired` (`market::requests::watch_age`, checked at host start
+and every ten minutes; `connection_request_expired`), so it stops counting as a card that waits
+on the user and clients show it as Expired.
 
 The host posts one more kind itself, `agent` (`market/agent_sign_in.rs`): when a bot's
 own agent (Claude Code…) refuses a turn because it needs signing in, the chat gets a
@@ -131,9 +195,14 @@ card naming the agent (`backend`) and the user messages it couldn't answer
 (`entryIds`) instead of an error. Only agents Codync knows by name get the card;
 others show the agent's error. A new bot gets the card before its first message
 when the agent's sign-in check, run in the background as the bot is created, finds
-it signed out. When a [fallback agent](agent-fallback.md) takes the turn over, or a bot skips
+it signed out. That check skips a missing registry build, including an npm or uv install whose launcher
+is gone. The bot's first start installs or repairs it and asks if the agent is signed out. A bot with a command of
+its own gets no check: the check would start the agent's CLI or build, which that bot doesn't run
+(`sign_in_check_skipped`). When a [fallback agent](agent-fallback.md) takes the turn over, or a bot skips
 an agent another bot found signed out, the card comes anyway, holding no message (the fallback
-answers it). A bot keeps one such card in each chat; messages that fail later join it. The
+answers it). A bot keeps one such card per login in each chat; messages that fail later join it. A
+[thread](work.md#fallbacks-and-sign-in)'s card goes to its bot's chat, one per login for each
+thread, marked as its task's. Each held message goes out again to the chat it was written in. The
 card's Sign in opens the agent's sign-in sheet from Extensions. As soon as a sign-in
 check (`agentAuth`, `agentAuthenticate`, `setAgentEnv`, `setLoginProfileKeys` for a card on an API key
 [login profile](login-profiles.md), connectorRequestFinish on the
@@ -141,7 +210,8 @@ card, a new bot's check, or the re-check at host start and `refreshBackends`) fi
 the agent signed in, or a turn of the agent finishes (signed in outside Codync),
 every pending card for it completes, its messages go out again and bots that moved on to a
 fallback while it was signed out come back on their next message;
-a message older than 24 hours isn't sent again. The card itself doesn't expire.
+a chat's message older than 24 hours isn't sent again (a thread's goes as long as its task still works). The card
+itself doesn't expire.
 
 MCP connection requests and runtime secret retrieval are loopback-only. Authorized
 Control devices may submit or cancel requests. No endpoint exposes a generic
@@ -154,10 +224,12 @@ or `op://` reference) as one vault record. Bots use `list_logins` (site and
 username only) and `request_login {site, reason}`, which becomes a login card; the
 user saves username and password there (or in Credentials → Sign-ins), and the bot
 is resumed with the login's id. The `computer` tool `type_login {login, field}`
-types it into the focused field through the screen helper and returns only a
-screenshot. Before typing, the helper's `focusedField` reports the front app, the
-page URL (macOS AX `AXWebArea`/`AXURL`, Linux AT-SPI `DocURL`) and whether the field
-is a password field. The host refuses unless the page host is the site or a
+types it into the focused field and returns only the outcome (or, with Linux's
+portal tools, a screenshot). Before typing, the focused field is read: the app, the
+page URL (macOS AX `AXWebArea`/`AXURL`, through the screen helper's `focusedField`;
+Linux AT-SPI `DocURL` and Windows the UI Automation documents around the field, both read
+by the host: [computer use](computer-use.md#tools)) and whether the field is a password
+field. Anything that can't be read refuses. The host refuses unless the page host is the site or a
 subdomain (or, without a page, the app name equals the site), and types a password
 only into a password field. Clients manage logins with `credentialLogins`,
 `credentialSaveLogin` and `credentialRemoveLogin`; no endpoint returns a password.

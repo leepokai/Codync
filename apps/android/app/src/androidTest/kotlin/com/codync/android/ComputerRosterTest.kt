@@ -3,8 +3,11 @@ package com.codync.android
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.*
 import kotlinx.coroutines.Dispatchers
@@ -20,8 +23,8 @@ class ComputerRosterTest {
     private val linux = Computer("roster-test-linux-0001", "Linux fixture", "linux")
     // A ready account: one still loading shows a spinner in the header, and the roster never settles.
     private val app = AccountContext(loading = false, setupComplete = true, account = AccountState(ready = true), computers = listOf(mac, linux))
-    private fun state(computer: Computer, bot: String) = AppState(computer, loading = false, rosterLoaded = true,
-        connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct), bots = listOf(Bot(bot, bot)))
+    private fun state(computer: Computer, vararg bots: String) = AppState(computer, loading = false, rosterLoaded = true,
+        connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct), bots = bots.map { Bot(it, it) })
     private fun heading(name: String) = hasContentDescription("$name,", substring = true) and isHeading()
 
     @Test fun eachComputerHasAHeadingThatFoldsAndTheFilterShowsSomeOrOne() = compose.withPreviewAccounts(mac, linux) { accounts ->
@@ -31,7 +34,10 @@ class ComputerRosterTest {
         RosterComputers.setHidden(context, ""); RosterComputers.setFolded(context, emptySet())
         try {
             compose.setContent {
-                Hosted { BotListView(app, listOf(state(mac, "Mac bot"), state(linux, "Linux bot")), accounts, {}, {}, {}, {}, { _, _ -> }, {}, 0.dp) }
+                Hosted {
+                    var shown by remember { mutableStateOf("") }
+                    BotListView(app, listOf(state(mac, "Mac bot"), state(linux, "Linux bot")), accounts, {}, {}, {}, {}, { _, _ -> }, {}, 0.dp, shown, { shown = it }, mutableMapOf(), true, {}, emptyList(), {})
+                }
             }
             compose.onNode(heading("Mac fixture")).assertIsDisplayed()
             compose.onNode(heading("Linux fixture")).assertIsDisplayed()
@@ -56,6 +62,33 @@ class ComputerRosterTest {
         }
     }
 
+    @Test fun withGroupByComputerOffTheComputersBotsAreOneListAndABotMovesAmongAnothers() = compose.withPreviewAccounts(mac, linux) { accounts ->
+        val context = compose.activity
+        val hidden = RosterComputers.hidden(context)
+        RosterComputers.setHidden(context, "")
+        var saved by mutableStateOf(emptyList<String>())
+        try {
+            compose.setContent {
+                Hosted {
+                    BotListView(app, listOf(state(mac, "Mac one", "Mac two"), state(linux, "Linux one")), accounts, {}, {}, {}, {}, { _, _ -> }, {}, 0.dp,
+                        "", {}, mutableMapOf(), false, {}, saved) { saved = it }
+                }
+            }
+            compose.onNode(heading("Mac fixture")).assertDoesNotExist()
+            val top = { name: String -> compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot.top }
+            assertTrue(top("Mac two") < top("Linux one"))
+            // TalkBack's Move up takes the Linux bot past a Mac bot: the list keeps it there.
+            val row = compose.onNode(hasContentDescription("Linux one,", substring = true)).fetchSemanticsNode()
+            val moveUp = row.config[androidx.compose.ui.semantics.SemanticsActions.CustomActions].first { it.label == "Move up" }
+            compose.runOnUiThread { moveUp.action() }
+            compose.waitForIdle()
+            assertEquals(listOf("${mac.id}/Mac one", "${linux.id}/Linux one", "${mac.id}/Mac two"), saved)
+            assertTrue(top("Mac one") < top("Linux one") && top("Linux one") < top("Mac two"))
+        } finally {
+            RosterComputers.setHidden(context, hidden)
+        }
+    }
+
     @Test fun removingOneComputerKeepsTheOther() = compose.withPreviewAccounts(mac, linux) { accounts ->
         runBlocking(Dispatchers.Main) { accounts.close(mac.id) }
         assertNull(accounts.store(mac.id))
@@ -64,14 +97,17 @@ class ComputerRosterTest {
 
     @Test fun aChatWhoseComputerIsRemovedSaysSoUntilBack() = compose.withPreviewAccounts(mac, linux) { accounts ->
         runBlocking(Dispatchers.Main) {
-            requireNotNull(accounts.store(linux.id)).openBot("Linux bot")
+            // A bot of that computer's: the refresh opening a chat starts drops a chat its roster doesn't have.
+            val store = requireNotNull(accounts.store(linux.id))
+            seed(store, Bot("Linux bot", "Linux bot"))
+            store.openBot("Linux bot")
             accounts.close(linux.id)
         }
         assertTrue(accounts.state.value.removedChat)
         // The account's own state, as the app shows it: Back clears it there.
         compose.setContent {
             val live by accounts.state.collectAsState()
-            Hosted { MainTabs(live, listOf(state(mac, "Mac bot")), accounts, {}, {}, {}, {}, {}, { _, _ -> }, {}, AppTab.Bots, {}, covered = true) {} }
+            Hosted { MainTabs(live, listOf(state(mac, "Mac bot")), accounts, {}, {}, {}, {}, { _, _ -> }, {}, AppTab.Bots, {}, covered = true, status = {}, usage = {}) {} }
         }
         compose.onNodeWithText("This computer was removed").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()

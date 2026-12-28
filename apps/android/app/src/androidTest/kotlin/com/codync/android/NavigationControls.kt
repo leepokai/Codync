@@ -7,6 +7,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.test.platform.app.InstrumentationRegistry
+import com.codync.android.core.Bot
 import com.codync.android.core.Computer
 import com.codync.android.design.CodyncTheme
 import com.codync.android.design.OverlayRoot
@@ -14,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 
 internal fun SemanticsNodeInteractionsProvider.onControl(label: String) = onNode(hasText(label) or hasContentDescription(label))
 
@@ -27,6 +29,16 @@ internal val previewComputer = Computer("fixture-computer-00001", "Fixture compu
 internal fun previewStore(computer: Computer = previewComputer): AppStore {
     val application = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
     return AppStore(application, LocalStore(application), computer, "local", 0, SupervisorJob(), {}, {})
+}
+
+/**
+ * Gives [store] [bots] where its roster lives, its mirror, as a hello would. Set on its state alone, they'd go again
+ * at the store's next refresh from the mirror (opening a chat starts one), and the chat opened with them.
+ */
+internal suspend fun seed(store: AppStore, vararg bots: Bot) {
+    store.state.first { !it.loading }
+    withContext(Dispatchers.IO) { requireNotNull(store.database).receive(bots.toList()) }
+    store.refresh()
 }
 
 /**
@@ -87,4 +99,10 @@ internal fun ComposeTestRule.rosterActions(name: String) {
 internal fun ComposeTestRule.rosterAction(name: String, label: String) {
     rosterActions(name)
     onNodeWithText(label).performClick()
+}
+
+/** Closes the open confirmation the way a user cancels it: like iOS's, it has no Cancel button, so Back. */
+internal fun AndroidComposeTestRule<*, out ComponentActivity>.cancelDialog() {
+    runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
+    waitForIdle()
 }

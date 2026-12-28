@@ -16,14 +16,16 @@ in that session goes too, and one that detached into a session of its own surviv
 deliberate, and stays right for what an agent starts itself. So that such a server isn't lost, `background_work` keeps
 the agent running while it sees one, with its helpers and memory.
 
-A server started through `start_dev_server` is the host's own child, in a tree of its own (`agent/process.rs`, the same
+A server started through `start_dev_server` is the host's own child, in a tree of its own (`crates/agent/src/process.rs`, the same
 owner agents use), so the agent can be stopped when idle while it runs.
 
 | Event | The server |
 |---|---|
 | Agent stopped when idle, crashed or changed; new session; routine run ended | Keeps running |
-| User or bot stops it | Its whole tree stops: SIGTERM, then what is left after 3 s on Unix; all of it at once on Windows. It ends from its leaves up: a process whose children have ended gets 3 s to finish by itself, and what is left after 15 s is killed (`agent/process.rs`) |
+| User or bot stops it | Its whole tree stops: SIGTERM, then what is left after 3 s on Unix; all of it at once on Windows. It ends from its leaves up: a process whose children have ended gets 3 s to finish by itself, and what is left after 15 s is killed (`crates/agent/src/process.rs`) |
 | It ends by itself | Stopped (exit 0) or failed; it doesn't start again |
+| The task worktree it runs in goes (Codync removed it, or the thread did and the task ended or went on in another) | Stops and is removed, whoever's it is (`DevServers::forget_folder`, `dev_server_stopped` with `by: worktree`): nothing keeps running out of a deleted folder. So does what the thread left running there through its shell, a program that left the agent's tree included (a sandbox's app: `chat/work/leftovers.rs`, `orphan_dev_servers_stopped`) |
+| Its task ends and its worktree stays | Keeps running, for the user to look at; what the thread left running there through its shell stops (an agent above it, or it left its tree there; what the user runs there stays: `orphan_dev_servers_stopped` with `when: task_end`) |
 | Bot deleted | Stopped and removed |
 | Host updated or restarted | Stopped, then started again |
 | Computer restarted | Listed as stopped; one action starts it. An abandoned server shouldn't come back at every login |
@@ -38,13 +40,13 @@ On the existing `chat` helper (`dev_servers/tools.rs`): a new MCP server would a
 
 | Tool | What it does |
 |---|---|
-| `start_dev_server {command, name?, folder?}` | Starts it, in the bot's folder by default. The same bot, folder (`.` and a trailing separator don't count) and command returns that server; a stopped one starts again, without a new card if someone allowed it on one. Waits up to 20 s for a port or an exit, then answers with the status, ports and the end of its log |
+| `start_dev_server {command, name?, folder?}` | Starts it, in the bot's default project (else its own folder; a thread: its own folder) by default, a relative `folder` from there. The same bot, folder (`.` and a trailing separator don't count) and command returns that server; a stopped one starts again, without a new card if someone allowed it on one. Waits up to 20 s for a port or an exit, then answers with the status, ports and the end of its log |
 | `list_dev_servers` | This bot's servers, what it left running through its shell included |
 | `stop_dev_server {id}` | Stops one of this bot's servers |
 | `dev_server_logs {id, lines?}` | The end of its log (200 lines by default, at most 1000) |
 
 - At most 5 run per bot, however they start (a bot or a person); past that the error lists them.
-- A [background task](background-tasks.md)'s servers are its bot's (`tools::call` keys them to the task's owner): they show on the bot, count toward its 5, and outlive the task. Its approval card is the task's own, in the bot's chat.
+- A [thread](work.md)'s servers are its bot's (`tools::call` keys them to the thread's owner): they show on the bot, count toward its 5, and outlive the thread. Its approval card is the thread's own, in the bot's chat.
 - A start finishes in a task of its own, so a request that goes away (a closed connection, a cancelled tool call) can't leave it half started. A stop that comes meanwhile ends it as soon as it's up.
 - The command ends when its first process ends, so bots give it as they'd run it in the foreground.
 - Bots hear about them in the tool's description and one line of their instructions (`BRIEF`). Nothing forces it: see
@@ -54,12 +56,17 @@ On the existing `chat` helper (`dev_servers/tools.rs`): a new MCP server would a
 
 ## Approval and safety
 
-- **Under Ask, a start waits on an approval card** with the command and folder (`chat::manage::approve`, as `update_bot`).
-  Under Auto it runs, like the agent's own commands. A server first started under Auto had no card, so it gets one when
-  the bot, now under Ask, starts it again (`Saved::approved`).
-- **The command runs outside any sandbox the agent has** (Codex has one). A sandboxed agent under Auto therefore has a
-  way out of it through this tool. The card under Ask is the control; decided 2026-11-05 to match the agent's own
-  commands under Auto.
+- **A start waits on an approval card** with the command and folder (a stored action, `crate::actions::ask`, as
+  `update_bot`: the card outlives a host restart and a press after one still starts it once), unless
+  the bot's mode asks nothing (Bypass permissions, Full access, YOLO, Approve automatically: `modes::asks_nothing`);
+  Auto, Accept edits, Manual, Plan and Read-only all get the card. A network rule that holds the bot to a
+  [ceiling](codync-network.md#ceilings-auto-and-ask) stops a turn under it from starting a server at all, and what the
+  agent goes on with after that turn gets a card whatever the mode. A server first started without a card gets one
+  when the bot, now in a mode that asks, starts it again (`Saved::approved`). `own_action_approval` (`action:
+  dev_server`) reports how each start went.
+- **The command runs outside any sandbox the agent has** (Codex has one). A sandboxed agent in a mode that asks
+  nothing therefore has a way out of it through this tool, as with its own commands in that mode; in every other
+  mode the card is the control.
 - **Clients never send a command.** They name a server (`devServerStop`, `devServerRestart`, `devServerRemove`,
   `devServerLogs`), so a phone can only re-run what a bot started. The bot tools stay loopback-only (`chatCall` is in
   `LOCAL_ONLY`), and a bot reaches only its own servers.
@@ -104,7 +111,8 @@ white, and color comes from the bots.
   the terminal's header shows it on the right. With more running it's `:5173 +2`; with no port, the server's name; none
   running, `Starting` or `Failed to start`; stopped, nothing. Opening the bot's details is what the title already does.
 - **Details:** a **Dev servers** section on the Details tab, after Routines, shown only when the bot has servers. A row is one line:
-  name and port (or `Running`, `Starting`, `Stopped`, `Failed to start`). A click opens it in the browser, or with no port
+  name and port (or `Running`, `Starting`, `Stopped`, `Failed to start`). A server on many ports keeps at least 80 pt of
+  name and cuts its ports (in the middle on the phones, at the end on the desktop), so the row never widens the page. A click opens it in the browser, or with no port
   to open (a watch build, or one that ended) its logs; the rest (copy address, logs, restart, stop, remove) is behind
   `⋯`, which on the desktop shows only when the row is hovered.
 - **Other devices:** a server listening only on its computer can't be opened from a phone, or from a desktop over SSH
@@ -116,7 +124,7 @@ white, and color comes from the bots.
   the footer listing those that apply to the selected server. `codync-host tui --url` may be a tunnel, which looks local,
   so its sheet lists the selected server's addresses, one line each, instead of opening a browser.
 
-Each client: desktop `views/thread/DevServersSection.tsx` and `src/shared/dev-servers.ts`; iPhone
+Each client: desktop `views/chat/DevServersSection.tsx` and `src/shared/dev-servers.ts`; iPhone
 `CodyncUI/Bots/DevServersSection.swift`; Android `DevServersSection.kt`; terminal `tui/manage/dev_servers.rs` and
 `tui/view/dev_servers.rs`.
 
@@ -137,7 +145,8 @@ happens.
 `host/tests/dev_server_e2e.rs` runs on every system host CI does, and walks the table above: its Unix-only parts are a
 crashed host's leftover process, an agent stopped after a routine's run (Windows can't tell that fixture from one with
 a server, see `background_work`) and a process list that can't be read. `apps/desktop/e2e/dev-servers.spec.ts` and
-`apps/maestro/dev-servers.yaml` walk the clients.
+`apps/maestro/dev-servers.yaml` walk the clients; `apps/maestro/details-width.yaml` and the spec's many-ports case check
+that a server on nine ports leaves the row on one line.
 
 ## Later
 

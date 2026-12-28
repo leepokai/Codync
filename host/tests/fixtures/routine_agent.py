@@ -10,6 +10,8 @@ import threading
 import time
 import uuid
 
+from prompt_tags import has
+
 lock = threading.RLock()
 sessions_file = pathlib.Path("sessions.json")
 sessions = json.loads(sessions_file.read_text()) if sessions_file.exists() else {}
@@ -29,6 +31,8 @@ def log(event, sid, text):
 
 
 def answer_late(answer):
+    while not pathlib.Path("open-session").exists():
+        time.sleep(0.01)  # sleep-ok: poll interval
     log("late", answer["result"]["sessionId"], "")
     send(answer)
 
@@ -36,7 +40,7 @@ def answer_late(answer):
 def prompt(request, stop):
     sid = request["params"]["sessionId"]
     text = request["params"]["prompt"][0]["text"]
-    resumed = "[Codync restarted" in text
+    resumed = "Codync restarted" in text
     with lock:
         if resumed:
             log("resume_prompt", sid, text)
@@ -47,7 +51,7 @@ def prompt(request, stop):
             temp.write_text(json.dumps(sessions))
             temp.replace(sessions_file)
     log("resumed" if resumed else "started", sid, text)
-    if "VERIFY_ROUTINE_TOOLS" in text and "Scheduled routine:" not in text:
+    if "VERIFY_ROUTINE_TOOLS" in text and not has(text, "routine"):
         try:
             verify_routine_tools()
             log("tools_verified", sid, "Routine MCP lifecycle")
@@ -70,7 +74,12 @@ def prompt(request, stop):
                 "sessionUpdate": "tool_call", "toolCallId": "act", "title": "Send the report",
                 "kind": "edit", "status": "completed"}}})
         log("failed", sid, text)
-        send({"id": request["id"], "error": {"code": -32000, "message": "transient fixture failure"}})
+        # Not ACP's -32000, which says the agent needs a sign-in.
+        send({"id": request["id"], "error": {"code": -32603, "message": "transient fixture failure"}})
+        return
+    if "SIGNED_OUT" in text and not pathlib.Path("signed-in").exists():
+        log("signed_out", sid, text)
+        send({"id": request["id"], "error": {"code": -32000, "message": "Authentication required"}})
         return
     saved = re.search(r"SAVE_PROGRESS\[([^]]+)\]", text)
     routine = re.search(r"save_progress with id (\S+) and", text)
@@ -79,8 +88,11 @@ def prompt(request, stop):
         with routine_tools() as (_, call):
             call("save_progress", {"id": routine[1], "content": saved[1]})
     here = re.search(r"FOLLOW_UP_HERE\[([^]]+)\]", text)
-    if here:
-        # Asks for a follow-up from whatever turn this is: the host takes it only in the bot's own chat.
+    if here and not any(s["name"] == "routines" for s in servers):
+        # A turn with no routines server (a thread on a request) can't set one.
+        log("follow_up_refused", sid, "no routines server: only in your own chat")
+    elif here:
+        # Asks for a follow-up from whatever turn this is: the host takes it in a chat of the bot's (its own, or its chat in a group).
         with routine_tools() as (rpc, _):
             result = rpc("tools/call", {"name": "follow_up", "arguments": {"minutes": 30, "note": here[1]}})
         log("follow_up_refused" if result.get("isError") else "follow_up_set", sid, result["content"][0]["text"])
@@ -90,7 +102,14 @@ def prompt(request, stop):
         with routine_tools() as (_, call):
             call("follow_up", {"minutes": 5, "note": again[1]})
     log("finished", sid, text)
-    reply = "(pass)" if "SILENT" in text else "Routine completed successfully."
+    if "TRAILING_PASS" in text:
+        # #506: the model writes a line first, then the pass, in one message.
+        reply = "Product newsletter, doesn't qualify. (pass)"
+    elif "MENTIONS_PASS" in text:
+        # The word in a sentence is not a pass: an ordinary answer must still be posted.
+        reply = "I'll pass this to the release bot."
+    else:
+        reply = "(pass)" if "SILENT" in text else "Routine completed successfully."
     send({"method": "session/update", "params": {"sessionId": sid, "update": {
         "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}}}})
     send({"id": request["id"], "result": {"stopReason": "end_turn"}})
@@ -189,12 +208,11 @@ for line in sys.stdin:
         servers = request["params"]["mcpServers"]
         answer = {"id": request["id"], "result": {"sessionId": str(uuid.uuid4())}}
         if "--slow-new" in sys.argv and not pathlib.Path("slowed").exists():
-            # The first session ever opens 4 s late (its tools starting), and is logged as it does, unless the agent
-            # is stopped first.
+            # The first session ever opens (its tools starting) only once `open-session` exists, and is logged as it
+            # does, unless the agent is stopped first.
             pathlib.Path("slowed").touch()
-            late = threading.Timer(4, answer_late, args=(answer,))
-            late.daemon = True
-            late.start()
+            log("opening", "", "")
+            threading.Thread(target=answer_late, args=(answer,), daemon=True).start()
         elif "--hang-new" not in sys.argv:  # an agent stuck starting never answers
             send(answer)
     elif method == "session/load":

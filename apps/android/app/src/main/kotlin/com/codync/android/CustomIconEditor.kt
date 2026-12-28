@@ -29,7 +29,7 @@ import com.codync.android.design.*
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { requireAccount { store.setIcon(target, file = it) } }
     }
-    CodyncDialog("Sign in required", needsSignIn, { needsSignIn = false }, message = "Sign in to use custom images.") {
+    ConfirmationDialog("Sign in required", needsSignIn, { needsSignIn = false }, message = "Sign in to use custom images.") {
         listOf(
             DialogAction("Continue with Apple") { accounts?.signIn(SignInProvider.Apple) },
             DialogAction("Continue with Google") { accounts?.signIn(SignInProvider.Google) },

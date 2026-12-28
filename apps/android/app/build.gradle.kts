@@ -7,6 +7,14 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.google.services) apply false
+    alias(libs.plugins.detekt)
+}
+
+// The screens' UI rules from CLAUDE.md as checks (config/detekt.yml).
+detekt {
+    config.setFrom(rootProject.file("config/detekt.yml"))
+    buildUponDefaultConfig = false
+    source.setFrom("src/main/kotlin")
 }
 
 // Private deployments opt in as one tuple; never silently mix account providers.
@@ -141,9 +149,9 @@ android {
     buildFeatures.compose = true
     buildFeatures.buildConfig = true
     buildFeatures.resValues = true
-    sourceSets.getByName("main").assets.srcDir(rootProject.file("../ios/Kit/Sources/CodyncKit/Resources/Languages"))
-    sourceSets.getByName("main").assets.srcDir(rootProject.file("../ios/Kit/Sources/CodyncUI/Resources/Announcements"))
-    sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("../../docs/reference/fixtures"))
+    sourceSets.getByName("main").assets.directories.add(rootProject.file("../ios/Kit/Sources/CodyncKit/Resources/Languages").path)
+    sourceSets.getByName("main").assets.directories.add(rootProject.file("../ios/Kit/Sources/CodyncUI/Resources/Announcements").path)
+    sourceSets.getByName("androidTest").assets.directories.add(rootProject.file("../../docs/reference/fixtures").path)
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
@@ -159,13 +167,19 @@ afterEvaluate {
         googleServicesJsonFiles.set(listOf(firebaseConfig))
     }
 }
-kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+kotlin.compilerOptions {
+    jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    // A Kotlin warning fails the build; a deprecation stays a warning, since its replacement can change behavior (README).
+    allWarningsAsErrors.set(true)
+    freeCompilerArgs.add("-Xwarning-level=DEPRECATION:warning")
+}
 
 dependencies {
     add(voiceModel.name, "com.alphacephei.models:vosk-model-small-en-us:0.15@zip")
     implementation(libs.vosk) { exclude(group = "net.java.dev.jna", module = "jna") }
     implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
     coreLibraryDesugaring(libs.desugar)
+    implementation(libs.conscrypt)
     implementation(libs.commonmark)
     implementation(libs.commonmark.tables)
     implementation(libs.commonmark.strikethrough)
@@ -175,8 +189,9 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
     implementation(libs.work)
-    // What Google Play has for this app (the update notice).
+    // What Google Play has for this app (the update notice) and its in-app review window.
     implementation(libs.play.app.update)
+    implementation(libs.play.review)
     implementation(libs.glance)
     // Remote screen video and OpenAI Realtime voice, as the iPhone app's WebRTC.
     implementation(libs.webrtc)
@@ -198,8 +213,10 @@ dependencies {
     debugImplementation(libs.compose.tooling)
     debugImplementation(libs.compose.test.manifest)
     testImplementation(libs.junit)
+    testImplementation(libs.coroutines.test)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.test)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.mockwebserver)
 }

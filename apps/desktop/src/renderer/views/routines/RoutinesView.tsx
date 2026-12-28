@@ -6,7 +6,7 @@ import { HStack, IconSlot, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useScreenViewed } from '../../store/analytics'
 import { useStore } from '../../store/context'
-import { errorText, followUpLine, isActiveRun, runLabel, scheduleLine, type FollowUp, type Routine, type RoutineListing, type RoutineRun } from './routine'
+import { errorText, followUpLine, isActiveRun, runLabel, scheduleLine, waitingLine, type FollowUp, type Routine, type RoutineListing, type RoutineRun } from './routine'
 import { RoutineEditorView } from './RoutineEditorView'
 import './routines.css'
 import { useIntlLocale, useTr } from '../../lib/use-language'
@@ -94,6 +94,8 @@ export function RoutinesView({ botId, initialId, onClose }: { botId: string; ini
   const summary = (routine: Routine) => {
     const active = runs.find((r) => r.routineId === routine.id && isActiveRun(r))
     if (active) return runLabel(active)
+    const waiting = waitingLine(routine, tr)
+    if (waiting) return waiting
     if (routine.lastError) return tr('Schedule needs attention')
     const last = runs.find((r) => r.routineId === routine.id)
     if (last && ['failed', 'interrupted'].includes(last.status)) return tr('Last run {status}').replaceAll('{status}', () => runLabel(last).toLowerCase())
@@ -120,7 +122,7 @@ export function RoutinesView({ botId, initialId, onClose }: { botId: string; ini
           <Text size="body" weight="semibold" className="routines-title">{tr(`Later`)}</Text>
           <VStack gap={8}>
             {followUps.map((followUp) => (
-              <HStack key={followUp.id} gap={10} align="flex-start" className="outlined-card follow-up-card">
+              <HStack key={followUp.id} gap={10} align="flex-start" className="outlined-card dashed follow-up-card">
                 <IconSlot width={14} tone="secondary" className="follow-up-icon"><Icon name="clock" size={13} /></IconSlot>
                 <VStack gap={3} grow>
                   <Text tone="text" lines={2}>{followUp.note}</Text>
@@ -151,7 +153,7 @@ export function RoutinesView({ botId, initialId, onClose }: { botId: string; ini
               <HStack key={routine.id} gap={12} className="outlined-card routines-card">
                 <button className="routine-row" onClick={() => open(routine.id)}>
                   <Text tone="text">{routine.name}</Text>
-                  <Text size="caption" tone={routine.lastError ? 'danger' : 'secondary'}>{summary(routine)}</Text>
+                  <Text size="caption" tone={routine.lastError || routine.needsSetup ? 'danger' : 'secondary'}>{summary(routine)}</Text>
                 </button>
                 <HStack as="span" align="stretch" aria-label={routine.name}>
                   <Switch on={routine.enabled} disabled={busy || store.isOffline} onChange={(on) => void action('setRoutineEnabled', routine, on)} />

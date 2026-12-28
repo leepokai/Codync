@@ -1,0 +1,56 @@
+# The tab bar around a bot's chat on the phones: hidden while the chat is open, back on the Bots list after Back, and
+# (iPhone) still hidden after a swipe-back let go midway. On iPhone the list decides the bar from the open chat, so the
+# bar slides in with Back's transition instead of after it (#789). The flow guards only hidden/shown, not that timing:
+# Maestro's assertions wait, so a bar arriving 0.4 s late passes too; the timing shows only in a screen recording.
+# The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes its own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags root-tab-bar \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - root-tab-bar
+onFlowComplete:
+  - runScript:
+      file: root-tab-bar.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: root-tab-bar.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- extendedWaitUntil:
+    visible: ${output.bot.name}
+    timeout: 30000
+# The tab bar's Workflows tab stands for the bar: nothing else on the list or the chat reads so.
+- assertVisible: "Workflows"
+- tapOn: ${output.bot.name}
+- assertVisible: "${output.bot.name}, view details"
+- assertNotVisible: "Workflows"
+# A swipe-back let go early leaves the chat open, its bar still hidden.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: 1%, 50%
+          end: 20%, 50%
+          duration: 800
+      - waitForAnimationToEnd
+      - assertVisible: "${output.bot.name}, view details"
+      - assertNotVisible: "Workflows"
+- runFlow: subflows/thread-back.yaml
+- assertVisible: ${output.bot.name}
+- assertVisible: "Workflows"
+- takeScreenshot: root-tab-bar

@@ -1,8 +1,8 @@
 import CodyncKit
 import SwiftUI
 
-/// Extensions for the bots on one computer (the store in the environment): Agents,
-/// Connectors and Skills, one at a time. Each list scrolls; the connectors load more from the
+/// Extensions for the bots on one computer (the store in the environment): Agents, Login
+/// profiles, Connectors and Skills, one at a time. Each list scrolls; the connectors load more from the
 /// registry as their end comes into view (`ConnectorCatalog`). Installing happens on that
 /// computer; each bot turns connectors and skills on in its settings.
 public struct MarketplaceView: View {
@@ -12,13 +12,12 @@ public struct MarketplaceView: View {
     @State var skills: [MarketSkill] = []
     @State var loadingSkills = true
     @State var error: String?
-    @State var installing: MarketConnector?
     @State var viewingConnector: MarketConnector?
     @State var busySkill: String?
     @State var addingConnector = false
     @State var writingSkill = false
     @State var viewingSkill: SkillRef?
-    @State var agent: Backend?
+    @State var agent: AgentTarget?
     @State var addingNode = false
     @State var section = ExtensionSection.agents
     @State var showInstalled = false
@@ -54,6 +53,8 @@ public struct MarketplaceView: View {
         .background(Palette.background)
         .tracked(.screenViewed(.marketplace))
         .task {
+            // Waits for the computer, so a catalog row's Added doesn't read an empty list.
+            _ = try? await model.ready()
             await model.refreshPlugins()
         }
         // Picks up CLIs installed or signed in outside Codync.
@@ -64,18 +65,15 @@ public struct MarketplaceView: View {
             do { skills = try await model.marketSkills() } catch { report(error) }
             if !Task.isCancelled { loadingSkills = false }
         }
-        .codyncSheet(item: $installing) { item in
-            InstallConnectorSheet(item: item) { Task { await loadConnectors() } }
-        }
         .codyncSheet(item: $viewingConnector) { item in
-            InstallConnectorSheet(item: item, addsAtOnce: false) { Task { await loadConnectors() } }
+            ConnectorDetailSheet(item: item, from: .extensions) { Task { await loadConnectors() } }
         }
         .codyncSheet(isPresented: $showCredentials) { CredentialsView() }
         .codyncSheet(isPresented: $addingConnector) { CustomConnectorSheet() }
         .codyncSheet(item: $viewingSkill) { SkillSheet(skill: $0) }
         .codyncSheet(isPresented: $writingSkill) { NewSkillSheet() }
-        .codyncSheet(item: $agent) { b in AgentSheet(initial: b) }
-        .codyncSheet(isPresented: $addingNode) { SetupTerminalView(backend: nil, step: .node) { addingNode = false } }
+        .codyncSheet(item: $agent) { AgentSheet(initial: $0.backend, opensInstall: $0.opensInstall) }
+        .codyncSheet(isPresented: $addingNode) { InstallSheet(backend: nil, step: .node) { addingNode = false } }
     }
 
     private var page: some View {
@@ -108,12 +106,11 @@ public struct MarketplaceView: View {
             .frame(maxWidth: .infinity)
         }
         .background(Palette.background)
-        .overlay(alignment: .topTrailing) {
-            // dismissModal slides the sheet away; clearing the binding would cut it off.
-            IconButton("Close", systemImage: "xmark") { dismiss() }
-                .keyboardShortcut(.cancelAction)
-                .padding(8)
+        // dismissModal slides the sheet away; clearing the binding would cut it off.
+        .toolbar {
+            ModalCloseItem { dismiss() }
         }
+        .showsSystemBar()
     }
 
     private var header: some View {
@@ -197,7 +194,7 @@ public struct MarketplaceView: View {
     }
 
     func agentCard(_ b: Backend) -> some View {
-        AgentCard(backend: b) { agent = b }
+        AgentCard(backend: b) { agent = AgentTarget(backend: b) }
     }
 
     private func loadConnectors() async {
@@ -220,11 +217,12 @@ public struct MarketplaceView: View {
 }
 
 enum ExtensionSection: String, CaseIterable, Identifiable {
-    case agents, connectors, skills
+    case agents, logins, connectors, skills
     var id: String { rawValue }
     var title: String {
         switch self {
         case .agents: "Agents"
+        case .logins: "Login profiles"
         case .connectors: "Connectors"
         case .skills: "Skills"
         }
@@ -232,6 +230,7 @@ enum ExtensionSection: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .agents: "terminal"
+        case .logins: "person.2"
         case .connectors: "point.3.connected.trianglepath.dotted"
         case .skills: "book.pages"
         }
@@ -239,8 +238,16 @@ enum ExtensionSection: String, CaseIterable, Identifiable {
     var source: String {
         switch self {
         case .agents: "Agents come from the ACP registry and install on {name}."
+        case .logins: "Each agent runs on the login {name} already has, or on a login profile of its own: another account or an API key."
         case .connectors: "Connectors come from the official MCP Registry and install on {name}."
         case .skills: "Skills come from Anthropic and install on {name}."
         }
     }
+}
+
+/// The agent sheet Extensions shows; `opensInstall`: on its install's progress (a notice).
+struct AgentTarget: Identifiable {
+    let backend: Backend
+    var opensInstall = false
+    var id: String { backend.id }
 }

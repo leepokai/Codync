@@ -2,6 +2,7 @@ import { trackBody } from '@shared/analytics'
 import type { HostSnapshot, LocalHost } from '@shared/ipc'
 import type { AccessRequest, Bot, Computer, PairingRequest } from '@shared/models'
 import { HostError, LoopbackTransport } from '../client/host-client'
+import { refKey, type BotRef } from '../lib/bot-ref'
 import { Observable } from '../lib/observable'
 import { undoOnFailure } from '../lib/undo-on-failure'
 import { account } from './account'
@@ -12,24 +13,16 @@ import { CloudComputerModel } from './cloud-computer'
 import { DeviceComputerOrder } from './computer-order'
 import { ComputerAccess } from './computer-access'
 
-/** A bot on a computer: bot ids are only unique per computer. */
-export interface BotRef {
-  computerId: string
-  botId: string
-}
-
-export const refKey = (r: BotRef) => `${r.computerId}/${r.botId}`
-export const parseRef = (key: string): BotRef | null => {
-  const at = key.indexOf('/')
-  return at < 0 ? null : { computerId: key.slice(0, at), botId: key.slice(at + 1) }
-}
-export const sameRef = (a: BotRef | null, b: BotRef | null) => !!a && !!b && a.computerId === b.computerId && a.botId === b.botId
-
 export interface RosterItem {
   ref: BotRef
   bot: Bot
   computer: Computer
   store: BotStore
+}
+
+/** `bot` of `store`'s computer as a roster row. */
+export function rosterItem(store: BotStore, bot: Bot): RosterItem {
+  return { ref: { computerId: store.computer.id, botId: bot.id }, bot, computer: store.computer, store }
 }
 
 /** A device asking a computer this app manages for access. */
@@ -147,6 +140,7 @@ export class AppModel extends Observable {
       this.changed()
     }
     store.onRosterChanged = () => this.changed()
+    store.onAlert = ({ botId, ...alert }) => window.codync.notifications.show({ ref: refKey({ computerId: computer.id, botId }), ...alert })
     // Kit views select a new bot on their own store; that becomes the window's selection.
     this.storeSubscriptions.set(computer.id, store.subscribe(() => {
       if (store.selection) {
@@ -198,9 +192,14 @@ export class AppModel extends Observable {
     return this.botsOnEveryComputer((store) => store.roster)
   }
 
-  /** Every computer's bots hidden from the roster, computer by computer, by name. */
-  get hiddenBots(): RosterItem[] {
-    return this.botsOnEveryComputer((store) => store.hiddenBots)
+  /** Every computer's conversations between bots. */
+  get conversations(): RosterItem[] {
+    return this.botsOnEveryComputer((store) => store.conversations)
+  }
+
+  /** Every computer's box of threads without a bot, where one started. */
+  get plainBoxes(): RosterItem[] {
+    return this.botsOnEveryComputer((store) => (store.plainBox ? [store.plainBox] : []))
   }
 
   private botsOnEveryComputer(bots: (store: BotStore) => Bot[]): RosterItem[] {
@@ -208,7 +207,7 @@ export class AppModel extends Observable {
     for (const computer of this.computers) {
       const store = this.stores.get(computer.id)
       if (!store) continue
-      for (const bot of bots(store)) items.push({ ref: { computerId: computer.id, botId: bot.id }, bot, computer: store.computer, store })
+      for (const bot of bots(store)) items.push(rosterItem(store, bot))
     }
     return items
   }
@@ -220,6 +219,12 @@ export class AppModel extends Observable {
 
   get selectedStore() {
     return this.selection ? this.store(this.selection.computerId) : null
+  }
+
+  /** The account's Codync Cloud computers this app reaches through the relay: the Network page adds them like the ones it
+   * manages over SSH. */
+  get cloudStores() {
+    return [...this.stores.values()].filter((s) => !s.isLoopback && s.cloudHosting !== null)
   }
 
   /** Computers this app manages over loopback (itself and SSH tunnels), this one first: they take approvals and pairing. */
@@ -273,16 +278,19 @@ export class AppModel extends Observable {
   }
 
   get needsAttention() {
-    return this.roster.some((i) => i.bot.status === 'needsInput') || this.approvals.length > 0
+    return [...this.roster, ...this.conversations].some((i) => i.bot.status === 'needsYou') || this.approvals.length > 0
   }
 
   get working() {
-    return this.roster.filter((i) => i.bot.status === 'working' || i.bot.status === 'needsInput').length
+    return [...this.roster, ...this.conversations].filter((i) => i.bot.status === 'working' || i.bot.status === 'needsYou').length
   }
 
   get errorMessage(): string | null {
     if (this.lastError) return this.lastError
-    for (const store of this.stores.values()) if (store.lastError) return store.lastError
+    for (const store of this.stores.values()) {
+      if (store.quietError) continue
+      if (store.lastError) return store.lastError
+    }
     return null
   }
 

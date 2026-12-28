@@ -2,7 +2,6 @@ package com.codync.android
 
 import android.app.Application
 import com.codync.android.core.*
-import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -69,6 +68,8 @@ class AppStore internal constructor(
     internal val usageOrders = Channel<List<String>>(Channel.CONFLATED)
     /** The bots as the mirror last had them; the state shows them with [pendingSectionMoves] laid over (`withMoves`). */
     internal var mirrorBots: List<Bot> = emptyList()
+    /** A page of older threads was asked since launch (`thread_list_moved_on_open`). */
+    internal var olderThreadsOpened = false
     /** Section moves shown but not answered yet, oldest first. */
     internal val pendingSectionMoves = mutableListOf<SectionMove>()
     /** Queued messages taken back here, by the `rev` they had; the state leaves them out until a newer one (`withRemovals`). */
@@ -76,8 +77,13 @@ class AppStore internal constructor(
     internal var pluginsRefreshAgain = false
     /** The host version an undecodable event already made the mirror fetch everything again for. */
     internal var rewoundFor: String? = null
-    /** The open chat and the few opened last load deeply; the rest keep a short preview. Not saved. */
-    internal val residents = ResidentBots()
+    /** The chat a thread is open over ([holdChat]): it loads deeply like the open one; the rest keep a short preview. */
+    @Volatile internal var heldChat: String? = null
+    /** The thread chats composed, and which of them are on screen: a thread is read only while on screen. */
+    internal val threadViews = ThreadViews()
+    /** Threads seen here that the mirror may still show a white or red dot for: the state leaves the dot out until the
+     *  thread's bot changes again (`withSeenThreads`). */
+    internal val seenThreads: MutableSet<String> = ConcurrentHashMap.newKeySet()
     /** Rows each resident chat loads, grown while its reader pages back through history already on the phone. */
     internal val windows = ConcurrentHashMap<String, Int>()
     /** The oldest row each chat's last snapshot held, counted before queued removals hide any. */
@@ -88,7 +94,7 @@ class AppStore internal constructor(
     private val refreshes = Mutex()
 
     /** How much of each chat the next snapshot loads. Never every row: the phone's heap is fixed. */
-    internal fun residency(): Residency = Residency(residents.full(state.value.selectedBot), windows = windows.toMap())
+    internal fun residency(): Residency = Residency(setOfNotNull(state.value.selectedBot, heldChat), windows = windows.toMap())
 
     /** Opens the mirror and the drafts this phone keeps for the computer; nothing connects yet. */
     internal suspend fun open() {
@@ -99,13 +105,30 @@ class AppStore internal constructor(
             val mirror = requireNotNull(database)
             // Only pending sends and the drafts' message ids matter here; refresh() right after loads the rows to show.
             val pending = mirror.snapshot(Residency(emptySet(), preview = 0)).pending
-            val restored = book.recover(pending.mapTo(mutableSetOf()) { it.nonce } + mirror.confirmedNonces(book.read()))
+            val recovered = book.recover(pending.mapTo(mutableSetOf()) { it.nonce } + mirror.confirmedNonces(book.read()))
+            val (restored, lost) = book.withoutMissingFiles(recovered)
+            if (lost > 0) Analytics.capture(AnalyticsEvent.DraftFilesRestoreFailed(lost))
             savedDrafts = restored.associateBy { it.botId }
-            mutableState.update { it.copy(drafts = restored.associateBy { draft -> draft.botId }) }
+            val threads = mirror.threadList()
+            mutableState.update {
+                it.copy(drafts = restored.associateBy { draft -> draft.botId }, cachedBotThreadStatus = threads.botThreadStatus, olderThreads = threads.olderThreads)
+            }
         }
         draftBook = book
+        keepThreadList()
         refresh()
         mutableState.update { it.copy(loading = false) }
+    }
+
+    /** Saves what the Threads list goes by as it changes, so the next launch opens it in this order before the hello comes. */
+    @OptIn(FlowPreview::class)
+    private fun keepThreadList() {
+        val mirror = database ?: return
+        contextScope.launch {
+            state.map { ThreadListCopy(it.knownBotThreadStatus, it.olderThreads) }
+                .distinctUntilChanged().drop(1).debounce(1_000)
+                .collect { copy -> withContext(Dispatchers.IO) { mirror.saveThreadList(copy) } }
+        }
     }
 
     /** The files this computer's queued messages and drafts still need, so starting up keeps them. */
@@ -134,7 +157,7 @@ class AppStore internal constructor(
         connectionJob = null; graceJob = null
         actions.clear(); sends.clear(); downloadLocks.clear()
         // A cancelled section move never heard back: it would lie over the next mirror for good.
-        pendingSectionMoves.clear(); mirrorBots = emptyList()
+        pendingSectionMoves.clear(); mirrorBots = emptyList(); seenThreads.clear()
         pendingRemovals.clear()
         pluginsRefreshAgain = false
         rewoundFor = null
@@ -181,7 +204,14 @@ class AppStore internal constructor(
     private suspend fun publishSnapshot() {
         val mirror = database ?: return
         val wanted = residency()
-        val snapshot = withContext(Dispatchers.IO) { mirror.snapshot(wanted) }
+        val snapshot = try {
+            withContext(Dispatchers.IO) { mirror.snapshot(wanted) }
+        } catch (_: OutOfMemoryError) {
+            // The chats on screen stay as they were; the rows paged back go, so the next load fits.
+            Analytics.capture(AnalyticsEvent.ChatOutOfMemory(wanted.full.size, windows.isNotEmpty()))
+            windows.clear()
+            return
+        }
         // Updated in place, never emptied, so a page loading meanwhile doesn't read a chat as having no oldest row.
         val oldest = snapshot.entries.groupBy { it.botId }.mapValues { (_, rows) -> rows.minOf { it.seq } }
         floors.keys.retainAll(oldest.keys)
@@ -196,9 +226,13 @@ class AppStore internal constructor(
         // Like iOS, a screen state this app can't read is a host without remote screen.
         val screen = snapshot.screen?.let { runCatching { ScreenState.decode(it) }.getOrNull() }
         mirrorBots = snapshot.bots
-        mutableState.update { current -> current.copy(bots = withMoves(snapshot.bots, pendingSectionMoves), entries = withRemovals(snapshot.entries, pendingRemovals),
+        mutableState.update { current -> current.copy(bots = withSeenThreads(withMoves(snapshot.bots, pendingSectionMoves), seenThreads), entries = withRemovals(snapshot.entries, pendingRemovals),
+            // An ended thread that leaves its bot's work stays among the older threads listed.
+            olderThreads = current.olderThreads?.let { older ->
+                snapshot.bots.fold(older) { o, bot -> o.keep(bot.id, current.bots.firstOrNull { it.id == bot.id }?.work.orEmpty(), bot.work) }
+            },
             pending = snapshot.pending, usage = snapshot.usage, screen = screen, mirrorRevision = snapshot.rev, icons = snapshot.icons,
-            historyEnd = if (stranded) current.historyEnd - open!! else current.historyEnd,
+            historyEnd = if (stranded) current.historyEnd - open else current.historyEnd,
             selectedBot = current.selectedBot?.takeIf { id -> snapshot.bots.any { it.id == id } }) }
         if (voiceBinding != null && snapshot.bots.none { it.id == voiceBinding?.botId && !it.deleted }) endVoice("Voice chat ended because its bot was removed.")
         if (PushPreferences.tasks(application)) {
@@ -210,18 +244,19 @@ class AppStore internal constructor(
         }
     }
 
-    /** The ready channel, waiting briefly for a reconnect; a timeout is an error the action shows. */
-    internal suspend fun ready(): EncryptedChannel = deadline(20_000, "Can't reach the computer. Check that it's on, then try again.") {
+    /** The ready channel, waiting briefly for a reconnect or a cloud computer the relay is waking; a timeout is an error
+     * the action shows. */
+    internal suspend fun ready(): EncryptedChannel = withTimeoutOrNull(20_000) {
         while (true) {
             val active = channel
-            if (active?.state?.value is LinkState.Ready) return@deadline active
+            // The live link, not the shown one the drop grace holds back.
             val link = active?.state?.value
-            if (link is LinkState.ComputerOffline) throw IOException("The computer is offline.")
-            if (link is LinkState.Failed && link.status in listOf(403, 426)) throw HostError(requireNotNull(link.status), link.message)
+            if (link is LinkState.Ready) return@withTimeoutOrNull active
+            cantWait(link)?.let { throw it }
             delay(100)
         }
-        @Suppress("UNREACHABLE_CODE") error("Unreachable")
-    }
+        @Suppress("UNREACHABLE_CODE") error("Unreachable") // The loop only leaves by return; the compiler still wants the block to end in a value.
+    } ?: throw waitedTooLong(channel?.state?.value)
 
     /** Runs [operation] as [key], its error shown; not while loading or while [key] still runs. Whether it started. */
     internal fun action(key: String, operation: suspend () -> Unit): Boolean {

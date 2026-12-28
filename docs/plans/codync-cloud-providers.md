@@ -74,7 +74,7 @@ Codync Cloud until container-initiated sync is stable; worth watching.
 **[cloudflare/moltworker](https://github.com/cloudflare/moltworker)** (runs the OpenClaw gateway, a
 resident agent daemon like `codync-host`, in a Cloudflare Sandbox container; last commit 2026-03-29). It
 is the closest template for us: a `standard-1` container (½ vCPU, 4 GiB) costs ~$34.50/month always on
-(memory ~$26, CPU at ~10% ~$2, disk ~$1.50, Workers Paid $5), or ~$5–6 of compute for 4 h a day.
+(memory ~$26, CPU at ~10% ~$2, disk ~$1.50, Cloudflare Workers Paid $5), or ~$5–6 of compute for 4 h a day.
 Persistence is backup/restore to R2: restore at start, a cron syncs the config every 5 minutes, plus a
 "Backup now" button; anything newer than the last backup is lost on a restart. It never sleeps by
 default "because cold starts take 1–2 minutes". For Codync Cloud on Cloudflare that cold start is the
@@ -145,11 +145,66 @@ and a per-machine cost endpoint (`GET /v1/machines/{id}/usage`). What it took:
   refused) and after 2 running hours (extended by activity up to 8 h), then a cooldown. The owner's workspace showed
   "1 / 5" machines.
 
+## E2B as the third BYOC provider (built 2026-12-07)
+
+`cloud/machines/src/e2b.ts`, fetch only, checked against the live API with the owner's Pro account (2026-12-07):
+
+- **API**: `https://api.e2b.app`, key in `X-API-Key: e2b_…` (40 hex digits), one key per project, reaching every
+  sandbox in it. Create `POST /v2/sandboxes {templateID: "base", timeout, autoPause: true, metadata}` (E2B names no
+  sandbox: Codync's name goes in `metadata.name`, `codync: "cloud"` beside it); get `GET /sandboxes/{id}`; sleep
+  `POST /sandboxes/{id}/pause` (204; memory and processes kept, resumes in about a second); wake
+  `POST /v2/sandboxes/{id}/connect` (resumes a paused one, answers a running one); delete `DELETE /sandboxes/{id}`;
+  list `GET /v2/sandboxes?state=running,paused`.
+- **No files at create.** The setup runs through the sandbox's own envd (`https://49983-{id}.e2b.app`,
+  `process.Process/Start`, a Connect server stream: one enveloped JSON request, `application/connect+json`), with the
+  sandbox's `envdAccessToken` (from create, get and connect) in `X-Access-Token` and `user` as the Basic user; the key
+  never goes there. `HttpRequest` gained `url` (a whole URL, sent without the key) and `raw` (bytes) for it, and
+  `sendWith` reads a Connect stream as its list of messages; the command counts only when the stream ends without an
+  error and the process exits 0.
+- **The sandbox**: Debian with systemd as PID 1, `user` with passwordless sudo, 2 vCPU and about 473 MiB of memory in the
+  `base` template. CPU and memory belong to a template, which only a template build changes, so Codync uses `base` and
+  the setup adds 2 GiB of swap on machines under 2 GiB (the 4 GiB the plan wanted would take building a template in
+  the user's account: not done).
+- **Runs end**: a sandbox stops at its `timeout`, which `autoPause` turns into a pause. Codync creates and wakes it with
+  an hour (every plan allows that) and the cron renews it while it runs (`keepAwake`, `POST /sandboxes/{id}/timeout`);
+  one run lasts at most 1 h on Hobby and 24 h on Pro, after which a renewal is refused and E2B pauses it, and the next
+  message wakes it through the relay. The plan line says so.
+- **Terms**: E2B's terms ask for written permission to resell the service or run it for third parties. Codync Cloud is
+  BYOC: the user signs up with E2B, holds the key and pays E2B; Codync only drives the user's own account for them, as
+  with InstaBox, so the user is E2B's customer and the one it serves. Codync never makes E2B sandboxes on its own
+  account for users.
+
+## Adding machines already in the provider account (built 2026-12-07)
+
+Every provider whose driver can list the account's machines (`Driver.list`) and run a command on a running one
+(`Driver.setup`) offers the ones the user already has, through the same routes and setup; today that is all three:
+
+| Provider | List | Run the setup | What it takes |
+|---|---|---|---|
+| Boat | `GET /sandboxes` (the sandboxes the key reaches) | `POST /sandboxes/{id}/commands` (`bash -s` on stdin, as the sandbox user) | a key with the `exec` action that reaches the sandbox's environment: the key Codync's steps make has neither (it can't run commands, and only reaches `codync`), so with it the list shows only Codync's environment and adding one fails with what the key lacks |
+| InstaBox | `GET /v1/machines` | `POST /v1/machines/{id}/exec` | the usual key (`machines:write` includes exec) |
+| E2B | `GET /v2/sandboxes?state=running,paused` | envd `process.Process/Start` with the sandbox's token | the usual key |
+
+A new provider gets the button by giving its driver both; one with neither a list nor a way to run a command stays
+create-only, and the apps don't show *Existing on {provider}* for it (the list comes back empty). `setsUpAtCreate`
+marks a driver whose create takes the setup (Boat): its new machines get it then, and `setup` serves only added ones.
+
+The flow: `GET /v1/cloud-computers/importable?provider=` lists those Codync doesn't
+run, and `POST /v1/cloud-computers {provider, providerId, name}` adds one instead of creating one. It counts toward the
+account's three, gets the same setup (a sleeping one is woken first), and is marked `imported`: deleting it only takes
+it out of Codync (its computer leaves the account), the machine stays.
+
+The setup takes over a host the provider's user already ran there (one a sandbox service installed, as `user`): its
+bots are exported with its own binary (`codync-host export`), its service turned off (`systemctl --user disable --now`)
+and its unit file set aside (`install.sh` restarts a unit that runs its binary, and that host would take the claim
+ticket), its data folder left where it is, and Codync's host, installed on the first free port from 19222, imports them
+(`codync-host import --moved`, which reports `cloud_bots_moved`). A failed export or import (no bot came over included) puts the old unit back and starts it, with its data as it was. A partial import (some bots or group chats failed: the export's `failed` list) keeps what moved on Codync's host, keeps the old unit stopped so no bot runs on both, and keeps the export (`partial`). If that old host was in the user's account, its computer stays there, offline, for the user to remove.
+
 ## Provider-neutral SDKs (read 2026-11-08)
 
 Keep one small adapter per provider. ComputeSDK (MIT, 59 providers, neither Boat nor InstaBox) wraps each vendor's
 Node SDK (E2B ~2.9 MB, Daytona pulls aws-sdk and OpenTelemetry, Modal uses gRPC), so it would send requests itself
-inside the Worker instead of our `providerSend`, and it has no key checks; the same verb also means different things
+inside the Cloudflare Worker instead of our `providerSend`, and it has no key checks; the same verb also means different things
 per provider (its Daytona `pause()` stops). OpenAI Agents SDK sandbox clients, Rivet Sandbox Agent and Vercel eve
 abstract a short-lived agent workspace (create, exec, close, SDK-made workspace snapshots), not a machine that stops
 with its disk and keeps never-expiring snapshots. Worth borrowing: ComputeSDK's capability fields (whether a pause

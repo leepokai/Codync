@@ -55,7 +55,7 @@ public final class AccountStore {
     public var onBotUpdated: (@MainActor (BotReference, Bot) -> Void)?
     public var onConnected: (@MainActor (BotStore) -> Void)?
     public var onSent: (@MainActor (BotReference, Bot, SendProgress) -> Void)?
-    /// The combined roster changed: a bot came, changed or went, or a computer did.
+    /// The combined roster changed: a bot came, changed or went, a computer did, or one's catch-up finished.
     public var onRosterChanged: (@MainActor ([RosterItem]) -> Void)?
 
     let cloud: CloudClient?
@@ -121,6 +121,9 @@ public final class AccountStore {
         }
     }
 
+    /// Computers whose roster may still trail the host: the icon badge goes by their latest alert instead.
+    public var computersBehind: Set<ComputerID> { Set(stores.filter { !$0.value.rosterIsCurrent }.keys) }
+
     public func store(for id: ComputerID) -> BotStore? { stores[id] }
 
     // MARK: computers
@@ -129,6 +132,7 @@ public final class AccountStore {
         saved.removeAll { $0.id == id }
         persist()
         close(id)
+        storage.eraseDraftFiles(id)
         accessPolls.removeValue(forKey: id)?.cancel()
         setPending(id, nil)
         if selection?.computerId == id { selection = nil }
@@ -146,8 +150,8 @@ public final class AccountStore {
     }
 
     /// Saved with the computer on this device.
-    public func setNotifications(_ id: ComputerID, _ on: Bool) {
-        updateSaved(id) { $0.notifications = on ? nil : false }
+    public func setNotificationLevel(_ id: ComputerID, _ level: NotificationLevel) {
+        updateSaved(id) { $0.notificationLevel = level == .important ? nil : level }
     }
 
     private func updateSaved(_ id: ComputerID, _ change: (inout Computer) -> Void) {
@@ -250,18 +254,35 @@ public final class AccountStore {
     }
 
     /// Codync Cloud computers approve this device by themselves: each one it can't use yet is asked once per
-    /// session, through the same request and code exchange as a tap on "Ask for access".
+    /// session, through the same request and code exchange as a tap on "Ask for access"; a request that failed or
+    /// ended unapproved is asked again on the next refresh. So is one listed as asked ("pending") that this device has
+    /// no request for: the cloud kept a request whose answer the network lost, and a new one replaces it there.
     private func askCloudComputers() {
-        for computer in cloudComputers where computer.cloud != nil && computer.access == "none" && stores[computer.computerId] == nil {
+        for computer in cloudComputers where computer.cloud != nil && stores[computer.computerId] == nil {
             let id = computer.computerId
-            guard askedCloud.insert(id).inserted else { continue }
+            let lost = computer.access == "pending" && pendingAccess[id] == nil && asks[id] == nil
+            guard computer.access == "none" || lost, askedCloud.insert(id).inserted else { continue }
             Task { [weak self] in
                 do {
                     try await self?.requestAccess(id)
                 } catch {
                     log.info("cloud computer access request failed: \(error.localizedDescription, privacy: .public)")
+                    self?.askedCloud.remove(id)
                 }
             }
+        }
+    }
+
+    /// First run, waiting on cloud computer `id` now that it's in the account: asks the account again every `interval`
+    /// until this device uses it, so a lookup or an access request lost to the network doesn't leave the wait standing.
+    /// It ends with the waiting page, whose task this is. An error on screen is read first: asking again would only
+    /// show it again.
+    // ponytail: a fixed interval for as long as the page shows; back off if a wait ever lasts hours.
+    public func reachCloudComputer(_ id: ComputerID, every interval: Duration = .seconds(5)) async {
+        while !Task.isCancelled, !retired, stores[id] == nil {
+            try? await Task.sleep(for: interval)
+            guard !Task.isCancelled, !retired, stores[id] == nil else { return }
+            if lastError == nil { await refreshCloud() }
         }
     }
 
@@ -316,7 +337,7 @@ public final class AccountStore {
     /// When the account or, for a computer only paired here, the relay last saw it.
     private func lastSeen(_ store: BotStore) -> Int64? {
         if let seen = cloudComputers.first(where: { $0.computerId == store.computer.id })?.lastSeenAt { return seen }
-        guard case let .computerOffline(date?) = store.connection else { return nil }
+        guard case let .computerOffline(date?, _) = store.connection else { return nil }
         return Int64(date.timeIntervalSince1970 * 1000)
     }
 
@@ -379,6 +400,8 @@ public final class AccountStore {
                 }
                 // Withdrawn by the account: the list shows what's left of it.
                 if reason == .cancelled { await refreshCloud() }
+                // A cloud computer is asked again by itself on the next refresh.
+                askedCloud.remove(ticket.computerId)
                 return
             }
         }
@@ -427,6 +450,7 @@ public final class AccountStore {
         }
         store.onComputerChanged = { [weak self] computer in self?.computerChanged(computer) }
         store.onRosterChanged = { [weak self] in self?.rosterChanged() }
+        store.onBotDeleted = { [weak self] botId, elsewhere in self?.botDeleted(botId, on: id, elsewhere: elsewhere) }
         setHosting(store, id)
         stores[id] = store
         if isActive { store.setActive(true) }
@@ -466,6 +490,13 @@ public final class AccountStore {
         }
         if ordered != computers { Motion.animate { computers = ordered } }
         rosterChanged()
+    }
+
+    /// The open chat's bot is gone: back to the list, as Android does, not an empty page with no name.
+    private func botDeleted(_ botId: String, on computerId: ComputerID, elsewhere: Bool) {
+        guard !retired, let open = selection, open.computerId == computerId, open.botId == botId else { return }
+        selection = nil
+        if elsewhere { Analytics.shared.capture(.openChatBotDeleted) }
     }
 
     private func rosterChanged() {

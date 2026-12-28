@@ -11,3 +11,10 @@ body:
         One feature per issue.
     validations:
       required: true
+  - type: textarea
+    id: approach
+    attributes:
+      label: Suggested approach
+      description: >-
+        Optional. How would you build it: which part of the code, what to change, and what else you considered?
+        You can link a branch or diff in your own fork as a reference.

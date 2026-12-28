@@ -4,8 +4,10 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { infoArguments, orphanTunnelPattern, remoteInfoCommand, resolveArguments, tunnelArguments } from '../main/ssh-command.ts'
+import { PQ_KEX, infoArguments, kexOptions, pqKexAlgorithms, orphanTunnelPattern, remoteInfoCommand, resolveArguments, tunnelArguments } from '../main/ssh-command.ts'
+import { signInKex } from '../main/ssh-process.ts'
 import type { SSHProfile } from './ssh.ts'
+import { readInfo } from '../main/ssh-parse.ts'
 
 // Remap absolute installation directories into an isolated filesystem fixture. Run the
 // command inside sh -c so the machine's login scripts cannot supply an installed host.
@@ -93,7 +95,8 @@ const profile: SSHProfile = {
   remotePort: 19222, computerId: null, name: 'Test mini',
 }
 
-function withConfig(master: string, run: (config: string, home: string) => void) {
+/** `hostLines`: more settings for `test-mini`, each line indented. */
+function withConfig(master: string, run: (config: string, home: string) => void, hostLines = '') {
   const root = mkdtempSync(join(tmpdir(), 'codync-ssh-config-'))
   try {
     const config = join(root, 'config')
@@ -101,7 +104,7 @@ function withConfig(master: string, run: (config: string, home: string) => void)
   HostName 192.0.2.1
   User test-user
   Port 2222
-Host *
+${hostLines}Host *
   ControlMaster ${master}
   ControlPath ${root}/master-%C
   ControlPersist 4h
@@ -127,7 +130,7 @@ function resolved(config: string, args: string[]) {
 for (const master of ['no', 'auto', 'yes', 'autoask']) {
   test(`managed tunnels own their connection with ControlMaster ${master}`, { skip: process.platform === 'win32' }, () => {
     withConfig(master, (config, home) => {
-      const values = resolved(config, tunnelArguments(profile, 19333, home))
+      const values = resolved(config, tunnelArguments(profile, 19333, home, null))
       // OpenSSH omits ControlPath entirely for -S none; there is no master to reuse.
       assert.equal(values.get('controlpath'), undefined)
       assert.equal(values.get('hostname'), '192.0.2.1')
@@ -152,8 +155,8 @@ for (const kind of ['info', 'tunnel', 'resolve'] as const) {
       const key = join(home, 'key with spaces')
       writeFileSync(key, '')
       const overridden = { ...profile, user: 'override', port: 2201, remotePort: 19444, identityFile: key }
-      const args = kind === 'info' ? infoArguments(overridden, home)
-        : kind === 'tunnel' ? tunnelArguments(overridden, 19555, home) : resolveArguments(overridden)
+      const args = kind === 'info' ? infoArguments(overridden, home, null)
+        : kind === 'tunnel' ? tunnelArguments(overridden, 19555, home, null) : resolveArguments(overridden)
       const values = resolved(config, args)
       assert.equal(values.get('user'), 'override')
       assert.equal(values.get('port'), '2201')
@@ -176,10 +179,81 @@ for (const [preferred, fallback] of [
 }
 
 test('each copy of the app clears only its own leftover tunnels', () => {
-  const tunnel = (dir: string) => ['/usr/bin/ssh', ...tunnelArguments(profile, 19333, '/Users/me', dir)].join(' ')
+  const tunnel = (dir: string) => ['/usr/bin/ssh', ...tunnelArguments(profile, 19333, '/Users/me', null, dir)].join(' ')
   const dev = new RegExp(orphanTunnelPattern('/usr/bin/ssh', '/Users/me/.codync-dev'))
   assert.match(tunnel('/Users/me/.codync-dev'), dev)
   assert.doesNotMatch(tunnel('/Users/me/.codync-dev-feat-x'), dev)
   assert.doesNotMatch(tunnel('/Users/me/xcodync-dev'), dev)
   assert.doesNotMatch(tunnel('/Users/me/.codync-dev'), new RegExp(orphanTunnelPattern('/usr/bin/ssh', '/Users/me/.codync-dev-feat-x')))
+})
+
+const sntrup = 'sntrup761x25519-sha512@openssh.com'
+
+test('the post-quantum key exchanges this ssh has go first, best first, and no other name is added', () => {
+  // OpenSSH 9.9+, 8.9 (which puts classical X25519 first by itself) and one with neither.
+  const both = `curve25519-sha256\n${sntrup}\n${PQ_KEX}\n`
+  const older = `ecdh-sha2-nistp256\r\ncurve25519-sha256\r\n${sntrup}\r\n`
+  const neither = 'curve25519-sha256\nmlkem768nistp256-sha256\n'
+  assert.equal(pqKexAlgorithms(both, null), `^${PQ_KEX},${sntrup}`)
+  assert.equal(pqKexAlgorithms(both, `curve25519-sha256,${PQ_KEX},diffie-hellman-group14-sha1`),
+    `${PQ_KEX},${sntrup},curve25519-sha256,diffie-hellman-group14-sha1`)
+  assert.equal(pqKexAlgorithms(older, null), `^${sntrup}`)
+  assert.equal(pqKexAlgorithms(older, `ecdh-sha2-nistp256,curve25519-sha256,${sntrup}`), `${sntrup},ecdh-sha2-nistp256,curve25519-sha256`)
+  assert.equal(pqKexAlgorithms(neither, 'curve25519-sha256'), null)
+  assert.equal(pqKexAlgorithms('', null), null)
+  assert.deepEqual(kexOptions(null), [])
+  for (const args of [tunnelArguments(profile, 19333, '/Users/me', null), infoArguments(profile, '/Users/me', null)]) {
+    assert.ok(!args.some((a) => a.startsWith('KexAlgorithms=')), args.join(' '))
+  }
+})
+
+test('an ssh that did not say which key exchanges it has is asked again at the next sign-in', async () => {
+  const gaps: string[] = []
+  let asked = 0
+  const answers = [{ status: -1, stdout: '' }, { status: 0, stdout: `${PQ_KEX}\n` }]
+  const signIn = () => signInKex(null, (reason) => gaps.push(reason), () => Promise.resolve({ ...answers[asked++]!, stderr: '' }))
+  assert.equal(await signIn(), null)
+  assert.equal(await signIn(), `^${PQ_KEX}`)
+  assert.equal(await signIn(), `^${PQ_KEX}`)
+  assert.equal(asked, 2)
+  assert.deepEqual(gaps, ['unanswered'])
+})
+
+// A host's own `KexAlgorithms` (a plain list, or `+` an old one for an appliance) stays behind the PQ ones.
+for (const hostLines of ['', '  KexAlgorithms diffie-hellman-group14-sha1\n', '  KexAlgorithms +diffie-hellman-group14-sha1\n']) {
+  test(`the PQ key exchange leads every connection with ${JSON.stringify(hostLines.trim())}`, { skip: process.platform === 'win32' }, () => {
+    const ssh = spawnSync('/usr/bin/ssh', ['-Q', 'kex'], { encoding: 'utf8' })
+    const pq = [PQ_KEX, sntrup].filter((k) => ssh.stdout.split('\n').includes(k))
+    if (pq.length === 0) return
+    withConfig('auto', (config, home) => {
+      const own = resolved(config, resolveArguments(profile)).get('kexalgorithms') ?? null
+      const kex = pqKexAlgorithms(ssh.stdout, own)
+      for (const args of [tunnelArguments(profile, 19333, home, kex), infoArguments(profile, home, kex)]) {
+        const list = resolved(config, args).get('kexalgorithms')?.split(',') ?? []
+        assert.deepEqual(list.slice(0, pq.length), pq)
+        for (const k of own?.split(',') ?? []) assert.ok(list.includes(k), `${k} kept`)
+      }
+    }, hostLines)
+  })
+}
+
+test('the PQ option keeps leftover tunnels recognizable', () => {
+  // It sits after `-N -T`, so this copy still recognizes its own leftover tunnels.
+  const tunnel = ['/usr/bin/ssh', ...tunnelArguments(profile, 19333, '/Users/me', pqKexAlgorithms(PQ_KEX, null), '/Users/me/.codync')].join(' ')
+  assert.match(tunnel, new RegExp(orphanTunnelPattern('/usr/bin/ssh', '/Users/me/.codync')))
+})
+
+test('a hung or unstartable ssh reads as an unreachable computer, never a missing host', () => {
+  const info = JSON.stringify({ name: 'Mini', computerId: 'c', signKey: 'k', token: 't', running: true })
+  for (const remembered of [false, true]) {
+    assert.equal(readInfo(-1, '', remembered).kind, 'unreachable')
+    assert.equal(readInfo(0, info, remembered).kind, 'info')
+  }
+  assert.equal(readInfo(127, '', false).kind, 'notInstalled')
+  assert.equal(readInfo(0, '', false).kind, 'notInstalled')
+  assert.equal(readInfo(1, 'boom', false).kind, 'noIdentity')
+})
+
+test('a computer that connected before is retried, never shown as one without the host', () => {
+  for (const [status, stdout] of [[127, ''], [0, ''], [1, 'boom']] as const) assert.equal(readInfo(status, stdout, true).kind, 'hostMissing')
 })

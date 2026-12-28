@@ -16,7 +16,7 @@ private struct DeleteBotConfirmation: ViewModifier {
     @Environment(BotStore.self) private var model
 
     func body(content: Content) -> some View {
-        content.codyncDialog(
+        content.confirmation(
             "Delete \(bot?.name ?? "bot")?",
             isPresented: Binding(get: { bot != nil }, set: { if !$0 { bot = nil } }),
             message: bot?.isGroup == true ? "Its bots and their own chats stay." : "Files it changed on your computer stay as they are."

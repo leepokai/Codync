@@ -56,6 +56,30 @@ import Testing
     #expect(store.connection == .online)
 }
 
+@MainActor @Test func cloudComputerTheRelayWakesReadsAsWakingNotOffline() async throws {
+    let (storage, suite) = context()
+    defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let fake = FakeRemote(.hostOffline(lastSeen: nil))
+    let store = BotStore(computer: randomComputer("Cloud"), storage: storage) { _ in fake }
+    defer { store.retire() }
+    store.setActive(true)
+    #expect(await until { store.connection == .computerOffline(lastSeen: nil) })
+    #expect(!store.isWaking && !store.isAsleep && store.connectionLabel == "Offline")
+    await fake.set(.hostOffline(lastSeen: nil, waking: true))
+    #expect(await until { store.isWaking })
+    #expect(store.isAsleep && store.connectionLabel == "Waking the computer…")
+    // The relay's word wins: the account list's `starting` (a wake whose host never came back) is offline; asleep, it sleeps.
+    await fake.set(.hostOffline(lastSeen: nil))
+    store.cloudHosting = CloudHosting(provider: "boat", providerName: "Boat", region: "EU", state: .starting)
+    #expect(await until { store.connection == .computerOffline(lastSeen: nil) })
+    #expect(!store.isWaking && store.connectionLabel == "Offline")
+    #expect(CloudMachineState.starting.offlineText == nil)
+    store.cloudHosting = CloudHosting(provider: "boat", providerName: "Boat", region: "EU", state: .stopped)
+    #expect(!store.isWaking && store.connectionLabel == "Sleeping")
+    #expect(CloudMachineState.stopped.offlineText == "Sleeping · wakes when you message")
+    #expect(CloudMachineState.running.offlineText == nil)
+}
+
 @MainActor @Test func initialUnreachableEventuallyShowsOffline() async throws {
     let (storage, suite) = context()
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
@@ -155,15 +179,17 @@ import Testing
         return made == 1 ? down : up
     }
     defer { store.retire() }
+    // Listen before the link exists, so a reconnect that finishes before this
+    // test resumes is still recorded.
+    let subscriptions = await up.checkpoints()
+    let calls = await up.checkpoints()
     store.setActive(true)
     let offline = await waitForObservedCondition { store.connection == .offline("Can't reach") }
     try #require(offline)
     store.stop("b1")
-    let subscriptions = await up.checkpoints()
     let subscribed = await waitForTestEvent(subscriptions, matching: { $0 == .eventsSubscribed })
     try #require(subscribed)
     await up.emit(botEvent("b1", name: "Bot", rev: 1))
-    let calls = await up.checkpoints()
     let stopped = await waitForTestEvent(calls, matching: { $0 == .called("stop") })
     try #require(stopped)
     let downCalls = await down.calls

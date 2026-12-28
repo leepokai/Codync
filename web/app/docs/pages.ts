@@ -9,7 +9,7 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
       {
         slug: "getting-started",
         title: "Getting started",
-        description: "Install Codync on your computer, pair your iPhone, create your first bot and send it a message.",
+        description: "Install Codync on your computer, pair your phone, create your first bot and send it a message.",
       },
     ],
   },
@@ -22,6 +22,12 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
         description: "What a Codync bot is, how to set one up, and how to organize, reset and delete bots.",
       },
       {
+        slug: "working-folders",
+        title: "Working folders and git",
+        description:
+          "Where a bot and its threads work, what Git worktrees Codync makes and leaves, and what to do without a Git repository or without Git.",
+      },
+      {
         slug: "agents",
         title: "Agents",
         description: "Which coding agents Codync runs, how it finds them, and how to install, sign in and pick models.",
@@ -30,7 +36,7 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
         slug: "conversations",
         title: "Conversations",
         description:
-          "Chatting with a bot: messages and files, approval cards, background tasks, stopping, replies, reactions, commands, fresh conversations and notifications.",
+          "Chatting with a bot: messages and files, approval cards, tasks, threads and plan threads, stopping, replies, reactions, commands, fresh conversations and notifications.",
       },
       {
         slug: "groups",
@@ -50,6 +56,12 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
         description:
           "Add Codync to ChatGPT, Claude or another assistant as a connector, so it can give your bots tasks and read their answers.",
       },
+      {
+        slug: "mcp-access",
+        title: "MCP access",
+        description:
+          "Let coding agents and other apps start threads, follow them and run routines over MCP, at a level you choose.",
+      },
     ],
   },
   {
@@ -65,6 +77,12 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
         title: "Routines",
         description:
           "Have a bot do work on a schedule or when a webhook arrives: set it up in the routine editor or by asking the bot.",
+      },
+      {
+        slug: "workflows",
+        title: "Workflows",
+        description:
+          "Chain steps on your computer: a trigger, prompts, assistants, a condition, an approval and a result, on a canvas or a step list.",
       },
       {
         slug: "artifacts",
@@ -95,6 +113,12 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
         description: "See and control your computer's screen from your iPhone, and let bots use the apps on your computer.",
       },
       {
+        slug: "other-computers",
+        title: "Other computers",
+        description:
+          "Let a bot work on another of your computers: files and commands in folders you pick, threads in a folder there, and its screen, allowed on that computer.",
+      },
+      {
         slug: "voice",
         title: "Voice",
         description:
@@ -115,7 +139,7 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
         slug: "codync-cloud",
         title: "Codync Cloud",
         description:
-          "Run your bots on a cloud computer on your own Boat or InstaBox account: free from Codync, asleep while idle, woken by a message.",
+          "Run your bots on a cloud computer on your own Boat, InstaBox or E2B account: free from Codync, asleep while idle, woken by a message.",
       },
       {
         slug: "linux-servers",
@@ -124,10 +148,22 @@ export const docSections: { title: string; pages: DocPage[] }[] = [
           "Run the Codync host on a headless Linux server or cloud VM, pair your phone with it, and reach it from anywhere.",
       },
       {
+        slug: "windows-antivirus",
+        title: "Windows and antivirus",
+        description:
+          "What to allow in Microsoft Defender or other security software when it stops the Codync host on Windows or removes its startup entry.",
+      },
+      {
         slug: "updates",
         title: "Updates",
         description:
           "How the desktop app, the host and the iPhone app update, what happens when the phone and computer versions differ, and how to uninstall Codync.",
+      },
+      {
+        slug: "troubleshooting",
+        title: "Troubleshooting",
+        description:
+          "What to do when the host isn't running, the phone can't reach the computer, pairing fails, an agent won't start, or a bot seems stuck.",
       },
       {
         slug: "privacy",

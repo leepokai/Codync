@@ -3,13 +3,18 @@ package com.codync.android
 import android.graphics.Bitmap
 import android.os.Build
 import android.view.KeyEvent
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.*
 import com.codync.android.design.CodyncSheet
@@ -72,11 +77,36 @@ class ScreenPresentationTest {
         compose.onNodeWithContentDescription("Save").assertDoesNotExist()
     }
 
-    @Test fun aBotsTouchAndHoldMenuHasNoNewSession() = compose.withPreviewAccounts(computer) { accounts ->
-        compose.setContent { Hosted { CodyncApp(fixture(), computers, accounts) } }
-        compose.rosterActions(bot.name)
-        compose.onNodeWithText("Edit profile").assertIsDisplayed()
+    @Test fun onlyABotsTouchAndHoldMenuStartsANewSession() = compose.withPreviewAccounts(computer) { accounts ->
+        val group = Bot("presentation-group", "Crew", kind = "group", members = listOf(bot.id))
+        val withGroup = mapOf(computer.id to state.copy(bots = listOf(bot, group)))
+        compose.setContent { Hosted { CodyncApp(fixture(), withGroup, accounts) } }
+        compose.rosterAction(bot.name, "New session")
+        compose.onNodeWithText("Start a new session?").assertIsDisplayed()
+        compose.cancelDialog()
+        compose.onNodeWithText("Start a new session?").assertDoesNotExist()
+        // Confirmed, it asks this bot's computer for a new session (and waits for the link, as nothing links a preview).
+        val store = requireNotNull(accounts.store(computer.id))
+        compose.rosterAction(bot.name, "New session")
+        compose.onNodeWithText("New session").performClick()
+        compose.onNodeWithText("Start a new session?").assertDoesNotExist()
+        compose.waitUntil(5_000) { "newSession:" + bot.id in store.state.value.busy }
+        // A group has no agent session of its own.
+        compose.rosterActions(group.name)
+        compose.onNodeWithText("Edit group").assertIsDisplayed()
         compose.onNodeWithText("New session").assertDoesNotExist()
+    }
+
+    @Test fun aTapInsideASheetKeepsItOpenAndItsWordsStayTheirOwnElementUntilATapOnTheDimClosesIt() {
+        var closed = 0
+        compose.setContent {
+            Hosted { CodyncSheet(true, { closed++ }, fitted = true) { Text("Just words", Modifier.padding(40.dp)) } }
+        }
+        // Words in a sheet are read on their own: the sheet is no button that takes them in.
+        compose.onNode(hasText("Just words") and !hasClickAction()).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(0, closed) }
+        compose.onRoot().performTouchInput { click(topCenter + Offset(0f, 40f)) }
+        compose.runOnIdle { assertEquals(1, closed) }
     }
 
     @Test fun largeTextKeepsSettingsActionsAndCompactOptionsWithinTheSheet() {
@@ -93,9 +123,8 @@ class ScreenPresentationTest {
         val close = compose.onNodeWithContentDescription("Close").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue(title.right < save.left && save.right <= close.left)
         val screen = compose.onRoot().fetchSemanticsNode().boundsInRoot
-        // The agent row reads "<agent> · <model>"; the pickers say their name and value.
-        listOf(hasText("Default", substring = true) and hasClickAction(), hasContentDescription("Workspace", substring = true),
-            hasContentDescription("Permissions", substring = true)).forEach { matcher ->
+        // The agent row reads "<agent> · <model> · <permissions>"; the Workspace picker says its name and value.
+        listOf(hasText("Default", substring = true) and hasClickAction(), hasContentDescription("Workspace", substring = true)).forEach { matcher ->
             val row = compose.onNode(matcher).performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertTrue(row.left >= screen.left && row.right <= screen.right)
         }

@@ -16,6 +16,7 @@ struct CodyncApp: App {
     @AppStorage("onboardingCompleted") private var onboardingCompleted = false
     @AppStorage(AppLanguage.storageKey, store: AppLanguage.defaults) private var appLanguageRaw = AppLanguage.system.rawValue
     init() {
+        ListLayout.moveThreadsByStatus()
         // A tapped widget bot arrives as an intent, not a URL.
         OpenBotIntent.open = { AppStore.shared.open($0) }
         MuteCallIntent.run = { CallActivity.toggleMute(botId: $0) }
@@ -81,6 +82,7 @@ struct CodyncApp: App {
                     app.accounts.setActive(phase != .background)
                     // Back in the app: a computer may have joined the account meanwhile.
                     if phase == .active {
+                        app.showIconBadge()
                         Task { await app.accounts.refreshCloud() }
                         Task { await updates.refresh() }
                     }
@@ -95,8 +97,8 @@ struct CodyncApp: App {
                     if let email = ProcessInfo.processInfo.environment["CODYNC_TEST_SIGN_IN"] {
                         await app.account.signInTestAccount(email)
                     }
-                    if ProcessInfo.processInfo.environment["CODYNC_OPEN_USAGE"] != nil { app.tab = .state; app.showUsage = true }
-                    if ProcessInfo.processInfo.environment["CODYNC_STATE_SURFACE"] != nil { app.tab = .state }
+                    if ProcessInfo.processInfo.environment["CODYNC_OPEN_USAGE"] != nil { app.tab = .settings; app.showUsage = true }
+                    if ProcessInfo.processInfo.environment["CODYNC_STATE_SURFACE"] != nil { app.tab = .settings; app.showStatus = true }
                     // Screenshots: CODYNC_OPEN_URL=codync://bot/<botId>?scope=local&computer=<id>, without the system prompt.
                     if let s = ProcessInfo.processInfo.environment["CODYNC_OPEN_URL"], let url = URL(string: s) {
                         try? await Task.sleep(for: .seconds(1))
@@ -113,7 +115,26 @@ struct CodyncApp: App {
     }
 }
 
-enum AppTab: Hashable { case bots, state, settings }
+enum AppTab: Hashable { case bots, threads, workflows, settings }
+
+/// A workflow a notification or link asked to open on the Workflows tab, at one run when `runId` is set, or at one
+/// step run on its own when `stepId` is.
+struct WorkflowDeepLink: Equatable {
+    var computerId: ComputerID
+    var workflowId: String?
+    var runId: String?
+    var stepId: String?
+    /// A new value each time a link should open. The list claims it once.
+    var token = UUID()
+}
+
+/// A thread a notification asked to open on the Threads tab: `botId` is the bot it is in (for a thread without a bot,
+/// the computer's hidden box), `threadId` its thread bot.
+struct ThreadDeepLink: Equatable {
+    var computerId: ComputerID
+    var botId: String
+    var threadId: String
+}
 
 /// One `AccountStore` per account context: switching accounts retires the old one so
 /// in-flight work can't land on another user's screen or storage.
@@ -130,8 +151,14 @@ final class AppStore {
     private(set) var generation = 0
     var tab = AppTab.bots
     var showComputers = false
-    /// The usage limits sheet over the State tab.
+    /// State (widgets, Live Activity, Dynamic Island), opened from Settings.
+    var showStatus = false
+    /// The usage limits sheet over State.
     var showUsage = false
+    /// The computer the Workflows tab shows. Nil follows the last active computer.
+    var workflowComputer: ComputerID?
+    /// Bumped so the Workflows tab shows `pendingWorkflow` from the list again.
+    var workflowEpoch = 0
     /// The computer whose marketplace is open.
     var marketplace: ComputerID?
     /// While an account is being left: its stores stay open until its computers have been told.
@@ -141,6 +168,10 @@ final class AppStore {
     var launching = false
     /// Decided now, before onboarding can finish this run (docs/features/whats-new.md).
     let whatsNew = WhatsNew(usedBefore: UserDefaults.standard.bool(forKey: "onboardingCompleted"))
+    /// A notification that should open a workflow once the chat is out of the way.
+    var pendingWorkflow: WorkflowDeepLink?
+    /// A notification that should open a thread once the Threads tab has it.
+    var pendingThread: ThreadDeepLink?
 
     private init() {
         let session = AccountSession()
@@ -157,6 +188,8 @@ final class AppStore {
         }
         CrashReports.shared.start()
         contextID = storage.id
+        // First: adopting pairings saves computers, which would drop an old switch.
+        SharedStore.Context.convertPushSwitches()
         let rescan = Self.adoptSignedOutPairings(into: storage)
         // Accounts Clerk hasn't restored by launch keep their computers' push on.
         SharedStore.Context.splitPushSwitch(from: .standard,
@@ -173,6 +206,15 @@ final class AppStore {
         accounts.storage.lastComputerId.flatMap(accounts.store(for:)) ?? accounts.computers.first.flatMap { accounts.store(for: $0.id) }
     }
 
+    /// Opens the Workflows tab on one computer, and one workflow (at one run) when `workflowId` is set.
+    func showWorkflows(on computerId: ComputerID, workflowId: String? = nil, runId: String? = nil, stepId: String? = nil) {
+        accounts.selection = nil
+        workflowComputer = computerId
+        pendingWorkflow = WorkflowDeepLink(computerId: computerId, workflowId: workflowId, runId: runId, stepId: stepId)
+        workflowEpoch += 1
+        tab = .workflows
+    }
+
     func switchAccount(to userID: String?) {
         let storage = SharedStore.Context(accountID: userID)
         guard storage.id != contextID, !leaving else { return }
@@ -186,9 +228,12 @@ final class AppStore {
         tab = .bots
         showComputers = false
         marketplace = nil
+        pendingWorkflow = nil
+        pendingThread = nil
         (accounts, cloud) = Self.makeAccounts(storage, session: account)
         if rescan { accounts.lastError = Self.scanAgain }
         BotsWidgetFeed.reset()
+        IconBadge.show(0)
         WidgetCenter.shared.reloadAllTimelines()
     }
 
@@ -209,13 +254,16 @@ final class AppStore {
         UserDefaults.standard.set(false, forKey: "onboardingCompleted")
         UserDefaults.standard.set(false, forKey: "withoutAccount")
         showComputers = false
+        showStatus = false
         account.showSwitcher = false
         marketplace = nil
+        pendingWorkflow = nil
         tab = .bots
         contextID = storage.id
         (accounts, cloud) = Self.makeAccounts(storage, session: account)
         generation += 1
         BotsWidgetFeed.reset()
+        IconBadge.show(0)
         WidgetCenter.shared.reloadAllTimelines()
     }
 
@@ -244,7 +292,7 @@ final class AppStore {
 
     /// Records why pairing failed (nothing when it was called off) and hands the error on.
     private func pairingFailed(_ error: any Error) -> any Error {
-        if let reason = AnalyticsEvent.PairingFailure(error) { Analytics.shared.capture(.pairingFailed(reason)) }
+        if let event = AnalyticsEvent.pairingFailure(error) { Analytics.shared.capture(event) }
         return error
     }
 
@@ -271,7 +319,8 @@ final class AppStore {
             marketplace = currentStore?.computer.id
         case "usage":
             accounts.selection = nil
-            tab = .state
+            tab = .settings
+            showStatus = false
             showUsage = true
         case "computers":
             accounts.selection = nil
@@ -279,9 +328,23 @@ final class AppStore {
             showComputers = true
         case "screen":
             currentStore?.screenRequest = ScreenRequest()
+        case "workflows":
+            let path = url.path(percentEncoded: false).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let computer = accounts.computers.first { accounts.store(for: $0.id)?.connection == .online }?.id
+                ?? accounts.computers.first?.id
+            guard let computer else { return }
+            showWorkflows(on: computer, workflowId: path.isEmpty ? nil : path)
         default:
             break
         }
+    }
+
+    /// The app icon's badge from the active context's snapshot: on every roster change, back in the app (an
+    /// alert may have set it while away) and when its Settings switch flips.
+    func showIconBadge() { Self.showIconBadge(accounts) }
+
+    private static func showIconBadge(_ accounts: AccountStore) {
+        IconBadge.show(IconBadge.settled(behind: accounts.computersBehind, in: accounts.storage))
     }
 
     private static func makeAccounts(_ storage: SharedStore.Context, session: AccountSession) -> (AccountStore, CloudClient?) {
@@ -293,8 +356,15 @@ final class AppStore {
             store.onUsageChanged = { _, _ in WidgetCenter.shared.reloadTimelines(ofKind: "CodyncUsage") }
         }
         accounts.onBotUpdated = { ref, bot in LiveActivities.shared.update(ref, bot: bot) }
-        accounts.onRosterChanged = { roster in
-            BotsWidgetFeed.update(roster, storage: storage)
+        accounts.onRosterChanged = { [weak accounts] roster in
+            // The snapshot the widgets and the icon badge read: the active context's roster only.
+            if storage.id == SharedStore.activeContext.id {
+                // With each computer's box of threads without a bot: the icon badge counts the cards waiting there too.
+                // Its conversations between bots too, for their waiting cards and a notification's name.
+                storage.bots = (roster + (accounts?.plainBoxes ?? []) + (accounts?.conversations ?? [])).map { BotSnapshot(computerId: $0.ref.computerId, bot: $0.bot) }
+                BotsWidgetFeed.update(roster, scope: storage.id)
+                if let accounts { showIconBadge(accounts) }
+            }
             if roster.isEmpty {
                 LiveActivities.shared.endAll()
                 WidgetCenter.shared.reloadAllTimelines()
@@ -333,11 +403,20 @@ final class AppStore {
         if accounts.computers.contains(where: { $0.id == id }) { accounts.forget(id) }
     }
 
-    /// A computer's push switch: saved here, then the computer is told to alert this iPhone or to stop.
-    func setNotifications(_ id: ComputerID, _ on: Bool) {
-        accounts.setNotifications(id, on)
-        if let store = accounts.store(for: id) { PushRegistrar.shared.syncDevice(with: store) }
-        Analytics.shared.capture(.settingChanged(.push, on: on))
+    /// A computer's notification level: saved here, then the computer is told what to send this iPhone, or to stop.
+    func setNotificationLevel(_ id: ComputerID, _ level: NotificationLevel) {
+        accounts.setNotificationLevel(id, level)
+        let store = accounts.store(for: id)
+        if let store { PushRegistrar.shared.syncDevice(with: store) }
+        // A computer without levels only has the switch.
+        Analytics.shared.capture(store?.hello?.notificationLevels == true
+            ? .notificationLevelSet(level) : .settingChanged(.push, on: level != .off))
+    }
+
+    func setIconBadge(_ on: Bool) {
+        SharedStore.defaults.set(on, forKey: IconBadge.enabledKey)
+        showIconBadge()
+        Analytics.shared.capture(.settingChanged(.iconBadge, on: on))
     }
 }
 
@@ -372,16 +451,33 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let ctx = info["ctx"] as? String
         let computerId = info["computerId"] as? String
         let botId = info["botId"] as? String
+        let workflowId = info["workflowId"] as? String
+        let threadId = (info["threadId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let runId = (info["runId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        // A step's push names its run, or only the step when it ran on its own.
+        let stepId = runId == nil ? (info["stepId"] as? String).flatMap { $0.isEmpty ? nil : $0 } : nil
         let kind = AnalyticsEvent.NotificationKind(category: response.notification.request.content.categoryIdentifier)
         // UIKit saves application state from this completion. The async delegate
         // bridge can complete off the main thread even after MainActor.run.
         Task { @MainActor in
             defer { completionHandler() }
             if let kind { Analytics.shared.capture(.notificationOpened(kind)) }
-            guard let ctx, let computerId, let botId else { return }
+            guard let ctx, let computerId else { return }
             // Only open it in the account it was sent to, on a computer that account still has.
             let accounts = AppStore.shared.accounts
             guard ctx == accounts.storage.id, accounts.store(for: computerId) != nil else { return }
+            if let workflowId, !workflowId.isEmpty {
+                AppStore.shared.showWorkflows(on: computerId, workflowId: workflowId, runId: runId, stepId: stepId)
+                return
+            }
+            guard let botId else { return }
+            // A thread's alert opens the thread, over the Threads tab's list.
+            if let threadId {
+                accounts.selection = nil
+                AppStore.shared.pendingThread = ThreadDeepLink(computerId: computerId, botId: botId, threadId: threadId)
+                AppStore.shared.tab = .threads
+                return
+            }
             AppStore.shared.tab = .bots
             accounts.selection = BotReference(accountId: accounts.accountId, computerId: computerId, botId: botId)
         }
@@ -414,7 +510,7 @@ private final class BackgroundTime {
     }
 }
 
-/// Keeps the Bots widget's snapshot current; asks WidgetKit to redraw only when
+/// Asks WidgetKit to redraw the Bots widget (from the snapshot in `SharedStore`) only when
 /// something the widget shows changes (who is working / needs you / unread).
 @MainActor
 enum BotsWidgetFeed {
@@ -440,10 +536,7 @@ enum BotsWidgetFeed {
 
     static func reset() { shown = nil; scope = nil }
 
-    static func update(_ roster: [RosterItem], storage: SharedStore.Context) {
-        guard storage.id == SharedStore.activeContext.id else { return }
-        storage.bots = roster.map { BotSnapshot(computerId: $0.ref.computerId, bot: $0.bot) }
-        let currentScope = storage.id
+    static func update(_ roster: [RosterItem], scope currentScope: String) {
         let signature = roster.filter { !$0.bot.hidden }.map { Snapshot($0.bot, computerId: $0.ref.computerId) }
         guard signature != shown || scope != currentScope else { return }
         shown = signature

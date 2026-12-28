@@ -5,9 +5,9 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.Bot
+import com.codync.android.core.NotificationLevel
 import com.codync.android.core.Computer
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -19,8 +19,7 @@ class PushTest {
     private val context = instrumentation.targetContext
 
     private fun waitUntil(condition: () -> Boolean) {
-        val deadline = SystemClock.elapsedRealtime() + 3000
-        while (!condition() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(10)
+        pollUntil(3000, condition)
         assertTrue(condition())
     }
 
@@ -57,7 +56,7 @@ class PushTest {
             PushService.receive(context, data)
             assertTrue(manager.activeNotifications.none { it.tag == tag })
             PushDelivery.foreground = false
-            local.saveComputers(listOf(computer.copy(notifications = false)))
+            local.saveComputers(listOf(computer.copy(notificationLevel = NotificationLevel.Off)))
             PushService.receive(context, data)
             assertTrue(manager.activeNotifications.none { it.tag == tag })
         } finally {
@@ -76,7 +75,8 @@ class PushTest {
             val now = System.currentTimeMillis() / 1000
             val data = mapOf("taskId" to watch.taskId, "status" to "needsInput", "timestamp" to now.toString(), "staleDate" to (now + 900).toString(), "event" to "update")
             assertNull(feed.remote(data + ("taskId" to "old-delegation"), "bot"))
-            assertEquals("needsInput", feed.remote(data, "bot")?.status)
+            // The Live Activity wire keeps the old words; the watch keeps today's.
+            assertEquals("needsYou", feed.remote(data, "bot")?.status)
             assertNull(feed.remote(data + ("timestamp" to (now - 1).toString()), "bot"))
             assertNull(feed.remote(data + ("staleDate" to (now - 1).toString()), "bot"))
             assertNull(feed.remote(data + mapOf("event" to "end", "status" to "working"), "bot"))
@@ -93,9 +93,9 @@ class PushTest {
         val local = LocalStore(context, "task-running-test-${UUID.randomUUID()}")
         try {
             val feed = TaskFeed(local.directory, "computer")
-            val started = feed.start(Bot("bot", "Reviewer", status = "needsInput", rev = 5))
+            val started = feed.start(Bot("bot", "Reviewer", status = "needsYou", rev = 5))
             assertTrue(started.seenRunning)
-            assertEquals("needsInput", started.status)
+            assertEquals("needsYou", started.status)
             assertEquals(true, feed.local(Bot("bot", "Reviewer", status = "idle", rev = 6))?.finished)
         } finally { local.erase() }
     }

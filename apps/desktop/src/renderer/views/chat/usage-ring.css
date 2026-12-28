@@ -1,0 +1,68 @@
+/* A thread's plan usage ring at the end of its status (UsageRing.tsx), a button that opens Usage: ink while there is room, amber (--attention) past the
+   usage guard's headroom, coral (--dot-failed) used up, grey with a dashed track while out of date; the percent beside
+   it. */
+.usage-ring {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 4px;
+  border-radius: var(--radius-s);
+  color: var(--text);
+  transition: background-color var(--hover);
+}
+.usage-ring:hover {
+  background: var(--bubble-agent);
+}
+.usage-ring[data-level='near'] {
+  color: var(--attention);
+}
+.usage-ring[data-level='exhausted'] {
+  color: var(--dot-failed);
+}
+.usage-ring[data-out-of-date='true'] {
+  color: var(--secondary);
+}
+.usage-ring svg {
+  transform: rotate(-90deg);
+}
+.usage-ring-track,
+.usage-ring-fill {
+  fill: none;
+  stroke-width: 2;
+}
+.usage-ring-track {
+  stroke: var(--accent-dim);
+}
+.usage-ring[data-out-of-date='true'] .usage-ring-track {
+  stroke-dasharray: 2 2;
+}
+.usage-ring-fill {
+  stroke: currentColor;
+  stroke-linecap: round;
+  transition: stroke-dasharray var(--hover);
+}
+.usage-ring-percent {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Usage's plan windows (ThreadUsage.tsx, a ProgressBar): the phones' ticks, 2.5px each with 1.5px between, filled up to
+   the share used in the ring's color and faint after it. */
+.progress-track.usage-ticks {
+  height: 10px;
+  border-radius: 1px;
+  color: var(--text);
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  mask: repeating-linear-gradient(to right, #000 0 2.5px, transparent 2.5px 4px);
+}
+.progress-track.usage-ticks.near {
+  color: var(--attention);
+}
+.progress-track.usage-ticks.exhausted {
+  color: var(--dot-failed);
+}
+.usage-ticks .progress-fill {
+  background: currentColor;
+}

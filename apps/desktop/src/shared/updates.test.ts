@@ -204,6 +204,7 @@ test('host stop failure preserves the staged release, reports an error and permi
   assert.equal(f.calls.install, 0)
   assert.equal(f.calls.resume, 1)
   assert.equal(f.updates.state.error, 'Update paused: stop failed')
+  assert.deepEqual(f.tracked, [{ event: 'app_update_failed', stage: 'prepare', error: 'other', manual: true }])
   assert.equal(f.updates.state.staged, true)
   f.behavior.prepare = async () => {}
   f.updates.check()
@@ -221,6 +222,7 @@ test('installer error restarts the stopped host and retry prepares it again', as
   await settle()
   assert.deepEqual({ ...f.preferences.get('updateInstalling') as object }, { version: release.version, at: f.now() })
   await f.emit('error', new Error('signature rejected'))
+  assert.deepEqual(f.tracked, [{ event: 'app_update_failed', stage: 'install', error: 'signature', manual: true }])
   assert.equal(f.calls.resume, 1)
   assert.equal(f.updates.state.error, 'signature rejected')
   assert.equal(f.updates.state.installing, false)
@@ -237,12 +239,21 @@ test('download errors are visible for manual checks without restarting a running
   f.updates.check()
   await f.emit('update-available', release)
   await f.emit('error', new Error('network disconnected'))
+  assert.deepEqual(f.tracked, [{ event: 'app_update_failed', stage: 'download', error: 'network', manual: true }], 'a category, never the message')
   assert.equal(f.updates.state.error, 'network disconnected')
   assert.equal(f.updates.state.checking, false)
   assert.equal(f.calls.prepare + f.calls.resume + f.calls.install, 0)
   f.updates.check()
   assert.equal(f.updates.state.error, null)
   assert.equal(f.calls.check, 2)
+})
+
+test('a failed scheduled check is reported as a check nobody started', async () => {
+  const f = updaterFixture()
+  await f.tick(30_000)
+  await f.emit('error', Object.assign(new Error('getaddrinfo ENOTFOUND github.com'), { code: 'ENOTFOUND' }))
+  assert.deepEqual(f.tracked, [{ event: 'app_update_failed', stage: 'check', error: 'network', manual: false }])
+  assert.equal(f.updates.state.error, null, 'scheduled checks stay silent')
 })
 
 test('normal Quit without a staged update leaves the host alone', () => {
@@ -272,13 +283,17 @@ test('Quit with a staged update waits for the host then retries Quit once', asyn
 
 test('failed preparation cancels Quit and reports a retryable error', async () => {
   const f = updaterFixture()
+  const lifecycle = new QuitLifecycle(f.app, new EventEmitter())
+  f.updates.on('quitCanceled', () => lifecycle.cancelQuit())
   await f.emit('update-downloaded', release)
   f.behavior.prepare = async () => { throw new Error('busy') }
   f.app.emit('before-quit', { preventDefault() {} })
+  assert.equal(lifecycle.isQuitting, true)
   await settle()
   assert.equal(f.calls.quit, 0)
   assert.equal(f.calls.resume, 1)
   assert.match(f.updates.state.error!, /busy/)
+  assert.equal(lifecycle.isQuitting, false, 'the app keeps running, so its helpers crashing are reported again')
 })
 
 test('automatic checks respect opt-out and run daily after the startup check', async () => {
@@ -415,4 +430,13 @@ test('manual installation crosses the native quit boundary after stopping the ho
   await settle()
   assert.equal(closed, true)
   assert.equal(f.calls.install, 1)
+})
+
+test('choosing Update during a scheduled download makes its failure manual', async () => {
+  const f = updaterFixture()
+  await f.tick(30_000)
+  await f.emit('update-available', release)
+  f.updates.installNow()
+  await f.emit('error', Object.assign(new Error('offline'), { code: 'ENOTFOUND' }))
+  assert.deepEqual(f.tracked, [{ event: 'app_update_failed', stage: 'download', error: 'network', manual: true }])
 })

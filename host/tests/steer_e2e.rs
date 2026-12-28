@@ -2,15 +2,27 @@
 //! can't steer, first in line behind other work, left for the next turn when the agent says so or refuses, or taken
 //! back. A turn that ends before the agent answers: `steer_turn_end_e2e`.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-mod common;
-
 use common::host::Host;
 use common::steer::{entries, entry, gone, idle, queue_behind_a_turn, status, turn_running};
 use common::{eventually, python_missing};
 use serde_json::{Value, json};
 use std::time::Duration;
+
+/// Starts a workflow whose one step has `bot` do `task`: a turn in `bot`'s chat that isn't the user's, queued
+/// behind whatever runs there.
+async fn workflow_step(host: &Host, bot: &str, task: &str) {
+    let created = host.call("createWorkflow", json!({"title": task})).await;
+    let id = created["workflow"]["id"].as_str().expect("the workflow's id").to_owned();
+    let graph = json!({
+        "nodes": [
+            {"id": "t", "kind": "trigger", "at": {"x": 80, "y": 80}, "fields": {"trigger": "manual"}},
+            {"id": "a", "kind": "agent", "at": {"x": 480, "y": 80}, "fields": {"botId": bot, "task": task}}
+        ],
+        "edges": [{"id": "t>a:text", "from": "t", "to": "a", "type": "text"}]
+    });
+    host.call("saveWorkflowGraph", json!({"id": id, "baseRevision": 1, "graph": graph})).await;
+    host.call("startWorkflowRun", json!({"id": id, "requestId": task})).await;
+}
 
 #[tokio::test]
 async fn a_steered_message_joins_the_running_turn() {
@@ -38,6 +50,27 @@ async fn a_steered_message_joins_the_running_turn() {
     let reply = entries(&host, &bot).await.into_iter().rev().find(|e| e["data"]["final"] == true).unwrap();
     assert!(reply["data"]["text"].as_str().unwrap().contains("Got: "), "{reply}");
     assert!(reply["seq"].as_i64() > second["seq"].as_i64(), "the reply comes after the message it answers");
+}
+
+#[tokio::test]
+async fn a_steered_message_goes_out_again_when_its_agent_cancels_the_turn_before_a_word() {
+    if python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Drops", "steer_agent.py", "drops 30").await;
+    let (_, second) = queue_behind_a_turn(&host, &bot).await;
+    host.call("steer", json!({"botId": bot, "entryId": second})).await;
+    eventually("the message got a turn of its own", Duration::from_secs(20), async || {
+        host.requests(&bot, "session/prompt").len() == 2 && idle(&host, &bot).await
+    })
+    .await;
+
+    let prompts = host.requests(&bot, "session/prompt");
+    assert!(prompts[1]["params"]["prompt"].to_string().contains("second"), "{}", prompts[1]);
+    assert_eq!(status(&host, &bot, &second).await, "sent");
+    let reply = entries(&host, &bot).await.into_iter().rev().find(|e| e["data"]["final"] == true).unwrap();
+    assert!(reply["data"]["text"].as_str().unwrap().contains("second"), "{reply}");
 }
 
 #[tokio::test]
@@ -109,19 +142,13 @@ async fn behind_other_work_a_steered_message_goes_first_in_line() {
     }
     let host = Host::start().await;
     let bot = host.fixture_bot("Behind", "steer_agent.py", "steer 5").await;
-    // Routine runs as turns in the chat are what this is about; in a box they wouldn't hold the chat.
-    host.works_in_chat(&bot).await;
-    let mut routines = vec![];
-    for name in ["The running routine", "The waiting routine"] {
-        let body = json!({"botId": bot, "name": name, "instruction": name, "triggers": [{"type": "webhook"}], "timeoutSeconds": 60});
-        routines.push(host.call("saveRoutine", body).await["routine"]["id"].as_str().unwrap().to_owned());
-    }
-    host.call("runRoutine", json!({"botId": bot, "id": routines[0]})).await;
-    eventually("the routine's turn runs", Duration::from_mins(1), async || {
+    // Workflow steps are turns in the chat that aren't the user's.
+    workflow_step(&host, &bot, "The running step").await;
+    eventually("the step's turn runs", Duration::from_mins(1), async || {
         host.requests(&bot, "session/prompt").len() == 1
     })
     .await;
-    host.call("runRoutine", json!({"botId": bot, "id": routines[1]})).await;
+    workflow_step(&host, &bot, "The waiting step").await;
     let second = host.call("send", json!({"botId": bot, "text": "second"})).await["entry"].clone();
     assert_eq!(second["data"]["status"], "queued");
     host.call("steer", json!({"botId": bot, "entryId": second["id"]})).await;
@@ -132,7 +159,7 @@ async fn behind_other_work_a_steered_message_goes_first_in_line() {
 
     let prompts: Vec<String> =
         host.requests(&bot, "session/prompt").iter().map(|r| r["params"]["prompt"][0]["text"].to_string()).collect();
-    for (prompt, said) in prompts.iter().zip(["The running routine", "second", "The waiting routine"]) {
+    for (prompt, said) in prompts.iter().zip(["The running step", "second", "The waiting step"]) {
         assert!(prompt.contains(said), "{said}: {prompts:?}");
     }
     assert_eq!(host.requests(&bot, "_session/steering"), Vec::<Value>::new(), "not the user's turn to join");
@@ -157,6 +184,33 @@ async fn steering_an_agent_that_cannot_stops_the_turn_for_the_message() {
     let prompt = &host.requests(&bot, "session/prompt")[1]["params"]["prompt"][0]["text"];
     assert!(prompt.as_str().unwrap().contains("second"), "{prompt}");
     assert_eq!(status(&host, &bot, &second).await, "sent");
+    host.call("stop", json!({"botId": bot})).await;
+}
+
+#[tokio::test]
+async fn a_new_session_stops_the_running_turn_and_the_queued_message_opens_it() {
+    if python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Fresh", "steer_agent.py", "plain 30").await;
+    let (_, second) = queue_behind_a_turn(&host, &bot).await;
+    host.call("newSession", json!({"botId": bot})).await;
+    eventually("the queued message started its own turn", Duration::from_secs(20), async || {
+        host.requests(&bot, "session/prompt").len() == 2
+    })
+    .await;
+    assert_eq!(host.requests(&bot, "session/cancel").len(), 1);
+    assert_eq!(host.requests(&bot, "session/new").len(), 2, "the queued message runs in the new session");
+    let prompt = &host.requests(&bot, "session/prompt")[1]["params"]["prompt"][0]["text"];
+    assert!(prompt.as_str().unwrap().contains("second"), "{prompt}");
+    // The queued message moved below the New session divider (a new entry; the old one is taken back), and ran there.
+    assert!(gone(&host, &bot, &second).await, "the message left its place above the divider");
+    let chat = entries(&host, &bot).await;
+    let divider = chat.iter().position(|e| e["data"]["newSession"] == true).expect("a New session divider");
+    let moved = chat.iter().position(|e| e["data"]["text"] == "second").expect("the queued message is in the chat");
+    assert!(moved > divider, "the queued message sits below the divider");
+    assert_eq!(chat[moved]["data"]["status"], "sent");
     host.call("stop", json!({"botId": bot})).await;
 }
 
@@ -269,14 +323,15 @@ async fn a_message_the_agent_leaves_for_later_goes_before_other_work() {
         return;
     }
     let host = Host::start().await;
-    let bot = host.fixture_bot("Ahead", "steer_agent.py", "next 3").await;
+    // The first turn outlasts the setup below even on a slow CI runner: a steer that only arrives after it ended
+    // finds the step's turn running, and the message rightly waits behind it.
+    let bot = host.fixture_bot("Ahead", "steer_agent.py", "next 15").await;
     turn_running(&host, &bot).await;
-    let body = json!({"botId": bot, "name": "Other work", "instruction": "Other work", "triggers": [{"type": "webhook"}], "timeoutSeconds": 60});
-    let routine = host.call("saveRoutine", body).await["routine"]["id"].clone();
-    host.call("runRoutine", json!({"botId": bot, "id": routine})).await;
+    // A workflow step waits in the chat behind the running turn, as the message does.
+    workflow_step(&host, &bot, "Other work").await;
     let second = host.call("send", json!({"botId": bot, "text": "second"})).await["entry"]["id"].clone();
     host.call("steer", json!({"botId": bot, "entryId": second})).await;
-    eventually("all three had their turns", Duration::from_secs(30), async || {
+    eventually("all three had their turns", Duration::from_mins(1), async || {
         host.requests(&bot, "session/prompt").len() == 3
     })
     .await;

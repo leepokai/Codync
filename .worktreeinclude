@@ -1,0 +1,7 @@
+# Gitignored paths cloned into each new worktree (gitignore syntax; Claude Code reads this file too). The host's Rust
+# builds are cloned copy-on-write from the warmest checkout by .githooks/post-checkout, so a first build reuses them:
+# docs/guides/build-cache.md. Each line starts with `/` (the same pattern in gitignore syntax), so Codync's own worktree
+# filler, which reads only plain relative paths, passes over them instead of copying a build folder file by file. Not
+# node_modules: `npm ci` takes ~5 s from npm's cache, and a clone could hold another lockfile's packages.
+/host/target/debug/
+/host/target/aarch64-apple-darwin/dev-app/

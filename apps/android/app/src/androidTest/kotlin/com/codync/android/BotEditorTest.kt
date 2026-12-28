@@ -8,7 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.*
 import com.codync.android.design.AvatarPalette
@@ -45,7 +45,7 @@ class BotEditorTest {
         name.performTextReplacement("")
         compose.onNodeWithContentDescription("Save").assertIsNotEnabled()
         // The agent row ("Claude · Default") unfolds into the model list; the agent's name opens the agents.
-        compose.onNodeWithText("Claude · Default").performScrollTo().performClick()
+        compose.onNodeWithText("Claude · Default", substring = true).performScrollTo().performClick()
         compose.onNodeWithText("Claude").performScrollTo().performClick()
         // The agent list scrolls on its own; bring the picker's last line, under it, into the form's view.
         compose.onNodeWithText("Changing the model starts a new agent session. Chat history is kept.").performScrollTo()
@@ -102,20 +102,16 @@ class BotEditorTest {
         compose.onNodeWithContentDescription("Create").assertIsNotEnabled()
     }
 
-    @Test fun workspaceAndPermissionsUseMenusWhileNotificationsAndPluginsUseRealSwitches() {
+    @Test fun workspaceUsesAMenuWhileNotificationsAndPluginsUseRealSwitches() {
         val plugins = PluginListing(listOf(InstalledConnector("git", "GitHub", kind = "local", command = "git-server")),
             listOf(InstalledSkill("review", "Review changes", "Review before pushing", "local", "/skills/review.md")))
         render(scout.copy(cwd = "/home/Project", notify = null), fixture().copy(plugins = plugins))
         compose.onNodeWithText("This project is the default starting folder. The bot can work elsewhere when you ask.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Workspace").performClick()
-        compose.onNodeWithText("Personal workspace").performClick()
+        compose.onNodeWithText("Own folder").performClick()
         compose.onNodeWithText("This bot has its own space for files. It can work in other folders when you ask.").assertIsDisplayed()
-        // A new bot works in the agent's Auto mode; while the agent's modes load, Auto, Ask me and Approve automatically.
-        compose.onNodeWithText("The agent decides what's safe and asks you about the rest.").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("Permissions: Auto").performClick()
-        compose.onNodeWithText("Approve automatically").assertIsDisplayed()
-        compose.onNodeWithText("Ask me").performClick()
-        compose.onNodeWithText("You'll get an approval card and a notification whenever the agent asks.").assertIsDisplayed()
+        // Permissions are the agent's mode, in its panel: no row of their own.
+        compose.onNodeWithText("Permissions").assertDoesNotExist()
         toggle("Notifications").performScrollTo().assertIsOn().performClick().assertIsOff()
         toggle("Use the computer").performScrollTo().assertIsOff()
         // Connectors start off until picked, as on the iPhone.
@@ -126,24 +122,53 @@ class BotEditorTest {
         compose.onNodeWithText("Choose workspace").assertIsDisplayed()
     }
 
+    @Test fun worktreePerThreadShowsOnlyForAProjectInAGitRepository() {
+        val project = Bot("fixture", cwd = "/home/Project", gitRepo = true, threadWorktrees = true)
+        var saved by mutableStateOf(project)
+        compose.setContent { Hosted { BotEditor(fixture().copy(bots = listOf(saved)), scout.copy(threadWorktrees = true), store) } }
+        toggle("Worktree per thread").performScrollTo().assertIsOn()
+        // The bot's own folder is a repository too, where all its work stays: no switch there.
+        saved = project.copy(cwd = "/data/bots/fixture/workspace", managedWorkspace = true)
+        toggle("Worktree per thread").assertDoesNotExist()
+    }
+
     @Test fun permissionsListTheAgentsOwnModesWithTheirWords() {
         val claude = AgentModels(emptyList(), modes = listOf(AgentMode("auto", "Auto", "Claude handles permission decisions"),
             AgentMode("default", "Manual", "Always ask before making changes"), AgentMode("plan", "Plan")))
         var draft by mutableStateOf(scout)
-        compose.setContent { Hosted { ApprovalRow(fixture(), { claude }, draft, { draft = it }) } }
-        compose.onNodeWithText("Claude handles permission decisions", substring = true).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Permissions: Auto").performClick()
-        compose.onNodeWithText("Approve automatically").assertIsDisplayed()
+        compose.setContent { Hosted {
+            AgentModelPicker(fixture(), { _, _, _, _ -> claude }, draft.backend, null, emptyMap(), false, null, { _, _ -> }, {},
+                mode = draft.mode, setMode = { draft = draft.copy(mode = it) })
+        } }
+        // The summary names the mode; the panel's control lists the agent's modes with their words, nothing Codync adds.
+        compose.onNodeWithText("Auto", substring = true).performClick()
+        permissions("Auto").performClick()
+        compose.onNodeWithText("Claude handles permission decisions").assertIsDisplayed()
+        compose.onNodeWithText("Approve automatically").assertDoesNotExist()
         compose.onNodeWithText("Manual").performClick()
-        compose.onNodeWithText("Always ask before making changes", substring = true).assertIsDisplayed()
-        assertEquals("ask" to "default", draft.permission to draft.mode)
+        assertEquals("default", draft.mode)
+        permissions("Manual").assertIsDisplayed()
+    }
+
+    @Test fun anAgentWithoutModesOffersAskMeAndApproveAutomatically() {
+        val plain = AgentModels(emptyList(), modes = listOf(AgentMode("ask", "Ask me", "You'll get an approval card and a notification whenever the agent asks."),
+            AgentMode("approveAll", "Approve automatically", "Tool requests are approved automatically. Your agent's own settings still apply.")))
+        var draft by mutableStateOf(scout.copy(backend = "custom", mode = null))
+        compose.setContent { Hosted {
+            AgentModelPicker(fixture(), { _, _, _, _ -> plain }, draft.backend, null, emptyMap(), false, null, { _, _ -> }, {},
+                mode = draft.mode, setMode = { draft = draft.copy(mode = it) })
+        } }
+        compose.onNodeWithText("Ask me", substring = true).performClick()
+        permissions("Ask me").performClick()
+        compose.onNodeWithText("Approve automatically").performClick()
+        assertEquals("approveAll", draft.mode)
     }
 
     @Test fun offlineSettingsDisableSavingButKeepTheModelEditable() {
         render(scout.copy(model = "old-model"), fixture().copy(actualConnection = LinkState.Connecting))
         compose.onNodeWithContentDescription("Save").assertIsNotEnabled()
         compose.onNodeWithText("Reconnect to this computer to save settings.").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Claude · old-model").performScrollTo().performClick()
+        compose.onNodeWithText("Claude · old-model", substring = true).performScrollTo().performClick()
         compose.onNodeWithText("Connect to this computer to load its models. You can still enter a model ID.").performScrollTo().assertIsDisplayed()
         compose.onNode(hasSetTextAction() and hasText("old-model")).performTextReplacement("my-model")
         compose.onNode(hasSetTextAction() and hasText("my-model")).assertIsDisplayed()
@@ -159,6 +184,10 @@ class BotEditorTest {
         assertEquals(listOf("missing-skill"), selection)
         compose.onNodeWithText("No skills yet.").assertDoesNotExist()
     }
+
+    /** The model panel's permission control showing [mode]. */
+    private fun permissions(mode: String) = compose.onNode(hasContentDescription("Permissions") and
+        SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, mode))
 
     private fun render(draft: BotDraft, state: AppState = fixture(), close: () -> Unit = {}) {
         compose.setContent { Hosted { CompositionLocalProvider(LocalDismissModal provides close) { BotEditor(state, draft, store) } } }

@@ -1,6 +1,6 @@
 //! Durable bot routines, shared by API clients and the built-in MCP server.
 mod check;
-pub use check::Checked;
+pub use check::{Checked, Folder};
 mod editor;
 pub use editor::{ScheduleDraft, preview as schedule_preview};
 mod follow_up;
@@ -14,6 +14,7 @@ mod progress;
 mod retry;
 mod runner;
 mod schedule;
+pub mod setup;
 pub use runner::{Ran, STOPPED_BY_USER, TIMED_OUT, could_not_start, did_not_finish, start};
 pub use schedule::{Trigger, local_zone};
 
@@ -25,10 +26,7 @@ use crate::{
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{
-    collections::HashSet,
-    sync::{Arc, Mutex},
-};
+use std::sync::{Arc, Mutex};
 
 const STATE_KEY: &str = "routines.v1";
 const MAX_FINISHED_RUNS: usize = 1000;
@@ -57,6 +55,12 @@ pub struct Routine {
     /// Where its runs stand, for the next one (`progress.rs`).
     #[serde(default)]
     pub progress: Option<String>,
+    /// The folder its runs work in, an absolute path; none: the bot's. A run with one always works in a thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// Its agent needs the user (a sign-in, an install): it waits for it (`setup.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup_wait: Option<setup::Wait>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -64,8 +68,9 @@ pub struct Routine {
 pub enum Status {
     Pending,
     Starting,
+    /// A run an earlier host was resuming in its bot's chat reads as running (`from_the_chat`).
+    #[serde(alias = "recovering")]
     Running,
-    Recovering,
     Succeeded,
     Failed,
     Interrupted,
@@ -73,8 +78,8 @@ pub enum Status {
 }
 
 impl Status {
-    fn active(self) -> bool {
-        matches!(self, Self::Pending | Self::Starting | Self::Running | Self::Recovering)
+    pub(crate) fn active(self) -> bool {
+        matches!(self, Self::Pending | Self::Starting | Self::Running)
     }
 }
 
@@ -108,12 +113,24 @@ pub struct Run {
     /// This failed run can be retried by the user, so it keeps its event until then.
     #[serde(default)]
     pub retryable: bool,
-    /// It is an item in its bot's box (`chat::tasks`), which says where it stands, not a turn in the chat.
+    /// The scheduler has put it in its bot's box (`chat::work`), which says where it stands; an unboxed pending run is
+    /// queued again by `due`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub boxed: bool,
+    /// Its turn failed because its agent needs the user (`setup.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<setup::Need>,
+    /// It failed as above and its routine started waiting then: its notice tells the user once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub left_waiting: bool,
 }
 
 impl Run {
+    /// What it came to, once it ended: the bot's reply, or why it failed.
+    pub fn result(&self) -> Option<&str> {
+        self.result.as_deref().or(self.detail.as_deref())
+    }
+
     /// A retry still waiting for its time: it holds nothing up and nothing takes it yet.
     fn waiting(&self, now: i64) -> bool {
         self.status == Status::Pending && self.not_before.is_some_and(|at| at > now)
@@ -130,23 +147,27 @@ struct State {
 
 pub struct Routines {
     state: Mutex<State>,
-    active: Mutex<HashSet<String>>,
     scheduler: Mutex<Option<tokio::task::JoinHandle<()>>>,
     stopping: std::sync::atomic::AtomicBool,
     /// Bumped whenever the webhook set the relay registers (`hooks()`) changes.
     hooks_rev: tokio::sync::watch::Sender<u64>,
     following: follow_up::Following,
+    /// Waits for setup that ended, for the scheduler to report.
+    resumed: Mutex<Vec<setup::Resumed>>,
+    /// When `setup::check_agents` last looked.
+    agents_checked_at: std::sync::atomic::AtomicI64,
 }
 
 impl Default for Routines {
     fn default() -> Self {
         Self {
             state: Mutex::default(),
-            active: Mutex::default(),
             scheduler: Mutex::default(),
             stopping: std::sync::atomic::AtomicBool::default(),
             hooks_rev: tokio::sync::watch::channel(0).0,
             following: follow_up::Following::default(),
+            resumed: Mutex::default(),
+            agents_checked_at: std::sync::atomic::AtomicI64::default(),
         }
     }
 }
@@ -172,23 +193,53 @@ fn webhook_key() -> String {
     format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple())
 }
 
+/// The stored routines.
+fn stored(store: &Store) -> Result<State> {
+    let Some(raw) = store.kv_read(STATE_KEY)? else { return Ok(State::default()) };
+    serde_json::from_str(&raw).context("reading routines")
+}
+
+/// The stored routines of `bots`, deleted ones too (`hub::projects::migrate`'s backup).
+pub fn of_bots(store: &Store, bots: &[&str]) -> Result<Vec<Routine>> {
+    Ok(stored(store)?.routines.into_iter().filter(|r| bots.contains(&r.bot_id.as_str())).collect())
+}
+
+/// Before `Routines::restore` reads them (`hub::projects::migrate`): `bot`'s routines that name no folder are stamped
+/// with `folder` in the stored state.
+pub fn stamp_folder(store: &Store, bot: &str, folder: &str) -> Result<()> {
+    let mut state = stored(store)?;
+    let unstamped = |r: &&mut Routine| r.bot_id == bot && !r.deleted && r.folder.is_none();
+    let mut stamped = false;
+    for routine in state.routines.iter_mut().filter(unstamped) {
+        routine.folder = Some(folder.to_owned());
+        stamped = true;
+    }
+    if stamped {
+        store.kv_set(STATE_KEY, &serde_json::to_string(&state)?)?;
+    }
+    Ok(())
+}
+
+/// A run the last host worked as a turn in its bot's chat (before every run was a task in the box), cut off by the
+/// restart: it is settled as a run the box lost (`chat::work::sources::settle_runs`: interrupted, then tried again or
+/// offered a retry as its routine's rules say), and the chat neither resumes that turn nor keeps the run's session.
+fn from_the_chat(store: &Store, run: &mut Run) {
+    run.boxed = true;
+    let session = crate::store::run_session_key(&run.bot_id, &format!("routine-{}", run.id));
+    let forgotten = crate::agent::bot::forget_running_turn(store, &run.bot_id).and_then(|()| store.kv_delete(&session));
+    if let Err(error) = forgotten {
+        tracing::warn!(run = run.id, error = format!("{error:#}"), "couldn't clear a chat run's turn");
+    }
+}
+
 impl Routines {
     pub fn restore(&self, store: &Store) -> Result<()> {
-        let mut state = match store.kv_read(STATE_KEY)? {
-            Some(raw) => serde_json::from_str::<State>(&raw).context("reading routines")?,
-            None => State::default(),
-        };
-        let mut active = self.active.locked();
-        active.clear();
+        let mut state = stored(store)?;
         for run in &mut state.runs {
             match run.status {
                 Status::Starting => run.status = Status::Pending,
-                // A run in the box is its task's to resume (`chat::tasks::restore`).
-                Status::Running | Status::Recovering if !run.boxed => {
-                    run.status = Status::Recovering;
-                    run.finished_at = None;
-                    active.insert(run.bot_id.clone());
-                }
+                // A run in the box is its thread's to resume (`chat::work::restore`).
+                Status::Running if !run.boxed => from_the_chat(store, run),
                 _ => {}
             }
         }
@@ -244,13 +295,18 @@ impl Routines {
             "followUps": follow_ups})
     }
 
+    /// Run `id`, while the routines still keep it.
+    pub fn run(&self, id: &str) -> Option<Run> {
+        self.state.locked().runs.iter().find(|r| r.id == id).cloned()
+    }
+
     pub fn owns(&self, bot: &str, id: &str) -> bool {
         self.state.locked().routines.iter().any(|r| r.is(bot, id))
     }
 
     pub fn save(&self, hub: &Hub, bot: &str, body: &Value) -> Result<Value> {
         let row = agent_bot(hub, bot)?;
-        let Checked { name, instruction, triggers, timeout } = Checked::parse(body)?;
+        let Checked { name, instruction, triggers, timeout, folder } = Checked::parse(body)?;
         let now = now_ms();
         let id = body["id"].as_str().map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned);
         let updated = body["id"].is_string();
@@ -282,6 +338,9 @@ impl Routines {
                     .unwrap_or_else(|| old.as_ref().map_or_else(default_timeout, |r| r.timeout_seconds)),
                 last_error: None,
                 progress: old.as_ref().and_then(|r| r.progress.clone()),
+                folder: folder.applied(old.as_ref().and_then(|r| r.folder.clone()))?,
+                // An edit changes nothing for its agent (the host's own saves, the bot's `save_routine`).
+                setup_wait: old.as_ref().and_then(|r| r.setup_wait.clone()),
             };
             if !(1..=86_400).contains(&r.timeout_seconds) {
                 bail!("timeoutSeconds must be between 1 and 86400");
@@ -302,6 +361,13 @@ impl Routines {
             let r = own_mut(&mut s.routines, bot, id)?;
             if enabled && !r.enabled {
                 r.next_runs = r.triggers.iter().map(|t| t.next(now_ms())).collect::<Result<_>>()?;
+            }
+            // Switched back on: a routine waiting for its agent looks again at its next fire.
+            if enabled
+                && !r.enabled
+                && let Some(wait) = r.setup_wait.take()
+            {
+                self.resumed.locked().push(setup::Resumed { wait, via: setup::Via::User });
             }
             r.enabled = enabled;
             r.updated_at = now_ms();
@@ -338,6 +404,7 @@ impl Routines {
         delivery: Option<String>,
         test: bool,
     ) -> Result<Value> {
+        let cap = queue_cap(store, bot);
         self.change(store, |s| {
             let r = own(&s.routines, bot, id)?;
             if !r.enabled && !test {
@@ -359,8 +426,13 @@ impl Routines {
                 waiting.not_before = None;
                 return Ok(json!({"run":waiting}));
             }
-            if busy(s, id) {
+            if busy(s, id, cap) {
                 bail!(Refused::Busy);
+            }
+            let r = own_mut(&mut s.routines, bot, id)?;
+            // Run now by the user: a routine waiting for its agent looks again.
+            if test && let Some(wait) = r.setup_wait.take() {
+                self.resumed.locked().push(setup::Resumed { wait, via: setup::Via::User });
             }
             let run = new_run(r, event, delivery);
             let result = json!({"run":run});
@@ -414,9 +486,16 @@ impl Routines {
         if !r.triggers.iter().any(|t| matches!(t, Trigger::Webhook) || t.matches(&event)) {
             return Ok(json!({"ignored": "event does not match this routine"}));
         }
-        self.enqueue(&hub.store, &r.bot_id, id, event, delivery, false).map_err(|e| match e.downcast::<Refused>() {
-            Ok(refused) => refused,
-            Err(e) => Refused::Invalid(format!("{e:#}")),
+        self.enqueue(&hub.store, &r.bot_id, id, event, delivery, false).map_err(|e| {
+            let refused = e.downcast::<Refused>().unwrap_or_else(|e| Refused::Invalid(format!("{e:#}")));
+            // Issue #702 marker: `busy` with fewer queued than the routine's cap means a run under way refused it again.
+            let props = json!({"reason": refused.code(), "queued": pending(&self.state.locked(), id)});
+            crate::analytics::capture(
+                hub,
+                crate::analytics::Event::RoutineWebhookRefused,
+                props.as_object().cloned().unwrap_or_default(),
+            );
+            refused
         })
     }
 }
@@ -450,8 +529,8 @@ fn required<'a>(body: &'a Value, key: &str) -> Result<&'a str> {
 }
 fn public(r: &Routine) -> Value {
     json!({"id":r.id,"botId":r.bot_id,"name":r.name,"instruction":r.instruction,"triggers":r.triggers,"enabled":r.enabled,"createdAt":r.created_at,"updatedAt":r.updated_at,
-        "timeoutSeconds":r.timeout_seconds,"lastError":r.last_error,
-        "triggerDescriptions":r.triggers.iter().map(Trigger::description).collect::<Vec<_>>(),"nextRunAt": if r.enabled {r.next_runs.iter().flatten().min().copied()} else {None}})
+        "timeoutSeconds":r.timeout_seconds,"lastError":r.last_error,"folder":r.folder,"needsSetup":setup::public(r.setup_wait.as_ref()),
+        "triggerDescriptions":r.triggers.iter().map(Trigger::description).collect::<Vec<_>>(),"nextRunAt": if r.enabled && r.setup_wait.is_none() {r.next_runs.iter().flatten().min().copied()} else {None}})
 }
 fn new_run(r: &Routine, event: Value, delivery_id: Option<String>) -> Run {
     Run {
@@ -472,6 +551,8 @@ fn new_run(r: &Routine, event: Value, delivery_id: Option<String>) -> Run {
         retry_at: None,
         retryable: false,
         boxed: false,
+        setup: None,
+        left_waiting: false,
     }
 }
 
@@ -480,10 +561,32 @@ fn may_run(routine: &Routine, event: &Value) -> bool {
     routine.enabled || event["source"] == "test"
 }
 
-/// Whether `routine` has a run under way or queued; a retry waiting for its time doesn't count.
-fn busy(s: &State, routine: &str) -> bool {
-    let now = now_ms();
-    s.runs.iter().any(|r| r.routine_id == routine && r.status.active() && !r.waiting(now))
+/// Most runs one routine holds queued and not yet started, whatever its bot's limits: anyone with the webhook's URL can
+/// deliver, so with `limits.routineQueue` off this keeps a flood from filling the disk. Not a brake (the user's limit
+/// is), and no app shows it.
+pub const HARD_QUEUED: usize = 1000;
+
+/// The most runs `bot`'s routines may each hold waiting to start: its `limits.routineQueue` when on, else
+/// [`HARD_QUEUED`].
+fn queue_cap(store: &Store, bot: &str) -> usize {
+    let limit = store.bot(bot).ok().flatten().and_then(|r| r.config.limits.count(crate::store::LimitKey::RoutineQueue));
+    limit.map_or(HARD_QUEUED, |n| n.min(HARD_QUEUED))
+}
+
+/// Whether `routine` takes no new run now: `cap` of its runs wait to start. A run under way doesn't
+/// block: new ones queue behind it and run once each, in the order they came (issues #502, #702).
+fn busy(s: &State, routine: &str, cap: usize) -> bool {
+    pending(s, routine) >= cap
+}
+
+/// How many runs of `routine` wait to start.
+fn pending(s: &State, routine: &str) -> usize {
+    s.runs.iter().filter(|r| r.routine_id == routine && r.status == Status::Pending).count()
+}
+
+/// Whether a run of `routine` has started and not ended: its other runs wait for it (one at a time, in order).
+fn started(s: &State, routine: &str) -> bool {
+    s.runs.iter().any(|r| r.routine_id == routine && r.status.active() && r.status != Status::Pending)
 }
 
 fn cancel_run(run: &mut Run) {
@@ -499,17 +602,12 @@ fn cancel_pending(state: &mut State, id: &str) {
     }
 }
 
-/// The name of a run's own agent session, which it resumes after a restart.
-pub fn session_slot(run_id: &str) -> String {
-    format!("routine-{run_id}")
-}
-
 /// The notice a run posts in the chat when it begins; the run's turn is the notice's.
 pub fn notice_id(run_id: &str) -> String {
     format!("routine-{run_id}")
 }
 
-/// The reply of a run that worked in the box, which the host posts for it (`chat::tasks`).
+/// The reply of a run that worked in the box, which the host posts for it (`chat::work`).
 pub fn reply_id(run_id: &str) -> String {
     format!("routine-reply-{run_id}")
 }

@@ -122,10 +122,13 @@ fn scope(bot: Option<&str>) -> String {
     bot.map_or_else(|| "yours".to_owned(), |bot| format!("bot:{bot}"))
 }
 
+/// The list markers a line may start with.
+pub(crate) const MARKERS: [&str; 3] = ["- ", "* ", "+ "];
+
 /// A line without its list marker (`- `, `* `, `+ `).
 pub(crate) fn unmarked(line: &str) -> &str {
     let line = line.trim();
-    ["- ", "* ", "+ "].iter().find_map(|marker| line.strip_prefix(marker)).map_or(line, str::trim_start)
+    MARKERS.iter().find_map(|marker| line.strip_prefix(marker)).map_or(line, str::trim_start)
 }
 
 /// Only a hash of a forgotten line is kept: its list marker, case, spacing and trailing punctuation don't make it new.

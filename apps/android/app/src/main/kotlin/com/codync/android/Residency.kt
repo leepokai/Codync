@@ -1,11 +1,10 @@
 package com.codync.android
 
 import com.codync.android.core.Entry
-import com.codync.android.core.WireJson
 
 /**
- * How much of each chat [MirrorDatabase.snapshot] loads. A resident chat (open or recently opened) keeps its
- * newest [window] chat rows ([com.codync.android.core.Entry.isChat]), more while the reader pages back
+ * How much of each chat [MirrorDatabase.snapshot] loads. A resident chat (the open one, and one a thread is open
+ * over) keeps its newest [window] chat rows ([com.codync.android.core.Entry.isChat]), more while the reader pages back
  * (see [windows]) up to [MAX_WINDOW]. Tool and thought rows between those chat rows come along, so they do not
  * use up the quota; the read still stops after a bounded multiple of [window] and never loads a chat whole.
  * Every other chat keeps its newest [preview] rows. Older rows stay in SQLite and are read on demand.
@@ -36,20 +35,23 @@ data class Residency(
     }
 }
 
+/** A row as stored: its payload's length, known before [entry] decodes it. */
+internal class StoredRow(val length: Int, val entry: () -> Entry)
+
 /**
- * A chat's rows from its stored [newestFirst] payloads, oldest first: through the [target]-th chat row, until [budget]
+ * A chat's rows from its stored [newestFirst] rows, oldest first: through the [target]-th chat row, until [budget]
  * characters are passed, its newest row always kept. Hidden rows between those chat rows stay, so Trace and the working
  * indicator still see them.
  */
-internal fun newestWindow(newestFirst: Sequence<String>, target: Int, budget: Long): List<Entry> {
+internal fun newestWindow(newestFirst: Sequence<StoredRow>, target: Int, budget: Long): List<Entry> {
     val decoded = mutableListOf<Entry>()
     var shown = 0
     var bytes = 0L
     val rows = newestFirst.iterator()
     while (shown < target && bytes < budget && rows.hasNext()) {
-        val text = rows.next()
-        bytes += text.length
-        val entry = WireJson.decodeFromString<Entry>(text)
+        val row = rows.next()
+        bytes += row.length
+        val entry = row.entry()
         decoded += entry
         if (entry.isChat) shown++
     }

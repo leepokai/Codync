@@ -1,16 +1,20 @@
-# A bot's event box on the phones. One item working is a capsule over the composer, which opens the bot's details:
-# Threads says how many run of the most allowed (`1 / 3`) with a Free row per place not in use, and the row opens its
-# task's transcript. With the ceiling at 1, what is added next waits in the Event box, numbered in order; First moves a
-# waiting item to the front, Drop (touch and hold) takes one out, and Cut in asks which working item gives way: that
-# one returns to the box. Stop on the capsule asks once. An item's approval card is answered in the chat and says it
-# comes from the background, its Threads row leads to it, and its report comes back as the bot's message. A stopped
-# item is tried again from Recent, and Agents at once in Settings moves the ceiling. A row reads as one element on iPhone
+# A bot's event box on the phones. One task working is a capsule over the composer, which opens the bot's details:
+# Threads says how many run of the most allowed (`1 / 3`) with a Free row per thread not in use, and the row opens its
+# thread, where a message written while it works waits and can be taken back. With the ceiling at 1, what is added
+# next waits in the Event box, numbered in order; First moves a waiting task to the front, Drop (touch and hold) takes
+# one out, and Cut in asks which working task gives way: that one returns to the event box. Stop on the capsule asks
+# once. A thread's approval card is in the chat and says which task it comes from (`Work · <title>`); its row on the
+# Threads tab opens the thread, where the card is answered, and its report comes back as the bot's message. A routine's
+# run takes a message, as any thread. The sign-in card of an agent the thread needs signing in to is in the chat too, its
+# row in the details names the agent and opens its thread, which shows the card, and the task goes on once a turn of
+# that agent ends well (it is signed in). A stopped task is tried again from Recent, and Threads at once in Settings moves the ceiling. A row
+# reads as one element on iPhone
 # (its number, title and line together) and as separate texts on Android, hence the `.*` around titles. The phone must
 # already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so
 # run it apart from `welcome`, whose clearState undoes that; the flow makes its own bot there:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags tasks \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e TASK_AGENT="$PWD/host/tests/fixtures/task_agent.py" apps/maestro
+#     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
 appId: com.pokai.Codync.ios.dev
 tags:
   - tasks
@@ -38,40 +42,151 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: ${output.bot.name}
     timeout: 30000
-# All bots' work, from the bot list's header while any bot has an item: the bot as a heading over its rows, with no
-# section titles and no Free rows. (On iPhone the button's count reads after its name.) The heading opens that bot's
-# details, over its chat.
+# Search, in the Bots tab's header, keeps the bots whose name has what's typed; closing it (Close on iPhone, Cancel on
+# Android) brings the list back.
+- tapOn: "Search"
+- inputText: "no such bot"
 - extendedWaitUntil:
-    visible: "Work(, .*)?"
-    timeout: 20000
-- tapOn: "Work(, .*)?"
-- assertVisible: "${output.bot.name}, view details"
-- assertVisible: ".*Audit the repo.*"
-- assertNotVisible: "Threads"
-- assertNotVisible: "Free"
-- takeScreenshot: tasks-all-work
-- tapOn: "${output.bot.name}, view details"
-- extendedWaitUntil:
-    visible: "Threads"
+    notVisible: ${output.bot.name}
     timeout: 10000
-- tapOn: "Close details"
-# One item working: the capsule.
+- tapOn: "(Close|Cancel)"
 - extendedWaitUntil:
-    visible: "In the background · .*"
+    visible: ${output.bot.name}
+    timeout: 10000
+# Every thread, on the Threads tab: the working task is a row of its own (the coding agent's icon, its title and its mark), with no Free rows.
+# (The tab's dot may be said after its name.) Its filter button offers the list's groupings. The row
+# pushes its thread over the list, in the chat's form, and Back returns to the list.
+- tapOn: "Threads(, .*)?"
+- extendedWaitUntil:
+    visible: ".*Audit the repo.*"
     timeout: 20000
+- assertNotVisible: "Free"
+- tapOn: "Computers, .*Filter conversations"
+- assertVisible: "Group by folder"
+- assertVisible: "Group by bot"
+- runFlow: subflows/close-menu.yaml
+- takeScreenshot: tasks-all-work
+# Search, in its header, finds threads by title or bot; Close (Cancel on Android) brings the list back.
+- tapOn: "Search"
+- inputText: "no such thread"
+- extendedWaitUntil:
+    visible: "No results"
+    timeout: 10000
+- tapOn: "(Close|Cancel)"
+- extendedWaitUntil:
+    visible: ".*Audit the repo.*"
+    timeout: 10000
+- tapOn: ".*Audit the repo.*"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 10000
+# The thread's details are in its header's ⋯ menu (thread-header.yaml walks the rest of that menu).
+- tapOn:
+    id: "thread-more"
+- extendedWaitUntil:
+    visible: "Details"
+    timeout: 10000
+- runFlow: subflows/close-menu.yaml
+- runFlow: subflows/thread-back.yaml
+- extendedWaitUntil:
+    visible: ".*Audit the repo.*"
+    timeout: 10000
+# New thread, in the Threads header, pushes the new-thread page (a chat nothing was said in yet) and, sent, becomes the
+# thread's chat once it has its thread; Back goes to the list. It opens on No bot (as the desktop's), and the bot chip
+# in the composer's row picks the bot. It ends at once, so one task still works below.
+- runFlow: subflows/bot-list.yaml
+- tapOn: "Threads(, .*)?"
+- tapOn: "New thread"
+- assertVisible: "New thread with .*"
+- assertVisible: "No bot"
+# Without a bot, the chip beside it opens the model panel on the agent's models. A thread without a bot runs on one of
+# the computer's installed agents, not the flow's stand-in, so the flow sends with its bot (as the desktop's work.spec.ts).
+- tapOn: "Model"
+- runFlow: subflows/model-panel-shown.yaml
+# Without a bot the thread's own mode: the permission control.
+- assertVisible: "Permissions"
+- runFlow: subflows/model-panel-close.yaml
+- tapOn: "Choose a bot"
+- tapOn: ${output.bot.name}
+- tapOn: "What should it work on\\?"
+- inputText: "Say hello"
+# The page's composer sits over the keyboard: on iOS Maestro's typing hides the keyboard until the next touch, which
+# lifts the composer, so touch the text and let it settle before Send (as reply-part.yaml does).
+- tapOn: "Say hello"
+- waitForAnimationToEnd
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 20000
+- runFlow: subflows/thread-back.yaml
+- extendedWaitUntil:
+    visible: "New thread"
+    timeout: 10000
+# The page became the thread's chat: Back returns to the list, not to the empty new-thread page.
+- assertNotVisible: "What should it work on\\?"
+# One task working, in the bot's chat: the capsule.
+- runFlow: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "Work · .*"
+    timeout: 60000
 - takeScreenshot: tasks-capsule
-# It opens the bot's details: one thread of three runs, and the places not in use show.
-- tapOn: "In the background · .*"
+# It opens the bot's details: one thread of three runs, and the threads not in use show.
+- tapOn: "Work · .*"
 - assertVisible: "Threads"
 - assertVisible: "1 / 3"
 - assertVisible: "Free"
 - assertVisible: ".*Audit the repo.*"
 - assertNotVisible: "Event box"
 - takeScreenshot: tasks-threads
-# The row opens its task's transcript, with what the task was told.
+# The row pushes its thread inside the details, in the chat's form (no Details button there): what the task was told
+# is folded on top, and the composer writes to it.
 - tapOn: ".*Audit the repo.*"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 10000
+- assertNotVisible: "Threads"
+- assertNotVisible: "Details"
+- tapOn: "What it was told"
 - assertVisible: ".*HOLD:audit.*"
-- tapOn: "Close"
+# The thread's box takes files, as the chat's does.
+- assertVisible: "Add files"
+# A message written while the task's turn runs waits over the composer, where Remove takes it back.
+- tapOn: "Message this thread"
+- inputText: "also the docs"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "also the docs"
+    timeout: 10000
+- assertVisible: "Send now"
+- takeScreenshot: tasks-thread
+- tapOn: "Remove"
+- extendedWaitUntil:
+    notVisible: "also the docs"
+    timeout: 10000
+# Back returns to Details, and on iPhone so does a swipe to the right anywhere on the thread.
+# Typing left Android's input method up, whose own nav button is also named Back: the page's Back is the one above
+# the composer (the unfolded brief can scroll "What it was told" out of sight).
+- tapOn:
+    text: "Back"
+    above: "Message this thread"
+- extendedWaitUntil:
+    visible: "Threads"
+    timeout: 10000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: ".*Audit the repo.*"
+      - extendedWaitUntil:
+          visible: "Message this thread"
+          timeout: 10000
+      - swipe:
+          start: 10%, 50%
+          end: 90%, 50%
+      - extendedWaitUntil:
+          visible: "Threads"
+          timeout: 10000
 # With the ceiling at 1, what is added next waits in the Event box, numbered in the order it will be taken.
 - runScript:
     file: tasks.js
@@ -89,9 +204,9 @@ onFlowComplete:
     visible: "1 / 1"
     timeout: 10000
 - assertNotVisible: "Free"
+# Not centered: when the details fit on the screen the row can't come to its middle, and the scroll fails (CI).
 - scrollUntilVisible:
     element: ".*Fix the build.*"
-    centerElement: true
 - assertVisible: "Event box"
 - assertVisible: "1(, Write the docs.*)?"
 - assertVisible: "2(, Fix the build.*)?"
@@ -99,7 +214,7 @@ onFlowComplete:
     text: ".*Write the docs.*"
     above: ".*Fix the build.*"
 - takeScreenshot: tasks-event-box
-# First, on every waiting row but the first: the item moves to the front.
+# First, on every waiting row but the first: the task moves to the front.
 - tapOn: "First"
 - extendedWaitUntil:
     visible:
@@ -112,10 +227,10 @@ onFlowComplete:
 - extendedWaitUntil:
     notVisible: ".*Write the docs.*"
     timeout: 10000
-# Cut in, on the first waiting row while every place is taken, asks which working item gives way.
+# Cut in, on the first waiting row while every thread is busy, asks which working task gives way.
 - tapOn: "Cut in"
 - assertVisible: "Let \"Fix the build\" cut in"
-- assertVisible: "Every place is taken\\. Pick what gives way: its session closes and it starts again later\\."
+- assertVisible: "Every thread is busy\\. Pick the task that gives way: its thread closes and the task starts again later\\."
 - takeScreenshot: tasks-cut-in
 - tapOn: "Audit the repo · .*"
 # The one that gave way is back in the box, and says so.
@@ -131,18 +246,20 @@ onFlowComplete:
 - tapOn: "Close details"
 # Stop on the capsule asks once.
 - tapOn: "Stop"
-- assertVisible: "Stop the background work\\?"
+- assertVisible: "Stop this task\\?"
 - assertVisible: "What it already changed stays."
-- tapOn: "Cancel"
-- assertVisible: "In the background · .*"
+# A confirmation has no Cancel button (the system sheet's way, on Android too): a tap outside it closes it.
+- tapOn:
+    point: "50%,45%"
+- assertVisible: "Work · .*"
 - tapOn: "Stop"
 - tapOn:
     text: "Stop"
     below: "What it already changed stays."
 - extendedWaitUntil:
-    notVisible: "In the background · .*"
+    notVisible: "Work · .*"
     timeout: 10000
-# The stopped item is under Recent in the bot's details, where Try again takes it up again.
+# The stopped task is under Recent in the bot's details, where Try again takes it up again.
 - tapOn: "${output.bot.name}, view details"
 - scrollUntilVisible:
     element: "Try again"
@@ -152,28 +269,25 @@ onFlowComplete:
 - scrollUntilVisible:
     element: "1 / 1"
     direction: UP
-# Agents at once, in Settings, is the ceiling Threads counts against (the system stepper on iPhone, ours on Android).
-# The page is still settling after Try again moved the row.
+# Threads at once, in Settings, is the ceiling Threads counts against (a number typed into its field).
+# The page is still settling after Try again moved the row. Each scroll here waits for the page to settle, which on a
+# busy emulator takes most of the default 20 s for the few it needs.
 - waitForAnimationToEnd
 - tapOn: "Settings"
 - scrollUntilVisible:
-    element: "Agents at once"
+    element: "Threads at once"
     centerElement: true
-# The iPhone's stepper names its buttons by identifier (their text is the value); ours on Android by label.
+    timeout: 60000
+# The number is typed in (a new bot would be Unlimited; this one is at 1).
 - runFlow:
-    when:
-      platform: iOS
-    commands:
-      - tapOn:
-          id: "Increment"
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - tapOn: "Increase"
+    file: subflows/threads-at-once.yaml
+    env:
+      NUMBER: "2"
 - scrollUntilVisible:
     element: "Details"
     direction: UP
+    timeout: 60000
+    waitToSettleTimeoutMs: 300
 - tapOn: "Details"
 - extendedWaitUntil:
     visible: "1 / 2"
@@ -185,28 +299,34 @@ onFlowComplete:
     text: "Stop"
     below: "What it already changed stays."
 - extendedWaitUntil:
-    notVisible: "In the background · .*"
+    notVisible: "Work · .*"
     timeout: 10000
-# An item's card is answered in the chat, and says where it comes from.
+# A task's card is in the chat, and says where it comes from.
 - runScript:
     file: tasks.js
     env:
       ADD: "Run the suite|PERMISSION"
 - extendedWaitUntil:
-    visible: "In the background · Run the suite"
-    timeout: 20000
+    visible: "Work · Run the suite"
+    timeout: 60000
 - assertVisible: "Run the tests"
 - takeScreenshot: tasks-card
-# Its Threads row leads back to the card.
-# The capsule reads as one element on iPhone; on Android its lead is a text of its own. Not the card's line.
-- tapOn: "In the background · (Needs you.*)?"
+# Its row on the Threads tab opens its thread, where the card is the chat's own row and is answered.
+- runFlow: subflows/bot-list.yaml
+- tapOn: "Threads(, .*)?"
 - tapOn: ".*Run the suite.*"
 - extendedWaitUntil:
-    visible: "Allow once"
+    visible: "Message this thread"
     timeout: 10000
-- assertNotVisible: "Threads"
-- tapOn: "Allow once"
+- extendedWaitUntil:
+    visible: "Allow"
+    timeout: 10000
+- takeScreenshot: tasks-thread-card
+- tapOn: "Allow"
+- runFlow: subflows/thread-back.yaml
 # Its report comes back as the bot's message.
+- runFlow: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
 - extendedWaitUntil:
     visible: "Relayed: Report Run the suite.*"
     timeout: 20000
@@ -214,18 +334,89 @@ onFlowComplete:
 - assertNotVisible: "Stop"
 # A task's choice card is in the chat too, saying where it comes from, without the row for the user's own words
 # (typing doesn't answer a task): an option answers it.
+# The choice reaches the thread as the user's own message, so what it reports is its answer to that.
 - runScript:
     file: tasks.js
     env:
       ADD: "Pick a branch|ASK"
 - extendedWaitUntil:
-    visible: "In the background · Pick a branch"
-    timeout: 20000
+    visible: "Work · Pick a branch"
+    timeout: 60000
 - assertVisible: "Which\\?"
 - assertNotVisible: "Something else"
 - takeScreenshot: tasks-choice
 - tapOn:
     id: decision-option-0
 - extendedWaitUntil:
-    visible: "Relayed: Report Pick a branch.*"
+    visible: "Relayed: Thread A: same session.*"
     timeout: 20000
+# A routine's run is a thread like any other: it takes the user's message, and Stop (asking first) ends the run.
+- runScript:
+    file: tasks.js
+    env:
+      ROUTINE: "Digest"
+- runFlow: subflows/bot-list.yaml
+- tapOn: "Threads(, .*)?"
+- extendedWaitUntil:
+    visible: ".*Digest.*"
+    timeout: 20000
+# With the list grouped by folder (its default), the run is a row under its routine's heading, named by when it
+# started; the heading itself folds the group.
+- tapOn:
+    text: "Today .*"
+    below: ".*Digest.*"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 10000
+- assertNotVisible: "Read only: a routine.s run"
+- tapOn: "Message this thread"
+- inputText: "skip staging"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "skip staging"
+    timeout: 10000
+- takeScreenshot: tasks-routine-run
+- tapOn: "Stop"
+- tapOn:
+    text: "Stop"
+    below: "What it already changed stays."
+- extendedWaitUntil:
+    notVisible: "Stop"
+    timeout: 10000
+- runFlow: subflows/thread-back.yaml
+- runFlow: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
+# A task whose agent needs signing in asks in the chat too, and its row says which agent and opens its thread, which
+# shows the card.
+- runScript:
+    file: tasks.js
+    env:
+      SIGN_IN: "Log in"
+# The chat's agent starts first, which on a CI runner can take most of a minute.
+- extendedWaitUntil:
+    visible: "Work · Log in"
+    timeout: 60000
+- assertVisible: "Kimi Code"
+- takeScreenshot: tasks-sign-in
+- tapOn: "Work · (Needs you.*)?"
+- assertVisible: ".*Needs Kimi Code sign-in.*"
+- tapOn: ".*Log in.*"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 10000
+- assertNotVisible: "Threads"
+- assertVisible: ".*Kimi Code.*"
+- takeScreenshot: tasks-sign-in-thread
+- runFlow: subflows/thread-back.yaml
+- extendedWaitUntil:
+    visible: "Threads"
+    timeout: 10000
+- tapOn: "Close details"
+# A turn of the agent that ends well says it is signed in: the task goes on in its thread and reports.
+- runScript:
+    file: tasks.js
+    env:
+      SAY: "hello"
+- extendedWaitUntil:
+    visible: "Relayed: Report Log in.*"
+    timeout: 30000

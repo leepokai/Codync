@@ -1,12 +1,14 @@
 import { EventEmitter } from 'node:events'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
-import { app, ipcMain, safeStorage, type BrowserWindow } from 'electron'
-import type { SignInFailure, SignInProvider } from '../shared/analytics'
+import { app, BrowserWindow, ipcMain } from 'electron'
+import type { SignInEnd, SignInProvider } from '../shared/analytics'
 import type { AccountState } from '../shared/ipc'
 import { authenticate, AuthenticationEnded } from './auth'
+import { ClerkError, signInCause } from './clerk-error'
 import { dropDeviceKey, revokeThisDevice } from './cloud'
 import { buildConfig, identity } from './environment'
+import { readSealed, writeSealed } from './sealed-file'
 
 /**
  * The Codync account through Clerk's Frontend API, the way ClerkKit drives it on the native
@@ -86,16 +88,6 @@ interface SignInResource {
   second_factor_verification?: Verification | null
 }
 
-class ClerkError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly code?: string,
-  ) {
-    super(message)
-  }
-}
-
 export class AccountService extends EventEmitter {
   private signInAttempt = 0
   private config = loadConfig()
@@ -118,7 +110,7 @@ export class AccountService extends EventEmitter {
 
   register(windows: () => BrowserWindow[]) {
     ipcMain.handle('account:state', () => this.state)
-    ipcMain.handle('account:signIn', (_e, provider: SignInProvider) => this.signIn(provider))
+    ipcMain.handle('account:signIn', (e, provider: SignInProvider) => this.signIn(provider, BrowserWindow.fromWebContents(e.sender)))
     ipcMain.handle('account:signOut', () => this.signOut())
     ipcMain.handle('account:delete', () => this.deleteAccount())
     ipcMain.handle('account:token', () => this.sessionToken())
@@ -136,10 +128,7 @@ export class AccountService extends EventEmitter {
   /** Clerk restores the persisted session first; fresh sign-in choices wait for it. */
   private async restore() {
     if (!this.base) return
-    try {
-      const sealed = await fs.readFile(this.storePath)
-      this.deviceToken = safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(sealed) : sealed.toString('utf8')
-    } catch {}
+    this.deviceToken = await readSealed(this.storePath, 'the saved account session')
     // A saved session counts until Clerk turns it down, so the app isn't shown signed out (the welcome waits
     // for `ready`) while offline, behind a captive portal or while Clerk is failing: asked again every 30 seconds.
     while (this.deviceToken) {
@@ -170,14 +159,14 @@ export class AccountService extends EventEmitter {
   private async persist() {
     try {
       if (!this.deviceToken) return await fs.rm(this.storePath, { force: true })
-      const data = safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(this.deviceToken) : Buffer.from(this.deviceToken)
-      await fs.mkdir(app.getPath('userData'), { recursive: true })
-      await fs.writeFile(this.storePath, data, { mode: 0o600 })
-    } catch {}
+      await writeSealed(this.storePath, this.deviceToken)
+    } catch (error) {
+      console.error('account: could not save the session', error)
+    }
   }
 
   private async request<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: Record<string, string | boolean>, query?: Record<string, string>, accept?: (response: T) => boolean): Promise<T> {
-    if (!this.base) throw new ClerkError(0, "Sign-in isn't configured in this build.")
+    if (!this.base) throw new ClerkError(0, "Sign-in isn't configured in this build.", undefined, 'not_configured')
     const url = new URL(`${this.base}${path}`)
     url.searchParams.set('_is_native', 'true')
     for (const [k, v] of Object.entries(query ?? {})) url.searchParams.set(k, v)
@@ -195,7 +184,7 @@ export class AccountService extends EventEmitter {
       if (text) parsed = JSON.parse(text)
     } catch {
       // Not Clerk answering (a captive portal's page, a proxy's error): nothing in it may change the session.
-      throw new ClerkError(0, "Can't reach sign-in. Check your connection.")
+      throw new ClerkError(0, "Can't reach sign-in. Check your connection.", undefined, 'network')
     }
     const json = parsed as { response?: T; client?: ClerkClient | null; errors?: { code?: string; long_message?: string; message?: string }[] } & T
     const response = json.response ?? json
@@ -235,7 +224,7 @@ export class AccountService extends EventEmitter {
   }
 
   /** Only a callback verified against this sign-in may finish its browser wait. */
-  private async browserSignIn(id: string, redirect: string, attempt: number) {
+  private async browserSignIn(id: string, redirect: string, attempt: number, window: BrowserWindow | null) {
     let verified: SignInResource | null = null
     const accept = async (url: string, isCurrent: () => boolean) => {
       if (attempt !== this.signInAttempt) return false
@@ -259,7 +248,7 @@ export class AccountService extends EventEmitter {
       }
     }
     // Closing the browser does not leave the app loading; another sign-in can replace it.
-    const authentication = authenticate(redirect, SCHEME, accept)
+    const authentication = authenticate(redirect, SCHEME, accept, window)
     this.set({ busy: false })
     const callback = new URL(await authentication)
     if (attempt !== this.signInAttempt || !verified) return null
@@ -267,24 +256,24 @@ export class AccountService extends EventEmitter {
   }
 
   /** Why it ended without an account (`sign_in_failed`); null once signed in. */
-  async signIn(provider: SignInProvider): Promise<SignInFailure | null> {
+  async signIn(provider: SignInProvider, window: BrowserWindow | null = null): Promise<SignInEnd | null> {
     if (this.state.busy) return null
     if (!this.base) {
       this.set({ error: "Sign-in setup isn't finished yet. You can continue using local pairing." })
-      return 'error'
+      return { reason: 'error', cause: 'not_configured' }
     }
     const attempt = ++this.signInAttempt
     const name = PROVIDER_NAMES[provider]
-    let failure: SignInFailure | null = null
+    let failure: SignInEnd | null = null
     this.set({ busy: true, error: null })
     try {
       const strategy = `oauth_${provider}`
       const created = await this.request<SignInResource>('POST', '/v1/client/sign_ins', { strategy, redirect_url: REDIRECT })
       const prepared = await this.request<SignInResource>('POST', `/v1/client/sign_ins/${created.id}/prepare_first_factor`, { strategy, redirect_url: REDIRECT })
       const redirect = prepared.first_factor_verification?.external_verification_redirect_url
-      if (!redirect) throw new ClerkError(0, 'Redirect URL is missing. Unable to start the sign-in.')
-      const authenticated = await this.browserSignIn(created.id, redirect, attempt)
-      if (!authenticated) return 'cancelled'
+      if (!redirect) throw new ClerkError(0, 'Redirect URL is missing. Unable to start the sign-in.', undefined, 'refused')
+      const authenticated = await this.browserSignIn(created.id, redirect, attempt, window)
+      if (!authenticated) return { reason: 'cancelled' }
       const { callback, signIn } = authenticated
       const nonce = callback.searchParams.get('rotating_token_nonce')
       const transferable = signIn.first_factor_verification?.status === 'transferable' || signIn.second_factor_verification?.status === 'transferable'
@@ -292,21 +281,21 @@ export class AccountService extends EventEmitter {
         // A new account: Clerk's transfer flow turns the sign-in into a sign-up.
         const signUp = await this.request<{ status: string }>('POST', '/v1/client/sign_ups', { transfer: true })
         if (signUp.status !== 'complete') {
-          failure = 'verification'
+          failure = { reason: 'verification' }
           this.set({ error: `${name} sign-up needs additional account information. Your account is not signed in yet.` })
         }
       } else if (signIn.status !== 'complete') {
         const error = signIn.first_factor_verification?.error
-        if (error) throw new ClerkError(0, error.long_message ?? error.message ?? 'Sign-in failed.')
-        failure = 'verification'
+        if (error) throw new ClerkError(0, error.long_message ?? error.message ?? 'Sign-in failed.', undefined, 'provider')
+        failure = { reason: 'verification' }
         this.set({ error: `${name} sign-in needs additional verification. Your account is not signed in yet.` })
       }
       await this.refreshClient()
     } catch (error) {
-      if (attempt !== this.signInAttempt) return 'cancelled'
-      if (error instanceof AuthenticationEnded) failure = error.reason
+      if (attempt !== this.signInAttempt) return { reason: 'cancelled' }
+      if (error instanceof AuthenticationEnded) failure = { reason: error.reason }
       else {
-        failure = 'error'
+        failure = { reason: 'error', cause: signInCause(error) }
         this.set({ error: "Couldn't sign in. Check your connection and try again." })
       }
     } finally {
@@ -326,7 +315,7 @@ export class AccountService extends EventEmitter {
       await this.request('POST', `/v1/client/sessions/${session.id}/remove`)
       this.cachedToken = null
       if (session.user) {
-        if (cloud && token) await revokeThisDevice(cloud, token, session.user.id).catch(() => {})
+        if (cloud && token) await revokeThisDevice(cloud, token, session.user.id).catch((error: unknown) => console.error('account: could not revoke this device', error))
         await dropDeviceKey(session.user.id)
       }
       await this.refreshClient()
@@ -365,7 +354,9 @@ export class AccountService extends EventEmitter {
   async signOutAll() {
     try {
       await this.request('DELETE', '/v1/client/sessions')
-    } catch {}
+    } catch (error) {
+      console.error('account: could not sign out on the server', error)
+    }
     this.deviceToken = null
     this.cachedToken = null
     await this.persist()

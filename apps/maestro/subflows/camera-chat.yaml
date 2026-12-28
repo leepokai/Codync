@@ -1,0 +1,28 @@
+# Starts the Dev app with STAND_IN in the camera's place (`-cameraStandIn` on the iPhone, the `cameraStandIn` extra on
+# Android: photo, denied or unavailable, debug builds only) and opens the chat of the bot camera.js made.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+            "-cameraStandIn": ${STAND_IN}
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+          arguments:
+            cameraStandIn: ${STAND_IN}
+- extendedWaitUntil:
+    visible: "${output.bot.name}.*"
+    timeout: 60000
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "Ask ${output.bot.name}"
+    timeout: 20000

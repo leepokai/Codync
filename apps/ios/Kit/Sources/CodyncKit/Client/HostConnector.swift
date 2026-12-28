@@ -40,8 +40,9 @@ public enum HostConnector {
             }
             struct Res: Decodable { var computerId: ComputerID; var name: String? }
             let body = try JSONEncoder().encode(Body(code: pairing.code, name: deviceName, platform: platform, certificate: certificate, claim: claim))
-            // Without a relay there's only the direct race to wait for, and waiting longer changes nothing.
-            try await transport.ready(within: pairing.computer.cloud == nil ? 12 : 30)
+            // Without a relay there's only the direct race to wait for (`directOnlyBudget`), and waiting longer changes
+            // nothing.
+            try await transport.ready(within: pairing.computer.cloud == nil ? 20 : 30)
             // The computer may be waiting for its user to let this phone in (up to 90 seconds).
             let data = try await transport.call("pair", body: body, timeout: 150)
             await transport.shutdown()
@@ -53,7 +54,10 @@ public enum HostConnector {
             return (computer, try signed.map { try JSONSerialization.data(withJSONObject: $0) })
         } catch {
             await transport.shutdown()
-            throw await transport.needsUpgrade ? HostError.upgradeRequired : error
+            if await transport.needsUpgrade { throw HostError.upgradeRequired }
+            // A computer too old for this app: what its old pairing code would have said.
+            if case HostError.versionRefused(.updateHost) = error { throw Pairing.Problem.outdatedHost }
+            throw error
         }
     }
 }

@@ -12,7 +12,7 @@ class ManagementTest {
         assertEquals("Grace, Ada", payload.getValue("name").jsonPrimitive.content)
         assertEquals(listOf(JsonPrimitive("b"), JsonPrimitive("a")), payload.getValue("members").jsonArray.toList())
         assertEquals("group", payload.getValue("kind").jsonPrimitive.content)
-        for (key in listOf("backend", "cwd", "connectors", "skills", "permission", "model", "notify", "hidden")) assertFalse(key in payload)
+        for (key in listOf("backend", "cwd", "connectors", "skills", "mode", "model", "notify", "hidden")) assertFalse(key in payload)
         val existing = Bot("group", "Team", kind = "group", members = listOf("a"), pinned = true)
         assertEquals("group", GroupDraft.from(existing).body(roster).getValue("id").jsonPrimitive.content)
     }

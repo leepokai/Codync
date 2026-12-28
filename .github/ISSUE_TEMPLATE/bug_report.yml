@@ -64,3 +64,10 @@ body:
         Optional, but it helps: exact error text, screenshots, a recording or logs. Host logs: `~/.codync/host.log` on macOS,
         `journalctl --user -u codync-host` on Linux, `%USERPROFILE%\.codync\host.log` on Windows.
         Issues are public, so remove tokens, keys and anything private first.
+  - type: textarea
+    id: approach
+    attributes:
+      label: Suggested approach
+      description: >-
+        Optional. How would you fix it: which part of the code, what to change, and what else you considered?
+        You can link a branch or diff in your own fork as a reference.

@@ -108,7 +108,7 @@ import kotlin.math.sin
             // Restoring sign-in failed (the only account error): Clerk retries on its own with a backoff of up to a minute; Try again asks now.
             state.account.error?.let {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(it, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.danger)
+                    Text(tr(it), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.danger)
                     IconButton("Try again", "arrow.clockwise") { store.retryAccounts() }
                 }
             }
@@ -146,7 +146,7 @@ private val CREW = listOf(
     CrewMember("squircle", "orange", 64, -104f, -34f, "idle"),
     CrewMember("teardrop", "violet", 58, 100f, -46f, "working"),
     CrewMember("hex", "green", 48, -76f, 64f, "idle"),
-    CrewMember("cloud", "magenta", 52, 84f, 58f, "needsInput"),
+    CrewMember("cloud", "magenta", 52, 84f, 58f, "needsYou"),
 )
 
 /** One exchange, played once: you ask, a bot works, a bot answers. */

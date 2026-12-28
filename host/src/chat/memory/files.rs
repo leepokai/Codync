@@ -3,10 +3,12 @@
 //! is credited to is `turns`. The rules (names, checks, who wrote each fact, what a bot may change, the index) are
 //! `codync_mem::files`.
 
+use super::projects;
 use crate::LockExt;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Store};
 use anyhow::{Context, Result, anyhow, bail};
+use codync_mem::check::Warning;
 use codync_mem::files::{self as mf, Author, Cause, Change, Version};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -43,21 +45,29 @@ pub fn folders(cfg: &BotConfig) -> Vec<PathBuf> {
         .map(|layer| {
             let dir = folder(layer.as_deref());
             if let Err(error) = std::fs::create_dir_all(&dir) {
-                tracing::warn!(dir = %dir.display(), error = %error, "couldn't create a memory folder");
+                tracing::warn!(dir = %dir.display(), error = format!("{error:#}"), "couldn't create a memory folder");
             }
             dir
         })
         .collect()
 }
 
-/// The index of the notes a bot sees, for its opening.
-pub fn index(store: &Store, cfg: &BotConfig) -> String {
-    match store.memory_read(|c| mf::index(c, &cfg.id, super::shared(cfg))) {
-        Ok(index) => index.render(|bot| folder(bot).display().to_string()),
+/// The index of the notes a bot sees, for its opening, and where each of its projects keeps its own. `cwd`: where the
+/// session works (a thread's task folder); its project's notes are listed first, else the bot's default project's.
+pub fn index(store: &Store, cfg: &BotConfig, cwd: Option<&str>) -> String {
+    let projects = store.bot(cfg.owner()).ok().flatten().map(|b| b.config.projects).unwrap_or_default();
+    let slugs = projects::slugs(&projects);
+    let focus = cwd.or(projects.first().map(String::as_str)).and_then(|cwd| projects::of(&slugs, cwd));
+    let index = match store.memory_read(|c| mf::index(c, &cfg.id, super::shared(cfg))) {
+        Ok(index) => index.render(|bot| folder(bot).display().to_string(), focus),
         Err(error) => {
             tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't read the memory files");
-            String::new()
+            return String::new();
         }
+    };
+    match projects::line(&slugs) {
+        Some(line) => format!("{index}\n{line}"),
+        None => index,
     }
 }
 
@@ -127,7 +137,7 @@ fn scan_layer(hub: &Hub, layer: Option<&str>) -> Result<bool> {
         let content = match std::fs::read_to_string(&path) {
             Ok(content) => content,
             Err(error) => {
-                tracing::warn!(file = %name, error = %error, "couldn't read a memory file");
+                tracing::warn!(file = %name, error = format!("{error:#}"), "couldn't read a memory file");
                 continue;
             }
         };
@@ -170,7 +180,7 @@ fn listing(dir: &Path) -> (Vec<(String, PathBuf)>, Vec<String>) {
         });
         if let Err(error) = read {
             if error.kind() != std::io::ErrorKind::NotFound {
-                tracing::warn!(dir = %dir.display(), error = %error, "couldn't read a memory folder");
+                tracing::warn!(dir = %dir.display(), error = format!("{error:#}"), "couldn't read a memory folder");
             }
             unread.push(prefix);
         }
@@ -221,29 +231,34 @@ fn found(hub: &Hub, layer: Option<&str>, name: &str, after: Option<&OnDisk>) -> 
         size,
     };
     let Some((cfg, turn)) = super::turns::turn_of(hub, layer, name, after.map(|a| a.mtime))? else {
-        record(hub, &change)?;
+        record(hub, &change, None, false)?;
         return Ok(());
     };
     let asked = turn.message.is_some();
-    if let Err(error) = admit(hub, layer, name, before.as_deref(), content, asked) {
-        // Put back what was there, as it was recorded, and tell the bot why.
-        let path = path_of(layer, name)?;
-        put(&path, before.as_deref())?;
-        let (mtime, size) = regular(&path, name).unwrap_or_default();
-        if before.is_some() {
-            hub.store.memory_write(|c, _, _| mf::observed(c, layer, name, mtime, size))?;
+    let warnings = match admit(hub, layer, name, before.as_deref(), content, asked, super::person(&cfg)) {
+        Ok(warnings) => warnings,
+        Err(error) => {
+            // Put back what was there, as it was recorded, and tell the bot why.
+            let path = path_of(layer, name)?;
+            put(&path, before.as_deref())?;
+            let (mtime, size) = regular(&path, name).unwrap_or_default();
+            if before.is_some() {
+                hub.store.memory_write(|c, _, _| mf::observed(c, layer, name, mtime, size))?;
+            }
+            tracing::info!(bot = %cfg.id, file = name, reason = %error, "put back a bot's memory change");
+            super::put_back(&hub.store, &cfg.id, &turn.session, name, &error.to_string());
+            return Ok(());
         }
-        tracing::info!(bot = %cfg.id, file = name, reason = %error, "put back a bot's memory change");
-        super::put_back(&hub.store, &cfg.id, &turn.session, name, &error.to_string());
-        return Ok(());
-    }
+    };
     let change = Change { author: Author::Bot, author_bot: Some(&cfg.id), message: turn.message.as_deref(), ..change };
     record_bot_change(hub, &cfg, Some(&turn.session), before.as_deref(), &change, asked)?;
+    super::saved_with_warnings(&hub.store, &cfg.id, &turn.session, name, &warnings);
     Ok(())
 }
 
 /// Whether a bot's change to a file may stand: what it brings in may be memory, and a bot may change it outside a
-/// turn the user started in its own chat (`asked`).
+/// turn the user started in its own chat (`asked`); a bot that keeps nothing about the user (`person` false) adds
+/// nothing to the shared layer. Returns what the saved change should still hear (sizes, a missing description).
 fn admit(
     hub: &Hub,
     layer: Option<&str>,
@@ -251,12 +266,14 @@ fn admit(
     before: Option<&str>,
     after: Option<&str>,
     asked: bool,
-) -> Result<()> {
-    if let Some(content) = after {
-        mf::check_change(layer, name, before, content, asked)?;
-    }
+    person: bool,
+) -> Result<Vec<Warning>> {
+    let warnings = match after {
+        Some(content) => mf::check_change(layer, name, before, content, person)?,
+        None => Vec::new(),
+    };
     hub.store.memory_read(|c| mf::admit(c, layer, before, after, asked))?;
-    Ok(())
+    Ok(warnings)
 }
 
 /// Records a bot's change, with what it had forgotten when the user asked for it, and tells the other sessions;
@@ -304,7 +321,7 @@ pub struct Writer<'a> {
     /// A bot's write: the user's message that started the turn, when it was one the user started in the bot's own
     /// chat. Only then may it change or take out what memory says.
     pub message: Option<&'a str>,
-    /// A bot's write: the session it was made in (the chat's, or a task's own), which therefore knows the change.
+    /// A bot's write: the session it was made in (the chat's, or a thread's own), which therefore knows the change.
     pub session: Option<&'a str>,
 }
 
@@ -319,27 +336,30 @@ pub fn write(
     content: Option<&str>,
     expected: Option<&str>,
     writer: Writer<'_>,
-) -> Result<Version> {
+) -> Result<Saved> {
     // Held until the change is recorded, so another writer can't pass the same compare-and-swap meanwhile.
     let _one = SCANNING.locked();
     let now = read(layer, name)?;
     if now.as_deref().map(mf::hash).as_deref() != expected {
         // The other change is recorded, so it isn't lost.
         scan_layer(hub, layer)?;
-        bail!("{name} changed meanwhile. Read it again and redo the change on top of it.");
+        return Err(Conflict { name: name.to_owned() }.into());
     }
     let asked = writer.message.is_some();
-    if writer.author == Author::Bot {
-        admit(hub, layer, name, now.as_deref(), content, asked)?;
-    }
+    let warnings = if writer.author == Author::Bot {
+        admit(hub, layer, name, now.as_deref(), content, asked, writer.bot.is_none_or(super::person))?
+    } else {
+        Vec::new()
+    };
     if now.as_deref() == content {
-        return hub
+        let version = hub
             .store
             .memory_read(|c| {
                 let file = mf::get(c, layer, name)?.ok_or(codync_mem::store::Error::NotFound)?;
                 mf::version(c, file.version)?.ok_or(codync_mem::store::Error::NotFound)
             })
-            .context("the file has no recorded version");
+            .context("the file has no recorded version")?;
+        return Ok(Saved { version, warnings });
     }
     let path = path_of(layer, name)?;
     put(&path, content)?;
@@ -355,17 +375,46 @@ pub fn write(
         mtime,
         size,
     };
-    match writer.bot {
+    let version = match writer.bot {
         Some(cfg) if writer.author == Author::Bot => {
-            record_bot_change(hub, cfg, writer.session, now.as_deref(), &change, asked)
+            record_bot_change(hub, cfg, writer.session, now.as_deref(), &change, asked)?
         }
-        _ => record(hub, &change),
+        // The user's own edit in an app: what it takes out is forgotten, what it puts back no longer is.
+        _ => record(hub, &change, now.as_deref(), writer.author == Author::App)?,
+    };
+    Ok(Saved { version, warnings })
+}
+
+/// A host write that went through: the version it made, and what a bot's write should still hear (`edit_memory`
+/// answers with it; the user's edits in an app get theirs from `check_users`).
+pub struct Saved {
+    pub version: Version,
+    pub warnings: Vec<Warning>,
+}
+
+/// A host write found the file changed since its caller read it: nothing was written.
+#[derive(Debug)]
+pub struct Conflict {
+    pub name: String,
+}
+
+impl std::fmt::Display for Conflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} changed meanwhile. Read it again and redo the change on top of it.", self.name)
     }
 }
 
-/// Records a change no rule on a bot's changes applies to, and tells the apps and sessions.
-fn record(hub: &Hub, change: &Change<'_>) -> Result<Version> {
-    let version = hub.store.memory_write(|c, now, rev| mf::record(c, change, now, rev))?;
+impl std::error::Error for Conflict {}
+
+/// Records a change no rule on a bot's changes applies to, and tells the apps and sessions. `users`: a change the
+/// user made themselves over `before`, whose taken-out facts are forgotten (`mf::settle`).
+fn record(hub: &Hub, change: &Change<'_>, before: Option<&str>, users: bool) -> Result<Version> {
+    let version = hub.store.memory_write(|c, now, rev| {
+        if users {
+            mf::settle(c, change.bot, change.name, before, change.content, true)?;
+        }
+        mf::record(c, change, now, rev)
+    })?;
     super::changed(hub, change.bot);
     Ok(version)
 }
@@ -395,6 +444,40 @@ pub fn remove_bot(id: &str) {
     if let Err(error) = std::fs::remove_dir_all(folder(Some(id)))
         && error.kind() != std::io::ErrorKind::NotFound
     {
-        tracing::warn!(error = %error, "couldn't remove a deleted bot's memory files");
+        tracing::warn!(error = format!("{error:#}"), "couldn't remove a deleted bot's memory files");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A group chat's turn only adds to memory (no user's message in the bot's own chat started it), and a new note
+    /// of what the room settled is an addition: it may write one, never change or drop one.
+    #[test]
+    fn a_turn_that_only_adds_may_write_a_new_note_for_its_group() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let note = "---\ndescription: What the Crew group settled\n---\n- Alice ships the release on Friday\n";
+        let name = "groups/crew.md";
+        assert!(mf::valid_name(name));
+        assert!(admit(&hub, Some("a"), name, None, Some(note), false, true).is_ok(), "a new note");
+        let changed = note.replace("Friday", "Monday");
+        assert!(admit(&hub, Some("a"), name, Some(note), Some(&changed), false, true).is_err(), "not a change");
+        assert!(admit(&hub, Some("a"), name, Some(note), None, false, true).is_err(), "nor a delete");
+    }
+
+    /// What is about the user lives only in the shared layer, and only from a bot that remembers them: the checks
+    /// every bot write passes (`edit_memory` and its own file tools alike). The user's own edits and imports aren't
+    /// held to it.
+    #[test]
+    fn a_bot_writes_about_the_user_only_to_the_shared_memory() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let note = "---\ndescription: The user's family\n---\n- Mei: daughter, 6\n";
+        let refused = |layer, person| admit(&hub, layer, "people.md", None, Some(note), true, person).err();
+        let message = |e: Option<anyhow::Error>| e.map(|e| e.to_string()).unwrap_or_default();
+        assert!(message(refused(Some("a"), true)).contains("goes only in the memory all their bots share"));
+        assert!(message(refused(None, false)).contains("keeps only the work"));
+        assert!(refused(None, true).is_none());
+        assert!(mf::check_users("people.md", Some("a"), None, note).is_ok(), "the user may put it anywhere");
     }
 }

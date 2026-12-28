@@ -45,6 +45,16 @@ class ConnectionsTest {
         assertFalse(ConnectionRequest("agent", "pending", "Claude", "bot").canConnect)
         assertFalse(ConnectionRequest("login", "future", "Fixture", "bot").canConnect)
     }
+    @Test fun aFolderTrustRequestDecodesItsFolderAndCanBeAnsweredOnlyWhilePending() {
+        val request = WireJson.decodeFromString(ConnectionRequest.serializer(), """{"kind":"folderTrust","status":"pending","title":"Cursor",
+            "botId":"bot","backend":"cursor","folder":"/fixture/project","entryIds":["entry"]}""")
+        assertEquals("folderTrust", request.kind)
+        assertEquals("/fixture/project", request.folder)
+        assertEquals("cursor", request.backend)
+        assertTrue(request.canConnect)
+        assertFalse(request.copy(status = "declined").canConnect)
+        assertFalse(request.copy(folder = null).canConnect)
+    }
     @Test fun browserSignInPausesReadsInBackgroundAndReusesItsOriginalConnection() = runTest {
         val transport = Transport()
         val session = AppConnectionSession(backgroundScope, transport)

@@ -1,36 +1,33 @@
 //! Tool-call entries: ACP content folded into output and diffs, the working line a call shows,
 //! and which calls are the bot's own bookkeeping.
 
-use super::codex_names::{Renamed, name_of};
-use crate::agent::acp;
+use super::own_tool::{self, Spelling};
+use super::tool_input;
+use super::tool_label::{self, Fallback, Names};
 use crate::chat::memory::files;
+use crate::hub::Hub;
 use crate::store::BotConfig;
+use codync_agent::acp;
+use codync_agent::events::{Subagent, ToolContent};
+use codync_agent::mcp_names::Renamed;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-/// Folds ACP tool-call `content` into `{output, diffs}` on an entry's data.
-pub(super) fn merge_tool_content(data: &mut Value, content: &Value) {
-    let Some(items) = content.as_array() else { return };
+/// Folds a tool call's content, when the update carries it, into `{output, diffs}` on an entry's data.
+pub(super) fn merge_tool_content(data: &mut Value, content: Option<&[ToolContent]>) {
+    let Some(items) = content else { return };
     let mut out = String::new();
     let mut diffs = vec![];
     for item in items {
-        match item["type"].as_str() {
-            Some("diff") => {
-                let path = item["path"].as_str().unwrap_or_default();
-                let old = item["oldText"].as_str().unwrap_or_default();
-                let new = item["newText"].as_str().unwrap_or_default();
-                diffs.push(diff_summary(path, old, new));
-            }
-            Some("terminal") => {}
-            _ => {
-                let t = acp::content_text(item);
-                if !t.is_empty() {
-                    if !out.is_empty() {
-                        out.push('\n');
-                    }
-                    out.push_str(&t);
+        match item {
+            ToolContent::Diff { path, old_text, new_text } => diffs.push(diff_summary(path, old_text, new_text)),
+            ToolContent::Text(t) if !t.is_empty() => {
+                if !out.is_empty() {
+                    out.push('\n');
                 }
+                out.push_str(t);
             }
+            _ => {}
         }
     }
     if !out.is_empty() {
@@ -38,6 +35,29 @@ pub(super) fn merge_tool_content(data: &mut Value, content: &Value) {
     }
     if !diffs.is_empty() {
         data["diffs"] = diffs.into();
+    }
+}
+
+/// Who made a call, and what a subagent's launch says about it: `parent`, the call that launched the subagent making
+/// this one, and on the launch `subagent` (`kind`, `model`, `background`, `tokens`, `toolUses`, `durationMs`), each
+/// field kept until an update sends it again. Nothing is written for other calls, so their data stays as it was.
+pub(super) fn merge_subagent(data: &mut Value, parent: Option<String>, subagent: Option<Subagent>) {
+    if let Some(parent) = parent {
+        data["parent"] = parent.into();
+    }
+    let Some(s) = subagent else { return };
+    let fields = [
+        ("kind", s.kind.map(Value::from)),
+        ("model", s.model.map(Value::from)),
+        ("background", s.background.map(Value::from)),
+        ("tokens", s.tokens.map(Value::from)),
+        ("toolUses", s.tool_uses.map(Value::from)),
+        ("durationMs", s.duration_ms.map(Value::from)),
+    ];
+    for (key, value) in fields {
+        if let Some(value) = value {
+            data["subagent"][key] = value;
+        }
     }
 }
 
@@ -67,26 +87,22 @@ fn diff_summary(path: &str, old: &str, new: &str) -> Value {
     })
 }
 
-/// A call of Codync's MCP server `server` (a tool starting with `tool`), by the name the agent titles it with:
-/// Claude's and pi's `mcp__chat__send_message`, codex-acp's `mcp.chat.send_message` (older ones
-/// `chat.send_message`), the server under the name Codex or pi knows it by (`codync-chat` when the user's config
-/// has its own `chat`, which pi titles `mcp__codync_chat__…`).
-fn calls(title: &str, renamed: &Renamed, server: &str, tool: &str) -> bool {
-    let name = name_of(renamed, server);
-    let codex = title.strip_prefix("mcp.").unwrap_or(title);
-    title.starts_with(&format!("mcp__{}__{tool}", name.replace('-', "_")))
-        || codex.starts_with(&format!("{name}.{tool}"))
+/// A call of Codync's MCP server `server` (of `tool`, when given), read from its `tool` label, which names the server
+/// as Codync requested it whatever the agent knows it by. An outside server of the same name is drawn `mcp`.
+fn calls(data: &Value, server: &str, tool: Option<&str>) -> bool {
+    let label = &data["tool"];
+    label["server"] == server && label["icon"] != "mcp" && tool.is_none_or(|tool| label["name"] == tool)
 }
 
 /// Composing the bot's message: the `chat` MCP server's `send_message`.
-fn sends_message(title: &str, renamed: &Renamed) -> bool {
-    calls(title, renamed, "chat", "send_message")
+fn sends_message(data: &Value) -> bool {
+    calls(data, "chat", Some("send_message"))
 }
 
 /// Keeping the bot's memory: a call of the `memory` MCP server, or one that names a file in a memory folder the
 /// bot sees (in its `locations` or diffs, as `chat::memory::turns::touched` reads them).
-fn keeps_memory(cfg: &BotConfig, renamed: &Renamed, data: &Value) -> bool {
-    if calls(data["title"].as_str().unwrap_or_default(), renamed, "memory", "") {
+fn keeps_memory(cfg: &BotConfig, data: &Value) -> bool {
+    if calls(data, "memory", None) {
         return true;
     }
     let folders: Vec<PathBuf> = files::layers(cfg).iter().map(|layer| files::folder(layer.as_deref())).collect();
@@ -99,27 +115,119 @@ fn keeps_memory(cfg: &BotConfig, renamed: &Renamed, data: &Value) -> bool {
         .any(|path| folders.iter().any(|dir| Path::new(path).starts_with(dir)))
 }
 
-/// Flags whether a call is the bot's own bookkeeping (composing its message, keeping its memory), which the
-/// working steps a chat unfolds leave out. An update can change the title or paths, so the flag follows them.
-/// Always written, so clients tell an older host's unflagged call from one that isn't bookkeeping.
-pub(super) fn mark_bookkeeping(cfg: &BotConfig, renamed: &Renamed, data: &mut Value) {
-    let title = data["title"].as_str().unwrap_or_default();
-    let flag = sends_message(title, renamed)
-        || calls(title, renamed, "chat", "update_plan")
-        || keeps_memory(cfg, renamed, data);
+/// A Claude subagent handing its report back to the parent (`SubagentHandback`, made by the subagent itself): plumbing,
+/// whose report the parent goes on with.
+fn hands_back(data: &Value) -> bool {
+    data["title"] == "SubagentHandback" && data["parent"].is_string()
+}
+
+/// Flags whether a call is the bot's own bookkeeping (composing its message, keeping its memory, a subagent handing
+/// back), which the working steps a chat unfolds leave out. An update can change the label or paths, so the flag follows
+/// them; it reads the label, so [`merge_label`] runs first. Always written, so clients tell an older host's unflagged
+/// call from one that isn't bookkeeping.
+pub(super) fn mark_bookkeeping(cfg: &BotConfig, data: &mut Value) {
+    let flag = sends_message(data)
+        || calls(data, "chat", Some(crate::chat::plan::TOOL))
+        || keeps_memory(cfg, data)
+        || hands_back(data);
     data["bookkeeping"] = flag.into();
+}
+
+/// What a label reads from this computer: the bot's tasks, its fellow bots, the installed connectors.
+pub(super) struct HubNames<'a> {
+    pub hub: &'a Hub,
+    /// The bot whose tasks a thread's id names.
+    pub bot: &'a str,
+}
+
+impl Names for HubNames<'_> {
+    fn task_title(&self, task: &str) -> Option<String> {
+        crate::chat::work::task_title(&self.hub.store, self.bot, task)
+    }
+    fn bot_name(&self, bot: &str) -> Option<String> {
+        self.hub.store.bot(bot).ok().flatten().map(|row| row.config.name)
+    }
+    fn connector(&self, server: &str) -> Option<(String, Option<String>)> {
+        let all = crate::market::connectors(&self.hub.store).ok()?;
+        let c = all.into_iter().find(|c| c.id == server || c.id.replace('-', "_") == server)?;
+        let site = tool_label::connector_site(c.registry_name.as_deref(), c.url.as_deref());
+        Some((c.name, site))
+    }
+}
+
+/// The agent a call comes from, as far as its titles go.
+#[derive(Clone, Copy)]
+pub(super) struct Titles {
+    /// Codex titles an MCP call `server.tool` and gives it no kind.
+    pub dotted: bool,
+    /// Its own way to write an MCP call.
+    pub spelling: Option<Spelling>,
+}
+
+/// Writes a call's `input` (its arguments, secrets hidden and long ones cut) when the update carries them, and its
+/// `tool` label from its title, kind and arguments, as its agent writes `titles`. Returns the server and tool of a label
+/// that newly fell back to the tool's own name, for analytics, once per call however many updates relabel it; or the
+/// server of a call of Codync's it couldn't read, with no tool.
+pub(super) fn merge_label(
+    data: &mut Value,
+    input: Option<&Value>,
+    titles: Titles,
+    renamed: &Renamed,
+    names: &dyn Names,
+) -> Option<(Fallback, String, String)> {
+    if let Some(kept) = input.and_then(tool_input::kept) {
+        data["input"] = kept;
+    }
+    // Code is read whole, which only the update that carries it has: its label stays for those after.
+    if input.is_none() && titles.spelling.is_some_and(Spelling::in_code) && data["tool"].is_object() {
+        return None;
+    }
+    let title = title_of(data);
+    let kind = data["toolKind"].as_str();
+    let call = own_tool::Call {
+        title,
+        kind,
+        id: data["toolCallId"].as_str().unwrap_or_default(),
+        input: input.unwrap_or(&data["input"]),
+    };
+    let own = titles
+        .spelling
+        .and_then(|spelling| spelling.read(&call, renamed, |server, tool| tool_label::has(server, tool, names)));
+    let label = own.map(|own| tool_label::own_label(&own, names)).or_else(|| {
+        // A command keeps its own title, whatever it says.
+        if kind == Some("execute") && data["input"]["command"].is_string() {
+            return None;
+        }
+        let dotted = titles.dotted && kind.is_none_or(|kind| kind == "other");
+        tool_label::label(title, dotted, &data["input"], renamed, names)
+    });
+    let Some((label, fallback)) = label else {
+        if let Some(map) = data.as_object_mut() {
+            map.remove("tool");
+        }
+        // Asked only when the update carries the arguments, not again for each one after it.
+        let server = own_tool::unread(title_of(data), input?, renamed)?;
+        return Some((Fallback::Unread, server.to_owned(), String::new()));
+    };
+    let new = data["tool"]["server"] != label.server.as_str() || data["tool"]["name"] != label.name.as_str();
+    let why = fallback.filter(|_| new).map(|f| (f, label.server.clone(), label.name.clone()));
+    data["tool"] = serde_json::to_value(&label).expect("a label is plain strings");
+    why
+}
+
+fn title_of(data: &Value) -> &str {
+    data["title"].as_str().unwrap_or_default()
 }
 
 /// The working line for a flagged tool call: composing a message reads as typing, and memory stays out of the
 /// chat, its working line included (the memory settings show it).
-pub(super) fn activity<'a>(data: &'a Value, renamed: &Renamed) -> &'a str {
-    let title = data["title"].as_str().unwrap_or("Tool");
-    if sends_message(title, renamed) {
+pub(super) fn activity(data: &Value) -> &str {
+    if sends_message(data) {
         "Typing…"
     } else if data["bookkeeping"] == true {
         "Thinking…"
     } else {
-        title
+        data["tool"]["title"].as_str().or(data["title"].as_str()).unwrap_or("Tool")
     }
 }
 
@@ -127,20 +235,38 @@ pub(super) fn activity<'a>(data: &'a Value, renamed: &Renamed) -> &'a str {
 mod tests {
     use super::*;
 
-    fn marked(mut data: Value) -> Value {
-        let cfg = serde_json::from_value(json!({"id": "b", "name": "Bot", "backend": "claude", "cwd": "/tmp"}))
+    const CODEX: Titles = Titles { dotted: true, spelling: None };
+    const PLAIN: Titles = Titles { dotted: false, spelling: None };
+
+    struct NoNames;
+    impl Names for NoNames {
+        fn task_title(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn bot_name(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn connector(&self, _: &str) -> Option<(String, Option<String>)> {
+            None
+        }
+    }
+
+    /// Labeled (by a Codex bot, so dotted titles count) and marked, as `on_update` does.
+    fn marked_with(mut data: Value, renamed: &Renamed) -> Value {
+        let cfg = serde_json::from_value(json!({"id": "b", "name": "Bot", "backend": "codex", "cwd": "/tmp"}))
             .expect("a bot config");
-        mark_bookkeeping(&cfg, &Renamed::new(), &mut data);
+        merge_label(&mut data, None, CODEX, renamed, &NoNames);
+        mark_bookkeeping(&cfg, &mut data);
         data
     }
 
+    fn marked(data: Value) -> Value {
+        marked_with(data, &Renamed::new())
+    }
+
     /// Marked for a bot whose agent's own config (Codex's, pi's) has its own `memory` server.
-    fn marked_renamed(mut data: Value) -> Value {
-        let cfg = serde_json::from_value(json!({"id": "b", "name": "Bot", "backend": "codex", "cwd": "/tmp"}))
-            .expect("a bot config");
-        let renamed = Renamed::from([("memory".to_owned(), "codync-memory".to_owned())]);
-        mark_bookkeeping(&cfg, &renamed, &mut data);
-        data
+    fn marked_renamed(data: Value) -> Value {
+        marked_with(data, &Renamed::from([("memory".to_owned(), "codync-memory".to_owned())]))
     }
 
     #[test]
@@ -151,8 +277,6 @@ mod tests {
             json!({"title": "chat.send_message"}),
             json!({"title": "mcp__memory__edit_memory"}),
             json!({"title": "memory.search_memory"}),
-            json!({"title": "mcp.chat.send_message"}),
-            json!({"title": "mcp.memory.edit_memory"}),
             json!({"title": "Write", "locations": [{"path": note}]}),
             json!({"title": "Edit", "diffs": [{"path": note}]}),
         ] {
@@ -174,9 +298,9 @@ mod tests {
 
     #[test]
     fn a_renamed_server_is_ours_and_the_users_own_is_not() {
-        assert_eq!(marked_renamed(json!({"title": "mcp.codync-memory.edit_memory"}))["bookkeeping"], true);
-        assert_eq!(marked_renamed(json!({"title": "mcp.memory.create_entities"}))["bookkeeping"], false);
-        assert_eq!(marked_renamed(json!({"title": "mcp.chat.send_message"}))["bookkeeping"], true);
+        assert_eq!(marked_renamed(json!({"title": "codync-memory.edit_memory"}))["bookkeeping"], true);
+        assert_eq!(marked_renamed(json!({"title": "memory.create_entities"}))["bookkeeping"], false);
+        assert_eq!(marked_renamed(json!({"title": "chat.send_message"}))["bookkeeping"], true);
         assert_eq!(marked_renamed(json!({"title": "mcp__codync_memory__edit_memory"}))["bookkeeping"], true);
         assert_eq!(marked_renamed(json!({"title": "mcp__memory__create_entities"}))["bookkeeping"], false);
     }
@@ -190,11 +314,80 @@ mod tests {
     }
 
     #[test]
+    fn geminis_call_is_read_from_its_id() {
+        let gemini = Titles { dotted: false, spelling: Some(Spelling::Gemini) };
+        let id = "mcp_memory_read_memory__mcp_memory_read_memory_1797765248548_0";
+        let mut read = json!({"toolCallId": id, "title": "read_memory(file: MEMORY.md)"});
+        merge_label(&mut read, None, gemini, &Renamed::new(), &NoNames);
+        assert_eq!(read["tool"]["server"], "memory");
+        let mut outside = json!({"toolCallId": "mcp_github_read_memory__1", "title": "read_memory()"});
+        merge_label(&mut outside, None, gemini, &Renamed::new(), &NoNames);
+        assert_eq!(outside.get("tool"), None);
+    }
+
+    #[test]
     fn memory_work_reads_as_thinking() {
-        assert_eq!(activity(&marked(json!({"title": "mcp__chat__send_message"})), &Renamed::new()), "Typing…");
-        assert_eq!(activity(&marked(json!({"title": "mcp__memory__edit_memory"})), &Renamed::new()), "Thinking…");
-        assert_eq!(activity(&marked(json!({"title": "Read src/memory.rs"})), &Renamed::new()), "Read src/memory.rs");
-        assert_eq!(activity(&marked(json!({"title": "Terminal"})), &Renamed::new()), "Terminal");
+        assert_eq!(activity(&marked(json!({"title": "mcp__chat__send_message"}))), "Typing…");
+        assert_eq!(activity(&marked(json!({"title": "mcp__memory__edit_memory"}))), "Thinking…");
+        assert_eq!(activity(&marked(json!({"title": "Read src/memory.rs"}))), "Read src/memory.rs");
+        assert_eq!(activity(&marked(json!({"title": "Terminal"}))), "Terminal");
+        let task = marked(json!({"title": "mcp__chat__add_task", "input": {"title": "Fix login"}}));
+        assert_eq!(activity(&task), "Add task: Fix login");
+    }
+
+    #[test]
+    fn a_label_is_written_and_follows_the_title() {
+        let mut data = json!({"title": "chat.add_task", "toolKind": "other"});
+        let codex_item = json!({"title": "Fix login", "token": "sk-1"});
+        assert_eq!(merge_label(&mut data, Some(&codex_item), CODEX, &Renamed::new(), &NoNames), None);
+        assert_eq!(
+            data["tool"],
+            json!({"server": "chat", "name": "add_task", "title": "Add task: Fix login", "icon": "task"})
+        );
+        assert_eq!(data["input"]["title"], "Fix login");
+        assert_ne!(data["input"]["token"], "sk-1", "a credential is hidden");
+        data["title"] = "ls -la".into();
+        data["toolKind"] = "execute".into();
+        merge_label(&mut data, None, CODEX, &Renamed::new(), &NoNames);
+        assert!(data.get("tool").is_none(), "a call that is no longer a tool's drops its label");
+    }
+
+    /// The entry keeps only the start of long code, but its call is read from all of it, and the updates after it (the
+    /// output, the end) carry none.
+    #[test]
+    fn a_long_call_in_code_is_read_and_stays_read() {
+        let titles = Titles { dotted: false, spelling: Some(Spelling::OpenCode) };
+        let mut data = json!({"title": "execute", "toolKind": "other", "toolCallId": "c"});
+        let arguments = json!({"title": "Fix login", "brief": "x".repeat(900), "token": "sk-1"});
+        let input = json!({"code": format!("return await tools.chat.add_task({arguments});")});
+        merge_label(&mut data, Some(&input), titles, &Renamed::new(), &NoNames);
+        assert_eq!(data["tool"]["title"], "Add task: Fix login");
+        assert!(data["input"]["code"].as_str().expect("code").chars().count() < 500, "cut in the transcript");
+        data["status"] = "completed".into();
+        merge_label(&mut data, None, titles, &Renamed::new(), &NoNames);
+        assert_eq!(data["tool"]["title"], "Add task: Fix login");
+    }
+
+    #[test]
+    fn a_command_keeps_its_own_title() {
+        let mut data = json!({"title": "mcp__memory__read_memory", "toolKind": "execute"});
+        merge_label(&mut data, Some(&json!({"command": "ls"})), PLAIN, &Renamed::new(), &NoNames);
+        assert!(data.get("tool").is_none());
+    }
+
+    #[test]
+    fn a_fallback_is_reported_once_per_call() {
+        let mut data = json!({"title": "mcp__routines__brand_new_tool"});
+        let first = merge_label(&mut data, None, PLAIN, &Renamed::new(), &NoNames);
+        assert_eq!(first, Some((Fallback::UnknownBuiltIn, "routines".into(), "brand_new_tool".into())));
+        assert_eq!(merge_label(&mut data, None, PLAIN, &Renamed::new(), &NoNames), None, "an update");
+    }
+
+    #[test]
+    fn only_codex_titles_a_tool_with_a_dot() {
+        let mut data = json!({"title": "README.md", "toolKind": "other"});
+        merge_label(&mut data, None, PLAIN, &Renamed::new(), &NoNames);
+        assert!(data.get("tool").is_none());
     }
 
     #[test]
@@ -209,13 +402,11 @@ mod tests {
     #[test]
     fn tool_content_merges_text_and_diffs() {
         let mut data = json!({"output": "", "diffs": []});
-        merge_tool_content(
-            &mut data,
-            &json!([
-                {"type": "content", "content": {"type": "text", "text": "ok"}},
-                {"type": "diff", "path": "/a.rs", "oldText": "", "newText": "x\n"}
-            ]),
-        );
+        let content = [
+            ToolContent::Text("ok".into()),
+            ToolContent::Diff { path: "/a.rs".into(), old_text: String::new(), new_text: "x\n".into() },
+        ];
+        merge_tool_content(&mut data, Some(&content));
         assert_eq!(data["output"], "ok");
         assert_eq!(data["diffs"][0]["isNew"], true);
     }

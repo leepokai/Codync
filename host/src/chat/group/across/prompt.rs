@@ -14,6 +14,8 @@ const MAX_LINES: usize = 24;
 const MAX_PARTIES: usize = 50;
 /// How much of one message it reads.
 const LINE_BYTES: usize = 8_000;
+/// How much of one that is quoted.
+const QUOTE_BYTES: usize = 1_000;
 
 /// A turn as the group's owner describes it.
 #[derive(Deserialize)]
@@ -59,6 +61,8 @@ struct Line {
     /// Who said it: a name, or `user`.
     from: String,
     text: String,
+    /// The words of the message it answers.
+    quotes: Option<String>,
     /// It is what the turn answers.
     #[serde(default)]
     asks: bool,
@@ -68,7 +72,11 @@ impl Line {
     fn element(&self) -> Element {
         let message = Element::new(Tag::RoomMessage).attr("from", &self.from);
         let message = if self.asks { message.attr("for_you", "yes") } else { message };
-        message.data(&truncate(&self.text, LINE_BYTES))
+        let quoted = self
+            .quotes
+            .as_ref()
+            .map(|words| Element::new(Tag::ReplyingTo).ours("This replies to:").data(&truncate(words, QUOTE_BYTES)));
+        message.children(quoted.as_ref()).data(&truncate(&self.text, LINE_BYTES))
     }
 }
 

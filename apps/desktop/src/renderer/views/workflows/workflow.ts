@@ -56,6 +56,7 @@ export interface Graph {
 }
 
 export interface WorkflowSummary {
+  location?: { project?: string; file: string }
   id: string
   title: string
   revision: number

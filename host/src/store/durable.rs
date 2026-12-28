@@ -170,6 +170,7 @@ impl Store {
             import_kv(tx)?;
             super::schema::rounds(tx)
         })?;
+        crate::workflows::definitions::cleanup(self);
         for page in moved {
             if let Err(error) = std::fs::remove_dir_all(crate::chat::uploads::data_root(&page))
                 && error.kind() != std::io::ErrorKind::NotFound

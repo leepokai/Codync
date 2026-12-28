@@ -2,7 +2,7 @@
 //! and the group gets a row here with that bot. The card says what comes with it. At which level the bot works there is
 //! no setting of its own: it is what this computer's access rules give the owner's computer, read at each turn.
 
-use super::{About, Caller, done, named, read, remove, row_of, row_with, rows, rule, same_group, side_id};
+use super::{About, Caller, done, is_gone, named, read, remove, row_of, row_with, rows, rule, same_group, side_id};
 use crate::LockExt;
 use crate::access::Level;
 use crate::actions::{self, Gate, Kind};
@@ -49,6 +49,8 @@ enum Standing {
     Declined,
     /// Never asked, or taken out here since.
     Out,
+    /// Nobody can say for now: the cloud is switched off here, so no computer counts as the user's own meanwhile.
+    Off,
 }
 
 /// What an allowed card does ([`join`]), and what tells it from another's.
@@ -86,7 +88,18 @@ pub fn asked(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Value> {
         }
         _ => {}
     }
-    Ok(json!({"state": standing, "bot": bot.id}))
+    Ok(told(standing, &bot))
+}
+
+/// The answer to [`asked`] while the cloud is switched off here, which says nothing of the bot.
+pub fn off(args: &Value) -> Result<Value> {
+    let about: About = read(args)?;
+    Ok(json!({"state": Standing::Off, "bot": about.bot}))
+}
+
+/// The answer to [`asked`]: how `bot` stands, and what it is called now.
+fn told(standing: Standing, bot: &BotConfig) -> Value {
+    json!({"state": standing, "bot": bot.id, "name": bot.name, "about": bot.description})
 }
 
 /// `name` as it reads here: its owner chose it.
@@ -225,7 +238,7 @@ pub fn left(hub: &Hub, caller: &Caller, args: &Value) -> Result<Value> {
     Ok(done())
 }
 
-/// A computer left the account or a network, or this one did: the groups it owned go, with what runs for them, and the
+/// The groups of computers that left the account or their network ([`is_gone`]) go, with what runs for them, and the
 /// cards that ask for one. Back again, it has to ask again.
 pub fn prune(hub: &Hub) {
     let _one = CHANGING.locked();
@@ -235,10 +248,7 @@ pub fn prune(hub: &Hub) {
 }
 
 fn drop_gone(hub: &Hub) -> Result<()> {
-    // The account's list, not `is_own`: with the cloud only switched off, the computers are still the user's.
-    let gone = |owner: &GroupOwner| {
-        !own_computers::is_listed(hub, &owner.key) || !network::has(hub, &owner.network, &owner.key)
-    };
+    let gone = |owner: &GroupOwner| is_gone(hub, &owner.network, &owner.key);
     for (row, _) in cards(hub, ActionState::Pending)?.iter().filter(|(_, card)| gone(&card.owner)) {
         actions::withdraw(hub, row, "the group's computer left");
     }

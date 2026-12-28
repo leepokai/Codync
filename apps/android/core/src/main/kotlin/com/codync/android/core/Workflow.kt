@@ -83,6 +83,9 @@ data class Graph(
 data class WorkflowLastRun(val number: Long = 0, val status: String = "", val endedAt: Long? = null)
 
 @Serializable
+data class WorkflowLocation(val file: String, val project: String? = null)
+
+@Serializable
 data class WorkflowSummary(
     val id: String,
     val title: String = "",
@@ -91,6 +94,7 @@ data class WorkflowSummary(
     val createdAt: Long = 0,
     val running: String? = null,
     val lastRun: WorkflowLastRun? = null,
+    val location: WorkflowLocation? = null,
 )
 
 @Serializable
@@ -102,6 +106,7 @@ data class WorkflowDetail(
     val createdAt: Long = 0,
     val running: String? = null,
     val lastRun: WorkflowLastRun? = null,
+    val location: WorkflowLocation? = null,
     val graph: Graph = Graph(),
 )
 

@@ -126,18 +126,22 @@ impl Hub {
             let (status, started_at) = crate::chat::work::outside(self, cfg, &rt);
             v["outside"] = json!({"status": status, "startedAt": started_at});
             v["agentStep"] = json!(rt.agent_step);
+            // While `modeWaits` is set, `runningMode` is what the running turn works in, and the bot's own mode waits for
+            // the next one: clients offer to stop and apply it now (`applyModeNow`).
             if let Some(step) = &rt.agent_step {
                 // The step's model settings, for the message box's model panel; how the agent heading the chain rests
                 // (`headRest`: its login, or its own model on it), and whether it stopped (`headBack`): its next turn
                 // goes back to it.
                 let on = crate::agent::fallback::effective(cfg, step.step);
                 v["runningMode"] = crate::agent::bot::running_mode(self, &on).into();
+                v["modeWaits"] = crate::agent::bot::mode_waits(self, &on);
                 v["agentStep"]["modelOptions"] = json!(on.model_options);
                 let head_rest = crate::agent::fallback::head_rest(&self.store, cfg, crate::store::now_ms());
                 v["agentStep"]["headRest"] = head_rest.map(|r| json!({"until": r.until, "reason": r.reason})).into();
                 v["agentStep"]["headBack"] = head_rest.is_none().into();
             } else {
                 v["runningMode"] = crate::agent::bot::running_mode(self, cfg).into();
+                v["modeWaits"] = crate::agent::bot::mode_waits(self, cfg);
             }
             v["resting"] = json!(crate::agent::fallback::resting(&self.store, cfg, crate::store::now_ms()));
         }

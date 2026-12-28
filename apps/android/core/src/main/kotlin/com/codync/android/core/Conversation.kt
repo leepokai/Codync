@@ -69,6 +69,8 @@ data class Entry(
      *  and "Created routine" (no `runId`) name a routine too. */
     val routineRun: String? get() = data.text("routineId")
         .takeIf { kind == "notice" && "runId" in data && "retry" !in data && data.text("style") != "error" }
+    /** The new bot a manager's `Created bot …` line tells of, whose chat a tap opens (host 2.66.2+). */
+    val createdBotId: String? get() = data.text("createdBotId").takeIf { kind == "notice" }
     /** A routine run's status line: its "Routine · <name>" or an automatic "Trying again" after a failure, which Show
      *  routine runs off hides. A failure that waits on the user (`error` style), "Created routine" (no `runId`) and a
      *  workflow's lines (a `runId`, no `routineId`) aren't. */

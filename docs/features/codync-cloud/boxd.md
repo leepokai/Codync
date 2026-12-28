@@ -63,4 +63,4 @@ idea came from the provider (#1019); this is our own version.
   written disk while hibernated ($0.000096 per GiB and hour).
 - A key can't make keys, pay or change the account ("fenced to one org"), so there is no admin check.
 - boxd's terms (18 September 2026, Azin Tech Operating Company B.V., Amsterdam) let individuals and businesses run their
-  own workloads; Codync drives the user's own account for them, as with [E2B](../../plans/codync-cloud-providers.md).
+  own workloads; Codync drives the user's own account for them, as with [E2B](../../archive/codync-cloud-providers.md#decided).

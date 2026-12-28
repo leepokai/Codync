@@ -72,7 +72,7 @@ The design these refer to is [sandbox for outside sources](outside-sources.md). 
 - **D16. An "also on this computer" choice?** **Yes, default outside only.**
 - **D17. Can an outside turn write the bot's memory and instruction files?** **No, locked.**
 - **D18. Can an app message a thread of this computer?** Settled: it was "no, until
-  [trust domains](../trust-domains.md#the-one-rule) deliver it under the app's level" (decided there on 2026-12-17,
+  [trust domains](../../archive/trust-domains.md#the-one-rule) deliver it under the app's level" (decided there on 2026-12-17,
   without a card), and since #1116 they do ([MCP access](../../features/mcp-access.md)). The thread itself runs in no
   sandbox for it.
 - **D19. User-added hidden paths** (`.env`) in v1? **Not yet; with the network allowlist.**

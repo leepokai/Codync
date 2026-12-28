@@ -16,7 +16,7 @@ task's report comes back as the bot's own message. A run of one of the bot's rou
 | Who talks to it | The user | It gets tasks, one at a time; the user may write to the [thread](#talking-to-a-thread) of the bot's own task |
 | Its result | A message | Its task's report, which the coordinator turns into a message |
 
-How this fits with the chat, groups, locks and the rest: [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). Why it is so: [the event box](../plans/event-box.md), [bots, projects and threads](../plans/bots-projects-threads.md); why a thread is a bot of its own:
+How this fits with the chat, groups, locks and the rest: [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). Why it is so: [the event box](../archive/event-box.md), [bots, projects and threads](../archive/bots-projects-threads.md); why a thread is a bot of its own:
 [the first design](../archive/background-tasks-plan-2026-11-15.md). Code: `host/src/chat/work/` (`tasks.rs`: the box, its wire shape and what the bot reads of it;
 `dispatch.rs`: which task a thread takes next; `steer.rs`: first, cut in, stop, drop, retry, start anyway; `update.rs`: new words for a task; `mod.rs`: a
 thread's turn end, the report, host start; `sources.rs`: routine runs as tasks; `thread.rs`: the user's messages to a task's thread;
@@ -579,7 +579,7 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 
 ### Phases and whose move it is
 
-A working task's thread is always in one **phase** (`chat/work/phase.rs`, [plan](../plans/thread-lifecycle-and-mailbox.md)),
+A working task's thread is always in one **phase** (`chat/work/phase.rs`, [plan](../archive/thread-lifecycle-and-mailbox.md)),
 which says whose move it is (`next`). The host derives it each time it is read from the thread's runtime, the first
 that holds: `settling` (saved on the task, `Task::settling`), `awaiting` (`resend`: its turn waits for a usage limit's reset or
 the network; `user`: a card or a sign-in, runtime `needsYou`; `chat`: it waits for its own bot's answer), `turn` (a turn or a compaction runs, or a message waits for one), `background` (work its turn left runs), then `awaiting`

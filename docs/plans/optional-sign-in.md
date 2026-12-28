@@ -17,7 +17,7 @@ updated: 2026-12-28
 
 ## Goal
 
-Someone can use Codync without an account: the apps may stay signed out and a computer may stay out of any account, connected over Wi-Fi, Tailscale or another direct route. The Codync relay serves only a computer and a phone of the same account. This reverses part of [require sign-in](require-sign-in.md). Reached when the relay check is on for every cloud and its switch is gone.
+Someone can use Codync without an account: the apps may stay signed out and a computer may stay out of any account, connected over Wi-Fi, Tailscale or another direct route. The Codync relay serves only a computer and a phone of the same account. This reverses part of [require sign-in](../archive/require-sign-in.md). Reached when the relay check is on for every cloud and its switch is gone.
 
 | Phone | Computer in no account | In the phone's account | In another account |
 | --- | --- | --- | --- |

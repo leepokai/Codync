@@ -4,7 +4,7 @@ How what Codync tells an agent reaches the model, why the prompt cache decides w
 maintainer approved on 2026-12-20 for keeping a long-lived bot both current and cheap: the warm patch, the rebase and
 the one condition that runs it. Each decision comes with its reason and a worked example. How each change to a bot
 reaches its session is in [changes in a session](../features/context-and-memory/changes-in-a-session.md), why it was decided in
-[warm patch and rebase](../plans/cold-rebase.md); the idle stop and the measurements behind it in [idle stop and the prompt cache](../plans/idle-and-prompt-cache.md).
+[warm patch and rebase](../archive/cold-rebase.md); the idle stop and the measurements behind it in [idle stop and the prompt cache](../plans/idle-and-prompt-cache.md).
 
 ## 1. How a turn reaches the model
 

@@ -34,7 +34,7 @@ How it works now: *Agent processes* in [conversation runtime](../architecture/co
 - 2026-12-03: Claude's agent stops after 10 minutes. Why: 12 of 12 reopened sessions [read the cache](#measured-does-a-reopened-session-read-the-cache), so the cache carries the next message, not the process. The known risk: a Claude Code release that changes the resumed prefix makes each of those messages cold.
 - 2026-12-03: No keep-warm pings. Why: each is a call on the user's usage that reads the whole prefix again, the user didn't ask for it, it doesn't guarantee a warm cache on Gemini, and it keeps the process up too ([option 5](#options)).
 - 2026-12-03: A chat isn't compacted at the 10-minute stop. Why: its cache still has 50 minutes and a reopen reads it, so a lossy summary would save nothing.
-- 2026-12-03: An agent with an idle compaction coming inside its cache's life stays up for it. Why: it would be started again just to compact. Replaced on 2026-12-20: the [rebase](cold-rebase.md) starts a stopped agent for itself, since it stops the agent anyway.
+- 2026-12-03: An agent with an idle compaction coming inside its cache's life stays up for it. Why: it would be started again just to compact. Replaced on 2026-12-20: the [rebase](../archive/cold-rebase.md) starts a stopped agent for itself, since it stops the agent anyway.
 - 2026-12-19: The stop reads the lower of two bounds of the cache's time, where that is exact or learned, and at most an hour. Why: a provider's longest life, up to a day, would hold a process for a cache the host can't see, and one value of five minutes or an hour didn't describe the other providers' caches.
 - 2026-12-20: Codync doesn't set Claude Code's cache time itself. Why: an hour's write costs 2× instead of 1.25× on every turn, to save one only after gaps the rebase handles.
 
@@ -197,7 +197,7 @@ a warm one as a write the size of the new message.
   restarts the count, and a thread whose task still works at its stop, in no phase, is asked for its report instead
   ([phases](../features/work.md#phases-and-whose-move-it-is)). `CODYNC_IDLE_STOP_SECS` shortens the fixed 30
   minutes (and checks every second) for tests.
-- **The rebase instead of compacting before stopping** (`agent/bot/rebase.rs`, [warm patch and rebase](cold-rebase.md)):
+- **The rebase instead of compacting before stopping** (`agent/bot/rebase.rs`, [warm patch and rebase](../archive/cold-rebase.md)):
   the idle tick checks the rebase condition before the stop (the cache five minutes from its lower bound's end, at
   most an hour, or past its upper bound, or the bot's own idle time come; something to fold). The agent no longer waits past its stop for it: one
   already stopped is started for the rebase, which stops it again itself, and the next message reopens the session

@@ -3,7 +3,7 @@ description: Read when you need where a coding agent keeps its session id, title
 ---
 # What each coding agent gives a session's mailbox
 
-For each agent: where an MCP server learns the session it serves, where the conversation's title lives, which hooks run, and how a message can be put into the session. Checked on macOS on 2026-11-24; what Codync does with it: [coding agents' sessions](../codync-network.md#coding-agents-sessions), and why: [the plan](../../plans/agent-sessions.md).
+For each agent: where an MCP server learns the session it serves, where the conversation's title lives, which hooks run, and how a message can be put into the session. Checked on macOS on 2026-11-24; what Codync does with it: [coding agents' sessions](../codync-network.md#coding-agents-sessions), and why: [the plan](../../archive/agent-sessions.md).
 
 **Evidence** in each cell:
 

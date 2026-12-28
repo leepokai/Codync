@@ -92,7 +92,7 @@ Every secret across the Workers, GitHub and local files, and what to do when one
 Cloud computers (`src/routes/cloud-computers.ts`, provider calls in the sans-I/O `machines/` package) are
 tested end to end on a real Boat sandbox with `npm run e2e:cloud`, and with the real apps against a local cloud with
 `npm run cloud:stack` ([cloud computer testing](../docs/guides/cloud-computer-testing.md);
-[trial log](../docs/plans/codync-cloud-boat-trial.md)).
+[trial log](../docs/archive/codync-cloud-providers/boat-trial.md)).
 
 `RELEASE_GATE_TOKEN` is a fine-grained token without expiry. If it's revoked, set a new one with
 `npx wrangler secret put RELEASE_GATE_TOKEN`: without a working token the release gate runs only after

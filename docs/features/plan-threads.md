@@ -9,7 +9,7 @@ else: one answer, as a notice in the chat ([commands](marketplace.md#commands)).
 
 Read next: [what holds it read only](plan-threads/read-only.md) (its tools, the sandbox, where plan mode is unavailable, a
 project in a temporary folder) and [the host's side](plan-threads/host.md) (what is stored, the working thread, wire,
-events, older apps and hosts). What was decided, and why: [the plan](../plans/plan-threads.md).
+events, older apps and hosts). What was decided, and why: [the plan](../archive/plan-threads.md).
 
 Code: `host/src/chat/work/plan/` (`mod.rs` opening, availability and rows, `tools.rs`, `start.rs`, `copy.rs`,
 `prompts.rs`), `host/src/store/plans.rs`, `host/src/sandbox/` (the OS sandbox and where plan mode is unavailable);

@@ -34,19 +34,19 @@ A user keeps one personal bot for daily tasks, enters a project for coding work,
 - 2026-11-13: Personal preferences may carry across tasks; a project's knowledge, instructions, credentials and permissions are not shared without being asked for. Why: one project's private knowledge and access must not reach another ([scenarios](#acceptance-scenarios)).
 - 2026-11-13: The computer and the project show wherever the user starts or approves work. Why: a path only means something on its computer.
 - 2026-11-13: One vertical flow on one computer first, then other computers and the cloud. Why: not recorded.
-- 2026-11-25: A bot lives in its own folder and hands project work to threads, each in a project with a brief of its own: the design of step A ([bots, projects and threads](bots-projects-threads.md)). Why: the bot's chat stays free, and a thread is told only what its task needs.
+- 2026-11-25: A bot lives in its own folder and hands project work to threads, each in a project with a brief of its own: the design of step A ([bots, projects and threads](../archive/bots-projects-threads.md)). Why: the bot's chat stays free, and a thread is told only what its task needs.
 
 ## Parts
 
 | Part | State | Pull request |
 |---|---|---|
-| [A. Audit and decide](#a-audit-and-decide): the design is made, its [last questions](bots-projects-threads.md) are open; no audit of the four clients is on record | building | |
+| [A. Audit and decide](#a-audit-and-decide): the design is made, its [last questions](../archive/bots-projects-threads.md) are open; no audit of the four clients is on record | building | |
 | [B. One vertical flow](#b-implement-one-vertical-flow): threads and projects are in the four clients; the scenarios haven't been walked end to end | building | |
 | [C. Harden and expand](#c-harden-and-expand) | open | |
 
 ## Open decisions
 
-None here. The questions the design left open are in [bots, projects and threads](bots-projects-threads.md).
+None here. The questions the design left open are in [bots, projects and threads](../archive/bots-projects-threads.md).
 
 ## Not doing
 

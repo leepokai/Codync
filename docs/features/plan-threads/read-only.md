@@ -38,7 +38,7 @@ thread is told the plan alone, so it must stand on its own.
 
 ## Read-only enforcement
 
-**The OS sandbox alone holds a plan thread** ([why](../../plans/plan-threads.md)): plan mode only where a working
+**The OS sandbox alone holds a plan thread** ([why](../../archive/plan-threads.md#decided)): plan mode only where a working
 sandbox exists, no fallback; and Codync never answers an agent's requests for it. Its agent runs under `PlanReadOnly`
 ([Codync sandbox](../codync-sandbox.md)): macOS Seatbelt; Windows MXC, with the host in the signed-in session; Linux bubblewrap, else Landlock from ABI 3 (Linux 6.2, which
 stops read-only files being truncated; stock Ubuntu 24.04 refuses bubblewrap, so Landlock is its sandbox). The kernel

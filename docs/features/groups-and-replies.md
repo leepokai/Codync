@@ -251,5 +251,5 @@ quote as its first non-empty line without Markdown markers (the roster's message
 a message (the user's: tap to take back; the bots': emoji plus the avatars of who chose it),
 group create/edit (name, members), Stop in a group calls `stop` with the group id.
 
-Slack-style reply threads were removed for quote replies; [threads for teams](../plans/threads-for-teams.md)
+Slack-style reply threads were removed for quote replies; [threads for teams](../archive/threads-for-teams.md)
 lists where their code lived and how to bring it back.

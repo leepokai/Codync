@@ -40,10 +40,10 @@ behavior on desktop, iPhone, Android and terminal. See the [personal agent integ
 Landed since 2026-11-13 (on `dev`; the plan holds the acceptance evidence):
 
 - A bot lives in its own folder and sends work to its projects ([bot workspaces](features/bot-workspaces.md),
-  [bots, projects and threads](plans/bots-projects-threads.md)); its chat reads its default project's agent settings
+  [bots, projects and threads](archive/bots-projects-threads.md)); its chat reads its default project's agent settings
   ([project agent settings](features/project-agent-settings.md)).
 - Long work runs as tasks taken by the bot's threads, so the chat stays free; threads can also start without a bot,
-  carry files, show their pull request, and report back ([work](features/work.md), [event box](plans/event-box.md)).
+  carry files, show their pull request, and report back ([work](features/work.md), [event box](archive/event-box.md)).
 - Recovery: bots, long turns and thread tasks keep working through a host restart
   ([agent shim](architecture/agent-shim.md)); a watchdog catches stuck tasks; [rewind](features/rewind.md) takes a
   chat back to one of the user's messages.
@@ -51,7 +51,7 @@ Landed since 2026-11-13 (on `dev`; the plan holds the acceptance evidence):
   switching agent or [login profile](features/login-profiles.md) carries the conversation over.
 
 In progress: the plan's audit and design (step A) is answered by threads and projects
-([bots, projects and threads](plans/bots-projects-threads.md)).
+([bots, projects and threads](archive/bots-projects-threads.md)).
 Next: walk the acceptance scenarios end to end on every client and record the evidence in the plan; then step C
 (harden across the agent capability matrix).
 
@@ -122,11 +122,11 @@ without exposing unrelated project knowledge. Storage and harness details remain
 Landed since 2026-11-13: every bot uses the shared memory layer ("yours") unless the user turns it off; the prompt Codync adds
 was trimmed; compaction size is set from the model panel ([context and memory](features/context-and-memory.md)); Codync's memory
 can go off beside the harness's own, remembering the person is a switch, and dreaming's agent, model rule, quiet time and batch
-are the user's (2.58.3, [harness memory](plans/harness-memory.md)).
+are the user's (2.58.3, [harness memory](archive/harness-memory.md)).
 Next: the repeatable memory fixtures.
 
 References: [context and memory](features/context-and-memory.md), [bot memory](design/bot-memory.md),
-[harness memory](plans/harness-memory.md).
+[harness memory](archive/harness-memory.md).
 
 ### 3. Agent network and coding agent support
 

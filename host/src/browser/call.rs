@@ -29,7 +29,10 @@ pub(crate) async fn browser(hub: &Arc<Hub>, caller: &str, name: &str, args: &Val
         refused(hub, "plan");
         bail!("A plan thread may open and read pages, not act on them: `{name}` would change something.");
     }
-    user::wait(hub, caller).await?;
+    // Asking for the user is what a bot does while they have the browser.
+    if name != "ask_user" {
+        user::wait(hub, caller).await?;
+    }
     if name == "close" {
         close_of(hub, cfg.owner(), Closed::ByBot).await;
         return Ok(said("Closed."));

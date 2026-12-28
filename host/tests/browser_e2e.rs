@@ -196,6 +196,26 @@ async fn a_bot_asks_the_user_to_sign_in_and_goes_on_when_they_hand_the_browser_b
     assert!(says(&host, &bot, "evaluate", json!({"script": "document.title"})).await.contains("Shop"));
 }
 
+#[tokio::test]
+async fn a_bot_asks_for_the_user_while_they_have_the_browser_and_hears_when_they_hand_it_back() {
+    let Some(host) = host().await else { return };
+    let (site, bot) = (site().await, host.fixture_bot("Mika", "team_agent.py", "").await);
+    let asks = json!({"reason": "Tell me when you are signed in.", "done": "Done", "cannot": "Not now"});
+    let rules = json!([
+        {"when": "buy", "calls": [["browser", "ask_user", asks]], "say": "Asked."},
+        {"when": "Done", "calls": [["browser", "evaluate", {"script": "document.title"}]], "say": "Bought."},
+    ]);
+    std::fs::write(host.workspace(&bot).join("script.json"), rules.to_string()).expect("written");
+    turn_on(&host, &bot).await;
+    host.call("browserOpen", json!({"botId": bot})).await;
+    acts(&host, &bot, json!([{"type": "go", "url": site}])).await;
+    host.call("send", json!({"botId": bot, "text": "buy soup"})).await;
+    host.reply(&bot, "Asked.").await;
+    assert_eq!(shown(&host, &bot).await, json!({"botId": bot, "site": "127.0.0.1", "control": "user", "asks": true}));
+    host.call("browserControl", json!({"botId": bot, "take": false})).await;
+    host.reply(&bot, "Bought.").await;
+}
+
 /// The files under `folder` that hold `text`.
 fn holding(folder: &Path, text: &str) -> Vec<std::path::PathBuf> {
     let mut found = Vec::new();

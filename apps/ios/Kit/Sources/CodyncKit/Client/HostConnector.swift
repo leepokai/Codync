@@ -3,7 +3,7 @@ import os
 
 /// Opens channels to computers (§7.5) and pairs new ones from a QR (§4.1).
 public enum HostConnector {
-    /// Direct first (1.5 s), else the relay. The returned transport stays alive while the
+    /// Automatic gives direct a head start over the relay. The returned transport stays alive while the
     /// computer is offline (presence, mailbox) and reconnects on its own; `shutdown()` ends it.
     public static func connect(_ computer: Computer, identity: DeviceIdentity) async throws -> ChannelTransport {
         let transport = ChannelTransport(computer: computer, identity: identity)

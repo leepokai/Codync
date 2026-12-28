@@ -148,10 +148,16 @@ extension ChannelTransport {
         link?.sealer = RelayCrypto.FrameSealer(key: keys.d2h)
         link?.opener = RelayCrypto.FrameOpener(key: keys.h2d)
         refusals = 0
-        setState(.ready(route))
+        lastRoute = route
         if pairingCode == nil {
-            Task { await self.refreshComputer() }
+            initialHello = Task {
+                try Task.checkCancellation()
+                let data = try await perform("hello", body: Data(), timeout: 20)
+                if let hello = try? JSONDecoder().decode(Hello.self, from: data) { merge(hello) }
+                return data
+            }
         }
+        setState(.ready(route))
     }
 
     private func broadcast(_ event: MailboxEvent) {
@@ -188,6 +194,8 @@ extension ChannelTransport {
 
     /// Ends everything riding on the channel (not the mailbox, which lives on the relay socket).
     func dropChannel(_ error: Error) {
+        initialHello?.cancel()
+        initialHello = nil
         let c = calls
         let s = streams
         calls = [:]
@@ -210,10 +218,11 @@ extension ChannelTransport {
 
     // MARK: inner hello (§7.5 step 5)
 
-    private func refreshComputer() async {
-        guard let data = try? await perform("hello", body: Data(), timeout: 20),
-              let hello = try? JSONDecoder().decode(Hello.self, from: data) else { return }
-        merge(hello)
+    /// The store consumes this handshake's reply once. Later syncs must ask for fresh metadata.
+    package func helloForSync() async throws -> Data {
+        guard let initialHello else { return try await perform("hello", body: Data(), timeout: 20) }
+        self.initialHello = nil
+        return try await initialHello.value
     }
 
     func merge(_ hello: Hello) {

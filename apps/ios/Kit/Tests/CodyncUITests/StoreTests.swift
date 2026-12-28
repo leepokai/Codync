@@ -397,6 +397,7 @@ func helloJSON(version: String, minApp: String? = nil, backends: String = "[]", 
         let store = BotStore(computer: randomComputer("Mac"), storage: storage, appVersion: "9.0.0") { _ in fake }
         store.setActive(true)
         #expect(await until { store.mismatch == .updateApp(minimum: "9.1.0") }, "minApp \(minApp)")
+        #expect(await fake.calls.filter { $0 == "hello" }.count == 1)
         #expect(store.hello == nil)
         store.retire()
     }

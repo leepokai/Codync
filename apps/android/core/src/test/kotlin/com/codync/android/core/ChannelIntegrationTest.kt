@@ -5,6 +5,7 @@ import java.util.concurrent.atomic.AtomicReference
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
@@ -255,6 +256,33 @@ class ChannelIntegrationTest {
         enqueueHost(closeOnHello = 4400)
         val closed = runCatching { withTimeout(5_000) { HostConnector.connect(computer(), identity()) } }.exceptionOrNull()
         assertEquals(VersionRefusal(null, null), (closed as VersionRefused).refusal)
+    }
+
+    @Test fun `the relay starts while direct can still win and the losing dial is cancelled`() = runBlocking {
+        enqueueHost()
+        val previous = LocalCloud.allowed
+        val dial = HostConnector.dial
+        val racing = CompletableDeferred<Unit>()
+        val cancelledRelay = CompletableDeferred<Unit>()
+        LocalCloud.allowed = true
+        HostConnector.dial = { request ->
+            if (request.url.encodedPath == "/channel") {
+                racing.await()
+                dial(request)
+            } else {
+                racing.complete(Unit)
+                try { awaitCancellation() } finally { cancelledRelay.complete(Unit) }
+            }
+        }
+        try {
+            val target = computer().copy(cloud = server.url("/").toString())
+            withTimeout(5_000) {
+                HostConnector.connect(target, identity()).use { channel ->
+                    assertEquals(HostRoute.Direct, channel.route)
+                    assertTrue(cancelledRelay.isCompleted)
+                }
+            }
+        } finally { HostConnector.dial = dial; LocalCloud.allowed = previous }
     }
 
     @Test fun `an unauthenticated direct LAN version refusal falls back to the relay on automatic route`() = runBlocking {

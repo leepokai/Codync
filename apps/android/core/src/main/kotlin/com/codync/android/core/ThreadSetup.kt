@@ -106,9 +106,6 @@ data class ThreadSetup(
 
 /** What a thread runs on as its model chip picks it (iOS `ThreadPick`): the agent and login, and the model with its settings. */
 data class ThreadPick(val login: Login, val model: ThreadSetup.Model) {
-    /** On [login]: another login of the same agent keeps the model, another agent starts on its default one. */
-    fun picked(login: Login) = ThreadPick(login, if (login.backend == this.login.backend) model else ThreadSetup.Model())
-
     companion object {
         /** The last thread without a bot's setup (`lastPlainThread`) as a pick (iOS `ThreadPick(last:)`); null without an agent. */
         fun lastOf(setup: ThreadSetup): ThreadPick? {

@@ -93,7 +93,7 @@ const CLIENTS = [
       'host/src/chat/work/steer.rs', 'host/src/chat/work/tasks.rs', 'host/src/chat/work/worktree.rs',
       'host/src/chat/memory/mod.rs', 'host/src/chat/memory/projects.rs', 'host/crates/memory/src/dream/**', 'host/crates/memory/src/compaction.rs', 'host/crates/memory/src/files/**',
       'host/src/agent/fallback/carry.rs', 'host/src/agent/fallback/carry/**', 'host/src/agent/bot/fallback/home.rs', 'host/src/agent/bot/fallback/handoff.rs', 'host/src/routines/kept.rs', 'host/src/routines/progress.rs',
-      'host/src/screen/computer.rs', 'host/src/screen/lock.rs', 'host/src/screen/login.rs', 'host/crates/computer/**', ...['answers', 'mod', 'wire'].map((name) => `host/src/sandbox/proxy/${name}.rs`),
+      'host/src/screen/computer.rs', 'host/src/screen/lock.rs', 'host/src/screen/login.rs', 'host/src/browser/**', 'host/crates/browser/**', 'host/crates/computer/**', ...['answers', 'mod', 'wire'].map((name) => `host/src/sandbox/proxy/${name}.rs`),
       'host/src/remote_work/copy.rs', 'host/src/remote_work/folder.rs', 'host/src/remote_work/home.rs', 'host/src/remote_work/jobs.rs', 'host/src/remote_work/notice.rs',
       // What a terminal command prints.
       'host/src/main.rs', 'host/src/*_cli.rs', 'host/src/*_cli/**', 'host/src/service/**', 'host/crates/agent/src/node.rs', 'host/crates/network/**',

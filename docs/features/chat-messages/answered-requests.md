@@ -15,7 +15,7 @@ What it did, the lines a change adds and removes, and how it ended, only when th
   - `code`: the command, shortened.
 - **Failed**: when the call it allowed fails, the host adds `failed` and the end of its whole output (`error`), which the step itself may have cut, to the card.
 
-It has no fill: its mark, what it did in `secondary` (a command in the mono face), a change's line counts, then the ending: failed in `danger`, denied in `text`, any other in `tertiary`. Its words give way first, never the ending or the chevron. These lines and the conversation capsules between them share the left edge and one even step.
+It has no fill: its mark, what it did in `secondary` (a command in the mono face), a change's line counts, then the ending: failed in `danger`, denied in `text`, any other in `tertiary`. Its words give way first, never the ending or the chevron. Keep request lines left-aligned and center each conversation capsule between them. Keep the spacing even.
 
 ## Neighbours fold
 

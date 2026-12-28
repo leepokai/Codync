@@ -21,9 +21,11 @@ onFlowComplete:
 - tapOn: ${output.bot.name}
 - tapOn: "${output.bot.name}, view details"
 - tapOn: "Settings"
-- scrollUntilVisible:
-    element: "Shared folders"
-    centerElement: true
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "Shared folders"
+      LAST: "Worktree mode.*"
 - tapOn: "Shared folders"
 - tapOn: "Folder name"
 - inputText: "./node_modules"

@@ -88,17 +88,28 @@ test('an agent gets another login profile, it signs in, a bot runs on it, and it
     await typeMessage(page, 'hi')
     await expect(page.getByRole('log', { name: 'Messages' }).getByText(`Devin stand-in on ${profileId}, signed in`)).toBeVisible()
 
-    // The chat box's model panel moves the bot to another login in its rail, saved as its settings would.
+    // The chat box's model panel shows another login's models from its rail, and moves the bot once one is picked.
     const loginOf = async () => (await api<{ bot: { loginProfile?: string | null } }>(page, 'updateBot', { id: botId })).bot.loginProfile ?? null
     const railSeat = (login: string) => openPicker(page).locator(`.model-picker-agent[aria-label="${agent.name} · ${login}"]`)
     await page.locator('.thread-option[title="Model"]').first().click()
+    const divider = page.getByRole('log', { name: 'Messages' }).locator('.switch-divider')
+    const firstModel = openPicker(page).getByRole('option').first()
     await railSeat(OWN).click()
+    await expect(openPicker(page)).toContainText(`Pick a model to switch to ${agent.name} · ${OWN}.`)
+    await page.keyboard.press('Escape')
+    await expect(openPicker(page)).toHaveCount(0)
+    expect(await loginOf(), 'looking at a login keeps the bot on its own').toBe(profileId)
+    await expect(divider).toHaveCount(0)
+    await page.locator('.thread-option[title="Model"]').first().click()
+    await expect(railSeat(WORK)).toHaveAttribute('aria-pressed', 'true')
+    await railSeat(OWN).click()
+    await firstModel.click()
     await expect.poll(loginOf).toBe(null)
     // The bot had a conversation: a divider says its next message carries it, and moving on again keeps that one.
-    const divider = page.getByRole('log', { name: 'Messages' }).locator('.switch-divider')
     await expect(divider).toHaveCount(1)
     await expect(divider).toContainText('Context handoff pending')
     await railSeat(WORK).click()
+    await firstModel.click()
     await expect.poll(loginOf).toBe(profileId)
     await page.keyboard.press('Escape')
     await expect(divider).toHaveCount(1)

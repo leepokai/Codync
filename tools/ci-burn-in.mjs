@@ -4,9 +4,11 @@
 // fails here and not on someone else's pull request a week later.
 //
 //   node tools/ci-burn-in.mjs desktop|android|ios --shards <n> [--times <times.json>] [--burn-in]
+//   node tools/ci-burn-in.mjs android --flows <file>.yaml[,…] [--times <times.json>]
 //
 // A phone's shards name their flows, split by how long each took in the last runs (--times: tools/maestro-times.mjs), so
-// every shard comes from one plan and one run again gets the same flows.
+// every shard comes from one plan and one run again gets the same flows. --flows plans a run of those flows alone
+// (tools/android-cloud.mjs), on as few phones as keep it short; without any, no phone.
 //
 // Run at the checkout's root, on the pull request's merge commit (HEAD^1 is the base). Without --burn-in (a push, the
 // nightly run, a release pull request) there are only the suite's shards. Writes `jobs` (the job matrix: name, id,
@@ -18,7 +20,7 @@ import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { flowsWith, narrow, readFlow } from './maestro-flows.mjs'
-import { readRuns, split } from './maestro-times.mjs'
+import { readRuns, split, weighed } from './maestro-times.mjs'
 
 /** What a test file may be called: the names go into the runner's arguments. */
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.spec\.ts|\.yaml)$/
@@ -34,6 +36,22 @@ function mustBeNamed(dir, file) {
 export function phoneShards(count, runs, flows = narrow(flowsWith([], [], true), { ci: true })) {
   for (const { file } of flows) mustBeNamed('apps/maestro', file)
   return split(flows, count, runs).map((files) => `--flows ${files.join(',')}`)
+}
+
+/** The flows' time on one phone of a run someone chose flows for, in seconds, and its most phones: a phone takes 5 minutes to be ready. */
+const CHOSEN_SECONDS = 600
+const CHOSEN_PHONES = 3
+/** What a flow takes at the least, in seconds: what counts while no run has timed them (GitHub kept no times). */
+const FLOW_SECONDS = 20
+
+/** The shards' arguments for these flows alone, each of which CI must be able to run. */
+export function chosenShards(files, runs) {
+  const flows = narrow(flowsWith([], files), { ci: true })
+  const cannot = files.filter((file) => !flows.some((flow) => flow.file === file))
+  if (cannot.length) throw new Error(`Not a flow CI runs: ${cannot.map((file) => JSON.stringify(file)).join(', ')}.`)
+  if (!flows.length) return []
+  const seconds = weighed(flows, runs).reduce((sum, flow) => sum + Math.max(flow.seconds, FLOW_SECONDS), 0)
+  return phoneShards(Math.min(CHOSEN_PHONES, flows.length, Math.ceil(seconds / CHOSEN_SECONDS)), runs, flows)
 }
 
 /**
@@ -130,10 +148,11 @@ function changedFiles(dir) {
 }
 
 function main() {
-  const { values, positionals: [name] } = parseArgs({ allowPositionals: true, options: { shards: { type: 'string' }, times: { type: 'string' }, 'burn-in': { type: 'boolean' } } })
+  const { values, positionals: [name] } = parseArgs({ allowPositionals: true, options: { shards: { type: 'string' }, times: { type: 'string' }, 'burn-in': { type: 'boolean' }, flows: { type: 'string' } } })
   const suite = Object.hasOwn(SUITES, name ?? '') ? SUITES[name] : null
   const shards = Number(values.shards)
-  if (!suite || !Number.isInteger(shards) || shards < 1) throw new Error('Usage: node tools/ci-burn-in.mjs desktop|android|ios --shards <n> [--times <times.json>] [--burn-in]')
+  const chosen = values.flows?.split(',').filter(Boolean)
+  if (!suite || (chosen ? name !== 'android' : !Number.isInteger(shards) || shards < 1)) throw new Error('Usage: node tools/ci-burn-in.mjs desktop|android|ios --shards <n> | android --flows <file>.yaml[,…] [--times <times.json>] [--burn-in]')
   let plan = null
   if (values['burn-in']) {
     const tests = new Map(readdirSync(suite.dir).filter((f) => f.endsWith(suite.ending)).map((f) => [f, readFileSync(join(suite.dir, f), 'utf8')]))
@@ -142,7 +161,8 @@ function main() {
     console.log(summary || 'No test changed: no burn-in.')
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary)
   }
-  const output = `jobs=${JSON.stringify(jobs(suite, suite.shards(shards, readRuns(values.times)), plan))}\n`
+  const runs = readRuns(values.times)
+  const output = `jobs=${JSON.stringify(jobs(suite, chosen ? chosenShards(chosen, runs) : suite.shards(shards, runs), plan))}\n`
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, output)
   else process.stdout.write(output)
 }

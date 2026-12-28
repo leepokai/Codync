@@ -36,7 +36,7 @@ row's kind as its value).
 | `native/speech-macos/` | `codync-speech`, a Swift helper that hears dictation and on-device calls with Apple's recognizers ([on-device speech](../features/on-device-speech.md)) |
 | `tools/export-symbols.swift` | Renders the SF Symbols the app uses into masks at build time (macOS) |
 
-The renderer owns all state; closing the window hides it, so the menu bar keeps its data.
+The renderer owns all state; closing the window hides it, so the menu bar keeps its data. A Mac can [hide that icon](desktop-app/menu-bar-icon.md) too.
 HTTP to the host leaves from the main process (the loopback API has no CORS).
 
 Every 5 s the main process checks its host (`src/shared/host-setup.ts`, used by `host-controller.ts`): something
@@ -110,7 +110,7 @@ The TUI connects to one host at a time, so it keeps its single roster.
   Client in Windows Optional features if it is missing. Keys stay in the local
   SSH agent or selected key file, including a public key that selects a 1Password
   agent identity. Windows drive and UNC key paths are supported. Disconnect and
-  quit close the tunnel; startup removes leftover tunnels for this app variant.
+  quit close the tunnel; startup, with an SSH computer saved, removes leftover tunnels for this app variant.
 - **Icons**: SF Symbols may only ship in apps for Apple platforms, so the masks are generated
   on macOS at build time and never committed; Linux draws the closest Lucide icons.
 - **On-device speech** is macOS only; Linux calls use OpenAI or Gemini on the user's key.

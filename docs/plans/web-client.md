@@ -72,7 +72,7 @@ the account's computers (`GET /v1/computers`), each attached through `channel` o
 | `app.setTraySummary`, `showWindow`, `remoteKeyboard` | No-ops (no tray, no app menu) |
 | `app.onCommand` | Fed by the page's own key handler: what the app menu sends on the desktop (find, search, toggle sidebar and details, text size, new bot) comes from the same shortcuts in the page, minus the ones the browser keeps for itself |
 | `app.resetAllData` | Clears this origin's IndexedDB and `localStorage`, `forgetDevice` first |
-| `app.setLaunchAtLogin`, `showInDock`, `screenAgentState`, `setScreenAgent`, `syncScreenAgent`, `openSettings` | Not supported; their settings rows hidden on `'web'` |
+| `app.setLaunchAtLogin`, `showInDock`, `showInMenuBar`, `screenAgentState`, `setScreenAgent`, `syncScreenAgent`, `openSettings` | Not supported; their settings rows hidden on `'web'` |
 | `app.appearance`, `setAppearance` | `localStorage` + `prefers-color-scheme` |
 | `app.authenticate` | Not needed: Clerk redirects back to the page itself |
 

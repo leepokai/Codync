@@ -8,7 +8,7 @@ use super::paths::{self, Inside, Private, Refusal};
 use crate::opened;
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
-use cap_std::fs::OpenOptions;
+use cap_std::fs::{Dir, OpenOptions};
 use codync_sandbox::Policy;
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -270,18 +270,22 @@ fn replace(path: &Path, bytes: &[u8]) -> Result<()> {
     let dir = opened::folder(path.parent().context("a file needs a folder")?)?;
     let name = file_name(path);
     let temp = format!(".{name}.codync-{}", uuid::Uuid::new_v4().simple());
-    let written = dir.write(&temp, bytes).map_err(anyhow::Error::from).and_then(|()| {
-        if let Ok(meta) = dir.symlink_metadata(&name)
-            && meta.is_file()
-        {
-            dir.set_permissions(&temp, meta.permissions())?;
-        }
-        Ok(dir.rename(&temp, &dir, &name)?)
-    });
+    let written = dir.write(&temp, bytes).map_err(anyhow::Error::from).and_then(|()| put_over(&dir, &temp, &name));
     if written.is_err() {
         let _ = dir.remove_file(&temp);
     }
     written
+}
+
+/// Renames the finished file `temp` over `name` in `dir`, with the permissions of the file it replaces (never those of
+/// what a link there leads to).
+fn put_over(dir: &Dir, temp: &str, name: &str) -> Result<()> {
+    if let Ok(meta) = dir.symlink_metadata(name)
+        && meta.is_file()
+    {
+        dir.set_permissions(temp, meta.permissions())?;
+    }
+    Ok(dir.rename(temp, dir, name)?)
 }
 
 fn file_name(path: &Path) -> String {
@@ -412,20 +416,31 @@ pub fn grep(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
                 let _ = writeln!(out, "{name}:{}", hits.len());
             }
             GrepMode::Content => {
-                let mut last = None;
-                for &hit in &hits {
-                    let from = hit.saturating_sub(context).max(last.map_or(0, |l: usize| l + 1));
-                    let to = (hit + context).min(lines.len() - 1);
-                    for (i, line) in lines.iter().enumerate().take(to + 1).skip(from) {
-                        let line: String = line.chars().take(LINE_MAX).collect();
-                        let _ = writeln!(out, "{name}:{}:{line}", i + 1);
-                    }
-                    last = Some(to);
+                if !add_matches(&mut out, &name, &lines, &hits, context) {
+                    more = true;
+                    break;
                 }
             }
         }
     }
     Ok(Answer::of(json!({"found": out, "more": more}), format!("{} {pattern}", at.path.display())))
+}
+
+/// Adds the lines at `hits`, with `context` lines around each, to `out`; false once [`GREP_MAX`] left some out.
+fn add_matches(out: &mut String, name: &str, lines: &[&str], hits: &[usize], context: usize) -> bool {
+    let mut next = 0;
+    for &hit in hits {
+        let from = hit.saturating_sub(context).max(next);
+        next = (hit + context + 1).min(lines.len());
+        for (i, line) in lines.iter().enumerate().take(next).skip(from) {
+            if out.len() > GREP_MAX {
+                return false;
+            }
+            let line: String = line.chars().take(LINE_MAX).collect();
+            let _ = writeln!(out, "{name}:{}:{line}", i + 1);
+        }
+    }
+    true
 }
 
 /// `browse {path?}`: the folders in a granted folder, to pick one; with no path, the granted folders themselves.
@@ -561,7 +576,7 @@ pub fn put(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
     }
     if args["last"] == true {
         drop(file);
-        dir.rename(&partial, &dir, file_name(&at.path))?;
+        put_over(&dir, &partial, &file_name(&at.path))?;
     }
     Ok(Answer::of(json!({"at": at_now}), target))
 }

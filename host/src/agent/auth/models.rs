@@ -75,7 +75,15 @@ pub async fn models(hub: &Arc<crate::hub::Hub>, backend: &str, login_profile: Op
                 }
             }
         };
-        codync_agent::acp::models::catalog(&acp, &session, backend).await
+        let result = codync_agent::acp::models::catalog(&acp, &session, backend).await;
+        if session["codyncHasSpeedTiers"] == true && let Ok(list) = &result {
+            let listed = list["models"].as_array().into_iter().flatten().any(|m|
+                m["options"].as_array().into_iter().flatten().any(|o| o["kind"] == "speed"));
+            let outcome = if listed { "listed" } else { "missing" };
+            crate::analytics::capture(hub, crate::analytics::Event::CodexSpeedListed,
+                [("outcome".into(), outcome.into())].into_iter().collect());
+        }
+        result
     })
     .await;
     acp.kill().await;

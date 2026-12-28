@@ -62,19 +62,22 @@ class MirrorDatabaseTest {
     }
 
     @Test fun nothingSaidInAnotherComputersGroupReachesTheDatabase() {
+        // As the app reads it: the defaults of `snapshot()` read the messages from the database alone.
+        fun shown() = mirror.snapshot(Residency(setOf("bot"))).entries
         val group = Bot("bot", "Launch", kind = "group", rev = 2, lastMessage = "secret plan", ownedBy = GroupOwner("laptop", "here", "g1"))
         mirror.apply(listOf(MirrorEvent.BotChanged(group), MirrorEvent.EntryChanged(entry(3, "secret plan", nonce = "n"))))
-        assertEquals("secret plan", mirror.snapshot().entries.single().text)
+        assertEquals("secret plan", shown().single().text)
         assertEquals("secret plan", mirror.snapshot().bots.single().lastMessage)
         assertTrue(mirror.hasNonce("bot", "n"))
         mirror.close()
         assertFalse(directory.walk().filter { it.isFile }.any { "secret plan" in it.readText(Charsets.ISO_8859_1) })
         mirror = MirrorDatabase(context, directory, computer)
-        assertTrue(mirror.snapshot().entries.isEmpty())
+        assertTrue(shown().isEmpty())
         assertEquals(group.ownedBy, mirror.snapshot().bots.single().ownedBy)
         // Known again from its stored row: a page is held, not stored.
         mirror.replaceGroup("bot", listOf(entry(0, "again")), since = 3)
-        assertEquals("again", mirror.snapshot().entries.single().text)
+        assertEquals("again", shown().single().text)
+        assertTrue(mirror.snapshot().entries.isEmpty())
         assertTrue(mirror.historyComplete("bot"))
     }
 

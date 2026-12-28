@@ -135,8 +135,10 @@ jobs:
           set -euo pipefail
           # The tier of the whole pull request, by the base branch's rules: a pull request can't edit them to lower its
           # own. Run on the clean checkout, before anything below adds or removes a file. A light one gets no review.
-          git show "$BASE:tools/after-code-change/plan.mjs" > "$RUNNER_TEMP/plan.mjs"
-          tier=$(node "$RUNNER_TEMP/plan.mjs" --dir . --base "$BASE" | jq -r .tier)
+          # All of tools/, since the script imports others there.
+          mkdir "$RUNNER_TEMP/base"
+          git archive "$BASE" tools | tar -x -C "$RUNNER_TEMP/base"
+          tier=$(node "$RUNNER_TEMP/base/tools/after-code-change/plan.mjs" --dir . --base "$BASE" | jq -r .tier)
           echo "Tier: $tier." >> "$GITHUB_STEP_SUMMARY"
           if [ "$tier" = light ]; then
             echo "A light change: no Claude review (docs/guides/after-code-change.md#tiers)." >> "$GITHUB_STEP_SUMMARY"

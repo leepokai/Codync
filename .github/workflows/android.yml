@@ -19,19 +19,29 @@ on:
       - ".github/workflows/android.yml"
       - ".github/gradle/**"
   workflow_dispatch:
+  # android-e2e.yml, for a change that has no pull request yet (tools/android-cloud.mjs --gradle).
+  workflow_call:
+    inputs:
+      tasks:
+        description: "Gradle tasks and options to run instead of the whole check"
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
-# A newer push to the same PR supersedes the run in progress.
+# A newer push to the same PR supersedes the run in progress. Named here, not by github.workflow alone: called, that is
+# the calling workflow's name, whose own group this job would then wait for.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: android-build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      LANDED: ${{ !inputs.tasks && contains(fromJSON('["refs/heads/dev", "refs/heads/main"]'), github.ref) }}
     defaults:
       run:
         working-directory: apps/android
@@ -62,11 +72,19 @@ jobs:
       # PRs run the tests, compile and lint. The minified release build (R8) and its acceptance build
       # (compiled only: the runner needs an emulator) run once a change lands on dev or main, before a tag ships it.
       # tools/ci-gradle.sh retries a failed dependency download, never a failed test.
-      - run: ../../tools/ci-gradle.sh :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:detekt ${{ github.event_name != 'pull_request' && ':app:assembleRelease' || '' }}
+      - name: Build, test and lint
+        env:
+          TASKS: ${{ inputs.tasks || format(':core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:detekt {0}', env.LANDED == 'true' && ':app:assembleRelease' || '') }}
+        # Split into words, and read as nothing more.
+        run: |
+          read -ra tasks <<< "$TASKS"
+          ../../tools/ci-gradle.sh "${tasks[@]}"
       # Its own run: the property switches the instrumentation runner and test build type.
-      - if: github.event_name != 'pull_request'
+      - if: env.LANDED == 'true'
         run: ../../tools/ci-gradle.sh -PcodyncReleaseTests=true :app:assembleReleaseAcceptance :app:assembleReleaseAcceptanceAndroidTest
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: codync-android-debug
           path: apps/android/app/build/outputs/apk/debug/*.apk
+          # Chosen tasks may build none.
+          if-no-files-found: ${{ inputs.tasks && 'ignore' || 'warn' }}

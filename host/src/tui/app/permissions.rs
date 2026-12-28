@@ -5,9 +5,25 @@
 //! one) shows as Ask me, one in Codync's own the list lacks as that one, and one in another mode the list lacks as that
 //! mode's id: never as more careful than it is. While the list loads, only the bot's own shows.
 
-use super::super::l10n::tr;
+use super::super::l10n::{fill, tr};
 use super::{App, Form, Scope, cycle};
 use codync_agent::modes::{APPROVE, ASK, AUTO, BYPASS, Mode};
+
+/// What a running turn still works in while the mode the user picked waits for the next one (a bot's `modeWaits`, a
+/// thread's `permissions.waits`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModeWaits {
+    /// The agent's name of the mode it works in, which its list may lack.
+    pub name: String,
+    /// The mode that waits, by its id; none: the agent's default.
+    pub next: Option<String>,
+}
+
+impl ModeWaits {
+    pub fn parse(v: &serde_json::Value) -> Option<Self> {
+        Some(Self { name: v["name"].as_str()?.to_owned(), next: v["next"].as_str().map(str::to_owned) })
+    }
+}
 
 /// One Permissions choice: the mode it sets (`None`: a choice that keeps the bot's as it is).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,6 +120,26 @@ impl App {
     ) -> String {
         let (mut choices, selected) = self.choices_for(bot_id, backend, login_profile, mode);
         choices.swap_remove(selected).label
+    }
+
+    /// [`Self::mode_shown`] for what a turn works in, with the mode that `waits` for the next one: "Manual · Accept edits
+    /// applies from the next turn".
+    pub fn turn_mode_shown(
+        &self,
+        bot_id: Option<&str>,
+        backend: &str,
+        login_profile: Option<&str>,
+        mode: Option<&str>,
+        waits: Option<&ModeWaits>,
+    ) -> String {
+        let Some(waits) = waits else { return self.mode_shown(bot_id, backend, login_profile, mode) };
+        let (mut choices, selected) = self.choices_for(bot_id, backend, login_profile, mode);
+        let now = choices.swap_remove(selected);
+        // One the list lacks goes by the agent's name of it, Codync's own by its own.
+        let codyncs = matches!(mode, None | Some(AUTO | ASK | APPROVE));
+        let now = if now.mode.is_some() || codyncs { now.label } else { waits.name.clone() };
+        let next = self.mode_shown(bot_id, backend, login_profile, waits.next.as_deref());
+        format!("{now} · {}", fill(&tr("{mode} applies from the next turn"), &[("mode", &next)]))
     }
 
     /// The choice `scope`'s setting shows as.

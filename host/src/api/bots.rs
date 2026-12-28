@@ -690,6 +690,20 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             }
             json!({})
         }
+        // The mode the user picked is put in effect now: the running turn, the bot's chat's or with `taskId` that task's
+        // thread's, stops and goes on in it (`agent::bot::apply_mode`).
+        "applyModeNow" => {
+            let bot = str_arg(&b, "botId")?;
+            let chat = match b["taskId"].as_str() {
+                Some(task) => work::thread_of_task(&hub.store, bot, task).context("this task has no thread")?,
+                None => bot.to_owned(),
+            };
+            // One no actor runs has no turn either.
+            if hub.has_actor(&chat) {
+                hub.send_cmd(&chat, Cmd::ApplyMode)?;
+            }
+            json!({})
+        }
         // What the user picks in a bot chat's message box (`chat::chat_model`): its own agent, login and model.
         "setChatModel" => {
             let model: work::Model = serde_json::from_value(b["model"].clone()).context("a model")?;

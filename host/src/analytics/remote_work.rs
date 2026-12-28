@@ -66,6 +66,12 @@ pub fn remote_grant_refused(hub: &Hub, why: GrantRefused) {
     capture(hub, Event::RemoteGrantRefused, p.as_object().cloned().unwrap_or_default());
 }
 
+/// A group another of the user's computers owns asked for a turn of a bot here.
+pub fn group_remote_turn_served(hub: &Hub, outcome: crate::chat::group::across::Served) {
+    let p = json!({"outcome": outcome.as_str()});
+    capture(hub, Event::GroupRemoteTurnServed, p.as_object().cloned().unwrap_or_default());
+}
+
 /// The user turned the sandbox of a bot's commands here off or back on (`allBots`: a computer's `*` grant).
 pub fn remote_sandbox_changed(hub: &Hub, now: Sandbox, all_bots: bool) {
     let p = json!({"sandbox": now.as_str(), "allBots": all_bots});

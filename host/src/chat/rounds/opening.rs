@@ -331,7 +331,11 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut 
 fn taking_part(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> BTreeMap<String, String> {
     let mut all = BTreeMap::new();
     if let Some(peer) = talk.conversation.as_ref().and_then(|c| c.peer.as_ref()) {
-        all.insert(peer.id.clone(), format!("{}, not one of the bots here: bot:{}", peer.name, peer.id));
+        let line = match peer.rule.as_ref() {
+            Some(rule) if group::across::is_group(rule) => format!("the group {}", peer.name),
+            _ => format!("{}, not one of the bots here: bot:{}", peer.name, peer.id),
+        };
+        all.insert(peer.id.clone(), line);
     }
     for side in talk.members.iter().filter(|m| **m != me.id) {
         let Some(row) = hub.store.bot(side).ok().flatten() else { continue };

@@ -39,6 +39,7 @@ Test runners get an empty home folder, so no test reads or writes `~/.codync`, `
 | Ask what a change runs end to end and why, or need a native step (tray, banners, widgets) | [E2e checks](test-stack/e2e-checks.md) |
 | Run, write or fix a Playwright spec, here or in CI | [Desktop](test-stack/desktop.md) |
 | Run, write or fix a Maestro flow | [Maestro](test-stack/maestro.md) |
+| Build, test or look at Android from a Mac, or run its flows before a pull request | [Android in the cloud](test-stack/android-in-the-cloud.md) |
 | See a phone job fail in CI | [Phones in CI](test-stack/phones-in-ci.md) |
 | See a test fail now and then, or add a wait | [Flaky tests](test-stack/flaky.md) |
 | Write or run a host test, or a test of `tools/` | [Host tests](test-stack/host-tests.md) |

@@ -21,6 +21,7 @@ pub mod errors;
 mod event;
 mod lifecycle;
 mod link_failure;
+mod mode_switch;
 mod observe;
 mod refused;
 mod remote_work;
@@ -47,11 +48,12 @@ pub use lifecycle::{
     login_path_checked, login_typed, phone_connected, push_trimmed, remote_screen_finished,
 };
 pub use link_failure::LinkFailure;
+pub use mode_switch::{MidTurn, ModeApplied, mode_applied_now, mode_switched_in_turn};
 pub use observe::{answered, failed, observe_call};
 pub use refused::{Refused, category};
 pub use remote_work::{
-    GrantRefused, remote_call, remote_call_served, remote_copy_held, remote_folder_used, remote_folders_dropped,
-    remote_grant_changed, remote_grant_refused, remote_path_mixed, remote_sandbox_changed,
+    GrantRefused, group_remote_turn_served, remote_call, remote_call_served, remote_copy_held, remote_folder_used,
+    remote_folders_dropped, remote_grant_changed, remote_grant_refused, remote_path_mixed, remote_sandbox_changed,
 };
 pub use reported::track;
 pub use sandbox::{

@@ -23,10 +23,10 @@ A subject too big for one page is an overview (`guides/test-stack.md`) that link
 | [Features](features/README.md) | What each feature does now and where its code is |
 | [Design](design/README.md) | UI rules, and the design of larger features |
 | [Reference](reference/README.md) | Wire protocol, compatibility, analytics events, secrets |
-| [Plans](plans/README.md) | What is proposed or being built, and the record of what was |
+| [Plans](plans/README.md) | What is proposed, approved or being built, with its decisions |
 | [Upstream agents](upstream-agents/README.md) | Bugs of the coding agents, one page each |
 | [Investigations](investigations/README.md) | Production errors traced to their cause, dated |
-| [Reviews](reviews/README.md), [archive](archive/README.md) | Frozen evidence and old plans, never current instructions |
+| [Reviews](reviews/README.md), [archive](archive/README.md) | Frozen evidence, and the plans that were built or dropped, never current instructions |
 
 [Roadmap](roadmap.md): where the product is heading.
 

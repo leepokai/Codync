@@ -172,6 +172,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case groupTaskOpened(found: Bool)
     /// A routine's line in the chat was tapped; `count`: how many runs it stands for.
     case routineNoticeOpened(count: Int)
+    /// A manager's `Created bot …` line was tapped, which opens the new bot's chat.
+    case createdBotOpened
     /// The line answered requests fold to was opened: how many it stands for.
     case requestsOpened(count: Int)
     /// Settings › Chat › Show routine runs was switched on this device.
@@ -634,6 +636,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .conversationUnfolded: "conversation_unfolded"
         case .groupTaskOpened: "group_task_opened"
         case .routineNoticeOpened: "routine_notice_opened"
+        case .createdBotOpened: "created_bot_opened"
         case .requestsOpened: "requests_opened"
         case .routineRunsShown: "routine_runs_shown"
         case .fallbackReordered: "fallback_reordered"
@@ -670,7 +673,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
             p["cause"] = cause.map { .string($0.rawValue) }
             return p
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
-             .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .settingsUndoPreserved, .conversationFindOpened, .openChatBotDeleted,
+             .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .settingsUndoPreserved, .conversationFindOpened, .openChatBotDeleted, .createdBotOpened,
              .detailsPageOutOfView, .chatScrollUndone, .composerCameraOpened: return [:]
         case let .agentBrowsed(outcome): return ["outcome": .string(outcome.rawValue)]
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found): return ["found": .bool(found)]

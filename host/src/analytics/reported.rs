@@ -199,6 +199,8 @@ pub enum Reported {
         /// How many runs the line stands for.
         count: u32,
     },
+    /// A chat's `Created bot …` notice opened the new bot's chat (desktop click, terminal Return).
+    CreatedBotOpened,
     /// A chat's `Planning · …` notice opened its plan thread (desktop click).
     PlanNoticeOpened {
         /// Whether it opened as a tab of the panel beside the chat (else on Threads: it had left the bot's work).
@@ -1849,6 +1851,7 @@ mod tests {
                 Event::ConversationUnfolded,
             ),
             (json!({"event": "routine_notice_opened", "app": "desktop", "count": 13}), Event::RoutineNoticeOpened),
+            (json!({"event": "created_bot_opened", "app": "desktop"}), Event::CreatedBotOpened),
             (json!({"event": "plan_notice_opened", "app": "desktop", "panel": false}), Event::PlanNoticeOpened),
             (json!({"event": "needs_you_opened", "app": "desktop", "target": "no_card"}), Event::NeedsYouOpened),
             (json!({"event": "voice_call_started", "app": "desktop", "engine": "on_device"}), Event::VoiceCallStarted),

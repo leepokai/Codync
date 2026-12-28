@@ -23,3 +23,14 @@ import Testing
     let request = data?["connectionRequest"] as? [String: Any]
     #expect(request?["value"] == nil)
 }
+
+@Test func folderTrustRequestDecodesItsFolderAndAgent() throws {
+    let wire = #"{"id":"trust","seq":2,"botId":"bot","rev":2,"kind":"notice","turn":1,"createdAt":0,"updatedAt":0,"data":{"text":"Cursor wants to trust /work/app.","connectionRequest":{"kind":"folderTrust","status":"pending","title":"Cursor","botId":"bot","backend":"cursor","folder":"/work/app","entryIds":["m1"]}}}"#
+    let entry = try JSONDecoder().decode(Entry.self, from: Data(wire.utf8))
+    #expect(entry.isChat)
+    let request = try #require(entry.data.connectionRequest)
+    #expect(request.kind == "folderTrust")
+    #expect(request.folder == "/work/app")
+    #expect(request.backend == "cursor")
+    #expect(request.entryIds == ["m1"])
+}

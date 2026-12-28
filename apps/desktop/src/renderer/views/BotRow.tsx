@@ -1,46 +1,50 @@
 import { memo } from 'react'
+import { runningAgent } from '@shared/fallbacks'
 import { folderName, isGroup, type Bot } from '@shared/models'
 import { rosterLine } from '@shared/work'
-import { AvatarWithStatus } from '../components/Avatar'
+import { AvatarWithStatus, type AvatarFace } from '../components/Avatar'
 import { Icon } from '../components/Icon'
 import { HStack, VStack } from '../components/Stack'
 import { Text } from '../components/Text'
 import { ThinkingOrb } from '../components/ThinkingOrb'
+import { NotificationDot } from '../components/NotificationDot'
 import { messagePreview } from '../lib/message-preview'
 import { useModel } from '../lib/observable'
 import { useTr } from '../lib/use-language'
 import type { BotStore } from '../store/bot-store'
 
-/** A roster row: avatar with status, name, and the live activity or last message (Grok Bot's desktop sidebar).
- * `agent` is the one whose logo marks the avatar, if any. */
-export const BotRow = memo(function BotRow({ bot, store, compact, usingComputer, members, agent }: { bot: Bot; store: BotStore; compact: boolean; usingComputer: boolean; members: Bot[]; agent: string | null }) {
+/** A roster row: avatar with status, name, the live activity or last message (Grok Bot's desktop sidebar), and its
+ * chat's notification dot at the end.
+ * `agent` is the one whose logo marks the avatar, if any; with `portrait` its picture is the face instead (a group's,
+ * its members' agents). */
+export const BotRow = memo(function BotRow({ bot, store, usingComputer, members, agent, portrait = false }: { bot: Bot; store: BotStore; usingComputer: boolean; members: Bot[]; agent: string | null; portrait?: boolean }) {
   // The cached roster paints before hello names the agents. Follow the store so that arrival replaces "Custom agent".
   useModel(store)
   return (
-    <HStack gap={compact ? 0 : 10} justify={compact ? 'center' : 'flex-start'} className="bot-row">
-      <AvatarWithStatus bot={bot} members={members} size={30} agent={agent ? store.agentRegistry(agent) : null} />
-      <VStack gap={2} className={`bot-row-text ${compact ? 'collapsed' : ''}`} aria-hidden={compact}>
+    <HStack gap={10} className="bot-row">
+      <AvatarWithStatus bot={bot} members={members} size={30} face={rowFace(bot, members, store, agent, portrait)} />
+      <VStack gap={2} className="bot-row-text">
         <HStack align="baseline" gap={4} shrink>
           {bot.pinned ? <Icon name="pin.fill" size={10} color="var(--tertiary)" /> : null}
-          <Text size="body" weight={bot.unread > 0 ? 'semibold' : 'medium'} tone="text" truncate>{bot.name}</Text>
+          <Text size="body" weight={bot.dot ? 'semibold' : 'medium'} tone="text" truncate>{bot.name}</Text>
           {usingComputer ? <Icon name="cursorarrow.motionlines" size={10} color="var(--accent)" title="Using the computer" /> : null}
         </HStack>
         <HStack gap={6} shrink>
           <HStack align="stretch" grow>
             <Preview bot={bot} store={store} />
           </HStack>
-          {bot.unread > 0 ? <span className="unread-badge">{bot.unread}</span> : null}
+          {bot.dot ? <NotificationDot dot={bot.dot} /> : null}
         </HStack>
       </VStack>
     </HStack>
   )
 })
 
-/** The most pressing thing first: it needs you, what its chat does, how many items work and wait in the
- * background; otherwise the last message (Grok Bot row behavior). */
+/** The most pressing thing first: it needs you, what its chat does, how many tasks work and wait;
+ * otherwise the last message (Grok Bot row behavior). */
 function Preview({ bot, store }: { bot: Bot; store: BotStore }) {
   const tr = useTr()
-  const place = bot.managedWorkspace ? tr('Personal workspace') : folderName(bot)
+  const place = folderName(bot, tr)
   const line = rosterLine(bot, tr)
   if (line?.kind === 'needsYou') {
     return (
@@ -59,6 +63,13 @@ function Preview({ bot, store }: { bot: Bot; store: BotStore }) {
     )
   }
   if (line) return <Text size="callout" tone="secondary" truncate>{line.text}</Text>
-  if (bot.status === 'error') return <Text size="callout" tone="danger" truncate>{messagePreview(bot.lastMessage ?? tr(`Something went wrong`))}</Text>
+  if (bot.status === 'failed') return <Text size="callout" tone="danger" truncate>{messagePreview(bot.lastMessage ?? tr(`Something went wrong`))}</Text>
   return <Text size="callout" tone="secondary" truncate>{messagePreview(bot.lastMessage ?? (isGroup(bot) ? `${bot.members.length} bots` : `${store.backendName(bot.backend)} · ${place}`))}</Text>
+}
+
+/** The row's avatar face: the agent's picture with `portrait`, its logo as a badge otherwise, or the character. */
+function rowFace(bot: Bot, members: Bot[], store: BotStore, agent: string | null, portrait: boolean): AvatarFace {
+  if (portrait && isGroup(bot)) return { kind: 'groupPictures', registries: members.map((member) => store.agentRegistry(runningAgent(member))) }
+  if (!agent) return { kind: 'character' }
+  return { kind: portrait ? 'picture' : 'badge', registry: store.agentRegistry(agent) }
 }

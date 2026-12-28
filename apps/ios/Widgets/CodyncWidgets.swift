@@ -183,7 +183,7 @@ struct BotEntityQuery: EntityQuery {
     @IntentParameterDependency<TeamIntent>(\.$computer) var team
 
     private var all: [BotEntity] {
-        BotsEntry.current.on(team?.computer.id).bots.filter { !$0.hidden }.map { BotEntity(id: $0.id, name: $0.name) }
+        BotsEntry.current.on(team?.computer.id).bots.filter(\.showsInWidgets).map { BotEntity(id: $0.id, name: $0.name) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
@@ -232,7 +232,7 @@ struct TeamTimeline: AppIntentTimelineProvider {
 extension BotsEntry {
     /// Needs you first, then working, then most recent.
     var mostUrgent: Bot? {
-        bots.filter { !$0.hidden }.min {
+        bots.filter(\.showsInWidgets).min {
             let rank = { (b: Bot) in b.needsYouOutside ? 0 : b.isBusyOutside ? 1 : 2 }
             return rank($0) != rank($1) ? rank($0) < rank($1) : $0.lastAt > $1.lastAt
         }
@@ -446,7 +446,7 @@ struct UsageWidgetView: View {
 
     @ViewBuilder private func resetLine(_ w: UsageWindow) -> some View {
         if let date = w.resetDate, date > entry.date {
-            (Text(L10n.tr("resets")) + Text(" ") + Text(date, style: .relative))
+            Text("\(L10n.tr("resets")) \(date, style: .relative)")
         } else if let text = w.resetDescription {
             Text(L10n.resetLine(text))
         } else {
@@ -734,8 +734,8 @@ struct WorkingBotFace: View {
     }
 }
 
-/// The thinking orb, orbiting in the Dynamic Island the same way: its faint orbit trails and
-/// its moving dots, one frame a second, in step with the working bot's face.
+/// The thinking orb, turning in the Dynamic Island the same way: its halftone grain and its
+/// inked dots, one frame a second, in step with the working bot's face.
 struct WorkingOrb: View {
     let since: Date
     let color: Color
@@ -743,7 +743,7 @@ struct WorkingOrb: View {
 
     var body: some View {
         ZStack {
-            TimerFrames(font: "CodyncOrb-Ghost", since: since, size: size).foregroundStyle(color.opacity(0.25))
+            TimerFrames(font: "CodyncOrb-Ghost", since: since, size: size).foregroundStyle(color.opacity(0.5))
             TimerFrames(font: "CodyncOrb-Dot", since: since, size: size).foregroundStyle(color)
         }
     }

@@ -9,9 +9,10 @@ private let log = Logger(subsystem: "com.pokai.Codync", category: "Account")
 public enum SharedStore {
     public static let appGroup = AppEnvironment.current.appGroup
     /// The APNs push relay (relay/ in this repo).
-    public static let relayURL = "https://codync-relay.kevin2005ha.workers.dev"
+    public static let relayURL = "https://push.codync.dev"
 
-    private static var defaults: UserDefaults { UserDefaults(suiteName: appGroup) ?? .standard }
+    /// The App Group's shared defaults, read by the app, its widgets and its notification extension alike.
+    public static var defaults: UserDefaults { UserDefaults(suiteName: appGroup) ?? .standard }
 
     /// Widgets read only the account selected by the app. Stores capture a fixed
     /// context so late responses from a previous account cannot write into it.
@@ -26,12 +27,13 @@ public enum SharedStore {
     /// and computers so the same account comes back without a check), and the signed-out context.
     public static func eraseAll(suite: String = appGroup) {
         let defaults = Context(accountID: nil, suite: suite).defaults
-        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("account.") || Context.names.contains(key) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("account.") || key.hasPrefix(Context.pushedPrefix) || Context.names.contains(key) {
             defaults.removeObject(forKey: key)
         }
         DeviceIdentity.deleteAll()
         do { try ActivityIconCache.eraseAll() } catch { log.error("Cannot erase activity icons: \(error.localizedDescription)") }
         for file in Context.mirrorCaches(id: nil) { try? FileManager.default.removeItem(at: file) }
+        try? FileManager.default.removeItem(at: Context.draftFilesRoot)
     }
 
     public struct Context: Sendable {
@@ -47,8 +49,11 @@ public enum SharedStore {
             self.suite = suite
         }
 
-        fileprivate static let names = ["computers", "bots", "usage", "lastComputerId", "composerDrafts", "computerOrder", "shortcutLeadComputer",
+        fileprivate static let names = ["computers", "bots", "usage", "lastComputerId", "composerDrafts", "composerDraftFiles", "computerOrder", "shortcutLeadComputer",
                                         "shareRecipients"]
+        /// One key per computer (`pushedWaiting.<id>`), so the app and the notification extension never write over
+        /// each other's: each sets or removes only its own.
+        fileprivate static let pushedPrefix = "pushedWaiting."
         fileprivate func key(_ name: String) -> String { accountID == nil ? name : "account.\(id).\(name)" }
         public static func digest(_ value: String) -> String {
             SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -75,6 +80,18 @@ public enum SharedStore {
             get { read([BotSnapshot].self, "bots") ?? [] }
             nonmutating set { write(newValue, "bots") }
         }
+        /// Each computer's waiting total from its latest alert while the app was away; the app drops a
+        /// computer's once its roster has caught up with the host (`IconBadge.settled`).
+        public var pushedWaiting: [ComputerID: Int] {
+            let prefix = key(Self.pushedPrefix)
+            return defaults.dictionaryRepresentation().reduce(into: [:]) { pushed, item in
+                if item.key.hasPrefix(prefix), let count = item.value as? Int { pushed[String(item.key.dropFirst(prefix.count))] = count }
+            }
+        }
+        /// Sets (nil: drops) one computer's alert total, leaving the others' untouched.
+        public func setPushedWaiting(_ count: Int?, for computerId: ComputerID) {
+            defaults.set(count, forKey: key(Self.pushedPrefix + computerId))
+        }
         public var usage: [ComputerID: Usage] {
             get { read([ComputerID: Usage].self, "usage") ?? [:] }
             nonmutating set { write(newValue, "usage") }
@@ -83,6 +100,24 @@ public enum SharedStore {
         public var composerDrafts: [ComputerID: [String: String]] {
             get { read([ComputerID: [String: String]].self, "composerDrafts") ?? [:] }
             nonmutating set { write(newValue, "composerDrafts") }
+        }
+        /// The files of those drafts, by computer and draft: their copies are in `draftFilesFolder`.
+        public var composerDraftFiles: [ComputerID: [String: [SavedDraftFile]]] {
+            get { read([ComputerID: [String: [SavedDraftFile]]].self, "composerDraftFiles") ?? [:] }
+            nonmutating set { write(newValue, "composerDraftFiles") }
+        }
+
+        /// Where the copies of a computer's draft files are: in the caches, which iOS may empty when space runs short
+        /// (the draft then comes back without them).
+        public func draftFilesFolder(_ computer: ComputerID) -> URL {
+            Self.draftFilesRoot.appending(path: id).appending(path: computer)
+        }
+        fileprivate static var draftFilesRoot: URL { URL.cachesDirectory.appending(path: "codync-draft-files") }
+
+        /// A forgotten computer's draft files, references and copies.
+        public func eraseDraftFiles(_ computer: ComputerID) {
+            composerDraftFiles[computer] = nil
+            try? FileManager.default.removeItem(at: draftFilesFolder(computer))
         }
 
         /// Whom the share sheet sent to lately, the most recent first (`ShareRecipient.remembered(in:)`).
@@ -136,10 +171,12 @@ public enum SharedStore {
         /// `erase()`, except for the mirror caches in `kept` (`adopt(from:)`).
         fileprivate func erase(keeping kept: [URL]) {
             for name in Self.names { defaults.removeObject(forKey: key(name)) }
+            for computerId in pushedWaiting.keys { setPushedWaiting(nil, for: computerId) }
             DeviceIdentity.delete(context: self)
             do { try ActivityIconCache.erase(context: id) }
             catch { Logger(subsystem: "com.pokai.Codync", category: "CustomIcon").error("Cannot erase activity icons: \(error.localizedDescription)") }
             for file in Self.mirrorCaches(id: id) where !kept.contains(file) { try? FileManager.default.removeItem(at: file) }
+            try? FileManager.default.removeItem(at: Self.draftFilesRoot.appending(path: id))
         }
 
         /// Mirror caches (`BotStore.saveCache`), `codync-mirror-<app>-<id>-<computer>.json`: context `id`'s, or every one.
@@ -180,6 +217,7 @@ public extension SharedStore.Context {
             }
             for name in Self.names { defaults.set(local.defaults.object(forKey: local.key(name)), forKey: key(name)) }
             unmoved = moveMirrorCaches(from: local)
+            moveDraftFiles(from: local)
             return Adoption(computers: moving.count, keys: .moved)
         }
         return merge(moving, from: local, unmoved: &unmoved)
@@ -207,6 +245,18 @@ public extension SharedStore.Context {
         return unmoved
     }
 
+    /// The drafts came along (`names`): so do their files, or they would go with `erase()`.
+    private func moveDraftFiles(from local: Self) {
+        let from = Self.draftFilesRoot.appending(path: local.id), to = Self.draftFilesRoot.appending(path: id)
+        guard FileManager.default.fileExists(atPath: from.path()) else { return }
+        do {
+            try? FileManager.default.removeItem(at: to)
+            try FileManager.default.moveItem(at: from, to: to)
+        } catch {
+            log.error("Cannot move the drafts' files: \(error.localizedDescription)")
+        }
+    }
+
     /// This context has its own key, so the computers ask to be paired again; their chats and waiting messages come along.
     private func merge(_ moving: [Computer], from local: Self, unmoved: inout [URL]) -> Adoption {
         let known = Set(computers.map(\.id))
@@ -220,9 +270,27 @@ public extension SharedStore.Context {
     /// Every usage provider this account's computers have reported, plus Claude and Codex so
     /// there's a choice before the first report. Sorted by name.
     var usageProviders: [(id: String, name: String)] {
-        var names = ["claude": "Claude", "codex": "Codex"]
+        var names = ["claude": "Claude Code", "codex": "Codex"]
         for report in usage.values { for provider in report.providers { names[provider.id] = provider.name } }
         return names.map { (id: $0.key, name: $0.value) }.sorted { $0.name < $1.name }
+    }
+
+    /// Computers saved a push switch (`notifications`) before levels: off stays off, on is the default, and the
+    /// old field goes. Every account context in `suite`, restored or not; it must run before anything saves computers.
+    static func convertPushSwitches(suite: String = SharedStore.appGroup) {
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        for key in defaults.dictionaryRepresentation().keys
+        where key == "computers" || (key.hasPrefix("account.") && key.hasSuffix(".computers")) {
+            guard let data = defaults.data(forKey: key),
+                  var computers = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]],
+                  computers.contains(where: { $0["notifications"] != nil }) else { continue }
+            for index in computers.indices where computers[index].removeValue(forKey: "notifications") as? Bool == false {
+                computers[index]["notificationLevel"] = NotificationLevel.off.rawValue
+            }
+            do { defaults.set(try JSONSerialization.data(withJSONObject: computers), forKey: key) } catch {
+                log.error("Cannot convert the push switches: \(error.localizedDescription)")
+            }
+        }
     }
 
     /// 2.28.0 kept one push switch for every computer (`notificationsEnabled` in `defaults`). Switched off, it
@@ -232,7 +300,7 @@ public extension SharedStore.Context {
         defer { defaults.removeObject(forKey: key) }
         guard defaults.object(forKey: key) as? Bool == false else { return }
         for context in contexts {
-            context.computers = context.computers.map { var computer = $0; computer.notifications = false; return computer }
+            context.computers = context.computers.map { var computer = $0; computer.notificationLevel = .off; return computer }
         }
     }
 }

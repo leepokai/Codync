@@ -47,7 +47,9 @@ function start(sender: WebContents, locale: string | null) {
       buffer = buffer.slice(nl + 1)
       try {
         if (generation === mine) emit(JSON.parse(line) as SpeechEvent)
-      } catch {}
+      } catch (error) {
+        console.error('speech: unreadable line from the helper', line, error)
+      }
     }
   })
   proc.on('exit', () => {

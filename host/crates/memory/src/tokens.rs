@@ -12,9 +12,24 @@ pub const LINE_CAP: usize = 150;
 
 /// Estimated tokens in `text`.
 pub fn estimate(text: &str) -> usize {
-    let (cjk, other) =
-        text.chars().fold((0, 0), |(cjk, other), ch| if is_cjk(ch) { (cjk + 1, other) } else { (cjk, other + 1) });
-    cjk + usize::div_ceil(other, 4)
+    Running::default().add(text)
+}
+
+/// The estimate of a text read piece by piece, counted as one text: rounding happens once, over all of it.
+#[derive(Default)]
+pub(crate) struct Running {
+    cjk: usize,
+    other: usize,
+}
+
+impl Running {
+    /// Adds `text` and gives the estimate of everything added so far.
+    pub(crate) fn add(&mut self, text: &str) -> usize {
+        for ch in text.chars() {
+            if is_cjk(ch) { self.cjk += 1 } else { self.other += 1 }
+        }
+        self.cjk + usize::div_ceil(self.other, 4)
+    }
 }
 
 fn is_cjk(ch: char) -> bool {

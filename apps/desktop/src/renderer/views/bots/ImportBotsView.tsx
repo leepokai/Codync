@@ -36,7 +36,7 @@ function ImportBotsView({ model }: { model: BotImport }) {
   return (
     <VStack className="import-sheet">
       <ModalHeader icon="square.and.arrow.down" title="Import bots" subtitle="Bring your agents over from Grok Bot" />
-      <VStack gap={16} className="import-body">
+      <VStack gap={16} className="import-body scroll-edges">
         {step.kind === 'start' ? <Start model={model} /> : null}
         {step.kind === 'review' ? <Review model={model} plan={step.plan} skipped={step.skipped} /> : null}
         {step.kind === 'done' ? <Done result={step.result} /> : null}

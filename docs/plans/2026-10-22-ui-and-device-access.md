@@ -110,7 +110,7 @@ mark an install, UI check or release complete based only on a successful build.
 
 ## Final review and validation record
 
-Three after-change reviewers plus independent verification confirmed and fixed:
+Three reviewers plus independent verification confirmed and fixed:
 
 1. Renewal was dropping known direct addresses while keeping Direct-only routing.
    Both phones now retain addresses and mailbox key only for the same pinned identity.
@@ -181,7 +181,7 @@ the held mascot worktree's development app remains available until its push.
   pushed to dev and release PR #195, with phone-card screenshots in the PR.
 - PR review identified Android approval being hidden while a session handoff waits.
   The confirmed cloud approval is now recorded before queuing; it is restored after
-  context loading as before. Three narrow after-change reviews found no new defects.
+  context loading as before. Three narrow reviews found no new defects.
   Android unit/build/lint checks and three emulator regression cases pass, including
   the real handoff function blocked behind a busy session and request-specific UI
   success. This is Android's queued context handoff; iOS awaits its own transition.

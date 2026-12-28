@@ -26,7 +26,13 @@ import androidx.compose.ui.unit.dp
         "apple.logo" -> painterResource(R.drawable.apple_logo)
         "computer.linux" -> painterResource(R.drawable.computer_linux)
         "codync.network" -> painterResource(R.drawable.codync_network)
+        "bot" -> painterResource(R.drawable.bot)
+        "workflow" -> painterResource(R.drawable.workflow)
         "github.logo" -> painterResource(R.drawable.github_logo)
+        "pull.open" -> painterResource(R.drawable.pull_open)
+        "pull.draft" -> painterResource(R.drawable.pull_draft)
+        "pull.merged" -> painterResource(R.drawable.pull_merged)
+        "pull.closed" -> painterResource(R.drawable.pull_closed)
         else -> painterResource(symbolRes(name) ?: R.drawable.sf_circle_dotted)
     }
     val described = if (contentDescription == null) modifier.clearAndSetSemantics {}

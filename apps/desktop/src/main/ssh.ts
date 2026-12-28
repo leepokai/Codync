@@ -6,11 +6,14 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app, dialog, ipcMain, type BrowserWindow } from 'electron'
 import { dataDir } from './host-controller'
-import type { SSHAttachment, SSHProfile, SSHState, SSHStatus } from '../shared/ssh'
-import { codyncKnownHosts, infoArguments, installArguments, installOutput, installSteps, keyscanArguments, knownHostsFiles, needsLinger, resolveArguments, tunnelArguments } from './ssh-command'
-import { authRefused, consistent, hostKeys, knownHostsLines, knownHostsName, parseConfig, parseInfo, usesProxy } from './ssh-parse'
-import { KEYGEN, KEYSCAN, SSH, killOrphanTunnels, lastLine, missingTools, run, scanHostKeys, sshListens } from './ssh-process'
+import { isWindowsShell, type SSHAttachment, type SSHMessage, type SSHProfile, type SSHState, type SSHStatus, sshMessage } from '../shared/ssh'
+import { codyncKnownHosts, infoArguments, installArguments, installOutput, installSteps, keyscanArguments, knownHostsFiles, needsLinger, probeArguments, resolveArguments, tunnelArguments } from './ssh-command'
+import { authRefused, consistent, hostKeys, knownHostsLines, knownHostsName, parseConfig, readInfo, usesProxy } from './ssh-parse'
+import { KEYGEN, KEYSCAN, SSH, killOrphanTunnels, lastLine, missingTools, resolveConfig, run, scanHostKeys, signInKex, sshListens } from './ssh-process'
 import { validate } from './ssh-profile'
+import { RemoteShells } from './ssh-shells'
+import { attemptStatus } from './ssh-attempt'
+import type { AnalyticsEvent, SSHKexGap, SSHProblem } from '../shared/analytics'
 
 // SSH computers: profiles, host key checks and one
 // OpenSSH tunnel per connected profile. Arguments are always an argv array, never a shell string.
@@ -44,13 +47,14 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 // MARK: the manager
 
-type Outcome = { kind: 'attached' } | { kind: 'stop'; status: SSHStatus } | { kind: 'retry'; message: string }
+/** `problem`: why a retry waits, for `ssh_connect_problem`. */
+type Outcome = { kind: 'attached' } | { kind: 'stop'; status: SSHStatus } | { kind: 'retry'; message: SSHMessage; problem?: SSHProblem }
 interface Token {
   cancelled: boolean
 }
 
 const signInRefused = (p: SSHProfile) =>
-  `${p.host} refused the key. Codync signs in with an SSH key (ssh-agent or the key file) and can't type a password or passphrase; make \`ssh ${p.host}\` work in Terminal without prompting, then connect again.`
+  sshMessage("{name} refused the key. Codync signs in with an SSH key (ssh-agent or the key file) and can't type a password or passphrase; make `ssh {name}` work in Terminal without prompting, then connect again.", { name: p.host })
 
 class SSHComputers {
   profiles: SSHProfile[] = []
@@ -64,11 +68,19 @@ class SSHComputers {
   private pendingKeys = new Map<string, string[]>()
   /** Installed here, but the host stops at logout until the user enables linger with sudo. */
   private needsLinger = new Set<string>()
+  /** The last `ssh_connect_problem` sent per profile, so a computer that stays away is counted once. */
+  private problems = new Map<string, SSHProblem>()
+  /** Each `ssh_kex_gap` reason sent: once per run. */
+  private kexGaps = new Set<SSHKexGap>()
+  private shells = new RemoteShells((p, kex) => run(SSH, probeArguments(p, home, kex, dataDir)))
 
-  constructor(private file: string, private emit: (s: SSHState) => void) {
+  /** `track`: `ssh_step_after_disconnect` when a cancelled attempt reached a status it no longer owns, `ssh_connect_problem` and `ssh_kex_gap`. */
+  constructor(private file: string, private emit: (s: SSHState) => void, private track: (event: AnalyticsEvent) => void) {
     try {
       this.profiles = JSON.parse(readFileSync(file, 'utf8')) as SSHProfile[]
-    } catch {}
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error('ssh: could not read the saved profiles', error)
+    }
   }
 
   get state(): SSHState {
@@ -98,6 +110,7 @@ class SSHComputers {
     if (problem) return problem
     if (old) {
       this.disconnect(p.id)
+      this.shells.forget(p.id)
       this.profiles = this.profiles.map((x) => (x.id === p.id ? p : x))
     } else {
       this.profiles = [...this.profiles, p]
@@ -113,8 +126,17 @@ class SSHComputers {
     this.status.delete(id)
     this.backoff.delete(id)
     this.needsLinger.delete(id)
+    this.problems.delete(id)
+    this.shells.forget(id)
     this.persist()
     this.changed()
+  }
+
+  /** The user's Connect: tries at once, without the backoff a computer that was away built up, on a new tunnel. */
+  reconnect(id: string) {
+    this.backoff.delete(id)
+    this.stopTunnel(id)
+    this.connect(id)
   }
 
   connect(id: string) {
@@ -146,7 +168,7 @@ class SSHComputers {
       await fs.mkdir(dataDir, { recursive: true, mode: 0o700 })
       await fs.appendFile(codyncKnownHosts(dataDir), lines.join('\n') + '\n', { mode: 0o600 })
     } catch (e) {
-      return this.setStatus(id, { kind: 'failed', message: `Couldn't save the host key: ${e instanceof Error ? e.message : String(e)}` })
+      return this.setStatus(id, { kind: 'failed', message: sshMessage("Couldn't save the host key.", {}, e instanceof Error ? e.message : String(e)) })
     }
     this.pendingKeys.delete(id)
     this.connect(id)
@@ -159,12 +181,18 @@ class SSHComputers {
   async install(id: string) {
     const profile = this.profiles.find((p) => p.id === id)
     if (!profile || this.status.get(id)?.kind !== 'notInstalled' || identity.environment !== 'main') return
+    // Windows has no host-only installer: the host comes with the desktop app, which the card says to install there.
+    if (isWindowsShell(this.shells.get(id))) return
     const token: Token = { cancelled: false }
     this.tasks.set(id, token)
     this.needsLinger.delete(id)
+    // Leaves `notInstalled` before the first await, so a second install can't pass the guard above.
+    this.setStatus(id, { kind: 'installing', step: installSteps[0].title })
+    const kex = await signInKex(await resolveConfig(profile), this.kexGap)
+    if (token.cancelled) return
     for (const step of installSteps) {
       this.setStatus(id, { kind: 'installing', step: step.title })
-      const result = await run(SSH, installArguments(profile, step.kind, home, dataDir), undefined, step.timeout)
+      const result = await run(SSH, installArguments(profile, step.kind, home, kex, dataDir), undefined, step.timeout)
       // Disconnected meanwhile; the remote step finishes on its own.
       if (token.cancelled) return
       if (result.status !== 0) {
@@ -188,12 +216,15 @@ class SSHComputers {
       switch (outcome.kind) {
         case 'attached':
           this.backoff.delete(id)
+          this.problems.delete(id)
           this.tasks.delete(id)
           return
         case 'stop':
           this.tasks.delete(id)
+          if (outcome.status.kind === 'notInstalled') this.noteProblem(id, 'not_installed')
           return this.setStatus(id, outcome.status)
         case 'retry': {
+          if (outcome.problem) this.noteProblem(id, outcome.problem)
           const delay = this.backoff.get(id) ?? 1
           this.backoff.set(id, Math.min(delay * 2, 30))
           this.setStatus(id, { kind: 'retrying', message: outcome.message })
@@ -204,38 +235,56 @@ class SSHComputers {
     }
   }
 
+  private noteProblem(id: string, problem: SSHProblem) {
+    if (this.problems.get(id) === problem) return
+    this.problems.set(id, problem)
+    this.track({ event: 'ssh_connect_problem', problem })
+  }
+
+  private kexGap = (reason: SSHKexGap) => {
+    if (this.kexGaps.has(reason)) return
+    this.kexGaps.add(reason)
+    this.track({ event: 'ssh_kex_gap', reason })
+  }
+
   private async attach(profile: SSHProfile, token: Token): Promise<Outcome> {
     const id = profile.id
     const stop = (status: SSHStatus): Outcome => ({ kind: 'stop', status })
     const idle = stop({ kind: 'idle' })
+    const show = attemptStatus(token, (status: SSHStatus) => this.setStatus(id, status), () => this.track({ event: 'ssh_step_after_disconnect' }))
+    const unreachable = (message: SSHMessage): Outcome => ({ kind: 'retry', message, problem: 'unreachable' })
     const problem = missingTools() ?? validate(profile)
-    if (problem) return stop({ kind: 'failed', message: problem })
-    this.setStatus(id, { kind: 'connecting', step: 'Reading SSH settings…' })
+    if (problem) return stop({ kind: 'failed', message: sshMessage(problem) })
+    show({ kind: 'connecting', step: 'Reading SSH settings…' })
     const config = await run(SSH, resolveArguments(profile))
     if (token.cancelled) return idle
     const resolved = config.status === 0 ? parseConfig(config.stdout) : null
-    if (!resolved) return stop({ kind: 'failed', message: `SSH couldn't read the settings for ${profile.host}. ${lastLine(config.stderr)}` })
+    if (!resolved) return stop({ kind: 'failed', message: sshMessage("SSH couldn't read the settings for {name}.", { name: profile.host }, lastLine(config.stderr)) })
     const name = knownHostsName(resolved)
+    const kex = await signInKex(resolved, this.kexGap)
 
     // Host key (never by reading ssh's error text).
     const recorded = await this.recordedKeys(name)
     if (recorded.size === 0) {
       if (usesProxy(resolved)) {
-        return stop({ kind: 'failed', message: `${profile.host} goes through a jump host. Connect once with ssh in Terminal to confirm its host key, then try again.` })
+        return stop({ kind: 'failed', message: sshMessage('{name} goes through a jump host. Connect once with ssh in Terminal to confirm its host key, then try again.', { name: profile.host }) })
       }
-      this.setStatus(id, { kind: 'connecting', step: 'Reading the host key…' })
+      show({ kind: 'connecting', step: 'Reading the host key…' })
       const lines = knownHostsLines(await scanHostKeys(resolved), name)
-      if (lines.length === 0) return { kind: 'retry', message: `Can't reach ${resolved.hostname}:${resolved.port}.` }
+      if (lines.length === 0) return unreachable(sshMessage("Can't reach {address}.", { address: `${resolved.hostname}:${resolved.port}` }))
       const prints = await run(KEYGEN, ['-l', '-f', '-'], lines.join('\n') + '\n')
       const fingerprints = prints.stdout.split(/\r?\n/).filter(Boolean)
-      if (prints.status !== 0 || fingerprints.length === 0) return stop({ kind: 'failed', message: `Couldn't read the host key of ${profile.host}.` })
+      if (prints.status !== 0 || fingerprints.length === 0) return stop({ kind: 'failed', message: sshMessage("Couldn't read the host key of {name}.", { name: profile.host }) })
       this.pendingKeys.set(id, lines)
       return stop({ kind: 'confirmHostKey', name, fingerprints })
     }
 
-    this.setStatus(id, { kind: 'connecting', step: 'Signing in…' })
-    const result = await run(SSH, infoArguments(profile, home, identity.dataFolder, dataDir))
+    show({ kind: 'connecting', step: 'Signing in…' })
+    const shell = await this.shells.of(profile, token, kex)
     if (token.cancelled) return idle
+    const result = await run(SSH, infoArguments(profile, home, kex, identity.dataFolder, dataDir, shell))
+    if (token.cancelled) return idle
+    const cantConnect = () => unreachable(sshMessage("SSH couldn't connect to {name}.", { name: profile.host }, lastLine(result.stderr)))
     if (result.status === 255) {
       if (authRefused(result.stderr)) return stop({ kind: 'failed', message: signInRefused(profile) })
       // Windows reads only the one key the host presents, which needn't be the pinned key's type.
@@ -245,32 +294,41 @@ class SSHComputers {
         // Only plain host keys can be compared: a `@cert-authority` key is never what keyscan returns.
         const pinned = await this.recordedKeys(name, false)
         if (current.size > 0 && pinned.size > 0 && ![...current].some((k) => pinned.has(k))) {
-          return stop({ kind: 'failed', message: `The host key of ${profile.host} changed. This can mean someone is intercepting the connection. Codync won't connect until the old key is removed from known_hosts.` })
+          return stop({ kind: 'failed', message: sshMessage("The host key of {name} changed. This can mean someone is intercepting the connection. Codync won't connect until the old key is removed from known_hosts.", { name: profile.host }) })
         }
       }
-      return { kind: 'retry', message: `SSH couldn't connect to ${profile.host}. ${lastLine(result.stderr)}` }
+      return cantConnect()
     }
-    if (result.status === 127) return stop({ kind: 'notInstalled' })
-    const info = parseInfo(result.stdout)
-    if (!info) {
-      if (result.status === 0) return stop({ kind: 'notInstalled' })
-      return stop({ kind: 'failed', message: `codync-host on ${profile.host} couldn't report its identity. Run \`codync-host install\` there. ${lastLine(result.stderr)}` })
+    const reply = readInfo(result.status, result.stdout, !!profile.computerId)
+    switch (reply.kind) {
+      case 'unreachable':
+        return cantConnect()
+      case 'hostMissing':
+        // The computer's default shell may have changed since the probe: ask again on the next attempt.
+        this.shells.forget(id)
+        return { kind: 'retry', message: sshMessage("codync-host on {name} isn't answering. If it was removed, run `codync-host install` there.", { name: profile.host }, lastLine(result.stderr)), problem: 'host_missing' }
+      case 'notInstalled':
+        return stop({ kind: 'notInstalled', shell })
+      case 'noIdentity':
+        this.shells.forget(id)
+        return stop({ kind: 'failed', message: sshMessage("codync-host on {name} couldn't report its identity. Run `codync-host install` there.", { name: profile.host }, lastLine(result.stderr)) })
     }
-    if (!consistent(info.computerId, info.signKey)) return stop({ kind: 'failed', message: `${profile.host} reported an invalid identity.` })
+    const info = reply.info
+    if (!consistent(info.computerId, info.signKey)) return stop({ kind: 'failed', message: sshMessage('{name} reported an invalid identity.', { name: profile.host }) })
     if (profile.computerId && profile.computerId !== info.computerId) {
-      return stop({ kind: 'failed', message: `${profile.host} is now a different computer than the one saved. If it was reinstalled, remove it and add it again.` })
+      return stop({ kind: 'failed', message: sshMessage('{name} is now a different computer than the one saved. If it was reinstalled, remove it and add it again.', { name: profile.host }) })
     }
     if (!profile.computerId) this.remember(id, info.computerId, info.name)
-    if (!info.running) return { kind: 'retry', message: `codync-host is installed on ${info.name} but not running. Run \`codync-host install\` there.` }
+    if (!info.running) return { kind: 'retry', message: sshMessage('codync-host is installed on {name} but not running. Run `codync-host install` there.', { name: info.name }), problem: 'host_missing' }
 
     // Tunnel: a free loopback port each attempt; a port taken in between just makes ssh exit (ExitOnForwardFailure).
-    let lastProblem = ''
+    let tunnelFailure = sshMessage("Couldn't open the tunnel to {name}.", { name: profile.host })
     for (let attempt = 0; attempt < 3; attempt++) {
       const port = await freeLocalPort()
-      if (port === null) return { kind: 'retry', message: 'No free local port for the tunnel.' }
-      this.setStatus(id, { kind: 'connecting', step: 'Opening the tunnel…' })
-      const tunnel = this.startTunnel(profile, port)
-      if (!tunnel) return stop({ kind: 'failed', message: "Couldn't start ssh." })
+      if (port === null) return { kind: 'retry', message: sshMessage('No free local port for the tunnel.') }
+      show({ kind: 'connecting', step: 'Opening the tunnel…' })
+      const tunnel = this.startTunnel(profile, port, kex)
+      if (!tunnel) return stop({ kind: 'failed', message: sshMessage("Couldn't start ssh.") })
       const { child, tail } = tunnel
       const alive = () => child.exitCode === null && child.signalCode === null
       const baseURL = `http://127.0.0.1:${port}`
@@ -286,12 +344,12 @@ class SSHComputers {
       }
       if (!health) {
         if (alive()) child.kill()
-        else lastProblem = await tail.lastLine()
+        else tunnelFailure = sshMessage("Couldn't open the tunnel to {name}.", { name: profile.host }, await tail.lastLine())
         continue
       }
       if (health.computerId !== info.computerId) {
         child.kill()
-        return stop({ kind: 'failed', message: `The tunnel to ${profile.host} reached a different computer than expected.` })
+        return stop({ kind: 'failed', message: sshMessage('The tunnel to {name} reached a different computer than expected.', { name: profile.host }) })
       }
       // /health is public, so the answer alone doesn't prove it came through ssh: another
       // local user could have taken the port. Only a listener ssh owns gets the token.
@@ -304,7 +362,7 @@ class SSHComputers {
       if (!listens || !alive()) {
         console.error(`ssh: tunnel port ${port} answered by something other than ssh`)
         child.kill()
-        lastProblem = 'Another program answered on the tunnel\'s local port.'
+        tunnelFailure = sshMessage("Couldn't open the tunnel to {name}. Another program answered on its local port.", { name: profile.host })
         continue
       }
       this.watch(child, id, tail)
@@ -316,11 +374,11 @@ class SSHComputers {
         baseURL,
         token: info.token,
       })
-      this.setStatus(id, { kind: 'connected', localPort: port })
+      show({ kind: 'connected', localPort: port })
       return { kind: 'attached' }
     }
-    if (authRefused(lastProblem)) return stop({ kind: 'failed', message: signInRefused(profile) })
-    return { kind: 'retry', message: `Couldn't open the tunnel to ${profile.host}. ${lastProblem}` }
+    if (authRefused(tunnelFailure.detail ?? '')) return stop({ kind: 'failed', message: signInRefused(profile) })
+    return unreachable(tunnelFailure)
   }
 
   private async recordedKeys(name: string, certAuthorities = true) {
@@ -334,12 +392,12 @@ class SSHComputers {
   }
 
   /** ssh's stderr is read as it arrives: left unread, the pipe fills and ssh blocks mid-write, freezing the tunnel. */
-  private startTunnel(profile: SSHProfile, localPort: number) {
+  private startTunnel(profile: SSHProfile, localPort: number, kex: string | null) {
     let text = ''
     let done = false
     let child: ChildProcess
     try {
-      child = spawn(SSH, tunnelArguments(profile, localPort, home, dataDir), { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
+      child = spawn(SSH, tunnelArguments(profile, localPort, home, kex, dataDir), { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
     } catch {
       return null
     }
@@ -366,7 +424,7 @@ class SSHComputers {
         const since = this.connectedAt.get(id)
         if (since !== undefined && Date.now() - since >= 60_000) this.backoff.delete(id)
         this.stopTunnel(id)
-        this.setStatus(id, { kind: 'retrying', message: `The SSH connection dropped. ${detail}` })
+        this.setStatus(id, { kind: 'retrying', message: sshMessage('The SSH connection dropped.', {}, detail) })
         this.connect(id)
       })
     })
@@ -392,14 +450,14 @@ class SSHComputers {
 }
 
 /** SSH computers for every window: `ssh:*` handlers, `ssh:change` events, tunnels stopped on quit. */
-export function registerSSH(getWindows: () => BrowserWindow[]) {
+export function registerSSH(getWindows: () => BrowserWindow[], track: (event: AnalyticsEvent) => void) {
   const ssh = new SSHComputers(join(app.getPath('userData'), 'ssh-profiles.json'), (state) => {
     for (const w of getWindows()) if (!w.isDestroyed()) w.webContents.send('ssh:change', state)
-  })
+  }, track)
   ipcMain.handle('ssh:state', () => ssh.state)
   ipcMain.handle('ssh:save', (_e, profile: SSHProfile) => ssh.save(profile))
   ipcMain.on('ssh:remove', (_e, id: string) => ssh.remove(id))
-  ipcMain.on('ssh:connect', (_e, id: string) => ssh.connect(id))
+  ipcMain.on('ssh:connect', (_e, id: string) => ssh.reconnect(id))
   ipcMain.on('ssh:disconnect', (_e, id: string) => ssh.disconnect(id))
   ipcMain.on('ssh:trustHostKey', (_e, id: string) => void ssh.trustHostKey(id))
   ipcMain.on('ssh:install', (_e, id: string) => void ssh.install(id))

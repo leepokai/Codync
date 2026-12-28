@@ -135,8 +135,9 @@ import kotlinx.coroutines.launch
     }
 }
 
-/** Replaces a connection's saved values; blank fields keep what's saved (iOS `ConnectorCredentialEditor`). */
-@Composable private fun ConnectorCredentialEditor(connector: InstalledConnector, store: AppStore) {
+/** Replaces a connection's saved values; blank fields keep what's saved (iOS `ConnectorCredentialEditor`). Also an installed
+ *  connector's Reconnect; [saved] runs once the computer verified the new values. */
+@Composable internal fun ConnectorCredentialEditor(connector: InstalledConnector, store: AppStore, saved: () -> Unit = {}) {
     val dismiss = LocalDismissModal.current
     val scope = rememberCoroutineScope()
     var fields by remember(connector.id) { mutableStateOf(emptyMap<String, String>()) }
@@ -148,7 +149,7 @@ import kotlinx.coroutines.launch
             else IconButton("Save credentials", "checkmark", enabled = fields.values.any(String::isNotEmpty)) {
                 saving = true; error = null
                 scope.launch {
-                    try { store.updateConnectorCredentials(connector, fields.filterValues(String::isNotEmpty)); fields = emptyMap(); dismiss() }
+                    try { store.updateConnectorCredentials(connector, fields.filterValues(String::isNotEmpty)); fields = emptyMap(); saved(); dismiss() }
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (failure: Exception) { error = failure.message ?: "The updated credentials weren't verified." }
                     finally { saving = false }

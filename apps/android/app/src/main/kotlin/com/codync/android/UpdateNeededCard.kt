@@ -30,16 +30,27 @@ import kotlinx.coroutines.delay
 
 /**
  * Which side must update before this app and the computer can work together (iOS `BotStore.mismatch`), from the
- * host's `hello`; first, the Codync cloud turning this app version away (`426`, an emergency floor).
+ * host's `hello`; first, the Codync cloud turning this app version away (`426`, an emergency floor), and the computer
+ * refusing this app's channel version ([com.codync.android.core.VersionRefusal]).
  */
 internal val AppState.mismatch: VersionMismatch? get() {
     appFloor?.let { return VersionMismatch.AppFloor(it) }
-    (connection as? LinkState.Failed)?.takeIf { it.status == 426 }?.let { return VersionMismatch.AppFloor(it.message) }
+    (connection as? LinkState.Failed)?.let { failed ->
+        failed.refusal?.let { return it.mismatch(BuildConfig.VERSION_NAME) }
+        if (failed.status == 426) return VersionMismatch.AppFloor(failed.message)
+    }
     val host = hello?.text("version")
     return VersionMismatch.check(BuildConfig.VERSION_NAME, host, hello?.text("minApp"))
         // Data this app can't read from a newer host: this app is behind, whatever `minApp` says.
         ?: if (unreadable && host != null && AppVersion.isBelow(BuildConfig.VERSION_NAME, host)) VersionMismatch.UpdateApp(host) else null
 }
+
+/**
+ * The computer has answered and works with this app ([mismatch] null): the controls that call the host (sections, the
+ * lead, a queued message's actions, Select Text, rewind, the Library, renaming the computer) wait for this, so a host
+ * below `MIN_HOST` offers nothing that would fail (iOS `BotStore.hostSupported`).
+ */
+internal val AppState.hostSupported: Boolean get() = hello != null && mismatch == null
 
 /** The time to judge `update` by, read again when a requested update's wait is over, so one that never finished is offered again. */
 @Composable internal fun rememberHostUpdateNow(update: HostUpdate?): Long {

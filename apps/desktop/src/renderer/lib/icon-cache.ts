@@ -40,7 +40,7 @@ const pending = new Map<string, Promise<void>>()
 export function saveIconCache(key: string, icons: CustomIcons): Promise<void> {
   const snapshot = structuredClone(icons)
   const previous = pending.get(key) ?? Promise.resolve()
-  const next = previous.catch(() => {}).then(() => writeIconCache(key, snapshot))
+  const next = Promise.allSettled([previous]).then(() => writeIconCache(key, snapshot))
   pending.set(key, next)
   const cleanup = () => { if (pending.get(key) === next) pending.delete(key) }
   void next.then(cleanup, cleanup)

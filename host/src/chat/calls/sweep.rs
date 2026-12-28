@@ -80,7 +80,7 @@ fn busy(hub: &Hub, bot: &str) -> bool {
         Ok(Some(row)) if row.config.is_group() => hub.group_runtime(&row.config).status,
         _ => hub.runtime(bot).status,
     };
-    matches!(status, BotStatus::Working | BotStatus::NeedsInput)
+    matches!(status, BotStatus::Working | BotStatus::NeedsYou)
 }
 
 #[cfg(test)]

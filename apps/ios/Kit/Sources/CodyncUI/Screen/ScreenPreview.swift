@@ -60,8 +60,8 @@ struct ScreenPreview: View {
         } label: {
             ScreenVideo(track: session.track)
                 .overlay(alignment: .topLeading) {
-                    if let agent = model.screen?.agentBot.flatMap({ model.bots[$0] }) {
-                        AgentAtScreen(name: agent.name).padding(8)
+                    if let agent = model.screen?.agentShown(local: { model.bots[$0]?.name }) {
+                        AgentAtScreen(name: agent).padding(8)
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {

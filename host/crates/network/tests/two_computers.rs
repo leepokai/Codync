@@ -72,14 +72,16 @@ async fn invite_join_list_and_message() {
     let got = next(&mut desk_inbox).await;
     assert!(!got.id.is_empty() && !got.wake && got.meta == Some(serde_json::json!({"ci": 1})));
 
+    // A chain's handoffs are counted, never capped by the network: the receiving app holds its own brake.
+    laptop.send(Letter::new("coder", to("reviewer@desk"), "deep chain").hops(40)).await.unwrap();
+    assert_eq!(next(&mut desk_inbox).await.hops, 40);
+
     // Quiet by design: a pair of agents gets a small burst, then the receiver says slow down.
-    for n in 0..3 {
+    for n in 0..2 {
         laptop.send(Letter::new("coder", to("reviewer@desk"), format!("and file {n}"))).await.unwrap();
     }
     let chatty = laptop.send(Letter::new("coder", to("reviewer@desk"), "one more")).await.unwrap_err().to_string();
     assert!(chatty.contains("slow down"), "{chatty}");
-    let deep = laptop.send(Letter::new("coder", to("reviewer@desk"), "deep chain").hops(9)).await.unwrap_err();
-    assert!(deep.to_string().contains("handoffs"));
     assert!(
         laptop.send(Letter::new("coder", to("nobody@desk"), "hi")).await.unwrap_err().to_string().contains("no agent")
     );
@@ -312,7 +314,8 @@ async fn the_receiving_computers_rules_decide_but_answers_to_the_asker_pass() {
     assert!(laptop.send(elsewhere).await.is_err(), "coder didn't ask");
     let answer = Letter::new("intern", to("reviewer@desk"), "main").reply_to(asked.clone());
     assert_eq!(laptop.send(answer).await.unwrap(), Sent::Delivered);
-    assert_eq!(next(&mut desk_inbox).await.body, "main");
+    let got = next(&mut desk_inbox).await;
+    assert_eq!((got.body.as_str(), got.access), ("main", Access::Ask), "an answer past a deny is never freer than ask");
     let last = Letter::new("intern", to("reviewer@desk"), "done").reply_to(asked.clone()).meta(serde_json::json!({}));
     assert_eq!(laptop.send(last).await.unwrap(), Sent::Delivered);
     assert_eq!(next(&mut desk_inbox).await.body, "done");
@@ -321,6 +324,59 @@ async fn the_receiving_computers_rules_decide_but_answers_to_the_asker_pass() {
     let fake = Letter::new("intern", to("coder@desk"), "sneaky").reply_to("not-a-letter-of-yours");
     assert!(laptop.send(fake).await.is_err());
     for dir in [desk_dir, laptop_dir] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[tokio::test]
+async fn a_letter_under_a_ceiling_says_so_and_only_reaches_an_agent_the_app_runs() {
+    use codync_network::{Access, Rule};
+    let (desk_dir, cloud_dir) = (temp_dir("desk12"), temp_dir("cloud12"));
+    let (desk, mut desk_inbox) = Node::start(&desk_dir, &Connector::Private).await.unwrap();
+    desk.create("desk").unwrap();
+    desk.set_agents([(agent("reviewer"), Reach::App), (agent("session"), Reach::Codex { thread: "t".into() })]);
+    let (cloud, _cloud_inbox) = Node::start(&cloud_dir, &Connector::Private).await.unwrap();
+    offer(&cloud, "lead");
+    cloud.join(&desk.invite().unwrap(), "cloud").await.unwrap();
+
+    cloud.send(Letter::new("lead", to("reviewer@desk"), "before")).await.unwrap();
+    let got = next(&mut desk_inbox).await;
+    assert_eq!((got.access, got.level), (Access::Allow, Access::Allow), "no rule: as before");
+    // A letter from a held turn carries its level: only the app can hold its agent to it, `deny` reads as `ask`.
+    cloud.send(Letter::new("lead", to("reviewer@desk"), "held").level(Access::Ask)).await.unwrap();
+    let got = next(&mut desk_inbox).await;
+    assert_eq!((got.access, got.level), (Access::Allow, Access::Ask), "the rule stays what it is");
+    cloud.send(Letter::new("lead", to("reviewer@desk"), "denied").level(Access::Deny)).await.unwrap();
+    assert_eq!(next(&mut desk_inbox).await.level, Access::Ask);
+    let held = cloud.send(Letter::new("lead", to("session@desk"), "held").level(Access::Auto)).await.unwrap_err();
+    assert!(held.to_string().contains("session can't be held to asking its user"), "{held}");
+    desk.set_rules(vec![Rule::new(Access::Ask, "*@cloud", "*").unwrap()]).unwrap();
+    // A level carried looser than the rule leaves the rule as strict as it is.
+    cloud.send(Letter::new("lead", to("reviewer@desk"), "run the tests").level(Access::Auto)).await.unwrap();
+    let got = next(&mut desk_inbox).await;
+    assert_eq!((got.access, got.level), (Access::Ask, Access::Auto));
+    let refused = cloud.send(Letter::new("lead", to("session@desk"), "run the tests")).await.unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "desk refused it: session can't be held to asking its user, so it doesn't take messages from lead@cloud"
+    );
+    desk.set_rules(vec![Rule::new(Access::Auto, "*@cloud", "*").unwrap()]).unwrap();
+    cloud.send(Letter::new("lead", to("reviewer@desk"), "and lint")).await.unwrap();
+    assert_eq!(next(&mut desk_inbox).await.access, Access::Auto);
+    assert!(cloud.send(Letter::new("lead", to("session@desk"), "and lint")).await.is_err());
+    // The answer to the session's own request is the cloud's text too: refused the same way, also past a deny.
+    let ask = Letter::new("session", to("lead@cloud"), "which branch?");
+    let asked = ask.id.clone();
+    desk.send(ask).await.unwrap();
+    for access in [Access::Ask, Access::Deny] {
+        desk.set_rules(vec![Rule::new(access, "*@cloud", "*").unwrap()]).unwrap();
+        let answer = Letter::new("lead", to("session@desk"), "main").reply_to(asked.clone());
+        assert_eq!(
+            cloud.send(answer).await.unwrap_err().to_string(),
+            "desk refused it: session can't be held to asking its user, so it doesn't take messages from lead@cloud"
+        );
+    }
+    for dir in [desk_dir, cloud_dir] {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
@@ -379,7 +435,7 @@ async fn a_session_the_network_knocks_on_is_offered_as_its_kind() {
     assert_eq!(peers[1].agents[0].kind, AgentKind::ClaudeCode, "its reach says what it is");
     // A computer from before kinds says nothing, and a kind this version doesn't know reads as other.
     let old: Agent = serde_json::from_str(r#"{"id": "x", "name": "x"}"#).unwrap();
-    let newer: Agent = serde_json::from_str(r#"{"id": "x", "name": "x", "kind": "gemini"}"#).unwrap();
+    let newer: Agent = serde_json::from_str(r#"{"id": "x", "name": "x", "kind": "someday"}"#).unwrap();
     assert_eq!((old.kind, newer.kind), (AgentKind::Other, AgentKind::Other));
     for dir in [desk_dir, laptop_dir] {
         let _ = std::fs::remove_dir_all(dir);

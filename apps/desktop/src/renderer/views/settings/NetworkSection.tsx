@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Network, NetworkComputer } from '@shared/network'
-import { BetaTag, Button } from '../../components/Controls'
+import { SESSION_WAKES } from '@shared/limits'
+import { Button, CardSection } from '../../components/Controls'
 import { Dialog, Sheet } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
@@ -10,6 +11,11 @@ import type { BotStore } from '../../store/bot-store'
 import { useApp } from '../../store/context'
 import { copyOf, network, refreshNetwork } from '../../store/network'
 import { NetworkCard, type RulesOf } from './NetworkCard'
+import { CloudAssistantsCard } from './CloudAssistantsCard'
+import { SessionsCard } from './SessionsCard'
+import { LimitRow } from '../bots/Limits'
+import { AccessRulesCard } from './AccessRulesCard'
+import { AccessRuleSheet } from './AccessRuleSheet'
 import { InviteSheet, NetworkSetupSheet, RecoverSheet, RecoveryCodeSheet } from './NetworkSheets'
 import { errorText } from './parts'
 import { RuleSheet } from './RuleSheet'
@@ -20,6 +26,7 @@ type Open =
   | { kind: 'create' | 'join' }
   | { kind: 'invite' | 'recover' | 'leave'; net: Network }
   | { kind: 'rule'; of: RulesOf }
+  | { kind: 'access' }
   | { kind: 'remove'; net: Network; computer: NetworkComputer }
 
 /**
@@ -39,8 +46,11 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
   const isLocal = store === app.local
   const master = isLocal ? null : app.local
   const others = isLocal ? app.managedStores.filter((s) => s !== store) : []
+  // Cloud computers are added like the ones managed over SSH, but their rules stay theirs (set at that computer).
+  const clouds = isLocal ? app.cloudStores : []
   useModel(master)
   useModels(others)
+  useModels(clouds)
   const [open, setOpen] = useState<Open | null>(null)
   const [busy, setBusy] = useState(false)
   const view = store.network
@@ -54,7 +64,9 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
   // A host without networks shows its page empty, with what they are for when it is the only computer.
   if (!view) return heading ? null : <Text size="callout" tone="secondary">{tr('Connect your computers so bots on one can message bots on another.')}</Text>
   const nets = master ? view.networks.filter((net) => !copyOf(net, master)) : view.networks
-  if (master && nets.length === 0) return null
+  // The account's assistants are the same on each of its computers: a managed one shows them only when this one can't.
+  const assistants = !master || !master.network?.cloudAssistants?.length ? (view.cloudAssistants ?? []) : []
+  if (master && nets.length === 0 && assistants.length === 0) return null
 
   const run = (work: () => Promise<unknown>) => {
     setBusy(true)
@@ -73,20 +85,20 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
   const invite = sheetFor('invite')
   const recover = sheetFor('recover')
   const rule = open?.kind === 'rule' ? open.of : null
+  const accessRule = open?.kind === 'access'
   const removing = open?.kind === 'remove' ? open : null
   const leaving = open?.kind === 'leave' ? open.net : null
 
   return (
     <VStack gap={14}>
-      <HStack gap={6} className="settings-section-header">
+      <div className="settings-section-header">
         <Text as="h3" size="body" weight="semibold" tone="text">{heading ?? tr('Network')}</Text>
-        <BetaTag />
-      </HStack>
+      </div>
       {nets.map((net) => (
         <NetworkCard
           key={net.id}
           net={net}
-          outside={net.canInvite ? others.filter((o) => !copyOf(net, o)) : []}
+          outside={net.canInvite ? [...others, ...clouds].filter((o) => !copyOf(net, o)) : []}
           rulesOf={[{ store, net }, ...inside(net)]}
           several={several}
           disabled={busy || !manageable}
@@ -99,10 +111,35 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
             remove: (computer) => setOpen({ kind: 'remove', net, computer }),
             add: (other) => run(() => network.add(store, net, other)),
             addRule: (of) => setOpen({ kind: 'rule', of }),
-            setRules: (of, rules) => run(() => network.setRules(of.store, of.net.id, rules)),
+            setRules: (of, rules) => run(() => network.setRules(of.store, of.net, rules)),
+            setDefault: (of, level) => run(() => network.setDefaultAccess(of.store, of.net, level)),
           }}
         />
       ))}
+      {!master && view.sessions?.length ? <SessionsCard sessions={view.sessions} /> : null}
+      {/* The computer's own limit: these sessions belong to no bot, so it isn't in a bot's Limits. */}
+      {!master && view.sessionWakes ? (
+        <CardSection title="Limits">
+          <LimitRow spec={SESSION_WAKES} limit={view.sessionWakes} set={(_, limit) => run(() => network.setSessionWakes(store, limit))} />
+        </CardSection>
+      ) : null}
+      {assistants.length ? (
+        <CloudAssistantsCard
+          assistants={assistants}
+          disabled={busy || store.connection.kind !== 'online'}
+          rename={(a, name) => run(() => network.renameAssistant(store, a.clientId, name))}
+          forget={(a) => run(() => network.forgetAssistant(store, a.clientId))}
+        />
+      ) : null}
+      {!master && view.accessRules ? (
+        <AccessRulesCard
+          store={store}
+          disabled={busy || !manageable}
+          add={() => setOpen({ kind: 'access' })}
+          change={(kind, at, level) => run(() => network.setAccessRow(store, kind, at, level))}
+          changeLocal={(level) => run(() => network.setLocalAccess(store, level))}
+        />
+      ) : null}
       {master ? null : (
         <VStack gap={10} className="settings-appear">
           {view.joined ? null : <Text size="callout" tone="secondary">{tr('Connect your computers so bots on one can message bots on another.')}</Text>}
@@ -124,6 +161,9 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
       </Sheet>
       <Sheet open={rule !== null} onClose={close}>
         {rule ? <RuleSheet key={`${rule.store.computer.id}/${rule.net.id}`} store={rule.store} net={rule.net} /> : null}
+      </Sheet>
+      <Sheet open={accessRule} onClose={close}>
+        {accessRule ? <AccessRuleSheet store={store} /> : null}
       </Sheet>
       {/* Escape and the dim don't close it: only "I saved it" does. */}
       <Sheet open={store.recoveryCode !== null} onClose={() => {}}>

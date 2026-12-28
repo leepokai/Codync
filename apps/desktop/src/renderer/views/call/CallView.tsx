@@ -14,7 +14,7 @@ import { analytics } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { VoiceChatSettingsView } from '../settings/VoiceChatSettingsView'
 import { engine as preferredEngine, voiceStatus } from '../settings/voice-settings'
-import { stopDictation } from '../thread/dictation'
+import { stopDictation } from '../chat/dictation'
 import { CallLink } from './call-link'
 import { CallQuality } from './call-quality'
 import { CloudSpeechEngine } from './CloudSpeechEngine'
@@ -23,8 +23,8 @@ import { OnDeviceEngine } from './OnDeviceEngine'
 import { OpenAIRealtimeEngine } from './OpenAIRealtimeEngine'
 import { countVoiceUsage, fromBase64, onDeviceAvailable, onDeviceUnavailableReason, providerName, transcribeOnHost, VoiceEngine, VoiceSettings, voiceSettingsClosed, type VoicePhase, type VoiceProvider } from './voice'
 import { useTr } from '../../lib/use-language'
-import { trNow } from '../../lib/l10n.ts'
-import { fill } from '../../lib/fill.ts'
+import { trNow } from '../../lib/tr-now.ts'
+import { fill } from '@shared/fill'
 import './call.css'
 
 /** What the call bar says for `phase`. */
@@ -120,6 +120,7 @@ export function CallView({ botId, onSpeaking, interrupt, onEnd }: {
         send,
       })
       // The computer keeps the call, though it carries no voice model.
+      // eslint-disable-next-line no-restricted-syntax -- the voice works without the computer's record of the call
       void call.start('speech', provider).catch(() => {})
       cloudStartedAt.current = Date.now()
       engineName.current = 'cloud'
@@ -134,6 +135,7 @@ export function CallView({ botId, onSpeaking, interrupt, onEnd }: {
       engineName.current = provider
     } else {
       next = new OnDeviceEngine(send)
+      // eslint-disable-next-line no-restricted-syntax -- the voice works without the computer's record of the call
       void call.start('device').catch(() => {})
       engineName.current = 'on_device'
     }
@@ -264,7 +266,7 @@ export function CallView({ botId, onSpeaking, interrupt, onEnd }: {
             {providerName(session.provider)}
           </Text>
         ) : null}
-        <button className="call-round" title="Call settings" aria-label="Call settings" onClick={() => (openVoiceSettings ? openVoiceSettings() : setSettings(true))}>
+        <button className="call-round" title={tr('Call settings')} aria-label={tr('Call settings')} onClick={() => (openVoiceSettings ? openVoiceSettings() : setSettings(true))}>
           <Icon name="gearshape" size={16} weight="medium" scaled={false} />
         </button>
         <button
@@ -275,7 +277,7 @@ export function CallView({ botId, onSpeaking, interrupt, onEnd }: {
         >
           <Icon name={muted ? 'mic.slash' : 'mic'} size={16} weight="medium" scaled={false} />
         </button>
-        <button className="call-round end" title="End call" aria-label="End call" onClick={onEnd}>
+        <button className="call-round end" title={tr('End call')} aria-label={tr('End call')} onClick={onEnd}>
           <Icon name="xmark" size={16} weight="semibold" scaled={false} />
         </button>
       </div>

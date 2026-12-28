@@ -1,6 +1,5 @@
 // Artifacts and the Library on the wire (`host/src/chat/artifacts.rs`, `host/src/chat/library.rs`).
 import type { Attachment, ReplyQuote, SharedFile } from './models'
-import { isBelow } from './compat.ts'
 import { decodeFileChunk, sha256Hex } from './files.ts'
 
 /** An HTML artifact a bot published; `readArtifact` returns its HTML. */
@@ -22,6 +21,9 @@ export const ARTIFACT_SCHEME = 'codync-artifact'
 /** An artifact frame's address; a card's preview is marked, so it opens nothing. */
 export const artifactFrameURL = (id: string, version: number, preview: boolean) =>
   `${ARTIFACT_SCHEME}://${id}/?v=${version}${preview ? '&preview' : ''}`
+
+/** The viewer's copy of an artifact's page, which starts below its header (`artifact-viewer-inset.ts`). */
+export { underViewerHeader } from './artifact-viewer-inset.ts'
 
 /** An artifact frame's address, a card's or the viewer's. */
 export const isArtifactURL = (url: string | undefined): url is string => !!url?.startsWith(`${ARTIFACT_SCHEME}:`)
@@ -51,16 +53,8 @@ export interface ArtifactCard {
 /** One `readArtifact` answer. */
 export interface ArtifactChunk { data: string; size: number; artifact: Artifact }
 
-/** The first host with artifacts and the Library. */
-export const ARTIFACTS_HOST = '2.25.0'
-
-/** Whether the computer's host has the Library; an older one has no `library` method, so the app leaves it out. */
-export function hasLibrary(hostVersion: string | undefined): boolean {
-  return !!hostVersion && !isBelow(hostVersion, ARTIFACTS_HOST)
-}
-
 /** How a message about the artifact quotes its card (`chat::replies`) until the computer's own quote arrives; none
- * without a card (a routine published it). */
+ * without a card (a group chat or another bot's request published it). */
 export function artifactQuote(artifact: Artifact): ReplyQuote | null {
   return artifact.entryId ? { id: artifact.entryId, author: artifact.botId, text: `Artifact: ${artifact.title}`, artifact: artifact.id } : null
 }

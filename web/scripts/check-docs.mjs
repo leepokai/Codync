@@ -12,6 +12,17 @@ const ids = new Map(); // slug → its heading ids
 const links = []; // [slug, href]
 const problems = [];
 
+// A remark plugin that flags `{…}` expressions: MDX compiles them but the prerender evaluates them, so a quoted
+// placeholder label like {provider} fails the site build with "provider is not defined".
+const noExpressions = (file) => () => (tree) => {
+  const walk = (node) => {
+    if (node.type === "mdxTextExpression" || node.type === "mdxFlowExpression")
+      problems.push(`${file}:${node.position.start.line}: {${node.value}} is a JS expression; reword it or put it in backticks`);
+    node.children?.forEach(walk);
+  };
+  walk(tree);
+};
+
 // A rehype plugin that records the page's heading ids and link targets.
 const collect = (slug) => () => (tree) => {
   const walk = (node) => {
@@ -28,7 +39,7 @@ for (const file of (await readdir(dir)).filter((f) => f.endsWith(".mdx"))) {
   if (!listed.has(slug)) problems.push(`${file}: not listed in app/docs/pages.ts`);
   try {
     await compile(await readFile(new URL(file, dir)), {
-      remarkPlugins: [remarkGfm],
+      remarkPlugins: [remarkGfm, noExpressions(file)],
       rehypePlugins: [rehypeSlug, collect(slug)],
     });
   } catch (e) {

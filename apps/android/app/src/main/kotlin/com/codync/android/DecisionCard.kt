@@ -25,11 +25,12 @@ import com.codync.android.core.DecisionStatus
 import com.codync.android.core.Entry
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
+import kotlinx.serialization.json.JsonObject
 
 /** Selection and expiry come from the host, including answers made on another device.
- *  The last row sends the user's own words as an ordinary message, which the host takes as the answer. A task's card
- *  says which item it comes from and has no row for own words: a typed message goes to the bot in the chat, and only
- *  a press answers the task. */
+ *  The last row sends the user's own words as an ordinary message, which the host takes as the answer. A thread's card
+ *  says which task it comes from and has no row for own words: a typed message goes to the bot in the chat, and only
+ *  a press answers the thread. */
 @Composable internal fun DecisionCard(entry: Entry, answering: Boolean, respond: (String) -> Unit, reply: (String) -> Unit) {
     val d = entry.data
     val pending = entry.decisionStatus == DecisionStatus.Pending
@@ -69,11 +70,11 @@ import com.kyant.shapes.RoundedRectangle
                     if (suggested == index) Text(tr("Suggested"), style = Type.caption, color = Palette.tertiary)
                 }
             }
-            if (!entry.fromTask) OwnAnswer(enabled = !answering, reply)
-        } else Text(if (entry.decisionStatus == DecisionStatus.Answered) d.text("selected") ?: tr("Answered") else tr("No answer — the bot moved on"),
+            if (entry.takesOwnWords) OwnAnswer(enabled = !answering, reply)
+        } else Text(entry.decisionOutcome,
             Modifier.padding(horizontal = 8.dp).testTag("decision-outcome"), style = Type.caption.medium, color = Palette.secondary)
         // Last on the card, under the answers or the outcome, as on the iPhone.
-        TaskLine(entry, Modifier.padding(horizontal = 8.dp))
+        WorkThreadLine(entry, Modifier.padding(horizontal = 8.dp))
     }
 }
 
@@ -100,8 +101,17 @@ import com.kyant.shapes.RoundedRectangle
     }
 }
 
-/** A row's number, or the own answer's pencil. TalkBack reads the row itself. */
-@Composable private fun RowNumber(content: @Composable () -> Unit) {
-    Box(Modifier.size(24.dp).clip(RoundedRectangle(7.dp)).background(Palette.text.copy(alpha = 0.06f)).clearAndSetSemantics {},
+/** A row's number, or the own answer's pencil. TalkBack reads the row itself. The approval card's rows have it too. */
+@Composable internal fun RowNumber(content: @Composable () -> Unit) {
+    Box(Modifier.size(24.dp).clip(RoundedRectangle(7.dp)).background(Palette.field).clearAndSetSemantics {},
         contentAlignment = Alignment.Center) { content() }
 }
+
+/** What a decided choice card says (iOS `EntryData.decisionOutcome`): the option picked, marked when the bot answered
+ *  a thread's card for the user (`forUser`), or that it went unanswered. */
+internal val Entry.decisionOutcome: String
+    @Composable get() {
+        if (decisionStatus != DecisionStatus.Answered) return if (data.askedAgain) tr("Asked again below") else tr("No answer — the bot moved on")
+        val chosen = data.text("selected") ?: tr("Answered")
+        return if (data["forUser"] is JsonObject) "$chosen · ${tr("Answered for you")}" else chosen
+    }

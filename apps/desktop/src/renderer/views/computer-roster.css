@@ -72,6 +72,15 @@
   flex: none;
 }
 
+/* Reconnect's attempt under way, in the button's place. */
+.computer-roster-reconnecting {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+}
+
 .computer-roster-chevron {
   flex: none;
   display: flex;
@@ -119,12 +128,6 @@
   padding: 8px 10px 12px;
   color: var(--tertiary);
   font-size: var(--text-caption);
-}
-
-.sidebar.compact .computer-roster-toggle {
-  justify-content: center;
-  padding: 4px 0;
-  gap: 2px;
 }
 
 .roster-section-toggle,

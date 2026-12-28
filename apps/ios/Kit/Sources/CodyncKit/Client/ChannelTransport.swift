@@ -9,16 +9,20 @@ public actor ChannelTransport: RemoteTransport {
     static let identityChanged = "This computer's identity changed. Pair it again to keep using it."
 
     public internal(set) var computer: Computer
-    /// The last connection attempt failed because this app or the computer is too old.
+    /// The relay turned this app version away (426, `AppFloor`). A computer refusing the handshake is `LinkState.refused`.
     public internal(set) var needsUpgrade = false
-    /// Gave up for good (revoked, identity changed, needs an update); only a new transport can recover.
+    /// Gave up for good (revoked, identity changed, this app needs an update); only a new transport can recover.
     public internal(set) var isStopped = false
 
     let identity: DeviceIdentity
     /// Pairing mode (§4.1): the only request allowed is `pair`; the host then closes with 4100.
     let pairingCode: String?
     let dial: Dialer
+    /// How long the direct addresses get before the relay is tried.
     let directBudget: Duration
+    /// How long they get with no relay to try after them (no cloud, or direct only), as on Android: a slow handshake
+    /// (a busy computer, a weak network) is still the only way in, and cutting it at `directBudget` failed pairings.
+    static let directOnlyBudget: Duration = .seconds(15)
     private let watchesNetwork: Bool
 
     /// The screen follows the active signaling route; direct-only connections never request TURN.

@@ -9,7 +9,7 @@ address instead of the one the client used; noq then dropped the client's next p
 ("discarding packet sent to incorrect interface") and the connection never opened. That broke
 codync-network connections into a Mac from a computer that can reach two of its addresses.
 
-Delete this folder and the patch entry once a noq-udp release carries the fix. Until then the host's CI and the
-pre-commit hook fail when the patch stops applying (cargo only warns, for example once a newer noq-udp is on
+Delete this folder and the patch entry once a noq-udp release carries the fix. Until then the host's CI
+fails when the patch stops applying (cargo only warns, for example once a newer noq-udp is on
 crates.io and `cargo update` takes it): check whether that release has the fix, then delete this folder or copy the
 new release here and apply the change again.

@@ -8,7 +8,7 @@ pub(in crate::tui) fn read(name: &str) -> Option<String> {
         Ok(value) => Some(value),
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => {
-            tracing::warn!(%error, name, "couldn't read the terminal's saved choice");
+            tracing::warn!(error = format!("{error:#}"), name, "couldn't read the terminal's saved choice");
             None
         }
     }

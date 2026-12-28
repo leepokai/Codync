@@ -30,10 +30,9 @@ struct RelayCopyTests {
         let v = Vectors.shared
         var comps = URLComponents(string: "codync://pair")!
         comps.queryItems = [
-            URLQueryItem(name: "v", value: "3"),
+            URLQueryItem(name: "v", value: "4"),
             URLQueryItem(name: "id", value: v.str("keys", "computerId")),
             URLQueryItem(name: "sk", value: v.str("keys", "hostSignPub")),
-            URLQueryItem(name: "bk", value: v.str("keys", "hostBoxPub")),
             URLQueryItem(name: "code", value: v.str("pairing", "code")),
             URLQueryItem(name: "cloud", value: "https://relay.example.com"),
         ]

@@ -111,7 +111,8 @@ test('mailbox put is idempotent, refused while the host is ready, and delivered 
     const device = await deviceSocket(server)
     await nextMessage(device)
     const blob = vectors.mailbox.blob
-    assert.ok((fromB64url(blob)?.length ?? 0) >= 112)
+    // X-Wing ciphertext, signature, then the sealed message and its tag (§6.4).
+    assert.ok((fromB64url(blob)?.length ?? 0) >= 1120 + 64 + 16)
     const put = (nonce: string) => JSON.stringify({ t: 'mbox.put', nonce, d: blob })
     device.send(put(vectors.mailbox.clientNonce))
     assert.deepEqual(JSON.parse(await nextMessage(device)), { t: 'mbox.ok', nonce: vectors.mailbox.clientNonce, state: 'queued' })
@@ -305,6 +306,21 @@ test('a new computer needs the registration token, and a known one can refresh w
     const refresh = await fetch(`${server.url}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'Codync-Sig': header }, body })
     assert.equal(refresh.status, 200)
     assert.equal(server.store.countComputers(), 1)
+  } finally {
+    await server.close()
+  }
+})
+
+test("registration takes an X-Wing boxKey and an older host's 32-byte one, nothing else", async () => {
+  const { server } = await relay()
+  try {
+    assert.equal(fromB64url(vectors.keys.hostBoxPub)?.length, 1216)
+    for (const [length, status] of [[1216, 200], [32, 200], [31, 400], [64, 400], [1215, 400]] as const) {
+      const key = freshKey()
+      const boxKey = length === 1216 ? vectors.keys.hostBoxPub : b64url(new Uint8Array(length).fill(9))
+      const r = await registerAs(server, key.seed, key.pub, TOKEN, authorityOf(server.url), boxKey)
+      assert.equal(r.status, status, `${length}-byte boxKey`)
+    }
   } finally {
     await server.close()
   }

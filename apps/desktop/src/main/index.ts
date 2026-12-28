@@ -3,14 +3,16 @@ import { registerAppearance } from './appearance'
 import { execFileSync } from 'node:child_process'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from 'electron'
+import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, shell, type IpcMainInvokeEvent, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
 import type { HostSnapshot, TraySummary, WindowCommand } from '../shared/ipc'
-import { chatWindowMinWidth } from '../shared/chat-layout'
+import { chatWindowMinHeight, chatWindowMinWidth } from '../shared/chat-layout'
 import { devPort, HostController } from './host-controller'
 import { registerFileSaves } from './file-saves'
-import { keepArtifactsInFrame, registerArtifacts, registerArtifactScheme } from './artifacts'
+import { keepArtifactsInFrame, registerArtifacts, registerContentSchemes } from './artifacts'
+import { registerPreviews } from './previews'
 import { registerRemoteKeyboard } from './remote-keyboard'
 import { registerHostProxy } from './host-proxy'
+import { watchWakes } from './stream-stamp'
 import { readClipboardFiles, readFiles } from './files'
 import { Tray } from './tray'
 import { applyDockVisibility, setShowInDock, showInDock } from './dock'
@@ -19,7 +21,7 @@ import { Updates, yieldsToInstall } from './updates'
 import { handleURL, registerAuthIPC, registerSchemes, urlFromArgv } from './auth'
 import { registerSpeech } from './speech'
 import { VoiceShortcutKeys } from './voice-shortcut'
-import { registerScreenIPC } from './screen'
+import { registerScreenIPC, setScreenAgent } from './screen'
 import { registerCloud } from './cloud'
 import { registerCloudAccess } from './cloud-access'
 import { registerChannels } from './channel'
@@ -28,22 +30,34 @@ import { registerSSH } from './ssh'
 import { registerSSHConfig } from './ssh-config'
 import { QuitLifecycle } from './quit-lifecycle'
 import { Island } from './island'
+import { registerNotifications } from './notifications'
 import { registerErrorReports } from './error-reports'
 import { registerRendererRecovery } from './renderer-recovery'
-import { reportHostSetupFailure } from './analytics'
+import { holdPageMinimum } from './chat-minimum'
+import { reportHostInstallSlow, reportHostSetupFailure, track } from './analytics'
 import { launchAtLogin, openedAtLogin, setLaunchAtLogin, updateLoginItem } from './login-item'
 import { applyMenu } from './app-menu'
-import { resolvedLanguage } from '../renderer/lib/l10n'
+import { FullQuit } from './full-quit'
+import { confirmQuit } from './quit-prompt'
+import { activate, present, webPreferences } from './headless'
+import { resolvedLanguage } from '../shared/l10n'
+import { isWebLink } from '../shared/links'
 
 /** macOS's user-facing computer name, else the host name. */
 function computerName() {
   if (process.platform === 'darwin') {
     try {
       return execFileSync('/usr/sbin/scutil', ['--get', 'ComputerName'], { encoding: 'utf8' }).trim()
-    } catch {}
+    } catch (error) {
+      console.error('scutil: could not read the computer name', error)
+    }
   }
   return hostname()
 }
+
+// Remote screen and voice calls offer hybrid ML-KEM over DTLS 1.3, as the phones and the screen helper do. Pinned here
+// instead of left to Chromium's default, so an Electron upgrade can't quietly turn it off.
+app.commandLine.appendSwitch('force-fieldtrials', 'WebRTC-EnableDtlsPqc/Enabled/')
 
 // UI checks drive the renderer over the DevTools protocol (development builds only).
 if (!app.isPackaged && process.env.CODYNC_REMOTE_DEBUG) {
@@ -54,14 +68,21 @@ if (!app.isPackaged && process.env.CODYNC_REMOTE_DEBUG) {
 }
 
 const host = new HostController()
-registerErrorReports(host)
+const quitLifecycle = new QuitLifecycle(app, autoUpdater)
+const reportError = registerErrorReports(host, quitLifecycle)
 registerRendererRecovery(host)
 host.on('setupFailed', reportHostSetupFailure)
+host.on('installSlow', reportHostInstallSlow)
+host.on('loginStartFailed', (on: boolean) => void track(host, { event: 'host_login_start_failed', on }))
 const account = new AccountService()
-const updates = new Updates(host)
+const updates = new Updates(host, (event) => track(host, event))
+updates.on('quitCanceled', () => quitLifecycle.cancelQuit())
+/** The menu bar or tray's labels, in the app's language once the tray is up. */
+let menuText = (text: string) => text
+const fullQuit = new FullQuit({ host, confirm: () => confirmQuit(menuText), track: (event) => track(host, event), quit: () => app.quit() })
+const requestQuit = () => void fullQuit.request()
 let chat: BrowserWindow | null = null
 let pairing: BrowserWindow | null = null
-const quitLifecycle = new QuitLifecycle(app, autoUpdater)
 const isMac = process.platform === 'darwin'
 
 function rendererURL(page: string) {
@@ -77,27 +98,27 @@ function snapshot(): HostSnapshot {
 }
 
 /** The chat window: roster on the left, the conversation on the right (Grok Bot's desktop layout). */
-function openChat() {
+function openChat(backgroundLaunch = false) {
   if (chat) {
     // Shown again after being hidden (closed to the background): the launch itself is `app_opened`.
     if (!chat.isVisible() && !chat.webContents.isLoading()) chat.webContents.send('app:command', { kind: 'windowOpened' } satisfies WindowCommand)
-    chat.show()
-    chat.focus()
+    present(chat)
     return chat
   }
   chat = new BrowserWindow({
     width: 1100,
     height: 760,
     minWidth: chatWindowMinWidth,
-    minHeight: 500,
+    minHeight: chatWindowMinHeight,
     title: app.getName(),
     show: false,
     backgroundColor: background(),
     titleBarStyle: isMac ? 'hidden' : 'default',
-    webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true },
+    webPreferences: webPreferences(join(__dirname, '../preload/index.js')),
   })
   // CODYNC_SHOW_INACTIVE: development and UI checks open the window without taking focus.
-  chat.on('ready-to-show', () => (process.env.CODYNC_SHOW_INACTIVE ? chat?.showInactive() : chat?.show()))
+  if (!backgroundLaunch) chat.on('ready-to-show', () => chat && present(chat, Boolean(process.env.CODYNC_SHOW_INACTIVE)))
+  holdPageMinimum(chat, (event) => track(host, event))
   // Closing hides: the window keeps the stores (and the menu bar's data) alive.
   chat.on('close', (e) => quitLifecycle.closeToBackground(e, () => chat?.hide()))
   chat.on('closed', () => (chat = null))
@@ -110,8 +131,7 @@ function openChat() {
 function openPairing() {
   if (pairing) {
     pairing.webContents.send('app:command', { kind: 'reviewApprovals' } satisfies WindowCommand)
-    pairing.show()
-    pairing.focus()
+    present(pairing)
     return
   }
   pairing = new BrowserWindow({
@@ -119,17 +139,19 @@ function openPairing() {
     height: 420,
     useContentSize: true,
     resizable: false,
-    title: 'Pair iPhone',
+    title: 'Pair phone',
+    show: false,
     backgroundColor: background(),
-    webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true },
+    webPreferences: webPreferences(join(__dirname, '../preload/index.js')),
   })
+  pairing.once('ready-to-show', () => pairing && present(pairing))
   pairing.on('closed', () => (pairing = null))
   void pairing.loadURL(rendererURL('pairing'))
 }
 
 export function send(command: WindowCommand, show = true) {
   const window = show ? openChat() : chat
-  if (show && isMac) app.focus({ steal: true })
+  if (show) activate()
   window?.webContents.send('app:command', command)
 }
 
@@ -140,6 +162,7 @@ function registerIPC(tray: Tray) {
   ipcMain.on('app:scheme', (e) => (e.returnValue = identity.scheme))
   registerFileSaves()
   registerArtifacts()
+  registerPreviews()
   registerRemoteKeyboard()
   ipcMain.on('app:version', (e) => (e.returnValue = app.getVersion()))
   ipcMain.on('app:computerName', (e) => (e.returnValue = computerName()))
@@ -156,7 +179,7 @@ function registerIPC(tray: Tray) {
   ipcMain.on('host:install', () => void host.install())
   ipcMain.on('host:restart', () => host.restart())
   ipcMain.on('app:openExternal', (_e, url: string) => {
-    if (/^(https?|mailto|x-apple\.systempreferences):/.test(url)) void shell.openExternal(url)
+    if (isWebLink(url) || url.startsWith('x-apple.systempreferences:')) void shell.openExternal(url)
   })
   ipcMain.on('app:openSettings', (_e, url: string) => {
     if (url.startsWith('x-apple.systempreferences:')) void shell.openExternal(url)
@@ -167,17 +190,21 @@ function registerIPC(tray: Tray) {
     return result.canceled ? [] : readFiles(result.filePaths)
   })
   ipcMain.handle('app:pickExport', async (e) => {
-    const result = await openDialog(e, { defaultPath: app.getPath('downloads'), properties: ['openFile'], filters: [{ name: 'Bot export', extensions: ['zip'] }] })
+    const result = await openDialog(e, { defaultPath: app.getPath('downloads'), properties: ['openFile'], filters: BOT_EXPORT })
     return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+  ipcMain.handle('app:saveExport', async (e) => {
+    const result = await saveDialog(e, { defaultPath: join(app.getPath('downloads'), `codync-export-${new Date().toISOString().slice(0, 10)}.zip`), filters: BOT_EXPORT })
+    return result.canceled ? null : (result.filePath ?? null)
   })
   ipcMain.handle('app:clipboardFiles', () => readClipboardFiles())
   ipcMain.on('app:traySummary', (_e, summary: TraySummary) => {
     tray.update(summary)
-    applyMenu(summary.language, send)
+    applyMenu(summary.language, send, requestQuit)
   })
   ipcMain.on('app:showWindow', () => {
     openChat()
-    if (isMac) app.focus({ steal: true })
+    activate()
   })
   ipcMain.handle('app:showInDock', () => showInDock())
   ipcMain.handle('app:setShowInDock', (_e, on: boolean) => {
@@ -186,15 +213,21 @@ function registerIPC(tray: Tray) {
     return visible
   })
   ipcMain.handle('app:launchAtLogin', () => launchAtLogin())
-  ipcMain.handle('app:setLaunchAtLogin', (_e, on: boolean) => setLaunchAtLogin(on))
+  ipcMain.handle('app:setLaunchAtLogin', (_e, on: boolean) => {
+    const set = setLaunchAtLogin(on)
+    void host.syncLoginStart()
+    return set
+  })
   ipcMain.handle('app:resetAllData', async () => {
     // Tell paired devices first: connected ones see "No access" at once, and the account drops
     // this computer instead of keeping an unreachable older copy of it.
-    await host.call('unclaim', {}, 30_000).catch(() => {})
+    await host.call('unclaim', {}, 30_000).catch((error: unknown) => console.error('reset: could not unclaim this computer', error))
     const devices = await host.call<{ devices: { key: string }[] }>('devices').catch(() => ({ devices: [] }))
-    for (const device of devices.devices) await host.call('revokeDevice', { key: device.key }).catch(() => {})
+    for (const device of devices.devices) await host.call('revokeDevice', { key: device.key }).catch((error: unknown) => console.error('reset: could not revoke a device', error))
     await account.signOutAll()
     if (!(await host.uninstall())) throw new Error('The host could not be safely uninstalled. Data was preserved.')
+    // Codync Screen is a login item of its own, which deleting the data leaves behind.
+    setScreenAgent(false)
     const { rm } = await import('node:fs/promises')
     const { dataDir } = await import('./host-controller')
     await rm(dataDir, { recursive: true, force: true })
@@ -211,6 +244,14 @@ function openDialog(e: IpcMainInvokeEvent, options: OpenDialogOptions) {
   return window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options)
 }
 
+function saveDialog(e: IpcMainInvokeEvent, options: SaveDialogOptions) {
+  const window = BrowserWindow.fromWebContents(e.sender)
+  return window ? dialog.showSaveDialog(window, options) : dialog.showSaveDialog(options)
+}
+
+/** The files Import bots… reads and Export… writes. */
+const BOT_EXPORT = [{ name: 'Bot export', extensions: ['zip'] }]
+
 if (yieldsToInstall()) {
   app.exit(0)
 } else if (!app.requestSingleInstanceLock()) {
@@ -218,7 +259,7 @@ if (yieldsToInstall()) {
   app.quit()
 } else {
   registerSchemes()
-  registerArtifactScheme()
+  registerContentSchemes()
   app.on('second-instance', (_e, argv) => {
     const url = urlFromArgv(argv)
     if (url) handleURL(url)
@@ -235,12 +276,15 @@ if (yieldsToInstall()) {
     if (isMac && !app.isPackaged) app.dock?.setIcon(join(__dirname, '../../resources/icon.png'))
     applyDockVisibility()
     updateLoginItem()
-    const island = new Island({ url: rendererURL('island'), preload: join(__dirname, '../preload/index.js'), send, openApp: openChat, changed: () => tray.hostChanged() })
-    const tray = new Tray({ openChat, openPairing, send, host, updates, island })
+    const island = new Island({ url: rendererURL('island'), preload: join(__dirname, '../preload/index.js'), send, openApp: openChat, track: (event) => track(host, event), changed: () => tray.hostChanged() })
+    const tray = new Tray({ openChat, openPairing, send, host, updates, island, quit: requestQuit })
+    menuText = (text) => tray.tr(text)
     updates.on('change', () => tray.hostChanged())
     updates.on('upToDate', () => send({ kind: 'upToDate' }))
+    watchWakes()
     registerIPC(tray)
     island.register()
+    registerNotifications(send, { report: reportError, track: (event) => track(host, event) })
     // Voice input goes to the island while it's on, else to the chat window's composer.
     new VoiceShortcutKeys((key) => (island.enabled ? island.voiceKey(key) : send({ kind: 'voiceKey', key }, key === 'double'))).register()
     registerAuthIPC()
@@ -249,13 +293,13 @@ if (yieldsToInstall()) {
     registerCloud(account)
     registerCloudAccess(account)
     registerChannels(account)
-    registerSSH(() => BrowserWindow.getAllWindows())
+    registerSSH(() => BrowserWindow.getAllWindows(), (event) => track(host, event))
     registerSSHConfig()
     // Calls use the microphone (realtime voice); nothing else asks for permissions.
     session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(permission === 'media' || permission === 'clipboard-sanitized-write'))
     account.register(() => BrowserWindow.getAllWindows())
     updates.register(() => BrowserWindow.getAllWindows())
-    applyMenu(resolvedLanguage('system', app.getLocale()), send)
+    applyMenu(resolvedLanguage('system', app.getLocale()), send, requestQuit)
     host.on('change', () => {
       const s = snapshot()
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('host:change', s)
@@ -266,6 +310,6 @@ if (yieldsToInstall()) {
       for (const w of [chat, pairing]) w?.setBackgroundColor(background())
     })
     host.start()
-    openChat()
+    openChat(openedAtLogin())
   })
 }

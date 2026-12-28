@@ -40,7 +40,7 @@ Touch and hold the Codync icon and choose **Talk to Codync**: it opens your lead
 
 Open **Voice chat** settings from the call bar's gear, or:
 
-- **iPhone and Android:** tap the connection status at the top of the Bots tab (such as **1 connected**), choose **Manage computers**, and tap **Voice chat** on the computer.
+- **iPhone and Android:** tap the filter button at the top right of the Bots tab, choose **Manage computers**, and tap **Voice chat** on the computer.
 - **Desktop app:** **Settings → Voice chat**.
 
 Under **Engine**, pick one. The choice is kept on this device. Changed during a call, it takes over that call once you close the settings; the call goes on, still muted if it was.
@@ -56,7 +56,7 @@ Under **Engine**, pick one. The choice is kept on this device. Changed during a 
 - You speak in the language set under **Language** (by default, your device's first language).
 - A pause ends what you said and sends it to the bot as part of the call. If the bot is busy, it's queued like any other message. Set the pause under **Send after a pause of** (1 s, 1.5 s or 2.5 s).
 - Each reply is read aloud in the language it's written in, skipping code blocks and formatting. Set **Reading speed** to Slower, Normal or Faster. The microphone pauses while a reply is read.
-- When the bot asks for approval or asks you to choose, the call tells you what it asks; answer it in the chat. When the question comes from a [background task](/docs/conversations#background-tasks), the call names the item. If it runs into a problem, the call tells you that too.
+- When the bot asks for approval or asks you to choose, the call tells you what it asks; answer it in the chat. When the question comes from a [thread](/docs/conversations#work), the call names its task. If it runs into a problem, the call tells you that too.
 - A reply that arrives while the call briefly loses its connection is read once it's back.
 - If speech recognition keeps failing, the call stops and asks you to check the microphone and speech recognition settings.
 
@@ -69,7 +69,7 @@ Each provider has two modes, under **Mode**:
 - **Realtime:** a live conversation with the provider's realtime model. You can talk over replies.
 - **Speech:** the same loop as On device, using the provider's speech-to-text and text-to-speech models instead. What you say is sent when you pause, and replies are read aloud.
 
-In Realtime mode, the voice model is the bot's voice line, not the bot: it talks with you, and the bot does the work. It passes your requests on to the bot (along with your own words, so nothing gets lost in its wording), reads the bot's replies out in shortened form, keeps you posted while the bot works (and tells you what it's doing when you ask), lets you know when an approval is waiting, answers an approval for you once you've said which option, can stop the bot (which also stops its background work, waiting items included), and can look up what the bot remembers.
+In Realtime mode, the voice model is the bot's voice line, not the bot: it talks with you, and the bot does the work. It passes your requests on to the bot (along with your own words, so nothing gets lost in its wording), reads the bot's replies out in shortened form, keeps you posted while the bot works (and tells you what it's doing when you ask), lets you know when an approval is waiting, answers an approval for you once you've said which option, can stop the bot (which also stops its work, waiting tasks included), and can look up what the bot remembers.
 
 Before a Realtime call, your computer gives the voice model the background it needs: the date and time, what your bots remember about you, this bot's settings and memory, the project's git branch and recent changes, what the bot is working on, the recent messages and calls in this chat, your other bots, and the files shared in the chat. When the call reconnects or you switch engine mid-call, the voice model also gets what was said on the call so far. Like your audio, it goes to OpenAI or Google on your own key.
 
@@ -83,7 +83,7 @@ If a provider can't start, or the connection doesn't come back after a few tries
 
 Keys are entered on the computer, never on the phone:
 
-1. In the desktop app on that computer, open **Settings → Voice chat**. For a computer you reach over SSH from the desktop app, use the **Voice chat** button (waveform) on its card in **Settings → Computers & devices**.
+1. In the desktop app on that computer, open **Settings → Voice chat**. For a computer you reach over SSH from the desktop app, use the **Voice chat** button (waveform) on its card on the **Computers** page.
 2. Pick **OpenAI** or **Gemini** as the engine. Use **Get a key from OpenAI** (or Gemini) if you need one.
 3. Paste the key and press **Save**. The computer checks it with the provider and keeps it only if it works; otherwise you see the provider's error.
 
@@ -91,7 +91,7 @@ Once saved, the section shows **Key saved** with **Test key**, **Replace key** a
 
 ### Use your own speech server
 
-The **OpenAI** section has a **Server** row. It reads `api.openai.com` until you type the address of an OpenAI-compatible server of your own there, such as a local speech-to-text and text-to-speech server (`http://127.0.0.1:8890`). The address must be https, or http on the computer itself. The computer checks the saved key with that server before it keeps the address, and from then on your recordings and spoken replies go to that server instead of OpenAI. Such a server works in **Speech** mode only, so **Mode** then reads Speech on every device, and the mode you had picked comes back when you clear the row to go back to OpenAI. If the saved key doesn't work with the server, remove the key, save the server, then add the server's key.
+The **OpenAI** section has a **Server** row. It reads `api.openai.com` until you type the address of an OpenAI-compatible server of your own there, such as a local speech-to-text and text-to-speech server (`http://127.0.0.1:8890`). The address must be https, or http on the computer itself. The computer checks the saved key with that server before it keeps the address, and from then on your recordings and spoken replies go to that server instead of OpenAI. Such a server works in **Speech** mode only, so **Mode** then reads Speech on every device, and the mode you had picked comes back when you clear the row to go back to OpenAI. **Speech to text** and **Text to speech** then list every model the server offers, whatever it calls them; changing the server, or clearing it, sets them back to the new one's defaults. The server has 15 seconds to transcribe a recording and 60 seconds to read a reply aloud; after that, the request fails. If the saved key doesn't work with the server, remove the key, save the server, then add the server's key. Clearing the row also removes the saved key, so a key meant for your server never goes to OpenAI: add your OpenAI key again to use OpenAI.
 
 Like the key, the server is set in the desktop app on the computer itself. The iPhone and Android apps show which server the computer uses. A Codync Cloud computer always uses OpenAI.
 
@@ -118,11 +118,11 @@ While it listens, the microphone becomes a recording pill with a stop button, th
 The small arrow beside the microphone (**Dictation engine**) chooses **On device**, **OpenAI** or **Gemini**. It's kept on this device, separate from the call engine.
 
 - **On device:** words appear as they're recognized, in the language set for calls. On the iPhone and Android, stop keeps what was recognized so far, and dictation tells you why if it can't start or stops on an error; a pause with nothing said just ends it. In the desktop app, dictation keeps listening through pauses until you press stop.
-- **OpenAI or Gemini:** Codync first checks that the computer has the provider's key (if not, voice settings open so you can configure it before anything is recorded). The pill appears once the microphone is open, so nothing you say is lost. Nothing is typed while you record. When you press stop, the pill shows "Transcribing…" and the text lands in the box when it arrives. It uses the **Speech to text** model from Voice chat settings, and the recording counts toward that provider's minutes this month.
+- **OpenAI or Gemini:** Codync first checks that the computer has the provider's key (if not, voice settings open so you can configure it before anything is recorded). In the desktop app, the pill appears once the microphone is recording, so nothing you say while it shows is lost. On the iPhone and Android, it appears as soon as the microphone is open; if the microphone is slow to start, your first words can be missed. If the dots don't move as you start speaking, stop and say it again. Nothing is typed while you record. When you press stop, the pill shows "Transcribing…" and the text lands in the box when it arrives. It uses the **Speech to text** model from Voice chat settings, and the recording counts toward that provider's minutes this month. If the provider is busy, your computer asks it up to twice more before showing its error, so an error about a used-up quota can take a few seconds to appear.
 
 If dictation uses a provider that your calls don't, Voice chat settings show a separate section for it ("For dictation in the message box.") with its key status and speech-to-text model.
 
-Sending a message, starting a call or switching chats drops a dictation that is still recording or transcribing. A call takes the microphone.
+Sending while dictating sends what you typed and what you said together: with OpenAI or Gemini, and in the desktop app, it waits for the last words first; with On device on the iPhone and Android, it sends what was recognized so far, as stop does. If the transcription fails, nothing is sent and what you typed stays in the box. Starting a call or switching chats drops a dictation that is still recording or transcribing. A call takes the microphone.
 
 In the desktop app on Windows and Linux, the microphone works with OpenAI or Gemini; On device is hidden, and an earlier On device selection uses OpenAI instead.
 
@@ -130,7 +130,7 @@ In the desktop app on Windows and Linux, the microphone works with OpenAI or Gem
 
 In the desktop app on macOS, **Settings → General → System → Voice input shortcut** lets you dictate from any app: **Right ⌘ twice**, **Left ⌘ twice**, or **Off** (the default).
 
-Double-tap the key and dictation starts in the chat window's message box (your lead bot's chat when none is open, or the top bot's if you have no lead). Tap the key once more to stop and send what you said, once the last words are in. Press the pill's stop instead to keep the words without sending. If the notch island is on (**Settings → General → System → Show in Notch**), dictation goes into the island's message field instead. During a call the shortcut does nothing.
+Double-tap the key and dictation starts in the chat window's message box (your lead bot's chat when none is open, or the top bot's if you have no lead). Tap the key once more to stop and send what you said, once the last words are in. To check or edit the words before they go, set **Tap again to** (under the shortcut) to **Stop without sending**: the tap then stops and leaves the words in the box. The pill's stop always keeps the words without sending. If the notch island is on (**Settings → General → System → Show in Notch**), dictation goes into the island's message field instead. During a call the shortcut does nothing.
 
 The shortcut needs no Accessibility or Input Monitoring permission, and the app never sees what you type.
 

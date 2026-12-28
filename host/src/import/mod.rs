@@ -4,6 +4,7 @@
 //! from Grok Bot; `manifest` also reads the exports other apps take from Grok Bot and their own transfer files.
 
 mod archive;
+mod export;
 mod manifest;
 mod schedule;
 #[cfg(test)]
@@ -20,6 +21,8 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+pub use export::export;
 
 /// The skill a Grok Bot agent runs to write the export file.
 pub const EXPORT_SKILL: &str = include_str!("export-skill.md");
@@ -53,12 +56,13 @@ pub async fn apply(hub: &Arc<Hub>, b: &Value) -> Result<Value> {
         if plan.bots.is_empty() {
             bail!("pick at least one agent to import");
         }
-        let agents = crate::agent::backends::list()
+        let agents = codync_agent::backends::list()
             .into_iter()
             .filter(|a| a["available"] == true)
             .filter_map(|a| a["id"].as_str().map(str::to_owned))
             .collect();
-        Ok(Importer { hub, archive, agents, warnings: std::mem::take(&mut plan.warnings) }.run(&plan))
+        let (warnings, failed) = (std::mem::take(&mut plan.warnings), std::mem::take(&mut plan.failed));
+        Ok(Importer { hub, archive, agents, warnings, failed }.run(&plan))
     })
     .await?
 }
@@ -77,6 +81,8 @@ struct Importer {
     /// The agents that run on this computer.
     agents: HashSet<String>,
     warnings: Vec<String>,
+    /// What didn't come over, by name (`Plan::failed`, then what failed here).
+    failed: Vec<String>,
 }
 
 impl Importer {
@@ -88,7 +94,10 @@ impl Importer {
                     ids.insert(bot.key.clone(), done["id"].as_str().unwrap_or_default().to_owned());
                     bots.push(done);
                 }
-                Err(e) => self.warnings.push(format!("Couldn't import {}: {e:#}", bot.name)),
+                Err(e) => {
+                    self.warnings.push(format!("Couldn't import {}: {e:#}", bot.name));
+                    self.failed.push(bot.name.clone());
+                }
             }
         }
         let mut groups = Vec::new();
@@ -104,6 +113,7 @@ impl Importer {
                 )),
                 Err(e) => {
                     self.warnings.push(format!("Couldn't import the group chat {}: {e:#}", group.name));
+                    self.failed.push(group.name.clone());
                     continue;
                 }
             }
@@ -114,7 +124,7 @@ impl Importer {
             }
             self.memories(&first, &group.name, &group.memories);
         }
-        json!({"source": plan.source, "bots": bots, "groups": groups, "warnings": self.warnings})
+        json!({"source": plan.source, "bots": bots, "groups": groups, "warnings": self.warnings, "failed": self.failed})
     }
 
     /// One bot: made first, then filled; removed again if a step it can't do without fails.
@@ -129,8 +139,8 @@ impl Importer {
             "description": bot.description,
             "backend": backend,
             "section": bot.section,
-            "avatarColor": AVATAR_COLORS[index % AVATAR_COLORS.len()],
-            "avatarShape": AVATAR_SHAPES[index % AVATAR_SHAPES.len()],
+            "avatarColor": bot.avatar_color.as_deref().unwrap_or(AVATAR_COLORS[index % AVATAR_COLORS.len()]),
+            "avatarShape": bot.avatar_shape.as_deref().unwrap_or(AVATAR_SHAPES[index % AVATAR_SHAPES.len()]),
         }))?;
         let filled = self.fill(&id, bot);
         if filled.is_err()
@@ -181,7 +191,7 @@ impl Importer {
             if let Err(e) = std::fs::remove_dir_all(&imported)
                 && e.kind() != std::io::ErrorKind::NotFound
             {
-                tracing::warn!(error = %e, "couldn't remove files whose import failed");
+                tracing::warn!(error = format!("{e:#}"), "couldn't remove files whose import failed");
             }
         }
         Ok((skills.len(), files?))

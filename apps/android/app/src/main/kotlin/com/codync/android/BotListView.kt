@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
@@ -32,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +40,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -56,29 +55,48 @@ import coil3.compose.AsyncImage
 import com.codync.android.core.Bot
 import com.codync.android.core.ComputerSelection
 import com.codync.android.core.LinkState
+import com.codync.android.core.MERGED
+import com.codync.android.core.MergedBot
+import com.codync.android.core.StatusGroup
+import com.codync.android.core.computerOrders
+import com.codync.android.core.folderName
+import com.codync.android.core.highestDot
+import com.codync.android.core.holds
 import com.codync.android.core.mixesAgents
 import com.codync.android.core.runningAgent
+import com.codync.android.core.savedOrder
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** One computer's roster while the list shows it: its rows' and sections' drags and its section order (kept on this device). */
-private class ComputerRoster(private val context: Context, val key: String) {
+/**
+ * One block of the roster while the list shows it (a computer's bots, or with Group by computer off every computer's,
+ * [MERGED]): its rows' and sections' drags and its section order (kept on this device), held in [orders] by [key], which
+ * the Threads tab reads too.
+ */
+private class RosterBlock(private val context: Context, val key: String, private val orders: MutableMap<String, List<String>>) {
     val reorder = RosterReorder()
     val sections = ListReorder()
-    var order by mutableStateOf(SectionOrders.load(context, key))
+    var order: List<String>
+        get() = orders[key].orEmpty()
+        set(value) { orders[key] = value }
 
-    /** Points the drags at [state]'s bots and sections as [list] shows them. */
-    fun sync(state: AppState, list: LazyListState) {
-        val bots = roster(state.bots)
+    init { if (key !in orders) orders[key] = SectionOrders.load(context, key) }
+
+    /** Points the drags at [bots] (in their saved order; [rowKey] tells them apart; [byStatus]: within their status group) and their
+     *  sections as [list] shows them under [prefix]. */
+    fun sync(bots: List<Bot>, prefix: String, list: LazyListState, byStatus: Boolean, rowKey: (Bot) -> String = Bot::id, save: (List<String>) -> Unit) {
         reorder.roster = bots
+        reorder.key = rowKey
+        reorder.group = if (byStatus) ::rosterStatus else { _ -> null }
+        reorder.save = save
         sections.names = orderedSections(sectionNames(bots.filterNot { it.pinned }) +
             if (bots.any { !it.pinned && it.section == null }) listOf("") else emptyList(), order)
         sections.save = { order = it; sections.names = it; SectionOrders.save(context, key, it) }
         sections.position = { name ->
-            val item = "${state.computer.id}:" + if (name.isEmpty()) "label:bots" else "section:$name"
+            val item = "$prefix:" + if (name.isEmpty()) "label:bots" else "section:$name"
             list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == item }?.offset?.toFloat() ?: 0f
         }
     }
@@ -89,18 +107,55 @@ private class ComputerRoster(private val context: Context, val key: String) {
  * computer shows a flat list; more get a heading each, which folds its bots and drags to reorder the computers.
  */
 @Composable internal fun BotListView(app: AccountContext, states: List<AppState>, accounts: AccountStore, account: () -> Unit, manage: () -> Unit,
-    newBot: (String) -> Unit, newGroup: (String) -> Unit, edit: (String, Bot) -> Unit, extensions: (String) -> Unit, bottomInset: Dp) {
+    newBot: (String) -> Unit, newGroup: (String) -> Unit, edit: (String, Bot) -> Unit, extensions: (String) -> Unit, bottomInset: Dp,
+    hidden: String, setHidden: (String) -> Unit, sectionOrders: MutableMap<String, List<String>>, byComputer: Boolean,
+    setByComputer: (Boolean) -> Unit, mergedOrder: List<String>, setMergedOrder: (List<String>) -> Unit) {
     var confirmDelete by remember { mutableStateOf<Pair<String, Bot>?>(null) }
+    // A bot whose agent starts over with a fresh context, once confirmed.
+    var confirmNewSession by remember { mutableStateOf<Pair<String, Bot>?>(null) }
     var naming by remember { mutableStateOf<Naming?>(null) }
     val context = LocalContext.current
     var folded by remember { mutableStateOf(FoldedSections.load(context)) }
-    var hidden by remember { mutableStateOf(RosterComputers.hidden(context)) }
+    var openHidden by remember { mutableStateOf(OpenHiddenSections.load(context)) }
+    val toggleHidden = { scope: String ->
+        openHidden = if (scope in openHidden) openHidden - scope else openHidden + scope
+        OpenHiddenSections.save(context, openHidden)
+        Analytics.capture(AnalyticsEvent.HiddenSectionToggled(open = scope in openHidden))
+    }
+    var pins by remember { mutableStateOf(0) }
+    // The search field is open, and what it finds bots by.
+    // Saveable: kept while a page pushed over the list is open, so Back returns to the search, as on iOS.
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
     var collapsed by remember { mutableStateOf(RosterComputers.folded(context)) }
     val listState = rememberLazyListState()
-    val rosters = remember(app.contextId) { mutableMapOf<String, ComputerRoster>() }
+    val agentLogos by AppearancePreferences.agentLogos.collectAsStateWithLifecycle()
+    val portraitStyle by AppearancePreferences.agentPortrait.collectAsStateWithLifecycle()
+    val rosters = remember(app.contextId) { mutableMapOf<String, RosterBlock>() }
     val shownIds = ComputerSelection(states.map { it.computer.id }, hidden).shown
     val shown = states.filter { it.computer.id in shownIds }
-    val grouped = shown.size > 1
+    // The list's layout, kept on this device; several computers each get a heading unless the list is asked for as one ([byComputer]).
+    var byStatus by remember { mutableStateOf(BotListLayout.byStatus(context)) }
+    val several = shown.size > 1
+    val grouped = several && byComputer
+    // Not grouped, several computers' bots are one list in this device's interleaving (`mergedRoster`); each host keeps its own bots' order.
+    val merged = several && !byComputer
+    // The computers shown that can move a bot with a new message to the top: theirs to keep, so it reaches every device.
+    val ordering = shown.filter { it.connection is LinkState.Ready && autoOrder(it.hello) != null }
+    val byActivity = ordering.isNotEmpty() && ordering.all { autoOrder(it.hello) == true }
+    val layOut = { option: LayoutOption, on: Boolean ->
+        Analytics.capture(AnalyticsEvent.ListLayoutChanged(LayoutList.Bots, option, on))
+        when (option) {
+            LayoutOption.Computer -> setByComputer(on)
+            LayoutOption.Status -> { byStatus = on; BotListLayout.setByStatus(context, on) }
+            else -> ordering.forEach { accounts.store(it.computer.id)?.setAutoOrder(on) }
+        }
+    }
+    val options = listOfNotNull(
+        layoutOption("Group by computer", byComputer) { layOut(LayoutOption.Computer, it) },
+        layoutOption("Group by status", byStatus) { layOut(LayoutOption.Status, it) },
+        layoutOption("Sort by last active", byActivity) { layOut(LayoutOption.Activity, it) }.takeIf { ordering.isNotEmpty() },
+    )
     // Computers that can take a new bot once they're connected, and the ones that can right now (iOS `availableStores`, `onlineStores`).
     val available = availableComputers(app, states)
     val online = available.filter { it.actualConnection is LinkState.Ready }
@@ -111,11 +166,35 @@ private class ComputerRoster(private val context: Context, val key: String) {
     // A lifted heading folds every computer's bots into their headings while it moves.
     val movingComputer = computerReorder.dragged != null
     val ordered = computerReorder.shown.mapNotNull { id -> shown.firstOrNull { it.computer.id == id } }
-    for (state in shown) rosters.getOrPut(state.computer.id) { ComputerRoster(context, SectionOrders.key(app.contextId, state.computer.id)) }
-        .sync(state, listState)
-    // A folded section renamed or removed here stays folded under its new name, at once, like its bots; a refusal puts the
-    // folds back, reading and writing the stored ones, as the list may have left the screen.
-    val renameSection = { roster: ComputerRoster, store: AppStore, from: String, to: String? ->
+    for (state in shown) rosters.getOrPut(state.computer.id) { RosterBlock(context, SectionOrders.key(app.contextId, state.computer.id), sectionOrders) }
+        .sync(roster(state.bots), state.computer.id, listState, byStatus) { accounts.store(state.computer.id)?.reorder(it) }
+    val owners = ordered.mapNotNull { state -> accounts.store(state.computer.id)?.let { store ->
+        state.computer.id to Owner(state, store, logos = agentLogos && state.hello != null && roster(state.bots).mixesAgents())
+    } }.toMap()
+    val mergedList = if (merged) MergedList(ordered.filter { it.computer.id in owners }, mergedOrder) else null
+    val mergedBlock = mergedList?.let { list ->
+        rosters.getOrPut(MERGED) { RosterBlock(context, SectionOrders.key(app.contextId, MERGED), sectionOrders) }.also { block ->
+            // A drop keeps the interleaving here and tells each computer whose own order changed.
+            block.sync(list.bots, MERGED, listState, byStatus, { bot -> list.owner(bot)?.key ?: bot.id }) { keys ->
+                val byKey = list.items.associateBy(MergedBot::key)
+                val items = keys.mapNotNull(byKey::get)
+                // The merged-list bug: a drop that springs back (stays at 0 since its fix).
+                if (!holds(items)) Analytics.capture(AnalyticsEvent.BotDragRefused(grouped = false))
+                setMergedOrder(savedOrder(mergedOrder, items.map(MergedBot::key)))
+                val current = { id: String -> shown.firstOrNull { it.computer.id == id }?.let { roster(it.bots).map(Bot::id) }.orEmpty() }
+                for ((id, ids) in computerOrders(items, current)) accounts.store(id)?.reorder(ids)
+            }
+        }
+    }
+    // A folded section renamed or removed here (merged: on every computer that has it) stays folded under its new name, at
+    // once, like its bots; a refusal puts the folds back, reading and writing the stored ones, as the list may have left the screen.
+    val renameSection = { roster: RosterBlock, stores: List<AppStore>, from: String, to: String? ->
+        // It keeps its place in the merged list's order and in each renamed computer's, whichever shows.
+        val saveOrder = { key: String, order: List<String> -> sectionOrders[key] = order; SectionOrders.save(context, key, order) }
+        val others = (listOf(MERGED) + stores.map(AppStore::id)).map { SectionOrders.key(app.contextId, it) }.distinct() - roster.key
+        val othersBefore = others.associateWith { sectionOrders[it] ?: SectionOrders.load(context, it) }
+        val othersAfter = othersBefore.mapValues { (_, order) -> renamedSectionOrder(order, from, to) }
+        othersAfter.forEach(saveOrder)
         val orderBefore = roster.order
         val orderAfter = renamedSectionOrder(roster.sections.names, from, to)
         roster.sections.save(orderAfter)
@@ -123,27 +202,28 @@ private class ComputerRoster(private val context: Context, val key: String) {
         val renamed = foldsAfterRename(before, from, to)
         folded = renamed
         FoldedSections.save(context, renamed)
-        store.renameSection(from, to) {
+        for (store in stores) store.renameSection(from, to) {
             if (SectionOrders.load(context, roster.key) == orderAfter) roster.sections.save(orderBefore)
+            othersAfter.forEach { (key, order) -> if (SectionOrders.load(context, key) == order) saveOrder(key, othersBefore.getValue(key)) }
             folded = foldsAfterRefusal(FoldedSections.load(context), renamed, before).also { FoldedSections.save(context, it) }
         }
     }
     val toggleSection = { name: String -> folded = if (name in folded) folded - name else folded + name; FoldedSections.save(context, folded) }
-    val agentLogos by AppearancePreferences.agentLogos.collectAsStateWithLifecycle()
-    // Every bot's work in one sheet, from the header's button while any bot has some.
-    val work = allWork(ordered) { rosters[it.computer.id]?.order.orEmpty() }
-    var workOpen by remember { mutableStateOf(false) }
+    val rosterActions = { roster: RosterBlock, stores: (String) -> List<AppStore> -> RosterActions(toggleSection,
+        rename = { name -> naming = Naming("Rename section", name) { renameSection(roster, stores(name), name, it) } },
+        remove = { name -> renameSection(roster, stores(name), name, null) },
+        newSection = { id, bot -> naming = Naming("New section", "") { accounts.store(id)?.setSection(bot.id, it) } },
+        edit = edit, newSession = { id, bot -> confirmNewSession = id to bot }, delete = { id, bot -> confirmDelete = id to bot })
+    }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
         ScrollEdge(Edge.Top, top + 64.dp)
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 6.dp).padding(horizontal = 16.dp).height(44.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            AccountSwitcherButton(app, account)
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                ComputerFilterHeader(states, hidden, { hidden = it; RosterComputers.setHidden(context, it) },
-                    { for (state in shown) accounts.store(state.computer.id)?.reconnect() }, manage)
-            }
-            AllWorkButton(work.bots.isNotEmpty(), work.working) { workOpen = true }
+        // The title over how its computers are connected; the desktop list header's buttons: the computers to show, Search and New.
+        val summary = connectionSummary(shown)
+        ListHeader(app, account, "Bots", summary.filled(tr(summary.template)), searching, query, { query = it }, { searching = false; query = "" },
+            Modifier.statusBarsPadding(), prompt = "Search bots") {
+            ComputerFilterHeader(states, hidden, setHidden, { for (state in shown) accounts.store(state.computer.id)?.reconnect() }, manage, options)
+            HeaderButton("magnifyingglass", "Search") { searching = true }
             // A new bot starts on the first computer online (its dialog can move it); a group chat gathers one computer's bots.
             NewMenuButton(enabled = available.isNotEmpty(), groupEnabled = online.isNotEmpty(),
                 { (online.firstOrNull() ?: available.firstOrNull())?.let { newBot(it.computer.id) } },
@@ -159,38 +239,67 @@ private class ComputerRoster(private val context: Context, val key: String) {
             if (!grouped) for (state in shown) state.mismatch?.let { mismatch -> item("update:${state.computer.id}") {
                 accounts.store(state.computer.id)?.let { store -> UpdateNeededCard(state, mismatch, store::requestHostUpdate, Modifier.padding(vertical = 8.dp)) }
             } }
-            if (shown.all { roster(it.bots).isEmpty() && it.mismatch == null }) item("empty") {
+            // Only hidden bots: the Hidden section is the list.
+            if (shown.all { roster(it.bots).isEmpty() && it.mismatch == null && hiddenBots(it.bots).isEmpty() }) item("empty") {
                 // Computers that turned this phone away count as none: the way on is in Computers.
                 EmptyRoster(canCreate = available.isNotEmpty(), hasComputer = states.any { !app.isStale(it, states) },
                     create = { (online.firstOrNull() ?: available.firstOrNull())?.let { newBot(it.computer.id) } }, showComputers = manage)
             }
+            val search = query.trim()
             for (state in ordered) {
                 val id = state.computer.id
                 val store = accounts.store(id) ?: continue
                 val roster = rosters[id] ?: continue
-                if (grouped) item("computer:$id") {
+                // Search: the matching bots of every shown computer, flat, folded ones included.
+                if (grouped && search.isEmpty()) item("computer:$id") {
                     ComputerHeading(state, store, computerReorder, folded = movingComputer || id in collapsed, stale = app.isStale(state, states),
                         toggle = { collapsed = if (id in collapsed) collapsed - id else collapsed + id; RosterComputers.setFolded(context, collapsed) },
                         extensions = { extensions(id) })
                 }
-                if (grouped && (movingComputer || id in collapsed)) continue
-                botLines(state, store, roster, folded, grouped, agentLogos, RosterActions(toggleSection,
-                    rename = { name -> naming = Naming("Rename section", name) { renameSection(roster, store, name, it) } },
-                    remove = { name -> renameSection(roster, store, name, null) },
-                    newSection = { bot -> naming = Naming("New section", "") { store.setSection(bot.id, it) } },
-                    edit = { bot -> edit(id, bot) }, delete = { bot -> confirmDelete = id to bot }))
+                if (grouped && search.isEmpty() && (movingComputer || id in collapsed)) continue
+                if (state.offersWorkflows && search.isEmpty()) {
+                    val pinned = pinnedWorkflows(context, state).let { if (pins < 0) emptyList() else it }
+                    items(pinned, key = { "workflow:$id:${it.id}" }) { workflow ->
+                        PinnedWorkflowRow(workflow, pinned = true, onOpen = { accounts.focusWorkflows(id, workflow.id) }) {
+                            WorkflowPins.toggle(context, id, workflow.id)
+                            pins++
+                        }
+                    }
+                }
+                // Merged, a computer keeps its pinned workflows here; its bots are in the one list below.
+                if (merged) continue
+                val owner = owners[id] ?: continue
+                botLines(id, roster, { owner }, menuSections(state.bots), state.supportsSections, folded, several, byStatus, search,
+                    portraitStyle, rosterActions(roster) { listOf(store) })
+                if (search.isEmpty()) hiddenLines(id, listOf(owner), id in openHidden, several, portraitStyle, { toggleHidden(id) }, rosterActions(roster) { listOf(store) })
+            }
+            if (mergedList != null && mergedBlock != null) {
+                botLines(MERGED, mergedBlock, { bot -> mergedList.owner(bot)?.let { owners[it.computerId] } },
+                    menuSections(ordered.flatMap { it.bots }), ordered.any { it.supportsSections }, folded, several, byStatus, search,
+                    portraitStyle,
+                    rosterActions(mergedBlock) { name -> ordered.filter { s -> s.bots.any { it.section == name } }.mapNotNull { accounts.store(it.computer.id) } })
+                if (search.isEmpty()) hiddenLines(MERGED, ordered.mapNotNull { owners[it.computer.id] }, MERGED in openHidden, several,
+                    portraitStyle, { toggleHidden(MERGED) }, rosterActions(mergedBlock) { emptyList() })
             }
         }
         }
     }
-    val deleting = confirmDelete?.second
-    CodyncDialog("Delete ${deleting?.name ?: "bot"}?", deleting != null, { confirmDelete = null },
+    val target = lastOf(confirmDelete)
+    val deleting = target?.second
+    ConfirmationDialog("Delete ${deleting?.name ?: "bot"}?", confirmDelete != null, { confirmDelete = null },
         message = if (deleting?.kind == "group") "Its bots and their own chats stay." else "Files it changed on your computer stay as they are.") {
-        listOf(DialogAction(if (deleting?.kind == "group") "Delete group chat" else "Delete bot and its conversation", destructive = true) {
-            confirmDelete?.let { (id, bot) -> accounts.store(id)?.deleteBot(bot) {} }
+        // lastOf keeps the target through the fade-out and the press (dismiss clears confirmDelete first).
+        listOfNotNull(target?.let { (id, bot) ->
+            DialogAction(if (bot.kind == "group") "Delete group chat" else "Delete bot and its conversation", destructive = true) {
+                accounts.store(id)?.deleteBot(bot) {}
+            }
         })
     }
-    AllWorkSheet(workOpen, work.bots, grouped, accounts) { workOpen = false }
+    ConfirmationDialog("Start a new session?", confirmNewSession != null, { confirmNewSession = null },
+        message = "The conversation stays here, but the agent starts with a fresh context.") {
+        // Taken now: the dialog dismisses (clearing it) before it runs the action.
+        listOfNotNull(confirmNewSession?.let { (id, bot) -> DialogAction("New session") { accounts.store(id)?.newSession(bot) } })
+    }
     NameDialog(naming, "Section name", { naming = null }, ::limitSectionName, ::sectionName)
 }
 
@@ -199,46 +308,71 @@ private class ComputerRoster(private val context: Context, val key: String) {
     toggle: () -> Unit, extensions: () -> Unit) {
     val id = state.computer.id
     Column(reorderable(reorder, id)) {
-        // Not synced while it needs an update: "No bots yet" wouldn't be true.
-        ComputerSection(state, empty = state.mismatch == null && roster(state.bots).isEmpty(), folded = folded, stale = stale, toggle = toggle,
-            move = { reorder.move(id, it) }, extensions = extensions.takeIf { state.connection is LinkState.Ready && state.mismatch == null },
-            drag = reorder.handle(id))
+        // Not synced while it needs an update: "No bots yet" wouldn't be true; nor over its Hidden section.
+        ComputerSection(state, empty = state.mismatch == null && roster(state.bots).isEmpty() && hiddenBots(state.bots).isEmpty(), folded = folded, stale = stale,
+            toggle = { headingTapped(ComputerHeadingTarget.Fold, toggle) }, move = { reorder.move(id, it) },
+            extensions = { headingTapped(ComputerHeadingTarget.Extensions, extensions) }.takeIf { state.connection is LinkState.Ready && state.mismatch == null },
+            drag = reorder.handle(id), dot = roster(state.bots).highestDot { it.dot },
+            reconnect = { headingTapped(ComputerHeadingTarget.Reconnect) { store.reconnect() } }.takeIf { state.canReconnect })
         state.mismatch?.let { UpdateNeededCard(state, it, store::requestHostUpdate, Modifier.padding(vertical = 8.dp)) }
     }
 }
 
-/** What a computer's rows and section headings ask of the roster. */
-private class RosterActions(val toggleSection: (String) -> Unit, val rename: (String) -> Unit, val remove: (String) -> Unit,
-    val newSection: (Bot) -> Unit, val edit: (Bot) -> Unit, val delete: (Bot) -> Unit)
+/** Reports which of a computer's heading's spots took a tap or accessibility action (`computer_heading_tapped`), then does it. */
+private fun headingTapped(target: ComputerHeadingTarget, action: () -> Unit) {
+    Analytics.capture(AnalyticsEvent.ComputerHeadingTapped(target))
+    action()
+}
 
-/** One computer's bots: pinned ones, then each section's heading with its bots (none while folded), then the bots in no section. */
-private fun LazyListScope.botLines(state: AppState, store: AppStore, roster: ComputerRoster, folded: Set<String>, grouped: Boolean,
-    agentLogos: Boolean, actions: RosterActions) {
-    val id = state.computer.id
+/**
+ * A bot's computer as its row shows it. [logos]: the agent's logo marks each avatar only while the computer's bots mix
+ * agents; not before hello: it names the logos, and without it every badge would be the same generic one.
+ */
+private class Owner(val state: AppState, val store: AppStore, val logos: Boolean)
+
+/** What a block's rows (by their computer's id) and section headings ask of the roster. */
+private class RosterActions(val toggleSection: (String) -> Unit, val rename: (String) -> Unit, val remove: (String) -> Unit,
+    val newSection: (String, Bot) -> Unit, val edit: (String, Bot) -> Unit, val newSession: (String, Bot) -> Unit, val delete: (String, Bot) -> Unit)
+
+/**
+ * One block's bots (a computer's, or the merged list's under [prefix] [MERGED]): pinned ones, then each section's heading
+ * with its bots (none while folded), then the bots in no section. [owner]: a row's computer; [sections]: what "Move to
+ * section" offers; [several]: the list shows several computers' bots, so a row names its computer; [byStatus]: the
+ * bots in no section show under a heading per status group, and drag only within theirs; [portraitStyle]: the agent's
+ * picture alone, or the chosen icon with its logo in the corner.
+ */
+private fun LazyListScope.botLines(prefix: String, roster: RosterBlock, owner: (Bot) -> Owner?, sections: List<String>,
+    supportsSections: Boolean, folded: Set<String>, several: Boolean, byStatus: Boolean, search: String,
+    portraitStyle: AgentPortrait, actions: RosterActions) {
     val sectionReorder = roster.sections
     val reorder = roster.reorder
-    val sections = menuSections(state.bots)
-    // The agent's logo marks each avatar only while the computer's bots mix agents. Not before hello: it names
-    // the logos, and without it every badge would be the same generic one.
-    val logos = agentLogos && state.hello != null && roster(state.bots).mixesAgents()
-    items(rosterLines(reorder.shown(roster(state.bots)), folded, sectionReorder.shown, sectionReorder.dragged != null), key = { "$id:${it.key}" }) { line ->
+    val lines = if (search.isEmpty()) rosterLines(reorder.shown(reorder.roster), folded, sectionReorder.shown, sectionReorder.dragged != null, byStatus)
+        else shownBots(reorder.roster, roster.order, search).map(RosterLine::Row)
+    val rowKey = reorder.key
+    items(lines, key = { "$prefix:" + if (it is RosterLine.Row) rowKey(it.bot) else it.key }) { line ->
         when (line) {
             // Folding drops the section's rows from the list; animateItem fades them out and slides the rest up.
             is RosterLine.Header -> SectionHeader(line, toggle = { actions.toggleSection(line.name) },
-                actions = if (state.supportsSections) sectionActions(rename = { actions.rename(line.name) }, remove = { actions.remove(line.name) }) else emptyList(),
+                actions = if (supportsSections) sectionActions(rename = { actions.rename(line.name) }, remove = { actions.remove(line.name) }) else emptyList(),
                 modifier = reorderable(sectionReorder, line.name),
                 drag = sectionReorder.handle(line.name),
                 move = { sectionReorder.move(line.name, it) })
             RosterLine.Label -> SectionLabel(reorderable(sectionReorder, ""), sectionReorder.handle("")) { sectionReorder.move("", it) }
+            is RosterLine.Status -> StatusLabel(line, Modifier.animateItem())
             is RosterLine.Row -> {
                 val bot = line.bot
-                val lifted = reorder.dragged == bot.id
-                val agent = bot.runningAgent.takeIf { logos && bot.kind != "group" }?.let { AgentMark(agentRegistry(state, it), backendName(state, it)) }
-                Box(Modifier.onSizeChanged { reorder.heights[bot.id] = it.height }
-                    .then(if (lifted) Modifier.zIndex(1f).graphicsLayer { translationY = reorder.offset; scaleX = 1.02f; scaleY = 1.02f }
-                        else Modifier.animateItem())) {
-                    BotRowItem(bot, state, store, reorder.handle(bot.id) { store.reorder(it) }, sections, grouped, agent, edit = { actions.edit(bot) },
-                        delete = { actions.delete(bot) }, newSection = { actions.newSection(bot) })
+                val key = rowKey(bot)
+                val lifted = reorder.dragged == key
+                owner(bot)?.let { owner ->
+                    val state = owner.state
+                    val face = rosterFace(bot, state, owner.logos, portraitStyle)
+                    Box(Modifier.onSizeChanged { reorder.heights[key] = it.height }
+                        .then(if (lifted) Modifier.zIndex(1f).graphicsLayer { translationY = reorder.offset; scaleX = 1.02f; scaleY = 1.02f }
+                            else Modifier.animateItem())) {
+                        // Search shows only some bots: no reordering then.
+                        val reorderable = search.isEmpty()
+                        BotRowItem(bot, state, owner.store, reorder.handle(key).takeIf { reorderable }, { reorder.step(key, it) }, sections, several, face, actions)
+                    }
                 }
             }
         }
@@ -246,26 +380,80 @@ private fun LazyListScope.botLines(state: AppState, store: AppStore, roster: Com
 }
 
 /**
+ * The Hidden section at the bottom of a block (a computer's, or the merged list's under [prefix] [MERGED]): its heading with
+ * [owners]' hidden bots' count (no dot: a hidden bot sends no notifications) and, while [open], their dimmed rows; nothing
+ * while none is hidden. Its rows don't move.
+ */
+private fun LazyListScope.hiddenLines(prefix: String, owners: List<Owner>, open: Boolean, several: Boolean,
+    portraitStyle: AgentPortrait, toggle: () -> Unit, actions: RosterActions) {
+    val hidden = hiddenRoster(owners) { it.state.bots }
+    if (hidden.isEmpty()) return
+    item("$prefix:hidden") {
+        SectionHeader(RosterLine.Header(tr("Hidden"), hidden.size, null, folded = !open), toggle, emptyList(), Modifier.animateItem())
+    }
+    if (open) items(hidden, key = { (owner, bot) -> "$prefix:hidden:${owner.state.computer.id}/${bot.id}" }) { (owner, bot) ->
+        Box(Modifier.animateItem()) { HiddenBotRowItem(bot, owner.state, owner.store, several, rosterFace(bot, owner.state, logos = false, portraitStyle), actions) }
+    }
+}
+
+/** A hidden bot's row: dimmed, opens its chat like any; touch and hold shows it in the list again (iOS `hiddenRow`). Never the lead,
+ *  which can't be hidden, so Delete is always offered. */
+@Composable private fun HiddenBotRowItem(bot: Bot, state: AppState, store: AppStore, grouped: Boolean, face: RosterFace, actions: RosterActions) {
+    val id = state.computer.id
+    Box(Modifier.fillMaxWidth().contextActions(onClick = { store.openBot(bot.id) }, preview = {
+        Box(Modifier.padding(horizontal = 8.dp)) { BotRow(bot, state, face) }
+    }) {
+        listOf(
+            MenuItem("Unhide", icon = "eye") {
+                Analytics.capture(AnalyticsEvent.BotUnhiddenFromList)
+                store.command("updateBot", buildJsonObject { put("id", bot.id); put("hidden", false) }, "roster:" + bot.id)
+            },
+        ) + sharedItems(bot, id, store, actions) + MenuItem("Delete", icon = "trash", destructive = true) { actions.delete(id, bot) }
+    }.semantics { contentDescription = if (grouped) "${bot.name}, on ${state.hostName}" else bot.name }.graphicsLayer { alpha = 0.5f }) {
+        BotRow(bot, state, face)
+    }
+}
+
+/** Edit profile (Edit group), Mark as read and New session: in every row's menu, hidden or not (iOS `sharedItems`). */
+private fun sharedItems(bot: Bot, id: String, store: AppStore, actions: RosterActions): List<MenuItem> = listOfNotNull(
+    if (bot.kind == "group") MenuItem("Edit group", icon = "person.2") { actions.edit(id, bot) }
+    else MenuItem("Edit profile", icon = "pencil") { actions.edit(id, bot) },
+    MenuItem("Mark as read", icon = "checkmark.message") {
+        store.command("markRead", buildJsonObject { put("botId", bot.id) }, "roster:" + bot.id)
+    },
+    // A group has no agent session of its own.
+    MenuItem("New session", icon = "arrow.counterclockwise") { actions.newSession(id, bot) }.takeIf { bot.kind != "group" },
+)
+
+/**
  * Drag-to-reorder for the roster (iOS `List.onMove`): long-press a row, then move it. The order
  * shown follows the finger until the host's synced order catches up.
  */
 private class RosterReorder {
     var roster: List<Bot> = emptyList()
+    /** What tells [roster]'s bots apart: the id, or in the merged list `MergedBot.key`. */
+    var key: (Bot) -> String = Bot::id
+    /** With Group by status on, the status group a bot moves within ([rosterStatus]); none otherwise. */
+    var group: (Bot) -> StatusGroup? = { null }
+    var save: (List<String>) -> Unit = {}
     var order by mutableStateOf<List<String>?>(null)
     var dragged by mutableStateOf<String?>(null)
     var offset by mutableFloatStateOf(0f)
     val heights = mutableMapOf<String, Int>()
     private val handles = mutableMapOf<String, ContextDrag>()
-    private val synced: List<String> get() = roster.map(Bot::id)
+    private val synced: List<String> get() = roster.map(key)
 
     fun shown(bots: List<Bot>): List<Bot> {
         val ids = order ?: return bots
         // Dropped and synced: the host's order is the one to show again.
         if (dragged == null && ids == synced) { order = null; return bots }
-        return ids.mapNotNull { id -> bots.firstOrNull { it.id == id } } + bots.filter { it.id !in ids }
+        return ids.mapNotNull { id -> bots.firstOrNull { key(it) == id } } + bots.filter { key(it) !in ids }
     }
 
-    fun handle(id: String, save: (List<String>) -> Unit): ContextDrag = handles.getOrPut(id) {
+    /** One place up (-1) or down (+1), TalkBack's way to reorder; false when there's no place to go. */
+    fun step(id: String, offset: Int): Boolean = moved(roster, id, offset, key, group)?.let(save) != null
+
+    fun handle(id: String): ContextDrag = handles.getOrPut(id) {
         ContextDrag(start = { order = order ?: synced; dragged = id; offset = 0f }, move = { step -> offset += step; swap(id) }, end = {
             val dropped = order
             dragged = null; offset = 0f
@@ -277,8 +465,8 @@ private class RosterReorder {
     private fun swap(id: String) {
         val bots = shown(roster)
         val direction = if (offset > 0) 1 else -1
-        val swapped = moved(bots, id, direction) ?: return
-        val height = heights[swapped[bots.indexOfFirst { it.id == id }]] ?: return
+        val swapped = moved(bots, id, direction, key, group) ?: return
+        val height = heights[swapped[bots.indexOfFirst { key(it) == id }]] ?: return
         if (kotlin.math.abs(offset) < height / 2f) return
         order = swapped
         offset -= direction * height
@@ -286,39 +474,37 @@ private class RosterReorder {
 }
 
 /** Roster order: pinned bots, then where the user dragged them, then most recent activity. */
-internal fun roster(bots: List<Bot>): List<Bot> = bots.filter { !it.deleted && !it.hidden }
+internal fun roster(bots: List<Bot>): List<Bot> = bots.filter { !it.deleted && !it.hidden && it.conversation == null }
     .sortedWith(compareBy<Bot> { it.band }.thenBy { it.position }.thenByDescending { it.lastAt })
 
 /**
  * The roster order with a bot swapped with the next bot up (-1) or down (+1) that shows beside it, or null when there's none:
  * a bot stays in its band (`Bot.band`: pinned bots, the rest); pinned bots move among all the pinned, the others
- * among bots of their section (or of none), skipping the bots between.
+ * among bots of their section (or of none) and of their [group] (Group by status's), skipping the bots between. Swapping
+ * in the user's order, a grouped drag keeps the groups out of the order saved (desktop `keepPlaces`).
  */
-internal fun moved(roster: List<Bot>, id: String, offset: Int): List<String>? {
-    val at = roster.indexOfFirst { it.id == id }
+internal fun moved(roster: List<Bot>, id: String, offset: Int, key: (Bot) -> String = Bot::id, group: (Bot) -> StatusGroup? = { null }): List<String>? {
+    val at = roster.indexOfFirst { key(it) == id }
     if (at < 0) return null
     val next = generateSequence(at + offset) { it + offset }.takeWhile { it in roster.indices }
-        .firstOrNull { roster[it].movesWith(roster[at]) } ?: return null
-    return roster.map(Bot::id).toMutableList().apply { this[at] = roster[next].id; this[next] = id }
+        .firstOrNull { roster[it].movesWith(roster[at]) && group(roster[it]) == group(roster[at]) } ?: return null
+    return roster.map(key).toMutableList().apply { this[at] = key(roster[next]); this[next] = id }
 }
 
 private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section == other.section)
 
-@Composable private fun BotRowItem(bot: Bot, state: AppState, store: AppStore, drag: ContextDrag, sections: List<String>, grouped: Boolean,
-    agent: AgentMark?, edit: () -> Unit, delete: () -> Unit, newSection: () -> Unit) {
+@Composable private fun BotRowItem(bot: Bot, state: AppState, store: AppStore, drag: ContextDrag?, step: (Int) -> Boolean, sections: List<String>,
+    grouped: Boolean, face: RosterFace, actions: RosterActions) {
+    val id = state.computer.id
     Box(Modifier.fillMaxWidth().contextActions(onClick = { store.openBot(bot.id) }, reorder = drag, preview = {
-        Box(Modifier.padding(horizontal = 8.dp)) { BotRow(bot, state, agent) }
+        Box(Modifier.padding(horizontal = 8.dp)) { BotRow(bot, state, face) }
     }) {
         listOfNotNull(
             MenuItem(if (bot.pinned) "Unpin" else "Pin", icon = if (bot.pinned) "pin.slash" else "pin") {
                 store.command("updateBot", buildJsonObject { put("id", bot.id); put("pinned", !bot.pinned) }, "roster:" + bot.id)
             },
-            if (state.supportsSections) sectionMenu(bot, sections, { store.setSection(bot.id, it) }, newSection) else null,
-            if (bot.kind == "group") MenuItem("Edit group", icon = "person.2", action = edit)
-            else MenuItem("Edit profile", icon = "pencil", action = edit),
-            MenuItem("Mark as read", icon = "checkmark.message") {
-                store.command("markRead", buildJsonObject { put("botId", bot.id) }, "roster:" + bot.id)
-            },
+            if (state.supportsSections) sectionMenu(bot, sections, { store.setSection(bot.id, it) }, { actions.newSection(id, bot) }) else null,
+        ) + sharedItems(bot, id, store, actions) + listOfNotNull(
             MenuItem("Make lead agent", icon = "star") {
                 store.command("setLead", buildJsonObject { put("botId", bot.id) }, "roster:" + bot.id)
             }.takeIf { !bot.lead && bot.kind != "group" && state.supportsLeadChoice },
@@ -327,25 +513,40 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
                 store.command("updateBot", buildJsonObject { put("id", bot.id); put("hidden", true) }, "roster:" + bot.id)
             }.takeUnless { bot.lead },
             // An older computer keeps its lead.
-            MenuItem("Delete", icon = "trash", destructive = true, action = delete).takeIf { !bot.lead || state.supportsLeadChoice },
+            MenuItem("Delete", icon = "trash", destructive = true) { actions.delete(id, bot) }.takeIf { !bot.lead || state.supportsLeadChoice },
         )
     }.semantics {
         // With several computers, which one it's on.
         contentDescription = if (grouped) "${bot.name}, on ${state.hostName}" else bot.name
         // TalkBack's way to reorder (the drag needs a touch and hold, then a move).
-        customActions = listOf(-1 to "Move up", 1 to "Move down").map { (offset, title) ->
-            CustomAccessibilityAction(title) { moved(roster(state.bots), bot.id, offset)?.let(store::reorder) != null }
+        if (drag != null) customActions = listOf(-1 to "Move up", 1 to "Move down").map { (offset, title) ->
+            CustomAccessibilityAction(title) { step(offset) }
         }
     }) {
-        BotRow(bot, state, agent)
+        BotRow(bot, state, face)
     }
 }
 
-/** One bot: avatar with its status dot (and [agent]'s logo, if any), name and day, then the live activity or last message. */
-@Composable internal fun BotRow(bot: Bot, state: AppState, agent: AgentMark? = null) {
+/** A roster row's avatar face: with Original picture the agent's picture on every row (a hidden one included; a group's,
+ *  its members' agents); otherwise the character, with its agent's logo in the corner while [logos]. */
+private fun rosterFace(bot: Bot, state: AppState, logos: Boolean, style: AgentPortrait): RosterFace {
+    val original = style == AgentPortrait.Original
+    if (bot.kind == "group") {
+        return if (original) RosterFace.GroupPictures(bot.memberBots(state.bots).map { agentRegistry(state, it.runningAgent) }) else RosterFace.Character
+    }
+    val mark = AgentMark(agentRegistry(state, bot.runningAgent), backendName(state, bot.runningAgent))
+    return when {
+        original -> RosterFace.Picture(mark)
+        logos -> RosterFace.Badge(mark)
+        else -> RosterFace.Character
+    }
+}
+
+/** One bot: avatar with its needs-you badge and [face], name and day, then the live activity or last message and its chat's dot. */
+@Composable internal fun BotRow(bot: Bot, state: AppState, face: RosterFace = RosterFace.Character) {
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        AvatarWithStatus(bot, state.bots, 46.dp, agent)
+        AvatarWithStatus(bot, state.bots, 46.dp, face)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -357,21 +558,14 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
                 }
                 Spacer(Modifier.width(8.dp))
                 if (bot.lastAt > 0) Text(RelativeTime.day(bot.lastAt, yesterday = tr("Yesterday")), style = Type.subheadline,
-                    color = if (bot.unread > 0) Palette.text else Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    color = if (bot.dot != null) Palette.text else Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.weight(1f)) { Preview(bot, state) }
-                if (bot.unread > 0) UnreadBadge(bot.unread)
+                // Its chat's dot, said (iOS `BotRow`).
+                bot.dot?.let { NotificationDotView(it) }
             }
         }
-    }
-}
-
-/** A count of unread messages in the accent capsule (a row, a folded section). */
-@Composable internal fun UnreadBadge(count: Int) {
-    Box(Modifier.height(18.dp).widthIn(min = 18.dp).clip(Capsule()).background(Palette.accentFill)
-        .padding(horizontal = 6.dp).semantics { contentDescription = "$count unread" }, contentAlignment = Alignment.Center) {
-        Text("$count", style = Type.caption2.bold, color = Palette.onAccent)
     }
 }
 
@@ -388,10 +582,10 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
             }
             Text(line.text, style = Type.subheadline, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        bot.status == "error" -> Text(messagePreview(bot.lastMessage ?: "Something went wrong"), style = Type.subheadline, color = Palette.danger,
+        bot.status == "failed" -> Text(messagePreview(bot.lastMessage ?: "Something went wrong"), style = Type.subheadline, color = Palette.danger,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         else -> Text(messagePreview(bot.lastMessage ?: if (bot.kind == "group") "${bot.members.size} bots"
-            else "${backendName(state, bot.backend)} · ${if (bot.managedWorkspace) tr("Personal workspace") else bot.cwd.trimEnd('/').substringAfterLast('/')}"),
+            else "${backendName(state, bot.backend)} · ${bot.folderName ?: tr("Own folder")}"),
             style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

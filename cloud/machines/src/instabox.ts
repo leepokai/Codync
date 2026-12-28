@@ -4,7 +4,8 @@
 // answers 202 with an operation and needs an `Idempotency-Key`. Nothing can be put on a machine at create: Codync
 // writes its files and starts its setup with `exec` once it runs. Keys reach every machine of their workspace.
 
-import { type Driver, type Failure, type HttpRequest, type HttpResponse, type MachineState, type Outcome, OWNER_FAILURES, type Setup } from "./types";
+import { setupCommand } from "./setup-command";
+import { type Driver, type Failure, type HttpRequest, type HttpResponse, type ListedMachine, type MachineState, type Outcome, exited, OWNER_FAILURES } from "./types";
 
 const STATES: Record<string, MachineState> = {
   creating: "starting",
@@ -42,6 +43,8 @@ const FAILURES: Record<string, Failure> = {
   spec_not_allowed: "planRequired",
   credit_exhausted: "freeHoursUsed",
   quota_exceeded: "machineLimit",
+  // The free plan's one machine awake (since 2026-12-01) is taken by another.
+  early_allowance_ended: "machineLimit",
   operation_conflict: "busy",
   machine_cooldown: "busy",
   rate_limited: "busy",
@@ -70,23 +73,6 @@ const change = (id: string, verb: string, idempotencyKey: string): HttpRequest =
   path: `${machinePath(id)}/${verb}`,
   headers: { "Idempotency-Key": idempotencyKey },
 });
-
-const base64 = (text: string) => btoa(Array.from(new TextEncoder().encode(text), (b) => String.fromCharCode(b)).join(""));
-
-/** A script for `bash -s` as the guest user: writes the files (private) under its home, then starts the setup script
- * detached, so the exec returns at once and the setup outlives it (its output in `~/.codync-setup.log`). */
-export function setupCommand(setup: Setup): string {
-  const lines = ["set -eu", "umask 077", "cd ~"];
-  for (const f of setup.files) {
-    const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : ".";
-    lines.push(`mkdir -p '${dir}'`, `printf %s '${base64(f.content)}' | base64 -d > '${f.path}'`);
-  }
-  lines.push(
-    `printf %s '${base64(setup.setupScript)}' | base64 -d > .codync-setup.sh`,
-    "setsid nohup bash .codync-setup.sh > .codync-setup.log 2>&1 < /dev/null &",
-  );
-  return `${lines.join("\n")}\n`;
-}
 
 function codeFor(status: number, detail: string, retryable: unknown): Failure {
   if (LIMITS.has(detail) && typeof retryable === "boolean") return retryable ? "busy" : "machineLimit";
@@ -148,11 +134,26 @@ export const instabox: Driver = {
     path: machinePath(id),
     headers: { "Idempotency-Key": idempotencyKey, "X-Confirm-Delete": id },
   }),
-  setup: (id, setup) => ({
+  setup: (m, setup) => ({
     method: "POST",
-    path: `${machinePath(id)}/exec`,
+    path: `${machinePath(m.id)}/exec`,
     body: { cmd: "bash -s", stdin: setupCommand(setup), timeoutSeconds: 60, noHistory: true },
   }),
+  /** The workspace's machines (one page: more than Codync's limit of them is never needed). */
+  list: {
+    request: () => ({ method: "GET", path: "/v1/machines?limit=200" }),
+    read(res) {
+      if (!ok(res)) return failure(res);
+      const list = (res.body as { machines?: unknown } | null)?.machines;
+      if (!Array.isArray(list)) return badResponse();
+      const machines: ListedMachine[] = [];
+      for (const m of list as { id?: unknown; name?: unknown; state?: unknown }[]) {
+        const state = typeof m.state === "string" ? STATES[m.state] : undefined;
+        if (typeof m.id === "string" && state && state !== "deleted") machines.push({ id: m.id, name: typeof m.name === "string" ? m.name : m.id, state });
+      }
+      return { ok: true, value: machines };
+    },
+  },
   /** Any working key may read who it belongs to. */
   checkKey: () => ({ method: "GET", path: "/v1/me" }),
   /** Only a workspace admin's key may list the workspace's invites. A personal workspace's keys can't be one. */
@@ -188,7 +189,7 @@ export const instabox: Driver = {
     if (!ok(res)) return failure(res);
     const exit = (res.body as { exitCode?: unknown } | null)?.exitCode;
     if (exit === undefined || exit === 0) return { ok: true, value: null };
-    return { ok: false, code: "refused", detail: `exit${String(exit)}`, message: `The command exited ${String(exit)}`, retryable: true, needsOwner: false };
+    return exited(exit);
   },
   deleted: (res) => (ok(res) || res.status === 404 ? { ok: true, value: null } : failure(res)),
   /** `missing_scope` (or no such workspace for the key) is `false`. */

@@ -39,11 +39,12 @@ export interface IslandBot {
 export interface IslandOption {
   id: string
   label: string
-  /** allow_once | allow_always | reject_once | reject_always, or another the agent sent. */
+  /** allow_once | allow_conversation | allow_always | reject_once | reject_always, or another the agent sent. */
   kind: string
 }
 
-/** A pending approval card: the conversation holding it and the bot asking. */
+/** A pending approval or choice card: the conversation holding it and the bot asking. A choice's options have kind
+ *  `choice`. */
 export interface IslandPermission {
   ref: string
   entryId: string
@@ -112,7 +113,7 @@ const OPEN_HEIGHT = 196
 const BAR = 26
 
 /** Working or waiting on the user. */
-export const inTurn = (status: string) => status === 'working' || status === 'needsInput'
+export const inTurn = (status: string) => status === 'working' || status === 'needsYou'
 /** The bot is at work, in its chat or in the background: what the island shows and counts, as the tray does. */
 export const isActive = (b: Pick<IslandBot, 'status'>) => inTurn(b.status)
 export const isOpenMode = (mode: IslandMode) => mode !== 'hidden' && mode !== 'peek' && mode !== 'compact'
@@ -144,14 +145,14 @@ export function transitions(before: ReadonlyMap<string, string>, bots: IslandBot
   return bots.flatMap((b): IslandNotice[] => {
     if (!inTurn(before.get(b.ref) ?? '')) return []
     if (b.chat === 'idle') return [{ kind: 'finished', ref: b.ref }]
-    if (b.chat === 'error') return [{ kind: 'failed', ref: b.ref }]
+    if (b.chat === 'failed') return [{ kind: 'failed', ref: b.ref }]
     return []
   })
 }
 
 /** The bot in the big slot: one that needs you, else one working, else the first. */
 export function focusOf(bots: IslandBot[]) {
-  return bots.find((b) => b.status === 'needsInput') ?? bots.find(isActive) ?? bots[0] ?? null
+  return bots.find((b) => b.status === 'needsYou') ?? bots.find(isActive) ?? bots[0] ?? null
 }
 
 /** The other bots, working and waiting first, at most `limit`. */

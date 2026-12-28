@@ -7,6 +7,7 @@ use crate::hub::{BotStatus, Hub};
 use crate::remote::cloud::TokenChange;
 use crate::remote::crypto;
 use crate::store::DeviceSource;
+use crate::store::NotificationLevel;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::ops::ControlFlow;
@@ -21,10 +22,17 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             }
             let push_key = b["pushKey"].as_str();
             if let Some(k) = push_key {
-                crypto::unb64_n::<32>(k).context("`pushKey` must be a 32-byte X25519 key")?;
+                crypto::check_kem_public(&crypto::unb64(k)?).context("`pushKey` must be an X-Wing key")?;
             }
             let name = b["name"].as_str().unwrap_or("iPhone");
-            hub.store.add_push_ticket(ticket, caller.device_key(), push_key, b["ctx"].as_str(), name)?;
+            // Left out by apps from before levels: they hear everything.
+            // One this host doesn't know (a newer app's) hears everything rather than nothing.
+            let level =
+                serde_json::from_value::<Option<NotificationLevel>>(b["level"].clone()).unwrap_or_else(|error| {
+                    tracing::warn!(error = format!("{error:#}"), "unknown notification level");
+                    None
+                });
+            hub.store.add_push_ticket(ticket, caller.device_key(), push_key, b["ctx"].as_str(), name, level)?;
             json!({})
         }
         "unregisterDevice" => {
@@ -119,6 +127,11 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let on = b["enabled"].as_bool().ok_or_else(|| anyhow!("`enabled` is required"))?;
             serde_json::to_value(crate::chat::team::assistant::set_enabled(hub, on)?)?
         }
+        // An account name, not access: any paired device may rename or forget one (as a computer's name).
+        "renameAssistant" => {
+            crate::remote::assistants::rename(hub, str_arg(&b, "clientId")?, str_arg(&b, "name")?).await?
+        }
+        "forgetAssistant" => crate::remote::assistants::forget(hub, str_arg(&b, "clientId")?).await?,
         "claimSign" => {
             let (claim_id, nonce, user_id) = (str_arg(&b, "claimId")?, str_arg(&b, "nonce")?, str_arg(&b, "userId")?);
             crate::remote::owner::sign_claim(hub, claim_id, nonce, user_id).await?
@@ -163,7 +176,6 @@ async fn pairing(hub: &Arc<Hub>, short_code: bool) -> Result<Value> {
         name: &crate::remote::managed::computer_name(&hub.store),
         computer_id: &hub.identity.computer_id(),
         sign_key: &hub.identity.sign_pub_b64(),
-        box_key: &hub.identity.box_pub_b64(),
         code: &issued.code,
         urls: &urls,
         cloud: cloud.as_deref(),
@@ -182,7 +194,6 @@ async fn pairing(hub: &Arc<Hub>, short_code: bool) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::remote::identity::Identity;
     use crate::store::{Device, DeviceAccount, Scope, Store};
@@ -207,7 +218,7 @@ mod tests {
         };
         hub.store.put_device(&phone).unwrap();
         hub.store.put_device(&Device { key: "other".into(), ..phone.clone() }).unwrap();
-        hub.store.add_push_ticket("t1", "me", None, None, "Phone").unwrap();
+        hub.store.add_push_ticket("t1", "me", None, None, "Phone", None).unwrap();
         let me = Caller::Device { key: "me".into(), scopes: phone.scopes.clone() };
 
         assert!(call(&hub, &me, "forgetDevice", json!({"key": "other"})).await.unwrap().is_break());

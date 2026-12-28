@@ -1,9 +1,5 @@
 //! Generated file publication through real ACP/MCP and authenticated HTTP.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-mod common;
-
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Child;
@@ -26,10 +22,10 @@ impl Drop for Host {
 impl Host {
     async fn start() -> Self {
         let home = std::env::temp_dir().join(format!("codync-files-e2e-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&home).expect("create the test folder");
         let (child, base) = common::serve(&home).await;
         let mut host = Self { child, home, base, token: String::new() };
-        std::fs::read_to_string(host.home.join("token")).unwrap().trim().clone_into(&mut host.token);
+        std::fs::read_to_string(host.home.join("token")).expect("read the file").trim().clone_into(&mut host.token);
         host
     }
 
@@ -47,10 +43,10 @@ impl Host {
             .timeout(Duration::from_mins(2))
             .send()
             .await;
-        let response = response_result.unwrap();
+        let response = response_result.expect("the request reaches the server");
         let status = response.status();
         let decoded = response.json().await;
-        let value: Value = decoded.unwrap();
+        let value: Value = decoded.expect("the response is JSON");
         assert!(status.is_success(), "{method}: {value}");
         value
     }
@@ -60,7 +56,7 @@ async fn ready(host: &Host, bot: &str, expected_files: usize) -> Vec<Value> {
     let waited = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let history = host.call("history", json!({"botId": bot})).await;
-            let entries = history["entries"].as_array().unwrap();
+            let entries = history["entries"].as_array().expect("entries is a list");
             let files = entries.iter().filter(|e| e["data"]["files"].is_array()).count();
             if files == expected_files
                 && entries.iter().any(|e| e["data"]["text"] == "The files are ready." && e["data"]["final"] == true)
@@ -71,15 +67,17 @@ async fn ready(host: &Host, bot: &str, expected_files: usize) -> Vec<Value> {
         }
     })
     .await;
-    waited.unwrap()
+    waited.expect("eventually returned only once it was found")
 }
 
 #[tokio::test]
 async fn publishes_all_types_with_final_text_and_survives_restart_workspace_changes_and_replies() {
     use base64::Engine as _;
     let mut host = Host::start().await;
-    let cwd = host.home.join("workspace");
-    std::fs::create_dir_all(&cwd).unwrap();
+    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/file_agent.py");
+    let created = host.call("createBot", json!({"name":"Files", "backend":"custom", "command":common::python_agent(&agent), "connectors":[], "notify":false})).await;
+    let bot = created["bot"]["id"].as_str().unwrap();
+    let cwd = common::folder(&host.home, "Files");
     let data = [0, 255, 128, 17].repeat(150_000);
     for (name, bytes) in [
         ("binary.dat", data.clone()),
@@ -89,9 +87,6 @@ async fn publishes_all_types_with_final_text_and_survives_restart_workspace_chan
     ] {
         std::fs::write(cwd.join(name), bytes).unwrap();
     }
-    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/file_agent.py");
-    let created = host.call("createBot", json!({"name":"Files", "backend":"custom", "cwd":cwd, "command":common::python_agent(&agent), "connectors":[], "notify":false})).await;
-    let bot = created["bot"]["id"].as_str().unwrap();
     let root = host.call("send", json!({"botId":bot,"text":"share-files"})).await;
     let entries = ready(&host, bot, 4).await;
     let file_entry = entries.iter().find(|e| e["data"]["files"][0]["name"] == "binary.dat").unwrap();
@@ -134,9 +129,13 @@ async fn publishes_all_types_with_final_text_and_survives_restart_workspace_chan
     host.call("send", json!({"botId":bot,"text":"share-files resumed"})).await;
     ready(&host, bot, 8).await;
     assert!(cwd.join("resumed").exists());
-    host.call("send", json!({"botId":bot,"text":"share-files in a reply", "replyTo":root["entry"]["id"]})).await;
+    let asked =
+        host.call("send", json!({"botId":bot,"text":"share-files in a reply", "replyTo":root["entry"]["id"]})).await;
     let entries = ready(&host, bot, 12).await;
     let file = entries.iter().rfind(|e| e["data"]["files"].is_array()).unwrap();
+    // The agent's `reply_to` quotes the message above its file card (issue #402).
+    let quote = json!({"id": asked["entry"]["id"], "author": "user", "text": "share-files in a reply"});
+    assert_eq!(file["data"]["replyTo"], quote);
     host.call("readFile", json!({"entryId":file["id"],"fileId":file["data"]["files"][0]["id"],"offset":0})).await;
     let mut updated = created["bot"].clone();
     updated["cwd"] = host.home.to_string_lossy().into();
@@ -157,13 +156,14 @@ async fn publishes_all_types_with_final_text_and_survives_restart_workspace_chan
 async fn rejects_invalid_sources_without_a_file_entry() {
     let host = Host::start().await;
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/file_agent.py");
-    let large = std::fs::File::create(host.home.join("oversized")).unwrap();
-    large.set_len(100 * 1024 * 1024 + 1).unwrap();
-    let created = host.call("createBot", json!({"name":"Errors", "backend":"custom", "cwd":host.home, "command":common::python_agent(&agent), "connectors":[], "notify":false})).await;
+    let created = host.call("createBot", json!({"name":"Errors", "backend":"custom", "command":common::python_agent(&agent), "connectors":[], "notify":false})).await;
     let bot = created["bot"]["id"].as_str().unwrap();
+    let cwd = common::folder(&host.home, "Errors");
+    let large = std::fs::File::create(cwd.join("oversized")).unwrap();
+    large.set_len(100 * 1024 * 1024 + 1).unwrap();
     host.call("send", json!({"botId":bot,"text":"invalid-files"})).await;
     ready(&host, bot, 0).await;
-    let results: Value = serde_json::from_slice(&std::fs::read(host.home.join("file-results.json")).unwrap()).unwrap();
+    let results: Value = serde_json::from_slice(&std::fs::read(cwd.join("file-results.json")).unwrap()).unwrap();
     assert!(results.as_array().unwrap().iter().all(|r| r["isError"] == true));
 }
 
@@ -175,11 +175,11 @@ async fn rejected(path: &std::path::Path) {
                 && let Ok(results) = serde_json::from_slice::<Value>(&data)
             {
                 assert!(
-                    results.as_array().unwrap().iter().all(|result| result["isError"] == true
+                    results.as_array().expect("a list").iter().all(|result| result["isError"] == true
                         && result["content"][0]["text"]
                             .as_str()
-                            .unwrap()
-                            .contains("only available in the bot's own chat")),
+                            .expect("text is a string")
+                            .contains("isn't available in a routine's run")),
                     "{results}"
                 );
                 break;
@@ -188,22 +188,52 @@ async fn rejected(path: &std::path::Path) {
         }
     })
     .await;
-    waited.unwrap();
+    waited.expect("eventually returned only once it was found");
+}
+
+/// A bot's chat in a group shares files as in its own chat: they land in the room, signed by the bot, quoting the
+/// message they answer, and the apps read them from there.
+#[tokio::test]
+async fn a_group_chat_shares_files_in_the_room() {
+    use base64::Engine as _;
+    let host = Host::start().await;
+    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/file_agent.py");
+    let created = host.call("createBot", json!({"name":"Member", "backend":"custom", "command":common::python_agent(&agent), "connectors":[], "notify":false})).await;
+    let bot = created["bot"]["id"].as_str().unwrap();
+    let cwd = common::folder(&host.home, "Member");
+    for name in ["binary.dat", ".hidden", "empty", "report.pdf"] {
+        std::fs::write(cwd.join(name), name).unwrap();
+    }
+    let group = host.call("createBot", json!({"name":"Group", "kind":"group", "members":[bot]})).await;
+    let group = group["bot"]["id"].as_str().unwrap();
+    host.call("send", json!({"botId":group,"text":"share-files in a reply"})).await;
+    let entries = ready(&host, group, 4).await;
+    let asked = entries.iter().find(|e| e["kind"] == "user").expect("the user's message");
+    let shared: Vec<&Value> = entries.iter().filter(|e| e["data"]["files"].is_array()).collect();
+    for entry in &shared {
+        assert_eq!(entry["data"]["author"], bot, "signed by the bot: {entry}");
+        assert_eq!(entry["data"]["replyTo"]["id"], asked["id"], "quotes the message it answers: {entry}");
+    }
+    let report = shared.iter().find(|e| e["data"]["files"][0]["name"] == "report.pdf").expect("report.pdf");
+    let read = host
+        .call("readFile", json!({"entryId":report["id"],"fileId":report["data"]["files"][0]["id"],"offset":0}))
+        .await;
+    let data = base64::engine::general_purpose::STANDARD.decode(read["data"].as_str().unwrap()).unwrap();
+    assert_eq!(read["size"], data.len(), "the apps read a room's file");
+    let own = host.call("history", json!({"botId":bot})).await;
+    assert!(
+        own["entries"].as_array().unwrap().iter().all(|entry| entry["data"]["files"].is_null()),
+        "not in its own chat"
+    );
 }
 
 #[tokio::test]
-async fn groups_routines_and_delegated_turns_cannot_publish_files() {
+async fn routine_runs_cannot_publish_files() {
     let host = Host::start().await;
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/file_agent.py");
-    let created = host.call("createBot", json!({"name":"Recipient", "backend":"custom", "cwd":host.home, "command":common::python_agent(&agent), "connectors":[], "notify":false})).await;
+    let created = host.call("createBot", json!({"name":"Recipient", "backend":"custom", "command":common::python_agent(&agent), "connectors":[], "notify":false})).await;
     let bot = created["bot"]["id"].as_str().unwrap();
-    let results_path = host.home.join("file-results.json");
-    let group = host.call("createBot", json!({"name":"Group", "kind":"group", "members":[bot]})).await;
-    host.call("send", json!({"botId":group["bot"]["id"],"text":"share-files"})).await;
-    rejected(&results_path).await;
-    host.call("stop", json!({"botId":group["bot"]["id"]})).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let _ = std::fs::remove_file(&results_path);
+    let results_path = common::folder(&host.home, "Recipient").join("file-results.json");
     let routine = host
         .call(
             "saveRoutine",
@@ -212,49 +242,42 @@ async fn groups_routines_and_delegated_turns_cannot_publish_files() {
         .await;
     host.call("runRoutine", json!({"botId":bot,"id":routine["routine"]["id"]})).await;
     rejected(&results_path).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    std::fs::remove_file(&results_path).unwrap();
-    let caller_dir = host.home.join("caller");
-    std::fs::create_dir_all(&caller_dir).unwrap();
-    let caller_agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
-    let caller = host.call("createBot", json!({"name":"Caller", "backend":"custom", "cwd":caller_dir, "command":common::python_agent(&caller_agent), "connectors":[], "notify":false})).await;
-    let caller = caller["bot"]["id"].as_str().unwrap();
-    host.call("send", json!({"botId":caller,"text":"warm up"})).await;
-    tokio::time::sleep(Duration::from_millis(800)).await;
-    host.call("send", json!({"botId":caller,"text":format!("DELEGATE {bot}")})).await;
-    rejected(&results_path).await;
-    let history = host.call("history", json!({"botId":bot})).await;
-    assert!(history["entries"].as_array().unwrap().iter().all(|entry| entry["data"]["files"].is_null()));
 }
 
 #[tokio::test]
 async fn a_voice_note_goes_inside_its_message() {
     let host = Host::start().await;
-    std::fs::write(host.home.join("note.m4a"), b"\0\0\0\x18ftypM4A voice").unwrap();
-    std::fs::write(host.home.join("report.pdf"), b"%PDF-example").unwrap();
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/file_agent.py");
-    let created = host.call("createBot", json!({"name":"Speaker", "backend":"custom", "cwd":host.home, "command":common::python_agent(&agent), "connectors":[], "notify":false})).await;
+    let created = host.call("createBot", json!({"name":"Speaker", "backend":"custom", "command":common::python_agent(&agent), "connectors":[], "notify":false})).await;
     let bot = created["bot"]["id"].as_str().unwrap();
-    host.call("send", json!({"botId":bot,"text":"spoken"})).await;
+    let cwd = common::folder(&host.home, "Speaker");
+    std::fs::write(cwd.join("note.m4a"), b"\0\0\0\x18ftypM4A voice").unwrap();
+    std::fs::write(cwd.join("report.pdf"), b"%PDF-example").unwrap();
+    let asked = host.call("send", json!({"botId":bot,"text":"spoken"})).await;
     let entries = spoken(&host, bot).await;
     let shared: Vec<_> = entries.iter().filter(|e| e["data"]["files"].is_array()).collect();
     assert_eq!(shared.len(), 1, "{entries:?}");
     let message = &shared[0]["data"];
     assert_eq!((message["text"].as_str(), message["voiceNote"].as_bool()), (Some("Here is the **plan**."), Some(true)));
     assert_eq!((&message["files"][0]["name"], &message["files"][0]["playsInChat"]), (&json!("note.m4a"), &json!(true)));
+    assert_eq!(message["replyTo"], json!({"id": asked["entry"]["id"], "author": "user", "text": "spoken"}));
     // The voice note's message is the turn's reply: what the agent wrote as its reply stays in the trace.
     assert!(entries.iter().all(|e| e["data"]["text"] != "The files are ready." || e["data"]["final"] != true));
 }
 
 /// The bot's history once its `spoken` turn settled: its voice message saved, the bot idle.
 async fn spoken(host: &Host, bot: &str) -> Vec<Value> {
-    let results = host.home.join("file-results.json");
+    let results = common::folder(&host.home, "Speaker").join("file-results.json");
     let waited = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let sync = common::snapshot(&host.base, &host.token).await;
-            let idle = sync["bots"].as_array().unwrap().iter().any(|b| b["id"] == bot && b["status"] == "idle");
+            let idle = sync["bots"]
+                .as_array()
+                .expect("bots is a list")
+                .iter()
+                .any(|b| b["id"] == bot && b["status"] == "idle");
             let history = host.call("history", json!({"botId": bot})).await;
-            let entries = history["entries"].as_array().unwrap();
+            let entries = history["entries"].as_array().expect("entries is a list");
             if idle && results.exists() && entries.iter().any(|e| e["data"]["voiceNote"] == true) {
                 return entries.clone();
             }
@@ -262,8 +285,8 @@ async fn spoken(host: &Host, bot: &str) -> Vec<Value> {
         }
     })
     .await;
-    let entries = waited.unwrap();
-    let results: Value = serde_json::from_slice(&std::fs::read(&results).unwrap()).unwrap();
+    let entries = waited.expect("eventually returned only once it was found");
+    let results: Value = serde_json::from_slice(&std::fs::read(&results).expect("read the file")).expect("valid JSON");
     assert_eq!(results[0]["content"][0]["text"], r#"{"sent":true}"#, "{results}");
     assert_eq!(results[1]["isError"], true, "only a voice note goes with a message: {results}");
     entries
@@ -274,11 +297,11 @@ async fn files_only_turns_finish_without_duplicate_text_and_input_uploads_still_
     use base64::Engine as _;
     let host = Host::start().await;
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/file_agent.py");
-    for name in ["binary.dat", ".hidden", "empty", "report.pdf"] {
-        std::fs::write(host.home.join(name), []).unwrap();
-    }
-    let created = host.call("createBot", json!({"name":"Files only", "backend":"custom", "cwd":host.home, "command":common::python_agent(&agent), "connectors":[], "notify":false})).await;
+    let created = host.call("createBot", json!({"name":"Files only", "backend":"custom", "command":common::python_agent(&agent), "connectors":[], "notify":false})).await;
     let bot = created["bot"]["id"].as_str().unwrap();
+    for name in ["binary.dat", ".hidden", "empty", "report.pdf"] {
+        std::fs::write(common::folder(&host.home, "Files only").join(name), []).unwrap();
+    }
     let upload_id = uuid::Uuid::new_v4().to_string();
     host.call(
         "upload",

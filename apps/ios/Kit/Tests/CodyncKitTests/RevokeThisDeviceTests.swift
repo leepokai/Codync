@@ -29,7 +29,7 @@ private final class DevicesStub: URLProtocol {
     @Test func signingOutDeletesOnlyThisDeviceOnTheTokenTakenBefore() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [DevicesStub.self]
-        let identity = DeviceIdentity(signing: .init(), push: .init())
+        let identity = DeviceIdentity(signing: .init(), push: try! .init())
         DevicesStub.state.withLock { $0 = (identity.publicKey, []) }
         let signedIn = OSAllocatedUnfairLock(initialState: true)
         let cloud = CloudClient(baseURL: URL(string: "https://cloud.test")!, identity: identity, session: URLSession(configuration: config)) {
@@ -48,7 +48,7 @@ private final class DevicesStub: URLProtocol {
     @Test func signingOutTellsTheAccountOnTheTokenTakenBefore() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [DevicesStub.self]
-        let identity = DeviceIdentity(signing: .init(), push: .init())
+        let identity = DeviceIdentity(signing: .init(), push: try! .init())
         DevicesStub.state.withLock { $0 = (identity.publicKey, []) }
         let signedIn = OSAllocatedUnfairLock(initialState: true)
         let cloud = CloudClient(baseURL: URL(string: "https://cloud.test")!, identity: identity, session: URLSession(configuration: config)) {

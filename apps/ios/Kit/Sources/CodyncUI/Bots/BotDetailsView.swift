@@ -2,7 +2,7 @@ import CodyncKit
 import SwiftUI
 
 /// The details sheet's pages, as on the desktop inspector.
-enum DetailsTab: Hashable {
+public enum DetailsTab: Hashable, Sendable {
     case details, computer, library, memory, settings
 }
 
@@ -15,33 +15,47 @@ struct DetailsRequest: Identifiable {
     /// Another bot's details than the chat's: a group member's, from its notice.
     var botId: String?
 
-    /// Where a bot's fallbacks are set (the chat's "Add a fallback"): the Agent card, on Settings.
-    static func fallbacks(of botId: String) -> DetailsRequest {
+    /// A bot's settings: its fallbacks and its sandbox (a failure notice's buttons).
+    static func settings(of botId: String) -> DetailsRequest {
         DetailsRequest(tab: .settings, botId: botId)
     }
 }
 
 /// A bot's details (Grok Bot's): who it is, then what it does (Details), its computer, library, memory and how it
-/// is set up (Settings).
+/// is set up (Settings). A Threads or Recent row pushes its task's thread chat (`ThreadChatView`) inside the sheet, with
+/// Back and the system's swipe back.
 /// Settings save as you edit.
 struct BotDetailsView: View {
     let botId: String
     let routineId: String?
-    /// Shows the card in the bot's chat that an item waits on; nil where the details aren't over that chat.
-    let openCard: ((WorkItem) -> Void)?
+    /// Shows the card in the bot's chat that a task waits on; nil where the details aren't over that chat.
+    let openCard: ((WorkTask) -> Void)?
     /// An artifact picked in the Library, for the chat's viewer.
     let openArtifact: (ArtifactTarget) -> Void
     @State var tab: DetailsTab
     @Environment(BotStore.self) private var model
     @Environment(\.dismissModal) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft: BotDraft?
     @State private var saveError: String?
     /// Off once the page closes: a save that fails after that shows over the app instead.
     @State private var presence = PagePresence()
     @State private var saving: Task<Void, Never>?
     @State private var template: EditorRequest?
+    /// The memory page's data and the section its tabs picked.
+    @State private var memory: MemoryStore?
+    @State private var memorySection: MemoryCard.Section = .bot
+    /// The task whose thread chat is pushed over the pages.
+    @State private var thread: WorkTask?
+    /// Where the pages' one scroll is, and the height of the avatar and name above the tabs: scrolled past it, the tabs
+    /// are pinned and the page has scrolled under them.
+    @State private var scroll = ScrollPosition(edge: .top)
+    @State private var identityHeight: CGFloat = 0
+    @State private var underTabs = false
+    /// Counts a blank sheet once it has stayed a moment (`detailsPageOutOfView`).
+    @State private var outOfView: Task<Void, Never>?
 
-    init(botId: String, request: DetailsRequest, openCard: ((WorkItem) -> Void)? = nil, openArtifact: @escaping (ArtifactTarget) -> Void) {
+    init(botId: String, request: DetailsRequest, openCard: ((WorkTask) -> Void)? = nil, openArtifact: @escaping (ArtifactTarget) -> Void) {
         self.botId = botId
         self.openCard = openCard
         self.openArtifact = openArtifact
@@ -52,22 +66,58 @@ struct BotDetailsView: View {
     private var bot: Bot? { model.bots[botId] }
 
     var body: some View {
+        // In the stack `.codyncSheet` gives it.
+        pages
+            .toolbar { actions }
+            .navigationBarTitleDisplayMode(.inline)
+            .showsSystemBar()
+            // The page scrolls under an opaque bar, so nothing shows between the corner buttons and the pinned tabs.
+            .toolbarBackground(Palette.background, for: .navigationBar)
+            .toolbarBackgroundVisibility(.visible, for: .navigationBar)
+            .navigationDestination(item: $thread) { ThreadChatView(botId: botId, task: $0, showsDetails: false) }
+        // What the computer refused here (a message to a thread, a row's action) shows over this sheet, not under it
+        // at the root, where the same error clears with this one.
+        .notice("Something went wrong", isPresented: Binding(
+            get: { model.lastError != nil }, set: { if !$0 { model.lastError = nil } }
+        ), message: model.lastError)
+    }
+
+    private var pages: some View {
         ScrollView {
-            VStack(spacing: 0) {
-                if let bot { identity(bot) }
-                TabChoice(selection: $tab, options: [(.details, "Details"), (.computer, "Computer")]
-                    + (model.hasLibrary ? [(.library, "Library")] : []) + [(.memory, "Memory"), (.settings, "Settings")])
-                    .padding(.top, 18)
-                page.padding(.top, 20)
-                    .environment(\.cardStyle, .outlined)
-                    .environment(\.noteLines, 2)
+            LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
+                if let bot {
+                    identity(bot).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { identityHeight = $0 }
+                }
+                Section {
+                    page.padding(.top, 12)
+                        .environment(\.cardStyle, .outlined)
+                        .environment(\.noteLines, 2)
+                } header: {
+                    // The tabs are pinned, so out of view the sheet is blank: its scroll sits past the page's end. The
+                    // frame between picking a page and the scroll back is blank too, so only one that stays counts.
+                    tabs.onScrollVisibilityChange(threshold: 0.01) { shown in
+                        outOfView?.cancel()
+                        guard !shown else { return }
+                        outOfView = Task {
+                            try? await Task.sleep(for: .seconds(1))
+                            if !Task.isCancelled { Analytics.shared.capture(.detailsPageOutOfView) }
+                        }
+                    }
+                }
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 24)
         }
+        .scrollPosition($scroll)
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > identityHeight } action: {
+            underTabs = $1
+        }
+        // The pages share one scroll: a page (or memory section) picked while the last one was scrolled far down
+        // starts at its own top, under the pinned tabs, not at the old offset past its end (a blank sheet until scrolled).
+        .onChange(of: tab) { toPageTop() }
+        .onChange(of: memorySection) { toPageTop() }
         .scrollDismissesKeyboard(.interactively)
         .background(Palette.background)
-        .overlay(alignment: .topTrailing) { actions }
         .tracked(.screenViewed(.botDetails))
         .task(id: botId) { draft = bot.map(BotDraft.init) }
         // A change made elsewhere (a bot that manages the team, another device) replaces each field not edited here.
@@ -80,31 +130,30 @@ struct BotDetailsView: View {
         .codyncSheet(item: $template) { BotTemplateView(draft: $0.draft) }
     }
 
-    private var actions: some View {
-        HStack(spacing: 8) {
-            if let bot {
-                cornerButton("Create template", "square.and.arrow.up") { template = EditorRequest(BotDraft(bot)) }
-            }
-            cornerButton("Close details", "xmark") { dismiss() }
-        }
-        .padding(.top, 14)
-        .padding(.trailing, 14)
+    private func toPageTop() {
+        if underTabs { scroll.scrollTo(y: identityHeight) }
     }
 
-    /// Grok Bot's corner buttons: the page color, ringed by a soft shadow.
-    private func cornerButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Palette.text)
-                .frame(width: 36, height: 36)
-                .background(Palette.background, in: Circle())
-                .shadow(color: .black.opacity(0.12), radius: 0.5)
-                .shadow(color: .black.opacity(0.04), radius: 2, y: 1)
+    /// The pages' tabs (and the memory page's own), pinned under the corner buttons while the page scrolls.
+    private var tabs: some View {
+        VStack(spacing: 6) {
+            TabChoice(selection: $tab, options: [(.details, "Details"), (.computer, "Computer")]
+                + (model.hasLibrary ? [(.library, "Library")] : []) + [(.memory, "Memory"), (.settings, "Settings")])
+            if tab == .memory { MemoryTabs(botId: botId, memory: memory, section: $memorySection) }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .help(title)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background(Palette.background)
+    }
+
+    /// The system bar's corner buttons: Close, and Create template for a bot.
+    @ToolbarContentBuilder private var actions: some ToolbarContent {
+        ModalCloseItem("Close details") { dismiss() }
+        if let bot {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(L10n.tr("Create template"), systemImage: "square.and.arrow.up") { template = EditorRequest(BotDraft(bot)) }
+            }
+        }
     }
 
     /// The bot's avatar and name, and what runs it.
@@ -131,7 +180,9 @@ struct BotDetailsView: View {
         switch tab {
         case .details:
             if let bot {
-                WorkTimeline(bot: bot, openCard: openCard) {
+                WorkTimeline(bot: bot, openCard: openCard, openThread: { thread = $0 }, openSettings: {
+                    withAnimation(Motion.reduced(Motion.morph, reduceMotion)) { tab = .settings }
+                }) {
                     RoutinesView(botId: botId, initialId: routineId)
                     if !bot.devServers.isEmpty { DevServersSection(bot: bot) }
                 }
@@ -141,7 +192,7 @@ struct BotDetailsView: View {
         case .library:
             LibraryView(botId: botId, openArtifact: openArtifact)
         case .memory:
-            MemoryCard(botId: botId)
+            MemoryCard(botId: botId, memory: $memory, section: $memorySection)
         case .settings:
             if let draft = Binding($draft) {
                 BotSettingsForm(draft: draft, error: saveError, scrolls: false, inDetails: true)
@@ -152,12 +203,15 @@ struct BotDetailsView: View {
     /// Saves a moment after the last change, like the desktop inspector.
     private func autosave(_ draft: BotDraft?) {
         saving?.cancel()
-        guard let draft, let bot, draft != BotDraft(bot), draft.isValid else { return }
+        guard let draft, let bot, draft.isValid else { return }
+        // Only what was edited since the page took the bot goes out, on top of the bot as the host has it by then: a
+        // draft that missed an agent change must not save the old agent back.
+        let loaded = BotDraft(bot)
         saving = Task {
             try? await Task.sleep(for: .milliseconds(600))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, let live = self.bot, let edits = draft.edits(from: loaded, onto: BotDraft(live)) else { return }
             do {
-                _ = try await model.save(draft.normalized)
+                _ = try await model.save(edits.normalized(saved: live))
                 saveError = nil
             } catch {
                 if presence.shown { saveError = error.localizedDescription } else { model.lastError = error.localizedDescription }

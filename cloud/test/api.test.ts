@@ -104,7 +104,7 @@ describe("basics", () => {
   it("errors carry a code and a requestId", async () => {
     const r = await call("GET", "/v1/nope");
     expect(r.status).toBe(404);
-    expect(r.body.error.code).toBe("notFound");
+    expect(r.body.error).toEqual({ code: "notFound", message: "no such route" });
     expect(typeof r.body.requestId).toBe("string");
   });
 });
@@ -313,6 +313,28 @@ describe("claims", () => {
     expect(r.body.computer.boxKey).toBe(ref.b64url(host.box.pub));
   });
 
+  it("registers and claims an X-Wing boxKey and an older host's 32-byte one, nothing else", async () => {
+    // Hosts from 2.58.1 send a 1216-byte X-Wing key; older ones a 32-byte X25519 key, which the cloud keeps serving.
+    for (const pub of [ref.boxKey().pub, ref.random(32)]) {
+      const u = await newUser();
+      const host = await newHost(ref.signKey(), { seed: ref.random(32), pub });
+      const r = await claim(u, host);
+      expect(r.status).toBe(200);
+      expect(ref.unb64url(r.body.computer.boxKey).length).toBe(pub.length);
+    }
+    for (const length of [0, 31, 33, 1215, 1217]) {
+      const r = await call("POST", "/v1/host/register", {
+        key: ref.signKey(),
+        body: { boxKey: ref.b64url(ref.random(length)), name: "Mac", platform: "macos", version: "2.58.1" },
+      });
+      expect(r.status).toBe(400);
+    }
+    const u = await newUser();
+    const host: TestHost = { sign: ref.signKey(), box: { seed: ref.random(32), pub: ref.random(64) }, cid: "", ver: 0 };
+    host.cid = ref.computerId(host.sign.pub);
+    expect((await claim(u, host)).status).toBe(400);
+  });
+
   it("rejects a bad signature, a wrong computerId, someone else's claim and a used claim", async () => {
     const u = await newUser();
     const other = await newUser("o");
@@ -519,7 +541,7 @@ describe("revocation reaches the relay", () => {
     await grantAccess(u, host);
     expect((await call("POST", "/v1/host/unclaim", { key: host.sign, body: {} })).status).toBe(200);
     const state = await call("GET", "/v1/host/state", { key: host.sign });
-    expect(state.body).toEqual({ owner: null, grants: [], requests: [], signedOutDevices: [] });
+    expect(state.body).toEqual({ owner: null, grants: [], requests: [], signedOutDevices: [], assistants: [] });
     expect((await call("GET", "/v1/computers", { token: u.token })).body.computers).toEqual([]);
   });
 
@@ -536,6 +558,30 @@ describe("revocation reaches the relay", () => {
 });
 
 describe("Clerk webhook", () => {
+  it.each([["1", false], [undefined, true]])("with FORGET_DELETED_EMAIL=%s, a deleted account's email is kept: %s", async (FORGET_DELETED_EMAIL, kept) => {
+    const u = await newUser();
+    const cloud = { ...env, FORGET_DELETED_EMAIL };
+    const email = async () => (await env.DB.prepare("SELECT email FROM accounts WHERE user_id = ?").bind(u.userId).first<{ email: string | null }>())?.email;
+    const address = await email();
+    expect(address).toBeTruthy();
+    const remove = async () => {
+      const id = `msg_${crypto.randomUUID()}`;
+      const now = new Date();
+      const body = JSON.stringify({ type: "user.deleted", data: { id: u.userId } });
+      const headers = { "svix-id": id, "svix-timestamp": String(Math.floor(now.getTime() / 1000)), "svix-signature": new Webhook(env.CLERK_WEBHOOK_SECRET!).sign(id, now, body) };
+      return worker.fetch(new Request("https://cloud.test/v1/webhooks/clerk", { method: "POST", body, headers }), cloud, {} as ExecutionContext);
+    };
+    const after = kept ? address : null;
+    expect((await remove()).status).toBe(200);
+    expect(await email()).toBe(after);
+    // Its session token, with the email in it, still verifies until it expires.
+    const me = await worker.fetch(new Request("https://cloud.test/v1/me", { headers: { Authorization: `Bearer ${u.token}` } }), cloud, {} as ExecutionContext);
+    expect(await me.json()).toMatchObject({ error: { code: "accountDeleted" } });
+    expect(await email()).toBe(after);
+    // Clerk sending the deletion again changes nothing.
+    expect((await remove()).status).toBe(200);
+    expect(await email()).toBe(after);
+  });
 
   it("revokes access before failed R2 cleanup and retries the retained ownership", async () => {
     const u = await newUser();
@@ -576,7 +622,7 @@ describe("Clerk webhook", () => {
     const id = `msg_${ref.b64url(ref.random(8))}`;
     expect((await deliverClerk(id, { type: "user.deleted", data: { id: u.userId } })).status).toBe(200);
     expect((await call("GET", "/v1/me", { token: u.token })).body.error.code).toBe("accountDeleted");
-    expect((await call("GET", "/v1/host/state", { key: host.sign })).body).toEqual({ owner: null, grants: [], requests: [], signedOutDevices: [] });
+    expect((await call("GET", "/v1/host/state", { key: host.sign })).body).toEqual({ owner: null, grants: [], requests: [], signedOutDevices: [], assistants: [] });
     expect((await deliverClerk(id, { type: "user.deleted", data: { id: u.userId } })).status).toBe(200);
     const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM processed_events WHERE event_id = ?").bind(id).first<{ n: number }>();
     expect(n?.n).toBe(1);

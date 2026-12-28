@@ -1,0 +1,58 @@
+# A bot waiting on an approval card keeps its row's amber Needs you dot until it's answered (#366): opening the chat
+# and Mark as read leave it there. Both phones, already paired to the isolated dev host, in English.
+# Env: HOST_PORT, HOST_TOKEN and FAKE_AGENT (absolute path to host/tests/fake_agent.py). No production endpoint or clearState.
+#   node tools/maestro-run.mjs --tags permission   (passes -e FAKE_AGENT="$PWD/host/tests/fake_agent.py")
+appId: com.pokai.Codync.ios.dev
+tags:
+  - permission
+onFlowComplete:
+  - runScript:
+      file: waiting-approval.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: waiting-approval.js
+- runFlow: subflows/bot-list.yaml
+# The card arrives while the bot list is on screen: the row counts it.
+- runScript:
+    file: waiting-approval.js
+    env:
+      SEND: "true"
+- extendedWaitUntil:
+    visible: ".*Needs approval.*"
+    timeout: 60000
+- runFlow:
+    file: subflows/bot-needs-you.yaml
+    env:
+      BOT: "${output.bot.name}"
+# Opened and left unanswered, the card still waits.
+- tapOn: "${output.bot.name}.*"
+- extendedWaitUntil:
+    visible: "Edit a.txt"
+    timeout: 20000
+- runFlow: subflows/bot-list.yaml
+- runFlow:
+    file: subflows/bot-needs-you.yaml
+    env:
+      BOT: "${output.bot.name}"
+# Mark as read leaves it counted too.
+- longPressOn: "${output.bot.name}.*"
+- tapOn: "Mark as read"
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/bot-needs-you.yaml
+    env:
+      BOT: "${output.bot.name}"
+# Answered, with the reply read in its open chat, it leaves the badge.
+- tapOn: "${output.bot.name}.*"
+- tapOn: "Reject"
+- assertNotVisible: "Allow"
+- assertVisible: "Reject"
+- extendedWaitUntil:
+    visible: "Done: .*"
+    timeout: 20000
+- runFlow: subflows/bot-list.yaml
+- runFlow:
+    file: subflows/bot-needs-you-gone.yaml
+    env:
+      BOT: "${output.bot.name}"

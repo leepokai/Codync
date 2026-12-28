@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use super::{After, App, Bot, Dir, Entry, Focus, Kind, Msg, Overlay, Status, merge_toggles};
+use super::{After, App, Bot, BotWork, Dir, Entry, Focus, Kind, Msg, Overlay, merge_toggles};
 
 /// An entry the mirror doesn't hold, below the floor its bot's loaded chat had when this
 /// connection began: `seq` grows with insertion, so it predates the window and only arrived because
@@ -13,11 +13,53 @@ fn outside_window(floor: Option<i64>, held: bool, e: &Entry) -> bool {
     !held && floor.is_some_and(|f| e.seq < f)
 }
 
+#[derive(PartialEq, Eq)]
+struct WorkScopeKey<'a> {
+    id: &'a str,
+    thread: Option<&'a str>,
+    is_plan: bool,
+    talk: bool,
+    started_by: Option<&'a str>,
+    permissions: Option<(&'a str, Option<&'a str>)>,
+}
+
+fn thread_agent_key(b: &Bot) -> Option<(&str, Option<&str>, Option<&str>)> {
+    b.thread_agent.as_ref().map(|a| (a.backend.as_str(), a.login_profile.as_deref(), a.command.as_deref()))
+}
+
+fn work_scope_keys(b: &Bot) -> impl Iterator<Item = WorkScopeKey<'_>> {
+    b.work.iter().map(|t| WorkScopeKey {
+        id: t.id.as_str(),
+        thread: t.thread.as_deref(),
+        is_plan: t.is_plan(),
+        talk: t.talk,
+        started_by: t.started_by.as_deref(),
+        permissions: t.permissions.as_ref().map(|p| (p.agent.as_str(), p.login_profile.as_deref())),
+    })
+}
+
+/// Whether a `"bot"` event changes something that gates bot- or thread-scoped permission modes (such as Turbo),
+/// so routine activity/status/unread updates never drop an already-loaded Turbo choice in an open editor.
+fn bot_scoped_eligibility_changed(old: &Bot, new: &Bot) -> bool {
+    old.backend != new.backend
+        || old.login_profile != new.login_profile
+        || old.group != new.group
+        || old.offered_to_network != new.offered_to_network
+        || old.reachable_by_assistants != new.reachable_by_assistants
+        || thread_agent_key(old) != thread_agent_key(new)
+        || old.work.len() != new.work.len()
+        || !work_scope_keys(old).eq(work_scope_keys(new))
+}
+
 impl App {
     pub fn on_msg(&mut self, m: Msg) {
         match m {
             Msg::Online(on) => {
                 self.online = on;
+                if !on {
+                    // The next connection may reach another host: nothing goes by this one's version.
+                    self.host_version.clear();
+                }
                 if !on && self.error.is_none() && self.bots.is_empty() {
                     // Say why instead of spinning on "Connecting…".
                     self.call("hello", json!({}), After::Hello);
@@ -37,11 +79,19 @@ impl App {
             Msg::Connected { since } => {
                 self.stream_since = since;
                 self.floors.clear();
-                // A task's entries aren't in the catch-up: the open transcripts ask for what they missed.
-                self.reload_task_details();
+                self.reload_workflows();
             }
-            Msg::Event(v) => self.on_event(&v),
-            Msg::Reply(after, r) => self.on_reply(after, r),
+            // Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0.
+            Msg::Event(mut v) => {
+                crate::tui::net::old_host::incoming(&mut v);
+                self.on_event(&v);
+            }
+            Msg::Reply(after, mut r) => {
+                if let Ok(v) = &mut r {
+                    crate::tui::net::old_host::incoming(v);
+                }
+                self.on_reply(after, r);
+            }
             Msg::FileDownload { id, status, done } => {
                 if self.download.as_ref().is_some_and(|job| job.id == id) {
                     self.flash(&status.unwrap_or_else(|error| format!("Download failed: {error}")));
@@ -59,13 +109,34 @@ impl App {
             Some("hello") => {
                 self.snapshot_floors();
                 self.network = v["network"].clone();
+                self.setups_changed(&v["agentSetups"], false);
+                self.workflows = v["workflows"].as_bool().unwrap_or(false);
                 if !v["usage"].is_null() {
                     self.usage = v["usage"].clone();
                 }
             }
+            // Not a rev event. An open workflow page loads again; every other screen ignores it.
+            Some("workflow") => self.on_workflow_event(v),
             Some("usage") => self.usage = v["usage"].clone(),
+            // Live only, as a desktop app gets it: what the host would push.
+            Some("alert") => self.on_alert(&v["alert"]),
+            // Not a rev event: a model list the computer read again.
+            Some("models") => {
+                if let Some(backend) = v["backend"].as_str() {
+                    self.keep_models(Self::model_key(backend, v["loginProfile"].as_str()), &v["models"]);
+                }
+            }
             Some("screen") => self.screen = v["screen"].clone(),
-            Some("network") => self.network_changed(&v["network"]),
+            Some("network") => {
+                self.scoped_modes.clear();
+                self.network_changed(&v["network"]);
+                self.refresh_open_scoped_modes(None);
+            }
+            Some("agentSetups") => {
+                self.scoped_modes.clear();
+                self.setups_changed(&v["setups"], true);
+                self.refresh_open_scoped_modes(None);
+            }
             Some("cloud") => self.cloud = v["cloud"].clone(),
             Some("name") => {
                 if let Some(name) = v["name"].as_str() {
@@ -73,6 +144,11 @@ impl App {
                 }
             }
             Some("autoOrder") => self.auto_order = v["enabled"].as_bool(),
+            Some("autoResend") => self.auto_resend = v["enabled"].as_bool(),
+            Some("threadKeepDays") => {
+                self.thread_keep_days = super::thread_keep::days(&v["days"]);
+                self.relist_older();
+            }
             Some("pairingRequests") => self.pairing_requests_changed(v),
             Some("bot") => {
                 self.upsert_bot(&v["bot"]);
@@ -80,7 +156,9 @@ impl App {
                 self.memory_moved(&v["bot"]);
             }
             Some("artifact") => self.artifact_changed(&v["artifact"]),
-            Some("taskEntry") => self.task_entries.keep(v["task"].as_str(), &v["entry"]),
+            // Not a rev event: a bot's other computers changed, which its open Computer page lists again.
+            Some("botComputers") => self.bot_computers_changed(v["botId"].as_str().unwrap_or_default()),
+            Some("threadEntry") => self.thread_entries.keep(v["thread"].as_str(), &v["entry"]),
             Some("entry") => {
                 if let Some((bot, e)) = Entry::parse(&v["entry"])
                     && !self.outside_window(&bot, &e)
@@ -92,7 +170,6 @@ impl App {
                             self.reload_details(&bot);
                         }
                     }
-                    self.kofi_reply(&bot, &e);
                     self.entries.entry(bot).or_default().insert(e.seq, e);
                 }
             }
@@ -123,13 +200,16 @@ impl App {
     fn upsert_bot(&mut self, v: &Value) {
         let Some(id) = v["id"].as_str() else { return };
         if v["deleted"].as_bool().unwrap_or(false) {
+            self.invalidate_scoped_modes_for(id);
             if let Some(gone) = self.bots.remove(id) {
-                self.tasks_ended(&gone.work, &[]);
+                self.threads_ended(&gone.work, &[]);
             }
             self.entries.remove(id);
             self.floors.remove(id);
             self.drafts.remove(id);
             self.files.remove(id);
+            self.uploaded.remove(id);
+            self.recalled_text.remove(id);
             if self.selected.as_deref() == Some(id) {
                 self.close_find();
                 self.selected = None;
@@ -145,22 +225,28 @@ impl App {
         if self.bots.get(&new.id).is_none_or(|old| old.unread != new.unread) {
             self.reading.remove(&new.id);
         }
+        for task in &new.work {
+            let before = self.bots.get(&new.id).and_then(|old| old.work.iter().find(|t| t.id == task.id));
+            if let Some(thread) = &task.thread
+                && before.is_none_or(|old| old.dot != task.dot)
+            {
+                self.reading.remove(thread);
+            }
+        }
         let old = self.bots.insert(new.id.clone(), new.clone());
+        if old.as_ref().is_none_or(|old| bot_scoped_eligibility_changed(old, &new)) {
+            if let Some(old) = &old {
+                for thread in old.work.iter().filter_map(|t| t.thread.as_deref()) {
+                    self.scoped_modes.retain(|(id, ..), _| id != thread);
+                }
+            }
+            self.invalidate_scoped_modes_for(&new.id);
+            self.refresh_open_scoped_modes(Some(&new.id));
+        }
         let Some(old) = old else { return };
-        self.tasks_ended(&old.work, &new.work);
-        self.keep_details_cursor(&new.id, (&old.work, old.max_agents));
-        let watching = self.selected.as_deref() == Some(new.id.as_str()) && self.chat_visible() && self.term_focused;
-        // A member's turn in a group is the group's: it alone says done / needs you.
-        if !new.notify || watching || old.away().is_some() || new.away().is_some() {
-            return;
-        }
-        if new.status == Status::NeedsInput && old.status != Status::NeedsInput {
-            self.toast(format!("{} needs you", new.name), true);
-        } else if old.status == Status::Working && new.status == Status::Idle {
-            self.toast(format!("{} is done", new.name), false);
-        } else if old.status != Status::Error && new.status == Status::Error {
-            self.toast(format!("{} hit an error", new.name), true);
-        }
+        self.threads_ended(&old.work, &new.work);
+        self.follow_threads(&new.id);
+        self.keep_details_cursor(&new.id, BotWork::of(Some(&old)));
     }
 
     fn on_reply(&mut self, after: After, r: Result<Value, String>) {
@@ -187,23 +273,42 @@ impl App {
             self.network_reply(n, r);
             return;
         }
+        if let After::Mcp(m) = after {
+            self.mcp_reply(m, r);
+            return;
+        }
         if let After::UsageOrder(to) = after {
             self.usage_order_answered(to, r);
+            return;
+        }
+        if let After::ProjectSettings { bot, before } = after {
+            self.project_settings_answered(&bot, before, r);
             return;
         }
         if matches!(after, After::Pairing | After::Cloud | After::PairingRequests | After::PairingDecided) {
             self.pair_reply(&after, r);
             return;
         }
+        if matches!(after, After::SandboxSaved | After::SandboxItem(..)) {
+            self.sandbox_saving = false;
+        }
         let v = match r {
             Ok(v) => v,
             Err(e) => {
                 match after {
                     After::Hello => self.error = Some(e),
-                    After::Tracked => {}
+                    After::Recalled(to) => {
+                        if let Some(id) = to["entryId"].as_str() {
+                            self.answering.remove(id);
+                        }
+                        self.flash(&e);
+                    }
+                    After::Tracked | After::ThreadPr { .. } => {}
                     After::History(id) => {
                         self.history_busy.remove(&id);
                     }
+                    // A background receipt: it is retried, not shown.
+                    After::Read(id) => self.read_failed(id),
                     After::Saved => match self.overlays.last_mut() {
                         Some(Overlay::Form(f)) => {
                             f.saving = false;
@@ -227,18 +332,29 @@ impl App {
                             p.busy = false;
                         }
                     }
+                    After::SandboxItem(field, typed) => {
+                        self.sandbox_item_refused(field, &typed);
+                        self.flash(&e);
+                    }
                     _ => self.flash(&e),
                 }
                 return;
             }
         };
         match after {
+            After::ThreadPr { thread, asked } => self.thread_pr_answered(&thread, asked, &v),
+            After::Rewound(bot) => self.rewound(&bot, &v),
+            After::Recalled(to) => self.recalled(&to, &v),
+            After::BotSandbox | After::SandboxSaved | After::SandboxItem(..) => self.sandbox_answered(&v),
             After::Nothing
+            | After::Read(_)
             | After::Tracked
             | After::Answered(_)
             | After::Sheet(_)
             | After::Network(_)
+            | After::Mcp(_)
             | After::UsageOrder(_)
+            | After::ProjectSettings { .. }
             | After::Sent(_)
             | After::Connection(_, _)
             | After::Pairing
@@ -252,6 +368,7 @@ impl App {
             }
             After::Hello => {
                 self.custom_icons = v["icons"].is_object();
+                self.sandbox_gaps = serde_json::from_value(v["sandbox"]["gaps"].clone()).unwrap_or_default();
                 self.mismatch = crate::compat::check(env!("CARGO_PKG_VERSION"), crate::compat::MIN_HOST, &v);
                 v["name"].as_str().unwrap_or("computer").clone_into(&mut self.host);
                 v["version"].as_str().unwrap_or_default().clone_into(&mut self.host_version);
@@ -259,15 +376,41 @@ impl App {
                 self.backends = v["backends"].as_array().cloned().unwrap_or_default();
                 self.analytics_hello(&v);
                 self.auto_order = v["autoOrder"].as_bool();
+                self.auto_resend = v["autoResend"].as_bool();
+                self.thread_keep_days = super::thread_keep::days(&v["threadKeepDays"]);
+                self.workflows = v["workflows"].as_bool().unwrap_or(false);
+                self.credentials_reset = v["credentialsReset"].as_bool().unwrap_or(false);
+                self.routine_folder = v["routineFolder"].as_bool().unwrap_or(false);
+                self.projects = v["projects"].as_bool().unwrap_or(false);
+                self.worktree_fill = v["worktreeFill"] == true;
+                self.unlimited_threads = v["unlimitedThreads"] == true;
+                self.threads_limit = v["maxThreadsLimit"].as_u64().and_then(|n| u8::try_from(n).ok()).unwrap_or(6);
+                self.rename_threads = v["renameThreads"] == true;
+                self.plan_threads = v["planThreads"] == true;
+                self.notification_levels = v["notificationLevels"] == true;
+                self.thread_options = v["threadOptions"] == true;
+                self.keeps_work = v["keepsWork"] == true;
                 self.screen = v["screen"].clone();
+                // A thread's entries aren't in a connection's catch-up: the open transcripts ask for what they
+                // missed, now that the host's version says which name `threadEntries` goes by.
+                self.reload_thread_details();
             }
             After::Analytics => self.analytics_set(&v),
             After::AutoOrder => self.auto_order_set(&v),
+            After::AutoResend => self.auto_resend_set(&v),
+            After::ThreadKeep => self.thread_keep_set(&v),
+            After::CredentialsReset => {
+                self.backends = v["backends"].as_array().cloned().unwrap_or_default();
+                self.flash("Saved credentials reset. Enter them again where you use them.");
+            }
             After::Backends => {
                 self.backends = v["backends"].as_array().cloned().unwrap_or_default();
                 self.flash("Agents refreshed");
             }
             After::Update => match v["state"]["availableVersion"].as_str() {
+                Some(version) if self.keeps_work => self.flash(&format!(
+                    "Version {version} is available: run codync-host update. Bots and threads won't be interrupted."
+                )),
                 Some(version) => self.flash(&format!("Version {version} is available: run codync-host update")),
                 None => self.flash("The host is up to date."),
             },
@@ -379,6 +522,8 @@ impl App {
                 {
                     self.drafts.remove(key);
                     self.files.remove(key);
+                    self.uploaded.remove(key);
+                    self.recalled_text.remove(key);
                     self.pasted.remove(key);
                 }
                 self.sends.remove(key);
@@ -387,7 +532,7 @@ impl App {
                 }
                 // The stream may already hold a newer copy (its delivery status).
                 if let Some((bot, e)) = Entry::parse(&value["entry"]) {
-                    self.kofi_sent(&bot, &e);
+                    super::kofi::sent();
                     self.entries.entry(bot).or_default().entry(e.seq).or_insert(e);
                 }
                 self.flash("Sent");
@@ -401,6 +546,7 @@ impl App {
 mod tests {
     use super::super::{Editor, FIELDS, Field, PendingSend, test_app};
     use super::*;
+    use crate::analytics::reported::LevelPick;
 
     fn entry_event(seq: i64) -> Value {
         json!({"type": "entry", "entry": {"botId": "a", "id": format!("e{seq}"), "seq": seq, "turn": seq,
@@ -414,6 +560,19 @@ mod tests {
     fn connect(app: &mut App, since: i64) {
         app.on_msg(Msg::Connected { since });
         app.on_event(&json!({"type": "hello"}));
+    }
+
+    #[test]
+    fn an_alert_event_toasts_only_at_a_level_that_sounds_for_it() {
+        let mut app = test_app();
+        let alert = json!({"type": "alert", "alert": {"botId": "z", "kind": "done", "title": "Builder",
+            "body": "Done.", "rings": ["all", "important"]}});
+        app.notification_level = LevelPick::Needed;
+        app.on_event(&alert);
+        assert!(app.toasts.is_empty());
+        app.notification_level = LevelPick::All;
+        app.on_event(&alert);
+        assert_eq!(app.toasts.len(), 1);
     }
 
     #[test]
@@ -449,6 +608,39 @@ mod tests {
         connect(&mut app, 0);
         app.on_event(&entry_event(1));
         assert_eq!(seqs(&app), [1, 2, 4, 7, 9], "each connection replaces the floors");
+    }
+
+    #[test]
+    fn a_model_list_the_computer_read_again_replaces_the_one_shown() {
+        let mut app = test_app();
+        let key = App::model_key("codex", None);
+        app.keep_models(key.clone(), &json!({"models": [{"id": "old", "name": "Old"}], "fastMode": true}));
+        app.on_event(&json!({"type": "models", "backend": "codex", "loginProfile": null,
+            "models": {"models": [{"id": "new", "name": "New"}]}}));
+        let ids: Vec<_> = app
+            .models_for("codex", None)
+            .and_then(Option::as_ref)
+            .into_iter()
+            .flatten()
+            .map(|m| m.id.clone())
+            .collect();
+        assert_eq!(ids, ["new"]);
+        assert!(!app.has_fast_mode("codex", None), "Fast mode goes with the list that dropped it");
+        app.on_event(&json!({"type": "models", "loginProfile": null, "models": {"models": []}}));
+        assert!(app.models_for("codex", None).is_some(), "an event without its agent is passed over");
+    }
+
+    #[test]
+    fn a_model_of_an_agent_with_several_providers_is_named_with_its_own() {
+        let mut app = test_app();
+        app.keep_models(
+            App::model_key("opencode", None),
+            &json!({"models": [{"id": "plain", "name": "Plain"}, {"id": "or/gpt", "name": "OpenRouter / GPT-5.4",
+                "group": {"name": "OpenRouter", "model": "GPT-5.4", "label": "GPT-5.4"}}]}),
+        );
+        let names: Vec<_> =
+            app.models_for("opencode", None).and_then(Option::as_ref).into_iter().flatten().map(|m| &m.name).collect();
+        assert_eq!(names, ["Plain", "GPT-5.4 · OpenRouter"]);
     }
 
     #[test]
@@ -506,7 +698,7 @@ mod tests {
         let mut app = test_app();
         app.upsert_bot(&json!({"id":"b", "fastMode":true}));
         assert!(app.bots["b"].fast_mode);
-        assert!(FIELDS.contains(&Field::Fast));
+        assert!(FIELDS.contains(&Field::Fast(crate::tui::app::Scope::Chat)));
     }
 
     #[test]
@@ -519,5 +711,13 @@ mod tests {
         assert!(app.bots["b"].fast_refusal().is_some_and(|why| why.contains("requires extra usage")));
         app.upsert_bot(&json!({"id":"g", "kind":"group", "fastModeSupport":"offered"}));
         assert!(!app.bots["g"].fast_shown());
+    }
+
+    #[tokio::test]
+    async fn a_dropped_connection_forgets_the_hosts_version() {
+        let mut app = test_app();
+        app.host_version = "2.50.1".into();
+        app.on_msg(Msg::Online(false));
+        assert!(app.host_version.is_empty(), "the host that answers next may be another build");
     }
 }

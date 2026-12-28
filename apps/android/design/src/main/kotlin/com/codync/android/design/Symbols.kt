@@ -6,6 +6,7 @@ import androidx.annotation.DrawableRes
 /** The drawable for an SF Symbol name the iOS app uses, or null when Android has none. */
 @DrawableRes fun symbolRes(name: String): Int? = when (name) {
     "app" -> R.drawable.sf_app
+    "app.dashed" -> R.drawable.sf_app_dashed
     "arrow.clockwise" -> R.drawable.sf_arrow_clockwise
     "arrow.counterclockwise" -> R.drawable.sf_arrow_counterclockwise
     "arrow.down" -> R.drawable.sf_arrow_down
@@ -20,7 +21,9 @@ import androidx.annotation.DrawableRes
     "arrow.right.doc.on.clipboard" -> R.drawable.sf_arrow_right_doc_on_clipboard
     "arrow.right.to.line" -> R.drawable.sf_arrow_right_to_line
     "arrow.triangle.2.circlepath" -> R.drawable.sf_arrow_triangle_2_circlepath
+    "arrow.triangle.2.circlepath.camera" -> R.drawable.sf_arrow_triangle_2_circlepath_camera
     "arrow.triangle.branch" -> R.drawable.sf_arrow_triangle_branch
+    "arrow.triangle.pull" -> R.drawable.sf_arrow_triangle_pull
     "arrow.turn.down.right" -> R.drawable.sf_arrow_turn_down_right
     "arrow.turn.right.up" -> R.drawable.sf_arrow_turn_right_up
     "arrow.up" -> R.drawable.sf_arrow_up
@@ -33,6 +36,8 @@ import androidx.annotation.DrawableRes
     "battery.75percent" -> R.drawable.sf_battery_75percent
     "bell" -> R.drawable.sf_bell
     "bolt" -> R.drawable.sf_bolt
+    "bolt.badge.automatic" -> R.drawable.sf_bolt_badge_automatic
+    "bolt.slash" -> R.drawable.sf_bolt_slash
     "book.fill" -> R.drawable.sf_book_fill
     "book.pages" -> R.drawable.sf_book_pages
     "books.vertical" -> R.drawable.sf_books_vertical
@@ -40,16 +45,19 @@ import androidx.annotation.DrawableRes
     "bubble.left.and.bubble.right" -> R.drawable.sf_bubble_left_and_bubble_right
     "bubble.left.and.bubble.right.fill" -> R.drawable.sf_bubble_left_and_bubble_right_fill
     "calendar" -> R.drawable.sf_calendar
+    "camera" -> R.drawable.sf_camera
     "camera.fill" -> R.drawable.sf_camera_fill
     "character.cursor.ibeam" -> R.drawable.sf_character_cursor_ibeam
     "chart.bar" -> R.drawable.sf_chart_bar
     "chart.bar.doc.horizontal" -> R.drawable.sf_chart_bar_doc_horizontal
+    "chart.bar.fill" -> R.drawable.sf_chart_bar_fill
     "checklist" -> R.drawable.sf_checklist
     "checkmark" -> R.drawable.sf_checkmark
     "checkmark.circle" -> R.drawable.sf_checkmark_circle
     "checkmark.circle.fill" -> R.drawable.sf_checkmark_circle_fill
     "checkmark.message" -> R.drawable.sf_checkmark_message
     "checkmark.seal" -> R.drawable.sf_checkmark_seal
+    "checkmark.shield" -> R.drawable.sf_checkmark_shield
     "chevron.down" -> R.drawable.sf_chevron_down
     "chevron.left" -> R.drawable.sf_chevron_left
     "chevron.right" -> R.drawable.sf_chevron_right
@@ -82,12 +90,15 @@ import androidx.annotation.DrawableRes
     "envelope.fill" -> R.drawable.sf_envelope_fill
     "escape" -> R.drawable.sf_escape
     "exclamationmark" -> R.drawable.sf_exclamationmark
+    "exclamationmark.bubble.fill" -> R.drawable.sf_exclamationmark_bubble_fill
     "exclamationmark.circle" -> R.drawable.sf_exclamationmark_circle
     "exclamationmark.circle.fill" -> R.drawable.sf_exclamationmark_circle_fill
+    "exclamationmark.shield" -> R.drawable.sf_exclamationmark_shield
     "exclamationmark.triangle" -> R.drawable.sf_exclamationmark_triangle
     "exclamationmark.triangle.fill" -> R.drawable.sf_exclamationmark_triangle_fill
     "eye" -> R.drawable.sf_eye
     "eye.slash" -> R.drawable.sf_eye_slash
+    "face.smiling" -> R.drawable.sf_face_smiling
     "figure.run" -> R.drawable.sf_figure_run
     "film" -> R.drawable.sf_film
     "folder" -> R.drawable.sf_folder
@@ -108,10 +119,14 @@ import androidx.annotation.DrawableRes
     "keyboard.chevron.compact.down" -> R.drawable.sf_keyboard_chevron_compact_down
     "laptopcomputer" -> R.drawable.sf_laptopcomputer
     "line.3.horizontal" -> R.drawable.sf_line_3_horizontal
+    "line.3.horizontal.decrease" -> R.drawable.sf_line_3_horizontal_decrease
+    "line.3.horizontal.decrease.circle.fill" -> R.drawable.sf_line_3_horizontal_decrease_circle_fill
     "list.bullet" -> R.drawable.sf_list_bullet
+    "list.bullet.clipboard" -> R.drawable.sf_list_bullet_clipboard
     "list.bullet.rectangle" -> R.drawable.sf_list_bullet_rectangle
     "lock.display" -> R.drawable.sf_lock_display
     "lock.fill" -> R.drawable.sf_lock_fill
+    "lock.open" -> R.drawable.sf_lock_open
     "lock.rectangle" -> R.drawable.sf_lock_rectangle
     "lock.shield" -> R.drawable.sf_lock_shield
     "lock.slash" -> R.drawable.sf_lock_slash
@@ -156,16 +171,21 @@ import androidx.annotation.DrawableRes
     "plus.rectangle.on.rectangle" -> R.drawable.sf_plus_rectangle_on_rectangle
     "point.3.connected.trianglepath.dotted" -> R.drawable.sf_point_3_connected_trianglepath_dotted
     "power" -> R.drawable.sf_power
+    "puzzlepiece.extension" -> R.drawable.sf_puzzlepiece_extension
     "qrcode" -> R.drawable.sf_qrcode
     "qrcode.viewfinder" -> R.drawable.sf_qrcode_viewfinder
+    "questionmark.circle" -> R.drawable.sf_questionmark_circle
     "rectangle.and.hand.point.up.left" -> R.drawable.sf_rectangle_and_hand_point_up_left
     "rectangle.portrait.and.arrow.right" -> R.drawable.sf_rectangle_portrait_and_arrow_right
     "rectangle.stack.fill" -> R.drawable.sf_rectangle_stack_fill
     "return" -> R.drawable.sf_return
     "rotate.right" -> R.drawable.sf_rotate_right
     "safari" -> R.drawable.sf_safari
+    "server.rack" -> R.drawable.sf_server_rack
+    "shield" -> R.drawable.sf_shield
     "shift" -> R.drawable.sf_shift
     "shippingbox" -> R.drawable.sf_shippingbox
+    "sidebar.right" -> R.drawable.sf_sidebar_right
     "slider.horizontal.3" -> R.drawable.sf_slider_horizontal_3
     "square.and.arrow.down" -> R.drawable.sf_square_and_arrow_down
     "square.and.arrow.up" -> R.drawable.sf_square_and_arrow_up
@@ -181,7 +201,6 @@ import androidx.annotation.DrawableRes
     "text.bubble" -> R.drawable.sf_text_bubble
     "trash" -> R.drawable.sf_trash
     "tray" -> R.drawable.sf_tray
-    "tray.full" -> R.drawable.sf_tray_full
     "waveform" -> R.drawable.sf_waveform
     "wifi" -> R.drawable.sf_wifi
     "wifi.exclamationmark" -> R.drawable.sf_wifi_exclamationmark

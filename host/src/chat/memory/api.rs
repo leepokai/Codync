@@ -1,10 +1,10 @@
-//! The apps' memory methods: the two layers' `MEMORY.md` as facts, the notes, the dream log and Claude Code's own
-//! notes, read-only. The user changes memory by telling the bot.
+//! The apps' memory methods: how full the two layers' `MEMORY.md` are, the notes, the dream log and Claude Code's
+//! own notes (the apps read each file with `memoryFile`); the user's own edits (`edit_api`) and bringing in Claude Code's memory (`claude_import`).
 
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::{Result, anyhow, bail};
-use codync_mem::files::{self as mf, Author, Fact, MAIN};
+use codync_mem::files::{self as mf, MAIN};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -24,6 +24,13 @@ fn dispatch(hub: &Hub, method: &str, b: &Value) -> Result<Value> {
     match method {
         "memory" => view(hub, &bot(hub, str_arg(b, "botId")?)?),
         "memoryFile" => super::file_api::detail(hub, &bot(hub, str_arg(b, "botId")?)?, b),
+        "saveMemoryFile" | "renameMemoryFile" | "deleteMemoryFile" | "restoreMemoryFile" => {
+            let cfg = bot(hub, str_arg(b, "botId")?)?;
+            super::files::scan(hub, &cfg);
+            super::edit_api::call(hub, &cfg, method, b)
+        }
+        "memoryImportSources" => Ok(super::claude_import::sources(hub, &bot(hub, str_arg(b, "botId")?)?)),
+        "importMemory" => super::claude_import::import(hub, &bot(hub, str_arg(b, "botId")?)?, b),
         _ => bail!("unknown method: {method}"),
     }
 }
@@ -32,14 +39,8 @@ fn view(hub: &Hub, cfg: &BotConfig) -> Result<Value> {
     super::files::scan(hub, cfg);
     let bot = cfg.id.as_str();
     let layer = |layer: Option<&str>| -> Result<Value> {
-        let (facts, content) = hub
-            .store
-            .memory_read(|c| Ok((mf::facts_of(c, layer)?, mf::current(c, layer, MAIN)?.unwrap_or_default())))?;
-        // The same fact twice is one memory to the apps, which key memories by id.
-        let mut seen = std::collections::HashSet::new();
-        let entries: Vec<Value> =
-            facts.iter().filter(|fact| seen.insert(mf::fact_id(&fact.text))).map(|fact| entry(layer, fact)).collect();
-        Ok(json!({"entries": entries, "used": codync_mem::tokens::estimate(&content), "cap": mf::cap(layer)}))
+        let content = hub.store.memory_read(|c| mf::current(c, layer, MAIN))?.unwrap_or_default();
+        Ok(json!({"used": codync_mem::tokens::estimate(&content), "cap": mf::cap(layer)}))
     };
     Ok(json!({
         "shared": super::shared(cfg),
@@ -47,32 +48,10 @@ fn view(hub: &Hub, cfg: &BotConfig) -> Result<Value> {
         "bot": layer(Some(bot))?,
         "files": super::file_api::listing(hub, cfg)?,
         "dreams": hub.store.memory_read(|c| codync_mem::dream::recent(c, bot, DREAMS_SHOWN))?,
+        "dreamFailure": super::dream::failure(&hub.store, bot),
         "projectMemory": project_memory(cfg),
         "memoryRev": hub.store.memory_rev(),
     }))
-}
-
-/// A fact as the apps show a memory: who wrote it and where it was learned. One the user changed in the file
-/// themselves (outside Codync) is theirs.
-fn entry(layer: Option<&str>, fact: &Fact) -> Value {
-    let author = match fact.author {
-        Author::User | Author::Computer => "user",
-        Author::Bot => "bot",
-        Author::Dream => "dream",
-        Author::Imported => "imported",
-    };
-    json!({
-        "id": mf::fact_id(&fact.text),
-        "bot": layer,
-        "state": "active",
-        "text": fact.text,
-        "author": author,
-        "authorBot": fact.author_bot,
-        "pinned": false,
-        "evidence": fact.message.iter().collect::<Vec<_>>(),
-        "createdAt": fact.at,
-        "updatedAt": fact.at,
-    })
 }
 
 /// Claude Code's own memory of the bot's folder (`~/.claude/projects/<folder>/memory/MEMORY.md`), where the user
@@ -82,9 +61,7 @@ fn project_memory(cfg: &BotConfig) -> Value {
     if cfg.backend != "claude" || !crate::agent::own_memory::kept(cfg) {
         return Value::Null;
     }
-    let folder: String = cfg.cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-    let Some(path) = dirs::home_dir().map(|home| home.join(".claude/projects").join(folder).join("memory/MEMORY.md"))
-    else {
+    let Some(path) = super::claude_import::memory_folder(&cfg.cwd).map(|dir| dir.join(MAIN)) else {
         return Value::Null;
     };
     let read = std::fs::File::open(&path).and_then(|file| {
@@ -96,7 +73,7 @@ fn project_memory(cfg: &BotConfig) -> Value {
         Ok(text) => json!({"path": path.to_string_lossy(), "text": text}),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({"path": path.to_string_lossy(), "text": ""}),
         Err(error) => {
-            tracing::warn!(%error, "couldn't read Claude Code's memory");
+            tracing::warn!(error = format!("{error:#}"), "couldn't read Claude Code's memory");
             Value::Null
         }
     }

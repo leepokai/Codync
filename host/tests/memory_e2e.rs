@@ -2,11 +2,6 @@
 //! (what it may change outside the user's own turn, and forgetting in it), dreaming, and how the instructions
 //! holding memory reach each kind of harness.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-#[allow(dead_code)]
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::{
@@ -14,8 +9,16 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn texts(layer: &Value) -> Vec<String> {
-    layer["entries"].as_array().unwrap().iter().map(|e| e["text"].as_str().unwrap().to_owned()).collect()
+/// The lines of a layer's MEMORY.md as the host last recorded it, without headings and list markers.
+async fn texts(host: &Host, bot: &str, shared: bool) -> Vec<String> {
+    let detail = host.call("memoryFile", json!({"botId": bot, "file": "MEMORY.md", "shared": shared})).await;
+    detail["versions"][0]["content"]
+        .as_str()
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|l| l.trim_start_matches("- ").to_owned())
+        .collect()
 }
 
 /// `count` MEMORY.md lines of `width` CJK characters each, told apart by a number.
@@ -28,27 +31,8 @@ async fn moves_old_memory_into_files_once() {
     let mut host = Host::start().await;
     let a = host.bot("Memory A", "auto").await;
     let b = host.bot("Memory B", "auto").await;
-    let (legacy, engram) =
-        (host.home.join("bots").join(&a).join("memory"), host.home.join("bots").join(&b).join("engram"));
     host.restart(|home| {
-        // Markdown from before Engram for A; an Engram database for B.
-        std::fs::create_dir_all(legacy.join("log")).unwrap();
-        std::fs::write(legacy.join("profile.md"), "- (2026-01-01) 偏好繁體中文\n- (2026-01-02) Lives in Taipei\n")
-            .unwrap();
-        std::fs::write(legacy.join("log/2026-02.md"), "- (2026-02-02) Shipped Codync\n").unwrap();
-        std::fs::create_dir_all(&engram).unwrap();
-        let db = rusqlite::Connection::open(engram.join("engram.db")).unwrap();
-        db.execute_batch(
-            "CREATE TABLE observations (id INTEGER PRIMARY KEY, content TEXT, scope TEXT, pinned INTEGER,
-                created_at TEXT, type TEXT, deleted_at TEXT);
-             INSERT INTO observations (content, scope, pinned, created_at, type, deleted_at) VALUES
-                ('Has a daughter named Mei', 'personal', 1, '2026-03-01 10:00:00', 'learning', NULL),
-                ('[note] Uses vim keybindings', 'project', 0, '2026-03-02 10:00:00', 'discovery', NULL),
-                ('A forgotten fact', 'personal', 0, '2026-03-03 10:00:00', 'learning', '2026-03-04 10:00:00'),
-                ('What one session did', 'project', 0, '2026-03-05 10:00:00', 'session_summary', NULL);",
-        )
-        .unwrap();
-        // And the memory entries of 2.18 to 2.20, as an older host left them.
+        // The memory entries of 2.18 to 2.20, as an older host left them.
         let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
         db.execute_batch(&format!(
             "CREATE TABLE memory_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, bot TEXT, state TEXT NOT NULL,
@@ -65,25 +49,19 @@ async fn moves_old_memory_into_files_once() {
     })
     .await;
 
-    let view = host.memory(&a).await;
-    assert_eq!(texts(&view["bot"]), ["Lives in Taipei", "偏好繁體中文", "Shipped Codync"]);
-    assert_eq!(view["bot"]["entries"][0]["author"], "imported");
-    assert!(!legacy.exists(), "the old files go once moved");
-    assert_eq!(view["shared"], true, "a bot in its own workspace uses the shared layer");
-    assert_eq!(texts(&view["yours"]), ["Time zone is Asia/Taipei"]);
-    assert_eq!(view["yours"]["entries"][0]["author"], "user");
+    assert_eq!(texts(&host, &a, false).await, Vec::<String>::new());
+    assert_eq!(host.memory(&a).await["shared"], true, "a bot uses the shared layer unless the user turned it off");
+    assert_eq!(texts(&host, &a, true).await, ["Time zone is Asia/Taipei"]);
 
-    let view = host.memory(&b).await;
-    assert_eq!(texts(&view["bot"]), ["Reviews PRs on Fridays", "Has a daughter named Mei", "Uses vim keybindings"]);
-    let moved = &view["bot"]["entries"][0];
-    assert_eq!((&moved["author"], &moved["evidence"]), (&json!("dream"), &json!(["msg-1"])), "who wrote it moves too");
+    assert_eq!(texts(&host, &b, false).await, ["Reviews PRs on Fridays"]);
+    let found = host.tool(&b, "search_memory", json!({"query": "Fridays"})).await;
+    assert_eq!(found["results"][0]["source"], "msg-1", "where it was learned moves too: {found}");
     let earlier = std::fs::read_to_string(host.memory_folder(Some(&b)).join("earlier.md")).unwrap();
     assert!(earlier.contains("- Worked at Acme"), "archived entries stay searchable in a note: {earlier}");
-    assert!(!engram.exists());
 
     host.restart(|_| {}).await;
-    assert_eq!(texts(&host.memory(&a).await["bot"]).len(), 3, "nothing moves twice");
-    assert_eq!(texts(&host.memory(&b).await["bot"]).len(), 3);
+    assert_eq!(texts(&host, &a, true).await.len(), 1, "nothing moves twice");
+    assert_eq!(texts(&host, &b, false).await.len(), 1);
 }
 
 #[tokio::test]
@@ -95,19 +73,26 @@ async fn a_bot_keeps_its_memory_and_only_the_users_own_turn_changes_it() {
     let saved =
         host.tool(&auto, "edit_memory", json!({"file": "MEMORY.md", "append": "- Prefers short replies"})).await;
     assert_eq!(saved["status"], "saved");
-    let memory = host.memory(&auto).await;
-    assert_eq!(texts(&memory["bot"]), ["Prefers short replies"]);
-    assert_eq!(memory["bot"]["entries"][0]["author"], "bot");
+    assert_eq!(texts(&host, &auto, false).await, ["Prefers short replies"]);
     let history = host.call("history", json!({"botId": auto})).await;
     assert!(history["entries"].as_array().unwrap().is_empty(), "{history}");
     let change = json!({"file": "MEMORY.md", "old": "short", "new": "long"});
     let refused = host.tool_refused(&auto, "edit_memory", change).await;
-    assert!(refused.contains("Only in a turn the user started"), "{refused}");
+    assert!(refused.contains("Only in your own chat with the user can memory lose or change a line"), "{refused}");
     let secret = json!({"file": "MEMORY.md", "append": "- The Wi-Fi password is hunter22"});
-    assert!(host.tool_refused(&auto, "edit_memory", secret).await.contains("never stored"));
+    let refused = host.tool_refused(&auto, "edit_memory", secret).await;
+    assert!(refused.contains("looks like a secret (password)") && !refused.contains("hunter22"), "{refused}");
+    // Put together here, so the repository's own gitleaks hook doesn't flag this file.
+    let pat = format!("{}{}", "ghp_", "R8xK2mP9qL4vN7wT3yH6jB1cF5dG0sA2eZ8u");
+    let github = json!({"file": "MEMORY.md", "append": format!("- CI token {pat}")});
+    let refused = host.tool_refused(&auto, "edit_memory", github).await;
+    assert!(refused.contains("looks like a secret (github-pat)") && !refused.contains(&pat), "{refused}");
+    // Words about secrets hold none: they save.
+    let plain = json!({"file": "MEMORY.md", "append": "- API key renewal is due on 2027-01-15"});
+    assert_eq!(host.tool(&auto, "edit_memory", plain).await["status"], "saved");
     assert_eq!(
         host.tool(&auto, "read_memory", json!({"file": "MEMORY.md"})).await["content"],
-        "- Prefers short replies\n"
+        "- Prefers short replies\n- API key renewal is due on 2027-01-15\n"
     );
     let found = host.tool(&auto, "search_memory", json!({"query": "short"})).await;
     assert_eq!(found["results"][0]["file"], "MEMORY.md");
@@ -126,18 +111,17 @@ async fn a_bot_keeps_its_memory_and_only_the_users_own_turn_changes_it() {
 
     // In a turn the user started (the agent waits on an approval mid-turn), the bot changes and forgets lines.
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fake_agent.py");
-    let bot = json!({"name": "Asked", "backend": "custom", "command": common::python_agent(&agent), "connectors": [], "notify": false, "permission": "ask"});
+    let bot = json!({"name": "Asked", "backend": "custom", "command": common::python_agent(&agent), "connectors": [], "notify": false});
     let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
     host.write_memory(Some(&bot), "MEMORY.md", "- Has two cats\n- Likes tea\n");
     host.call("send", json!({"botId": bot, "text": "I quit tea, and forget my cats", "clientNonce": "asked-1"})).await;
     let card = wait(&host, &bot, |e| e["kind"] == "permission").await;
     let edit = json!({"file": "MEMORY.md", "content": "- Likes green tea\n"});
     assert_eq!(host.tool(&bot, "edit_memory", edit).await["status"], "saved");
-    let view = host.memory(&bot).await;
-    assert_eq!(texts(&view["bot"]), ["Likes green tea"]);
-    assert_eq!(view["bot"]["entries"][0]["author"], "bot");
-    assert_eq!(view["bot"]["entries"][0]["evidence"].as_array().unwrap().len(), 1, "learned from that message");
-    // There MEMORY.md may pass its cap: what the user asks to remember is never turned away for space.
+    assert_eq!(texts(&host, &bot, false).await, ["Likes green tea"]);
+    let found = host.tool(&bot, "search_memory", json!({"query": "green tea"})).await;
+    assert!(found["results"][0]["source"].is_string(), "learned from that message: {found}");
+    // MEMORY.md may pass its recommended size: a write is never turned away for space.
     let over = json!({"file": "MEMORY.md", "shared": true, "content": filler(5, 99)});
     assert_eq!(host.tool(&bot, "edit_memory", over).await["status"], "saved");
 
@@ -158,9 +142,11 @@ async fn a_bot_keeps_its_memory_and_only_the_users_own_turn_changes_it() {
     let refused = host.tool_refused(&bot, "edit_memory", back).await;
     assert!(refused.contains("had this forgotten"), "{refused}");
 
-    // Outside it, a MEMORY.md past its cap takes nothing more: that goes in a note until dreaming tidies it.
+    // Outside it too, a MEMORY.md past its size takes the line, with a warning to move detail into notes.
     let movie = json!({"file": "MEMORY.md", "shared": true, "append": "- Favourite film is Spirited Away"});
-    assert!(host.tool_refused(&bot, "edit_memory", movie).await.contains("has no room"));
+    let saved = host.tool(&bot, "edit_memory", movie).await;
+    assert_eq!((&saved["status"], &saved["warnings"]), (&json!("saved"), &json!(["full"])), "{saved}");
+    assert!(saved["note"].as_str().unwrap().contains("move detail into notes"), "{saved}");
     let film = "---\ndescription: Films the user loves\n---\n- Spirited Away\n";
     let note = json!({"file": "films/favourites.md", "shared": true, "content": film});
     assert_eq!(host.tool(&bot, "edit_memory", note).await["status"], "saved");
@@ -171,7 +157,7 @@ async fn wait(host: &Host, bot: &str, matches: impl Fn(&Value) -> bool) -> Value
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let history = host.call("history", json!({"botId": bot})).await;
-        if let Some(entry) = history["entries"].as_array().unwrap().iter().find(|e| matches(e)) {
+        if let Some(entry) = history["entries"].as_array().expect("entries is a list").iter().find(|e| matches(e)) {
             return entry.clone();
         }
         assert!(Instant::now() < deadline, "no such entry: {history}");
@@ -211,18 +197,22 @@ async fn dreaming_keeps_only_what_the_user_typed() {
     host.call("newSession", json!({"botId": bot})).await;
     let view = loop {
         let view = host.memory(&bot).await;
-        if view["dreams"][0]["files"].as_array().is_some_and(|f| !f.is_empty()) {
+        // Waits for its added lines, logged with MEMORY.md's origins, not its files: the note is logged before MEMORY.md
+        // is written (#375).
+        if view["dreams"][0]["added"].as_array().is_some_and(|a| !a.is_empty()) {
             break view;
         }
         assert!(Instant::now() < deadline, "dreaming didn't run: {view}");
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
-    assert_eq!(texts(&view["bot"]), ["Prefers concise Traditional Chinese explanations"]);
-    let entry = &view["bot"]["entries"][0];
-    assert_eq!(entry["author"], "dream");
-    assert_eq!(entry["evidence"], json!([message]), "it cites the message it learned from");
+    assert_eq!(texts(&host, &bot, false).await, ["Prefers concise Traditional Chinese explanations"]);
     assert!(!view.to_string().contains("durian"), "pasted text isn't the user's own words");
+    let main = std::fs::read_to_string(host.memory_folder(Some(&bot)).join("MEMORY.md")).unwrap();
+    assert_eq!(main, "## General\n- Prefers concise Traditional Chinese explanations\n");
     assert_eq!(view["dreams"][0]["added"][0]["text"], "Prefers concise Traditional Chinese explanations");
+    // The review's session is deleted, or it would show in the harness's own history (Codex, ChatGPT: #346).
+    let log = std::fs::read_to_string(host.home.join("background/dreams.log")).unwrap();
+    assert!(log.contains("dream\ndeleted "), "{log}");
 
     // The bot can go from a memory to the message it came from, and page back through the chat.
     let found = host.tool(&bot, "search_memory", json!({"query": "concise"})).await;
@@ -249,6 +239,30 @@ async fn dreaming_keeps_only_what_the_user_typed() {
             .await
             .contains("unknown method")
     );
+}
+
+#[tokio::test]
+async fn a_failed_dream_still_deletes_its_session() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Failing", "memory_agent.py", "failing").await;
+    host.reply(&bot, "Please always explain things to me concisely in Traditional Chinese.").await;
+    host.call("newSession", json!({"botId": bot})).await;
+    let log = host.home.join("background/dreams.log");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !std::fs::read_to_string(&log).unwrap_or_default().contains("dream\ndeleted ") {
+        assert!(Instant::now() < deadline, "the failed dream's session wasn't deleted");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    // The memory view tells the failure, with its error, until a run succeeds (#772).
+    loop {
+        let failure = host.memory(&bot).await["dreamFailure"].clone();
+        if failure["failures"].as_u64() >= Some(1) {
+            assert!(failure["error"].as_str().is_some_and(|e| !e.is_empty()), "{failure}");
+            break;
+        }
+        assert!(Instant::now() < deadline, "the memory view shows no failure: {failure}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
 
 #[tokio::test]
@@ -317,14 +331,15 @@ async fn instructions_reach_every_harness_and_survive_compaction() {
     assert_eq!(new["systemPrompt"]["mode"], "append");
     let system = new["systemPrompt"]["content"][0]["text"].as_str().unwrap();
     assert!(system.contains("Standard") && system.contains("Allergic to peanuts"), "{system}");
-    assert!(!host.prompts(&standard)[0].contains("<bot-profile>"));
+    assert!(!host.prompts(&standard)[0].contains("<bot_profile>"));
     // A change reaches the session as a note on its next message; the opening stays as it was.
     host.write_memory(Some(&standard), "MEMORY.md", "- Allergic to peanuts\n- Plays the piano\n");
     host.reply(&standard, "again").await;
     host.reply(&standard, "and again").await;
     let prompts = host.prompts(&standard);
-    assert!(prompts[1].starts_with("<memory_update>") && prompts[1].contains("Plays the piano"), "{}", prompts[1]);
-    assert!(!prompts[2].contains("<memory_update>"), "told once");
+    assert!(prompts[1].starts_with("<warm_patch kind=\"memory\">\nMemory updated: your MEMORY.md."), "{}", prompts[1]);
+    assert!(!prompts[1].contains("Plays the piano"), "named, not sent: {}", prompts[1]);
+    assert!(!prompts[2].contains("<warm_patch kind=\"memory\">"), "told once");
     assert_eq!(host.requests(&standard, "session/new").len(), 1);
 
     // Others get it in the first message, and again once after the agent reports a compaction.
@@ -335,10 +350,10 @@ async fn instructions_reach_every_harness_and_survive_compaction() {
     host.reply(&reporting, "later").await;
     assert!(host.requests(&reporting, "session/new")[0]["params"].get("systemPrompt").is_none());
     let prompts = host.prompts(&reporting);
-    assert!(prompts[0].contains("<bot-profile>") && !prompts[0].contains(profile_again), "{}", prompts[0]);
-    assert!(!prompts[1].contains("<bot-profile>"));
-    assert!(prompts[2].contains("<bot-profile>") && prompts[2].contains(profile_again), "{}", prompts[2]);
-    assert!(!prompts[3].contains("<bot-profile>"), "only once");
+    assert!(prompts[0].contains("<bot_profile>") && !prompts[0].contains(profile_again), "{}", prompts[0]);
+    assert!(!prompts[1].contains("<bot_profile>"));
+    assert!(prompts[2].contains("<bot_profile>") && prompts[2].contains(profile_again), "{}", prompts[2]);
+    assert!(!prompts[3].contains("<bot_profile>"), "only once");
 
     // An agent that doesn't report compactions shows them as its context use halving.
     let silent = host.fixture_bot("Silent", "instructions_agent.py", "silent").await;
@@ -348,8 +363,34 @@ async fn instructions_reach_every_harness_and_survive_compaction() {
     host.reply(&silent, "USAGE 9000").await;
     host.reply(&silent, "after").await;
     let prompts = host.prompts(&silent);
-    assert!(!prompts[2].contains("<bot-profile>"), "a small fall isn't a compaction");
+    assert!(!prompts[2].contains("<bot_profile>"), "a small fall isn't a compaction");
     assert!(prompts[4].contains(profile_again), "{}", prompts[4]);
+}
+
+/// An agent stopped while idle takes its session up again with the instructions it had then: what the session heard
+/// since (a memory change, a new name) isn't told again each time.
+#[tokio::test]
+async fn a_session_taken_up_again_isnt_told_again_what_it_heard() {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Reopens", "instructions_agent.py", "claude").await;
+    host.reply(&bot, "hello").await;
+    host.write_memory(Some(&bot), "MEMORY.md", "- Plays the piano\n");
+    host.call("updateBot", json!({"id": bot, "name": "Reopens Again"})).await;
+    host.reply(&bot, "again").await;
+    let loads = host.requests(&bot, "session/load").len();
+    for _ in 0..2 {
+        host.restart(|_| {}).await;
+        host.reply(&bot, "after").await;
+    }
+    assert!(host.requests(&bot, "session/load").len() >= loads + 2, "each restart took the session up again");
+    let prompts = host.prompts(&bot);
+    let told = |what: &str| prompts.iter().filter(|p| p.contains(what)).count();
+    assert!(
+        prompts[1].contains("Memory updated: your MEMORY.md.") && prompts[1].contains("Reopens Again"),
+        "{prompts:?}"
+    );
+    assert_eq!(told("<warm_patch kind=\"memory\">"), 1, "{prompts:?}");
+    assert_eq!(told("<warm_patch kind=\"profile\">"), 1, "{prompts:?}");
 }
 
 /// A first prompt that failed may never have reached the agent: its retry (even after a host restart) still
@@ -369,7 +410,7 @@ async fn retry_after_failed_first_prompt(restart: bool) {
     host.reply(&bot, "second").await;
     let prompts = host.prompts(&bot);
     assert_eq!(prompts.len(), 2, "{prompts:?}");
-    assert!(prompts[0].contains("<bot-profile>") && prompts[1].contains("<bot-profile>"), "{prompts:?}");
+    assert!(prompts[0].contains("<bot_profile>") && prompts[1].contains("<bot_profile>"), "{prompts:?}");
 }
 
 #[tokio::test]

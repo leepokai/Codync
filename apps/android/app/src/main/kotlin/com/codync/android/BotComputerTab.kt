@@ -41,12 +41,14 @@ import com.codync.android.core.Bot
 import com.codync.android.core.LinkState
 import com.codync.android.core.ScreenSize
 import com.codync.android.core.ScreenViewport
+import com.codync.android.core.computerUseImpossible
+import com.codync.android.core.computerUseNote
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 
 /**
  * The computer the bot lives on (iOS `BotComputerTab`): how it's connected, a view-only look at its screen once tapped (tap
- * the live picture to open the screen) and whether the bot may use it.
+ * the live picture to open the screen) and whether the bot may use it; then the other computers it may work on.
  */
 @Composable internal fun BotComputerTab(bot: Bot, state: AppState, store: AppStore, uses: Boolean, online: Boolean, change: (Boolean) -> Unit) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.BotComputer))
@@ -63,11 +65,11 @@ import com.kyant.shapes.RoundedRectangle
         state.screen?.let { screen ->
             CardSection {
                 row {
-                    SwitchRow("Use the computer", if (screen.controlReady) null else "On that computer, open Codync → Settings → Computer access to set it up first.",
-                        uses, change, enabled = online)
+                    SwitchRow("Use the computer", screen.computerUseNote(translator()), uses, change, enabled = online && (uses || !screen.computerUseImpossible))
                 }
             }
         }
+        OtherComputersSection(bot, state, store)
     }
 }
 
@@ -102,7 +104,7 @@ import com.kyant.shapes.RoundedRectangle
     }
     PauseWhenIdle(session, AnalyticsScreen.BotComputer) { prompt = ScreenPrompt.Paused }
     val live = session?.phase == ScreenSession.Phase.Live
-    val agent = screen?.agentBot?.let { id -> state.bots.firstOrNull { it.id == id } }
+    val agent = screen?.agentShown(state.bots)
     val label = tr("Open the screen")
     CompositionLocalProvider(LocalDark provides true) {
         BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedRectangle(12.dp)).background(Color.Black)
@@ -126,7 +128,7 @@ import com.kyant.shapes.RoundedRectangle
             PlayNotice(prompt.takeIf { available }, compact = true) { prompt = null }
             AnimatedVisibility(live && agent != null, Modifier.align(Alignment.TopStart).padding(8.dp),
                 enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-                AgentAtScreen(agent?.name.orEmpty())
+                AgentAtScreen(agent.orEmpty())
             }
             AnimatedVisibility(live, Modifier.align(Alignment.BottomEnd).padding(8.dp), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
                 Box(Modifier.size(28.dp).clip(CircleShape).background(SCRIM), contentAlignment = Alignment.Center) {

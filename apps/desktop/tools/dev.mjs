@@ -5,20 +5,25 @@
 // Codync Dev from a worktree, --sandbox runs a sandbox from the main checkout, --name <name> runs
 // the sandbox of that name, --cloud lets the sandbox use the dev cloud, --local-cloud gives it its own
 // local cloud (the default on a branch that changes cloud/: local-cloud.mjs), --cdp opens the
-// DevTools protocol on the sandbox port + 10000 and gives the host the stand-in agent CLIs,
-// --onboarding shows the welcome flow (a sandbox starts past it), --list shows every sandbox,
-// --prune deletes the ones whose worktree is gone (and their Clerk test accounts and iPhone
-// simulators).
+// DevTools protocol on the sandbox port + 10000, gives the host the stand-in agent CLIs and keeps
+// the app's windows off the screen (--headed shows them), --onboarding shows the welcome flow (a
+// sandbox starts past it), --list shows every sandbox (and Clerk test accounts no sandbox here owns),
+// --prune first cleans up merged worktrees, what removals cut short left, what removed worktrees left running and
+// the test devices no session holds (tools/cleanup-dev-leftovers.py), then deletes the sandboxes whose worktree is gone
+// with their Clerk test accounts and iPhone simulators, then those ownerless accounts, and exits 1 unless every
+// account is gone (prune.mjs).
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
-import { basename, delimiter, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { deleteTestAccount, mintTicket, secretKey } from './dev-account.mjs'
+import { deleteTestAccount, deleteUser, listUsers, mintTicket, thisComputer } from './dev-account.mjs'
+import { pruneOrphanAccounts, pruneSandboxes, worktreeGone } from './prune.mjs'
 import { changesCloud, sandboxCloud } from './local-cloud.mjs'
+import { avdExists, avdName, deleteAvd, serialOf } from '../../../tools/android-emulator.mjs'
 import { SANDBOX_PREFIX, sandboxCloudMode, sandboxName, sandboxPorts, sandboxSimulator } from '../src/shared/dev-sandbox.ts'
 
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -27,13 +32,15 @@ const windows = process.platform === 'win32'
 const { values: flags } = parseArgs({
   options: {
     shared: { type: 'boolean' }, sandbox: { type: 'boolean' }, name: { type: 'string' },
-    cloud: { type: 'boolean' }, 'local-cloud': { type: 'boolean' }, onboarding: { type: 'boolean' }, cdp: { type: 'boolean' }, list: { type: 'boolean' }, prune: { type: 'boolean' },
+    cloud: { type: 'boolean' }, 'local-cloud': { type: 'boolean' }, onboarding: { type: 'boolean' }, cdp: { type: 'boolean' }, headed: { type: 'boolean' }, list: { type: 'boolean' }, prune: { type: 'boolean' },
   },
 })
 
-/** The environment for the host and the app: the Clerk secret key stays in this script, since the host hands its environment to every agent it runs. */
+/** The environment for the host and the app: the Clerk secret key stays in this script, since the host hands its
+ *  environment to every agent it runs. So does the login profile mark of an agent this was started from
+ *  (`CODYNC_AGENT_ACCOUNT`): passed on, the sandbox's agents on their default login would take it for a profile's. */
 function childEnv() {
-  const { CODYNC_CLERK_SECRET_KEY: _key, ...env } = process.env
+  const { CODYNC_CLERK_SECRET_KEY: _key, CODYNC_AGENT_ACCOUNT: _profile, ...env } = process.env
   return env
 }
 
@@ -67,7 +74,7 @@ const isFree = async (port) => (await bindable(port)) && !(await answers(port))
 
 async function firstFreePort() {
   for (const port of sandboxPorts(sandboxes().map((s) => s.port))) if (await isFree(port)) return port
-  return fail('Every sandbox port (19300-19399) is taken. Delete old sandboxes: npm run dev -- --prune')
+  return fail('Every sandbox port (19300-19399) is taken. Delete old sandboxes: npm run dev -- --prune (it needs CODYNC_CLERK_SECRET_KEY; without it delete the ~/.codync-dev-<name> folders and their Codync <name> simulators by hand)')
 }
 
 /** The host this worktree's code builds (or `CODYNC_HOST_BIN`), compiled for Codync Dev. */
@@ -108,14 +115,14 @@ function sandboxSimulators(name) {
   return Object.values(JSON.parse(simctl('list', 'devices', '--json')).devices).flat().filter((d) => d.name === sandboxSimulator(name))
 }
 
-/** Deletes the sandbox's iPhone simulators; true when there were any. Async, so a failure reaches the prune step's `.catch`. */
+/** Deletes the sandbox's iPhone simulators and Android emulator; true when there were any. Async, so a failure reaches the prune step's `.catch`. */
 async function deleteSimulators(name) {
   const mine = sandboxSimulators(name)
   for (const { udid, state } of mine) {
     if (state !== 'Shutdown') simctl('shutdown', udid)
     simctl('delete', udid)
   }
-  return mine.length > 0
+  return (await deleteAvd(avdName(name))) || mine.length > 0
 }
 
 /** The sandbox's simulator once it exists (its udid is what `phone-account --ios` takes), else the command that creates it, to run once: simctl allows two of a name. */
@@ -129,34 +136,45 @@ function simulatorHint(name) {
   return `xcrun simctl create "${sandboxSimulator(name)}" "iPhone 17"`
 }
 
-/** For a prune step's `.catch`: the error, saying what stays. */
-const notDeleted = (what) => (e) => {
-  throw new Error(`${what} wasn't deleted (${e.message})`)
+/** The sandbox's Android emulator once it runs (its serial is what `phone-account --android` takes), else the command that boots it, making it first. */
+function emulatorHint(name) {
+  const avd = avdName(name)
+  const serial = serialOf(avd)
+  if (serial) return `"${avd}" ${serial}`
+  return `node tools/android-emulator.mjs start ${name}${avdExists(avd) ? '' : '  (makes "' + avd + '" first)'}`
 }
 
+/** --list shows every sandbox and the Clerk test accounts no sandbox here owns; --prune stops what removed worktrees left running, deletes the sandboxes whose worktree is gone, then those accounts, and exits 1 when anything stayed. */
 async function listAndPrune() {
-  for (const s of sandboxes()) {
-    const running = await answers(s.port)
-    const gone = !existsSync(s.worktree)
-    if (flags.prune && gone && !running) {
-      let account = false
-      let simulator = false
-      try {
-        account = await deleteTestAccount(s.name).catch(notDeleted('its Clerk test account'))
-        simulator = await deleteSimulators(s.name).catch(notDeleted('its simulator'))
-      } catch (e) {
-        // The sandbox folder is how a later --prune finds the account and the simulator again.
-        console.error(`Kept the sandbox ${s.name}: ${e.message}. Fix that, then run --prune again.`)
-        continue
-      }
-      rmSync(s.home, { recursive: true, force: true })
-      const extras = [account && 'its Clerk test account', simulator && `its simulator "${sandboxSimulator(s.name)}"`].filter(Boolean)
-      console.log(`Deleted the sandbox ${s.name} (${s.home})${extras.map((e) => ` and ${e}`).join('')}`)
-      if (!account && !secretKey()) console.log(`  Without CODYNC_CLERK_SECRET_KEY its Clerk test account stays; delete ${s.name}'s sandbox-*+clerk_test user in the Clerk dashboard.`)
-    } else if (flags.list) {
-      console.log(`${s.name.padEnd(28)} ${String(s.port).padEnd(6)} ${(running ? 'running' : 'stopped').padEnd(8)} ${s.worktree}${gone ? ' (gone)' : ''}`)
-    }
+  // First: a gone worktree's host still running would keep its sandbox. A worktree whose `.git` went is gone too: what
+  // a removal cut short leaves.
+  let ok = leftovers()
+  const all = await Promise.all(sandboxes().map(async (s) => ({ ...s, running: await answers(s.port), gone: worktreeGone(s.worktree, existsSync) })))
+  if (flags.list) {
+    for (const s of all) console.log(`${s.name.padEnd(28)} ${String(s.port).padEnd(6)} ${(s.running ? 'running' : 'stopped').padEnd(8)} ${s.worktree}${s.gone ? ' (gone)' : ''}`)
   }
+  const out = { log: console.log, error: console.error }
+  if (flags.prune) {
+    const remove = (home) => rmSync(home, { recursive: true, force: true })
+    ok = (await pruneSandboxes(all.filter((s) => s.gone && !s.running), { deleteAccount: deleteTestAccount, deleteSimulators, remove, ...out })) && ok
+  }
+  // After the prune, so the accounts of sandboxes it kept still have their folder.
+  const accounts = await pruneOrphanAccounts(() => sandboxes().map((s) => s.name), { computer: thisComputer, listUsers, deleteUser, ...out }, { dryRun: !flags.prune })
+  if (flags.prune && !(ok && accounts)) {
+    console.error('The cleanup is not done (see above): a sandbox is only cleaned up once its Clerk test account is deleted.')
+    process.exitCode = 1
+  }
+}
+
+/** Merged worktrees and what removals cut short left, what removed worktrees left running, orphan simulators and the
+ *  test devices no session holds: cleaned up with --prune, listed with --list (tools/cleanup-dev-leftovers.py, which
+ *  never touches the main checkout, its Codync Dev or an agent; it skips this when it runs --prune itself). False when
+ *  it failed. */
+function leftovers() {
+  if (windows || process.env.CODYNC_CLEANUP_RUNNING) return true
+  const steps = 'worktrees,processes,simulators,devices'
+  const args = [join(root, 'tools/cleanup-dev-leftovers.py'), '--only', steps, ...(flags.prune ? ['--apply'] : [])]
+  return spawnSync('python3', ['-I', ...args], { stdio: 'inherit' }).status === 0
 }
 
 async function sandbox() {
@@ -170,7 +188,9 @@ async function sandbox() {
     fail(`Port ${port} of the sandbox ${name} is in use: another npm run dev runs this sandbox, or an earlier run left its host running. Stop that process, or run another sandbox with --name <name>.`)
   }
   mkdirSync(home, { recursive: true })
-  if (!record) writeFileSync(recordFile, `${JSON.stringify({ worktree: root, port }, null, 2)}\n`)
+  // Written at every start: `headless` tells the e2e specs whether this run keeps its windows off the screen.
+  const headless = Boolean(flags.cdp) && !flags.headed
+  writeFileSync(recordFile, `${JSON.stringify({ worktree: root, port, headless }, null, 2)}\n`)
 
   const host = buildHost()
   const log = join(home, 'host.log')
@@ -192,9 +212,27 @@ async function sandbox() {
   cloud = await sandboxCloud({ mode, root, home, port }).catch((e) => fail(`Local cloud: ${e.message}`))
   // CODYNC_VAULT: the credential key goes with the sandbox folder, so Keychain neither keeps it nor asks about it.
   const hostEnv = { ...childEnv(), CODYNC_HOME: home, CODYNC_VAULT: 'folder', ...cloud.hostEnv }
-  // --cdp: the stand-in agent CLIs come first on PATH, so the specs sign no real agent in
-  // (host/tests/fixtures/bin/README.md). They are scripts: not on Windows.
-  if (flags.cdp && !windows) hostEnv.PATH = [join(root, 'host/tests/fixtures/bin'), hostEnv.PATH].join(delimiter)
+  // A sandbox's screen.sock gets the stand-in screen helper (e2e/screen-helper-stand-in.mjs), never Codync Screen, which
+  // connects only to Codync Dev's own data folder: the sandbox's development host takes an unsigned helper
+  // (host/src/screen/peer.rs). Production hosts ignore this.
+  hostEnv.CODYNC_SCREEN_HELPER_UNVERIFIED = '1'
+  // --cdp: the stand-in agent CLIs lead the host's search path, ahead of the login shell's too
+  // (CODYNC_PATH_FIRST), so the specs sign no real agent in (host/tests/fixtures/bin/README.md).
+  // They are scripts: not on Windows.
+  if (flags.cdp && !windows) hostEnv.CODYNC_PATH_FIRST = join(root, 'host/tests/fixtures/bin')
+  // --cdp: the host reads itself online by its own port, so a stand-in agent's failure never waits for this
+  // machine's network (host/src/agent/fallback/network.rs).
+  if (flags.cdp) hostEnv.CODYNC_NET_PROBE = `127.0.0.1:${port}`
+  // --cdp: the host never reads the plan of this computer's own agent logins, so the usage a spec or flow posts
+  // through Claude's status line is the only reading, whatever this machine's account has used (host/src/usage).
+  if (flags.cdp) hostEnv.CODYNC_DEFAULT_LOGIN_USAGE = 'off'
+  // --cdp: the host downloads, installs and starts no real agent's registry build or install script, and notes each
+  // refusal in this file, so the spec that tried fails, named by the e2e reporter (e2e/real-agent-guard.ts,
+  // host/crates/agent/src/real_agents.rs). A new refusal starts with the sandbox's own file.
+  if (flags.cdp) {
+    hostEnv.CODYNC_REFUSE_REAL_AGENTS = join(home, 'refused-real-agents.log')
+    rmSync(hostEnv.CODYNC_REFUSE_REAL_AGENTS, { force: true })
+  }
   const out = openSync(log, 'a')
   hostProcess = spawn(host, ['serve', '--port', String(port)], { env: hostEnv, stdio: ['ignore', out, out] })
   hostProcess.on('error', (e) => fail(`Couldn't start ${host}: ${e.message}`))
@@ -217,6 +255,7 @@ async function sandbox() {
   console.log(`\nCodync Dev (${name}): a sandbox on port ${port}, data in ${home}${cloud.note}`)
   console.log(`  pair a phone or simulator  ${command} pair --port ${port}`)
   if (process.platform === 'darwin') console.log(`  its iPhone simulator       ${simulatorHint(name)}`)
+  console.log(`  its Android emulator       ${emulatorHint(name)}`)
   console.log(`  terminal UI                ${command} tui --port ${port}`)
   if (cdp) console.log(`  DevTools protocol          127.0.0.1:${cdp}`)
   for (const hint of cloud.hints) console.log(hint)
@@ -224,6 +263,8 @@ async function sandbox() {
   const appEnv = {
     ...childEnv(), CODYNC_HOME: home, CODYNC_PORT: String(port), ...cloud.appEnv,
     ...(cdp ? { CODYNC_REMOTE_DEBUG: String(cdp) } : {}),
+    // An e2e sandbox keeps its windows off the screen unless asked to show them (src/main/headless.ts).
+    ...(headless ? { CODYNC_HEADLESS: '1' } : {}),
     CODYNC_DEV_ONBOARDING: flags.onboarding ? 'reset' : 'skip',
   }
   // The app trades the token only while it has no active session, so a signed-out or expired sandbox signs in again.

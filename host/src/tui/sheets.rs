@@ -1,11 +1,10 @@
 //! Drawing the `manage` sheets: a bot's pages, the routine form, marketplace, agent sign-in, fields.
 
-// Drawing code reads best with x / y / w / t (theme) / r (rect).
-#![allow(clippy::many_single_char_names, clippy::similar_names)]
-
+use crate::tui::app::setups::setup_status;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
+use ratatui::text::Span;
 
 use crate::tui::l10n::{fill, tr};
 use serde_json::Value;
@@ -17,7 +16,9 @@ mod gear_view;
 mod library_view;
 mod login_keys_view;
 mod market_view;
+mod memory_import_view;
 mod memory_view;
+mod other_computers_view;
 pub use all_work_view::draw as all_work;
 pub use computer_view::draw as computer;
 pub use details_view::draw as details;
@@ -28,8 +29,8 @@ pub use market_view::draw as market;
 pub use memory_view::draw as memory;
 
 use super::app::{App, Editor};
-use super::manage::{AgentSetup, Fields, Page, RoutineField, RoutineForm, SetupRow, Submit};
-use super::md::truncate;
+use super::manage::{AgentSetup, DetailRow, Fields, Page, RoutineField, RoutineForm, SetupRow, Submit};
+use super::md::{truncate, wrap};
 use super::view::{
     centered, composer_lines, frame_box, hline, input_line, put, restyle, rput, set_cursor, theme, u, window,
 };
@@ -67,6 +68,35 @@ fn footer(buf: &mut Buffer, inner: Rect, error: Option<&str>, keys: &str) {
     put(buf, inner.x, by, inner.width, keys.as_ref(), t.dim.patch(t.panel));
 }
 
+/// What a row outside the thread limit is, in the apps' words.
+const OUTSIDE: &str =
+    "It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do.";
+
+/// Over the keys, what the ⓘ of a picked row outside the thread limit means, on up to two lines. Returns where the
+/// page's rows end: the note's top, or the free line over the keys.
+fn outside_note(buf: &mut Buffer, inner: Rect, picked: Option<&DetailRow<'_>>) -> u16 {
+    let keys = inner.bottom() - 1;
+    if !picked.is_some_and(DetailRow::outside) {
+        return keys - 1;
+    }
+    let t = theme();
+    let width = usize::from(inner.width);
+    let note = format!("ⓘ {}: {}", tr("Outside the limit"), tr(OUTSIDE));
+    let mut lines: Vec<String> = wrap(&[Span::raw(note)], width, &[], &[])
+        .iter()
+        .map(|line| line.spans.iter().map(|span| span.content.as_ref()).collect())
+        .collect();
+    if lines.len() > 2 {
+        let rest = lines.split_off(1).join(" ");
+        lines.push(truncate(&rest, width));
+    }
+    let top = keys - u(lines.len());
+    for (y, line) in (top..).zip(&lines) {
+        put(buf, inner.x, y, inner.width, line, t.secondary.patch(t.panel));
+    }
+    top
+}
+
 fn name_of(app: &App, bot: &str) -> String {
     app.bots.get(bot).map_or_else(String::new, |b| b.name.clone())
 }
@@ -87,7 +117,9 @@ pub fn page_tabs(buf: &mut Buffer, inner: Rect, current: Page) -> Rect {
 
 pub fn routine(buf: &mut Buffer, area: Rect, f: &RoutineForm) {
     let t = theme();
-    let r = centered(area, 84, 15);
+    // The folder row and its hint push the schedule down.
+    let d = if f.folder.is_some() { 3 } else { 0 };
+    let r = centered(area, 84, 15 + d);
     let title = if f.id.is_some() { "Edit routine" } else { "New routine" };
     let inner = frame_box(buf, r, t.text, t.panel, Some((title, t.text)));
     let label = |on: bool| if on { t.bold } else { t.secondary }.patch(t.panel);
@@ -104,20 +136,34 @@ pub fn routine(buf: &mut Buffer, area: Rect, f: &RoutineForm) {
         "What the bot does each time",
         f.field == RoutineField::Instruction,
     );
-    put(buf, inner.x, inner.y + 7, 9, "When", label(f.field == RoutineField::When));
+    if let Some(folder) = &f.folder {
+        let on = f.field == RoutineField::Folder;
+        put(buf, inner.x, inner.y + 7, 9, tr("Folder").as_ref(), label(on));
+        input_line(buf, at(inner.y + 7), inner.y + 7, folder, "Bot's folder", on, false);
+        let hint = tr("Each run works here in a thread of its own.");
+        put(buf, vx, inner.y + 8, vw, hint.as_ref(), t.dim.patch(t.panel));
+    }
+    put(buf, inner.x, inner.y + 7 + d, 9, "When", label(f.field == RoutineField::When));
     let placeholder = if f.original_text.is_empty() {
         "daily 09:00 · weekdays 09:00 · every 2h · 0 9 * * 1-5 · webhook"
     } else {
         &f.original_text
     };
-    input_line(buf, at(inner.y + 7), inner.y + 7, &f.when, placeholder, f.field == RoutineField::When, false);
-    put(buf, vx, inner.y + 8, vw, "or hourly :30 · weekly mon 09:00 · 2026-10-01 09:00 (once)", t.dim.patch(t.panel));
-    put(buf, vx, inner.y + 9, vw, "every = from now on · webhook = when called", t.dim.patch(t.panel));
+    input_line(buf, at(inner.y + 7 + d), inner.y + 7 + d, &f.when, placeholder, f.field == RoutineField::When, false);
+    put(
+        buf,
+        vx,
+        inner.y + 8 + d,
+        vw,
+        "or hourly :30 · weekly mon 09:00 · 2026-10-01 09:00 (once)",
+        t.dim.patch(t.panel),
+    );
+    put(buf, vx, inner.y + 9 + d, vw, "every = from now on · webhook = when called", t.dim.patch(t.panel));
     let (zone_hint, zone_style) = match super::manage::complete_zone(&f.when.text, crate::store::now_ms()) {
         Some(done) => (format!("tab → {done}"), t.secondary),
         None => (format!("times in {}; end with a zone to change it", crate::routines::local_zone()), t.dim),
     };
-    put(buf, vx, inner.y + 10, vw, &zone_hint, zone_style.patch(t.panel));
+    put(buf, vx, inner.y + 10 + d, vw, &zone_hint, zone_style.patch(t.panel));
     let by = inner.bottom() - 1;
     if let Some(e) = &f.error {
         put(buf, inner.x, by - 1, inner.width, e, t.red.patch(t.panel));
@@ -216,10 +262,14 @@ pub fn agent(buf: &mut Buffer, area: Rect, app: &App, a: &AgentSetup) {
         }
         let base = row(buf, inner, y, i == a.cursor);
         let (icon, title, detail) = match rw {
-            SetupRow::Install => ("↓", "Install".to_owned(), format!("Runs the official installer on {}.", app.host)),
-            SetupRow::Node => {
-                ("↓", "Add Node.js".to_owned(), format!("{name} runs on Node.js. Codync adds its own copy."))
-            }
+            SetupRow::Install => match setup_status(app.setup_of(&a.backend, "install")) {
+                Some(status) => ("↓", "Install".to_owned(), status.to_owned()),
+                None => ("↓", "Install".to_owned(), format!("Runs the official installer on {}.", app.host)),
+            },
+            SetupRow::Node => match setup_status(app.setup_of(&a.backend, "node")) {
+                Some(status) => ("↓", "Add Node.js".to_owned(), status.to_owned()),
+                None => ("↓", "Add Node.js".to_owned(), format!("{name} runs on Node.js. Codync adds its own copy.")),
+            },
             SetupRow::Login => ("›_", "Sign in".to_owned(), format!("In a terminal on {}.", app.host)),
             SetupRow::Method(m) => {
                 let (icon, fallback) = match s(m, "kind") {
@@ -296,6 +346,7 @@ pub fn agent(buf: &mut Buffer, area: Rect, app: &App, a: &AgentSetup) {
         Some(SetupRow::LoginProfile(_)) => {
             format!("{keys} · r {} · x {}", tr("Rename login profile"), tr("Remove login profile"))
         }
+        row if app.failed_setup(&a.backend, row).is_some() => format!("{keys} · t {}", tr("Try again")),
         _ => keys.into_owned(),
     };
     footer(buf, inner, a.error.as_deref(), &keys);
@@ -375,14 +426,12 @@ pub fn fields(buf: &mut Buffer, area: Rect, f: &Fields) {
         inner.x,
         by,
         14,
-        if f.saving {
-            " … Saving "
-        } else if matches!(f.submit, Submit::Connection(_)) {
-            " ↵ Continue "
-        } else if matches!(f.submit, Submit::Connector(_)) {
-            " ↵ Add "
-        } else {
-            " ↵ Save "
+        match (&f.submit, f.saving) {
+            (Submit::Connector(_), true) => " … Connecting ",
+            (_, true) => " … Saving ",
+            (Submit::Connection(_), false) => " ↵ Continue ",
+            (Submit::Connector(_), false) => " ↵ Connect ",
+            (_, false) => " ↵ Save ",
         },
         t.btn_primary,
     ) + 1;

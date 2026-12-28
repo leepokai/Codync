@@ -1,38 +1,19 @@
-import type { UsageProvider, UsageWindow } from '@shared/models'
+import { usedText, type UsageWindow } from '@shared/models'
+import { agentSolid } from '../../components/agent-brands'
 import { isDark } from '../../lib/theme'
 
-/** Claude keeps its orange; everyone else is ink, like the rest of the app. */
-export function providerTint(id: string) {
-  return id === 'claude' ? '#D97757' : isDark() ? '#FFFFFF' : '#000000'
-}
+/** Claude keeps its orange (its brand color); everyone else is ink, like the rest of the app. */
+export const providerTint = (id: string, dark = isDark()) => agentSolid(id === 'claude' ? 'claude-acp' : null, dark)
 
 /** CSS color for views (follows the scheme by itself). */
-export const providerTintCSS = (id: string) => (id === 'claude' ? '#D97757' : 'var(--accent)')
-
-/**
- * ACP registry id of the provider's agent, for its logo. A host that doesn't name it: Claude and
- * Codex run through ACP adapters, others go by their own id.
- */
-export const providerRegistry = ({ id, registry }: UsageProvider) =>
-  registry ?? (['claude', 'codex'].includes(id) ? `${id}-acp` : id)
+export const providerTintCSS = (id: string) => (id === 'claude' ? agentSolid('claude-acp', false) : 'var(--accent)')
 
 /** The character that stands for this provider. */
 export const mascotShape = (id: string) => (id === 'codex' ? 'hex' : 'blob')
 
-/** "62% used": the share of the cap already spent, said so (a bare percent reads as what's left). */
-export const usedText = (percent: number, tr: (text: string) => string) =>
-  tr('{percent}% used').replace('{percent}', String(Math.round(percent)))
-
 /** The used percent, or the note when this window isn't a share of a cap. */
 export function windowReading(w: UsageWindow, tr: (text: string) => string) {
   return w.text || usedText(w.percent, tr)
-}
-
-/** "Session" for the 5-hour window, "Opus" for "Weekly · Opus", else the label. */
-export function windowTitle(w: UsageWindow) {
-  if (w.label === '5-hour') return 'Session'
-  const model = w.label.split(' · ')[1]
-  return model ?? w.label
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']

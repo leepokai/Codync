@@ -4,12 +4,12 @@
 use super::ports::{self, Listening, Port};
 use super::{Status, View, platform, report};
 use crate::LockExt;
-use crate::agent::acp::Acp;
-use crate::agent::backends;
-use crate::agent::process::{self, JobProcess, program_name};
 use crate::analytics::Event;
 use crate::hub::Hub;
 use anyhow::{Context, Result, bail};
+use codync_agent::acp::Acp;
+use codync_agent::backends;
+use codync_agent::process::{self, JobProcess, program_name};
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -138,8 +138,7 @@ pub(super) fn still_in_tree(pids: &[u32], tree: &[JobProcess]) -> Vec<u32> {
 /// Finds what each bot's agent left listening, and tells clients when that changed. `moved`: this computer's addresses
 /// changed, so the ones worked out before no longer hold.
 pub async fn scan(hub: &Hub, agents: &[RunningAgent], listening: &[Listening], moved: bool) {
-    let own_program = std::env::current_exe().ok().and_then(|exe| Some(exe.file_name()?.to_str()?.to_owned()));
-    let Some(own_program) = own_program else { return };
+    let Some(own_program) = own_program() else { return };
     let Some(trees) = agent_trees(agents).await else { return };
     let mut found: HashMap<String, Vec<Detected>> = HashMap::new();
     for (agent, tree) in agents.iter().zip(&trees) {
@@ -155,7 +154,7 @@ pub async fn scan(hub: &Hub, agents: &[RunningAgent], listening: &[Listening], m
             };
         }
         if !servers.is_empty() {
-            // A bot's agent and its tasks' agents share one list.
+            // A bot's agent and its threads' agents share one list.
             found.entry(agent.bot.clone()).or_default().extend(servers);
         }
     }
@@ -171,6 +170,38 @@ pub async fn scan(hub: &Hub, agents: &[RunningAgent], listening: &[Listening], m
     for bot in changed {
         hub.emit_bot(&bot);
     }
+}
+
+/// How many of `agent`'s commands left a server listening, read now ([`commands_serving`]). Unsure counts as none.
+pub(super) async fn serving_commands(agent: &RunningAgent) -> usize {
+    let (Some(own_program), Ok(tree)) = (own_program(), agent_tree(agent).await) else { return 0 };
+    let Ok(Ok(listening)) = tokio::task::spawn_blocking(ports::listening).await else { return 0 };
+    let servers = servers_in(&tree, &own_program, &agent.programs, &listening);
+    commands_serving(&tree, &agent.programs, &servers)
+}
+
+/// How many commands the agent ran hold `servers`: each server counts once under the outermost process above it that
+/// the agent didn't start itself (its command's shell), so one command whose servers listen apart (a web and an API
+/// server from one `npm run dev`) counts once.
+pub(super) fn commands_serving(tree: &[JobProcess], programs: &[String], servers: &[Detected]) -> usize {
+    let by_pid: HashMap<u32, &JobProcess> = tree.iter().map(|p| (p.pid, p)).collect();
+    let is_agent = |p: &JobProcess| programs.iter().any(|own| plain_name(&p.name).eq_ignore_ascii_case(own));
+    let command_of = |pid: u32| {
+        let start = by_pid.get(&pid).copied()?;
+        std::iter::successors(Some(start), |c| by_pid.get(&c.parent).copied().filter(|p| !is_agent(p)))
+            .take(tree.len())
+            .last()
+            .map(|c| c.pid)
+    };
+    let mut commands: Vec<u32> =
+        servers.iter().filter_map(|s| s.pids.first().and_then(|pid| command_of(*pid))).collect();
+    commands.sort_unstable();
+    commands.dedup();
+    commands.len()
+}
+
+fn own_program() -> Option<String> {
+    std::env::current_exe().ok().and_then(|exe| Some(exe.file_name()?.to_str()?.to_owned()))
 }
 
 /// The bots whose list changed, and how many servers are new.

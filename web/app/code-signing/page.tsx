@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { GITHUB } from "../links";
+import { canonical } from "../site";
 
-export const metadata: Metadata = { title: "Code Signing Policy", alternates: { canonical: "/code-signing" } };
+export const metadata: Metadata = { title: "Code Signing Policy", description: "How the Windows releases of the Codync desktop app are built and signed through SignPath Foundation, and who approves each release.", ...canonical("/code-signing") };
 
 const MAINTAINER = "https://github.com/leepokai";
 

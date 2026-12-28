@@ -6,11 +6,11 @@ If an agent's login stops working (for example, signing in somewhere else revoke
 
 ## Usage limits
 
-On desktop, open **Settings > Usage** to see the limits reported by your connected computers. On the phones it's **State > Usage limits**, and in the terminal UI press `U`. The host refreshes usage every five minutes, and GitHub Copilot's every 30.
+On desktop, open the **Usage** page to see the limits reported by your connected computers. On the phones, the **Usage limits** card under Show status on the **Settings** tab shows each agent's tightest limit (most often the weekly one); tap it for every limit, and in the terminal UI press `U`. The host refreshes usage every five minutes, and GitHub Copilot's every 30.
 
-Usage shows the agents your bots run. The button beside the computer's name opens a list of every agent that can report on that computer: use its switches to turn on one no bot uses yet or hide one you don't want to see, and drag an agent by its handle to change the order Usage lists them in. In the terminal UI, press `s` on the usage sheet to open that list, and `J` or `K` to move an agent. The choices belong to the computer: your other devices follow them. An agent that's on but has nothing to read says **No reading yet**, which usually means it's signed out.
+Usage shows the agents your bots run. The button beside the computer's name opens a list of every agent that can report on that computer: use its switches to turn on one no bot uses yet or hide one you don't want to see, and drag an agent by its handle to change the order Usage lists them in. In the terminal UI, press `s` on the usage sheet to open that list, and `J` or `K` to move an agent. The choices belong to the computer: your other devices follow them. An agent that's on but has nothing to read says **No reading yet**, which usually means it's signed out. When a check fails, Usage keeps the last numbers it read and marks them **Out of date** until the next check works.
 
-An agent signed in to more than one account lists each [login profile](#login-profiles) under its name, the default one first, with that account's own limits. Claude Code and Codex accounts report theirs; other agents' accounts say **No reading yet**. In the menu bar or tray menu, an agent with more than one account is a single row that opens every account's limits, and with more than one computer each computer opens its own agents. The notch island and the widgets show the account nearest its limit.
+An agent signed in to more than one account lists each [login profile](#login-profiles) under its name, the default one first, with that account's own limits. Claude Code, Codex and Google Antigravity accounts report theirs (an Antigravity account signed in through `agy` needs `agy` 1.5.22 or later); other agents' accounts say **No reading yet**. In the menu bar or tray menu, an agent with more than one account is a single row that opens every account's limits, and with more than one computer each computer opens its own agents. The notch island and the widgets show the account nearest its limit.
 
 These agents can report their limits: Claude Code, Codex, Google Antigravity, Cursor, GitHub Copilot, Grok Build, Hermes Agent, Amp, Auggie, Junie, Kilo, Kimi Code, Kiro CLI, Mistral Vibe, oh-my-pi and OpenCode. Unified Cursor plans, including Super, show one **Weekly** allowance with its next reset. Older Cursor plans retain their monthly usage readings.
 
@@ -18,7 +18,9 @@ Cursor usage works with the CLI's saved sign-in file on Linux and Windows, or th
 
 Each limit here shows how much of it is already used, such as **62% used**, and its bar fills up as you use it, turning amber and then red near the limit. Some agents' own screens show what's left instead, so 99% used in Codync is 1% left there. Antigravity's Gemini limits are labeled **Gemini 5h** and **Gemini 7d**, next to its Claude ones.
 
-Codex needs its CLI installed and signed in on the computer. The host reads current account limits without starting a conversation or using a model. If the login stops working or the current limits are unavailable, old session-file readings are not shown. Sign in again from **Extensions** or run `codex login --device-auth` on that computer.
+Codex needs its CLI installed and signed in on the computer. The host reads current account limits without starting a conversation or using a model. If the login stops working or the current limits are unavailable, old session-file readings are not shown. Sign in again from **Extensions** or run `codex login` on that computer.
+
+If Claude Code runs on a token from `claude setup-token` (`CLAUDE_CODE_OAUTH_TOKEN`), Claude's limits show after a bot's first turn, and only the ones Claude reports with its answers.
 
 ## Agents Codync knows by name
 
@@ -27,14 +29,14 @@ For these agents, Codync knows the command it looks for, how to install it and h
 | Agent | Command Codync looks for | Sign in from a terminal |
 | --- | --- | --- |
 | Claude Code | `claude` | `claude auth login` |
-| Codex | `codex` | `codex login --device-auth` |
+| Codex | `codex` | `codex login`, or `codex login --device-auth` away from the computer |
 | Cursor | `cursor-agent` or `agent` | `cursor-agent login` |
 | Pi | `pi` | run `pi`, then type `/login` |
 | oh-my-pi | `omp` | `omp login` |
 | OpenCode | `opencode` | `opencode auth login` |
 | Grok Build | `grok` | `grok login --device-auth` |
 | Gemini CLI | `gemini` | run `gemini` and sign in with Google |
-| GitHub Copilot | `copilot` | `copilot login` |
+| GitHub Copilot | `copilot` | `copilot login --device-code` |
 | Qwen Code | `qwen` | run `qwen`, then type `/auth` |
 | Hermes Agent | `hermes` | `hermes acp --setup` to choose a provider and model |
 | goose | `goose` | `goose configure` |
@@ -56,24 +58,40 @@ For these agents, Codync knows the command it looks for, how to install it and h
 | Cortex Code | `cortex` | run `cortex` and set up a connection |
 | Poolside | `pool` | `pool login` |
 | DeepSeek Harness | `dsh` | run `dsh web` and save your DeepSeek API key under **Settings → Models** |
+| Doubao | `doubao` | `doubao login` |
 
 A Pi bot gets Codync's tools (messages, memory, routines, connectors, managing the team) through pi's own MCP support, so it needs pi 0.99 or later. With an older pi the bot still runs, but without those tools until you update pi. If your pi `mcp.json` has a server with the same name as one of Codync's, such as `memory`, Codync's is called `codync-memory` for that bot, so the bot has both.
 
-Signing in to Google Antigravity with `agy` in a terminal doesn't sign in the part Codync runs, so use the sign-in option in Codync's setup sheet for it.
+With `agy` 1.5.5 or later installed, Codync runs Google Antigravity through `agy` itself, which can offer more models, such as Claude ones. Without it, or with an older `agy`, Codync downloads Antigravity's own server and runs that instead. Either way, sign in with the sign-in option in Codync's setup sheet. If you signed in to Antigravity in Codync before installing `agy`, it stays signed in: Codync keeps running the downloaded server for that sign-in.
 
-On Windows, Antigravity unpacks itself into a `_MEI…` folder of about 130 MB in `%TEMP%` each time it starts, and removes it when it stops. Earlier versions of Codync ended it before it could, and a forced stop still does: updating Codync or restarting its host while Antigravity runs, signing out of Windows, or a crash. To get that space back, delete the `_MEI…` folders in `%TEMP%` that hold a `google3` folder while no Antigravity bot is working.
+Behind a proxy or VPN, agents use the same proxy as the rest of the computer. On a Mac with a proxy on in **System Settings → Network → Details → Proxies** (tools such as Clash and Surge turn it on for you), Codync gives the agents it starts that web and secure web proxy and its list of hosts to bypass, and always lets their connections to the computer itself go direct. On Windows it does the same with the proxy under **Settings → Network & internet → Proxy → Manual proxy setup** (the one Clash and v2rayN turn on), but not with a setup script. An agent gets the proxy as it is when the agent starts: after turning a proxy on or off, choose **Restart host** in Codync's menu bar or tray menu, so the agents start again with it. Earlier versions didn't, so on a Mac with a SOCKS proxy on, every Google Antigravity session failed with "Internal error (connecting through a SOCKS proxy requires python-socks)": update Codync on that computer to fix it.
+
+Codync runs Kimi Code, Moonshot's current agent, never the Kimi CLI it replaced. Earlier versions of Codync downloaded and ran that archived Kimi CLI when `kimi` wasn't installed. Codync doesn't count an old Kimi CLI `kimi` (one installed with `uv` or `pip`) as Kimi Code: until you install Kimi Code, a Kimi bot runs Kimi Code's own package through Node.js instead. Install Kimi Code from **Extensions** or with its installer, which renames the old command to `kimi-legacy`, then sign in with `kimi login`: Kimi Code keeps its own sign-in in `~/.kimi-code`, not the old CLI's.
+
+On Windows, Antigravity's downloaded server unpacks itself into a `_MEI…` folder of about 130 MB in `%TEMP%` each time it starts, and removes it when it stops. Earlier versions of Codync ended it before it could, and a forced stop still does: updating Codync or restarting its host while Antigravity runs, signing out of Windows, or a crash. To get that space back, delete the `_MEI…` folders in `%TEMP%` that hold a `google3` folder while no Antigravity bot is working.
 
 WorkBuddy is separate from CodeBuddy Code. Codync runs the CLI bundled in the WorkBuddy app: `WorkBuddy AI.app` (from workbuddy.ai) or `WorkBuddy.app` (from codebuddy.cn) on macOS, or its install folder on Windows (`%LOCALAPPDATA%\Programs\WorkBuddy AI` or `WorkBuddy`). That CLI only ships WorkBuddy's lite build, so Codync starts it the way the app does. It runs on Node.js: if the computer has none, Codync offers to add its own. Codync does not install WorkBuddy, and there is no Linux build, so Codync on Linux doesn't list it. Sign in from Codync: the WorkBuddy app's login stays in the app, so this CLI asks again and opens a browser. A `codebuddy` command on your `PATH` stays CodeBuddy Code.
 
-DeepSeek Harness runs its own `dsh --profile acp` mode; a `dsh` too old to have it (0.1.0) fails to start with the command that updates it. It has no sign-in command: it uses the DeepSeek API key saved in `dsh web`, or `DEEPSEEK_API_KEY` set in `~/.dsh/.env`. After the host or the agent restarts, a DeepSeek Harness bot carries on in the same session.
+DeepSeek Harness runs its own `dsh --profile acp` mode; a `dsh` too old to have it (0.1.0) fails to start with the command that updates it. It has no sign-in command: it uses the DeepSeek API key saved in `dsh web`, or `DEEPSEEK_API_KEY` set in `~/.dsh/.env`. After the host or the agent restarts, a DeepSeek Harness bot carries on in the same session. It reads skills from `.dsh/skills` and `.agents/skills`, in your home folder and the project, but doesn't tell Codync its commands, so those skills aren't in the list when you type `/`.
+
+Doubao runs its own `doubao acp serve` mode, added in Doubao CLI 2.38. The CLI ships for Apple silicon Macs, 64-bit Windows and 64-bit Linux, so other computers don't list it. Sign in with `doubao login` (a QR code in the terminal). A Doubao CLI older than 2.38 has no ACP mode and fails to start with the command that updates it. Install it from the npm registry (`registry.npmjs.org`); a mirror can miss the package or its native build.
 
 Hermes Agent runs its own `hermes acp` mode, with the provider and model you pick in `hermes acp --setup`. On Windows, Codync also finds it in its install folders (`%LOCALAPPDATA%\hermes\bin`) without a `PATH` change. Hermes and Gemini CLI keep a memory of their own that every bot on them shares; see [Memory](/docs/memory#agents-with-a-memory-of-their-own).
 
+## Cursor and folders it doesn't trust
+
+Cursor won't work in a folder you haven't trusted in Cursor itself, because a folder's own `.cursor` settings (its MCP servers and rules) load once it's trusted. The first time a Cursor bot or thread is refused a folder, its chat shows a card naming the folder:
+
+- **Trust** lets Cursor trust that folder from now on. Codync starts Cursor again with Cursor's own `--trust` option and sends your message again. A project you trust also covers the worktrees its threads work in.
+- **Not now** leaves the folder untrusted and the bot stopped. Your next message asks again.
+
+Codync's own empty folders, such as the one it checks Cursor's models in, need no card. A Cursor bot you gave a command of your own gets no card either, since Codync never changes that command: its chat shows Cursor's message, and you add `--trust` to the command yourself.
+
 ## Other agents from the ACP registry
 
-Codync also lists every other agent in the ACP registry, about 40 more. These need no install: Codync fetches one the first time a bot uses it, through `npx`, `uvx` or a build for your platform, which it keeps in `~/.codync/agents`. Codync refreshes its copy of the registry once a day.
+Codync also lists every other agent in the ACP registry, about 40 more. These need no install: Codync installs one the first time a bot uses it, an npm or Python package or a build for your platform, into `~/.codync/agents`, and starts it from there afterwards, offline too. A Python agent needs [uv](https://docs.astral.sh/uv/) on the computer. Codync refreshes its copy of the registry once a day. If the computer is offline the first time Codync starts, it keeps trying until it has the registry, at least every 10 minutes.
 
-Codync doesn't know these agents' own sign-in commands. If one needs an account, sign in to it on the computer first, or use a sign-in option the agent offers in its setup sheet.
+Codync doesn't know these agents' own sign-in commands. If one needs an account, sign in to it on the computer first, or use a sign-in option the agent offers in its setup sheet. Then choose **Set up** (or **Check again**) in that sheet: once the check finds it signed in, you can [pick it for a bot](#login-profiles).
 
 ## A custom command
 
@@ -81,7 +99,7 @@ To run an agent that isn't listed, open the bot's settings, set **Agent** to **C
 
 ## How Codync finds installed agents
 
-The host looks for each agent's command on the same `PATH` your login shell uses, plus the usual install folders (Homebrew, `~/.local/bin`, nvm, bun, volta, asdf, mise, pnpm and others). When an installed agent has its own ACP mode, Codync runs it directly. Otherwise it runs the agent's ACP adapter from the registry. OpenCode older than 2 is the exception: it keeps retrying a model that refused it, so a reply never comes, and Codync runs the registry's OpenCode instead, downloaded into `~/.codync/agents`. That copy uses your OpenCode sign-in but keeps its sessions apart from yours. Update OpenCode to 2 or later and Codync runs yours again.
+The host looks for each agent's command on the same `PATH` your login shell uses, plus the usual install folders (Homebrew, `~/.local/bin`, nvm, bun, volta, asdf, mise, pnpm and others). Claude Code and Codex run through Codync's own adapter, built into the host, which speaks each CLI's own protocol: there's nothing extra to install. When another installed agent has its own ACP mode, Codync runs it directly. Otherwise it runs the agent's ACP adapter from the registry. OpenCode older than 2 is the exception: it keeps retrying a model that refused it, so a reply never comes, and Codync runs the registry's OpenCode instead, downloaded into `~/.codync/agents`. That copy uses your OpenCode sign-in but keeps its sessions apart from yours. Update OpenCode to 2 or later and Codync runs yours again.
 
 Opening **Extensions** checks again, so an agent you installed or signed in to outside Codync shows up without restarting anything.
 
@@ -89,25 +107,29 @@ Opening **Extensions** checks again, so an agent you installed or signed in to o
 
 Agents are set up from **Extensions**, which belongs to one computer:
 
-- **Desktop:** **Extensions** at the bottom of the sidebar. With several computers, each computer's heading in the sidebar has its own Extensions button instead.
-- **iPhone:** tap the connection status at the top of the Bots tab (such as **1 connected**), choose **Manage computers**, and tap **Extensions** on the computer.
+- **Desktop:** **Extensions** (four squares) in the bar of icons at the left of the window. With several computers, choose the computer at the top of the page, or use the Extensions button on its heading in the bot list.
+- **iPhone:** tap the filter button at the top right of the Bots tab, choose **Manage computers**, and tap **Extensions** on the computer.
 - **Terminal UI:** press `A`.
 
 The **Agents** section shows each agent's status: **Installed**, **Not installed**, **Not signed in**, **Needs Node.js**, or **Sets up on first use** (registry agents). Select an agent to open its setup sheet. It walks through up to three steps.
 
 ### Install
 
-For an agent Codync knows by name, **Install** runs the agent's official installer on the computer. Agents published only on npm (such as Gemini CLI, Cline, Auggie and Kilo) install with npm. The install runs in a terminal on the computer, and you watch it from the device you're on. Where Codync has no installer for your platform, the sheet tells you how to install the agent yourself.
+For an agent Codync knows by name, **Install** runs the agent's official installer on the computer. Agents published only on npm (such as Gemini CLI, Cline, Auggie and Kilo) install with npm. Where Codync has no installer for your platform, the sheet tells you how to install the agent yourself.
+
+The install runs on the computer by itself. Its sheet shows the agent, the computer it installs on, what it runs, and how it's going: **Preparing**, **Installing**, **Needs your input**, **Installed** or **Couldn't install**. The installer's own output is under **Details**, with **Copy log**. You don't have to keep the sheet open: **Continue in background** (or closing the sheet) leaves the install running, and the agent reads **Installing…** in the list until it's done. Opening it again shows the same install, output included. Only **Stop** ends it.
+
+When an install finishes, fails or stops at a question while its sheet is closed, a notice appears above the agents in Extensions. On the terminal UI it's a toast, and `^]` leaves an install's terminal without stopping it. If the installer asks something (a confirmation or a password), answer it in **Details**. If it fails, the log stays there and **Try again** runs it again. Starting the same install twice, from any device, shows the one already running.
 
 ### Node.js
 
-Some agents run through an adapter that needs Node.js, such as Claude Code, Codex and Pi. If the computer has no Node.js, Extensions shows **Add Node.js** and those agents read **Needs Node.js**. Adding it downloads an official Node.js into `~/.codync/node`, used only by Codync's agents. Nothing outside `~/.codync` changes, and a Node.js you install yourself always comes first. On Linux distributions that use musl, such as Alpine, install Node.js yourself.
+Some agents run through an adapter that needs Node.js, such as Pi. If the computer has no Node.js, Extensions shows **Add Node.js** and those agents read **Needs Node.js**. Adding it downloads an official Node.js into `~/.codync/node`, used only by Codync's agents. Nothing outside `~/.codync` changes, and a Node.js you install yourself always comes first. On Linux distributions that use musl, such as Alpine, install Node.js yourself.
 
 ### Signing in
 
 The **Sign in** step shows whether the agent is signed in on that computer, with **Check again** to ask again. Opening the sheet never downloads an agent: a registry agent that hasn't run on the computer yet shows **Set up**, which downloads it if needed and then checks its sign-in. If it isn't signed in, the sheet lists the ways to sign in:
 
-- **Sign in** (agents Codync knows by name): runs the agent's own sign-in command in a terminal on the computer. You type into it from your device, and links open on your device.
+- **Sign in** (agents Codync knows by name): runs the agent's own sign-in command in a terminal on the computer. You type into it from your device, and links open on your device. Codex signs in through the browser when you use the desktop app or the terminal UI on the computer itself, and with a device code from a phone, another computer or over SSH. Some ChatGPT Team, Business and Enterprise workspaces turn device codes off: sign in on the computer itself then.
 - **The agent's own options:** each agent advertises its methods. Some run in a terminal, some open a browser on the computer, and some ask for API keys.
 - **Browser sign-in:** opens on the computer itself. If you're away from it, use [Remote screen](/docs/computer-use) to finish there.
 - **API keys:** typed into a form and saved encrypted on that computer only. Codync gives them to the agent each time it starts, and the values never leave the computer. **Get a key** links to the provider's page, and **Remove saved keys** deletes them.
@@ -118,7 +140,7 @@ For an agent Codync knows by name, the chat also tells you when it needs signing
 
 ### Login profiles
 
-A login profile is one more login to an agent, so two bots can work at the same time on different ones. The agent's sheet lists them under **Login profiles**. The first is the **default login profile**: the one the computer was already signed in to, which bots use unless they pick another. There are two kinds:
+A login profile is one more login to an agent, so two bots can work at the same time on different ones. On the desktop they have a tab of their own in Extensions, **Login profiles**, with a card for each agent; the agent's sheet links there, and so does **Add login profile** (the **+** under the agents in a model panel) in a bot's settings. The phones have the same **Login profiles** section in Extensions; there the agent's sheet and **Add login profile** open that agent's login profiles as a page. The first is the **default login profile**: the one the computer was already signed in to, which bots use unless they pick another. There are two kinds:
 
 - **An account:** the agent's own sign-in, again. Claude Code, Codex, OpenCode, Pi, Google Antigravity, Devin and Gemini CLI can be signed in to more than one account. Choose **Add account**: the agent's sign-in follows, in a terminal on the computer for most agents and in a browser on the computer for Google Antigravity. The login profile then shows who it's signed in as, where the agent says. An account needs the agent installed on the computer.
 - **An API key:** for any agent. Choose **Add API key** and type the variables the agent reads its key from, such as `ANTHROPIC_API_KEY`, or a name of your own for a custom model (a config like OpenCode's `"apiKey": "{env:MY_KEY}"` reads `MY_KEY`). **Import from login shell** lists the variables your terminal sets, such as a key you `export` in `~/.zshrc`; tick the ones to use and Codync copies their values then. Nothing from your shell reaches an agent unless you import it, and changing the variable in your shell later doesn't change the login profile: use **Edit keys** and import again.
@@ -127,11 +149,11 @@ What you can do with a login profile:
 
 - **Name it:** the pencil gives any login profile, the default one too, a name of your own, such as Work. An empty name goes back to who it's signed in as.
 - **Remove it:** the trash button signs an account out and removes it, or forgets an API key's variables. A login profile a bot still uses can't be removed, nor one whose agent is running or whose usage is being checked just then (try again in a moment), and the default one stays.
-- **Pick a bot's login profile:** in the bot's settings, under **Agent**, choose **Login profile**. Changing it restarts the bot's agent; the chat history stays.
+- **Pick a bot's login profile:** wherever you pick a bot's agent (its settings under **Agent**, the model in its message box (on iPhone and Android, tap it beside the microphone), a fallback, a new thread), each agent is listed once per login profile: pick the agent on the one you want. Only agents with a login are listed: the default one counts while the agent is installed and not signed out. The login in use always stays, and so does **Custom command** in the bot's settings. To get another agent on the list, sign in to it or add a login profile in **Extensions**. An [agent from the registry](#other-agents-from-the-acp-registry) shows up once its setup sheet finds it signed in, and needs that check again after Codync restarts on the computer; with an API key login profile it stays on the list. Changing the login restarts the bot's agent; the chat history stays, and your next message carries a summary of the conversation to the new login ([what the chat shows](/docs/agent-fallbacks#what-the-chat-shows)). Another login profile of the same agent carries on in the same session instead, where the agent keeps its sessions for every login (all but OpenCode and Devin): the chat shows **Same session**. A [thread](/docs/conversations#work) switches its login the same way, from its own model chip.
 - **Fall back to another one:** a [fallback](/docs/agent-fallbacks) can be the same agent on another of its login profiles, so the bot carries on there when the first one runs out of usage.
 - **See its limits:** [Usage](#usage-limits) lists each account of an agent with its own limits.
 
-In the terminal UI, the agent's sheet lists the login profiles under its other rows, and the keys in the sheet's footer add, sign in, rename, edit or remove the one under the cursor. In the bot's form, `←`/`→` on **Login profile** steps through the choices.
+In the terminal UI, the agent's sheet lists the login profiles under its other rows, and the keys in the sheet's footer add, sign in, rename, edit or remove the one under the cursor. In the bot's form, `←`/`→` on **Agent** steps through the agents with a login, and on **Login profile** through that agent's. **Custom command** isn't among them: set one in the apps.
 
 An account keeps only its sign-in to itself: your skills, rules, MCP servers and settings are shared with it, and with Claude Code, Codex, Pi, Antigravity and Gemini CLI a bot moved to another account carries on its conversation (OpenCode and Devin start a new one). Codync never stores an account's sign-in or uses it itself. An API key's values are saved encrypted on that computer only, given to the agent when it starts, and never shown again. On a Codync Cloud computer a provider's key is held outside the agent's reach, as its other [saved keys](/docs/codync-cloud) are.
 
@@ -139,11 +161,11 @@ An account keeps only its sign-in to itself: your skills, rules, MCP servers and
 
 In the bot's settings, under **Agent**:
 
-- **Model:** **Default** uses the agent's own default. The list shows the models the agent reports for the computer's sign-in; use the refresh button to load it again. If an agent doesn't report a model list, leave Default or type a model ID.
-- **Reasoning effort:** expand the Agent row to see the selected model’s supported levels. **Default** shows the agent’s reported level; selecting it removes this bot’s override. Each bot keeps its own choice across sessions, including when its model is Default, without changing the shared CLI settings. Available levels come from the agent, so they can differ by model.
-- **Fast mode:** a switch shown when the agent offers it for the model. Claude Code and Codex do. You can also type `/fast` in the chat.
+- **Model:** **Default** uses the agent's own default. The list shows the models the agent reports for the computer's sign-in. It opens on the list the computer read last and updates by itself when the agent reports a new one; to read it again now, use the refresh button on the desktop or pull the list down on the phones. If an agent doesn't report a model list, leave Default or type a model ID. If the agent stops offering the model a bot is set to, the bot goes on with the agent's default model, its model goes back to **Default**, and a notice in the chat says so; pick another model there when you want one.
+- **Reasoning effort:** expand the Agent row to see the selected model’s supported levels. The row shows the level in use: until you change it, the agent’s own level (or the middle one if the agent doesn’t name one). Moving back to the agent’s own level removes this bot’s override, so it follows the agent again. An agent that doesn’t name one of its levels as its own, such as Claude Code, keeps the level you saved until you change the model. Each bot keeps its own choice across sessions, including when its model is Default, without changing the shared CLI settings. Available levels come from the agent, so they can differ by model.
+- **Fast mode:** a switch shown when the agent offers it for the model. Claude Code and Codex do. On the desktop it is also the Standard / Fast choice at the bottom of the model's panel in the message box, and on iPhone and Android a switch in that panel.
 
-On desktop and iPhone, the collapsed Agent row summarizes the harness, model, effort and Fast mode. Expand it to access all settings. Click the harness or model to search; selecting a model closes only the search list. The refresh control is beside the search field. In the terminal, use the Agent, Model and model-option fields with the keyboard.
+On desktop, iPhone and Android, the collapsed Agent row summarizes the agent and login profile, model, effort, Fast mode and [permission mode](/docs/bots#permissions). Expand it to access all settings. Click the agent or model to search; selecting a model closes only the search list. The refresh control is beside the search field. In the terminal, use the Agent, Model and model-option fields with the keyboard.
 
 Changing the model or its options starts a new agent session; the chat history stays. Switching the bot to a different agent starts it on that agent's default model.
 

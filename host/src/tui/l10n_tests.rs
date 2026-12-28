@@ -1,5 +1,4 @@
-use super::{AppLanguage, HANS, PREFERENCE, fill, language_title, resolved_language, tr, translate, translate_with};
-use crate::LockExt;
+use super::{AppLanguage, HANS, fill, language_title, resolved_language, set_language, tr, translate, translate_with};
 
 #[test]
 fn what_fill_puts_in_stays_as_written() {
@@ -52,18 +51,13 @@ fn the_language_cycle_appends_portuguese_after_spanish() {
 
 #[test]
 fn portuguese_selection_shows_its_native_title_and_loads_its_catalog() {
-    let previous = {
-        let mut choice = PREFERENCE.locked();
-        let previous = *choice;
-        *choice = AppLanguage::parse("pt-BR");
-        previous
-    };
+    let previous = set_language("pt-BR");
     let title = language_title();
     let uses_portuguese_catalog =
         super::active_phrases().is_some_and(|table| std::ptr::eq(table, &raw const *super::PT_BR));
     let settings = tr("Settings");
     let unknown = tr("Unknown phrase");
-    *PREFERENCE.locked() = previous;
+    set_language(previous);
     assert_eq!(title, "Português (Brasil)");
     assert!(uses_portuguese_catalog);
     assert_ne!(settings, "Settings");
@@ -155,11 +149,17 @@ fn chinese_replaces_a_known_phrase_and_leaves_the_rest() {
     assert_eq!(translate("Writing a reply…", true).as_ref(), "正在写回复…");
     assert_eq!(translate("Downloading Codebuddy Code…", true).as_ref(), "正在下载 Codebuddy Code…");
     assert_eq!(translate("Needs approval: Bash", true).as_ref(), "需要批准：Bash");
+    assert_eq!(translate("Add task: Fix login", true).as_ref(), "开 task：Fix login");
+    assert_eq!(translate("Needs approval: Ask Scout for help", true).as_ref(), "需要批准：请 Scout 帮忙");
+    assert_eq!(translate("Open app: Safari", true).as_ref(), "打开 App：Safari");
+    assert_eq!(translate("GitHub · Create pull request", true).as_ref(), "GitHub · Create pull request");
     assert_eq!(translate("Storage", true).as_ref(), "存储");
     assert_eq!(translate("New skill", true).as_ref(), "新建技能");
-    assert_eq!(translate("Add connector", true).as_ref(), "添加连接器");
+    assert_eq!(translate("Not connected", true).as_ref(), "未连接");
     assert_eq!(translate("Name your group", true).as_ref(), "给群聊起个名字");
     assert_eq!(translate("Nothing installed", true).as_ref(), "还没有安装");
+    assert_eq!(translate("Codync 2.47.0 is available", true).as_ref(), "Codync 2.47.0 已推出");
+    assert_eq!(translate("You have reached your limit.", true).as_ref(), "You have reached your limit.");
     assert_eq!(translate("No setup needed.", true).as_ref(), "无需设置。");
     assert_eq!(
         translate("Runs the official installer on this Mac.", true).as_ref(),
@@ -248,7 +248,7 @@ fn host_schedule_sentences_match_their_catalog_templates() {
 #[test]
 fn event_box_words_read_in_traditional_chinese() {
     for (english, chinese) in [
-        ("In the background", "背景"),
+        ("Work", "工作"),
         ("Needs you", "需要你"),
         ("Threads", "Threads"),
         ("Event box", "Event Box"),
@@ -261,33 +261,43 @@ fn event_box_words_read_in_traditional_chinese() {
         ("Next up", "下一個"),
         ("{count} ahead", "前面還有 {count} 件"),
         ("Follows what it works on", "接在進行中的事後面"),
-        ("Waiting for usage", "等用量恢復"),
+        ("Waiting: {agent} usage near limit", "等待中：{agent} 用量接近上限"),
+        ("Start anyway", "仍然開始"),
+        ("Slow down near usage limit", "接近用量上限時放慢"),
+        ("Read only: another bot's request", "唯讀：另一個 bot 的請求"),
         ("Was cut in on; starts again", "被插隊，會重新開始"),
         ("First", "先做"),
         ("Cut in", "插隊"),
         ("Drop", "丟掉"),
-        ("Agents at once", "同時幾個 agent"),
+        ("Threads at once", "同時幾個 thread"),
         ("Work", "工作"),
-        ("Worktree per agent", "每個 agent 一個 worktree"),
+        ("Worktree per thread", "每個 thread 一個 worktree"),
+        ("Projects", "專案"),
+        ("Worktree mode", "worktree 模式"),
+        ("Side by side", "並行時"),
+        ("Always", "一律"),
+        ("Threads work in the project itself", "thread 直接在專案裡工作"),
+        ("Git repository", "Git repository"),
+        ("Not a git repository", "不是 git repository"),
+        ("Git isn't installed on this computer", "這台電腦沒有安裝 git"),
         (
-            "Agents that work at once in this repository each get their own branch.",
-            "同時在這個 repository 工作的 agent 各有自己的分支。",
+            "Threads that work at once in this repository each get their own branch.",
+            "同時在這個 repository 工作的 thread 各有自己的分支。",
         ),
         ("Let \"{title}\" cut in", "讓「{title}」插隊"),
         (
-            "Every place is taken. Pick what gives way: its session closes and it starts again later.",
-            "名額滿了。選一個讓位：它的 session 會關掉，之後重新開始。",
+            "Every thread is busy. Pick the task that gives way: its thread closes and the task starts again later.",
+            "所有 thread 都在忙。選一個讓位的 task：它的 thread 會關掉，task 之後重新開始。",
         ),
-        ("Stop the background work?", "停止背景的工作？"),
+        ("Stop this task?", "停止這個 task？"),
         ("What it already changed stays.", "已經改的內容會留著。"),
-        ("Nothing in the background", "背景沒有在進行的事"),
+        ("No work", "沒有工作"),
         ("Done", "完成"),
         ("Failed", "失敗"),
         ("Stopped", "已停止"),
         ("B opens", "B 開啟"),
         ("X stops", "X 停止"),
         ("↵ opens", "↵ 開啟"),
-        ("Picking up from the chat…", "正在從聊天接著做…"),
     ] {
         assert_eq!(translate_with(english, &super::HANT), chinese);
     }
@@ -296,4 +306,57 @@ fn event_box_words_read_in_traditional_chinese() {
     assert_eq!(translate_with("3 ahead", &super::HANT), "前面還有 3 件");
     let title = fill(&translate_with("Let \"{title}\" cut in", &super::HANT), &[("title", "Fix login")]);
     assert_eq!(title, "讓「Fix login」插隊");
+}
+
+#[test]
+fn fallback_lines_read_in_traditional_chinese() {
+    use crate::agent::fallback::Reason;
+    use crate::tui::view::{rest_phrase, using_phrase};
+    // The reasons `rest::record` rests an agent for, and none; a missing model or mode never rests one.
+    let rests = [
+        Reason::UsageLimit,
+        Reason::OutOfCredits,
+        Reason::RateLimited,
+        Reason::Overloaded,
+        Reason::SignedOut,
+        Reason::ProviderAuth,
+        Reason::NotStarting,
+    ];
+    for rest in rests.map(Some).into_iter().chain([None]) {
+        let key = using_phrase(rest);
+        assert_ne!(translate_with(&key, &super::HANT), key, "{rest:?}");
+    }
+    for reason in [Reason::UsageLimit, Reason::SignedOut] {
+        assert_ne!(translate_with(rest_phrase(reason), &super::HANT), rest_phrase(reason), "{reason:?}");
+    }
+    let key = using_phrase(Some(Reason::SignedOut));
+    let line =
+        fill(&translate_with(&key, &super::HANT), &[("to", "Codex"), ("own", "Kimi Code (Work while traveling)")]);
+    assert_eq!(line, "正在使用 Codex，Kimi Code (Work while traveling) 已登出");
+}
+
+#[test]
+fn pairing_reads_pair_phone_like_the_other_apps() {
+    use crate::tui::app::{ACTIONS, Action};
+    let (label, _, _) =
+        ACTIONS.iter().find(|(_, _, action)| *action == Action::Pair).expect("the palette pairs a phone");
+    // The desktop tray and Settings › Computers use these same keys, so every client says the same words.
+    assert_eq!(*label, "Pair phone…");
+    assert_eq!(translate_with(label, &super::HANT), "配對手機…");
+    assert_eq!(translate_with("Pair phone", &super::HANT), "配對手機");
+    assert_eq!(
+        translate_with("Scan with the Codync app, or open on the phone:", &super::HANT),
+        "用 Codync App 掃描，或在手機上打開："
+    );
+}
+
+#[test]
+fn the_update_check_that_keeps_work_reads_translated() {
+    assert_eq!(
+        translate_with(
+            "Version 2.57.0 is available: run codync-host update. Bots and threads won't be interrupted.",
+            &HANS
+        ),
+        "已有 2.57.0：请运行 codync-host update。机器人和 thread 不会中断。"
+    );
 }

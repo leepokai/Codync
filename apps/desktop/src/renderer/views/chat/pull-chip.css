@@ -1,0 +1,37 @@
+/* A thread's pull request (PullChip.tsx): its state's Octicon in the state's color (--pr-*), alone; in the window's
+   bar a quiet button, filled on hover, that opens it; in a Threads row a mark before the row's own. */
+.pull-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 6px;
+  border-radius: var(--radius-s);
+  transition: background-color var(--hover);
+}
+.pull-chip:hover,
+.pull-chip:focus-visible {
+  background: var(--field);
+}
+[data-pr-state='open'] .pull-state {
+  color: var(--pr-open);
+}
+[data-pr-state='draft'] .pull-state {
+  color: var(--tertiary);
+}
+[data-pr-state='merged'] .pull-state {
+  color: var(--pr-merged);
+}
+[data-pr-state='closed'] .pull-state {
+  color: var(--pr-closed);
+}
+.pull-row-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 3px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+.pull-row-mark:hover {
+  background: var(--field);
+}

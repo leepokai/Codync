@@ -3,8 +3,8 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import Analytics from "./analytics";
 import JsonLd from "./json-ld";
-import { APP_STORE } from "./links";
-import { DESCRIPTION, SITE } from "./site";
+import { APP_STORE, X_HANDLE } from "./links";
+import { DESCRIPTION, OPEN_GRAPH, SITE } from "./site";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -53,8 +53,8 @@ export const metadata: Metadata = {
     "free",
   ],
   metadataBase: new URL(SITE),
-  openGraph: { type: "website", siteName: "Codync", locale: "en_US" },
-  twitter: { card: "summary_large_image" },
+  openGraph: OPEN_GRAPH,
+  twitter: { card: "summary_large_image", site: X_HANDLE, creator: X_HANDLE },
   appLinks: { ios: { url: APP_STORE, app_store_id: "6760984418" } },
   itunes: { appId: "6760984418" },
   icons: {

@@ -40,6 +40,21 @@ class DraftBookTest {
         assertEquals(listOf(draft), book.recover(setOf("another")))
     }
 
+    @Test fun aDraftFileWhoseCopyIsGoneIsLeftOutAndCounted() {
+        val outgoing = File(root, "outgoing").apply { mkdirs() }
+        val kept = File(outgoing, "kept").apply { writeText("a") }
+        val gone = File(outgoing, "gone").apply { writeText("b") }
+        val book = DraftBook(root, computer)
+        val text = ComposerDraft("bot", text = "Look", files = listOf(OutgoingFile(kept.path, "a.png", 1), OutgoingFile(gone.path, "b.png", 1)))
+        val onlyFile = ComposerDraft("other", files = listOf(OutgoingFile(gone.path, "b.png", 1)))
+        book.save(listOf(text, onlyFile))
+        gone.delete()
+        val (restored, lost) = book.withoutMissingFiles(book.read())
+        assertEquals(2, lost)
+        assertEquals(listOf(text.copy(files = text.files.take(1))), restored)
+        assertEquals(restored, DraftBook(root, computer).read())
+    }
+
     @Test fun rejectedOversizedOrForeignAttachmentWritesRetainThePreviousDraft() {
         val book = DraftBook(root, computer)
         val safe = ComposerDraft("bot", text = "Keep this")

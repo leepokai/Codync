@@ -1,15 +1,17 @@
 //! The agent process: which commands start it, the ACP handshake, the bot's model, and how its instructions are
 //! attached to a session request.
 
-use super::{Adapter, Conn, SessionCaps};
-use crate::agent::acp::{self, Acp};
-use crate::agent::backends;
-use crate::agent::registry::{Candidate, Cmd};
+use super::{Conn, ServerWatch};
 use crate::store::BotConfig;
-use anyhow::{Result, anyhow};
+use anyhow::Result;
+use codync_agent::acp::{self, Acp, Capabilities, Incoming};
+use codync_agent::backends::{self, Launch, LaunchTrail, Server};
+use codync_agent::registry::{Candidate, Cmd};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::sync::mpsc;
 
 /// ACP's `systemPrompt`: the bot's instructions added to the agent's own.
 pub(crate) fn system_prompt(system: &str) -> Value {
@@ -19,32 +21,77 @@ pub(crate) fn system_prompt(system: &str) -> Value {
 /// Claude's `_meta`: the bot's instructions appended to Claude Code's own system prompt, and its options. The
 /// per-session parts of Claude Code's prompt (working directory, git status) move to the first message, so a
 /// bot's chat, groups and routines share one cached system prompt.
-pub(super) fn claude_meta(cfg: &BotConfig, system: &str) -> Value {
-    json!({"systemPrompt": {"append": system, "excludeDynamicSections": true}, "claudeCode": claude_options(cfg)})
+/// Claude Code's own idle compaction stays off, whatever the user's settings say: Codync compacts the idle chat
+/// itself, through its `/compact` (`agent::idle_compaction`).
+pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str) -> Value {
+    let mut options = claude_options(cfg, sandboxed);
+    codync_agent::idle_compaction::claude_settings_off(&mut options["settings"]);
+    acp::claude::session_meta(system, &options)
 }
 
 /// Claude Code's own memory and its auto-dream stay off, so Codync's is the bot's one memory, unless the user kept
 /// them on; then Claude Code sets both itself ([design](../../../../docs/design/bot-memory.md#claude-codes-own-memory)).
 /// Claude's thinking shows as summaries, which the working steps a chat unfolds show: an SDK session otherwise
-/// leaves its text out. Whether Claude thinks stays the user's Claude Code setting.
-fn claude_options(cfg: &BotConfig) -> Value {
+/// leaves its text out. Whether Claude thinks stays the user's Claude Code setting. `sandboxed`: its process runs in
+/// Codync's OS sandbox.
+fn claude_options(cfg: &BotConfig, sandboxed: bool) -> Value {
     // The bot's replies, memory and team management are Codync's own tools, which follow the bot's permission inside
     // Codync: the user's Claude Code auto-mode classifier mustn't refuse them (it blocked a reply naming the user's
-    // daughter), and a team change asks on Codync's own card.
-    let mut settings = json!({"permissions": {"allow": ["mcp__chat", "mcp__memory", "mcp__manage"]}});
+    // daughter), and a team change, a workflow's save or run asks on Codync's own card.
+    let mut settings = json!({"permissions": {"allow": ["mcp__chat", "mcp__memory", "mcp__manage", "mcp__workflows"]}});
     if !crate::agent::own_memory::kept(cfg) {
-        settings["autoMemoryEnabled"] = false.into();
-        settings["autoDreamEnabled"] = false.into();
+        codync_agent::own_memory::claude_settings_off(&mut settings);
     }
-    json!({"options": {"settings": settings, "extraArgs": {"thinking-display": "summarized"}}})
+    if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
+        acp::claude::set_compact_window(&mut settings, tokens);
+    }
+    // An agent in Codync's sandbox (a plan thread, always; an outside app's thread; a bot's when its user turned it
+    // on) runs none of Claude Code's own sandbox (Seatbelt can't run inside Seatbelt); a plan thread keeps the bot's
+    // own permission profile.
+    if sandboxed {
+        codync_agent::footprint::claude_sandbox_off(&mut settings);
+    }
+    // Bots, threads and groups talk through Codync, never behind its back through Claude Code's own session
+    // messaging, unless the user allowed it in Limits (`agent::session_messaging`).
+    if !crate::agent::session_messaging::open(cfg) {
+        acp::claude::refuse_peer_sessions(&mut settings);
+    }
+    json!({"settings": settings, "extraArgs": {"thinking-display": "summarized"}})
+}
+
+/// Codex's `CODEX_CONFIG`: its `/compact` takes no instructions, so the keep-list is its config's `compact_prompt`;
+/// and the size the user set, where Codex compacts on its own.
+pub(super) fn codex_config(cfg: &BotConfig) -> Value {
+    let mut config = json!({"compact_prompt": crate::chat::context::keep_list()});
+    if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
+        config["model_auto_compact_token_limit"] = tokens.into();
+    }
+    config
 }
 
 /// Ways to start the bot's agent over ACP, best first: its own command, else its backend's.
-pub(crate) fn launch_commands(cfg: &BotConfig) -> Result<Vec<Candidate>> {
+pub(crate) async fn launch_commands(cfg: &BotConfig) -> Result<Launch> {
     Ok(match cfg.command.as_deref().map(str::trim) {
-        Some(c) if !c.is_empty() => vec![Candidate::Ready(Cmd { program: c.to_owned(), args: String::new() })],
-        _ => backends::launch_candidates(&cfg.backend)?,
+        Some(c) if !c.is_empty() => vec![Candidate::Ready(Cmd { program: c.to_owned(), args: String::new() })].into(),
+        _ => backends::launch_candidates_async(&cfg.backend).await?,
     })
+}
+
+/// Resolves `candidate` to the command that starts the bot's agent on the login `env` holds, and the server it runs
+/// (the bot's own command, the harness's CLI or the registry build). Fails when that server can't serve the login.
+pub(crate) async fn resolve_candidate(
+    cfg: &BotConfig,
+    candidate: Candidate,
+    env: &[(String, String)],
+    progress: impl Fn(&str),
+) -> Result<(Cmd, Server)> {
+    let server = Server::of(&candidate, has_own_command(cfg));
+    let cmd = candidate.resolve(progress).await?;
+    Ok((backends::prepare_launch(&cfg.backend, server, cmd, env).await?, server))
+}
+
+pub(super) fn has_own_command(cfg: &BotConfig) -> bool {
+    cfg.command.as_deref().is_some_and(|c| !c.trim().is_empty())
 }
 
 /// Switches a session (`session/new`, `session/load` or `session/resume` answered `res`) to the bot's
@@ -58,24 +105,24 @@ pub(crate) async fn select_model(acp: &Acp, res: &Value, sid: &str, cfg: &BotCon
     };
     let mut current = res.clone();
     if selected.is_some() {
-        if let Some(config_id) = crate::agent::auth::model_config(res).and_then(|c| c["id"].as_str()) {
-            let answer = set(config_id, model).await.map_err(|e| model_error(model, &e))?;
+        if let Some(config_id) = acp::models::model_config(res).and_then(|c| c["id"].as_str()) {
+            let answer = set(config_id, model).await.map_err(|e| model_error(model, e))?;
             if answer["configOptions"].is_array() {
                 current = answer;
             }
         } else {
             acp.request("session/set_model", json!({"sessionId": sid, "modelId": model}))
                 .await
-                .map_err(|e| model_error(model, &e))?;
+                .map_err(|e| model_error(model, e))?;
         }
     }
     for (id, value) in options {
-        let answer = set(id, value).await.map_err(|e| model_error(&format!("{model} with {id}={value}"), &e))?;
+        let answer = set(id, value).await.map_err(|e| option_error(model, id, value, &e))?;
         if answer["configOptions"].is_array() {
             current = answer;
         }
     }
-    // The older `modes` field comes only with the session (`agent::modes`).
+    // The older `modes` field comes only with the session (`codync_agent::modes`).
     if current.get("modes").is_none()
         && let Some(modes) = res.get("modes")
     {
@@ -98,18 +145,31 @@ fn model_choice<'a>(
     (model, options)
 }
 
-fn model_error(model: &str, e: &anyhow::Error) -> anyhow::Error {
+/// The agent didn't take `model`: refused (an error answer), `NoModel`; any other failure (it timed out or quit) stays
+/// what it was, so a session that never answered isn't read as a model the agent dropped (`model_refused`).
+fn model_error(model: &str, e: anyhow::Error) -> anyhow::Error {
     tracing::warn!(model, error = format!("{e:#}"), "couldn't set model");
-    acp::Failure::error(acp::FailureKind::NoModel, format!("Couldn't select model {model}: {e:#}"))
+    let message = format!("Couldn't select model {model}");
+    if e.chain().any(|cause| cause.downcast_ref::<acp::RpcError>().is_some()) {
+        return acp::Failure::error(acp::FailureKind::NoModel, format!("{message}: {e:#}"));
+    }
+    e.context(message)
 }
 
-/// Cursor names a model variant `grok-4.7[reasoning_effort=high,fast=true]`. When the agent
-/// lists plain models instead, the bracket becomes options of the plain model.
+/// The agent refused option `id`=`value` of `model` (an effort level that model doesn't have).
+fn option_error(model: &str, id: &str, value: &str, e: &anyhow::Error) -> anyhow::Error {
+    tracing::warn!(model, option = id, error = format!("{e:#}"), "couldn't set a model option");
+    super::StartFailure::error(
+        super::StartKind::OptionRefused,
+        format!("Couldn't select model {model} with {id}={value}: {e:#}"),
+    )
+}
+
+/// A Cursor model variant ([`cursor_variant`](acp::models::cursor_variant)): when the agent lists plain
+/// models instead, the bracket becomes options of the plain model.
 fn split_variant<'a>(res: &Value, model: &'a str) -> (&'a str, Vec<(&'a str, &'a str)>) {
-    let listed = |id: &str| crate::agent::auth::model_ids(res).iter().any(|m| m == id);
-    if let Some((name, params)) = model.strip_suffix(']').and_then(|m| m.split_once('['))
-        && let Some(params) =
-            params.split(',').filter(|p| !p.is_empty()).map(|p| p.split_once('=')).collect::<Option<Vec<_>>>()
+    let listed = |id: &str| acp::models::model_ids(res).iter().any(|m| m == id);
+    if let Some((name, params)) = acp::models::cursor_variant(model)
         && !listed(model)
         && listed(name)
     {
@@ -122,19 +182,27 @@ fn split_variant<'a>(res: &Value, model: &'a str) -> (&'a str, Vec<(&'a str, &'a
 /// and whether another is left after it. An OpenCode older than 2 never ends a turn its model refused
 /// ([OpenCode](../../../../docs/upstream-agents/opencode.md)): it runs only when nothing after it starts, and the
 /// registry build standing in for it keeps a database of its own, since on the user's its first start would migrate
-/// their 1.x sessions one way.
+/// their 1.x sessions one way; logins added to `auth.json` since that database was made are imported into it again
+/// ([`opencode_logins`](super::opencode_logins)).
 pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
-    candidates: Vec<Candidate>,
+    hub: &crate::hub::Hub,
+    cfg: &BotConfig,
+    launch: impl Into<Launch>,
     env: &[(String, String)],
     mut start: impl FnMut(Candidate, Vec<(String, String)>, bool) -> F,
 ) -> Result<Conn> {
+    let Launch { candidates, cli_skipped } = launch.into();
     let mut env = env.to_vec();
-    let (mut last_err, mut superseded) = (None, None::<Conn>);
+    let (mut last_err, mut superseded, mut importing) = (None, None::<Conn>, None);
+    let mut trail = LaunchTrail::new(&cfg.backend, cli_skipped);
     let count = candidates.len();
     for (i, candidate) in candidates.into_iter().enumerate() {
         let fallback_left = i + 1 < count;
-        match start(candidate, env.clone(), fallback_left).await {
-            Ok(conn) if conn.superseded && fallback_left => {
+        let server = Server::of(&candidate, has_own_command(cfg));
+        let started = start(candidate, env.clone(), fallback_left).await;
+        drop(importing.take());
+        match started {
+            Ok(conn) if conn.superseded() && fallback_left => {
                 // A login profile keeps that database with its login: the shared one would sign every one of them in
                 // as whoever signed in last (OpenCode 2 keeps its logins there).
                 let own = env.iter().any(|(name, _)| name == crate::agent::login_profiles::PROFILE_VAR);
@@ -149,16 +217,29 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
                     return Ok(conn);
                 }
                 tracing::info!("OpenCode 1.x: starting the registry build");
-                env.push(("OPENCODE_DB".into(), dir.join("opencode.db").to_string_lossy().into_owned()));
+                let db = dir.join("opencode.db");
+                importing = Some(super::opencode_logins::import_new(hub, &db, &env).await);
+                env.push(("OPENCODE_DB".into(), db.to_string_lossy().into_owned()));
                 superseded = Some(conn);
             }
             Ok(conn) => {
                 if let Some(old) = superseded {
                     old.acp.kill().await;
                 }
+                if server == Server::Registry {
+                    crate::agent::auth::note_used(&hub.store, &cfg.backend);
+                }
+                let report = trail.started(server);
+                if cfg.backend == "antigravity" {
+                    backends::antigravity::note_launch(cfg.login_profile.as_deref(), report.as_ref());
+                }
+                crate::analytics::agent_server_started(hub, &cfg.backend, report);
                 return Ok(conn);
             }
-            Err(e) => last_err = Some(e),
+            Err(e) => {
+                trail.failed(server, &e);
+                last_err = Some(e);
+            }
         }
     }
     if let Some(conn) = superseded {
@@ -166,19 +247,49 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
         tracing::warn!(error, "OpenCode 1.x: the registry build didn't start, so the installed one runs");
         return Ok(conn);
     }
-    Err(last_err.unwrap_or_else(|| anyhow!("agent failed to start")))
+    crate::analytics::agent_server_started(hub, &cfg.backend, trail.gave_up());
+    Err(last_err.unwrap_or_else(|| super::StartFailure::error(super::StartKind::NoneStarted, "agent failed to start")))
 }
 
-/// Spawns `backend`'s ACP agent and completes the `initialize` handshake. An agent that quits during it fails
-/// with what it printed on the way out (`backends::exit_reason`).
+/// Whether an agent is asked to report the work it runs apart from its turn ([`Event::Task`](codync_agent::events::Event::Task)).
+/// A thread's is: its task waits on that work, and the user follows it there. A bot's own chat hears only of the turns
+/// its agent begins by itself (after such work, or a message from another of the user's sessions), to show them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Background {
+    Reported,
+    OwnTurns,
+    Unreported,
+}
+
+/// Spawns `backend`'s ACP agent on `server` and completes the `initialize` handshake. An agent that quits during it
+/// fails with what it printed on the way out (`backends::exit_reason`), one whose answer `server` can't use fails too
+/// (`backends::check_start`).
 pub(crate) async fn start_agent(
     backend: &str,
+    server: Server,
     command: &str,
     cwd: &str,
     env: &[(String, String)],
     budget: Duration,
+    background: Background,
 ) -> Result<Conn> {
-    let (acp, mut rx) = Acp::spawn(command, cwd, env)?;
+    crate::agent::shim::cleared().await;
+    let turn = acp::first_session::turn(backend).await;
+    let (acp, mut rx) = match crate::agent::shim::shim() {
+        Some(shim) => Acp::spawn_shimmed(command, cwd, env, shim).await?,
+        None => Acp::spawn(command, cwd, env)?,
+    };
+    acp.until_session(turn);
+    let mut meta = serde_json::Map::from_iter([("parameterizedModelPicker".to_owned(), true.into())]);
+    // Claude's adapter reads it; every other agent passes over a `_meta` key it doesn't know.
+    let asks = match background {
+        Background::Reported => acp::claude::background_tasks_meta(),
+        Background::OwnTurns => acp::claude::own_turns_meta(),
+        Background::Unreported => Value::Null,
+    };
+    if let Value::Object(asks) = asks {
+        meta.extend(asks);
+    }
     let init = tokio::time::timeout(
         budget,
         acp.request(
@@ -186,13 +297,15 @@ pub(crate) async fn start_agent(
             json!({
                 "protocolVersion": 1,
                 // `session.compaction`: tell us when the agent summarizes its context.
+                // `elicitation`: the agent's own questions come as forms the user answers on a card.
                 // `parameterizedModelPicker`: Cursor lists plain models with their options
                 // (effort, fast…) instead of one fixed variant each; model discovery asks the same.
                 "clientCapabilities": {
                     "fs": {"readTextFile": false, "writeTextFile": false},
                     "terminal": false,
                     "session": {"compaction": {}},
-                    "_meta": {"parameterizedModelPicker": true},
+                    "elicitation": crate::agent::elicitation::capability(),
+                    "_meta": meta,
                 },
                 "clientInfo": {"name": "codync", "title": "Codync", "version": env!("CARGO_PKG_VERSION")},
             }),
@@ -212,81 +325,82 @@ pub(crate) async fn start_agent(
             return Err(acp::Failure::error(acp::FailureKind::Timeout, message));
         }
     };
-    let reopen = if init["agentCapabilities"]["loadSession"].as_bool().unwrap_or(false) {
-        Some("session/load")
-    } else {
-        init["agentCapabilities"]["sessionCapabilities"]["resume"].is_object().then_some("session/resume")
-    };
-    let sessions = SessionCaps {
-        reopen,
-        close: init["agentCapabilities"]["sessionCapabilities"]["close"].is_object(),
-        system_prompt: init["agentCapabilities"]["sessionCapabilities"]["systemPrompt"].is_object(),
-        additional_directories: init["agentCapabilities"]["sessionCapabilities"]["additionalDirectories"].is_object(),
-        // Claude's, Codex's and omp's adapters say so in the top-level `_meta`.
-        steering: init["_meta"]["steering"]["supported"] == true,
-        fork: init["agentCapabilities"]["sessionCapabilities"]["fork"].is_object(),
-    };
-    Ok(Conn {
-        acp,
-        rx,
-        sessions,
-        adapter: adapter(&init),
-        superseded: superseded(&init),
-        loaded: HashMap::new(),
-        spent: false,
-        started: Instant::now(),
-        opening: false,
-        fast_options: HashMap::new(),
-        modes: HashMap::new(),
-        mode_set: HashSet::new(),
-        reports_compaction: false,
-        usage: HashMap::new(),
-        renamed: HashMap::new(),
-        on_profile: None,
-    })
-}
-
-fn adapter(init: &Value) -> Adapter {
-    if init["agentCapabilities"]["_meta"]["claudeCode"].is_object() {
-        Adapter::Claude
-    } else if init["agentInfo"]["name"].as_str().is_some_and(|name| name.ends_with("codex-acp")) {
-        Adapter::Codex
-    } else {
-        Adapter::Other
+    if let Err(e) = backends::check_start(backend, server, &acp, &init, env).await {
+        acp.kill().await;
+        return Err(e);
     }
+    Ok(Conn::new(acp, rx, init, command))
 }
 
-/// OpenCode 1.x retries a model call its provider refused forever (a used-up free quota, a bad key), so the turn
-/// never ends and the chat stays on "Thinking…" (anomalyco/opencode#41848); 2.x returns the error at once.
-fn superseded(init: &Value) -> bool {
-    init["agentInfo"]["name"] == "OpenCode"
-        && init["agentInfo"]["version"]
-            .as_str()
-            .and_then(|v| semver::Version::parse(v).ok())
-            .is_some_and(|v| v.major < 2)
+impl Conn {
+    /// The agent `acp` runs as `command`, which answered `initialize` with `init`. `turbo` records the actual
+    /// launch flag, so a later mode or ceiling change knows this process must be retired.
+    pub(crate) fn new(acp: Arc<Acp>, rx: mpsc::UnboundedReceiver<Incoming>, init: Value, command: &str) -> Self {
+        let sessions = Capabilities::from_initialize(&init);
+        Self {
+            acp,
+            rx,
+            init,
+            command: command.to_owned(),
+            turbo: command.split_whitespace().any(|part| part == codync_agent::turbo::SKIP_PERMISSIONS),
+            trusted: codync_agent::trust::in_command(command),
+            servers: if sessions.drops_servers() { ServerWatch::Unseen } else { ServerWatch::Off },
+            sessions,
+            loaded: HashMap::new(),
+            spent: false,
+            idle_held: false,
+            started: Instant::now(),
+            opening: false,
+            fast_options: HashMap::new(),
+            current_model: HashMap::new(),
+            modes: HashMap::new(),
+            mode_set: HashSet::new(),
+            reports_compaction: false,
+            sources: codync_agent::native::codex::citations::Sources::default(),
+            usage: HashMap::new(),
+            renamed: HashMap::new(),
+            on_profile: None,
+            codex_home: None,
+            locks: None,
+            proxy: None,
+            under: None,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Only the agent's own refusal is a model it won't take: a request that timed out or whose agent quit keeps its
+    /// kind, so the model isn't read as one the agent dropped.
     #[test]
-    fn only_opencode_before_2_is_superseded() {
-        let init = |name: &str, version: &str| json!({"agentInfo": {"name": name, "version": version}});
-        assert!(superseded(&init("OpenCode", "1.19.5")));
-        assert!(!superseded(&init("OpenCode", "2.2.6")));
-        assert!(!superseded(&init("OpenCode", "dev")));
-        assert!(!superseded(&init("Kilo", "1.0.0")));
-        assert!(!superseded(&json!({})));
+    fn only_a_refusal_is_a_refused_model() {
+        let refused = anyhow::Error::new(acp::RpcError { code: -32602, message: "invalid model".into(), kind: None });
+        let kind = |e: &anyhow::Error| e.downcast_ref::<acp::Failure>().map(|f| f.kind);
+        assert_eq!(kind(&model_error("gpt-old", refused)), Some(acp::FailureKind::NoModel));
+        let hung = model_error("gpt-old", acp::Failure::error(acp::FailureKind::Timeout, "no answer"));
+        assert_eq!(kind(&hung), Some(acp::FailureKind::Timeout));
+        assert_eq!(format!("{hung:#}"), "Couldn't select model gpt-old: no answer");
     }
 
     #[tokio::test]
     async fn an_outdated_agent_that_quits_at_start_is_told_to_update() {
+        crate::agent::init_runtime();
         let python = if cfg!(windows) { "python" } else { "python3" };
         let command = format!(
             r#"{python} -c "import sys; sys.stderr.write('Error: profile acp does not exist\n'); sys.exit(1)""#
         );
-        let Err(e) = start_agent("dsh", &command, env!("CARGO_MANIFEST_DIR"), &[], Duration::from_secs(10)).await
+        let Err(e) = start_agent(
+            "dsh",
+            Server::Custom,
+            &command,
+            env!("CARGO_MANIFEST_DIR"),
+            &[],
+            Duration::from_secs(10),
+            Background::Unreported,
+        )
+        .await
         else {
             panic!("the agent quit, so it can't start");
         };
@@ -296,35 +410,287 @@ mod tests {
     /// Starts each candidate as an agent answering `initialize` as the OpenCode version its command names ("broken"
     /// doesn't start). Returns whether the agent that runs is superseded, and whether each start got its own database.
     #[cfg(unix)]
-    async fn first_of(versions: &[&str]) -> (bool, Vec<bool>) {
+    async fn first_of(versions: &[&str], env: &[(String, String)]) -> (bool, Vec<bool>) {
         const AGENT: &str = r#"read l; id=$(echo "$l" | sed 's/.*"id":\([0-9]*\).*/\1/'); printf '{"jsonrpc":"2.0","id":%s,"result":{"agentInfo":{"name":"OpenCode","version":"%s"}}}\n' "$id" "$0""#;
-        let candidates =
+        let candidates: Vec<_> =
             versions.iter().map(|v| Candidate::Ready(Cmd { program: (*v).to_owned(), args: String::new() })).collect();
+        let hub = crate::chat::calls::context::tests::hub();
         let mut own_db = Vec::new();
-        let conn = start_first(candidates, &[], |candidate, env, _| {
+        let conn = start_first(&hub, &bot("opencode", None), candidates, env, |candidate, env, _| {
             own_db.push(env.iter().any(|(k, _)| k == "OPENCODE_DB"));
             async move {
                 let Candidate::Ready(Cmd { program: version, .. }) = candidate else { unreachable!() };
                 anyhow::ensure!(version != "broken", "didn't start");
                 let command = format!("sh -c '{}' {version}", AGENT.replace('\'', "'\\''"));
-                start_agent("opencode", &command, "/tmp", &env, Duration::from_secs(10)).await
+                let (budget, background) = (Duration::from_secs(10), Background::Unreported);
+                start_agent("opencode", Server::Cli, &command, "/tmp", &env, budget, background).await
             }
         })
         .await
         .unwrap();
-        (conn.superseded, own_db)
+        (conn.superseded(), own_db)
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn an_opencode_before_2_runs_only_when_nothing_after_it_starts() {
         assert_eq!(
-            first_of(&["1.19.5", "2.2.6"]).await,
+            first_of(&["1.19.5", "2.2.6"], &[]).await,
             (false, vec![false, true]),
             "the registry build, on its own database"
         );
-        assert!(first_of(&["1.19.5", "broken"]).await.0, "the registry build didn't start");
-        assert!(first_of(&["1.19.5"]).await.0, "a custom command, or no registry build");
+        assert!(first_of(&["1.19.5", "broken"], &[]).await.0, "the registry build didn't start");
+        assert!(first_of(&["1.19.5"], &[]).await.0, "a custom command, or no registry build");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_login_profiles_registry_build_imports_the_logins_added_since() {
+        let slot = std::env::temp_dir().join(format!("codync-start-first-{}", uuid::Uuid::new_v4()));
+        let data = slot.join("opencode");
+        std::fs::create_dir_all(data.join("registry")).unwrap();
+        std::fs::write(
+            data.join("auth.json"),
+            r#"{"a": {"type": "api", "key": "1"}, "b": {"type": "api", "key": "2"}}"#,
+        )
+        .unwrap();
+        let db = rusqlite::Connection::open(data.join("registry/opencode.db")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE migration (id TEXT PRIMARY KEY, time_completed INTEGER NOT NULL);
+             CREATE TABLE credential (id TEXT PRIMARY KEY, integration_id TEXT);
+             INSERT INTO credential VALUES ('a', 'a');",
+        )
+        .unwrap();
+        db.execute("INSERT INTO migration VALUES (?1, 1)", [codync_agent::opencode::IMPORT]).unwrap();
+        let env = [
+            (crate::agent::login_profiles::PROFILE_VAR.to_owned(), "p".to_owned()),
+            ("XDG_DATA_HOME".to_owned(), slot.to_string_lossy().into_owned()),
+        ];
+
+        assert_eq!(first_of(&["1.19.5", "2.2.6"], &env).await, (false, vec![false, true]));
+        let left: i64 = db.query_row("SELECT COUNT(*) FROM migration", [], |row| row.get(0)).unwrap();
+        assert_eq!(left, 0, "the registry build imports `b` on its start");
+        let _ = std::fs::remove_dir_all(&slot);
+    }
+
+    #[cfg(unix)]
+    fn bot(backend: &str, command: Option<&str>) -> BotConfig {
+        serde_json::from_value(json!({
+            "id": "5f0c7a52-0000-4000-8000-000000000002", "name": "Bot", "backend": backend, "cwd": "/tmp",
+            "command": command,
+        }))
+        .expect("valid bot")
+    }
+
+    /// An executable `sh` script that answers `initialize` with `result`; it logs its arguments to `MOCK_ARGS_LOG`.
+    #[cfg(unix)]
+    fn mock_agent(path: &std::path::Path, result: &Value) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let script = format!(
+            "#!/bin/sh\n[ -n \"$MOCK_ARGS_LOG\" ] && echo \"$*\" > \"$MOCK_ARGS_LOG\"\nread l\nid=$(echo \"$l\" | sed 's/.*\"id\":\\([0-9]*\\).*/\\1/')\nprintf '{{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":%s}}\\n' \"$id\" '{result}'\n"
+        );
+        std::fs::write(path, script).expect("write mock");
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("chmod mock");
+    }
+
+    /// A registry build installed under the data folder, so resolving it needs no download.
+    #[cfg(unix)]
+    fn installed_build(answer: &Value) -> (Value, std::path::PathBuf) {
+        let agent_id = format!("agy-test-par-{}", uuid::Uuid::new_v4().simple());
+        let root = crate::service::data_dir().join("agents").join(&agent_id);
+        let install_dir = root.join("1.0.0");
+        std::fs::create_dir_all(&install_dir).expect("mkdir");
+        mock_agent(&install_dir.join("par-server"), answer);
+        std::fs::write(install_dir.join(".installed"), "").expect("marker");
+        let platform = codync_agent::registry::platform().expect("platform");
+        let mut binary = serde_json::Map::new();
+        binary.insert(platform.to_owned(), json!({"cmd": "par-server", "archive": "https://example.invalid/a.tgz"}));
+        let build = json!({"id": agent_id, "name": "Antigravity Test Par", "version": "1.0.0",
+            "distribution": {"binary": binary}});
+        (build, root)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn antigravity_resolve_and_fallback_keep_custom_and_build_candidates_intact() {
+        crate::agent::init_runtime();
+        let env = vec![
+            ("GEMINI_HOME".to_owned(), "/tmp/agy-slot".to_owned()),
+            ("AGY_CLI_FORCE_FILE_TOKEN_STORAGE".to_owned(), "1".to_owned()),
+        ];
+        let agy_bot = bot("antigravity", None);
+        let (cli_cmd, server) = resolve_candidate(
+            &agy_bot,
+            Candidate::Ready(Cmd { program: "/bin/agy".into(), args: String::new() }),
+            &env,
+            |_| {},
+        )
+        .await
+        .expect("resolve cli");
+        assert_eq!(server, Server::Cli);
+        assert_eq!(cli_cmd.program, "/bin/agy acp --gemini-dir /tmp/agy-slot --app-data-dir antigravity-acp");
+        assert_eq!(cli_cmd.args, "");
+
+        // Real resolver chain: `launch_candidates` gives the bare `agy`, `resolve_candidate` adds the ACP flags once.
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let dir = std::env::temp_dir().join(format!("codync-launch-agy-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(&dir).expect("temp dir");
+            let agy = dir.join("agy");
+            std::fs::write(&agy, "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"1.5.25\"; fi\n")
+                .expect("write mock agy");
+            std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).expect("chmod mock agy");
+            let candidates = {
+                let _path = backends::TestSearchPath::set(dir.clone());
+                backends::launch_candidates("antigravity").expect("launch candidates")
+            };
+            let first = candidates.into_iter().next().expect("Ready candidate");
+            assert!(matches!(first, Candidate::Ready(_)));
+            let (resolved, server) = resolve_candidate(&agy_bot, first, &env, |_| {}).await.expect("resolve");
+            assert_eq!(server, Server::Cli);
+            assert_eq!(
+                resolved.acp(),
+                format!("{} acp --gemini-dir /tmp/agy-slot --app-data-dir antigravity-acp", agy.to_string_lossy())
+            );
+            assert_eq!(resolved.program.matches(" acp").count(), 1);
+            assert_eq!(resolved.program.matches("--app-data-dir antigravity-acp").count(), 1);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        let custom = bot("antigravity", Some("/custom/my-agy acp"));
+        let own = Candidate::Ready(Cmd { program: "/custom/my-agy acp".into(), args: String::new() });
+        let (custom_cmd, server) = resolve_candidate(&custom, own, &env, |_| {}).await.expect("resolve custom");
+        assert_eq!(server, Server::Custom);
+        assert_eq!(custom_cmd.program, "/custom/my-agy acp");
+        assert_eq!(custom_cmd.args, "");
+
+        let par = json!({"protocolVersion": 1, "agentInfo": {"name": "legacy-par", "version": "0.1.0"}});
+        let (build_agent, build_root) = installed_build(&par);
+        let (build_cmd, server) =
+            resolve_candidate(&agy_bot, Candidate::Build(build_agent.clone()), &env, |_| {}).await.expect("build");
+        assert_eq!(server, Server::Registry);
+        assert!(!build_cmd.acp().contains("--gemini-dir"), "build fallback must not receive agy-only flags");
+
+        // An `agy` that answers without the session operations Codync needs falls back to the registry build.
+        let unready = json!({"protocolVersion": 1, "agentInfo": {"name": "Antigravity ACP Server", "version": "1.5.25"},
+            "agentCapabilities": {}});
+        let dir = std::env::temp_dir().join(format!("codync-unready-agy-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        mock_agent(&dir.join("agy"), &unready);
+        let unready_cmd = Cmd { program: dir.join("agy").to_string_lossy().into_owned(), args: String::new() };
+        let candidates = vec![Candidate::Ready(unready_cmd), Candidate::Build(build_agent)];
+        let hub = crate::chat::calls::context::tests::hub();
+        let conn = start_first(&hub, &agy_bot, candidates, &env, |candidate, env, _| {
+            let agy_bot = &agy_bot;
+            async move {
+                let (cmd, server) = resolve_candidate(agy_bot, candidate, &env, |_| {}).await?;
+                let (budget, background) = (Duration::from_secs(10), Background::Unreported);
+                start_agent("antigravity", server, &cmd.acp(), "/tmp", &env, budget, background).await
+            }
+        })
+        .await
+        .expect("should fall back to legacy Build candidate");
+        assert_eq!(conn.init["agentInfo"]["name"].as_str(), Some("legacy-par"));
+        conn.acp.kill().await;
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(build_root);
+    }
+
+    /// A login profile signed in through the registry build skips `agy`, which can't read its token, and starts on
+    /// the registry build without spawning `agy`.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_profile_signed_in_through_the_registry_build_starts_on_it() {
+        crate::agent::init_runtime();
+        let root = std::env::temp_dir().join(format!("codync-agy-registry-slot-{}", uuid::Uuid::new_v4().simple()));
+        let slot = root.join("slot");
+        std::fs::create_dir_all(slot.join("antigravity-acp")).expect("slot");
+        std::fs::write(slot.join("antigravity-acp/acp_token.json"), "{}").expect("registry token");
+        let ready = json!({"protocolVersion": 1, "agentInfo": {"name": "Antigravity ACP Server", "version": "1.5.25"},
+            "agentCapabilities": {"loadSession": true, "sessionCapabilities": {"resume": {}, "list": {}}}});
+        mock_agent(&root.join("agy"), &ready);
+        let par = json!({"protocolVersion": 1, "agentInfo": {"name": "antigravity-acp", "version": "1.5.2"}});
+        let (build_agent, build_root) = installed_build(&par);
+        let args_log = root.join("agy-args");
+        let env = vec![
+            ("GEMINI_HOME".to_owned(), slot.to_string_lossy().into_owned()),
+            ("AGY_CLI_FORCE_FILE_TOKEN_STORAGE".to_owned(), "1".to_owned()),
+            ("MOCK_ARGS_LOG".to_owned(), args_log.to_string_lossy().into_owned()),
+        ];
+        let agy = Cmd { program: format!("{} acp", root.join("agy").to_string_lossy()), args: String::new() };
+        let agy_bot = bot("antigravity", None);
+        let candidates = vec![Candidate::Ready(agy.clone()), Candidate::Build(build_agent.clone())];
+        let hub = crate::chat::calls::context::tests::hub();
+        let start = |candidates| {
+            start_first(&hub, &agy_bot, candidates, &env, |candidate, env, _| {
+                let agy_bot = &agy_bot;
+                async move {
+                    let (cmd, server) = resolve_candidate(agy_bot, candidate, &env, |_| {}).await?;
+                    let (budget, background) = (Duration::from_secs(10), Background::Unreported);
+                    start_agent("antigravity", server, &cmd.acp(), "/tmp", &env, budget, background).await
+                }
+            })
+        };
+        let conn = start(candidates).await.expect("the registry build starts");
+        assert_eq!(conn.init["agentInfo"]["name"].as_str(), Some("antigravity-acp"));
+        let ran = std::fs::read_to_string(&args_log).unwrap_or_default();
+        assert!(!ran.contains("--app-data-dir"), "agy never ran for a login it can't read: {ran}");
+        assert!(hub.store.kv_get("agent.used.antigravity").is_some(), "a bot ran on the registry build");
+        conn.acp.kill().await;
+        // Once signed in through agy, agy serves it.
+        std::fs::write(slot.join("antigravity-acp/antigravity-oauth-token"), "tok").expect("agy token");
+        let conn = start(vec![Candidate::Ready(agy), Candidate::Build(build_agent)]).await.expect("agy starts");
+        assert_eq!(conn.init["agentInfo"]["name"].as_str(), Some("Antigravity ACP Server"));
+        conn.acp.kill().await;
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(build_root);
+    }
+
+    /// A default login (its `agy` sign-in in the Keychain, nothing on disk to tell) that only the registry build signed
+    /// in: `agy` says it isn't signed in, so the registry build serves it; once `agy` is signed in, it does.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_default_login_agy_cant_read_starts_on_the_registry_build() {
+        use std::os::unix::fs::PermissionsExt as _;
+        crate::agent::init_runtime();
+        let root = std::env::temp_dir().join(format!("codync-agy-default-{}", uuid::Uuid::new_v4().simple()));
+        let home = root.join("gemini");
+        std::fs::create_dir_all(home.join("antigravity-acp")).expect("home");
+        std::fs::write(home.join("antigravity-acp/acp_token.json"), "{}").expect("registry token");
+        // Answers `initialize` as the official server, then `session/list` signed out unless `$SIGNED_IN` is set.
+        let agy = root.join("agy");
+        let init = r#"{"protocolVersion":1,"agentInfo":{"name":"Antigravity ACP Server","version":"1.5.25"},"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{},"list":{}}}}"#;
+        let script = format!(
+            "#!/bin/sh\nid() {{ echo \"$1\" | sed 's/.*\"id\":\\([0-9]*\\).*/\\1/'; }}\nread l\nprintf '{{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":%s}}\\n' \"$(id \"$l\")\" '{init}'\nread l\nif [ -n \"$SIGNED_IN\" ]; then printf '{{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{{\"sessions\":[]}}}}\\n' \"$(id \"$l\")\"; else printf '{{\"jsonrpc\":\"2.0\",\"id\":%s,\"error\":{{\"code\":-32000,\"message\":\"Authentication required\"}}}}\\n' \"$(id \"$l\")\"; fi\nsleep 30\n"
+        );
+        std::fs::write(&agy, script).expect("mock agy");
+        std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let par = json!({"protocolVersion": 1, "agentInfo": {"name": "antigravity-acp", "version": "1.5.2"}});
+        let (build_agent, build_root) = installed_build(&par);
+        let agy_bot = bot("antigravity", None);
+        let hub = crate::chat::calls::context::tests::hub();
+        let agy_cmd = Cmd { program: format!("{} acp", agy.to_string_lossy()), args: String::new() };
+        for (signed_in, expected) in [(false, "antigravity-acp"), (true, "Antigravity ACP Server")] {
+            let mut env = vec![("GEMINI_HOME".to_owned(), home.to_string_lossy().into_owned())];
+            if signed_in {
+                env.push(("SIGNED_IN".to_owned(), "1".to_owned()));
+            }
+            let candidates = vec![Candidate::Ready(agy_cmd.clone()), Candidate::Build(build_agent.clone())];
+            let conn = start_first(&hub, &agy_bot, candidates, &env, |candidate, env, _| {
+                let agy_bot = &agy_bot;
+                async move {
+                    let (cmd, server) = resolve_candidate(agy_bot, candidate, &env, |_| {}).await?;
+                    let (budget, background) = (Duration::from_secs(10), Background::Unreported);
+                    start_agent("antigravity", server, &cmd.acp(), "/tmp", &env, budget, background).await
+                }
+            })
+            .await
+            .expect("an agent starts");
+            assert_eq!(conn.init["agentInfo"]["name"].as_str(), Some(expected), "signed in to agy: {signed_in}");
+            conn.acp.kill().await;
+        }
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(build_root);
     }
 
     #[test]
@@ -366,7 +732,7 @@ mod tests {
             )
             .unwrap()
         };
-        let settings = |cfg: &BotConfig| claude_options(cfg)["options"]["settings"].clone();
+        let settings = |cfg: &BotConfig| claude_options(cfg, false)["settings"].clone();
         // `null`: a client sending back a bot that had no switch.
         for off in [json!(false), Value::Null] {
             let off = settings(&bot(off));
@@ -381,10 +747,82 @@ mod tests {
     }
 
     #[test]
+    fn a_size_the_user_set_is_where_claude_code_compacts() {
+        let bot = |compaction: Value| -> BotConfig {
+            serde_json::from_value(
+                json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/w", "compaction": compaction}),
+            )
+            .unwrap()
+        };
+        let window = |c: Value| claude_options(&bot(c), false)["settings"]["autoCompactWindow"].clone();
+        assert_eq!(window(json!(300_000)), 300_000);
+        for agents_own in [json!("off"), json!("early"), json!("nearLimit"), json!(60_000)] {
+            assert_eq!(window(agents_own.clone()), Value::Null, "{agents_own}: the user's Claude Code setting");
+        }
+    }
+
+    #[test]
+    fn a_size_the_user_set_is_where_codex_compacts() {
+        let bot = |compaction: Value| -> BotConfig {
+            serde_json::from_value(
+                json!({"id": "a", "name": "B", "backend": "codex", "cwd": "/w", "compaction": compaction}),
+            )
+            .unwrap()
+        };
+        let limit = |c: Value| codex_config(&bot(c))["model_auto_compact_token_limit"].clone();
+        assert_eq!(limit(json!(300_000)), 300_000);
+        assert_eq!(codex_config(&bot(json!("off")))["compact_prompt"], crate::chat::context::keep_list());
+        for agents_own in [json!("off"), json!("early"), json!("nearLimit")] {
+            assert_eq!(limit(agents_own.clone()), Value::Null, "{agents_own}: the user's Codex setting");
+        }
+    }
+
+    #[test]
+    fn every_bot_session_refuses_claude_codes_own_session_messaging_unless_the_user_allows_it() {
+        let settings = |more: Value| {
+            let mut cfg = json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/work/app"});
+            cfg.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
+            claude_options(&serde_json::from_value(cfg).unwrap(), false)["settings"].clone()
+        };
+        // The bot's chat, a thread, a group chat; `null`: a client sending back a bot that had no switch.
+        for closed in [json!({}), json!({"threadOf": "b"}), json!({"threadOf": "b", "agentMessaging": null})] {
+            let closed = settings(closed);
+            assert_eq!(closed["crossSessionInbound"], "refuse", "{closed}");
+            assert_eq!(closed["permissions"]["deny"], json!(["ListAgents"]), "{closed}");
+        }
+        // Turned on in Limits, or a thread without a bot (the agent on its own).
+        for kept in [json!({"agentMessaging": true}), json!({"threadOf": "b", "plain": true})] {
+            let kept = settings(kept);
+            assert!(kept.get("crossSessionInbound").is_none(), "{kept}");
+            assert!(kept["permissions"].get("deny").is_none(), "{kept}");
+        }
+    }
+
+    #[test]
+    fn claude_codes_own_sandbox_is_off_inside_codyncs() {
+        let cfg: BotConfig =
+            serde_json::from_value(json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/w", "threadOf": "b"}))
+                .unwrap();
+        assert_eq!(claude_options(&cfg, true)["settings"]["sandbox"]["enabled"], false, "an app's thread too");
+        assert!(claude_options(&cfg, false)["settings"].get("sandbox").is_none(), "the user's setting outside");
+    }
+
+    #[test]
+    fn claude_codes_own_idle_compaction_is_always_off_in_codyncs_launch() {
+        // Even where the user's own settings turn it on: Codync runs its `/compact` for them instead.
+        let cfg: BotConfig = serde_json::from_value(
+            json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/work/app", "idleCompaction": true}),
+        )
+        .unwrap();
+        let meta = claude_meta(&cfg, false, "system");
+        assert_eq!(meta["claudeCode"]["options"]["settings"]["idleCompaction"], false);
+    }
+
+    #[test]
     fn claude_streams_thinking_summaries() {
         let cfg: BotConfig =
             serde_json::from_value(json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/work/app"})).unwrap();
-        let options = &claude_options(&cfg)["options"];
+        let options = &claude_options(&cfg, false);
         assert_eq!(options["extraArgs"]["thinking-display"], "summarized");
         assert!(options.get("thinking").is_none(), "whether Claude thinks stays Claude Code's");
     }

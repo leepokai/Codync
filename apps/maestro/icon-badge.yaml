@@ -1,0 +1,127 @@
+# The iPhone's app icon counts what needs the user, the amber dots (docs/design/notification-dots.md), once Settings
+# turns it on (it's off by default): two bots with a card waiting each show 2 on the Home Screen, opening one doesn't
+# lower it (only an answer does), answering one lowers it to 1, and turning it off clears it. Unread messages never count. iPhone only: Android's launcher badge follows the alerts, which need real push
+# (AlertNotificationTest covers a read chat's alert going), and a second shard's bots would change the count. The phone
+# must already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes)
+# with no other card waiting there, so run it apart from `welcome`, whose clearState undoes that; the flow makes its own
+# bots on the stand-in Devin, which only a `--cdp` sandbox has:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags badge \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - badge
+onFlowComplete:
+  - runScript:
+      file: icon-badge.js
+      env:
+        CLEANUP: "true"
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - runScript: icon-badge.js
+      # Started afresh: left running, the app stays on the screen the flow before left it on (a chat hides the tabs).
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          permissions:
+            notifications: allow
+          arguments:
+            "-reviewInvitationOff": true
+      # The Bots tab, left of Threads (the bot list's title is "Bots" too).
+      - tapOn:
+          text: "Bots"
+          leftOf: "Threads.*"
+      - extendedWaitUntil:
+          visible: ${output.bots[1].name}
+          timeout: 30000
+      # Off to start with (its default), also after an attempt that failed with it on: the icon shows no count.
+      - tapOn: "Settings"
+      - scrollUntilVisible:
+          element: "Needs-you count on app icon"
+          centerElement: true
+      - runFlow:
+          when:
+            visible:
+              text: "Needs-you count on app icon"
+              checked: true
+          commands:
+            - tapOn: "Needs-you count on app icon"
+      - tapOn:
+          text: "Bots"
+          leftOf: "Threads.*"
+      - pressKey: Home
+      - assertNotVisible: "2 new items"
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          stopApp: false
+      - tapOn: "Settings"
+      - scrollUntilVisible:
+          element: "Needs-you count on app icon"
+          centerElement: true
+      # iOS shows a badge only once the app may notify.
+      - runFlow:
+          when:
+            visible: "Turn on"
+          commands:
+            - tapOn: "Turn on"
+            - tapOn:
+                text: "Allow"
+                optional: true
+      - tapOn: "Needs-you count on app icon"
+      - tapOn:
+          text: "Bots"
+          leftOf: "Threads.*"
+      - pressKey: Home
+      # The Home Screen icon's accessibility value carries its badge.
+      - extendedWaitUntil:
+          visible: "2 new items"
+          timeout: 10000
+      - takeScreenshot: icon-badge-two
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          stopApp: false
+      - tapOn: ${output.bots[0].name}
+      # Its chat is open on the card (the turn waits on it, so the composer queues).
+      - extendedWaitUntil:
+          visible: "Allow"
+          timeout: 15000
+      # Read, but its card still waits: the count stays.
+      - pressKey: Home
+      - assertVisible: "2 new items"
+      - runScript:
+          file: icon-badge.js
+          env:
+            ANSWER: "0"
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          stopApp: false
+      # Until the answer reaches the app, which sets the count: in the background, with no push on a simulator, it
+      # would stay at 2 (a slow CI simulator went Home first, 2026-12-12).
+      # (the stand-in's reply, which comes once its card is answered).
+      - extendedWaitUntil:
+          visible: "Devin stand-in.*"
+          timeout: 15000
+      - pressKey: Home
+      - extendedWaitUntil:
+          visible: "1 new item"
+          timeout: 10000
+      - takeScreenshot: icon-badge-one
+      # Turned off, the count goes at once.
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          stopApp: false
+      - tapOn:
+          id: "BackButton"
+      - tapOn: "Settings"
+      - scrollUntilVisible:
+          element: "Needs-you count on app icon"
+          centerElement: true
+      - tapOn: "Needs-you count on app icon"
+      - tapOn:
+          text: "Bots"
+          leftOf: "Threads.*"
+      - pressKey: Home
+      - extendedWaitUntil:
+          notVisible: "1 new item"
+          timeout: 10000

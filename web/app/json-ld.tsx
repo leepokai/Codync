@@ -1,4 +1,4 @@
-import { APP_STORE, DMG_FILE, GITHUB } from "./links";
+import { APP_STORE, DISCORD, DMG_FILE, GITHUB, GOOGLE_PLAY, X } from "./links";
 import { ABOUT, SITE } from "./site";
 
 // Structured data so search and AI answer engines read Codync as a free, open-source app.
@@ -10,6 +10,15 @@ const graph = {
       "@id": `${SITE}/#website`,
       url: SITE,
       name: "Codync",
+      publisher: { "@id": `${SITE}/#org` },
+    },
+    {
+      "@type": "Organization",
+      "@id": `${SITE}/#org`,
+      name: "Codync",
+      url: SITE,
+      logo: `${SITE}/icon.png`,
+      sameAs: [GITHUB, X, DISCORD],
     },
     {
       "@type": "SoftwareApplication",
@@ -18,14 +27,15 @@ const graph = {
       url: SITE,
       description: ABOUT,
       applicationCategory: "DeveloperApplication",
-      operatingSystem: "macOS, Windows, Linux, iOS",
+      operatingSystem: "macOS, Windows, Linux, iOS, Android",
       image: `${SITE}/icon.png`,
-      downloadUrl: [DMG_FILE, APP_STORE],
+      downloadUrl: [DMG_FILE, APP_STORE, GOOGLE_PLAY],
       installUrl: APP_STORE,
       license: "https://www.apache.org/licenses/LICENSE-2.0",
       isAccessibleForFree: true,
       offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-      sameAs: [GITHUB, APP_STORE],
+      publisher: { "@id": `${SITE}/#org` },
+      sameAs: [GITHUB, APP_STORE, GOOGLE_PLAY],
     },
   ],
 };

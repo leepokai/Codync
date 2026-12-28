@@ -128,9 +128,9 @@ export const paceDiff = [
 ];
 
 export const approvalReply: Record<string, string> = {
-  "Allowed once": "Fixed: `isoWeek` now reads the runner's local date, so a Sunday 11 PM run stays in its own week. All 6 tests pass and nothing is committed yet.",
-  "Always allowed": "Fixed: `isoWeek` now reads the runner's local date, so a Sunday 11 PM run stays in its own week. All 6 tests pass and nothing is committed yet.",
-  Denied: "Okay, I left `src/pace.js` as it is. Tell me if you want the fix done another way.",
+  Yes: "Fixed: `isoWeek` now reads the runner's local date, so a Sunday 11 PM run stays in its own week. All 6 tests pass and nothing is committed yet.",
+  "Yes, allow all edits during this session": "Fixed: `isoWeek` now reads the runner's local date, so a Sunday 11 PM run stays in its own week. All 6 tests pass and nothing is committed yet.",
+  No: "Okay, I left `src/pace.js` as it is. Tell me if you want the fix done another way.",
 };
 
 /** Short scripted answers to whatever the visitor types, taken in turn. */

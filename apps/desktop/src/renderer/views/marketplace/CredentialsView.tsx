@@ -155,7 +155,8 @@ function LoginsSection() {
   )
 }
 
-function ConnectorCredentialEditor({ connector }: { connector: InstalledConnector }) {
+/** New values for a connector's saved keys (Credentials, and an installed connector's Reconnect); `onSaved` after the host checked them. */
+export function ConnectorCredentialEditor({ connector, onSaved }: { connector: InstalledConnector; onSaved?: () => void }) {
   const store = useStore()
   const dismiss = useDismiss()
   const [fields, setFields] = useState<Record<string, string>>({})
@@ -170,6 +171,7 @@ function ConnectorCredentialEditor({ connector }: { connector: InstalledConnecto
     try {
       await market.updateConnectorCredentials(client, connector.id, filled(fields))
       setFields({})
+      onSaved?.()
       dismiss()
     } catch (e) {
       setError(errorText(e))

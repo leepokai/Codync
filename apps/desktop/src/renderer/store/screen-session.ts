@@ -5,7 +5,8 @@ import { Observable } from '../lib/observable.ts'
 import type { ScreenInput } from '../lib/screen-input'
 
 // One live view of a computer's screen (the iPhone's `ScreenSession`): a WebRTC peer that receives the display as
-// H.264 and sends input over two data channels (`input` reliable, `input-fast` unordered for pointer moves).
+// H.264 and sends input over two data channels (`input` reliable, `input-fast` unordered for pointer moves
+// and scrolls).
 // Signaling goes through the host API with the complete offer, so it needs no candidate stream on either route.
 
 export type ScreenPhase =
@@ -81,9 +82,13 @@ export class ScreenSession extends Observable {
     this.#teardown()
   }
 
-  /** One input event (display points). A late pointer move is useless, so moves go unordered. */
+  /**
+   * One input event (display points). A late pointer move is useless and a lost scroll step costs less than one
+   * stuck behind a lost packet, so both go unordered; clicks and keys stay reliable.
+   */
   send(event: ScreenInput) {
-    const fast = event.type === 'move' && this.#fast?.readyState === 'open' ? this.#fast : null
+    const lossy = event.type === 'move' || event.type === 'scroll'
+    const fast = lossy && this.#fast?.readyState === 'open' ? this.#fast : null
     const channel = fast ?? this.#reliable
     if (channel?.readyState === 'open') channel.send(JSON.stringify(event))
   }
@@ -235,7 +240,7 @@ export class ScreenSession extends Observable {
   }
 
   #closeSession(session: string) {
-    this.#client.call('screenClose', { session }).catch(() => {})
+    this.#client.call('screenClose', { session }).catch((error: unknown) => console.warn('screenClose failed', error))
   }
 
   #clearConnectTimer() {

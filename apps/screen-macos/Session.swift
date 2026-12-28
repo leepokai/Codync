@@ -3,10 +3,11 @@ import IOKit.pwr_mgt
 @preconcurrency import WebRTC
 
 /// One phone watching: answers its WebRTC offer, streams a display as H.264,
-/// and applies input from its data channels (`input` reliable, `input-fast` for moves).
+/// and applies input from its data channels (`input` reliable, `input-fast` for moves and scrolls).
 @MainActor
 final class Session: NSObject {
     static let factory: RTCPeerConnectionFactory = {
+        RTCInitFieldTrialDictionary(["WebRTC-EnableDtlsPqc": kRTCFieldTrialEnabledValue])
         RTCInitializeSSL()
         return RTCPeerConnectionFactory(encoderFactory: ScreenEncoderFactory(), decoderFactory: RTCDefaultVideoDecoderFactory())
     }()
@@ -23,24 +24,23 @@ final class Session: NSObject {
     private var clipboardCount = NSPasteboard.general.changeCount
     private var clipboardTask: Task<Void, Never>?
     private var gatherTask: Task<Void, Never>?
-    private let maxBitrate: Int
-    private let maxFramerate: Int
+    private var statsTask: Task<Void, Never>?
+    private var encoding: Encoding
     private let candidates: SessionCandidates?
     nonisolated private let candidateSink: AsyncThrowingStream<SessionCandidate, Error>.Continuation?
 
     var display: CGDirectDisplayID { capture.display }
 
-    init(id: String, display: CGDirectDisplayID, helper: ScreenHelper, iceServers: [RTCIceServer], maxBitrate: Int, maxFramerate: Int, trickle: Bool) {
+    init(id: String, display: CGDirectDisplayID, helper: ScreenHelper, iceServers: [RTCIceServer], encoding: Encoding, trickle: Bool) {
         let candidates = trickle ? SessionCandidates(helper: helper, session: id) : nil
         self.candidates = candidates
         candidateSink = candidates?.sink
-        self.maxBitrate = maxBitrate
-        self.maxFramerate = maxFramerate
+        self.encoding = encoding
         self.id = id
         self.helper = helper
         let source = Self.factory.videoSource(forScreenCast: true)
         track = Self.factory.videoTrack(with: source, trackId: "screen")
-        capture = Capture(display: display, source: source)
+        capture = Capture(display: display, source: source, maxLongEdge: encoding.maxLongEdge)
         super.init()
         let config = RTCConfiguration()
         config.sdpSemantics = .unifiedPlan
@@ -84,17 +84,42 @@ final class Session: NSObject {
         return candidates == nil ? (pc.localDescription?.sdp ?? answer.sdp) : answer.sdp
     }
 
-    /// Screen content: keep text sharp (drop frames before resolution), allow a high bitrate on fast links.
+    /// The host's encoding for the path this session found (`tune`).
+    func retune(_ encoding: Encoding) async throws {
+        self.encoding = encoding
+        tune()
+        try await capture.cap(encoding.maxLongEdge)
+    }
+
+    /// Applies `encoding`. The encoder always keeps resolution (text stays sharp): `balanced` and
+    /// `maintainFramerate` measured worse on screen content (`host/src/screen/quality.rs`), so the host
+    /// lowers the size itself through `maxLongEdge`.
     private func tune() {
         guard let sender = pc?.transceivers.first(where: { $0.mediaType == .video })?.sender else { return }
         let p = sender.parameters
         p.degradationPreference = NSNumber(value: RTCDegradationPreference.maintainResolution.rawValue)
         for e in p.encodings {
-            e.maxBitrateBps = NSNumber(value: maxBitrate)
-            e.maxFramerate = NSNumber(value: maxFramerate)
+            e.maxBitrateBps = NSNumber(value: encoding.maxBitrate)
+            e.maxFramerate = NSNumber(value: encoding.maxFramerate)
             e.networkPriority = .high
         }
         sender.parameters = p
+    }
+
+    /// Reports the selected pair and the video's numbers to the host: once connected, then every 5 seconds.
+    private func watchStats() {
+        guard statsTask == nil else { return }
+        statsTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let pc = self?.pc else { return }
+                let sample = await withCheckedContinuation { c in
+                    pc.statistics { c.resume(returning: SessionStats.sample($0)) }
+                }
+                guard let self, self.pc === pc else { return }
+                helper?.sessionStats(self, sample)
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
     }
 
     private func waitForCandidates() async {
@@ -124,6 +149,7 @@ final class Session: NSObject {
         candidates?.stop()
         finishGathering()
         clipboardTask?.cancel()
+        statsTask?.cancel()
         keepAwake(false)
         channels.forEach { $0.close() }
         channels = []
@@ -223,6 +249,7 @@ final class Session: NSObject {
         switch state {
         case .connected, .completed:
             helper?.sessionConnected(self)
+            watchStats()
         case .failed, .closed:
             // `disconnected` can recover (or the phone restarts ICE); `failed` can't.
             helper?.sessionEnded(id)

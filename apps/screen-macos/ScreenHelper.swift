@@ -62,8 +62,7 @@ final class ScreenHelper {
                 return RTCIceServer(urlStrings: urls, username: value["username"] as? String, credential: value["credential"] as? String)
             }
             let s = Session(id: id, display: display(p["display"]), helper: self, iceServers: iceServers,
-                            maxBitrate: min(16_000_000, max(100_000, p["maxBitrateBps"] as? Int ?? 16_000_000)),
-                            maxFramerate: min(60, max(1, p["maxFramerate"] as? Int ?? 60)), trickle: p["trickle"] as? Bool ?? false)
+                            encoding: Encoding(p), trickle: p["trickle"] as? Bool ?? false)
             sessions[id] = s
             do {
                 let answer = try await s.answer(offer: sdp)
@@ -80,6 +79,10 @@ final class ScreenHelper {
             else { throw HelperError("unknown screen session") }
             try await session.candidate(candidate)
             return [String: Any]()
+        case "tune":
+            guard let id = p["session"] as? String, let session = sessions[id] else { throw HelperError("unknown screen session") }
+            try await session.retune(Encoding(p))
+            return [String: Any]()
         case "close":
             if let id = p["session"] as? String, let s = sessions.removeValue(forKey: id) {
                 s.close()
@@ -91,13 +94,21 @@ final class ScreenHelper {
             return [String: Any]()
         case "focusedField":
             return try AXTree.focusedField(pid: (p["pid"] as? NSNumber).map { pid_t($0.int32Value) })
-        case "driver":
-            guard CGPreflightScreenCaptureAccess(), AXIsProcessTrusted() else {
-                throw HelperError("Set up Computer access in Codync → Settings on this computer first.")
-            }
-            return ["socket": try await driver.socket()]
+        case "driverTools":
+            try Self.requireComputerAccess()
+            return try await driver.tools()
+        case "driverCall":
+            try Self.requireComputerAccess()
+            guard let name = p["name"] as? String else { throw HelperError("name is required") }
+            return try await driver.call(name, arguments: p["arguments"] ?? [String: Any]())
         default:
             throw HelperError("unknown method \(method)")
+        }
+    }
+
+    private static func requireComputerAccess() throws {
+        guard CGPreflightScreenCaptureAccess(), AXIsProcessTrusted() else {
+            throw HelperError("Set up Computer access in Codync → Settings on this computer first.")
         }
     }
 
@@ -109,6 +120,11 @@ final class ScreenHelper {
     func sessionConnected(_ session: Session) {
         guard sessions[session.id] === session else { return }
         link.notify("session", ["session": session.id, "state": "connected"])
+    }
+
+    func sessionStats(_ session: Session, _ sample: [String: Any]) {
+        guard sessions[session.id] === session else { return }
+        link.notify("stats", sample.merging(["session": session.id]) { $1 })
     }
 
     func sessionEnded(_ id: String) {

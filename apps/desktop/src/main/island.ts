@@ -1,8 +1,10 @@
 import { execFile } from 'node:child_process'
 import { BrowserWindow, globalShortcut, ipcMain, screen } from 'electron'
+import type { AnalyticsEvent } from '../shared/analytics'
 import type { WindowCommand } from '../shared/ipc'
 import type { VoiceKey } from '../shared/voice-shortcut'
 import { hitRect, hits, notchOf, PANEL, type IslandRect, type IslandScreen, type IslandSummary, type NotchScreen } from '../shared/island'
+import { headless, present, webPreferences } from './headless'
 import { prefs } from './host-controller'
 
 // Every NSScreen's frame, safe-area top and the menu bar on each side of the notch. JXA reaches
@@ -49,6 +51,8 @@ interface Deps {
   preload: string
   send: (command: WindowCommand, show?: boolean) => void
   openApp: () => void
+  /** Reports one of the island's analytics events through the host (it has no host connection of its own). */
+  track: (event: AnalyticsEvent) => void
   /** The setting changed (the tray's Settings menu shows it). */
   changed: () => void
 }
@@ -102,6 +106,7 @@ export class Island {
     ipcMain.on('island:send', (_e, ref: string, text: string) => this.deps.send({ kind: 'sendMessage', ref, text }, false))
     ipcMain.on('island:newBot', () => this.deps.send({ kind: 'newBot' }))
     ipcMain.on('island:openApp', () => this.deps.openApp())
+    ipcMain.on('island:track', (_e, event: AnalyticsEvent) => this.deps.track(event))
     ipcMain.on('island:focusable', (_e, on: boolean) => this.setFocusable(on))
     ipcMain.on('island:keys', (_e, on: boolean) => this.setKeys(on))
     screen.on('display-added', () => void this.place())
@@ -141,7 +146,7 @@ export class Island {
       acceptFirstMouse: true,
       // macOS: a non-activating panel on every Space and over full-screen apps; Windows: out of Alt+Tab.
       ...(isMac ? { type: 'panel' } : process.platform === 'win32' ? { type: 'toolbar' } : {}),
-      webPreferences: { preload: this.deps.preload, sandbox: true, contextIsolation: true },
+      webPreferences: webPreferences(this.deps.preload),
     })
     // Above the menu bar on macOS (main menu + 3).
     win.setAlwaysOnTop(true, isMac ? 'main-menu' : 'screen-saver', isMac ? 3 : 0)
@@ -151,7 +156,7 @@ export class Island {
     this.shaped = this.rect
     if (shapedWindow) win.setShape([this.shaped])
     else win.setIgnoreMouseEvents(true)
-    win.once('ready-to-show', () => win.showInactive())
+    win.once('ready-to-show', () => present(win, true))
     win.on('closed', () => {
       if (this.window === win) this.window = null
     })
@@ -192,7 +197,8 @@ export class Island {
 
   private setKeys(on: boolean) {
     for (const [accelerator, answer] of Object.entries(KEYS)) {
-      if (!on) {
+      // A headless run's island is never seen: keys typed in another app mustn't answer an approval there.
+      if (!on || headless) {
         globalShortcut.unregister(accelerator)
         continue
       }

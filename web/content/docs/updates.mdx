@@ -20,7 +20,7 @@ Both offer the same controls:
 
 While a release is available, an **Update** button also appears in the chat window's sidebar. One click downloads it (a ring shows the progress, and Codync stays usable) and restarts into it.
 
-A finished download never quits the app by itself. Automatic installation waits until no Codync window is in front, you haven't used the keyboard or mouse for ten minutes, and no bot is working. A downloaded update also installs when you quit Codync.
+A finished download never quits the app by itself. Automatic installation waits until no Codync window is in front, you haven't used the keyboard or mouse for ten minutes, and no bot is working. A downloaded update also installs when you quit Codync. On macOS and Windows, quitting the app also stops its bundled host ([Quitting Codync stops it](/docs/troubleshooting#quitting-codync-stops-it)).
 
 The exception is **Update now** chosen for this computer on another device (see [below](#when-the-phone-and-computer-versions-dont-match)): the app then downloads the release, even with automatic download off, and restarts into it in the background as soon as no bot is working, without waiting for you to step away.
 
@@ -43,21 +43,21 @@ codync-host update --status    # progress of an update
 codync-host update --auto off  # turn automatic updates off (on to turn them back on)
 ```
 
-A manual update won't interrupt a bot that's working unless you add `--force`; interrupted bots pick up their sessions again. In the terminal UI, press `^k` and choose **Check for updates**.
+A manual update won't interrupt a bot that's working unless you add `--force`. On macOS and Linux, a bot's agent keeps running through a host restart: a bot that's working keeps working and the new host carries on with its reply, and an idle bot keeps what it started in the background (a long command, a dev server). If the host doesn't come back, the agent stops about 10 minutes later. On Windows, interrupted bots pick up their sessions again. In the terminal UI, press `^k` and choose **Check for updates**.
 
 ## A computer's version and its update
 
-On the iPhone, tap the connection status at the top of the Bots tab (such as **1 connected**), choose **Manage computers**, and look at **Codync** at the bottom of the computer's card. It shows the version that computer runs, and says **Up to date** or which newer version is available. Tap **Update** to have the computer download it and restart into it, usually within a few minutes; the row says it's updating until the computer is back. While it restarts, the computer reads **Updating…** instead of offline, and its card doesn't ask for access. It's the same update as **Update now** on the notice [below](#when-the-phone-and-computer-versions-dont-match), with the same rules: a computer doesn't update while a bot is working on it, and a Mac or Windows computer updates this way while the Codync app is open on it. When the computer can't be updated from your phone, the row says how to do it there.
+On the iPhone, tap the filter button at the top right of the Bots tab, choose **Manage computers**, and look at **Codync** at the bottom of the computer's card. It shows the version that computer runs, and says **Up to date** or which newer version is available. On a Mac or Linux computer that runs Codync 2.56.0 or later it also says **Bots and threads won't be interrupted**: the update waits for a bot that's working, and a bot that starts working while the computer restarts keeps going. Tap **Update** to have the computer download it and restart into it, usually within a few minutes; the row says it's updating until the computer is back. While it restarts, the computer reads **Updating…** instead of offline, and its card doesn't ask for access. It's the same update as **Update now** on the notice [below](#when-the-phone-and-computer-versions-dont-match), with the same rules: a computer doesn't update while a bot is working on it, and a Mac or Windows computer updates this way while the Codync app is open on it. When the computer can't be updated from your phone, the row says how to do it there.
 
 A Windows computer shows only its version there, with **Update** only when this app needs a newer Codync; otherwise it updates with its desktop app. A host installed with Homebrew also shows only its version: update it with `brew` ([above](#the-host-on-its-own)).
 
-**Desktop:** **Settings → Computers** shows the same **Codync** row on the card of each computer you reach over SSH, and on Linux on this computer's card too. On macOS and Windows this computer's Codync is the desktop app itself, updated from **Settings → Updates**.
+**Desktop:** the **Computers** page shows the same **Codync** row on the card of each computer you reach over SSH, and on Linux on this computer's card too. On macOS and Windows this computer's Codync is the desktop app itself, updated from **Settings → Updates**.
 
 ## The iPhone app
 
 The iPhone app updates through the App Store. Every iPhone release goes through Apple's App Review first, so the App Store version can be a day or more behind the desktop app and the host. When a newer version is out, a card at the top of the bot list tells you which version is available, with an **Update** button that opens the App Store. You can dismiss it.
 
-Your computer accounts for the review delay: a computer update that needs a newer iPhone app isn't offered to computers until that iPhone version is in the App Store.
+Your computer accounts for the review delay: a computer update that needs a newer phone app isn't offered to computers until the App Store has the iPhone version and Google Play has the Android version.
 
 ## What's new after an update
 
@@ -74,6 +74,8 @@ Each side knows the oldest version of the other side it still works with. When o
 
 In the terminal UI, the status line shows **needs update** with the reason, and sending is blocked until you update.
 
+Version 2.58.1 made the [end-to-end encryption](/docs/remote-access#end-to-end-encryption) between your phone and your computer post-quantum and dropped the older kind. Apps and computers from before 2.58.1 can't connect to newer ones at all, so a phone can't offer **Update now** for a computer that's still older: update Codync on that computer itself (it usually updates on its own), and update the phone app from the App Store or Google Play. Your pairings stay; nothing needs to be paired again.
+
 ## If an update fails
 
 1. Quit Codync completely (on macOS, **Codync → Quit Codync**, not just the window's close button) and open it again. A downloaded update may finish installing when the old app exits. Check the version in **Settings → Updates**.
@@ -82,8 +84,7 @@ In the terminal UI, the status line shows **needs update** with the reason, and 
 To reinstall the Mac app:
 
 ```sh
-# 1. Quit Codync, then remove its background host service (your bots and keys stay):
-/Applications/Codync.app/Contents/Resources/codync-host uninstall
+# 1. Quit Codync (Codync → Quit Codync): its host stops with it, and your bots and keys stay.
 # 2. Move Codync.app to the Trash, then install the new one from codync-macos.dmg.
 # 3. Open Codync. It sets up the host again. If the host stays stopped:
 /Applications/Codync.app/Contents/Resources/codync-host install
@@ -102,8 +103,8 @@ With Homebrew, quit Codync and run `brew reinstall --cask leepokai/codync/codync
 
 `~/.codync` (on Windows, `.codync` in your user folder) holds your bots, conversations, routines, memory and the computer's identity. It stays after you uninstall. Delete it to remove all of it.
 
-To erase everything from the desktop app in one step, choose **Settings → Reset all data…** in the menu bar or tray menu. It removes the computer from your account, revokes every paired device, signs you out, uninstalls the host, deletes its data and the app's settings, and restarts Codync at the welcome screen. With Homebrew, `brew uninstall --zap --cask leepokai/codync/codync` also deletes `~/.codync` and the app's settings.
+To erase everything from the desktop app in one step, choose **Reset everything** under **Reset** at the bottom of the **Computers** page, or **Settings → Reset all data…** in the menu bar or tray menu, and confirm twice. It removes the computer from your account, revokes every paired device, signs you out, uninstalls the host, removes the Codync Screen helper (macOS), deletes its data and the app's settings, and restarts Codync at the welcome screen. With Homebrew, `brew uninstall --zap --cask leepokai/codync/codync` also deletes `~/.codync` and the app's settings.
 
 ### On the iPhone
 
-In **Manage computers** (tap the connection status at the top of the Bots tab, such as **1 connected**), remove a computer. On the **Settings** tab, choose **Start over** to sign out and forget every computer. Deleting the app removes its cache. Your computers keep their bots and chats either way.
+In **Manage computers** (tap the filter button at the top right of the Bots tab), remove a computer. On the **Settings** tab, choose **Start over** to sign out and forget every computer. Deleting the app removes its cache. Your computers keep their bots and chats either way.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { instabox } from "../src";
-import { setupCommand } from "../src/instabox";
+import { setupCommand } from "../src/setup-command";
 
 const ID = "m_agq3spfhoqtq2moj3xn6hwty2m";
 
@@ -71,7 +71,7 @@ describe("instabox", () => {
 
   it("sets a running machine up with one exec that writes the files and starts the script detached", () => {
     const setup = { files: [{ path: ".codync/managed.json", content: '{"claimId":"clm_1","note":"it\'s ü"}' }], setupScript: "echo set up > done.txt\n" };
-    const r = instabox.setup!(ID, setup);
+    const r = instabox.setup!({ provider: "instabox", id: ID, state: "running" }, setup);
     expect(r).toMatchObject({ method: "POST", path: `/v1/machines/${ID}/exec`, body: { cmd: "bash -s", timeoutSeconds: 60, noHistory: true } });
     // Each file and the script go in as base64 (any quote or byte survives the shell), decoded where they belong.
     const decoded = (target: string) => {
@@ -82,5 +82,11 @@ describe("instabox", () => {
     expect(decoded(".codync-setup.sh")).toBe(setup.setupScript);
     expect(setupCommand(setup)).toMatch(/^set -eu\numask 077\ncd ~\nmkdir -p '\.codync'\n/);
     expect(setupCommand(setup)).toMatch(/\nsetsid nohup bash \.codync-setup\.sh > \.codync-setup\.log 2>&1 < \/dev\/null &\n$/);
+  });
+  it("lists the workspace's machines, without deleted ones", () => {
+    expect(instabox.list!.request()).toEqual({ method: "GET", path: "/v1/machines?limit=200" });
+    const read = instabox.list!.read({ status: 200, body: { machines: [{ id: "m_1", name: "codync-cloud-test", state: "suspended" }, { id: "m_2", name: "x", state: "deleted" }] } });
+    expect(read).toEqual({ ok: true, value: [{ id: "m_1", name: "codync-cloud-test", state: "stopped" }] });
+    expect(instabox.list!.read({ status: 401, body: null })).toMatchObject({ ok: false, code: "keyRejected" });
   });
 });

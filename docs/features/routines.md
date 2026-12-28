@@ -22,14 +22,22 @@ A saved webhook routine's form shows its public URL and key (copy, reveal, repla
 with confirmation; TUI `w` copies a curl command and `W` replaces the
 key). Creation/update notices open the routine.
 
+## Folder
+
+A routine may name a folder its runs work in (`Routine::folder`, `folder` on the wire and in `save_routine`; `hello.routineFolder: true`). Without one a run works where the bot does. With one, its run's thread works in that folder, and `sources::begin` hands the folder to the thread (`Task::setup.cwd`). A folder gone by the time a run starts fails the run with "its folder … is gone" rather than running elsewhere. Every client sends the folder whole on each save; the host keeps a path equal to the one the routine has even while it is gone (a drive not mounted), and a new one must exist. `routine_saved` says whether the saved routine has one (`folder`), never the path.
+
 ## Apple setup interface
 
-The editor keeps task fields first, then a When to run type menu and its settings.
-Inputs use the shared palette with a visible filled surface. New recurring schedules
-default to Daily at 09:00 in the device's time zone; Custom takes a typed cron. The
-host describes the schedule and shows the next run. Run timeout is under an animated Run settings
-expansion. A fixed footer keeps Create routine / Save changes and inline errors
-visible while the form scrolls.
+The editor is three filled groups. The first holds the Name and Instruction (placeholders, no labels). When to run
+starts with a segmented Schedule / Webhook choice (plus the bot's own triggers, kept until replaced); a schedule
+adds its Repeat chips (Hourly, Daily, Weekdays, Weekly, Custom), only the rows that choice needs (minute, time,
+weekday chips, or a typed cron for Custom) and the Time zone row, which opens a searchable list. New recurring
+schedules default to Daily at 09:00 in the device's time zone. Under the group the host describes the schedule and
+shows the next run. Run settings holds the Folder row, on a host that has it (the folder's name, the x back to the
+bot's folder, the picker on tap), and the Timeout as a menu of durations (1 minute to 24 hours, keeping a routine's
+own other value). A saved webhook routine shows its URL and key as rows of the When to run group. A fixed footer
+keeps Create routine / Save changes and inline errors visible while the form scrolls. Layout details:
+[UI conventions](../design/ui-conventions.md).
 The layout uses the same light/dark tokens, type family and custom controls as the
 rest of Codync, with Reduce Motion support.
 
@@ -46,8 +54,9 @@ They reach only the bot's own routines, so every bot test-runs its own with
 [team manager](bot-collaboration.md#team-management)). A bot never
 runs another bot's routine: `run_routine` with an id that isn't its own fails
 with a hint to ask that bot with `message_bot` instead.
-The same setup guidance is included in newly rendered agent context and MCP
-initialization instructions.
+The same setup guidance is in the `routines` server's instructions, which keep what
+holds across its tools; how each trigger, run and retry works is in the `save_routine`,
+`run_routine` and `routine_webhook` descriptions.
 
 For chat setup, the bot should resolve the task, trigger and timezone from the
 conversation, asking only about missing or ambiguous details. It should check the
@@ -109,55 +118,64 @@ where the file is in the note.
 
 The host checks deadlines every second, even with no client connected. Definitions,
 next deadlines and run records are saved in SQLite (`routines.v1`). Due triggers
-are coalesced into one run per routine; only one routine per bot is dispatched at a
-time. Bot actors serialize routine work with ordinary conversation work.
+are coalesced into one run per routine, and each due run goes into its bot's box.
 
-A run is an item in the bot's [box](background-tasks.md#other-sources): it waits for a place under the bot's
-`maxAgents` and a task works it, so the chat stays free and a bot's routines may run side by side. When a task takes
-it, the "Routine · <name>" notice goes into the chat and takes a turn there; the run's trace is the task's
-transcript (the item's details), and its reply, which is the result, is posted in the chat as the bot's message in
-that turn when the run ends. Nothing of it is a turn of the bot's own. The task starts in a new session that knows
-only the run's prompt, as a run in the chat does (no fork of the chat's session, nothing of the chat), with the
+A run is a task in the bot's [box](work.md#other-sources): it waits for a free thread under the bot's
+`maxThreads` and a thread works it, so the chat stays free and a bot's routines may run side by side. When a thread takes
+it, the "Routine · <name>" notice goes into the chat and takes a turn there; the run's trace is the thread's
+transcript (the task's details), and its reply, which is the result, is posted in the chat as the bot's message in
+that turn when the run ends. Nothing of it is a turn of the bot's own. The thread starts in a new session that knows
+only the run's prompt (no fork of the chat's session, nothing of the chat), with the
 bot's instructions and memory; what it writes to memory is checked as a routine's turn is (it only adds). The `routines` tools reach
 the bot's routines from it, so `save_progress` and `follow_up` work as before, and `send_message`, `send_file`,
-`request_decision` and `add_work` are refused as before. The run's item can be stopped (the run is cancelled),
+`request_decision` and `add_task` are refused as before. The run's task can be stopped (the run is cancelled),
 dropped while it waits, and tried again (the routine runs again) from the bot's Details; pausing or deleting the
 routine takes a waiting run out of the box. Stop in the chat doesn't cancel it.
 
-A bot with computer use or Manage the team on runs its routines in its chat instead, one at a time, since a task
-has neither (`tasks::boxed`); the rest of this paragraph is that path. A run talks in the bot's chat: a
-"Routine · <name>" notice, then the run's trace and
-its reply, which is the result, all in the turn the notice takes when the run begins (a
-message sent meanwhile gets the next one). It runs in a fresh agent session of its own
-(`routines::session_slot`, kept in kv `lane.session.<bot>@<bot>/routine-<run>` so a
-restart can resume it, and forgotten once the run's outcome is saved). When the run ends, the agent stops if nothing else has a
-session open (it ran just for the run) and nothing it started holds it, see
-[agent processes](../architecture/conversation-runtime.md); otherwise only the run's
-session closes. On an agent that can't close it (Cursor), or whose close fails, the agent
-stops instead once nothing runs or waits, and the chat reopens its own session on its
-next turn. Either way a frequent schedule
-doesn't keep a set of MCP servers alive per run, except on Codex while another session
-is open: it keeps a closed session's until the agent stops. A successful run alerts with its
+**Runs in a row are one line.** Every run still writes its own notice; each client draws notices of one routine that
+follow each other in the chat as one line with a count ("Routine · <name> (13)", under the latest name), which on
+iOS, Android and the desktop opens the routine like a single one (in the terminal it is text only). Anything else the chat shows ends it (a reply, the user's message, another routine, a
+failure or "Trying again" notice, "Updated routine"); a pause alone doesn't, so a routine that runs twice a day stays
+on one line for days. The line stands where its latest run would: the time separator before it shows that run's time
+(the desktop, iOS and Android; the terminal draws none). A run's notice is told apart from the others that carry a
+`routineId` by its fields: it has a `runId`, no `retry` key and isn't `error` style (hosts before 2.21 wrote failures without `retry`). `routine_notice_opened` reports each tap with the line's
+`count`.
+
+**Show routine runs** (Settings › Chat; each device's own choice like Show thinking details, on by default; terminal:
+`^k`, kept in `tui-routine-runs`) off leaves routines' run lines out of the chats: the notices with a `routineId` and a
+`runId` that aren't `error` style (`isRoutineStatus` on each client), i.e. "Routine · <name>" and the automatic "Trying
+again" failure lines. A workflow's lines (a `runId`, no `routineId`), a run's reply, an `error` failure (with or without its retry button: it alerts and may wait on the user),
+"Created/Updated routine" and everything in Threads and the needs-you rows still show; the host still writes every
+notice, so turning it back on brings them back. A loaded page that is all hidden lines leaves the chat short, so a
+chat that doesn't fill the view keeps paging earlier messages on its own until it does or the history ends: the
+desktop's `ChatLog` while it can't scroll (stopping at a page that brought nothing until the reader asks), the iPhone
+while the earlier row stays in sight, Android's earlier row counting only the rows the chat shows, and the terminal
+while the chat sits at its top. `routine_runs_shown` (`on`) reports each switch.
+
+Every bot's runs are tasks: one with computer use or Manage the team on too, whose threads have both (under the
+computer and team locks). A successful run alerts with its
 reply through normal encrypted push delivery; a failed or interrupted one leaves a
-"Routine could not finish" notice. Returning `(pass)` or no text completes silently.
+"Routine could not finish" notice. Returning `(pass)` or no text completes silently, and so does a reply whose
+last non-blank line is `(pass)` or ends a sentence with it, as in "Doesn't qualify. (pass)" or "不符合條件。(pass)"
+(`chat::group::ends_in_pass`, routine turns only); the text before it stays in the run's steps. A status line such
+as "- lint (pass)" is still a report and is posted.
 Replying to a run's result goes to the bot's main session, with the result quoted. A test run can run a paused routine. Pausing or
 deleting cancels pending runs; work already running can finish. Deleting a bot
 cancels its pending work. Missed intervals coalesce rather than replaying a backlog.
 
-Pending runs survive a restart. A run is claimed only when a task takes it (in the chat: when it reaches the
-front of the bot's queue), using the latest saved instruction. A run in the box that a restart cut off goes on in
-its task's session when the task can resume (its time limit counts again from there); when it can't, or the box
-lost the run, it becomes `interrupted` at once. Runs in the chat interrupted during
-execution become `recovering` and load their existing agent session. If the
-provider cannot load it, they become `interrupted` instead of replaying the task
-in a new session. Either way the retry rules below still apply, and a run is never replayed from the start. Session recovery cannot
+Pending runs survive a restart. A run is claimed only when a thread takes it, using the latest saved instruction. A run in the box that a restart cut off goes on in
+its thread: on macOS and Linux, after a host stop that isn't a crash, in the same agent, which kept working through it
+([agents that outlive a host restart](../architecture/agent-shim.md)); otherwise in its thread's session when the thread can resume (its time limit counts again from there); when it can't, or the box
+lost the run, it becomes `interrupted` at once. A run an older host left running in the bot's chat (before every
+run was a task, or `recovering`) is one the box lost: it becomes `interrupted` at the first start after the update
+(`routines::from_the_chat`), and its chat turn isn't resumed. Either way the retry rules below still apply, and a run is never replayed from the start. Session recovery cannot
 guarantee exactly-once external side effects; inspect the transcript before retrying
 an interrupted action.
 
 ### Failed runs (`routines/retry.rs`)
 
 A failed or interrupted run is tried again only when that can't repeat work. The
-host checks the run's turn (its task's, for a run in the box) for a tool call whose ACP kind isn't `read`, `search`,
+host checks the run's turn (its thread's) for a tool call whose ACP kind isn't `read`, `search`,
 `fetch` or `think` (an unknown kind counts as acting; `store::acted_in_turn`).
 
 - **Nothing acted** (a rate limit, an agent that didn't start, a session it couldn't
@@ -166,9 +184,9 @@ host checks the run's turn (its task's, for a run in the box) for a tool call wh
   "Trying again in N minutes." with no alert; the routines list shows "Retrying at …"
   (TUI: `retry <when>`). A scheduled fire or a test run while it waits runs it at once,
   and a scheduled run that fails while the next fire is already queued has that fire
-  as its retry ("Trying again now."). A waiting retry doesn't make the routine busy
-  (deliveries queue as usual) and the bot's Stop leaves it; pausing or deleting the
-  routine cancels it. A paused routine (unless it was a test run) isn't retried
+  as its retry ("Trying again now."). A waiting retry doesn't block a delivery (it
+  counts toward the 16 queued; deliveries due earlier run first) and the bot's Stop
+  leaves it; pausing or deleting the routine cancels it. A paused routine (unless it was a test run) isn't retried
   automatically.
 - **It acted, hit its time limit (it could hold the bot that long again; this includes an
   agent whose session setup ran past it), or the three
@@ -178,11 +196,48 @@ host checks the run's turn (its task's, for a run in the box) for a tool call wh
   work again with that event, also for a paused test run, and takes the button off.
   Only a routine's latest such failure keeps its event (an older one's button goes),
   so failed webhook payloads can't pile up; deleting the routine (or its bot) drops the
-  event and the button. Retrying while the routine has an active run is refused
-  (busy); a paused routine is refused until it's resumed.
+  event and the button. A retry while a run of the routine is under way queues behind
+  it; while 16 wait it is refused (busy); a paused routine is refused until it's resumed.
+- **Its agent needs the user** (`routines/setup.rs`): the run's turn failed because the agent isn't signed in (the same
+  test that puts a sign-in card in the chat, `fallback::reason::needs_setup`, and only where that card would come:
+  online, an agent with a harness) or isn't installed (`FailureKind::NotSetUp`). Running it again can't help (PostHog,
+  2026-12: about 1 in 1,000 such failures came through within the 1/5/15 ladder), so the actor marks the run
+  (`Run::setup`, `note_routine_setup`) and `complete` gives it no retry: its routine waits for that login
+  (`Routine::setup_wait`: agent, login profile, `since`), and its queued scheduled fires are cancelled (only
+  scheduled ones: a queued delivery, `mcp` request or test run is still tried). The run's notice says once "Routine
+  paused: <Agent> needs you to sign in. It runs again once <Agent> works." (error style, `NeedsInput` push); a failed
+  run of a routine already waiting for that login puts up no second sign-in card and tells nothing new: a scheduled
+  fire posts nothing, a delivery (which takes the retry off the earlier one) a quiet "Routine could not finish:
+  <Agent> needs you to sign in." info notice carrying its own retry button. While it waits, `schedule_due` skips its fires (`setup::lets_fire`, counted in `skipped`) except one
+  every 24 hours, which looks again (a sign-in done outside Codync); webhook and `mcp` deliveries still run their own
+  events (a failed one keeps its event and retry button). The wait ends (`Via`) when `agent_sign_in::signed_in`
+  reports that login signed in, `agent_sign_in::answered` sees a turn of it go through, the agent is installed
+  (`check_agents`, once a minute, off the async threads), the bot runs neither that agent nor a fallback on it any
+  more on that login profile (its own step, its threads' agent or a fallback of either), or the user runs the routine (`runRoutine`) or switches it back on; an edit (`saveRoutine`, the bot's
+  `save_routine`, the host's own saves) keeps it. The wire has it as the routine's `needsSetup` (`agent`, `name`,
+  `setup`: `sign_in`, `install`, `since`), with `nextRunAt` null meanwhile; every client's routine row says "Waiting
+  for <Agent> sign-in" / "Waiting for <Agent> to be installed" in the danger tone, after an active run's status and
+  before *Schedule needs attention*. Analytics: `routine_waiting_for_setup`, `routine_setup_resumed`.
+
+### Runs and other bots
+
+A run may ask another bot with `message_bot` (it acts as its bot), as [every thread may](work.md#asking-another-bot), and the answer comes back to the run's thread,
+not the bot's chat (`work::thread_reply`, analytics `run_replied`). While the run works, the answer reaches its next
+step; a run that ended without waiting for it (its last message was its result) is reopened in the same session by
+the answer, as a message to it reopens it, and what it comes to then is reported to the bot's chat
+(`sources::run_over`). A run waiting on its answer counts as asking: it isn't nudged as finished meanwhile. The wait
+counts toward the run's time limit, from its start: a run past it ends timed out, and an answer that comes after
+reopens it as above. The answer is quoted in the thread as words passed on by Codync, framed as another bot's answer,
+never the user's. Its round counts toward **Limit conversation rounds** as a chat's reply turn does: a request the run
+sends after it is one more round. An answer from another computer under `auto` or
+`ask` comes to the run too, whose turn on it is held to that ceiling. A run that was
+stopped, or whose thread is gone, leaves the answer to the chat. A request to a session, an agent on another
+computer that isn't a Codync bot, or an assistant isn't waited on (it may never answer); its answer, when it comes,
+reaches the run too, and leaves the run waiting for the others (each wait is kept by its request's id). A host restart
+keeps the wait of a run that resumes for each request to a bot here still open.
 
 Each run has a timeout (default one hour, configurable from 1 to 86400 seconds).
-A hung agent is terminated so subsequent work can proceed (a run in the box: its task is stopped, and its process
+A hung agent is terminated so subsequent work can proceed (a run in the box: its thread is stopped, and its process
 ended if it ignores that for 15 seconds). When the time limit cuts
 session setup short, an agent that can reopen sessions is stopped too, so a session it was
 still opening can't stay open unknown to the host; one that can't keeps running with the
@@ -225,9 +280,14 @@ the same checks (`host/src/routines/hooks.rs`); the protocol is
 - **Delivery**: `X-Delivery-Id`, `X-GitHub-Delivery` or `Idempotency-Key`
   deduplicates retries against retained run records. Bodies are limited to 64 KB.
   A paused routine refuses (`409`); a non-matching event is accepted and ignored.
-  While the routine has a run under way or queued (a retry waiting for its time
-  doesn't count), the local endpoint answers `409` and the cloud
-  queue retries later (30 s doubling to 15 min).
+  A delivery while a run of the routine is under way or its other runs are queued (its
+  bot is busy, or a retry waits for its time) is queued as its own run; each runs once, in arrival
+  order, one at a time (a run in the box waits while another of its routine runs).
+  The bot's Stop leaves queued deliveries, since the sender was already answered.
+  Only while as many runs of it wait as its bot's **Limit queued routine runs** allows (`limits.routineQueue`, off by
+  default, 16 unless moved: [usage brakes](usage-limits.md#usage-brakes)), or 1000 with that off (`HARD_QUEUED`: the
+  webhook is public, so this keeps a flood from filling the disk), does the local endpoint answer `409`, and the cloud queue retries later
+  (30 s doubling to 15 min, for up to 72 h).
 - **Offline**: the cloud keeps public deliveries for up to 72 hours and hands them
   over one at a time once the host is back; the host acknowledges each.
 - **Trust**: deliveries are not end-to-end encrypted. The cloud terminates HTTPS,
@@ -246,10 +306,10 @@ All normal methods use the existing authenticated host API / authorized E2E chan
 |---|---|
 | `routines` | `botId` |
 | `routineSchedule` | `triggers` + preferred `timeZone` to load, or `draft` to preview; returns hydrated form, validated triggers, summary, warning, next run |
-| `saveRoutine` | `botId`, optional `id`, `name`, `instruction`, `schedule` form or `triggers`, optional `enabled`, `timeoutSeconds` |
+| `saveRoutine` | `botId`, optional `id`, `name`, `instruction`, `schedule` form or `triggers`, optional `enabled`, `timeoutSeconds`, `folder` (a full path of an existing folder; null or empty clears it; omitted keeps it) |
 | `setRoutineEnabled` | `botId`, `id`, `enabled` |
 | `deleteRoutine` | `botId`, `id` |
-| `runRoutine` | `botId`, `id` (a waiting retry runs now instead) |
+| `runRoutine` | `botId`, `id` (a waiting retry runs now instead; while a run is under way the new one queues behind it, refused `busy` only while 16 wait) |
 | `retryRoutineRun` | `botId`, `runId` of a failed run whose notice offers a retry; returns the new `run` |
 | `routineWebhook` | `botId`, `id`, optional `rotate`; returns `url` (public or null), `localUrl`, `key`, `connected` |
 
@@ -279,25 +339,22 @@ reconstruction of every Grok Bot routine behavior.
 
 ## Validation
 
-`host/tests/tasks_e2e.rs` covers a run as an item (its message in the chat, `(pass)`, progress, stop, try again, a
-restart). Of the suites below, the tests about a run's own session in the chat (its close, its setup cut short by
-the time limit, an agent that can't close sessions, a run's memory edits) use a bot with Manage the team on; the
-rest run their routines in the box.
+`host/tests/work_e2e.rs` covers a run as a task (its message in the chat, `(pass)`, progress, stop, try again, a
+restart). Every suite below runs its routines in the box, as every bot does.
 `host/tests/routines_e2e.rs` starts isolated hosts and deterministic ACP agents,
 checks real scheduled execution, webhook credentials, delivery deduplication,
 pause/delete/edit while queued, crash recovery in the same session, unsupported
 session recovery, hung-agent timeout, recurring work after failure, single-host
-ownership, silent completion, and the advertised routine MCP server (including key
+ownership, silent completion (a reply that ends with `(pass)`), and the advertised routine MCP server (including key
 rotation). `host/tests/routine_retry_e2e.rs` checks a webhook run that failed before
 acting waiting 1 minute with its event (and running at once on a test run), and one
 that acted waiting for `retryRoutineRun`, which reuses the event once.
 `host/tests/routine_unread_e2e.rs` checks that a routine result counts one unread in the
-main chat, that `markRead` clears it once the run has released its session, and that a
+chat, that `markRead` clears it once the run has released its session, and that a
 follow-up reply counts once again when it is final. `host/tests/agent_resources_e2e.rs`
 checks that runs on an agent that can't close sessions (Cursor), whose close fails or that
 only resumes sessions leave no MCP server behind, one in a process group of its own
-included, while the main chat keeps its session, and that a message waiting when a run
-ends keeps the agent until its turn ends. Unit tests cover
+included, while the chat keeps its session. Unit tests cover
 the retry ladder, a queued scheduled fire standing in for the retry, paused routines,
 keeping only the latest failure's event, the user retry's busy/paused refusals and
 deleting the routine (`routines/retry.rs`), waiting retries vs. Stop, the tick and a
@@ -305,7 +362,7 @@ scheduled fire (`routines/runner.rs`), timezone calculation, invalid schedules, 
 persistence, pause/resume, bot ownership, bearer/HMAC checks, GitHub event mapping and
 the relay's hook registration, acks and retries. `cloud/test/hooks.test.ts` covers the
 edge checks, queue limits, deduplication, ordering, retry and expiry; the cloud e2e
-(`npm run e2e`, step 5b) delivers through a real Worker and host, including a signed
+(`npm run e2e`, step 5b) delivers through a real Cloudflare Worker and host, including a signed
 GitHub delivery queued while the host was down. Swift tests cover the wire model and
 transcript links.
 
@@ -355,7 +412,7 @@ stale responses, shows host errors and disables Save until the current draft is
 validated. Save sends the form to the host, which independently compiles and
 validates it again. Both direct trigger API calls and Bot MCP calls use the same
 host scheduler. Run timeout text is also parsed and validated by the host.
-The built-in agent instructions also select cron for recurring clock schedules.
+The `save_routine` description also selects cron for recurring clock schedules.
 
 Existing elapsed-duration intervals remain readable/editable without silently
 changing their execution times. An interval anchored to creation time cannot be

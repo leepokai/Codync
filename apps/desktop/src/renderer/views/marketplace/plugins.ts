@@ -1,7 +1,8 @@
 import { Observable, useModel } from '../../lib/observable'
 import type { BotStore } from '../../store/bot-store'
-import { market, sleep, type InstalledConnector, type InstalledSkill, type MarketConnector } from './market-models'
+import { installedSkillId, market, signInFinished, sleep, type InstalledConnector, type InstalledSkill, type MarketConnector, type MarketSkill } from './market-models'
 import { signInCode } from './sign-in-code'
+import { InstalledConnectorPage } from './installed-connector-page'
 
 /** What's installed on one computer, for the Marketplace and bot settings (kit BotStore's plugin state). */
 export class Plugins extends Observable {
@@ -12,13 +13,37 @@ export class Plugins extends Observable {
     super()
   }
 
+  private loaded: Promise<void> | null = null
+
+  /** Reads what's installed once, for a view that only shows it (a `/` command's chip); tried again after a failed read. */
+  load() {
+    if (!this.store.client) return Promise.resolve()
+    return (this.loaded ??= this.refresh().then((read) => { if (!read) this.loaded = null }))
+  }
+
+  /** Reads what's installed again; whether the skills were read. */
   async refresh() {
     const client = this.store.client
-    if (!client) return
+    if (!client) return false
     const [c, s] = await Promise.allSettled([market.connectors(client), market.skills(client)])
     if (c.status === 'fulfilled') this.installedConnectors = c.value
     if (s.status === 'fulfilled') this.installedSkills = s.value
     this.changed()
+    return s.status === 'fulfilled'
+  }
+
+  /**
+   * Whether the catalog connector `registryName` is installed: rows read Added from what's installed now, not the
+   * `installed` flag on a catalog page loaded earlier, so a removal shows at once.
+   */
+  hasConnector(registryName: string) {
+    return this.installedConnectors.some((c) => c.registryName === registryName)
+  }
+
+  /** Whether the catalog skill is installed (rows read Added from what's installed now, like connectors). */
+  hasSkill(skill: Pick<MarketSkill, 'source' | 'installedId'>) {
+    const id = installedSkillId(skill)
+    return this.installedSkills.some((s) => s.id === id)
   }
 
   private async after<T>(op: Promise<T>) {
@@ -45,14 +70,25 @@ export class Plugins extends Observable {
 
   /**
    * Waits while the user signs in in the computer's browser (the host catches the return).
-   * A connector with a saved token reads `none` until then, so only `signedIn` ends the wait.
+   * A connector with a saved token reads `none` until then, so only `signedIn` ends the wait, and one still signed in
+   * but refused waits for the new sign-in to clear that.
    */
   async waitForSignIn(id: string) {
     for (let i = 0; i < 150; i++) {
       await sleep(2000)
       await this.refresh()
-      if (this.installedConnectors.find((c) => c.id === id)?.auth === 'signedIn') return
+      if (signInFinished(this.installedConnectors.find((c) => c.id === id))) return
     }
+  }
+
+  /** The page of installed connector `c`, on this computer's listing and host. */
+  connectorPage(c: InstalledConnector) {
+    return new InstalledConnectorPage({
+      installed: (id) => this.installedConnectors.find((x) => x.id === id),
+      refresh: () => this.refresh(),
+      details: async (id) => market.connectorDetails(await this.store.ready(), id),
+      signIn: (id) => this.signIn(id),
+    }, c)
   }
 
   async removeConnector(id: string) {

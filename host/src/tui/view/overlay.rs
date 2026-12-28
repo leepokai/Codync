@@ -4,10 +4,11 @@ use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
+use ratatui::text::Span;
 
 use super::super::app::{App, Editor, Overlay, tilde};
-use super::super::md::{truncate, width as w};
-use super::buffer::{centered, dim_all, frame_box, put, restyle, rput, u};
+use super::super::md::{truncate, width as w, wrap};
+use super::buffer::{centered, dim_all, frame_box, put, put_line, restyle, rput, u, window};
 use super::forms::{form_view, group_view};
 use super::goto::goto;
 use super::help::help;
@@ -43,24 +44,32 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
         Overlay::LeadAgent(scroll) => super::lead_agent::lead_agent(buf, area, *scroll),
         Overlay::Confirm(c) => {
             let t = theme();
-            let r = centered(area, 62, 8);
-            let inner = frame_box(buf, r, t.red, t.panel, None);
             // The title already includes a bot or device name. Translating it
             // here would also translate a name that is itself a phrase.
             let detail = super::super::l10n::tr(&c.detail);
             let note = super::super::l10n::tr(&c.note);
             let button = super::super::l10n::tr(c.button);
             let cancel = super::super::l10n::tr("Cancel");
+            // A detail of several lines (what may happen) wraps, and the box grows with it.
+            let lines: Vec<_> = detail
+                .lines()
+                .flat_map(|line| wrap(&[Span::styled(line.to_owned(), t.text.patch(t.panel))], 58, &[], &[]))
+                .collect();
+            let r = centered(area, 62, u(lines.len().max(1) + 7));
+            let inner = frame_box(buf, r, t.red, t.panel, None);
             put(buf, inner.x, inner.y, inner.width, &c.title, t.red.patch(t.panel).add_modifier(Modifier::BOLD));
-            put(buf, inner.x, inner.y + 1, inner.width, detail.as_ref(), t.text.patch(t.panel));
-            put(buf, inner.x, inner.y + 2, inner.width, note.as_ref(), t.secondary.patch(t.panel));
+            for (y, line) in (inner.y + 1..inner.bottom()).zip(&lines) {
+                put_line(buf, inner.x, y, inner.width, line);
+            }
+            let after = inner.y + u(lines.len().max(1));
+            put(buf, inner.x, after + 1, inner.width, note.as_ref(), t.secondary.patch(t.panel));
             let danger = if t.color {
                 Style::default().fg(t.on_color).bg(rgb(0xF0A7A7)).add_modifier(Modifier::BOLD)
             } else {
                 t.sel
             };
-            let x = put(buf, inner.x, inner.y + 4, 30, &format!(" ↵ {button} "), danger) + 1;
-            put(buf, x, inner.y + 4, 14, &format!(" esc {cancel} "), t.text.patch(t.btn).add_modifier(Modifier::BOLD));
+            let x = put(buf, inner.x, after + 3, 30, &format!(" ↵ {button} "), danger) + 1;
+            put(buf, x, after + 3, 14, &format!(" esc {cancel} "), t.text.patch(t.btn).add_modifier(Modifier::BOLD));
         }
         Overlay::NewBot(n) => new_bot_view(buf, area, n),
         Overlay::Folder(p) => {
@@ -87,8 +96,6 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
             if !no_recent {
                 field_line(buf, Rect::new(x, inner.y, inner.right().saturating_sub(x), 1), inner.y, &p.query, "", true);
             }
-            let list_h = usize::from(inner.height.saturating_sub(5));
-            let off = p.cursor.saturating_sub(list_h.saturating_sub(1));
             let mut y = inner.y + 2;
             if let Some(e) = &p.error {
                 put(buf, inner.x, y, inner.width, e, t.red.patch(t.panel));
@@ -98,7 +105,9 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
                 put(buf, inner.x, y, inner.width, "Loading…", t.dim.patch(t.panel));
                 y += 1;
             }
-            for (i, d) in matches.iter().enumerate().skip(off).take(list_h) {
+            // The rows fill what the error and loading lines leave above the footer, never past it.
+            let list_h = usize::from(inner.bottom().saturating_sub(3).saturating_sub(y));
+            for (i, d) in matches.iter().enumerate().skip(window(p.cursor, list_h)).take(list_h) {
                 let sel = i == p.cursor;
                 let base = if sel { t.sel } else { t.panel };
                 if sel {
@@ -137,19 +146,20 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
             );
         }
         Overlay::Form(form) => form_view(buf, area, app, form),
+        Overlay::ProjectFiles(s) => super::project_files::project_files(buf, area, app, s),
         Overlay::Group(g) => group_view(buf, area, app, g),
         Overlay::Usage(scroll) => usage(buf, area, app, *scroll),
         Overlay::UsageChooser { row, .. } => usage_chooser(buf, area, app, *row),
         Overlay::Pair(code) => pair(buf, area, app, code),
         Overlay::Memory(m) => super::super::sheets::memory(buf, area, app, m),
-        Overlay::BotChat(c) => super::bot_chat::bot_chat(buf, area, app, c),
-        Overlay::Task(s) => super::work::task_details(buf, area, app, s),
+        Overlay::Thread(s) => super::thread::thread_details(buf, area, app, s),
+        Overlay::Plan(p) => super::plan::plan(buf, area, app, p),
         Overlay::CutIn(c) => super::work::cut_in(buf, area, app, c),
         Overlay::AllWork(p) => super::super::sheets::all_work(buf, area, app, p),
         Overlay::DevServers(sheet) => super::dev_servers::dev_servers(buf, area, app, sheet),
         Overlay::Details(l) => super::super::sheets::details(buf, area, app, l),
         Overlay::Routine(f) => super::super::sheets::routine(buf, area, f),
-        Overlay::Computer(bot) => super::super::sheets::computer(buf, area, app, bot),
+        Overlay::Computer(page) => super::super::sheets::computer(buf, area, app, page),
         Overlay::Library(l) => super::super::sheets::library(buf, area, app, l),
         Overlay::Gear(g) => super::super::sheets::gear(buf, area, app, g),
         Overlay::Market(m) => super::super::sheets::market(buf, area, app, m),
@@ -157,9 +167,13 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
         Overlay::Fields(f) => super::super::sheets::fields(buf, area, f),
         Overlay::KeyImport(i) => super::super::sheets::key_import(buf, area, app, i),
         Overlay::Skill(s) => super::skill::skill(buf, area, app, s),
+        Overlay::Connector(p) => super::connector::connector(buf, area, p),
         Overlay::Analytics(s) => super::analytics::analytics(buf, area, s),
         Overlay::Network(n) => super::network::network(buf, area, n),
+        Overlay::Mcp(s) => super::mcp_access::mcp_access(buf, area, s),
         Overlay::WhatsNew(s) => super::whats_new::whats_new(buf, area, s),
+        Overlay::Workflows(sheet) => super::workflows::workflows(buf, area, app, sheet),
+        Overlay::Kofi(s) => super::kofi::kofi(buf, area, s),
     }
 }
 
@@ -196,5 +210,38 @@ pub(in crate::tui) fn input_line(
         if active {
             set_cursor(Position::new(x + u(before - skip), y));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::app::{Dir, FolderMode, FolderPicker, screen, test_app};
+
+    #[test]
+    fn folder_rows_stop_above_the_footer_with_the_error_and_loading_lines() {
+        let mut app = test_app();
+        let dirs = (0..30)
+            .map(|i| Dir { name: format!("project-{i:02}"), path: format!("/p/project-{i:02}"), git: false })
+            .collect();
+        let picker = Overlay::Folder(FolderPicker {
+            request_id: String::new(),
+            mode: FolderMode::Browse,
+            recent: vec![],
+            remembers: false,
+            busy: true,
+            path: "/p".to_owned(),
+            parent: None,
+            dirs,
+            query: Editor::default(),
+            cursor: 0,
+            error: Some("Could not read the folder".to_owned()),
+        });
+        let area = Rect::new(0, 0, 100, 30);
+        let lines = screen(area, |buf| overlay(buf, area, &mut app, &picker));
+        let footer = lines.iter().position(|l| l.contains("↵ use")).expect("the footer is drawn");
+        assert!(lines[footer + 1].contains("→ open"), "the key line stays intact");
+        let last_row = lines.iter().rposition(|l| l.contains("▸ project-")).expect("rows are drawn");
+        assert!(last_row < footer - 1, "the rows end a line above the footer");
     }
 }

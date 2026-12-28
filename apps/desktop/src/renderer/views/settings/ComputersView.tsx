@@ -1,27 +1,32 @@
 import { useCallback, useState } from 'react'
-import type { AccountApproval, PairingInfo } from '@shared/models'
+import type { AccountApproval, PairingInfo, ScreenState } from '@shared/models'
 import { newSSHProfile, type SSHProfile } from '@shared/ssh'
-import { Button, CardSection, IconButton, Reveal, Switch } from '../../components/Controls'
+import { Button, CardSection, ChoicePicker, IconButton, Reveal, Switch, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { Dialog, ModalHeader, Sheet, useDismiss } from '../../components/Overlay'
 import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { offlineCloudStatus, placementLine, type StatusLine } from '../../lib/cloud-computer'
+import { limitCloudName, offlineCloudStatus, placementLine, type StatusLine } from '../../lib/cloud-computer'
 import { useModel } from '../../lib/observable'
+import { capabilityRow } from '../../lib/screen-capability'
 import { useAccount } from '../../store/account'
 import { analytics } from '../../store/analytics'
 import type { CloudComputer } from '../../store/cloud'
 import type { BotStore } from '../../store/bot-store'
+import { keepChoices } from '../../store/older-threads'
 import { StoreContext, useApp } from '../../store/context'
 import { ComputerBadge } from '../ComputerBadge'
 import { PairingCode } from '../PairingCode'
 import { AuthorizedDevicesSection } from './AuthorizedDevicesSection'
+import { McpAccessSection } from './McpAccessSection'
+import { ResetSection } from './ResetSection'
 import { ComputersUsedSection } from './ComputersUsedSection'
 import { leavingRemovesText, withJoinRemoves } from '../../lib/account-copy'
 import { useJoinRemoves, useLeaveRemoves } from '../use-join-removes'
 import { cloudStatusLine } from '../../lib/relay-copy'
 import { CodyncCloudSection } from './CodyncCloudSection'
 import { CodyncVersionRow } from './CodyncVersionRow'
+import { NameDialog, type Naming } from '../NameDialog'
 import { useTr } from '../../lib/use-language'
 import { errorText, liveClient, relativeDay, SectionHeader, statusText, thisMac } from './parts'
 import { RelayAddressRow, RelayTokenRow } from './RelayFields'
@@ -52,7 +57,7 @@ export function ComputersView() {
   const addSSH = (host: string) => setEditing({ profile: { ...newSSHProfile(window.codync.hostPort), host }, isNew: true })
 
   return (
-    <div className="settings-computers">
+    <div className="settings-computers scroll-edges">
       <VStack gap={44} className="settings-computers-content">
         {/* With this computer present, the SSH computers sit in its "can use" section. */}
         {managed.filter((store) => !app.local || store === app.local).map((store) => (
@@ -125,6 +130,7 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
   const [confirmUnclaim, setConfirmUnclaim] = useState(false)
   const [confirmAutoApproval, setConfirmAutoApproval] = useState(false)
   const [askAccount, setAskAccount] = useState(false)
+  const [naming, setNaming] = useState<Naming | null>(null)
   const cloud = store.cloud
   const owner = cloud?.owner ?? null
   const autoApproval = cloud?.approval === 'auto'
@@ -198,15 +204,22 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
                 {`${tr(overSSH ? 'Over SSH' : isMacLabel)} · ${tr(statusText(store))}`}
               </Text>
             </VStack>
+            {store.canRename ? (
+              <IconButton title="Computer name" icon="pencil" onClick={() => setNaming({
+                title: 'Computer name', name, message: 'Leave it empty to use the hostname.', save: (typed) => void store.setComputerName(typed),
+              })} />
+            ) : null}
             {overSSH ? (
               // This computer's voice settings are their own Settings page.
               <IconButton title="Voice chat" icon="waveform" selected={showVoice} disabled={!online} onClick={() => setShowVoice((s) => !s)} />
             ) : null}
             {store !== app.local && store.screen ? (
-              <IconButton title="Screen" icon="display" disabled={!app.canOpenScreen(store)} onClick={() => app.openScreen(store.computer.id)} />
+              <IconButton title="Remote screen" icon="display" disabled={!app.canOpenScreen(store)} onClick={() => app.openScreen(store.computer.id)} />
             ) : null}
-            <IconButton title="Pair iPhone" icon="qrcode" selected={showPairing} disabled={!online} onClick={() => setShowPairing((s) => !s)} />
+            <IconButton title="Reconnect" icon="arrow.clockwise" onClick={() => store.restartStream()} />
+            <IconButton title="Pair phone" icon="qrcode" selected={showPairing} disabled={!online} onClick={() => setShowPairing((s) => !s)} />
           </div>,
+          ...(online && store.screen ? capabilityRows(store.screen, tr) : []),
           // Until the host gives its cloud status, there's no way to tell its relay or account.
           ...(cloud
             ? [
@@ -263,10 +276,23 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
                   : []),
               ]
             : []),
-          // Hosts before 2.45.1 have no automatic order.
-          online && store.autoOrder != null ? (
-            <Switch key="auto-order" className="settings-appear" on={store.autoOrder} onChange={(on) => void run(() => store.setAutoOrder(on))}>
-              Move active bots to the top
+          // Hosts before thread retention delete a thread a week after it ends, with no choice.
+          online && store.threadKeepDays !== undefined ? (
+            <ValueRow key="thread-keep" label="Delete old threads" detail="Counts from when a thread last finished. Its chat and its own folder are deleted with it.">
+              <ChoicePicker
+                selection={store.threadKeepDays}
+                options={keepChoices(store.threadKeepDays).map((n) => ({ id: n, label: n === 0 ? 'Keep forever' : tr('After {count} days').replace('{count}', String(n)) }))}
+                onChange={(days) => void store.setThreadKeepDays(days).catch((e: unknown) => store.setError(errorText(e)))}
+              />
+            </ValueRow>
+          ) : null,
+          // Hosts before it neither wait for a limit to reset nor send again.
+          online && store.autoResend !== undefined ? (
+            <Switch key="auto-resend" on={store.autoResend} onChange={(on) => void store.setAutoResend(on).catch((e: unknown) => store.setError(errorText(e)))}>
+              <span className="settings-stack">
+                <Text>{tr('Resend when the limit resets')}</Text>
+                <Text size="caption" tone="secondary">{tr('When every agent of a bot is out of usage, its message waits and goes out again once the first limit resets. Off: it tries the agent that recovers first.')}</Text>
+              </span>
             </Switch>
           ) : null,
           // On macOS and Windows this computer's Codync is this app: its version and update are on the Updates page.
@@ -283,13 +309,18 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
 
       {nested ? null : <AuthorizedDevicesSection store={store} />}
 
+      {nested ? null : <McpAccessSection store={store} />}
+
+      {store === app.local ? <ResetSection store={store} /> : null}
+
+      <NameDialog naming={naming} placeholder="Name" limit={limitCloudName} clean={(typed) => typed.trim()} onClose={() => setNaming(null)} />
       <Sheet open={showVoice} onClose={() => setShowVoice(false)}>
         <StoreContext.Provider value={store}>
           <VoiceChatSettingsView />
         </StoreContext.Provider>
       </Sheet>
       <Sheet open={showPairing} onClose={() => setShowPairing(false)} width={340}>
-        <ModalHeader icon="qrcode" title={tr('Pair iPhone with {name}').replaceAll('{name}', name)} />
+        <ModalHeader icon="qrcode" title={tr('Pair phone with {name}').replaceAll('{name}', name)} />
         <PairingPanel store={store} />
       </Sheet>
       <Dialog
@@ -320,6 +351,14 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
       />
     </VStack>
   )
+}
+
+/** What bots and viewers can do with the computer's screen, and why not. */
+function capabilityRows(screen: ScreenState, tr: (text: string) => string) {
+  return ([['computerUse', 'Computer use'], ['remoteScreen', 'Remote screen']] as const).map(([feature, label]) => {
+    const row = capabilityRow(screen, feature, tr)
+    return row ? <ValueRow key={feature} label={label} detail={row.why}><Text tone="secondary">{tr(row.value)}</Text></ValueRow> : null
+  })
 }
 
 /**
@@ -357,7 +396,7 @@ function accountComputerStatus(computer: CloudComputer, olderCopy: boolean): Sta
   return line(computer.lastSeenAt ? `Older copy · last seen ${relativeDay(new Date(computer.lastSeenAt))}` : 'Older copy')
 }
 
-/** "Pair iPhone" for a computer this app manages, through its store. */
+/** "Pair phone" for a computer this app manages, through its store. */
 function PairingPanel({ store }: { store: BotStore }) {
   useModel(store)
   const requestCode = useCallback(async () => {
@@ -397,7 +436,7 @@ function SSHProfileEditor({ profile: initial, isNew }: { profile: SSHProfile; is
       remotePort: Number(remote),
     }
     const found = await bridge.save(p)
-    if (found) return setProblem(found)
+    if (found) return setProblem(tr(found))
     dismiss()
   }
 

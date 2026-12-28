@@ -30,10 +30,16 @@ Changing the URL requires an explicit `headers` object, which replaces all old
 headers (`{}` clears them). The host clears OAuth registration and tokens,
 invalidates pending sign-ins and refreshes, and checks the new endpoint's sign-in
 requirements using only the newly supplied headers. Even changing away and back
-requires fresh sign-in. Existing proxies refuse further requests when the endpoint
-revision changes, so an old SSE posting URL or HTTP session never receives the
-replacement credentials. A fresh tool process uses the edited endpoint. HTTPS is required except for parsed loopback HTTP hosts;
-URLs with user information or fragments and invalid headers are refused.
+requires fresh sign-in. When the endpoint revision changes, an existing proxy on
+streamable HTTP sends its next request to the edited endpoint without the old HTTP
+session (a new server that needs a session refuses it, and the proxy answers that the
+tools reconnect from the next turn rather than trying the older transport), and one on
+the older SSE transport refuses further requests, so an old SSE posting URL or HTTP
+session never receives the replacement credentials. A fresh tool process uses the
+edited endpoint: every bot with the connector on starts its agent again for its next
+turn, and one that can't reopen its session is told the conversation so far. HTTPS is
+required except for parsed loopback HTTP hosts; URLs with user information or fragments
+and invalid headers are refused.
 
 Discovery never overwrites a concurrent edit or credential refresh: the caller
 must reread and retry. Verification checks the saved definition before and after
@@ -93,6 +99,13 @@ not a released-build certification.
   `read_wiki_structure` for the public `modelcontextprotocol/python-sdk` repository.
 - With `--network`, resolve Context7 through the live MCP Registry, install its
   registry-selected pinned npm package, and verify MCP initialization/tool listing.
+
+Not covered by the script yet: a key-header remote connector whose server answers 401 showing
+`needsReconnect`, and `connectorDetails` (the installed connector page). Unit tests cover them:
+`host/src/mcp/remote_health_tests.rs` (the bridge reports a refused key once and a working one clears it),
+`host/src/api/connector_credentials_tests.rs` (Reconnect shows until a new key is saved),
+`host/src/market/details.rs` (a page never carries a saved value) and `host/src/market/health.rs`
+([connection health](../features/connector-credentials.md#connection-health)).
 
 ## Limits and known gaps
 

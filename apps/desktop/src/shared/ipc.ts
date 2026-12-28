@@ -1,7 +1,8 @@
-import type { SignInFailure, SignInProvider } from './analytics'
+import type { AnalyticsEvent, SignInEnd, SignInProvider } from './analytics'
 import type { SharedFile } from './models'
 import type { SSHBridge } from './ssh'
 import type { ScreenAgentState } from './computer-access'
+import type { AlertKind, DesktopAlert, DeviceLevel } from './alerts'
 import type { IslandRect, IslandScreen, IslandSummary } from './island'
 import type { VoiceKey, VoiceShortcut } from './voice-shortcut'
 import type { ErrorReport } from './error-report'
@@ -32,11 +33,28 @@ export interface HostSnapshot {
   logPath: string
 }
 
+/** An account computer as the relay last told it: connected (`online`), not (`offline`: a cloud computer asleep, or
+ * one that's off), or not yet but on its way (`waking`: the relay is starting a cloud computer asleep). */
+export type RelayPresence = 'online' | 'offline' | 'waking'
+/** An account computer the relay says isn't connected. */
+export type RelayAbsence = Exclude<RelayPresence, 'online'>
+
 export interface CallError {
   status: number
   message: string
-  /** An account computer that isn't connected to the relay (a cloud computer asleep, or one that's off). */
-  offline?: boolean
+  /** An account computer that isn't connected to the relay. */
+  presence?: RelayAbsence
+  /** The computer turned this app's channel handshake down (`reject unsupportedVersion`, remote-relay.md §6.2). */
+  versionRefusal?: VersionRefusal
+}
+
+/**
+ * What a computer said turning this app's channel handshake down: its version and the oldest app it takes (hosts
+ * from 2.58.1), or nothing (a host before 2.58.1, which has no X-Wing: it needs updating).
+ */
+export interface VersionRefusal {
+  version: string | null
+  minApp: string | null
 }
 
 /** A menu image as PNG data URLs drawn for 1x and 2x screens; each screen shows its own. */
@@ -122,6 +140,8 @@ export interface TraySummary {
 /** Things the tray menu (or the app menu) asks the window to do. */
 export type WindowCommand =
   | { kind: 'openBot'; ref: string }
+  /** A system notification was clicked: opens its workflow, or else its bot (`desktop_notification_opened`). */
+  | { kind: 'openAlert'; ref: string; alert: AlertKind; workflowId?: string; threadId?: string }
   | { kind: 'stopBot'; ref: string }
   | { kind: 'reviewApprovals' }
   | { kind: 'confirmReset' }
@@ -187,6 +207,12 @@ export type SpeechEvent =
 /** A dropped, pasted or picked file: its name and bytes. */
 export type PickedFile = { name: string; data: Uint8Array }
 
+/** When the main process passed a stream event on, and when the computer last woke from sleep before that (its clock, ms). */
+export type StreamStamp = { sentAt: number; awakeSince: number }
+
+/** One event's JSON from a stream, and its stamp when the main process passed it on. */
+export type StreamData = (line: string, stamp?: StreamStamp) => void
+
 export interface CodyncBridge {
   platform: 'darwin' | 'linux' | 'win32'
   appName: string
@@ -207,19 +233,21 @@ export interface CodyncBridge {
     /** POST /api/<method> on a loopback host. Rejects with a `CallError`. */
     call(baseURL: string, token: string, method: string, body: unknown, timeoutMs: number): Promise<unknown>
     /** SSE on a loopback host: each `data:` line, then `onEnd` (with an error when it failed). */
-    stream(url: string, token: string, onData: (line: string) => void, onEnd: (error: CallError | null) => void): () => void
+    stream(url: string, token: string, onData: StreamData, onEnd: (error: CallError | null) => void): () => void
   }
   /** An account computer over the relay's encrypted channel, with the same calls and streams as `host`. */
   channel: {
     call(computerId: string, signKey: string, method: string, body: unknown, timeoutMs: number): Promise<unknown>
     /** `path`: `/events?…` or `/term/{id}`, as on a loopback host. */
-    stream(computerId: string, signKey: string, path: string, onData: (line: string) => void, onEnd: (error: CallError | null) => void): () => void
+    stream(computerId: string, signKey: string, path: string, onData: StreamData, onEnd: (error: CallError | null) => void): () => void
+    /** Each presence the relay tells an open channel, as it comes. */
+    onPresence(cb: (p: { computerId: string; presence: RelayPresence }) => void): () => void
   }
   account: {
     state(): Promise<AccountState>
     onChange(cb: (s: AccountState) => void): () => void
     /** Why it ended without an account; null once signed in (or while another sign-in runs). */
-    signIn(provider: SignInProvider): Promise<SignInFailure | null>
+    signIn(provider: SignInProvider): Promise<SignInEnd | null>
     signOut(): Promise<void>
     /** Deletes the signed-in Codync account in Clerk; false when it couldn't (nothing changed). */
     deleteAccount(): Promise<boolean>
@@ -242,6 +270,19 @@ export interface CodyncBridge {
     setCalling(on: boolean): void
   }
   ssh: SSHBridge
+  /** System notifications for hosts' alerts (shared/alerts.ts): off until the user picks a level, since a phone gets the same ones. */
+  notifications: {
+    /** False where the system shows none (a Linux desktop without a notification server). */
+    supported: boolean
+    level(): Promise<DeviceLevel>
+    setLevel(level: DeviceLevel): Promise<DeviceLevel>
+    /** Windows settings turned this app's notifications off: its last toast was refused, and none has shown since. */
+    blocked(): Promise<boolean>
+    /** Opens Windows Settings at Notifications. */
+    openSettings(): Promise<void>
+    /** Shown only when the level sounds for it; a click opens its bot. */
+    show(alert: DesktopAlert): void
+  }
   /** The notch island (shared/island.ts): its setting, the chat window's summary, and the island window's side. */
   island: {
     /** False where a window can't place itself at the top of the screen (Linux on Wayland). */
@@ -267,6 +308,8 @@ export interface CodyncBridge {
     openBot(ref: string): void
     newBot(): void
     openApp(): void
+    /** An analytics event from the island window, sent on through the host. */
+    track(event: AnalyticsEvent): void
   }
   /** The Codync cloud's `/v1` API with the signed-in session (and the device key for `signed`). */
   cloud: {
@@ -289,6 +332,11 @@ export interface CodyncBridge {
     show(id: string, html: Uint8Array): Promise<void>
     openInBrowser(id: string, html: Uint8Array): Promise<void>
   }
+  previews: {
+    /** Serves these PDF bytes from an origin of its own until `hide`; the address to frame. */
+    show(id: string, pdf: Uint8Array): Promise<string>
+    hide(id: string): Promise<void>
+  }
   files: {
     begin(file: SharedFile): Promise<string | null>
     write(id: string, offset: number, data: Uint8Array): Promise<void>
@@ -309,6 +357,8 @@ export interface CodyncBridge {
     pickFiles(): Promise<PickedFile[]>
     /** A bot export (.zip) picked in the system dialog: its path on this computer, or null. */
     pickExport(): Promise<string | null>
+    /** Where to write a bot export (.zip), chosen in the system save dialog: a path on this computer, or null. */
+    saveExport(): Promise<string | null>
     readClipboardFiles(): Promise<PickedFile[]>
     setTraySummary(summary: TraySummary): void
     /** Brings the chat window forward (a phone waits for this computer to let it in). */

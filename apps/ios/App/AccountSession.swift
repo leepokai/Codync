@@ -164,7 +164,8 @@ final class AccountSession {
             Analytics.shared.capture(.signInFailed(provider, reason: .cancelled))
         } catch {
             errorMessage = "Couldn't sign in. Check your connection and try again."
-            Analytics.shared.capture(.signInFailed(provider, reason: .error))
+            let cause: AnalyticsEvent.SignInCause = error is ClerkAPIError ? .refused : .init(error)
+            Analytics.shared.capture(.signInFailed(provider, reason: .error, cause: cause))
         }
     }
 

@@ -18,16 +18,19 @@ Layered Markdown memory, clear write rules, and a record of every change.
 Specially designed for bot-based memory: the memory system the coding-agent bots in
 [Codync](https://github.com/leepokai/Codync) run on, as a standalone crate.
 
-- **It records the person, not the work.** Project knowledge stays in the harness's own files (`AGENTS.md`,
-  `CLAUDE.md`); the full conversation stays in your transcript.
+- **It records what makes the bot better next time, in the fewest tokens.** How the user wants work done
+  (`feedback/`: the rule, why, how to apply), decisions and where the work stands (`decisions.md`), where things
+  are (`reference/`), and who the user is, sorted into a folder per topic of work (`codync/feedback/testing.md`). What the code or `AGENTS.md` / `CLAUDE.md` already say stays out; the full
+  conversation stays in your transcript.
 - **Memory is Markdown files the bot keeps.** Each layer ("yours", shared by every bot, and each bot's own) is a
   folder: `MEMORY.md`, one short fact per line, which a session opens with in full within a token cap, and notes
-  on one topic each in topic folders (`health/allergies.md`), read when it comes up, the way a project keeps its
-  `CLAUDE.md` short and its `docs/` detailed. The bot edits them like any file; dreaming moves detail out of a
-  nearly full `MEMORY.md` into the notes and leaves one line per topic pointing to its note
-  (`Allergic to peanuts → health/allergies.md`), so memory is never full.
+  on one topic each in folders by kind (`feedback/testing.md`, `health/allergies.md`), read when it comes up, the way a project keeps its
+  `CLAUDE.md` short and its `docs/` detailed. The bot edits them like any file; dreaming keeps `MEMORY.md` in order
+  (lines under `## <topic>` headings, repeats merged, detail moved into the notes, one line per topic pointing to its
+  note: `Allergic to peanuts → health/allergies.md`), so memory is never full.
 - **Rules for what a bot may change.** What every change a bot or dreaming makes brings in passes deterministic
-  checks: no hidden characters, prompt-carrying links, planted instructions or secrets, and the caps. Outside a turn the user started
+  checks: no hidden characters, prompt-carrying links, planted instructions or secrets (values found with gitleaks'
+  default rules, MIT, plus a password given in prose and checksummed card and ID numbers); sizes only warn. Outside a turn the user started
   in the bot's own chat, a bot only adds lines; what the user had it forget doesn't come back unless they ask
   again. The crate keeps every version and who wrote each fact.
 
@@ -83,7 +86,7 @@ It links the system SQLite. Where there is none (a fresh Ubuntu fails with `cann
 `libsqlite3-dev` or build SQLite in with the same `rusqlite`:
 
 ```sh
-cargo add rusqlite@0.40 --features bundled
+cargo add rusqlite@0.41 --features bundled
 ```
 
 ## Modules
@@ -97,14 +100,16 @@ cargo add rusqlite@0.40 --features bundled
 - `opening`: the memory a session opens with (each `MEMORY.md` the bot sees), rendered for the instructions.
 - `dream`: between turns, a job for the user's own model (`prompt`), the rules that audit its answer (`audit`,
   quotes of the user's own words only), the files' new content (`edits`, read-only: you write the files and mark
-  each review's rewrite with `mark_reviewed`), and the run's log. When a `MEMORY.md` is nearly full (`full`), a
-  run also tidies it into the notes of their topics.
+  each review's rewrite with `mark_reviewed` and each line put under a heading with `mark_filed`), and the run's
+  log. Every run also keeps `MEMORY.md` in order; when it is nearly full (`full`), the user's lines move into notes
+  too.
 - `legacy`: the memory entries of codync-mem 0.1, read once to move them into files.
 - `evidence`: what counts as the user's own words (not pasted, quoted or forwarded text).
 - `compaction`: when to summarize a conversation ahead of time (early, near the limit or at a size the user picks;
   by default never, leaving it to the harness), the loop guard, the keep-list and the handoff to a fresh
   conversation.
-- `tokens`: the token estimate the caps count in (one per CJK character, one per four others).
+- `secrets`: secret detection on what memory would keep (gitleaks' rules, `src/secrets/GITLEAKS-LICENSE`).
+- `tokens`: the token estimate the recommended sizes count in (one per CJK character, one per four others).
 
 ## License
 

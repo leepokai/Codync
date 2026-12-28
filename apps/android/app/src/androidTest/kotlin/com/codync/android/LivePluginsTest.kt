@@ -1,7 +1,7 @@
 package com.codync.android
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.*
 import kotlinx.coroutines.runBlocking
@@ -57,7 +57,7 @@ class LivePluginsTest {
             compose.onNodeWithText("Connectors & skills").performScrollTo().performClick()
             compose.onNodeWithContentDescription("Remove " + skill.name).performScrollTo().performClick()
             compose.onNodeWithText("Remove ${skill.name}?").assertIsDisplayed()
-            compose.onNodeWithText("Cancel").performClick()
+            compose.cancelDialog()
             assertTrue(store.state.value.plugins!!.skills.any { it.id == skill.id })
             compose.onNodeWithContentDescription("Remove " + skill.name).performScrollTo().performClick()
             compose.onNodeWithText("Remove").performClick()

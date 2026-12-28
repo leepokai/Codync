@@ -28,7 +28,7 @@ public extension BotActivityAttributes {
 /// Content state keys must match what codync-host pushes (host/src/remote/push.rs).
 public struct BotActivityAttributes: ActivityAttributes {
     public struct ContentState: Codable, Hashable, Sendable {
-        /// idle | working | needsInput | error
+        /// idle | working | needsInput | error: the push's words, which stay apart from a bot's (`Bot.status`).
         public var status: String
         /// Local app updates may show the current step; remote pushes leave it empty (§6.7).
         public var activity: String
@@ -88,8 +88,13 @@ public struct BotActivityAttributes: ActivityAttributes {
 
 public extension BotActivityAttributes.ContentState {
     /// What a bot's Live Activity shows from what the app holds: how it stands outside its chat, and the roster's
-    /// line. The computer's pushes carry the same status, with no line.
+    /// line. The computer's pushes carry the same status, with no line, in the push's own words (`needsInput`, `error`).
     init(outside bot: Bot) {
-        self.init(status: bot.outsideStatus, activity: bot.outsideLine(), startedAt: bot.outsideStartedAt.map(Date.init(milliseconds:)))
+        let status = switch bot.outsideStatus {
+        case "needsYou": "needsInput"
+        case "failed": "error"
+        case let other: other
+        }
+        self.init(status: status, activity: bot.outsideLine(), startedAt: bot.outsideStartedAt.map(Date.init(milliseconds:)))
     }
 }

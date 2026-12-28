@@ -3,7 +3,7 @@ package com.codync.android
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.codync.android.core.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -55,6 +55,21 @@ class ConnectionRequestCardTest {
         compose.onNodeWithText("Cancelled").assertIsDisplayed()
         compose.onNodeWithText("Connected").assertDoesNotExist()
         compose.onNodeWithText("Connect").assertDoesNotExist()
+    }
+
+    @Test fun aFolderTrustRequestShowsItsWholeTextAndBothAnswersUntilAnswered() {
+        val text = "Cursor wants to trust /fixture/project. Trusting it lets that folder's .cursor settings (MCP servers, rules) load."
+        val request = mutableStateOf(ConnectionRequest("folderTrust", "pending", "Cursor", bot.id, backend = "cursor", folder = "/fixture/project"))
+        compose.setContent { Hosted { ConnectionRequestCard(card(request.value, text), online, store, { _, _ -> fail("Not an app") }, { _, _ -> fail("Not a connector") }) } }
+        compose.onNodeWithText(text).assertIsDisplayed()
+        compose.onNodeWithText("Trust").assertIsEnabled()
+        compose.onNodeWithText("Not now").assertIsEnabled()
+        compose.runOnUiThread { request.value = request.value.copy(status = "ready") }
+        compose.onNodeWithText("Trusted").assertIsDisplayed()
+        compose.onNodeWithText("Trust").assertDoesNotExist()
+        compose.runOnUiThread { request.value = request.value.copy(status = "declined") }
+        compose.onNodeWithText("Not trusted").assertIsDisplayed()
+        compose.onNodeWithText("Not now").assertDoesNotExist()
     }
 
     @Test fun aRequestForAnUnknownBotAsksForANewerApp() {

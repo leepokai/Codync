@@ -5,11 +5,20 @@ use anyhow::{Result, bail};
 use serde_json::Value;
 
 /// `stored` with `patch` laid over it: a field the patch leaves out keeps its saved value, a `null`
-/// clears it. The id, creation and lead fields never change here.
-pub(super) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
+/// clears it. The id, creation, lead, project settings and sandbox fields never change here.
+pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
     let mut merged = serde_json::to_value(stored)?;
     for (k, v) in patch.as_object().into_iter().flatten() {
-        if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead") {
+        if k == "limits"
+            && let Some(sent) = v.as_object()
+        {
+            // The limits an app sends join the saved ones: one it leaves out keeps what the user set.
+            for (limit, value) in sent {
+                merged[k][limit] = value.clone();
+            }
+        } else if agents_own(patch, k) {
+            // A switch the bot doesn't show (`null`) or the user's agent config sets keeps the bot's own.
+        } else if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead" | "projectSettings" | "sandbox") {
             merged[k] = v.clone();
         }
     }
@@ -36,17 +45,28 @@ pub(super) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
     if (cfg.model != stored.model || cfg.backend != stored.backend) && patch.get("modelOptions").is_none() {
         cfg.model_options.clear();
     }
-    // So do modes, to one agent: on another, a picked mode becomes its Auto mode, as the apps do it.
-    if cfg.backend != stored.backend
-        && patch.get("mode").is_none()
-        && cfg.mode.as_deref().is_some_and(|m| m != crate::agent::modes::AUTO)
+    // An older app sends the bool it knows: on keeps Always, off is Off.
+    if patch.get("worktreeMode").is_none()
+        && let Some(on) = patch.get("threadWorktrees").and_then(Value::as_bool)
     {
-        cfg.mode = Some(crate::agent::modes::AUTO.into());
+        cfg.worktree_mode = stored.worktree_mode.with_switch(on);
     }
     if cfg.kind != stored.kind {
         bail!("a bot can't become a group, or a group a bot");
     }
     Ok(cfg)
+}
+
+/// Whether field `k` of `patch` is a switch the bot's wire shows only as a view: `null` where the bot has none to
+/// show, or the user's own agent config's value (its `…From` is `agent`), which a client sending the bot back as it
+/// got it mustn't write into the bot's switch.
+fn agents_own(patch: &Value, k: &str) -> bool {
+    let from = match k {
+        "idleCompaction" => "idleCompactionFrom",
+        "cacheWarming" => "cacheWarmingFrom",
+        _ => return false,
+    };
+    patch[k].is_null() || patch[from] == "agent"
 }
 
 #[cfg(test)]
@@ -68,6 +88,77 @@ mod tests {
     }
 
     #[test]
+    fn dreamings_settings_stay_when_the_bot_changes_agent() {
+        let stored: BotConfig = serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude",
+            "dreamAgent": {"backend": "codex", "loginProfile": null, "model": "gpt-6-luna"},
+            "dreamModelRule": "perAgent", "dreamModels": {"claude": "sonnet", "codex": "gpt-6-luna"}}))
+        .expect("a bot config");
+        let moved = patched(&stored, &json!({"backend": "gemini", "loginProfile": "work"})).expect("a valid patch");
+        assert_eq!(moved.dream_agent, stored.dream_agent);
+        assert_eq!(moved.dream_model_rule, crate::store::DreamModelRule::PerAgent);
+        assert_eq!(moved.dream_models, stored.dream_models);
+        let follows = patched(&stored, &json!({"dreamAgent": null})).expect("a valid patch");
+        assert!(follows.dream_agent.is_none(), "null: the bot's own agent again");
+        let one = patched(&stored, &json!({"dreamModels": {"codex": "gpt-6-sol"}})).expect("a valid patch");
+        assert_eq!(one.dream_models.len(), 1, "the map sent is the whole map");
+        let default: BotConfig = serde_json::from_value(
+            json!({"id": "a", "name": "a", "backend": "claude", "dreamModelRule": null, "dreamModel": "sonnet"}),
+        )
+        .expect("a bot with an unknown key and a null rule");
+        assert_eq!(default.dream_model_rule, crate::store::DreamModelRule::Cheapest);
+        assert!(default.dream_agent.is_none() && default.dream_models.is_empty());
+    }
+
+    #[test]
+    fn a_bot_sent_back_as_it_came_keeps_its_idle_and_warming_switches() {
+        let stored: BotConfig = serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude",
+            "idleCompaction": false, "cacheWarming": true}))
+        .expect("a bot config");
+        let switches = |patch| {
+            let cfg = patched(&stored, &patch).expect("a valid patch");
+            (cfg.idle_compaction, cfg.cache_warming)
+        };
+        assert_eq!(switches(json!({"idleCompaction": null, "cacheWarming": null})), (false, true), "none shown");
+        let agents = json!({"idleCompaction": true, "idleCompactionFrom": "agent", "cacheWarming": false,
+            "cacheWarmingFrom": "agent"});
+        assert_eq!(switches(agents), (false, true), "the agent config's, not the bot's");
+        let set = json!({"idleCompaction": true, "idleCompactionFrom": null, "cacheWarming": false});
+        assert_eq!(switches(set), (true, false));
+    }
+
+    #[test]
+    fn a_patch_keeps_the_saved_limits_it_leaves_out() {
+        let stored: BotConfig = serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude",
+            "limits": {"waitingRequests": {"on": true, "at": 32}}}))
+        .expect("a bot config");
+        let cfg =
+            patched(&stored, &json!({"limits": {"waitingTasks": {"on": true, "at": 20}}})).expect("a valid patch");
+        let limits = serde_json::to_value(&cfg.limits).expect("limits serialize");
+        assert_eq!(limits["waitingRequests"], json!({"on": true, "at": 32}), "left out: kept");
+        assert_eq!(limits["waitingTasks"], json!({"on": true, "at": 20}));
+    }
+
+    #[test]
+    fn a_patch_never_changes_the_project_settings_answer() {
+        let stored: BotConfig = serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude",
+            "projects": ["/code/app"], "projectSettings": {"project": "/code/app", "on": true}}))
+        .expect("a bot config");
+        let answer = |patch| patched(&stored, &patch).expect("a valid patch").project_settings;
+        let kept = stored.project_settings.clone();
+        assert_eq!(
+            answer(json!({"projectSettings": {"project": "/code/app", "on": false}})),
+            kept,
+            "an older app's echo"
+        );
+        assert_eq!(answer(json!({"projectSettings": null})), kept);
+        assert_eq!(
+            answer(json!({"projectSettings": {"project": "/code/app", "state": "on", "files": []}})),
+            kept,
+            "the wire shape"
+        );
+    }
+
+    #[test]
     fn a_fallback_sent_without_a_login_profile_keeps_its_saved_one() {
         let stored: BotConfig =
             serde_json::from_value(json!({"id": "a", "name": "a", "backend": "codex", "fallbacks": [
@@ -85,12 +176,40 @@ mod tests {
     }
 
     #[test]
-    fn another_agent_works_in_its_auto_mode_unless_the_patch_picks_one() {
+    fn an_older_apps_thread_worktrees_switch_never_drops_always() {
+        use crate::store::WorktreeMode::{Always, Off, SideBySide};
+        let stored = |mode: &str| -> BotConfig {
+            serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude", "worktreeMode": mode}))
+                .expect("a bot config")
+        };
+        let mode = |from: &str, patch| patched(&stored(from), &patch).expect("a valid patch").worktree_mode;
+        assert_eq!(mode("always", json!({"name": "b", "threadWorktrees": true})), Always, "saving another field");
+        assert_eq!(mode("off", json!({"threadWorktrees": true})), SideBySide);
+        assert_eq!(mode("always", json!({"threadWorktrees": false})), Off);
+        assert_eq!(mode("off", json!({"threadWorktrees": true, "worktreeMode": "always"})), Always, "the new key wins");
+        assert_eq!(mode("always", json!({"name": "b"})), Always);
+    }
+
+    #[test]
+    fn a_new_model_keeps_only_the_options_sent_with_it() {
+        let stored: BotConfig = serde_json::from_value(
+            json!({"id": "a", "name": "a", "backend": "claude", "model": "opus", "modelOptions": {"effort": "low"}}),
+        )
+        .expect("a bot config");
+        let effort = |patch| patched(&stored, &patch).expect("a valid patch").model_options.get("effort").cloned();
+        assert_eq!(effort(json!({"model": "sonnet"})), None, "left out: the new model's defaults");
+        let sent = json!({"model": "sonnet", "modelOptions": {"effort": "medium"}});
+        assert_eq!(effort(sent).as_deref(), Some("medium"));
+        assert_eq!(effort(json!({"name": "b"})).as_deref(), Some("low"), "same model: kept");
+    }
+
+    #[test]
+    fn another_agent_keeps_the_picked_mode_unless_the_patch_picks_one() {
         let stored: BotConfig =
             serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude", "cwd": "/tmp", "mode": "plan"}))
                 .expect("a bot config");
         let mode = |patch| patched(&stored, &patch).expect("a valid patch").mode;
-        assert_eq!(mode(json!({"backend": "codex"})).as_deref(), Some("auto"), "plan is Claude's");
+        assert_eq!(mode(json!({"backend": "codex"})).as_deref(), Some("plan"), "Codex runs it as its stand-in");
         assert_eq!(mode(json!({"backend": "codex", "mode": "read-only"})).as_deref(), Some("read-only"));
         assert_eq!(mode(json!({"name": "b"})).as_deref(), Some("plan"));
     }

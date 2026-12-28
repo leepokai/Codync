@@ -3,11 +3,14 @@
 
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { domainOf, handle, nameFor } from "../src/assistant-clients";
 import { HostCalls } from "../src/host-calls";
-import { clerkToken, env, hostSocket, newHost, ORIGIN, type Json, type Sock, type TestHost } from "./helpers";
+import { call, clerkToken, deliverClerk, env, hostSocket, newHost, ORIGIN, type Json, type Sock, type TestHost } from "./helpers";
 
-const oauthToken = (sub: string, aud = `${ORIGIN}/mcp`) =>
-  clerkToken(sub, { aud, client_id: "https://assistant.example/client.json", scope: "profile email", jti: "oat_test" }, "at+jwt");
+const oauthToken = (sub: string, aud = `${ORIGIN}/mcp`, client = "https://assistant.example/client.json") =>
+  clerkToken(sub, { aud, client_id: client, scope: "profile email", jti: "oat_test" }, "at+jwt");
+const CHATGPT = "https://chatgpt.com/oauth/abc/client.json";
+const CLAUDE = "https://claude.ai/oauth/mcp-oauth-client-metadata";
 
 let next = 0;
 async function rpc(token: string | null, method: string, params?: unknown) {
@@ -81,11 +84,17 @@ describe("discovery and sign-in", () => {
     const token = await oauthToken("user_init");
     const init = await rpc(token, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
     expect(init.body.result.protocolVersion).toBe("2025-06-18");
-    expect(init.body.result.capabilities).toEqual({ tools: {} });
+    expect(init.body.result.capabilities).toEqual({ tools: {}, extensions: { "io.modelcontextprotocol/tasks": {} } });
     expect((await rpc(token, "initialize", { protocolVersion: "1999-01-01" })).body.result.protocolVersion).toBe("2025-11-25");
     expect((await rpc(token, "ping")).body.result.resultType).toBe("complete");
     const tools = (await rpc(token, "tools/list")).body.result.tools.map((t: Json) => t.name);
-    expect(tools).toEqual(["list_computers", "list_bots", "message_bot", "read_replies"]);
+    expect(tools).toEqual([
+      "list_computers", "whoami", "list_bots", "message_bot", "check_inbox", "set_name", "read_replies", "worker_capabilities", "thread_list", "thread_launch",
+      "thread_send", "thread_wait", "thread_read", "thread_steer", "thread_interrupt", "thread_pending", "routine_list",
+      "routine_run", "workflow_list", "workflow_run",
+    ]);
+    const init2 = (await rpc(token, "initialize", { protocolVersion: "2025-06-18" })).body.result;
+    expect(init2.instructions).toContain("not end-to-end encrypted");
     const note = await SELF.fetch(`${ORIGIN}/mcp`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -150,6 +159,27 @@ describe("tool calls", () => {
     laptop.ws.close();
   });
 
+  it("asks every online computer only for what reads, names the assistant app, and says when a Codync is too old", async () => {
+    const token = await oauthToken("user_three");
+    const desk = await hostSocket(await owned("user_three", "desk"));
+    const laptop = await hostSocket(await owned("user_three", "laptop"));
+    await expect.poll(async () => (await callTool(token, "list_computers")).result.computers.filter((c: Json) => c.online).length).toBe(2);
+    // A launch never fans out: it would start a thread on every computer.
+    for (const name of ["thread_launch", "thread_send", "thread_steer", "routine_run", "workflow_run", "thread_pending"]) {
+      expect((await callTool(token, name, { message: "x", botId: "b", taskId: "t" })).error).toBe("Say which computer: desk, laptop.");
+    }
+    const listing = callTool(token, "thread_list");
+    const call = await answers(desk, { ok: true, result: { threads: [] } });
+    expect(call).toMatchObject({ tool: "thread_list", client: "https://assistant.example/client.json", address: "assistant", label: "assistant.example" });
+    await answers(laptop, { ok: true, result: { threads: [] } });
+    expect((await listing).result.computers).toHaveLength(2);
+    const old = callTool(token, "thread_launch", { message: "fix it", agent: "codex", computer: "desk" });
+    await answers(desk, { ok: false, error: "unknown tool: thread_launch" });
+    expect((await old).error).toBe("desk's Codync is too old for thread_launch: update Codync on desk, then try again.");
+    desk.ws.close();
+    laptop.ws.close();
+  });
+
   it("ends a call whose host goes away", async () => {
     const token = await oauthToken("user_gone");
     const ws = await hostSocket(await owned("user_gone", "desk"));
@@ -159,6 +189,248 @@ describe("tool calls", () => {
     expect((await listing).error).toContain("desk is offline");
   });
 });
+
+describe("mailboxes", () => {
+  it("asks every online computer for the inbox at once, names an old one's slot, caps the wait and passes the cursor on", async () => {
+    const token = await oauthToken("user_inbox", undefined, CHATGPT);
+    const desk = await hostSocket(await owned("user_inbox", "desk"));
+    const laptop = await hostSocket(await owned("user_inbox", "laptop"));
+    await expect.poll(async () => (await callTool(token, "list_computers")).result.computers.filter((c: Json) => c.online).length).toBe(2);
+    const reading = callTool(token, "check_inbox", { waitSecs: 50, cursor: "a1,b1" });
+    const call = await answers(desk, { ok: true, result: { count: 1, letters: "<<letter …>>", cursor: "a2", you: "chatgpt@cloud", unread: 2, note: "n" } });
+    expect(call).toMatchObject({ tool: "check_inbox", client: CHATGPT, args: { waitSecs: 8, cursor: "a1,b1" } });
+    await answers(laptop, { ok: false, error: "unknown tool: check_inbox" });
+    const read = (await reading).result;
+    expect(read.computers).toEqual(
+      expect.arrayContaining([
+        { computer: "desk", count: 1, letters: "<<letter …>>", cursor: "a2", unread: 2 },
+        { computer: "laptop", error: "laptop's Codync is too old for check_inbox: update Codync on laptop, then try again.", failed: "old_host" },
+      ]),
+    );
+    expect(read).toMatchObject({ cursor: "a2", you: "chatgpt@cloud", unread: 2 });
+    // computer narrows it to one, still in the same shape.
+    const one = callTool(token, "check_inbox", { computer: "laptop" });
+    expect((await answers(laptop, { ok: true, result: { count: 0, letters: "No letters." } })).args).toEqual({ waitSecs: 0 });
+    expect((await one).result.computers).toEqual([{ computer: "laptop", count: 0, letters: "No letters." }]);
+    // Listings sum the unread hints of the computers that answered.
+    const listing = callTool(token, "list_bots");
+    await answers(desk, { ok: true, result: { bots: [], unread: 2 } });
+    await answers(laptop, { ok: true, result: { bots: [], unread: 1 } });
+    expect((await listing).result).toMatchObject({ unread: 3 });
+    // An answer to a letter starts on the computer that holds it.
+    expect((await callTool(token, "message_bot", { botId: "b", message: "yes", replyTo: "l1" })).error).toBe("Say which computer: desk, laptop.");
+    desk.ws.close();
+    laptop.ws.close();
+  });
+
+  it("renames the assistant itself through set_name", async () => {
+    const user = "user_set_name";
+    await owned(user, "desk");
+    const token = await oauthToken(user, undefined, CLAUDE);
+    expect((await callTool(token, "whoami")).result.address).toBe("claude");
+    expect((await callTool(token, "set_name", { name: "Research Claude" })).result).toMatchObject({ address: "research-claude", shown: "research-claude@cloud" });
+    expect((await callTool(token, "set_name", { name: "claude" })).error).toContain("is taken");
+  });
+});
+
+describe("assistant addresses", () => {
+  it("come from the client's domain, never its own name", () => {
+    expect(domainOf(CHATGPT)).toBe("chatgpt.com");
+    expect(domainOf("https://www.Example.org/c.json")).toBe("example.org");
+    expect(domainOf("zUoJne5kBCDVpzHb")).toBeNull();
+    expect(domainOf("http://evil.example/c.json")).toBeNull();
+    expect(nameFor("chatgpt.com")).toEqual({ base: "chatgpt", label: "ChatGPT" });
+    expect(nameFor("auth.openai.com")).toEqual({ base: "chatgpt", label: "ChatGPT" });
+    expect(nameFor("claude.ai")).toEqual({ base: "claude", label: "Claude" });
+    expect(nameFor("notchatgpt.com")).toEqual({ base: "notchatgpt", label: "notchatgpt.com" });
+    expect(nameFor("chatgpt.example.dev")).toEqual({ base: "chatgpt", label: "chatgpt.example.dev" });
+    expect(nameFor(null)).toEqual({ base: "assistant", label: "Cloud assistant" });
+    expect(handle("  My GPT!! ")).toBe("my-gpt");
+    expect(handle("!!!")).toBe("assistant");
+  });
+
+  it("are the account's: one per app, numbered on a clash, renamed and forgotten without reuse", async () => {
+    const user = "user_names";
+    const host = await owned(user, "desk");
+    // The account's computers pull the new list at once.
+    const ws = await hostSocket(host);
+    const told = () => ws.nextT("cloud.changed");
+    // A domain that only looks like a known app's never takes its bare name.
+    const lookalike = "https://chatgpt.example.dev/client.json";
+    expect((await callTool(await oauthToken(user, undefined, lookalike), "whoami")).result.address).toBe("chatgpt-2");
+    await told();
+    const gpt = await oauthToken(user, undefined, CHATGPT);
+    expect((await callTool(gpt, "whoami")).result).toMatchObject({ address: "chatgpt", label: "ChatGPT", domain: "chatgpt.com", shown: "chatgpt@cloud", family: "chatgpt" });
+    await told();
+    // Every conversation of one app is the same assistant; a second app from the same domain gets a number.
+    expect((await callTool(await oauthToken(user, undefined, CHATGPT), "whoami")).result.address).toBe("chatgpt");
+    await ws.none((m) => m.t === "cloud.changed");
+    const other = "https://chatgpt.com/oauth/def/client.json";
+    expect((await callTool(await oauthToken(user, undefined, other), "whoami")).result.address).toBe("chatgpt-3");
+    expect((await callTool(await oauthToken(user, undefined, CLAUDE), "whoami")).result.address).toBe("claude");
+    await told();
+    await told();
+    // Another account names its own.
+    expect((await callTool(await oauthToken("user_else", undefined, other), "whoami")).result.address).toBe("chatgpt");
+
+    const state = async () => (await call("GET", "/v1/host/state", { key: host.sign })).body.assistants;
+    expect((await state()).map((a: Json) => a.address)).toEqual(["chatgpt-2", "chatgpt", "chatgpt-3", "claude"]);
+
+    const rename = (clientId: string, name: string) => call("POST", "/v1/host/assistants/rename", { key: host.sign, body: { clientId, name } });
+    expect((await rename(other, "Work GPT")).body.assistant).toMatchObject({ address: "work-gpt", label: "ChatGPT" });
+    await told();
+    // A retired address never goes to another, nor one in use.
+    expect((await rename(CLAUDE, "chatgpt-3")).status).toBe(409);
+    expect((await rename(CLAUDE, "chatgpt")).status).toBe(409);
+    expect((await rename(CLAUDE, "!!")).status).toBe(409);
+    await ws.none((m) => m.t === "cloud.changed");
+    expect((await call("POST", "/v1/host/assistants/forget", { key: host.sign, body: { clientId: CHATGPT } })).status).toBe(200);
+    await told();
+    expect((await state()).map((a: Json) => a.address)).toEqual(["chatgpt-2", "work-gpt", "claude"]);
+    // Forgotten, its next call registers it again, under an address never given before.
+    expect((await callTool(gpt, "whoami")).result.address).toBe("chatgpt-4");
+    ws.ws.close();
+  });
+
+  it("go with a deleted account", async () => {
+    const user = "user_deleted_assistants";
+    await owned(user, "desk");
+    expect((await callTool(await oauthToken(user, undefined, CHATGPT), "whoami")).result.address).toBe("chatgpt");
+    expect((await deliverClerk(`msg_${crypto.randomUUID()}`, { type: "user.deleted", data: { id: user } })).status).toBe(200);
+    const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM assistant_clients WHERE owner_user_id = ?").bind(user).first<{ n: number }>();
+    expect(left?.n).toBe(0);
+    // A token from before the deletion still verifies, but registers nothing again.
+    const again = await rpc(await oauthToken(user, undefined, CHATGPT), "tools/call", { name: "whoami", arguments: {} });
+    expect(again.body.error?.code).toBe(-32001);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM assistant_clients WHERE owner_user_id = ?").bind(user).first<{ n: number }>())?.n).toBe(0);
+  });
+
+  it("retire every address two renames at once give up", async () => {
+    const user = "user_racing_renames";
+    await owned(user, "desk");
+    await callTool(await oauthToken(user, undefined, CLAUDE), "whoami");
+    const { rename } = await import("../src/assistant-clients");
+    const [a, b] = await Promise.all([rename(env, user, CLAUDE, "middle"), rename(env, user, CLAUDE, "last")]);
+    expect(a.ok && b.ok).toBe(true);
+    const { results } = await env.DB.prepare("SELECT address FROM assistant_retired WHERE owner_user_id = ? ORDER BY address").bind(user).all<{ address: string }>();
+    const now = (await env.DB.prepare("SELECT address FROM assistant_clients WHERE owner_user_id = ?").bind(user).first<{ address: string }>())?.address;
+    // claude, and whichever of middle/last isn't the one it ended on.
+    expect(results.map((r) => r.address)).toEqual(["claude", now === "last" ? "middle" : "last"].sort());
+  });
+
+  it("are refused to a computer outside an account", async () => {
+    const host = await newHost();
+    expect((await call("GET", "/v1/host/state", { key: host.sign })).body.assistants).toEqual([]);
+    expect((await call("POST", "/v1/host/assistants/forget", { key: host.sign, body: { clientId: CHATGPT } })).status).toBe(403);
+  });
+});
+
+describe("tasks (the Tasks extension)", () => {
+  const TASKS = { "io.modelcontextprotocol/clientCapabilities": { extensions: { "io.modelcontextprotocol/tasks": {} } } };
+  const HOST_TASK = "a".repeat(64);
+  const working = { taskId: HOST_TASK, status: "working", createdAt: "2026-12-07T00:00:00.000Z", lastUpdatedAt: "2026-12-07T00:00:00.000Z", ttlMs: 604800000, pollIntervalMs: 10000 };
+
+  it("answers a declaring client's work with a task named for its computer, and only a declaring one", async () => {
+    const token = await oauthToken("user_tasks");
+    const host = await owned("user_tasks", "desk");
+    const ws = await hostSocket(host);
+    const launch = rpc(token, "tools/call", { name: "thread_launch", arguments: { botId: "b", message: "go" }, _meta: TASKS });
+    const call = await answers(ws, { ok: true, result: { ...working, resultType: "task", statusMessage: "Thread started" } });
+    expect(call).toMatchObject({ tool: "thread_launch", tasks: true });
+    const task = (await launch).body.result;
+    expect(task).toMatchObject({ resultType: "task", status: "working", taskId: `${host.cid}.${HOST_TASK}` });
+
+    const plain = callTool(token, "thread_launch", { botId: "b", message: "go" });
+    expect(await answers(ws, { ok: true, result: { thread: { botId: "b", taskId: "t" } } })).toMatchObject({ tasks: false });
+    expect((await plain).result).toEqual({ thread: { botId: "b", taskId: "t" } });
+
+    const got = rpc(token, "tasks/get", { taskId: task.taskId, _meta: TASKS });
+    const asked = await answers(ws, { ok: true, result: { ...working, status: "completed", result: { content: [{ type: "text", text: "{}" }], isError: false } } });
+    expect(asked).toMatchObject({ tool: "tasks_get", args: { taskId: HOST_TASK } });
+    expect((await got).body.result).toMatchObject({ resultType: "complete", status: "completed", taskId: task.taskId });
+
+    const lost = rpc(token, "tasks/get", { taskId: task.taskId, _meta: TASKS });
+    await answers(ws, { ok: false, error: "Task not found: no such task of yours here, or it expired (code: not_found)" });
+    expect((await lost).body.error.code).toBe(-32602);
+    const cancel = rpc(token, "tasks/cancel", { taskId: task.taskId, _meta: TASKS });
+    expect(await answers(ws, { ok: true, result: {} })).toMatchObject({ tool: "tasks_cancel" });
+    expect((await cancel).body.result).toEqual({ resultType: "complete", _meta: expect.any(Object) });
+
+    // Not a task of this account's computers, or a client that didn't declare the extension.
+    expect((await rpc(token, "tasks/get", { taskId: `other.${HOST_TASK}`, _meta: TASKS })).body.error.code).toBe(-32602);
+    expect((await rpc(token, "tasks/get", { taskId: task.taskId })).body.error).toMatchObject({
+      code: -32021,
+      data: { requiredCapabilities: { extensions: { "io.modelcontextprotocol/tasks": {} } } },
+    });
+    expect((await rpc(token, "server/discover", {})).body.result.capabilities.extensions).toEqual({ "io.modelcontextprotocol/tasks": {} });
+    ws.ws.close();
+  });
+
+  it("streams a task's changes as the host pushes them, and ends once it ended", async () => {
+    const token = await oauthToken("user_listen");
+    const host = await owned("user_listen", "desk");
+    const ws = await hostSocket(host);
+    const taskId = `${host.cid}.${HOST_TASK}`;
+    const opening = SELF.fetch(`${ORIGIN}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 77, method: "subscriptions/listen", params: { _meta: TASKS, notifications: { taskIds: [taskId, "nope"] } } }),
+    });
+    const call = await answers(ws, { ok: true, result: { tasks: [working], gone: [] } });
+    expect(call).toMatchObject({ tool: "tasks_listen", args: { tasks: [HOST_TASK] } });
+    const res = await opening;
+    expect(res.headers.get("Content-Type")).toBe("text/event-stream");
+    const events = sse(res.body!);
+    const ack = await events.next();
+    expect(ack).toMatchObject({ method: "notifications/subscriptions/acknowledged", params: { notifications: { taskIds: [taskId] }, _meta: { "io.modelcontextprotocol/subscriptionId": 77 } } });
+    expect(await events.next()).toMatchObject({ method: "notifications/tasks", params: { taskId, status: "working" } });
+    ws.send({ t: "assistant.task", sub: call.args.sub, task: { ...working, status: "completed", lastUpdatedAt: "2026-12-07T00:01:00.000Z", result: { content: [] } } });
+    expect(await events.next()).toMatchObject({ method: "notifications/tasks", params: { taskId, status: "completed" } });
+    expect(await events.next()).toMatchObject({ id: 77, result: { resultType: "complete" } });
+    ws.ws.close();
+  });
+
+  it("passes a client's answers to its task's inputRequests on to the computer", async () => {
+    const token = await oauthToken("user_task_update");
+    const host = await owned("user_task_update", "desk");
+    const ws = await hostSocket(host);
+    const inputResponses = { card1: { action: "accept", content: { option: "Ship it" } } };
+    const update = rpc(token, "tasks/update", { taskId: `${host.cid}.${HOST_TASK}`, inputResponses, _meta: TASKS });
+    expect(await answers(ws, { ok: true, result: {} })).toMatchObject({ tool: "tasks_update", args: { taskId: HOST_TASK, inputResponses } });
+    expect((await update).body.result).toMatchObject({ resultType: "complete" });
+    ws.ws.close();
+  });
+
+  it("refuses a listen for tasks from a client that didn't declare the extension", async () => {
+    const token = await oauthToken("user_listen_plain");
+    const r = await rpc(token, "subscriptions/listen", { notifications: { taskIds: ["x"] } });
+    expect(r.body.error.code).toBe(-32021);
+  });
+});
+
+/** The JSON-RPC messages of an SSE stream, one at a time. */
+function sse(body: ReadableStream<Uint8Array>) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  return {
+    async next(): Promise<Json> {
+      for (;;) {
+        const end = buffer.indexOf("\n\n");
+        if (end >= 0) {
+          const block = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          const data = block.split("\n").find((l) => l.startsWith("data: "));
+          if (data) return JSON.parse(data.slice(6));
+          continue;
+        }
+        const { value, done } = await reader.read();
+        if (done) throw new Error("the stream ended");
+        buffer += decoder.decode(value, { stream: true });
+      }
+    },
+  };
+}
 
 describe("host calls", () => {
   it("time out when the host never answers (an older host ignores them)", async () => {

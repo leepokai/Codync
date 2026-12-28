@@ -3,10 +3,12 @@ package com.codync.android
 import android.content.ClipboardManager
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.CloudComputer
+import com.codync.android.core.CloudMachine
+import com.codync.android.core.CloudOffer
 import com.codync.android.core.Computer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -23,9 +25,10 @@ class OnboardingTest {
             computers = listOf(Computer("waiting-computer-000001", "Mac mini", "fixture-key"), Computer("waiting-computer-000002", "Linux", "fixture-key")))
         compose.setContent { Hosted { CodyncApp(signedOut, emptyMap(), viewModel()) } }
         step()
-        compose.onNodeWithText("Continue with Apple").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Continue with Google").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Sign in to keep using your 2 computers", substring = true).performScrollTo().assertIsDisplayed()
+        // The sign-in stays at the bottom, under the welcome that scrolls.
+        compose.onNodeWithText("Continue with Apple").assertIsDisplayed()
+        compose.onNodeWithText("Continue with Google").assertIsDisplayed()
+        compose.onNodeWithText("Your 2 computers stay paired.", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Get started").assertDoesNotExist()
     }
 
@@ -91,7 +94,7 @@ class OnboardingTest {
         compose.onNodeWithText("Install Codync\non your computer").assertIsDisplayed()
         compose.onNodeWithText("Connect a computer").assertDoesNotExist()
         compose.onNodeWithText("Copy website link").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Sign in there with owner@example.com and it shows up here.").assertIsDisplayed()
+        compose.onNodeWithText("Sign in there with owner@example.com and add it to your account, and it shows up here.").assertIsDisplayed()
     }
 
     @Test fun setupWaitsForTheAccountsAnswerBeforeChoosingAPage() {
@@ -117,6 +120,68 @@ class OnboardingTest {
         compose.setContent { Hosted { ChooseComputerView(signedIn(computer), listOf(computer), {}, {}, { skipped = true }) {} } }
         compose.onNodeWithText("Skip").performClick()
         assertTrue(skipped)
+    }
+
+    private val preparing = CloudMachine("cm_1", "Cloud computer", "boat", "Boat", "EU", "starting")
+
+    /** [context] with Codync Cloud open to the account (or not, [available]) and its cloud computers. */
+    private fun withCloud(context: AccountContext, vararg machines: CloudMachine, available: Boolean = true) =
+        context.copy(cloudOffer = CloudOffer(machines.toList(), available))
+
+    @Test fun codyncCloudOpenToTheAccountOffersACloudComputerOnInstallAndChoose() {
+        val desk = CloudComputer("account-computer", "Desk", "account-key", online = true)
+        val context = mutableStateOf(withCloud(signedIn()))
+        compose.setContent { Hosted { CodyncApp(context.value, emptyMap(), viewModel()) } }
+        compose.onNodeWithText("Install Codync\non your computer").assertIsDisplayed()
+        compose.onNodeWithText("Start a cloud computer").performScrollTo().assertIsDisplayed()
+        compose.runOnUiThread { context.value = withCloud(signedIn(desk)) }
+        compose.onNodeWithText("Connect a computer").assertIsDisplayed()
+        compose.onNodeWithText("Start a cloud computer").performScrollTo().assertIsDisplayed()
+        compose.runOnUiThread { context.value = withCloud(signedIn(desk), available = false) }
+        compose.onNodeWithText("Connect a computer").assertIsDisplayed()
+        compose.onNodeWithText("Start a cloud computer").assertDoesNotExist()
+    }
+
+    @Test fun pairingAnotherComputerFromTheAccountHasNoCloudComputerRow() {
+        compose.setContent { Hosted { CodyncApp(withCloud(signedIn()), emptyMap(), viewModel()) } }
+        compose.onNodeWithContentDescription("Switch account").performClick()
+        compose.onNodeWithText("Scan a computer's code").performClick()
+        // The install page under the sheets and the sheet's own: only the first-run page offers a cloud computer.
+        compose.onAllNodesWithContentDescription("Step 1 of 2").assertCountEquals(2)
+        compose.onAllNodesWithText("Start a cloud computer").assertCountEquals(1)
+    }
+
+    @Test fun aCloudComputerStillPreparingTakesOverSetupUntilItIsLeftWithBack() {
+        val context = mutableStateOf(withCloud(signedIn(), preparing))
+        compose.setContent { Hosted { CodyncApp(context.value, emptyMap(), viewModel()) } }
+        compose.onNodeWithText("Starting your cloud computer").assertIsDisplayed()
+        compose.onNodeWithText("Cloud computer · Runs on Boat · EU").assertIsDisplayed()
+        compose.onNodeWithText("Preparing your cloud computer…").assertIsDisplayed()
+        compose.onNodeWithText("Back").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Install Codync\non your computer").assertDoesNotExist()
+        // What its Back leaves (`passCloud`): setup goes on from the install page.
+        compose.runOnUiThread { context.value = context.value.copy(passedCloud = setOf("cm_1")) }
+        compose.onNodeWithText("Install Codync\non your computer").assertIsDisplayed()
+        compose.onNodeWithText("Starting your cloud computer").assertDoesNotExist()
+    }
+
+    @Test fun aCloudComputerStartedHereThatFailedSaysSo() {
+        val context = mutableStateOf(withCloud(signedIn(), preparing.copy(state = "failed")))
+        compose.setContent { Hosted { CodyncApp(context.value, emptyMap(), viewModel()) } }
+        // One that failed elsewhere isn't waited for.
+        compose.onNodeWithText("Install Codync\non your computer").assertIsDisplayed()
+        compose.runOnUiThread { context.value = context.value.copy(startedCloud = true) }
+        compose.onNodeWithText("Cloud computer failed").assertIsDisplayed()
+        compose.onNodeWithText("Preparing your cloud computer…").assertDoesNotExist()
+    }
+
+    @Test fun theWaitPageLeavesWithBackOrSkip() {
+        var back = false
+        var skipped = false
+        compose.setContent { Hosted { CloudStartView(preparing.copy(state = "failed"), { back = true }, { skipped = true }) {} } }
+        compose.onNodeWithText("Back").performScrollTo().performClick()
+        compose.onNodeWithText("Skip").performClick()
+        assertTrue(back && skipped)
     }
 
     @Test fun installStepsFollowTheComputerAndScanKeepsTheChoice() {
@@ -158,7 +223,7 @@ class OnboardingTest {
     @Test fun macPairingPointsToTheMenuBarApp() {
         compose.setContent { Hosted { PairingView(AccountContext(loading = false), viewModel()) } }
         compose.onNodeWithText("Continue").performClick()
-        compose.onNodeWithText("On your Mac, click Codync in the menu bar, then Pair iPhone. The same code pairs this phone.").assertIsDisplayed()
+        compose.onNodeWithText("On your Mac, click Codync in the menu bar, then Pair phone. The same code pairs this phone.").assertIsDisplayed()
         compose.onNodeWithText("codync-host pair").assertDoesNotExist()
     }
 }

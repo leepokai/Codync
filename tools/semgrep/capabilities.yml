@@ -1,0 +1,533 @@
+# Codync's own Semgrep rules (docs/guides/security-check.md#new-capabilities): code that gives a change a capability
+# worth a sentence of justification. tools/security-scan.py runs them beside p/default, always from the base branch's
+# copy, and reports only what the head adds over its base, so the calls already in the tree never fire: each finding is
+# a warning asking the author to say why the change needs it, and the reviewer to check that answer. One rule per
+# capability and language; the scan prints the first sentence of its message. Tests: `semgrep --test tools/semgrep`
+# (capabilities.<ext> beside this file: a `ruleid:` comment names the rule that must match the next line, `ok:` one
+# that must not). Invisible Unicode is repo-lint's and tools/pr-security-scan.py's, not this file's.
+# Semgrep matches a metavariable-regex from the start of the value, as Python's re.match does: a pattern meant to
+# match anywhere starts with `.*?`.
+rules:
+  # --- Running other programs ---
+  - id: command-js
+    message: New capability, running an external command; say in the PR why it needs to, what it runs and where its arguments come from.
+    severity: WARNING
+    languages: [js, ts]
+    pattern-either:
+      - pattern: spawn(...)
+      - pattern: spawnSync(...)
+      - pattern: exec(...)
+      - pattern: execSync(...)
+      - pattern: execFile(...)
+      - pattern: execFileSync(...)
+      - pattern: fork(...)
+      - pattern: execa(...)
+      - pattern: execaSync(...)
+      - pattern: $CP.spawn(...)
+      - pattern: $CP.spawnSync(...)
+      - pattern: $CP.execSync(...)
+      - pattern: $CP.execFile(...)
+      - pattern: $CP.execFileSync(...)
+      - pattern: new Deno.Command(...)
+      # `.exec` and `.fork` are also RegExp's and others': only on a name that reads as child_process.
+      - patterns:
+          - pattern-either:
+              - pattern: $CP.exec(...)
+              - pattern: $CP.fork(...)
+          - metavariable-regex:
+              metavariable: $CP
+              regex: ^(cp|childProcess|child_process|proc)$
+  - id: command-module-js
+    message: New capability, loading a module that runs external commands; say in the PR why it needs to.
+    severity: WARNING
+    languages: [js, ts]
+    patterns:
+      - pattern-either:
+          - pattern: require("$M")
+          - pattern: import("$M")
+          - pattern: import $X from "$M"
+          - pattern: import * as $X from "$M"
+          - pattern: import { $X } from "$M"
+          - pattern: import { $X, $...Y } from "$M"
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(node:)?(child_process|execa|cross-spawn|zx|shelljs|node-pty|@lydell/node-pty)$
+  - id: command-rust
+    message: New capability, running an external command; say in the PR why it needs to, what it runs and where its arguments come from.
+    severity: WARNING
+    languages: [rust]
+    pattern-either:
+      - pattern: Command::new(...)
+      - pattern: $P::Command::new(...)
+      - pattern: $P::$Q::Command::new(...)
+      # Only libc's and nix's exec and spawn family, not the rest of those crates.
+      - patterns:
+          - pattern-either:
+              - pattern: libc::$F(...)
+              - pattern: nix::unistd::$F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(system|exec\w*|posix_spawnp?|fork)$
+  - id: command-swift
+    message: New capability, running an external command; say in the PR why it needs to, what it runs and where its arguments come from.
+    severity: WARNING
+    languages: [swift]
+    pattern-either:
+      - pattern: Process()
+      - pattern: NSTask()
+      - pattern: Process.run(...)
+      - pattern: posix_spawn(...)
+      - pattern: posix_spawnp(...)
+      - pattern: system(...)
+  - id: command-kotlin
+    message: New capability, running an external command; say in the PR why it needs to, what it runs and where its arguments come from.
+    severity: WARNING
+    languages: [kotlin]
+    pattern-either:
+      - pattern: ProcessBuilder(...)
+      - pattern: Runtime.getRuntime().exec(...)
+  - id: command-python
+    message: New capability, running an external command; say in the PR why it needs to, what it runs and where its arguments come from.
+    severity: WARNING
+    languages: [python]
+    pattern-either:
+      - pattern: subprocess.$F(...)
+      - pattern: os.system(...)
+      - pattern: os.popen(...)
+      - pattern: pty.spawn(...)
+      - pattern: asyncio.create_subprocess_exec(...)
+      - pattern: asyncio.create_subprocess_shell(...)
+      - patterns:
+          - pattern: os.$F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(exec|spawn|posix_spawn)
+
+  # --- Network ---
+  - id: url
+    # A name bound to a string is not a new string: match the literal where it is written, once.
+    options:
+      constant_propagation: false
+    message: New capability, a URL in code; say in the PR what it points at and why the code needs to reach it.
+    severity: WARNING
+    languages: [js, ts, python, rust, swift, kotlin]
+    patterns:
+      - pattern: '"$S"'
+      - metavariable-regex:
+          metavariable: $S
+          regex: ^(https?|wss?|ftp)://
+      # Loopback, and the reserved example domains tests use.
+      - metavariable-regex:
+          metavariable: $S
+          regex: ^\w+://(?!(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0|10\.0\.2\.2|([\w-]+\.)*example(\.(com|org|net))?|([\w-]+\.)*(test|invalid))([:/?#]|$))
+  - id: network-js
+    message: New capability, a network connection or a socket; say in the PR why it needs to, which hosts it reaches and what it sends.
+    severity: WARNING
+    languages: [js, ts]
+    pattern-either:
+      - pattern: fetch(...)
+      - pattern: new WebSocket(...)
+      - pattern: new EventSource(...)
+      - pattern: new XMLHttpRequest(...)
+      - pattern: navigator.sendBeacon(...)
+      - pattern: net.connect(...)
+      - pattern: net.createConnection(...)
+      - pattern: net.createServer(...)
+      - pattern: tls.connect(...)
+      - pattern: dgram.createSocket(...)
+      - pattern: http.request(...)
+      - pattern: http.get(...)
+      - pattern: http.createServer(...)
+      - pattern: https.request(...)
+      - pattern: https.get(...)
+      - pattern: https.createServer(...)
+      - pattern: http2.connect(...)
+      - pattern: net.request(...)
+  - id: network-module-js
+    message: New capability, loading a network client or server module; say in the PR why it needs to and which hosts it reaches.
+    severity: WARNING
+    languages: [js, ts]
+    patterns:
+      - pattern-either:
+          - pattern: require("$M")
+          - pattern: import("$M")
+          - pattern: import $X from "$M"
+          - pattern: import * as $X from "$M"
+          - pattern: import { $X } from "$M"
+          - pattern: import { $X, $...Y } from "$M"
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(node:)?(net|tls|dgram|http|https|http2|undici|axios|node-fetch|got|ws|socket\.io-client|ssh2)$
+  - id: network-rust
+    message: New capability, a network connection or a socket; say in the PR why it needs to, which hosts it reaches and what it sends.
+    severity: WARNING
+    languages: [rust]
+    pattern-either:
+      - pattern: TcpStream::connect(...)
+      - pattern: TcpListener::bind(...)
+      - pattern: UdpSocket::bind(...)
+      - pattern: UnixStream::connect(...)
+      - pattern: UnixListener::bind(...)
+      - pattern: $P::TcpStream::connect(...)
+      - pattern: $P::TcpListener::bind(...)
+      - pattern: $P::UdpSocket::bind(...)
+      - pattern: $P::UnixStream::connect(...)
+      - pattern: $P::UnixListener::bind(...)
+      - pattern: reqwest::get(...)
+      - pattern: reqwest::Client::new()
+      - pattern: reqwest::Client::builder()
+      - pattern: reqwest::blocking::get(...)
+      - pattern: ureq::get(...)
+      - pattern: ureq::post(...)
+      - pattern: ureq::agent()
+      - pattern: tokio_tungstenite::connect_async(...)
+      - pattern: connect_async(...)
+  - id: network-swift
+    message: New capability, a network connection or a socket; say in the PR why it needs to, which hosts it reaches and what it sends.
+    severity: WARNING
+    languages: [swift]
+    pattern-either:
+      - pattern: URLSession.shared
+      - pattern: URLSession(...)
+      - pattern: NWConnection(...)
+      - pattern: NWListener(...)
+      - pattern: NWBrowser(...)
+      - pattern: socket(...)
+      - pattern: CFStreamCreatePairWithSocketToHost(...)
+  - id: network-kotlin
+    message: New capability, a network connection or a socket; say in the PR why it needs to, which hosts it reaches and what it sends.
+    severity: WARNING
+    languages: [kotlin]
+    pattern-either:
+      - pattern: Socket(...)
+      - pattern: ServerSocket(...)
+      - pattern: DatagramSocket(...)
+      - pattern: OkHttpClient(...)
+      - pattern: OkHttpClient.Builder(...)
+      - pattern: $U.openConnection(...)
+      - pattern: HttpClient(...)
+  - id: network-python
+    message: New capability, a network connection or a socket; say in the PR why it needs to, which hosts it reaches and what it sends.
+    severity: WARNING
+    languages: [python]
+    pattern-either:
+      - pattern: urllib.request.urlopen(...)
+      - pattern: urlopen(...)
+      - pattern: socket.socket(...)
+      - pattern: socket.create_connection(...)
+      - pattern: http.client.HTTPConnection(...)
+      - pattern: http.client.HTTPSConnection(...)
+      - pattern: requests.$F(...)
+      - pattern: httpx.$F(...)
+
+  # --- The home folder, credential files, the environment, the keychain ---
+  - id: credential-path
+    # A name bound to a string is not a new string: match the literal where it is written, once.
+    options:
+      constant_propagation: false
+    message: New capability, reading the home folder or a credential file (~/.ssh, ~/.aws, ~/.netrc, a browser profile); say in the PR why it needs to and what it reads.
+    severity: WARNING
+    languages: [js, ts, python, rust, swift, kotlin]
+    patterns:
+      - pattern: '"$S"'
+      - metavariable-regex:
+          metavariable: $S
+          regex: .*?((^|/)\.(ssh|aws|gnupg|netrc|npmrc|pypirc|docker|kube|azure|git-credentials)(/|$)|(^|/)\.config/(gh|gcloud|hub)(/|$)|(^|/)id_(rsa|ed25519|ecdsa|dsa)\b|Library/(Keychains|Cookies)|/(Login Data|Cookies)$)
+  - id: home-js
+    message: New capability, reading the home folder or a credential file (~/.ssh, ~/.aws, ~/.netrc, a browser profile); say in the PR why it needs to and what it reads.
+    severity: WARNING
+    languages: [js, ts]
+    pattern-either:
+      - pattern: os.homedir()
+      - pattern: homedir()
+      - pattern: process.env.HOME
+      - pattern: process.env.USERPROFILE
+      - pattern: app.getPath("home")
+  - id: home-rust
+    message: New capability, reading the home folder or a credential file (~/.ssh, ~/.aws, ~/.netrc, a browser profile); say in the PR why it needs to and what it reads.
+    severity: WARNING
+    languages: [rust]
+    pattern-either:
+      - pattern: dirs::home_dir()
+      - pattern: home::home_dir()
+      - pattern: std::env::home_dir()
+      - pattern: env::home_dir()
+      - pattern: home_dir()
+      - pattern: std::env::var("HOME")
+      - pattern: env::var("HOME")
+      - pattern: std::env::var_os("HOME")
+      - pattern: env::var_os("HOME")
+  - id: home-swift
+    message: New capability, reading the home folder or a credential file (~/.ssh, ~/.aws, ~/.netrc, a browser profile); say in the PR why it needs to and what it reads.
+    severity: WARNING
+    languages: [swift]
+    pattern-either:
+      - pattern: FileManager.default.homeDirectoryForCurrentUser
+      - pattern: NSHomeDirectory()
+      - pattern: NSHomeDirectoryForUser(...)
+  - id: home-kotlin
+    message: New capability, reading the home folder or a credential file (~/.ssh, ~/.aws, ~/.netrc, a browser profile); say in the PR why it needs to and what it reads.
+    severity: WARNING
+    languages: [kotlin]
+    pattern-either:
+      - pattern: System.getProperty("user.home")
+  - id: home-python
+    message: New capability, reading the home folder or a credential file (~/.ssh, ~/.aws, ~/.netrc, a browser profile); say in the PR why it needs to and what it reads.
+    severity: WARNING
+    languages: [python]
+    pattern-either:
+      - pattern: Path.home()
+      - pattern: pathlib.Path.home()
+      - pattern: os.path.expanduser(...)
+      - pattern: $P.expanduser()
+  - id: env-js
+    message: New capability, reading environment variables; say in the PR which ones and why.
+    severity: WARNING
+    languages: [js, ts]
+    patterns:
+      - pattern-either:
+          - pattern: process.env.$V
+          - pattern: process.env[$V]
+          - pattern: Deno.env.get(...)
+      - pattern-not: process.env.NODE_ENV
+  - id: env-rust
+    message: New capability, reading environment variables; say in the PR which ones and why.
+    severity: WARNING
+    languages: [rust]
+    pattern-either:
+      - pattern: std::env::var(...)
+      - pattern: std::env::var_os(...)
+      - pattern: std::env::vars()
+      - pattern: std::env::vars_os()
+      - pattern: env::var(...)
+      - pattern: env::var_os(...)
+      - pattern: env::vars()
+      - pattern: env::vars_os()
+      # Build-time reads too, except Cargo's own variables.
+      - patterns:
+          - pattern-either:
+              - pattern: env!($N)
+              - pattern: option_env!($N)
+          - metavariable-regex:
+              metavariable: $N
+              regex: ^"(?!CARGO_)
+  - id: env-swift
+    message: New capability, reading environment variables; say in the PR which ones and why.
+    severity: WARNING
+    languages: [swift]
+    pattern-either:
+      - pattern: ProcessInfo.processInfo.environment
+      - pattern: getenv(...)
+  - id: env-kotlin
+    message: New capability, reading environment variables; say in the PR which ones and why.
+    severity: WARNING
+    languages: [kotlin]
+    pattern-either:
+      - pattern: System.getenv(...)
+      - pattern: System.getenv()
+  - id: env-python
+    message: New capability, reading environment variables; say in the PR which ones and why.
+    severity: WARNING
+    languages: [python]
+    pattern-either:
+      - pattern: os.environ
+      - pattern: os.getenv(...)
+      - pattern: os.environb
+  - id: keychain-js
+    # A name bound to a string is not a new string: match the literal where it is written, once.
+    options:
+      constant_propagation: false
+    message: New capability, the keychain or a credential store; say in the PR why it needs it and which items it reads or writes.
+    severity: WARNING
+    languages: [js, ts]
+    pattern-either:
+      - pattern: safeStorage.$F(...)
+      - pattern: keytar.$F(...)
+      - pattern: require("keytar")
+      - pattern: import $X from "keytar"
+      - pattern: import { $...X } from "keytar"
+      - patterns:
+          - pattern: '"$S"'
+          - metavariable-regex:
+              metavariable: $S
+              regex: .*?\b((find|add|delete)-(generic|internet)-password|dump-keychain|secret-tool|cmdkey)
+  - id: keychain-rust
+    # A name bound to a string is not a new string: match the literal where it is written, once.
+    options:
+      constant_propagation: false
+    message: New capability, the keychain or a credential store; say in the PR why it needs it and which items it reads or writes.
+    severity: WARNING
+    languages: [rust]
+    pattern-either:
+      - pattern: keyring::Entry::new(...)
+      - pattern: Entry::new(...)
+      - pattern: security_framework::$...X
+      - pattern: get_generic_password(...)
+      - pattern: set_generic_password(...)
+      - patterns:
+          - pattern: '"$S"'
+          - metavariable-regex:
+              metavariable: $S
+              regex: .*?\b((find|add|delete)-(generic|internet)-password|dump-keychain|secret-tool|cmdkey)
+  - id: keychain-swift
+    message: New capability, the keychain or a credential store; say in the PR why it needs it and which items it reads or writes.
+    severity: WARNING
+    languages: [swift]
+    pattern-either:
+      - pattern: SecItemCopyMatching(...)
+      - pattern: SecItemAdd(...)
+      - pattern: SecItemUpdate(...)
+      - pattern: SecItemDelete(...)
+      - pattern: SecKeychainFindGenericPassword(...)
+  - id: keychain-kotlin
+    message: New capability, the keychain or a credential store; say in the PR why it needs it and which items it reads or writes.
+    severity: WARNING
+    languages: [kotlin]
+    pattern-either:
+      - pattern: KeyStore.getInstance(...)
+      - pattern: AccountManager.get(...)
+      - pattern: EncryptedSharedPreferences.create(...)
+      - pattern: CredentialManager.create(...)
+  - id: keychain-python
+    # A name bound to a string is not a new string: match the literal where it is written, once.
+    options:
+      constant_propagation: false
+    message: New capability, the keychain or a credential store; say in the PR why it needs it and which items it reads or writes.
+    severity: WARNING
+    languages: [python]
+    pattern-either:
+      - pattern: keyring.$F(...)
+      - patterns:
+          - pattern: '"$S"'
+          - metavariable-regex:
+              metavariable: $S
+              regex: .*?\b((find|add|delete)-(generic|internet)-password|dump-keychain|secret-tool)
+
+  # --- Code that isn't in the diff ---
+  - id: dynamic-code-js
+    message: New capability, running code built at runtime (eval, new Function, a script engine, a web view script); say in the PR why it needs to and where that code comes from.
+    severity: WARNING
+    languages: [js, ts]
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+      - pattern: Function(...)
+      - pattern: vm.$F(...)
+      - pattern: new vm.Script(...)
+      - pattern: setTimeout("...", ...)
+      - pattern: setInterval("...", ...)
+      - pattern: $W.executeJavaScript(...)
+      - pattern: $W.evaluateJavaScript(...)
+      - patterns:
+          - pattern-either:
+              - pattern: require($X)
+              - pattern: import($X)
+          - pattern-not: require("...")
+          - pattern-not: import("...")
+  - id: dynamic-code-python
+    message: New capability, running code built at runtime (eval, new Function, a script engine, a web view script); say in the PR why it needs to and where that code comes from.
+    severity: WARNING
+    languages: [python]
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+      - pattern: compile(...)
+      - pattern: __import__(...)
+      - pattern: importlib.import_module(...)
+      - pattern: runpy.$F(...)
+      - pattern: pickle.loads(...)
+      - pattern: marshal.loads(...)
+  - id: dynamic-code-swift
+    message: New capability, running code built at runtime (eval, new Function, a script engine, a web view script); say in the PR why it needs to and where that code comes from.
+    severity: WARNING
+    languages: [swift]
+    pattern-either:
+      - pattern: $W.evaluateJavaScript(...)
+      - pattern: $W.callAsyncJavaScript(...)
+      - pattern: JSContext()
+      - pattern: NSExpression(format:...)
+      - pattern: NSAppleScript(...)
+      - pattern: dlopen(...)
+  - id: dynamic-code-kotlin
+    message: New capability, running code built at runtime (eval, new Function, a script engine, a web view script); say in the PR why it needs to and where that code comes from.
+    severity: WARNING
+    languages: [kotlin]
+    pattern-either:
+      - pattern: $W.evaluateJavascript(...)
+      - pattern: ScriptEngineManager(...)
+      - pattern: DexClassLoader(...)
+      - pattern: PathClassLoader(...)
+      - pattern: Class.forName(...)
+      - pattern: System.load(...)
+      - pattern: System.loadLibrary(...)
+  - id: dynamic-code-rust
+    message: New capability, running code built at runtime (eval, new Function, a script engine, a web view script); say in the PR why it needs to and where that code comes from.
+    severity: WARNING
+    languages: [rust]
+    pattern-either:
+      - pattern: libloading::Library::new(...)
+      - pattern: Library::new(...)
+      - pattern: libc::dlopen(...)
+  - id: base64-blob
+    # A name bound to a string is not a new string: match the literal where it is written, once.
+    options:
+      constant_propagation: false
+    message: New capability, a long base64 or hex string in code; say in the PR what it encodes (data belongs in a file a reviewer can read, not an opaque blob).
+    severity: WARNING
+    languages: [js, ts, python, rust, swift, kotlin]
+    patterns:
+      - pattern: '"$S"'
+      - metavariable-regex:
+          metavariable: $S
+          regex: ^(data:[\w/+.-]+;base64,)?[A-Za-z0-9+/_-]{100,}={0,2}$
+  - id: decode-then-run-js
+    message: New capability, decoding a string and running it, the usual way to smuggle a payload past review; say in the PR exactly what it runs.
+    severity: WARNING
+    languages: [js, ts]
+    patterns:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: new Function(...)
+          - pattern: Function(...)
+          - pattern: vm.$F(...)
+          - pattern: new vm.Script(...)
+      - pattern-either:
+          - pattern: $C(..., <... atob(...) ...>, ...)
+          - pattern: new $C(..., <... atob(...) ...>, ...)
+          - pattern: $O.$C(..., <... atob(...) ...>, ...)
+          - pattern: $C(..., <... Buffer.from(...) ...>, ...)
+          - pattern: new $C(..., <... Buffer.from(...) ...>, ...)
+          - pattern: $O.$C(..., <... Buffer.from(...) ...>, ...)
+          - pattern: $C(..., <... String.fromCharCode(...) ...>, ...)
+          - pattern: new $C(..., <... String.fromCharCode(...) ...>, ...)
+          - pattern: $O.$C(..., <... String.fromCharCode(...) ...>, ...)
+          - pattern: $C(..., <... decodeURIComponent(...) ...>, ...)
+          - pattern: new $C(..., <... decodeURIComponent(...) ...>, ...)
+          - pattern: $O.$C(..., <... decodeURIComponent(...) ...>, ...)
+          - pattern: $C(..., <... unescape(...) ...>, ...)
+          - pattern: new $C(..., <... unescape(...) ...>, ...)
+          - pattern: $O.$C(..., <... unescape(...) ...>, ...)
+  - id: decode-then-run-python
+    message: New capability, decoding a string and running it, the usual way to smuggle a payload past review; say in the PR exactly what it runs.
+    severity: WARNING
+    languages: [python]
+    patterns:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: exec(...)
+          - pattern: os.system(...)
+          - pattern: subprocess.$S(...)
+          - pattern: pickle.loads(...)
+          - pattern: marshal.loads(...)
+      - pattern-either:
+          - pattern: $F(..., <... base64.$D(...) ...>, ...)
+          - pattern: $O.$F(..., <... base64.$D(...) ...>, ...)
+          - pattern: $F(..., <... codecs.decode(...) ...>, ...)
+          - pattern: $F(..., <... bytes.fromhex(...) ...>, ...)
+          - pattern: $F(..., <... zlib.decompress(...) ...>, ...)
+  - id: decode-then-run-shell
+    message: New capability, decoding a string and running it, the usual way to smuggle a payload past review; say in the PR exactly what it runs.
+    severity: WARNING
+    languages: [bash]
+    # A comment that shows the one-line install (`curl ... | sh`) is not running it.
+    pattern-regex: (?m)^[^#\n]*?(?:(?:base64\s+(?:-d|-D|--decode)|xxd\s+-r|openssl\s+(?:enc\s+)?-?base64\s+-d)[^\n|]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b|\b(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b|\beval\s+"?\$\((?:echo|printf)[^)]*\|\s*base64)

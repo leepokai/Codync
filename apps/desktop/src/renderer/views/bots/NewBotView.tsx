@@ -7,16 +7,10 @@ import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useStore } from '../../store/context'
 import { useTr } from '../../lib/use-language'
+import type { ComputerChoice } from '../computer-choice'
 import { errorText, fillDefaults, newDraft } from './drafts'
 import { AvatarPicker } from './parts'
 import './bots.css'
-
-/** Which computer a new bot or group goes to; shown when more than one is online. */
-export interface ComputerChoice {
-  options: { id: string; label: string }[]
-  selection: string
-  onChange: (id: string) => void
-}
 
 /**
  * A new bot from its looks and an optional name (Grok Bot's "Create New Bot"); the rest starts on
@@ -133,14 +127,14 @@ function CreateLayout({ title, preview, name, placeholder, onName, canCreate, co
   return (
     <VStack className="create-sheet">
       <ModalHeader title={tr(title)} />
-      <VStack align="center" gap={20} className="create-body">
+      <VStack align="center" gap={20} className="create-body scroll-edges">
         {preview}
         <input
           className="field-box create-name"
           autoFocus
           value={name}
           placeholder={tr(placeholder)}
-          aria-label="Name"
+          aria-label={tr('Name')}
           onChange={(e) => onName(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) submit()
@@ -158,7 +152,7 @@ function CreateLayout({ title, preview, name, placeholder, onName, canCreate, co
         ) : null}
         <Spacer />
         <Button kind="secondary" onClick={dismiss}>Cancel</Button>
-        <Button onClick={submit} disabled={!ready}>{saving ? <Spinner /> : 'Create'}</Button>
+        <Button onClick={submit} disabled={!ready}>{saving ? <Spinner color="currentColor" /> : 'Create'}</Button>
       </HStack>
     </VStack>
   )

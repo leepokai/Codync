@@ -38,6 +38,11 @@ data class CloudPlacement(val provider: String, val providerName: String, val re
     val failed: Boolean get() = state == "failed"
 }
 
+/** A machine already in the user's provider account that New cloud computer offers to add
+ * (`/v1/cloud-computers/importable`, iOS `ImportableMachine`). */
+@Serializable
+data class ImportableMachine(val providerId: String, val name: String, val state: String)
+
 /** One of the account's cloud computers (`/v1/cloud-computers`, iOS `CloudMachine`): [computerId] stays null until it has
  * claimed itself into the account. */
 @Serializable
@@ -48,10 +53,22 @@ data class CloudMachine(val cloudComputerId: String,
     val computerId: String? = null, val backupAt: Long? = null, val createdAt: Long? = null,
     /** Whether its provider keeps snapshots (earlier states, a backup) that Delete snapshots erases; older clouds don't
      * say, and they all did. */
-    val snapshots: Boolean = true) {
+    val snapshots: Boolean = true,
+    /** Added from the provider account: deleting it leaves the machine there. */
+    val imported: Boolean = false) {
     val failed: Boolean get() = state == "failed"
     /** Created, and not yet in the account (nor failed): it's booting and installing the host. */
     val preparing: Boolean get() = computerId == null && !failed
+
+    /** How far a first run waiting for it got: still preparing, in the account and letting this device in, or failed
+     * (iOS `CloudMachine.Start`). */
+    enum class Start { Preparing, Connecting, Failed }
+
+    val start: Start get() = when {
+        failed -> Start.Failed
+        preparing -> Start.Preparing
+        else -> Start.Connecting
+    }
 }
 
 /**
@@ -61,15 +78,16 @@ data class CloudMachine(val cloudComputerId: String,
 @Serializable
 data class CloudOffer(@SerialName("cloudComputers") val machines: List<CloudMachine> = emptyList(), val available: Boolean = false,
     val limit: Int = 3, val providers: List<CloudProvider> = emptyList()) {
-    /** The provider New cloud computer creates on: [picked] while its key works, else the first whose key does. One picked
-     * before its key was added (or fixed) is chosen once it is (iOS `CloudMachineStore.provider(picked:)`). */
-    fun chosenProvider(picked: String?): String? {
-        val usable = providers.filter { it.usable }
-        return (usable.firstOrNull { it.provider == picked } ?: usable.firstOrNull())?.provider
-    }
-
     /** A key can go unless a cloud computer runs on that provider (the cloud needs it to put them to sleep). */
     fun canRemoveKey(provider: String) = machines.none { it.provider == provider }
+
+    /** The one a first run waits for: the newest still preparing (whichever device made it) that it didn't leave with
+     * Back ([passed]), else, once [started] there, the newest (iOS `CloudMachineStore.starting`). */
+    fun starting(started: Boolean, passed: Set<String> = emptySet()): CloudMachine? =
+        machines.lastOrNull { it.preparing && it.cloudComputerId !in passed } ?: machines.lastOrNull()?.takeIf { started }
+
+    /** Why Create is off at the account's limit, for the app to translate (iOS `CloudMachineStore.limitNote`). */
+    fun limitNote(): String? = "You can have up to $limit cloud computers. Delete one to make another.".takeIf { machines.size >= limit }
 
     /** What a new computer is called when the user names it nothing: [base] while no computer has that name, else
      * [numbered] (`… {n}`) with the smallest free n from 2. The app passes both translated. */
@@ -84,8 +102,8 @@ data class CloudOffer(@SerialName("cloudComputers") val machines: List<CloudMach
 }
 
 /**
- * A provider the cloud can run the computer on, as it lists them: where it runs, how to make its key (worded by the
- * cloud, so a new provider needs no app release) and the account's key for it.
+ * A provider the cloud can run the computer on, as it lists them: where it runs, what it costs, how to make its key
+ * (worded by the cloud, so a new provider needs no app release) and the account's key for it.
  */
 @Serializable
 data class CloudProvider(val provider: String, val name: String, val region: String,
@@ -93,10 +111,18 @@ data class CloudProvider(val provider: String, val name: String, val region: Str
     val keyPrompt: String,
     val setup: CloudKeySetup, val credential: CloudCredential? = null,
     /** Its own free plan, if it has one (older clouds don't say). */
-    val offer: CloudProviderOffer? = null) {
+    val offer: CloudProviderOffer? = null,
+    /** What a computer there costs, in a sentence the app translates (`From $20 a month`; older clouds don't say). */
+    val plan: String? = null) {
     /** The account gave it a key that isn't turned down for its own sake: a computer can be made there (or tried again,
      * when the provider said no for the plan or the account). */
     val usable: Boolean get() = credential != null && !credential.blocking
+
+    /** The line under its name in New cloud computer, through [tr] (iOS `CloudProvider.detail`), and whether it's a
+     * problem: what to fix while the provider turns the key down; else where it runs beside the key's hint, or without
+     * one what it costs (that it needs one, from clouds that don't say). */
+    fun detail(tr: (String) -> String): Pair<String, Boolean> = credential?.problem?.let { tr(it) to true }
+        ?: ("$region · ${credential?.hint ?: tr(plan ?: "Add a key first")}" to false)
 }
 
 /** A provider's own free plan, in the cloud's words (the app translates [label] and [detail]), and its page. */
@@ -113,9 +139,10 @@ data class CloudCredential(
     /** The key itself was turned down (revoked, expired): nothing can be made with it until it's replaced. */
     val blocking: Boolean = false)
 
-/** How the user makes a provider's key: commands to run, or the provider's page. */
+/** How the user makes a provider's key: [steps] on the provider's [page] (sentences the app translates; older clouds
+ * send none), or [commands] to run instead. */
 @Serializable
-data class CloudKeySetup(val page: String, val commands: String)
+data class CloudKeySetup(val page: String, val commands: String, val steps: List<String> = emptyList())
 
 data class AccessTicket(val requestId: String, val expiresAt: Long, val code: String, val computerId: String, val signKey: String)
 
@@ -287,6 +314,13 @@ class CloudClient private constructor(base: String, private val identity: Device
      * `409` at the limit or without that provider's key, `keyRefused` with what to fix). */
     suspend fun createCloudComputer(provider: String, name: String): CloudMachine = machine(
         request("POST", listOf("v1", "cloud-computers"), buildJsonObject { put("provider", provider); put("name", name) }))
+    /** The machines in the user's [provider] account Codync doesn't run yet. */
+    suspend fun importableCloudComputers(provider: String): List<ImportableMachine> = json.decodeFromJsonElement(
+        request("GET", listOf("v1", "cloud-computers", "importable"), query = "provider" to provider).getValue("machines"))
+    /** Adds [providerId], a machine already in the user's [provider] account, as a cloud computer named [name]: the
+     * cloud sets it up there. */
+    suspend fun importCloudComputer(provider: String, providerId: String, name: String): CloudMachine = machine(
+        request("POST", listOf("v1", "cloud-computers"), buildJsonObject { put("provider", provider); put("providerId", providerId); put("name", name) }))
     /** Its new [name], here and as its computer (its host takes it at its next look at the cloud). */
     suspend fun renameCloudComputer(id: String, name: String): CloudMachine =
         machine(request("PATCH", listOf("v1", "cloud-computers", id), buildJsonObject { put("name", name) }))
@@ -297,8 +331,12 @@ class CloudClient private constructor(base: String, private val identity: Device
 
     private fun machine(response: JsonObject): CloudMachine = json.decodeFromJsonElement(response.getValue("cloudComputer"))
 
-    private suspend fun request(method: String, path: List<String>, body: JsonObject? = null, signed: Boolean = false): JsonObject {
-        val url = baseUrl.newBuilder().apply { path.forEach(::addPathSegment) }.build()
+    private suspend fun request(method: String, path: List<String>, body: JsonObject? = null, signed: Boolean = false,
+        query: Pair<String, String>? = null): JsonObject {
+        val url = baseUrl.newBuilder().apply {
+            path.forEach(::addPathSegment)
+            query?.let { (k, v) -> addQueryParameter(k, v) }
+        }.build()
         val bytes = body?.toString()?.toByteArray() ?: byteArrayOf()
         val jwt = token()
         val builder = Request.Builder().url(url).header("Authorization", "Bearer $jwt").header("Codync-App", app)
@@ -312,9 +350,9 @@ class CloudClient private constructor(base: String, private val identity: Device
                 override fun onResponse(call: Call, response: Response) {
                     try {
                         val parsed = response.use {
-                            val source = response.body?.source()
-                            if (source?.request(MAX_RESPONSE + 1) == true) throw IOException("Cloud response is too large.")
-                            val text = source?.readUtf8().orEmpty().ifBlank { "{}" }
+                            val source = response.body.source()
+                            if (source.request(MAX_RESPONSE + 1)) throw IOException("Cloud response is too large.")
+                            val text = source.readUtf8().ifBlank { "{}" }
                             if (!response.isSuccessful) {
                                 // A proxy or platform error page isn't JSON; the status still says what happened.
                                 val detail = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonObject }.getOrNull()

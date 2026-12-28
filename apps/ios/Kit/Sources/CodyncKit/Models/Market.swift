@@ -20,6 +20,10 @@ public struct InstalledConnector: Codable, Hashable, Sendable, Identifiable {
     public var auth: String?
     /// Set up with a token that a sign-in can replace (GitHub); absent from older hosts.
     public var canSignIn: Bool?
+    /// The sign-in ended or the server refused the saved key; absent from older hosts.
+    public var needsReconnect: Bool?
+    /// How its last connection went; nil when nothing is recorded or the host is older.
+    public var health: ConnectorHealth?
 
     public var needsSignIn: Bool { auth == "signedOut" }
 }
@@ -89,7 +93,6 @@ public struct MarketConnector: Codable, Hashable, Sendable, Identifiable {
     public var description: String?
     public var version: String?
     public var website: String?
-    public var installed: Bool
     public var options: [InstallOption]
     public var id: String { name }
 
@@ -99,6 +102,8 @@ public struct MarketConnector: Codable, Hashable, Sendable, Identifiable {
         public var kind: String
         public var label: String
         public var inputs: [Input]
+        /// The runtime it needs that this computer hasn't got (`docker`, `npx`…): it can't be added this way.
+        public var missing: String?
     }
 
     public struct Input: Codable, Hashable, Sendable, Identifiable {
@@ -164,10 +169,14 @@ public struct InstalledSkill: Codable, Hashable, Sendable, Identifiable {
 public struct MarketSkill: Codable, Hashable, Sendable, Identifiable {
     /// Folder name in anthropics/skills.
     public var source: String
+    /// The id the host installs it under (absent from hosts before 2.56.2).
+    public var installedId: String?
     public var name: String
     public var description: String
-    public var installed: Bool
     public var id: String { source }
+
+    /// The id it has once installed: the host's, or its lowercased folder from a host before 2.56.2.
+    public var installedSkillId: String { installedId ?? source.lowercased() }
 }
 
 private struct Items<T: Decodable>: Decodable { var items: [T] }
@@ -221,6 +230,11 @@ public extension HostClient {
         return res.connector
     }
 
+    /// An installed connector's page. Starts the connector to list its tools, so it can take a minute and more.
+    func connectorDetails(_ id: String) async throws -> ConnectorDetails {
+        try await call("connectorDetails", ["id": id], timeout: 120)
+    }
+
     func removeConnector(_ id: String) async throws {
         let _: Empty = try await call("removeConnector", ["id": id])
     }
@@ -253,6 +267,13 @@ public extension HostClient {
     /// What `backend` already has in the user's home: skills, connectors, rules and plugins, not Codync's.
     func agentGear(backend: String) async throws -> AgentGear {
         try await call("agentGear", ["backend": backend])
+    }
+
+    /// The MCP servers `backend` reaches under `loginProfile` (nil: the default login). The host reads them from the
+    /// agent (seconds the first time), then answers from its cache; `refresh` waits for a fresh read.
+    func agentMcp(backend: String, loginProfile: String?, refresh: Bool) async throws -> AgentMcp {
+        struct Body: Encodable { var backend: String; var loginProfile: String?; var refresh: Bool }
+        return try await call("agentMcp", Body(backend: backend, loginProfile: loginProfile, refresh: refresh), timeout: 150)
     }
 
     func skills() async throws -> [InstalledSkill] {
@@ -302,8 +323,12 @@ public struct ConnectionRequest: Codable, Hashable, Sendable {
     public var backend: String?
     /// Agent sign-in requests: the login profile it is for, when it isn't the computer's own login.
     public var loginProfile: String?
+    /// Agent sign-in requests: the messages it holds, which go out again once the user has signed in.
+    public var entryIds: [String]?
     /// App requests: the app's logo, when Composio lists it.
     public var logo: String?
+    /// Folder trust requests: the folder the agent asks to trust.
+    public var folder: String?
 }
 
 /// A saved website or app login; the password stays on the computer.
@@ -332,6 +357,14 @@ public extension HostClient {
         struct Body: Encodable { var entryId: String; var connectorId: String?; var value: String?; var username: String? }
         struct Response: Decodable { var entry: Entry }
         let _: Response = try await call("connectorRequestFinish", Body(entryId: entryId, connectorId: connectorId, value: value, username: username), timeout: 120)
+    }
+
+    /// Answers a folder trust card; the host trusts the folder (or not) and returns the updated card.
+    func answerFolderTrust(_ entryId: String, trust: Bool) async throws -> Entry {
+        struct Body: Encodable { var entryId: String; var trust: Bool }
+        struct Response: Decodable { var entry: Entry }
+        let res: Response = try await call("answerFolderTrust", Body(entryId: entryId, trust: trust), timeout: 120)
+        return res.entry
     }
 
     func logins() async throws -> [SavedLogin] {

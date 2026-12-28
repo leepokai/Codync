@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import coil3.compose.AsyncImage
 import com.codync.android.core.AgentBackend
+import com.codync.android.core.AgentSetup
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -71,9 +72,12 @@ import com.kyant.shapes.RoundedRectangle
     }
 }
 
-/** An agent in the Agents grid: its logo on a tile, its name and where it stands. */
-@Composable internal fun AgentCard(backend: AgentBackend, modifier: Modifier, action: () -> Unit) {
+/** An agent in the Agents grid: its logo on a tile, its name and where it stands. [install]: its install's latest run on the computer. */
+@Composable internal fun AgentCard(backend: AgentBackend, install: AgentSetup?, modifier: Modifier, action: () -> Unit) {
+    // A failed run says so until the agent is there after all.
+    val setup = install?.takeIf { it.isLive || !backend.installed }?.statusPhrase
     val status = when {
+        setup != null -> setup
         !backend.installed && backend.curated -> "Not installed"
         backend.needsNode -> "Needs Node.js"
         !backend.installed -> "Sets up on first use"
@@ -88,23 +92,17 @@ import com.kyant.shapes.RoundedRectangle
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(backend.name, style = Type.subheadline.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(tr(status), style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                when (install?.state) {
+                    AgentSetup.State.Running -> ThinkingOrb(size = 11.dp, color = Palette.secondary)
+                    AgentSetup.State.NeedsInput -> Symbol("exclamationmark.bubble.fill", size = 13.dp, tint = Palette.attention)
+                    else -> {}
+                }
+                Text(tr(status), style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
-
-/** A coding agent's logo by ACP registry id, in its brand color when it has one; a terminal glyph otherwise. */
-@Composable internal fun AgentIcon(registry: String?, size: Dp) {
-    val tint = AGENT_TINTS[registry]?.let { Color(it) } ?: Palette.text
-    val res = agentIconRes(registry)
-    if (res != null) Image(painterResource(res), null, Modifier.size(size).clearAndSetSemantics {}, colorFilter = ColorFilter.tint(tint))
-    else Symbol("terminal", Modifier.padding(size * 0.1f), size = size * 0.8f, tint = tint)
-}
-
-// Registry logos are one color; these carry their brand's (a gradient's middle for Gemini and omp).
-private val AGENT_TINTS = mapOf("claude-acp" to 0xFFD97857, "gemini" to 0xFF9178C7, "antigravity-acp" to 0xFF4285F5,
-    "mistral-vibe" to 0xFFFA520F, "qwen-code" to 0xFF615CED, "amp-acp" to 0xFFF24F40, "kiro" to 0xFF8F45FF,
-    "cortex-code" to 0xFF29B5E8, "omp" to 0xFF9C4DFF, "dsh" to 0xFF4D6BFE)
 
 /** A cloud provider's logo by the cloud's id for it (`boat`), Boat in its brand blue (in dark mode too, like the agents'
  * tints); the cloud symbol for a provider this app doesn't know. */

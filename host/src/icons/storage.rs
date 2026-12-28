@@ -10,7 +10,7 @@ use reqwest::Method;
 use std::time::Duration;
 
 pub(super) async fn put(hub: &Hub, slot: u8, png: &[u8]) -> Result<()> {
-    let key = crypto::sha256(&[b"codync/custom-icons/v1", hub.identity.box_secret.as_bytes()]);
+    let key = crypto::sha256(&[b"codync/custom-icons/v1", hub.identity.box_secret.seed()]);
     let bytes = seal(&key, slot, png)?;
     request(hub, slot, Method::PUT, bytes).await
 }

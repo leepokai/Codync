@@ -29,6 +29,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
+/** An open microphone usually delivers its first sound well within this. */
+internal const val SOUND_LATE_MS = 500L
+
 /** What dictation asks of the computer and the phone (iOS `DictationService`), so a test can stand in for them. */
 internal class DictationService(
     /** The engine picked beside the mic: a provider, or null for on-device speech. */
@@ -38,6 +41,8 @@ internal class DictationService(
     val openMic: () -> MicSource,
     /** The computer's transcript of a recording, on the user's key. */
     val transcribe: suspend (ByteArray, VoiceProvider) -> String,
+    /** The open microphone's first sound took this many ms, [SOUND_LATE_MS] or more. */
+    val soundLate: (Long) -> Unit = { Analytics.capture(AnalyticsEvent.DictationSoundLate(it)) },
 )
 
 /** Dictation through this computer: its keys and transcription, and the phone's microphone. */
@@ -84,6 +89,8 @@ internal class Dictation(private val context: Context, private val scope: Corout
     /** The box when dictation started. */
     private var before = ""
     private var transcription: Job? = null
+    /** Runs once the transcript is in the box (a send while dictating); dropped on a failure or a stop. */
+    private var done: (() -> Unit)? = null
     /** Bumped per start and stop, so a start still waiting (the key check) or a late result of an earlier one is dropped. */
     private var generation = 0
 
@@ -91,7 +98,7 @@ internal class Dictation(private val context: Context, private val scope: Corout
 
     /** Starts with the engine picked beside the mic, after [draft]; a provider goes through [service]'s computer. */
     fun start(draft: String, service: DictationService, edit: ((String) -> String) -> Unit) {
-        if (listening || transcribing) return
+        if (busy) return
         failure = null; needsKey = false
         val asked = ++generation
         before = draft
@@ -99,29 +106,46 @@ internal class Dictation(private val context: Context, private val scope: Corout
         scope.launch { if (provider != null) record(provider, service, asked, edit) else recognize(asked, edit) }
     }
 
-    /** The pill's stop: on-device speech has already typed its words; a recording gets transcribed. */
-    fun finish() {
-        val recorded = recording ?: return stop()
+    /** Listening, or waiting for a recording's transcript. */
+    val busy get() = listening || transcribing
+
+    /**
+     * The pill's stop, or a send while dictating: on-device speech has already typed its words; a recording gets
+     * transcribed. [then] runs once the words are in the box, not after a failure.
+     */
+    fun finish(then: (() -> Unit)? = null) {
+        // Still transcribing: [then] waits for it too, so a second send doesn't go before the words.
+        if (transcribing) { if (then != null) done = then; return }
+        val recorded = recording ?: run { stop(); then?.invoke(); return }
         val apply = edit
         stop()
         val pcm = recorded.pcm.toByteArray()
-        if (pcm.size < DictationText.MIN_BYTES) return
+        if (pcm.size < DictationText.MIN_BYTES) { then?.invoke(); return }
         val asked = generation
         transcribing = true
+        done = then
         transcription = scope.launch {
             try {
                 val said = recorded.service.transcribe(pcm, recorded.provider)
                 if (asked == generation) apply?.invoke { DictationText.join(it, said) }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { if (asked == generation) failure = error.message ?: "Couldn't transcribe." }
-            finally { if (asked == generation) transcribing = false }
+            catch (error: Exception) { if (asked == generation) { failure = error.message ?: "Couldn't transcribe."; done = null } }
+            finally {
+                if (asked == generation) {
+                    transcribing = false
+                    val next = done
+                    done = null
+                    next?.invoke()
+                }
+            }
         }
     }
 
-    /** Stops now (another chat, a call, a send) and drops anything still on its way. */
+    /** Stops now (another chat, a call, a send before it listens) and drops anything still on its way. */
     fun stop() {
         generation++
         transcription?.cancel(); transcription = null
+        done = null
         recognizer?.cancel(); recognizer?.destroy(); recognizer = null
         // Started at once: the box's scope may already be cancelled with it, and the microphone mustn't outlive the box.
         mic?.let { old -> scope.launch(start = CoroutineStart.UNDISPATCHED) { old.stop() } }; mic = null
@@ -162,7 +186,11 @@ internal class Dictation(private val context: Context, private val scope: Corout
         val microphone = service.openMic()
         val take = Recording(provider, service)
         try {
-            microphone.start({ pcm, heard -> scope.launch { if (asked == generation && recording === take) { take.pcm.write(pcm); level = heard } } }) {
+            microphone.start({ pcm, heard ->
+                // Taken here, on the microphone's thread: a busy main thread isn't a late microphone.
+                val heardAt = clock()
+                scope.launch { if (asked == generation && recording === take) recorded(take, pcm, heard, heardAt) }
+            }) {
                 scope.launch { if (asked == generation) { failure = "The microphone isn't available."; stop() } }
             }
         } catch (cancelled: CancellationException) { throw cancelled }
@@ -173,6 +201,13 @@ internal class Dictation(private val context: Context, private val scope: Corout
         recording = take
         startedAt = clock()
         listening = true
+    }
+
+    private fun recorded(take: Recording, pcm: ByteArray, heard: Float, heardAt: Long) {
+        val delay = heardAt - startedAt
+        if (take.pcm.size() == 0 && delay >= SOUND_LATE_MS) take.service.soundLate(delay)
+        take.pcm.write(pcm)
+        level = heard
     }
 
     private fun recognized(text: String, final: Boolean, asked: Int) {

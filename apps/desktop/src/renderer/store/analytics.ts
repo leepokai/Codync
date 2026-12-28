@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { Link, Screen } from '@shared/analytics'
+import type { Link, Screen, SetupTerminalFailure } from '@shared/analytics'
 import { AnalyticsQueue } from '../lib/analytics-queue'
 
 /** This window's app-level analytics; `AppModel` connects it to this computer's host once it answers. */
@@ -12,8 +12,36 @@ export function useScreenViewed(screen: Screen | null, key: unknown = null) {
   }, [screen, key])
 }
 
+let headingMarkReported = false
+
+/** `threads_heading_mark`, once per app session: a folded Threads heading shows coral (`coral`: from whose thread, and
+ * whether its computer shows bot threads' status; null while none does). */
+export function useHeadingMarkReported(coral: { source: 'user' | 'bot'; botStatus: boolean } | null) {
+  const source = coral?.source
+  const botStatus = coral?.botStatus
+  useEffect(() => {
+    if (headingMarkReported || source === undefined || botStatus === undefined) return
+    headingMarkReported = true
+    analytics.track({ event: 'threads_heading_mark', source, bot_status: botStatus })
+  }, [source, botStatus])
+}
+
+let markdownMarkerReported = false
+
+/** `markdown_marker_shown`, once per app session: a reply showed a `**` as it is beside a code span. */
+export function reportMarkdownMarker() {
+  if (markdownMarkerReported) return
+  markdownMarkerReported = true
+  analytics.track({ event: 'markdown_marker_shown' })
+}
+
 /** Opens an outbound link in the browser, counted by what it leads to. */
 export function openLink(url: string, link: Link) {
   analytics.track({ event: 'link_opened', link })
   window.codync.app.openExternal(url)
+}
+
+/** An agent's install or sign-in terminal gave up, and why. */
+export function trackSetupTerminalFailure(reason: SetupTerminalFailure) {
+  analytics.track({ event: 'setup_terminal_failed', reason })
 }

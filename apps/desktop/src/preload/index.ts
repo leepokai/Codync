@@ -1,11 +1,11 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import { sshBridge } from './ssh'
-import type { CallError, CodyncBridge, HostSnapshot, TraySummary, WindowCommand } from '../shared/ipc'
+import type { CallError, CodyncBridge, HostSnapshot, StreamData, TraySummary, WindowCommand } from '../shared/ipc'
 
 let streamId = 0
-const streams = new Map<string, { onData: (line: string) => void; onEnd: (error: CallError | null) => void }>()
+const streams = new Map<string, { onData: StreamData; onEnd: (error: CallError | null) => void }>()
 
-ipcRenderer.on('host:stream:data', (_e, id: string, line: string) => streams.get(id)?.onData(line))
+ipcRenderer.on('host:stream:data', (_e, id: string, line: string, sentAt: number, awakeSince: number) => streams.get(id)?.onData(line, { sentAt, awakeSince }))
 ipcRenderer.on('host:stream:end', (_e, id: string, error: CallError | null) => {
   const s = streams.get(id)
   streams.delete(id)
@@ -33,6 +33,7 @@ if (devOnboarding) {
     if (devOnboarding === 'reset') {
       localStorage.removeItem('macAccountOnboardingCompleted')
       localStorage.removeItem('computerAccessSetup')
+      localStorage.removeItem('accessOnboardingPage')
       localStorage.removeItem('githubStarAsk')
       localStorage.removeItem('whatsNewSeen')
     } else {
@@ -95,6 +96,7 @@ const bridge: CodyncBridge = {
         ipcRenderer.send('channel:stream:close', id)
       }
     },
+    onPresence: (cb) => listen('channel:presence', cb),
   },
   account: {
     state: () => ipcRenderer.invoke('account:state'),
@@ -115,6 +117,14 @@ const bridge: CodyncBridge = {
     setCalling: (on) => ipcRenderer.send('voice:calling', on),
   },
   ssh: sshBridge,
+  notifications: {
+    supported: ipcRenderer.sendSync('notifications:supported') as boolean,
+    level: () => ipcRenderer.invoke('notifications:level'),
+    setLevel: (level) => ipcRenderer.invoke('notifications:setLevel', level),
+    blocked: () => ipcRenderer.invoke('notifications:blocked'),
+    openSettings: () => ipcRenderer.invoke('notifications:openSettings'),
+    show: (alert) => ipcRenderer.send('notifications:show', alert),
+  },
   island: {
     supported: ipcRenderer.sendSync('island:supported') as boolean,
     enabled: () => ipcRenderer.invoke('island:enabled'),
@@ -134,6 +144,7 @@ const bridge: CodyncBridge = {
     openBot: (ref) => ipcRenderer.send('island:openBot', ref),
     newBot: () => ipcRenderer.send('island:newBot'),
     openApp: () => ipcRenderer.send('island:openApp'),
+    track: (event) => ipcRenderer.send('island:track', event),
   },
   cloud: {
     request: (method, path, body, signed) => ipcRenderer.invoke('cloud:request', method, path, body, signed),
@@ -146,6 +157,10 @@ const bridge: CodyncBridge = {
     install: () => ipcRenderer.send('updates:install'),
     setAutoCheck: (on) => ipcRenderer.send('updates:autoCheck', on),
     setAutoDownload: (on) => ipcRenderer.send('updates:autoDownload', on),
+  },
+  previews: {
+    show: (id, pdf) => ipcRenderer.invoke('previews:show', id, pdf),
+    hide: (id) => ipcRenderer.invoke('previews:hide', id),
   },
   artifacts: {
     show: (id, html) => ipcRenderer.invoke('artifacts:show', id, html),
@@ -166,6 +181,7 @@ const bridge: CodyncBridge = {
     remoteKeyboard: (on) => ipcRenderer.send('app:remoteKeyboard', on),
     pickFiles: () => ipcRenderer.invoke('app:pickFiles'),
     pickExport: () => ipcRenderer.invoke('app:pickExport'),
+    saveExport: () => ipcRenderer.invoke('app:saveExport'),
     readClipboardFiles: () => ipcRenderer.invoke('app:clipboardFiles'),
     setTraySummary: (summary: TraySummary) => ipcRenderer.send('app:traySummary', summary),
     showWindow: () => ipcRenderer.send('app:showWindow'),

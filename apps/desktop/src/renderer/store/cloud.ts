@@ -10,7 +10,7 @@ import { account } from './account'
 import { analytics } from './analytics'
 import type { AppModel } from './app-model'
 import type { BotStore } from './bot-store'
-import { trNow } from '../lib/l10n.ts'
+import { trNow } from '../lib/tr-now.ts'
 
 // Wire types of the Codync cloud (`/v1`, cloud/src/api.ts); times are epoch milliseconds.
 
@@ -99,7 +99,9 @@ function moveClaimsToUser(userId: string) {
     if (raw === null) return
     localStorage.removeItem('claimedComputerIds')
     for (const id of JSON.parse(raw) as string[]) include(claimedIds(userId), id)
-  } catch {}
+  } catch (error) {
+    console.warn('cloud: unreadable claimed computers', error)
+  }
 }
 
 /**

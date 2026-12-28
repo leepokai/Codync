@@ -1,9 +1,10 @@
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
-import { app, ipcMain, safeStorage } from 'electron'
+import { app, ipcMain } from 'electron'
 import { appHeader } from '../shared/compat'
 import type { AccountService } from './account'
+import { readSealed, writeSealed } from './sealed-file'
 
 /**
  * The Codync cloud's user-facing `/v1` API (§8.4) with this install's device key (§3.2): an
@@ -26,20 +27,15 @@ export async function identity(userId: string): Promise<Identity> {
   const cached = identities.get(userId)
   if (cached) return cached
   const path = keyPath(userId)
-  let seed: Buffer | null = null
-  try {
-    const sealed = await fs.readFile(path)
-    seed = Buffer.from(safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(sealed) : sealed.toString('utf8'), 'base64url')
-  } catch {}
+  const sealed = await readSealed(path, 'the cloud device key, making a new one')
+  const seed = sealed === null ? null : Buffer.from(sealed, 'base64url')
   let key: KeyObject
   if (seed?.length === 32) {
     key = createPrivateKey({ key: { kty: 'OKP', crv: 'Ed25519', d: b64url(seed), x: publicFromSeed(seed) }, format: 'jwk' })
   } else {
     key = generateKeyPairSync('ed25519').privateKey
     const d = (key.export({ format: 'jwk' }) as { d: string }).d
-    const raw = safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(d) : Buffer.from(d)
-    await fs.mkdir(app.getPath('userData'), { recursive: true })
-    await fs.writeFile(path, raw, { mode: 0o600 })
+    await writeSealed(path, d)
   }
   const publicKey = (key.export({ format: 'jwk' }) as { x: string }).x
   const made = { key, publicKey }
@@ -109,7 +105,7 @@ export async function revokeThisDevice(base: string, token: string, userId: stri
 /** Leaving an account here (signing out, deleting it): its device key goes, since the cloud never takes a revoked key back. */
 export async function dropDeviceKey(userId: string) {
   identities.delete(userId)
-  await fs.rm(keyPath(userId), { force: true }).catch(() => {})
+  await fs.rm(keyPath(userId), { force: true }).catch((error: unknown) => console.error('cloud: could not delete the device key', error))
 }
 
 /** One `/v1` request as the signed-in user; `signed` adds this device's `Codync-Sig`. */

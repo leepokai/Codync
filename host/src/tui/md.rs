@@ -31,6 +31,16 @@ pub fn truncate(s: &str, max: usize) -> String {
     out
 }
 
+/// Cuts a path to at most `max` cells in its middle, so its last name stays whole (`/private/tmp/cl…/gitrepo`), as
+/// the apps cut a folder; a last name too long for `max` ends in `…` too.
+pub fn truncate_path(path: &str, max: usize) -> String {
+    let Some(cut) = path.rfind(['/', '\\']).filter(|&at| at > 0 && width(path) > max) else {
+        return truncate(path, max);
+    };
+    let (lead, last) = path.split_at(cut);
+    truncate(&format!("{}{last}", truncate(lead, max.saturating_sub(width(last)))), max)
+}
+
 /// Wraps styled text to `width` cells. Breaks after spaces when it can, anywhere
 /// otherwise (so CJK text wraps between characters). `first` / `rest` prefix each line.
 pub fn wrap(
@@ -115,6 +125,11 @@ fn push_cells(line: &mut Vec<Span<'static>>, cells: &[(char, Style)]) {
     }
 }
 
+/// Whether a Markdown link opens anywhere (web or mail): a path on the computer opens nowhere (#779).
+fn is_web_link(dest: &str) -> bool {
+    ["http:", "https:", "mailto:"].iter().any(|p| dest.get(..p.len()).is_some_and(|head| head.eq_ignore_ascii_case(p)))
+}
+
 /// Inline Markdown: `code`, **bold**, *italic* / _italic_, [text](url).
 pub fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
     let t = theme();
@@ -156,8 +171,15 @@ pub fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
             continue;
         }
         let word_edge = |j: usize| j == 0 || !chars[j - 1].is_alphanumeric();
+        // A `*` closes italic only with no space just before it, so `*.js and *.ts` stay as they are.
+        let star_closes = |j: usize| j > 0 && !chars[j - 1].is_whitespace();
+        let closes_later = if c == '*' {
+            (i + 1..chars.len()).any(|j| chars[j] == '*' && star_closes(j))
+        } else {
+            chars[i + 1..].contains(&c)
+        };
         if (c == '*' || (c == '_' && word_edge(i)) || (c == '_' && italic))
-            && (italic || chars[i + 1..].contains(&c))
+            && (if italic { c != '*' || star_closes(i) } else { closes_later })
             && chars.get(i + 1).is_some_and(|n| !n.is_whitespace() || italic)
         {
             flush(&mut run, &mut out, style(bold, italic));
@@ -172,7 +194,9 @@ pub fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
         {
             flush(&mut run, &mut out, style(bold, italic));
             let label: String = chars[i + 1..close].iter().collect();
-            out.push(Span::styled(label, style(bold, italic).add_modifier(Modifier::UNDERLINED)));
+            let dest: String = chars[close + 2..end].iter().collect();
+            let s = style(bold, italic);
+            out.push(Span::styled(label, if is_web_link(&dest) { s.add_modifier(Modifier::UNDERLINED) } else { s }));
             i = end + 1;
             continue;
         }
@@ -285,9 +309,38 @@ mod tests {
     }
 
     #[test]
+    fn a_star_after_a_space_is_no_italic() {
+        let parts = |text| inline(text, Style::default()).iter().map(|s| s.content.to_string()).collect::<Vec<_>>();
+        assert_eq!(parts("*.js and *.ts"), ["*.js and *.ts"]);
+        assert_eq!(parts("an *italic* word"), ["an ", "italic", " word"]);
+    }
+
+    #[test]
+    fn only_web_and_mail_links_are_underlined() {
+        let s =
+            inline("[web](HTTPS://codync.dev) [mail](mailto:a@b.c) [report](/Users/me/report.md)", Style::default());
+        let underlined: Vec<&str> = s
+            .iter()
+            .filter(|s| s.style.add_modifier.contains(Modifier::UNDERLINED))
+            .map(|s| s.content.as_ref())
+            .collect();
+        assert_eq!(underlined, ["web", "mail"]);
+        assert!(s.iter().any(|s| s.content == "report"));
+    }
+
+    #[test]
     fn truncates_by_width() {
         assert_eq!(truncate("abcdef", 4), "abc…");
         assert_eq!(truncate("你好世界", 5), "你好…");
         assert_eq!(truncate("ok", 5), "ok");
+    }
+
+    #[test]
+    fn a_path_is_cut_in_the_middle_keeping_its_last_name() {
+        assert_eq!(truncate_path("/private/tmp/claude-501/gitrepo", 20), "/private/tm…/gitrepo");
+        assert_eq!(truncate_path(r"C:\Users\me\code\app", 12), r"C:\User…\app");
+        assert_eq!(truncate_path("~/code/app", 20), "~/code/app");
+        assert_eq!(truncate_path("/a/a-very-long-last-name", 10), "…/a-very-…");
+        assert_eq!(truncate_path("no-separator-at-all", 8), "no-sepa…");
     }
 }

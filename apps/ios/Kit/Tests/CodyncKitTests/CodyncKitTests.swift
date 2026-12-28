@@ -7,9 +7,10 @@ import Testing
     let lines = try String(contentsOf: url, encoding: .utf8).split(separator: "\n")
     let events = lines.compactMap { HostClient.parseEvent(Data($0.dropFirst(5).utf8)) }
     #expect(events.count == 6)
-    guard case let .hello(hostId, rev, usage, _, network, _) = events[0] else { Issue.record("hello"); return }
+    guard case let .hello(hostId, rev, usage, _, network, _, catchUp) = events[0] else { Issue.record("hello"); return }
     #expect(hostId == "h1" && rev == 42 && usage.providers.first?.windows.first?.percent == 8)
     #expect(network == nil, "a host before the network view")
+    #expect(catchUp == nil, "a host before the catch-up count")
     guard case let .bot(bot) = events[1] else { Issue.record("bot"); return }
     #expect(bot.name == "Rex" && bot.command == nil && !bot.isWorking)
     guard case let .entry(perm) = events[2] else { Issue.record("perm"); return }
@@ -38,6 +39,13 @@ import Testing
         Issue.record("autoOrder"); return
     }
     #expect(HostClient.parseEvent(Data(#"{"type":"autoOrder"}"#.utf8)) == nil)
+}
+
+@Test func parsesBotThreadStatusEvents() {
+    guard case .botThreadStatus(true) = HostClient.parseEvent(Data(#"{"type":"botThreadStatus","enabled":true}"#.utf8)) else {
+        Issue.record("botThreadStatus"); return
+    }
+    #expect(HostClient.parseEvent(Data(#"{"type":"botThreadStatus"}"#.utf8)) == nil)
 }
 
 @Test func screenViewportMapsAndZooms() {
@@ -109,6 +117,18 @@ import Testing
     #expect(VersionMismatch.check(app: "2.4.0", minHost: "2.3.0", hostVersion: "2.3.1", minApp: nil) == nil)
     #expect(VersionMismatch.check(app: "2.4.0", minHost: "2.3.0", hostVersion: "2.2.3", minApp: nil) == .updateHost(version: "2.2.3", minimum: "2.3.0"))
     #expect(VersionMismatch.check(app: "", minHost: "2.3.0", hostVersion: "2.6.0", minApp: "2.5.0") == nil)
+}
+
+/// A host that refused the handshake: a reject naming no version comes from a host too old for this app; one that
+/// names its version from a host newer than this app understands, which this app updates to `minApp` when it's
+/// below that, else to the host's version.
+@Test func aRefusedHandshakeNamesTheSideToUpdate() {
+    #expect(VersionMismatch.refused(app: "2.58.1", minHost: "2.58.1", hostVersion: nil, minApp: nil) == .updateHost(version: nil, minimum: "2.58.1"))
+    #expect(VersionMismatch.refused(app: "2.58.1", minHost: "2.58.1", hostVersion: "3.0.0", minApp: "3.0.0") == .updateApp(minimum: "3.0.0"))
+    // Refused all the same: this app is the one behind, whatever the versions say.
+    #expect(VersionMismatch.refused(app: "2.58.1", minHost: "2.58.1", hostVersion: "2.59.0", minApp: "2.58.0") == .updateApp(minimum: "2.59.0"))
+    #expect(VersionMismatch.refused(app: "", minHost: "2.58.1", hostVersion: "3.0.0", minApp: "3.0.0") == .updateApp(minimum: "3.0.0"))
+    #expect(VersionMismatch.refused(app: "2.58.1", minHost: "2.58.1", hostVersion: "2.57.0", minApp: nil) == .updateApp(minimum: "2.57.0"))
 }
 
 @Test func remindersShowOnlyNewerReleasesNotDismissed() {

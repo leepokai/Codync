@@ -98,6 +98,34 @@ import Testing
     #expect(Entry.workingSteps(entries).map(\.id) == ["thinking", "says", "terminal", "plan"])
 }
 
+/// A subagent's steps sit under its launch in its turn, even when other work came between them; one whose launch isn't
+/// there stays.
+@Test func aSubagentsStepsSitUnderItsLaunch() {
+    func tool(_ id: String, parent: String? = nil, turn: Int64 = 1) -> Entry {
+        var data = EntryData(text: id, status: "completed")
+        data.toolCallId = id
+        data.parent = parent
+        return Entry(id: id, seq: 0, botId: "b", rev: 0, kind: "tool", turn: turn, data: data, createdAt: 0, updatedAt: 0)
+    }
+    let steps = [tool("a"), tool("b"), tool("a1", parent: "a"), tool("b1", parent: "b"), tool("a2", parent: "a"),
+                 tool("lost", parent: "gone"), tool("self", parent: "self"), tool("later", parent: "a", turn: 2)]
+    #expect(Entry.nested(steps).map { "\($0.entry.id):\($0.depth)" } == ["a:0", "a1:1", "a2:1", "b:0", "b1:1", "lost:0", "self:0", "later:0"])
+}
+
+/// A subagent's launch reads its kind, tokens and time once finished, or that it runs in the background; a field of a
+/// shape the app doesn't know leaves the rest.
+@Test func aSubagentsLaunchReadsItsTotals() throws {
+    #expect(Subagent(kind: "general-purpose", background: false).line == nil)
+    #expect(Subagent(kind: "general-purpose", tokens: 42310, durationMs: 6287).line == "general-purpose · 42.3k tokens · 6 s")
+    #expect(Subagent(kind: "Explore", tokens: 812, durationMs: 125_000).line == "Explore · 812 tokens · 2 min")
+    #expect(Subagent(kind: "general-purpose", background: true).line == "general-purpose · in background")
+    #expect([1150, 2000, 123_456, 1_200_000].map { Subagent(tokens: $0).line } == ["1.2k tokens", "2k tokens", "123k tokens", "1.2M tokens"])
+    let odd = try JSONDecoder().decode(EntryData.self, from: Data(#"{"subagent": {"kind": "x", "tokens": "many"}}"#.utf8))
+    #expect(odd.subagent?.kind == "x" && odd.subagent?.tokens == nil)
+    let notAnObject = try JSONDecoder().decode(EntryData.self, from: Data(#"{"subagent": 3}"#.utf8))
+    #expect(notAnObject.subagent?.kind == nil)
+}
+
 /// The unfolded steps are one scroll view that hugs them and scrolls past its cap.
 @MainActor @Test func aCappedScrollViewHugsItsContentAndScrollsPastTheCap() {
     func height(_ content: CGFloat) -> CGFloat {
@@ -139,7 +167,127 @@ import Testing
     }
     let items = ChatItem.build([entry(1, "user", "find the plan"), entry(2, "agent", "planning", final: false),
                                 entry(3, "agent", "The plan, and the Plan", final: true), entry(4, "notice", "plan saved")])
-    let found = ThreadView.findable(items)
+    let found = ChatView.findable(items)
     #expect(found.map(\.text) == ["find the plan", "The plan, and the Plan"])
     #expect(ConversationFind.matches(in: found, query: "plan").count == 3)
+}
+
+@Test func aRoutinesRunsInARowAreOneCountedLine() {
+    var seq: Int64 = 0
+    func notice(_ text: String, routine: String, runId: String? = nil, retry: Bool? = nil, after: Int64 = 1000) -> Entry {
+        seq += 1
+        var data = EntryData(text: text)
+        data.routineId = routine
+        data.runId = runId
+        data.retry = retry
+        return Entry(id: "e\(seq)", seq: seq, botId: "b", rev: seq, kind: "notice", turn: 1, data: data,
+                     createdAt: seq * 1000 + after, updatedAt: 0)
+    }
+    func run(_ routine: String, _ name: String, after: Int64 = 1000) -> Entry {
+        notice("Routine · \(name)", routine: routine, runId: "r", after: after)
+    }
+    let lines = { (entries: [Entry]) in
+        ChatItem.build(entries).compactMap { item -> String? in
+            switch item.kind {
+            case .entry(let e, _): e.data.text
+            case .routineRuns(let e, _, let count): "\(e.data.text ?? "") (\(count))"
+            case .separator: "—"
+            default: nil
+            }
+        }
+    }
+    let scouts = (0..<12).map { _ in run("a", "Scout") } + [run("a", "Scout triage")]
+    #expect(lines(scouts) == ["—", "Routine · Scout triage (13)"])
+    #expect(ChatItem.build(scouts).last?.id == scouts[0].id, "the line keeps its identity as runs join it")
+    #expect(lines([run("a", "A"), run("a", "A"), run("b", "B"), run("a", "A"),
+                   notice("Routine could not finish: no", routine: "a", runId: "r", retry: false), run("a", "A"),
+                   notice("Updated routine: A", routine: "a"), run("a", "A"),
+                   run("a", "A", after: 4_000_000)])
+        == ["—", "Routine · A (2)", "Routine · B", "Routine · A", "Routine could not finish: no", "Routine · A",
+            "Updated routine: A", "—", "Routine · A (2)"], "anything between runs starts a new line, a pause alone doesn't")
+    // An older host's failure notice has no retry key.
+    var failed = notice("Routine could not finish: old", routine: "a", runId: "r")
+    failed.data.style = "error"
+    #expect(lines([run("a", "A"), failed]) == ["—", "Routine · A", "Routine could not finish: old"])
+}
+
+@Test func aTwiceDailyRoutinesRunsAreOneLineUnderTheLatestRunsSeparator() {
+    func checkIn(_ i: Int64, at ms: Int64) -> Entry {
+        var data = EntryData(text: "Routine · Check in")
+        data.routineId = "c"
+        data.runId = "r\(i)"
+        return Entry(id: "c\(i)", seq: i, botId: "b", rev: i, kind: "notice", turn: 1, data: data, createdAt: ms, updatedAt: 0)
+    }
+    func shape(_ items: [ChatItem]) -> [String] {
+        items.compactMap { item -> String? in
+            switch item.kind {
+            case .separator(let date): "\(item.id) @\(Int64(date.timeIntervalSince1970 * 1000))"
+            case .routineRuns(let e, _, let count): "\(item.id) \(e.id) (\(count))"
+            case .entry(let e, _): e.id
+            default: nil
+            }
+        }
+    }
+    let hour: Int64 = 3_600_000
+    // 5 PM and 2 AM, from Dec 10 5 PM to Dec 16 5 PM.
+    let start: Int64 = 1_796_922_000_000
+    let runs = (Int64(0)..<13).map { i in checkIn(i, at: start + (i + 1) / 2 * 9 * hour + i / 2 * 15 * hour) }
+    let latest = runs[12].createdAt
+    #expect(shape(ChatItem.build(runs)) == ["sep-c0 @\(latest)", "c0 c12 (13)"])
+    // A line that starts within the hour of a message gets its own separator once a later run joins it.
+    var said = checkIn(99, at: 0)
+    said.kind = "user"
+    #expect(shape(ChatItem.build([said, checkIn(0, at: 60_000), checkIn(1, at: 9 * hour)]))
+        == ["sep-c99 @0", "c99", "sep-c0 @\(9 * hour)", "c0 c1 (2)"])
+}
+
+/// Show routine runs off hides a run's line and its automatic retry; a failure that waits on the user, "Created
+/// routine" and a workflow's lines (a `runId`, no routine) stay.
+@Test func hidingRoutineRunsKeepsWhatTheUserNeeds() {
+    func notice(_ seq: Int64, _ text: String, routine: String? = "a", runId: String? = nil, retry: Bool? = nil,
+                style: String? = nil) -> Entry {
+        var data = EntryData(text: text)
+        data.routineId = routine
+        data.runId = runId
+        data.retry = retry
+        data.style = style
+        return Entry(id: "e\(seq)", seq: seq, botId: "b", rev: seq, kind: "notice", turn: 1, data: data,
+                     createdAt: seq * 1000, updatedAt: 0)
+    }
+    let entries = [
+        notice(1, "Created routine: A"),
+        notice(2, "Routine · A", runId: "r", style: "info"),
+        notice(3, "Routine could not finish: limit. Trying again in 5 minutes.", runId: "r", retry: false, style: "info"),
+        notice(4, "Routine could not finish: timed out", runId: "r", retry: true, style: "error"),
+        notice(5, "Workflow · Release", routine: nil, runId: "wr"),
+    ]
+    #expect(entries.showingRoutineRuns(false).map(\.data.text)
+        == ["Created routine: A", "Routine could not finish: timed out", "Workflow · Release"])
+    #expect(entries.showingRoutineRuns(true) == entries)
+}
+
+@Test func requestsInARowInOneConversationBetweenBotsAreOneLine() {
+    func asked(_ seq: Int64, _ conversation: String) -> Entry {
+        var data = EntryData(text: "Review it")
+        data.conversation = ConversationLink(id: conversation, name: "Dex", status: "completed")
+        return Entry(id: "e\(seq)", seq: seq, botId: "b", rev: seq, kind: "notice", turn: 1, data: data, createdAt: seq, updatedAt: 0)
+    }
+    let runs = ChatItem.build([asked(1, "dex"), asked(2, "dex"), asked(3, "owen"), asked(4, "dex")]).compactMap { item -> [String]? in
+        if case .conversation(let run) = item.kind { run.map(\.id) } else { nil }
+    }
+    #expect(runs == [["e1", "e2"], ["e3"], ["e4"]])
+}
+
+/// In a conversation between bots, one bot's chat and each thread of its ask under their own name.
+@Test func aChatAndAThreadAskingInARowAreNamedApart() {
+    let asked: [(author: String, thread: String?)] = [("a", nil), ("a", nil), ("a", "t1"), ("a", "t1"), ("a", "t2"), ("b", nil)]
+    let entries = asked.enumerated().map { index, from in
+        var data = EntryData(text: "Is it safe?")
+        data.final = true
+        data.author = from.author
+        data.fromThread = from.thread.map { ThreadSender(taskId: $0, title: "Fix login", botId: from.author) }
+        return Entry(id: "e\(index)", seq: Int64(index), botId: "c", rev: Int64(index), kind: "agent", turn: 1, data: data, createdAt: 0, updatedAt: 0)
+    }
+    let named = ChatItem.build(entries).compactMap { if case .entry(_, let groupStart) = $0.kind { groupStart } else { nil } }
+    #expect(named == [true, false, true, false, true, true])
 }

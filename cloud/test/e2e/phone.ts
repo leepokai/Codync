@@ -66,27 +66,27 @@ export class Wire {
   }
 }
 
+/** A pairing link's computer. No `boxKey`: the phone pins it from the inner `hello` (§3.3). */
 export interface PairingInfo {
   computerId: string;
   signKey: Uint8Array;
-  boxKey: Uint8Array;
   code: string;
   urls: string[];
   cloud: string | null;
 }
 
-/** Parses a v3 `codync://pair?…` link (§4.1), refusing a mismatched computerId. */
+/** Parses a v4 `codync://pair?…` link (§4.1), refusing a mismatched computerId or a link that still carries `bk`. */
 export function parsePairing(link: string): PairingInfo {
   const u = new URL(link);
   const q = u.searchParams;
   // A debug host build is Codync Dev and links with its own scheme.
-  if (!["codync:", "codync-dev:"].includes(u.protocol) || q.get("v") !== "3") throw new Error(`not a v3 pairing link: ${link}`);
+  if (!["codync:", "codync-dev:"].includes(u.protocol) || q.get("v") !== "4") throw new Error(`not a v4 pairing link: ${link}`);
+  if (q.has("bk")) throw new Error(`a v4 pairing link has no bk: ${link}`);
   const signKey = ref.unb64url(q.get("sk") ?? "");
   if (ref.computerId(signKey) !== q.get("id")) throw new Error("pairing link id doesn't match sk");
   return {
     computerId: q.get("id")!,
     signKey,
-    boxKey: ref.unb64url(q.get("bk") ?? ""),
     code: q.get("code") ?? "",
     urls: (q.get("urls") ?? "").split(",").filter(Boolean),
     cloud: q.get("cloud"),
@@ -219,7 +219,7 @@ export class FakePhone {
     return ok;
   }
 
-  /** Seals and queues a `send` for an offline host (§6.4). */
+  /** Seals and queues a `send` for an offline host (§6.4); `boxKey`: the X-Wing key its inner `hello` gave. */
   mailboxPut(wire: Wire, p: { signKey: Uint8Array; boxKey: Uint8Array }, botId: string, text: string, clientNonce: string) {
     const inner = JSON.stringify({ m: "send", b: { botId, text, clientNonce }, ts: Date.now() });
     const blob = ref.sealMailbox(this.key, p.signKey, p.boxKey, clientNonce, inner);

@@ -5,6 +5,7 @@
 import * as api from "./api";
 import { ApiError, type Ctx } from "./api";
 import { checkAppFloor, parseApp } from "./app-versions";
+import { idleAccountsCron } from "./idle-accounts";
 import type { ComputerRelay } from "./relay";
 import { nudgeReleaseGate } from "./release-gate";
 import { icon, MAX_ICON_BYTES } from "./routes/icons";
@@ -39,6 +40,8 @@ export interface Env {
   DEVICE_CERT_KEY?: string;
   /** "1": the relay and public webhooks are only for computers in an account (`relayNeedsAccount`). */
   RELAY_NEEDS_ACCOUNT?: string;
+  /** "1": a deleted account's row keeps no email (`forgetsDeletedEmail`). */
+  FORGET_DELETED_EMAIL?: string;
   /** GitHub token (Actions: write) that wakes the release gate; unset outside production. */
   RELEASE_GATE_TOKEN?: string;
   /** Codync Cloud, on each user's own provider account: the keys that seal the API keys users give it (`secrets.ts`;
@@ -46,6 +49,7 @@ export interface Env {
   CLOUD_SECRET_KEYS?: string;
   BOAT_API_URL?: string;
   INSTABOX_API_URL?: string;
+  E2B_API_URL?: string;
   CLOUD_KEY_LIMITER?: RateLimit;
   /** Dev and test clouds (docs/guides/cloud-computer-testing.md): `CODYNC_…=value` pairs for a cloud computer's
    * host service (its cloud URL, analytics off, a short idle time); a host build to run instead of the release;
@@ -70,6 +74,10 @@ export interface Env {
    * "dev" marks them `env: dev` (main otherwise). */
   POSTHOG_HOST?: string;
   ANALYTICS_ENV?: string;
+  /** dev only: "delete" lets the daily run delete idle dev accounts, from `IDLE_ACCOUNTS_DELETE_FROM` (UTC,
+   * `2027-01-18T08:10Z`) on; otherwise it only lists them (`idle-accounts.ts`). */
+  IDLE_ACCOUNTS?: string;
+  IDLE_ACCOUNTS_DELETE_FROM?: string;
 }
 
 type Handler = (c: Ctx, params: string[]) => Promise<unknown>;
@@ -80,6 +88,8 @@ const MAX_REQUEST = 128 * 1024;
 /** wrangler.toml's crons, matched exactly: one that matches neither throws. */
 const SWEEP_CRON = "*/15 * * * *";
 const RELEASE_GATE_CRON = "*/5 * * * *";
+/** dev only. */
+const IDLE_ACCOUNTS_CRON = "40 3 * * *";
 
 const ID = "([A-Za-z0-9_-]{1,64})";
 const routes: [string, RegExp, Handler][] = [
@@ -98,6 +108,7 @@ const routes: [string, RegExp, Handler][] = [
   ["POST", /^\/v1\/claims$/, api.createClaim],
   ["POST", /^\/v1\/cloud-computers$/, api.createCloudComputer],
   ["GET", /^\/v1\/cloud-computers$/, api.getCloudComputers],
+  ["GET", /^\/v1\/cloud-computers\/importable$/, api.importableCloudComputers],
   ["PATCH", new RegExp(`^/v1/cloud-computers/${ID}$`), api.renameCloudComputer],
   ["DELETE", new RegExp(`^/v1/cloud-computers/${ID}$`), api.deleteCloudComputer],
   ["DELETE", new RegExp(`^/v1/cloud-computers/${ID}/snapshots$`), api.deleteCloudSnapshots],
@@ -120,11 +131,15 @@ const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/host\/sleep$/, api.hostSleepState],
   ["POST", /^\/v1\/host\/analytics$/, api.hostAnalytics],
   ["GET", /^\/v1\/host\/state$/, api.hostState],
+  ["POST", /^\/v1\/host\/assistants\/rename$/, api.hostRenameAssistant],
+  ["POST", /^\/v1\/host\/assistants\/forget$/, api.hostForgetAssistant],
   ["POST", /^\/v1\/host\/screen-ice$/, api.hostScreenIce],
   ["POST", new RegExp(`^/v1/host/access-requests/${ID}/nonce$`), api.hostNonce],
   ["POST", new RegExp(`^/v1/host/access-requests/${ID}/decision$`), api.hostDecision],
   ["POST", new RegExp(`^/v1/host/grants/${ID}/revoke$`), api.hostRevokeGrant],
   ["POST", /^\/v1\/host\/unclaim$/, api.hostUnclaim],
+  ["POST", /^\/v1\/host\/network-invites$/, api.hostSendNetworkInvite],
+  ["POST", new RegExp(`^/v1/host/network-invites/${ID}$`), api.hostNetworkInviteDone],
   ["POST", /^\/v1\/host\/pairing-codes$/, api.createPairingCode],
   ["GET", new RegExp(`^/v1/pairing-codes/${ID}$`), api.redeemPairingCode],
   ["GET", /^\/v1\/relay\/host$/, api.relayHost],
@@ -155,7 +170,8 @@ export default {
         const out = await handler({ req, env, exec, url, raw, now: Date.now() }, m.slice(1));
         return out instanceof Response ? out : Response.json(out);
       }
-      throw new ApiError("notFound");
+      // Its own message tells "no route" from a handler's 404 (tools/release-deploy.py checks new routes by it).
+      throw new ApiError("notFound", "no such route");
     } catch (e) {
       const err = e instanceof ApiError ? e : new ApiError("internal");
       if (!(e instanceof ApiError)) console.error("unhandled", { requestId, error: e instanceof Error ? e.stack : String(e) });
@@ -166,6 +182,7 @@ export default {
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
     if (controller.cron === RELEASE_GATE_CRON) await nudgeReleaseGate(env);
     else if (controller.cron === SWEEP_CRON) await api.sweep(env, Date.now());
+    else if (controller.cron === IDLE_ACCOUNTS_CRON) await idleAccountsCron(env, Date.now());
     else throw new Error(`unknown cron ${controller.cron}`);
   },
 } satisfies ExportedHandler<Env>;

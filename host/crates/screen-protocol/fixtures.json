@@ -1,0 +1,54 @@
+[
+  {"name": "status from Codync Screen", "notification": {"method": "status", "params": {
+    "protocol": 1, "platform": "macos", "permissionApp": "Codync Screen", "capture": true, "input": true, "trickle": true,
+    "displays": [{"id": 1, "name": "Built-in Retina Display", "width": 1512, "height": 982, "main": true}]}}},
+  {"name": "status before setup", "notification": {"method": "status", "params": {
+    "protocol": 1, "platform": "linux", "permissionApp": "Codync Screen", "capture": false, "input": false, "trickle": true, "displays": []}}},
+  {"name": "status through a portal", "notification": {"method": "status", "params": {
+    "protocol": 1, "platform": "linux", "permissionApp": "Codync Screen", "capture": true, "input": true, "trickle": true, "portal": "remembered", "gstreamer": "1.24",
+    "displays": [{"id": 0, "name": "Display 1", "width": 2560, "height": 1600, "main": true, "desktop": {"x": 1920, "y": 0, "scale": 2}}]}}},
+  {"name": "status while the approval is restored", "notification": {"method": "status", "params": {
+    "protocol": 1, "platform": "linux", "permissionApp": "Codync Screen", "capture": false, "input": false, "trickle": true, "portal": "reopening", "displays": []}}},
+  {"name": "session connected", "notification": {"method": "session", "params": {"session": "s", "state": "connected"}}},
+  {"name": "session closed", "notification": {"method": "session", "params": {"session": "s", "state": "closed"}}},
+  {"name": "session failed", "notification": {"method": "session", "params": {"session": "s", "state": "failed", "error": "capture"}}},
+  {"name": "candidate", "notification": {"method": "candidate", "params": {"session": "s", "candidate": {
+    "type": "candidate", "candidate": "candidate:1 1 UDP 1 192.0.2.1 5000 typ host", "sdpMLineIndex": 0, "sdpMid": "0"}}}},
+  {"name": "candidates complete", "notification": {"method": "candidate", "params": {"session": "s", "candidate": {"type": "complete"}}}},
+  {"name": "refused", "notification": {"method": "refused", "params": {"reason": "wrong_signature", "count": 4}}},
+  {"name": "stats from Codync Screen", "notification": {"method": "stats", "params": {
+    "session": "s", "availableBitrate": 5437866, "fps": 30, "fractionLost": 0, "height": 900, "keyframes": 1,
+    "localAddress": "2001:db8::1", "localProtocol": "udp", "localType": "host", "packetsLost": 0, "packetsSent": 508, "pli": 0,
+    "qualityLimitation": "none", "remoteAddress": "2001:db8::2", "remoteType": "host", "rttMs": 0, "tlsVersion": "FEFC", "width": 1600}}},
+  {"name": "stats from codync-screen", "notification": {"method": "stats", "params": {
+    "session": "s", "localType": "host", "localAddress": "192.168.5.15", "localProtocol": "udp", "remoteType": "prflx",
+    "remoteAddress": "192.168.5.2", "packetsSent": 1234, "pli": 2, "packetsLost": 3, "fractionLost": 0.01, "rttMs": 12.5}}},
+  {"name": "requestPermission", "request": {"method": "requestPermission", "params": {"permission": "capture"}}, "reply": {}},
+  {"name": "answer on the LAN", "request": {"method": "answer", "params": {
+    "session": "s", "sdp": "v=0", "trickle": false, "iceServers": [], "maxBitrateBps": 16000000, "maxFramerate": 60, "maxLongEdge": 0}},
+    "reply": {"sdp": "v=0"}},
+  {"name": "answer through TURN", "request": {"method": "answer", "params": {
+    "session": "s", "sdp": "v=0", "trickle": true, "display": 2,
+    "iceServers": [{"urls": ["turn:turn.example.com:3478?transport=udp"], "username": "u", "credential": "p"}],
+    "maxBitrateBps": 4000000, "maxFramerate": 30, "maxLongEdge": 1600}}, "reply": {"sdp": "v=0"}},
+  {"name": "candidate from the viewer", "request": {"method": "candidate", "params": {"session": "s", "candidate": {
+    "type": "candidate", "candidate": "candidate:1 1 UDP 1 192.0.2.1 5000 typ relay", "sdpMLineIndex": 0}}}, "reply": {}},
+  {"name": "tune", "request": {"method": "tune", "params": {"session": "s", "maxBitrateBps": 4000000, "maxFramerate": 30, "maxLongEdge": 1280}}, "reply": {}},
+  {"name": "close", "request": {"method": "close", "params": {"session": "s"}}, "reply": {}},
+  {"name": "closeAll", "request": {"method": "closeAll", "params": {}}, "reply": {}},
+  {"name": "focusedField in a page", "request": {"method": "focusedField", "params": {"pid": 412}},
+    "reply": {"app": "Safari", "pid": 412, "url": "https://github.com/login", "secure": true}},
+  {"name": "focusedField of the front app", "request": {"method": "focusedField", "params": {}},
+    "reply": {"app": "Slack", "pid": 9, "secure": false}},
+  {"name": "driverTools", "request": {"method": "driverTools", "params": {}}, "reply": {"tools": [{"name": "list_apps"}]}},
+  {"name": "driverCall", "request": {"method": "driverCall", "params": {"name": "click", "arguments": {"pid": 412, "session": "codync-mika"}}},
+    "reply": {"content": [{"type": "text", "text": "Clicked."}]}},
+  {"name": "screenshot", "request": {"method": "screenshot", "params": {"display": 0, "width": 1280, "height": 720}}, "reply": {"data": "/9j/"}},
+  {"name": "input click", "request": {"method": "input", "params": {"display": 0, "event": {
+    "type": "click", "x": 10, "y": 20.5, "button": "left", "count": 2, "modifiers": ["cmd"]}}}, "reply": {}},
+  {"name": "input drag", "request": {"method": "input", "params": {"display": 0, "event": {"type": "drag", "x": 1, "y": 2, "toX": 3, "toY": 4}}}, "reply": {}},
+  {"name": "input scroll", "request": {"method": "input", "params": {"display": 0, "event": {"type": "scroll", "x": 1, "y": 2, "dx": 0, "dy": 3}}}, "reply": {}},
+  {"name": "input move", "request": {"method": "input", "params": {"display": 0, "event": {"type": "move", "x": 1, "y": 2}}}, "reply": {}},
+  {"name": "input text", "request": {"method": "input", "params": {"display": 0, "event": {"type": "text", "text": "héllo"}}}, "reply": {}},
+  {"name": "input key", "request": {"method": "input", "params": {"display": 0, "event": {"type": "key", "key": "return", "modifiers": []}}}, "reply": {}}
+]

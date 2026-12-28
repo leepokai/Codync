@@ -2,7 +2,7 @@
 // they paste once is sealed in D1 (`secrets.ts`) and opened only to call the provider. It is never returned and never
 // logged: the apps see its hint (`boat_…9abc`) and, when the provider turns it down, what the owner has to fix.
 
-import { drivers, type Failure, type HttpRequest, type HttpResponse, type Outcome, type ProviderId } from "../machines/src";
+import { connectMessages, drivers, type Failure, type HttpRequest, type HttpResponse, type Outcome, type ProviderId } from "../machines/src";
 import type { Env } from "./index";
 import { open, seal } from "./secrets";
 
@@ -33,23 +33,34 @@ interface ProviderOffer {
 interface ProviderInfo {
   name: string;
   region: string;
+  /** What a computer there costs, beside its region where one is picked (the apps translate it). */
+  plan: string;
   keyPrompt: string;
-  setup: { page: string; commands: string };
+  /** How to make the key: `steps` on the provider's own `page` (the apps translate them), or `commands` instead. */
+  setup: { page: string; steps: string[]; commands: string };
   offer?: ProviderOffer;
 }
 
 /**
- * Every provider the apps offer, in this order, with what they show: where it runs, how to make the key, and its free
- * plan if it has one (worded here, so a new provider or new steps reach every app without a release). Boat limits a key
- * to an environment by its id, not its name (the name gets `api_key_sandbox_forbidden`).
+ * Every provider the apps offer, in this order, with what they show: where it runs, what it costs, how to make the key
+ * (on its site, or with its CLI), and its free plan if it has one (worded here, so a new provider or new steps reach
+ * every app without a release; their translations, in every app's language catalogs, need one). Boat limits a key to
+ * an environment by its id, not its name (the name gets `api_key_sandbox_forbidden`).
  */
 export const PROVIDERS: Record<Provider, ProviderInfo> = {
   boat: {
     name: "Boat",
     region: "EU",
+    // Boat has no free plan: a 7-day trial with a card, then $20 a month paid back as compute (docs/plans/codync-cloud.md).
+    plan: "From $20 a month",
     keyPrompt: "boat_…",
     setup: {
       page: "https://boat.dev/dashboard",
+      steps: [
+        "Create an environment named codync and mark it safe for third parties.",
+        "Create an API key for that environment that never expires, with the sandbox and snapshot actions.",
+        "Copy the key and paste it below.",
+      ],
       commands: [
         `boat env new ${GROUP}`,
         `boat env set ${GROUP} --safe-for-third-parties true`,
@@ -61,9 +72,15 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
   instabox: {
     name: "InstaBox",
     region: "US",
+    plan: "Free plan available",
     keyPrompt: "ibk_…",
     setup: {
       page: "https://dashboard.instabox.sh/dashboard/api-keys",
+      steps: [
+        "Sign in, or sign up for the free plan.",
+        "Create an API key named codync with the machines:read, machines:write and machines:delete scopes.",
+        "Copy the key and paste it below.",
+      ],
       commands: [
         "npm install -g instabox",
         "instabox login",
@@ -76,6 +93,24 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
       label: "Get a free sandbox",
       detail: "InstaBox's free plan includes one machine (4 vCPU, 8 GiB).",
       url: "https://instabox.sh/pricing",
+    },
+  },
+  e2b: {
+    name: "E2B",
+    region: "US",
+    // E2B's pricing page, 2026-12-07: the Hobby plan is $0 with $100 of usage once; a run lasts at most an hour there
+    // (24 h on Pro), then the computer sleeps until the next message.
+    plan: "Free plan available",
+    keyPrompt: "e2b_…",
+    setup: {
+      page: "https://e2b.dev/dashboard",
+      steps: ["Sign in, or sign up for the free plan.", "Create an API key named codync.", "Copy the key and paste it below."],
+      commands: ["npm install -g @e2b/cli", "e2b auth login", "# Then create the key in the dashboard: E2B's CLI can't", "# The key reaches every sandbox in this project"].join("\n"),
+    },
+    offer: {
+      label: "Get a free sandbox",
+      detail: "E2B's free plan includes $100 of usage. A sandbox sleeps after an hour awake (a day on Pro) and wakes when you message.",
+      url: "https://e2b.dev/pricing",
     },
   },
 };
@@ -142,14 +177,21 @@ export const providersView = (keys: CredentialRow[]) =>
 /** `boat_…9abc`: its kind and last four, as the providers list keys. */
 export const hint = (key: string) => `${key.slice(0, key.indexOf("_") + 1)}…${key.slice(-4)}`;
 
-/** Sends `req` to `provider` with `key`. */
+/** Sends `req` to `provider` with `key` (a request to a machine's own `url` goes without it). */
 export async function sendWith(env: Env, provider: Provider, key: string, req: HttpRequest): Promise<HttpResponse> {
-  const base = { boat: env.BOAT_API_URL, instabox: env.INSTABOX_API_URL }[provider] ?? drivers[provider].url;
-  const res = await fetch(`${base}${req.path}`, {
+  const d = drivers[provider];
+  const base = { boat: env.BOAT_API_URL, instabox: env.INSTABOX_API_URL, e2b: env.E2B_API_URL }[provider] ?? d.url;
+  const auth: Record<string, string> = d.keyHeader ? { [d.keyHeader]: key } : { authorization: `Bearer ${key}` };
+  const res = await fetch(req.url ?? `${base}${req.path}`, {
     method: req.method,
-    headers: { ...req.headers, authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: req.body === undefined ? undefined : JSON.stringify(req.body),
+    headers: { "content-type": "application/json", ...(req.url ? {} : auth), ...req.headers },
+    body: req.raw ?? (req.body === undefined ? undefined : JSON.stringify(req.body)),
   });
+  if (res.headers.get("content-type")?.startsWith("application/connect+json")) {
+    // A stream that can't be read says nothing about how its command went.
+    const messages = await res.arrayBuffer().then((b) => connectMessages(new Uint8Array(b))).catch(() => null);
+    return messages ? { status: res.status, body: messages } : { status: 502, body: null };
+  }
   return { status: res.status, body: await res.json().catch(() => null) };
 }
 
@@ -172,6 +214,8 @@ export async function providerSend(env: Env, userId: string, provider: Provider,
   // Read by the provider's driver as a refused key.
   if (!row || !key) return { status: 401, body: null };
   const res = await sendWith(env, provider, key, req);
+  // A machine's own endpoint says nothing about the key.
+  if (req.url) return res;
   const problem = problemAfter(row, req, drivers[provider].done(res));
   if (problem !== row.problem) {
     if (problem) console.log(JSON.stringify({ msg: "cloud key refused", provider: row.provider, hint: row.hint, code: problem }));

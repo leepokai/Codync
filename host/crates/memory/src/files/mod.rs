@@ -6,27 +6,28 @@
 //! what a change may be ([`check_change`], [`admit`]), and renders the index an opening carries ([`index`]). The
 //! caller lists, reads and writes the files.
 
+mod edit;
 mod facts;
 mod index;
 
+pub use edit::{check_users, compose_note, split_note};
 pub use facts::{Fact, admit, fact_id, facts, facts_of, set_origin, settle};
-pub use index::{Index, index};
+pub use index::{INDEX_BUDGET, Index, KINDS, index, listing};
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 
-use crate::check::{self, Refusal};
+use crate::check::{self, Refusal, Warning};
 use crate::store::{self, Result};
 use crate::tokens;
 
 /// The file every session opens with in full.
 pub const MAIN: &str = "MEMORY.md";
-/// The most one note may hold, in estimated tokens.
+/// The most one note should hold, in estimated tokens: past it, a write is saved with a warning to condense or split
+/// it. Notes are read on demand, so a long one costs only when it is read.
 pub const FILE_CAP: usize = 2_000;
-/// The most notes one layer may hold, its topic folders included.
-pub const FOLDER_CAP: usize = 20;
 /// The longest note name, its folders and `.md` included.
 const NAME_MAX: usize = 128;
 /// The most topic folders a note may sit in, one inside the other.
@@ -41,8 +42,11 @@ pub enum Author {
     Dream,
     /// Changed outside Codync, or by no bot's tool call.
     Computer,
-    /// Brought over from an earlier memory.
+    /// Brought over from an earlier memory, or from another app's (Claude Code's).
     Imported,
+    /// The user, in a Codync app's memory screen. Theirs, but not fixed: dreaming may change it later on newer words
+    /// of theirs.
+    App,
 }
 
 impl Author {
@@ -50,6 +54,11 @@ impl Author {
     /// tidying may move it word for word into a note.
     pub fn is_users(self) -> bool {
         matches!(self, Self::User | Self::Computer)
+    }
+
+    /// Only the user's own words change it: theirs, or edited in an app (then words newer than the edit).
+    pub fn wants_quote(self) -> bool {
+        self.is_users() || self == Self::App
     }
 }
 
@@ -130,6 +139,22 @@ pub fn valid_name(name: &str) -> bool {
             })
 }
 
+/// What a note about the user as a person is named after, its top folder or its name: such notes sit only in the
+/// shared layer, as a bot's own keeps the work.
+const ABOUT_YOU: [&str; 3] = ["about-you", "people", "health"];
+
+/// Whether a note is about the user as a person (`people/family.md`, `health.md`).
+pub fn about_you(name: &str) -> bool {
+    let top = name.split('/').next().unwrap_or(name);
+    ABOUT_YOU.contains(&top.trim_end_matches(".md"))
+}
+
+/// Whether a bot may add to a layer: the shared one, the only place for the user as a person, takes nothing from a
+/// bot that keeps only the work (`person` false).
+pub fn person_allows(person: bool, shared: bool) -> std::result::Result<(), Refusal> {
+    if shared && !person { Err(Refusal::WorkOnly) } else { Ok(()) }
+}
+
 /// A topic folder a note may sit in (`health`, `health/food`): up to [`DEPTH_MAX`] slugs, one inside the other.
 pub fn valid_folder(path: &str) -> bool {
     path.split('/').count() <= DEPTH_MAX && path.split('/').all(slug)
@@ -154,13 +179,18 @@ pub fn hash(content: &str) -> String {
 
 /// The `description:` line of the frontmatter, which says when to read the file.
 pub fn description(content: &str) -> Option<String> {
+    field(content, "description")
+}
+
+/// The value of `key` in the content's frontmatter, unquoted (`None`: none, or empty).
+pub fn field(content: &str, key: &str) -> Option<String> {
     let rest = frontmatter(content)?;
     for line in rest.lines() {
         let line = line.trim();
         if line == "---" {
             return None;
         }
-        if let Some(value) = line.strip_prefix("description:") {
+        if let Some(value) = line.strip_prefix(key).and_then(|v| v.strip_prefix(':')) {
             let value = value.trim().trim_matches(['"', '\'']).trim();
             return (!value.is_empty()).then(|| value.to_owned());
         }
@@ -175,45 +205,71 @@ fn frontmatter(content: &str) -> Option<&str> {
 }
 
 /// The checks a change a bot or dreaming makes to a file (`before`: `None` when there was none) passes, on what it
-/// brings in: what memory may say, and the caps. Lines the file had aren't checked again, and a file over its cap
-/// may still shrink, so a line the user wrote never blocks the bot's changes around it. `MEMORY.md` holds one short
-/// fact per line within its layer's cap (it may be empty); a note needs the description its index line comes from.
-/// In a turn the user started in the bot's own chat (`asked`), `MEMORY.md` may grow to twice its cap, so what the
-/// user asks to remember is never turned away for space: dreaming then moves its detail out into notes.
+/// brings in: what memory may say (a note's lines less strictly than `MEMORY.md`'s), checked by [`gained_lines`].
+/// Lines the file had aren't checked again, so a line the user wrote never blocks the bot's changes around it.
+/// Sizes and a note's description are recommendations: a change past them is saved, and what it should hear comes
+/// back as warnings ([`warnings`]).
+/// A bot that keeps only the work (`person` false) adds nothing to the shared layer ([`person_allows`]); dreaming
+/// holds its plan to that in its audit and passes `true`.
 pub fn check_change(
     bot: Option<&str>,
     name: &str,
     before: Option<&str>,
     after: &str,
-    asked: bool,
-) -> std::result::Result<(), Refusal> {
+    person: bool,
+) -> std::result::Result<Vec<Warning>, Refusal> {
     let new = facts::gained(before, Some(after));
-    for line in &new {
-        check::content(line)?;
+    gained_lines(name, &new)?;
+    check::secrets_added(before, after)?;
+    // What a bot's own memory already holds there may still be edited away; it gains nothing more.
+    if !new.is_empty() {
+        if bot.is_some() && about_you(name) {
+            return Err(Refusal::AboutYou);
+        }
+        person_allows(person, bot.is_none())?;
     }
+    if name != MAIN && after.trim().is_empty() {
+        return Err(Refusal::Empty);
+    }
+    Ok(warnings(bot, name, before, after, &new))
+}
+
+/// The content checks on the lines a change brings in: each line as what it is (a note's less strictly than
+/// `MEMORY.md`'s, since a note on work may discuss a trusted source), and secrets on them together, since a key
+/// block spans lines. A block the change completes around lines the file had is caught by [`check::secrets_added`].
+pub(crate) fn gained_lines(name: &str, new: &[&str]) -> std::result::Result<(), Refusal> {
+    // A note's description reaches every session through the index, which checks it fully (`Index::render`).
+    let line_check = if name == MAIN { check::content } else { check::note_line };
+    for line in new {
+        line_check(line)?;
+    }
+    check::secrets(&new.join("\n"))
+}
+
+/// What a change that was saved should hear: `MEMORY.md` past its layer's size or with a long line, a note past
+/// [`FILE_CAP`] or without a description. A size warns only when the change made the file larger, so trimming a file
+/// that is still too big isn't nagged.
+pub(crate) fn warnings(bot: Option<&str>, name: &str, before: Option<&str>, after: &str, new: &[&str]) -> Vec<Warning> {
     let size = tokens::estimate(after);
     let grows = size > before.map_or(0, tokens::estimate);
+    let mut warnings = Vec::new();
     if name == MAIN {
         let long = |line: &&str| tokens::estimate(store::unmarked(line)) > tokens::LINE_CAP;
         if new.iter().filter(|line| !line.starts_with('#')).any(long) {
-            return Err(Refusal::TooLong);
+            warnings.push(Warning::LongLine);
         }
-        // ponytail: twice the cap bounds the opening when dreaming falls behind; past it, the bot writes a note.
-        if grows && size > cap(bot) * if asked { 2 } else { 1 } {
-            return Err(Refusal::Full);
+        if grows && size > cap(bot) {
+            warnings.push(Warning::Full);
         }
-        return Ok(());
-    }
-    if after.trim().is_empty() {
-        return Err(Refusal::Empty);
+        return warnings;
     }
     if grows && size > FILE_CAP {
-        return Err(Refusal::FileTooLong);
+        warnings.push(Warning::LongNote);
     }
     if description(after).is_none() {
-        return Err(Refusal::NoDescription);
+        warnings.push(Warning::NoDescription);
     }
-    Ok(())
+    warnings
 }
 
 /// The file in a layer (`bot`: `None` for the shared one), deleted or not.
@@ -427,6 +483,7 @@ fn author_name(author: Author) -> &'static str {
         Author::Dream => "dream",
         Author::Computer => "computer",
         Author::Imported => "imported",
+        Author::App => "app",
     }
 }
 
@@ -436,6 +493,7 @@ pub(crate) fn parse_author(name: &str) -> Author {
         "dream" => Author::Dream,
         "computer" => Author::Computer,
         "imported" => Author::Imported,
+        "app" => Author::App,
         _ => Author::User,
     }
 }

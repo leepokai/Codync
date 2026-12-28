@@ -10,14 +10,13 @@ let package = Package(
     ],
     dependencies: [
         // libwebrtc for the remote screen viewer (hardware H.264 over WebRTC) and realtime voice calls.
-        .package(url: "https://github.com/stasel/WebRTC.git", exact: "153.0.0"),
+        .package(url: "https://github.com/stasel/WebRTC.git", exact: "159.0.0"),
         // Terminal emulator for agent install and sign-in. 1.19+ adds a build-tool
         // plugin every Xcode build would have to trust.
         .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.18.0"),
     ],
     targets: [
         .target(name: "CodyncKit", resources: [
-            .copy("Resources/ThirdPartyNotices"),
             .copy("Resources/Languages/zh-Hans.json"),
             .copy("Resources/Languages/zh-Hant.json"),
             .copy("Resources/Languages/ja.json"),
@@ -37,9 +36,9 @@ let package = Package(
                 .product(name: "WebRTC", package: "WebRTC"),
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
             ],
-            resources: [.process("Resources/AgentIcons.xcassets"), .copy("Resources/Announcements")]
+            resources: [.process("Resources/AgentIcons.xcassets"), .process("Resources/PullIcons.xcassets"), .copy("Resources/Announcements")]
         ),
-        .testTarget(name: "CodyncKitTests", dependencies: ["CodyncKit"], resources: [.copy("Fixtures")]),
+        .testTarget(name: "CodyncKitTests", dependencies: ["CodyncKit"], resources: [.copy("Fixtures"), .process("remote-relay-vectors.json")]),
         .testTarget(name: "CodyncUITests", dependencies: ["CodyncUI", "CodyncKit"]),
     ]
 )

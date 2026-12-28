@@ -1,10 +1,11 @@
 import { useEffect } from 'react'
-import type { Computer } from '@shared/models'
 import type { SSHConfigHosts, SSHState } from '@shared/ssh'
-import { LoopbackTransport } from '../../client/host-client'
+import { sshComputers } from '@shared/ssh-startup'
+import { AwayTransport, LoopbackTransport } from '../../client/host-client'
 import { Observable, useModel } from '../../lib/observable'
 import type { AppModel } from '../../store/app-model'
 import { BotStore } from '../../store/bot-store'
+import { syncSSHStores, type HeldSSHStores } from '../../store/ssh-stores'
 
 /** The main process's SSH computers, mirrored for views. */
 class SSHModel extends Observable {
@@ -62,7 +63,7 @@ class SSHModel extends Observable {
   }
 
   isSSH(computerId: string) {
-    return this.state.attachments.some((a) => a.computer.id === computerId)
+    return sshComputers(this.state).has(computerId)
   }
 }
 
@@ -74,37 +75,30 @@ export function useSSH() {
 }
 
 /**
- * Attaches each connected SSH computer to the window's model as a loopback store, and detaches
- * it when its tunnel ends. Call once, from ChatWindow.
+ * Lists each SSH computer (`sshComputers`) in the window's model as a loopback store: through its tunnel while that's
+ * up, offline while it reconnects (the store and its bots stay, as an account computer's do when it goes away), and
+ * gone once it's disconnected or removed. Call once, from ChatWindow.
  */
 export function useSSHAttachments(app: AppModel) {
   useEffect(() => {
     ssh.start()
-    // computer id → the tunnel it's attached through
-    const attached = new Map<string, string>()
+    const ours: HeldSSHStores<BotStore> = new Map()
     const sync = () => {
-      const live = new Map(ssh.state.attachments.map((a) => [a.computer.id, a]))
-      for (const [id, a] of live) {
-        const key = `${a.baseURL}|${a.token}`
-        if (attached.get(id) === key) continue
-        const cached = app.computers.find((c) => c.id === id)
-        const computer: Computer = { ...a.computer, urls: [], color: cached?.color ?? null, device: cached?.device ?? null }
-        const store = new BotStore(computer, true, () => new LoopbackTransport(a.baseURL, a.token))
-        app.attach(computer, store)
-        attached.set(id, key)
-        if (ssh.takeInstalled(a.profileId)) void app.cloud.joinAfterInstall(store)
-      }
-      for (const id of [...attached.keys()]) {
-        if (live.has(id)) continue
-        attached.delete(id)
-        app.detach(id)
+      const shown = sshComputers(ssh.state)
+      syncSSHStores(shown, ours, app, (computer) => new BotStore(computer, true, () => {
+        const tunnel = ours.get(computer.id)?.link
+        return tunnel ? new LoopbackTransport(tunnel.baseURL, tunnel.token) : new AwayTransport()
+      }))
+      for (const [id, { link }] of shown) {
+        const store = ours.get(id)?.store
+        if (link && store && ssh.takeInstalled(link.profileId)) void app.cloud.joinAfterInstall(store)
       }
     }
     sync()
     const off = ssh.subscribe(sync)
     return () => {
       off()
-      for (const id of attached.keys()) app.detach(id)
+      for (const [id, { store }] of ours) if (app.store(id) === store) app.detach(id)
     }
   }, [app])
 }

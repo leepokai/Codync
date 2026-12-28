@@ -19,7 +19,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.codync.android.core.InstalledConnector
 import com.codync.android.design.*
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -27,12 +29,14 @@ import kotlinx.coroutines.launch
 
 private data class Removal(val id: String, val name: String, val skill: Boolean)
 
-/** What's installed on the computer: connectors (sign in, remove) and skills (details, remove) (iOS `InstalledView`). */
+/** What's installed on the computer: connectors (their page, sign in, reconnect, remove) and skills (details, remove) (iOS `InstalledView`). */
 @Composable internal fun InstalledView(state: AppState, store: AppStore, back: () -> Unit) {
     val scope = rememberCoroutineScope()
     var removing by remember { mutableStateOf<Removal?>(null) }
     var signingIn by remember { mutableStateOf<String?>(null) }
     var viewingSkill by remember { mutableStateOf<SkillRef?>(null) }
+    var viewingConnector by remember { mutableStateOf<InstalledConnector?>(null) }
+    var editingKeys by remember { mutableStateOf<InstalledConnector?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val connectors = state.plugins?.connectors.orEmpty()
     val skills = state.plugins?.skills.orEmpty()
@@ -49,18 +53,22 @@ private data class Removal(val id: String, val name: String, val skill: Boolean)
             if (connectors.isEmpty() && skills.isEmpty()) MarketEmpty("shippingbox", "Nothing installed", "Connectors and skills you add show up here.")
             if (connectors.isNotEmpty()) CardSection("Connectors") {
                 for (c in connectors) row {
-                    val subtitle = when {
-                        c.needsSignIn -> "Sign in so bots can use it"
-                        c.canSignIn -> "Sign in instead of using a saved token"
-                        else -> c.command ?: c.url ?: c.description
+                    fun signIn() {
+                        signingIn = c.id
+                        run { try { if (!store.signInConnector(c.id)) throw IOException("Sign-in to ${c.name} wasn't confirmed.") } finally { signingIn = null } }
                     }
-                    InstalledRow(c.name, subtitle, icon = {
-                        if (c.kind == "composio") AppLogo(c.logo, c.name, 32.dp) else ServiceLogo(null, c.name, c.registryName, 32.dp)
-                    }, accessory = {
+                    InstalledRow(c.name, installedSubtitle(c), if (state.opensConnectorPage) ({ viewingConnector = c }) else null, icon = { InstalledConnectorLogo(c, 32.dp) }, accessory = {
                         if (signingIn == c.id) Spinner()
-                        else if (c.needsSignIn || c.canSignIn) PrimaryButton("Sign in") {
-                            signingIn = c.id
-                            run { try { if (!store.signInConnector(c.id)) throw IOException("Sign-in to ${c.name} wasn't confirmed.") } finally { signingIn = null } }
+                        else when (rowAction(c)) {
+                            RowAction.Reconnect -> PrimaryButton("Reconnect") {
+                                when (Reconnect.of(c)) {
+                                    Reconnect.SignIn -> signIn()
+                                    Reconnect.EnterKeys -> editingKeys = c
+                                    Reconnect.CheckAgain -> viewingConnector = c
+                                }
+                            }
+                            RowAction.SignIn -> PrimaryButton("Sign in", action = ::signIn)
+                            RowAction.None -> {}
                         }
                     }) { removing = Removal(c.id, c.name, skill = false) }
                 }
@@ -75,11 +83,18 @@ private data class Removal(val id: String, val name: String, val skill: Boolean)
         }
     }
     val target = removing
-    CodyncDialog(tr("Remove {name}?").replace("{name}", target?.name.orEmpty()), target != null, { removing = null },
+    ConfirmationDialog(tr("Remove {name}?").replace("{name}", target?.name.orEmpty()), target != null, { removing = null },
         if (target?.skill == true) "Bots stop using this skill." else "Bots lose this connector, and the keys saved for it are deleted.") {
         listOf(DialogAction("Remove", destructive = true) { target?.let { r -> run { store.removePlugin(if (r.skill) "removeSkill" else "removeConnector", r.id) } } })
     }
     CodyncSheet(viewingSkill, { viewingSkill = null }) { SkillSheet(it, state, store) }
+    CodyncSheet(viewingConnector, { viewingConnector = null }) { InstalledConnectorPage(it, state, store) }
+    CodyncSheet(editingKeys, { editingKeys = null }) { ConnectorCredentialEditor(it, store) }
+}
+
+/** An installed connector's logo: a Composio app's own, else its service's. */
+@Composable internal fun InstalledConnectorLogo(c: InstalledConnector, size: Dp) {
+    if (c.kind == "composio") AppLogo(c.logo, c.name, size) else ServiceLogo(null, c.name, c.registryName, size)
 }
 
 @Composable private fun InstalledRow(title: String, subtitle: String, open: (() -> Unit)? = null, icon: @Composable () -> Unit,

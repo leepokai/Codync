@@ -1,0 +1,17 @@
+# Back from a thread page (or the new-thread page): the system back on iPhone, Back on Android.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: "BackButton"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      # The topmost one: the keyboard, when it's still open, has a Back of its own, which only closes the keyboard.
+      - tapOn:
+          text: "Back"
+          index: 0

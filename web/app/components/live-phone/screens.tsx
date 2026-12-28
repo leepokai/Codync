@@ -7,11 +7,15 @@ import {
   CaretDown,
   CaretLeft,
   CaretRight,
-  Chats,
-  CardsThree,
   Desktop,
+  FunnelSimple,
+  GearSix,
+  ListChecks,
+  MagnifyingGlass,
   Plus,
+  Robot,
   Stop,
+  TreeStructure,
   User,
   Waveform,
   WifiHigh,
@@ -50,17 +54,42 @@ function Inline({ text }: { text: string }) {
   );
 }
 
-/** Stand-in for ThinkingOrb: a small turning ring of dots in the given ink. */
-function Orb({ color, size = 16 }: { color: string; size?: number }) {
-  const dots = Array.from({ length: 10 }, (_, i) => {
-    const a = (i / 10) * 2 * Math.PI;
-    return { x: (8 + Math.cos(a) * 6).toFixed(3), y: (8 + Math.sin(a) * 6).toFixed(3), o: (0.25 + 0.75 * (i / 9)).toFixed(3) };
-  });
+const smooth = (x: number) => {
+  const c = Math.max(0, Math.min(1, x));
+  return c * c * (3 - 2 * c);
+};
+
+/** A 5 × 5 thinking orb's dots (lib/thinking-orb.ts), `fill` setting how full the dot at (u, w) on the unit disc is. */
+function halftone(fill: (u: number, w: number) => number) {
+  return Array.from({ length: 25 }, (_, i) => {
+    const col = i % 5, row = Math.floor(i / 5), u = (col - 2) / 2.5, w = (row - 2) / 2.5;
+    const v = Math.max(0, Math.min(1, fill(u, w)));
+    return { x: col + 0.5, y: row + 0.5, r: (0.14 + 0.36 * v).toFixed(3), o: (0.5 + 0.5 * v).toFixed(3), on: Math.hypot(u, w) <= 1.0001 };
+  }).filter((d) => d.on);
+}
+
+/** The app's still poses (ORB_REST): the working ball lit from the upper right, the listening rings. */
+const ORB_POSES = {
+  working: halftone((u, w) => {
+    const a = -0.3 * Math.PI, nz = Math.sqrt(Math.max(0, 1 - u * u - w * w));
+    return smooth((0.85 * (u * Math.cos(a) + w * Math.sin(a)) + 0.53 * nz - 0.3) / 0.62);
+  }),
+  listening: halftone((u, w) =>
+    Math.max(
+      ...[0, 0.5].map((k) => {
+        const phase = (0.55 / 1.9 + k) % 1;
+        return Math.exp(-((Math.hypot(u, w) - phase * 1.1) ** 2) / (2 * 0.22 ** 2)) * (1 - phase) ** 0.45;
+      }),
+    ),
+  ),
+};
+
+/** Stand-in for ThinkingOrb: its still pose in the given ink (dots never move). */
+function Orb({ color, size = 16, state = "working" }: { color: string; size?: number; state?: keyof typeof ORB_POSES }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden className="shrink-0 animate-[spin_1.4s_linear_infinite] motion-reduce:animate-none">
-      <circle cx={8} cy={8} r={1.6} fill={color} fillOpacity={0.6} />
-      {dots.map((d, i) => (
-        <circle key={i} cx={d.x} cy={d.y} r={1.15} fill={color} fillOpacity={d.o} />
+    <svg width={size} height={size} viewBox="0 0 5 5" aria-hidden className="shrink-0">
+      {ORB_POSES[state].map((d, i) => (
+        <circle key={i} cx={d.x} cy={d.y} r={d.r} fill={color} fillOpacity={d.o} />
       ))}
     </svg>
   );
@@ -99,7 +128,7 @@ function preview(chat: Chat, chats: Chat[]) {
   if (chat.activity?.needs)
     return (
       <span className="flex min-w-0 items-center gap-[6px]" style={{ color: palette.warning }}>
-        <Orb color={palette.warning} />
+        <Orb state="listening" color={palette.warning} />
         <span className="truncate">{chat.activity.text}</span>
       </span>
     );
@@ -132,11 +161,14 @@ export function Roster({ chats, open }: { chats: Chat[]; open: (id: string) => v
           </span>
           <CaretDown size={14} weight="bold" color={palette.text} />
         </div>
-        <span className="flex items-center gap-[5px] text-[15px] font-medium" style={{ color: palette.secondary }}>
-          1 connected <CaretDown size={12} weight="bold" />
+        <span className="mr-auto ml-[12px] flex flex-col leading-tight">
+          <span className="text-[17px] font-semibold" style={{ color: palette.text }}>Bots</span>
+          <span className="text-[12px]" style={{ color: palette.secondary }}>1 connected</span>
         </span>
-        <div className={`flex size-[44px] items-center justify-center rounded-full ${glass}`}>
-          <Plus size={22} weight="bold" color={palette.text} />
+        <div className={`flex h-[44px] items-center gap-[18px] rounded-full px-[14px] ${glass}`}>
+          <FunnelSimple size={20} weight="bold" color={palette.text} />
+          <MagnifyingGlass size={20} weight="bold" color={palette.text} />
+          <Plus size={20} weight="bold" color={palette.text} />
         </div>
       </div>
       <ul className="absolute inset-x-0 top-[116px]">
@@ -147,7 +179,7 @@ export function Roster({ chats, open }: { chats: Chat[]; open: (id: string) => v
               onClick={() => open(c.id)}
               className={`flex w-full items-center gap-[12px] px-[16px] py-[10px] text-left ${focus} active:bg-black/[0.04]`}
             >
-              <AvatarWithStatus face={faceOf(c)} members={members(c)} unread={c.unread} size={46} />
+              <AvatarWithStatus face={faceOf(c)} members={members(c)} size={46} />
               <span className="flex min-w-0 flex-1 flex-col gap-[4px]">
                 <span className="flex items-baseline gap-[8px]">
                   <span className="flex-1 truncate text-[17px] font-semibold" style={{ color: palette.text }}>
@@ -159,14 +191,13 @@ export function Roster({ chats, open }: { chats: Chat[]; open: (id: string) => v
                 </span>
                 <span className="flex items-center gap-[6px] text-[15px]">
                   <span className="flex min-w-0 flex-1">{preview(c, chats)}</span>
+                  {/* One notification dot, no number: amber while a card waits, else the ink while unread. */}
                   {c.unread > 0 && (
                     <span
-                      className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-[6px] text-[11px] font-bold text-white"
-                      style={{ background: palette.accentFill }}
-                      aria-label={`${c.unread} unread`}
-                    >
-                      {c.unread}
-                    </span>
+                      className="size-[10px] shrink-0 rounded-full"
+                      style={{ background: faceOf(c).mood === "needs" ? palette.warning : palette.accentFill }}
+                      aria-label={faceOf(c).mood === "needs" ? "Needs you" : "Unread"}
+                    />
                   )}
                 </span>
               </span>
@@ -176,12 +207,14 @@ export function Roster({ chats, open }: { chats: Chat[]; open: (id: string) => v
       </ul>
       <div aria-hidden className={`absolute bottom-[39px] left-1/2 flex -translate-x-1/2 gap-[4px] rounded-full p-[5px] ${glass}`}>
         {[
-          { t: "Bots", I: Chats, on: true },
-          { t: "State", I: CardsThree, on: false },
+          { t: "Bots", I: Robot, on: true },
+          { t: "Threads", I: ListChecks, on: false },
+          { t: "Workflows", I: TreeStructure, on: false },
+          { t: "Settings", I: GearSix, on: false },
         ].map(({ t, I, on }) => (
           <span
             key={t}
-            className="flex h-[50px] w-[76px] flex-col items-center justify-center gap-[3px] rounded-full text-[11px] font-medium"
+            className="flex h-[50px] w-[72px] flex-col items-center justify-center gap-[3px] rounded-full text-[11px] font-medium"
             style={{ color: on ? palette.text : palette.secondary, background: on ? "rgba(20,20,20,0.08)" : undefined }}
           >
             <I size={22} weight="fill" />
@@ -199,10 +232,11 @@ export function Roster({ chats, open }: { chats: Chat[]; open: (id: string) => v
 function PermissionCard({ p, respond }: { p: Permission; respond: (outcome: string) => void }) {
   const [expanded, setExpanded] = useState(false);
   const pending = p.outcome === null;
+  // Each option reads as the agent named it, and a settled card shows the chosen one's name.
   const options = [
-    { label: "Allow once", outcome: "Allowed once", strong: true, color: palette.text },
-    { label: "Always allow", outcome: "Always allowed", strong: false, color: palette.text },
-    { label: "Deny", outcome: "Denied", strong: false, color: palette.danger },
+    { label: "Yes", strong: true, color: palette.text },
+    { label: "Yes, allow all edits during this session", strong: false, color: palette.text },
+    { label: "No", strong: false, color: palette.danger },
   ];
   return (
     <div className="mr-[40px] flex flex-col gap-[10px] rounded-[22px] p-[16px]" style={{ background: palette.bubbleAgent }}>
@@ -259,18 +293,18 @@ function PermissionCard({ p, respond }: { p: Permission; respond: (outcome: stri
               key={o.label}
               type="button"
               disabled={p.answering !== null}
-              onClick={() => respond(o.outcome)}
+              onClick={() => respond(o.label)}
               className={`flex min-h-[46px] w-full items-center px-[14px] text-left text-[17px] ${focus} -outline-offset-2 active:bg-black/[0.04]`}
               style={{
                 color: o.color,
                 fontWeight: o.strong ? 600 : 400,
                 borderTop: i ? `0.5px solid ${palette.border}` : undefined,
-                opacity: p.answering === null || p.answering === o.outcome ? 1 : 0.4,
+                opacity: p.answering === null || p.answering === o.label ? 1 : 0.4,
               }}
             >
               <span className="flex-1">{o.label}</span>
-              {p.answering === o.outcome && (
-                <span className="size-[14px] animate-spin rounded-full border-2 border-black/15 border-t-black/60 motion-reduce:animate-none" />
+              {p.answering === o.label && (
+                <Orb color={palette.secondary} size={14} />
               )}
             </button>
           ))}
@@ -294,7 +328,7 @@ function Working({ activity, since }: { activity: NonNullable<Chat["activity"]>;
   const ink = activity.needs ? palette.warning : palette.secondary;
   return (
     <div className="mr-[40px] flex w-fit items-center gap-[8px] rounded-[22px] px-[16px] py-[12px]" style={{ background: palette.bubbleAgent }} role="status">
-      <Orb color={ink} />
+      <Orb state={activity.needs ? "listening" : "working"} color={ink} />
       <span className="truncate text-[15px]" style={{ color: ink }}>
         {activity.text}
       </span>
@@ -363,44 +397,55 @@ function Composer({ chat, send, stop }: { chat: Chat; send: (text: string) => vo
   };
   const inputRef = useRef<HTMLInputElement>(null);
   return (
-    <form onSubmit={submit} className="absolute inset-x-[16px] bottom-[49px] z-20 flex items-end gap-[8px]">
-      {!group && (
-        <button
-          type="button"
-          aria-label="Add files"
-          onClick={() => inputRef.current?.focus()}
-          className={`flex size-[47px] shrink-0 items-center justify-center rounded-full ${glass} ${focus} ${press}`}
-        >
-          <Plus size={20} color={palette.text} />
-        </button>
-      )}
-      <div className={`flex h-[54px] min-w-0 flex-1 items-center gap-[8px] rounded-[27px] pr-[6px] pl-[18px] ${glass} focus-within:shadow-[0_0_0_1px_rgba(0,0,0,0.25),0_6px_18px_rgba(0,0,0,0.07)]`}>
+    <form onSubmit={submit} className="absolute inset-x-[16px] bottom-[49px] z-20">
+      {/* Two layers, as in the apps: the field, then the +, what the bot runs on and send / stop / call. */}
+      <div className={`flex flex-col gap-[4px] rounded-[24px] p-[8px] ${glass} focus-within:shadow-[0_0_0_1px_rgba(0,0,0,0.25),0_6px_18px_rgba(0,0,0,0.07)]`}>
         <input
           ref={inputRef}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder={placeholder}
           aria-label={placeholder}
-          className="min-w-0 flex-1 bg-transparent text-[17px] outline-none placeholder:text-[#B4B4B4]"
+          className="h-[30px] min-w-0 bg-transparent px-[10px] pt-[8px] text-[17px] outline-none placeholder:text-[#B4B4B4]"
           style={{ color: palette.text }}
         />
-        <motion.button
-          type="submit"
-          layout
-          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-          disabled={!enabled}
-          aria-label={state === "stop" ? "Stop" : state === "call" ? "Call" : "Send"}
-          title={state === "call" ? "Voice call is in the app" : undefined}
-          onClick={state === "call" ? (e) => { e.preventDefault(); inputRef.current?.focus(); } : undefined}
-          className={`flex h-[34px] shrink-0 items-center justify-center rounded-full ${focus} ${press}`}
-          style={{
-            width: state === "call" ? 46 : 34,
-            background: state === "send" && !enabled ? palette.accentDim : palette.accentFill,
-            color: state === "send" && !enabled ? palette.tertiary : "#fff",
-          }}
-        >
-          {state === "stop" ? <Stop size={14} weight="fill" /> : state === "call" ? <Waveform size={17} weight="bold" /> : <ArrowUp size={16} weight="bold" />}
-        </motion.button>
+        <div className="flex items-center gap-[8px]">
+          {!group && (
+            <button
+              type="button"
+              aria-label="Add files"
+              onClick={() => inputRef.current?.focus()}
+              className={`flex size-[34px] shrink-0 items-center justify-center rounded-full ${focus} ${press}`}
+              style={{ background: palette.bubbleAgent }}
+            >
+              <Plus size={16} color={palette.text} />
+            </button>
+          )}
+          <span className="flex-1" />
+          {!group && (
+            <span className="flex items-center gap-[4px] px-[8px] text-[15px]" style={{ color: palette.secondary }}>
+              Default
+              <CaretDown size={10} weight="bold" color={palette.tertiary} />
+            </span>
+          )}
+          <motion.button
+            type="submit"
+            layout
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            disabled={!enabled}
+            aria-label={state === "stop" ? "Stop" : state === "call" ? "Call" : "Send"}
+            title={state === "call" ? "Voice call is in the app" : undefined}
+            onClick={state === "call" ? (e) => { e.preventDefault(); inputRef.current?.focus(); } : undefined}
+            className={`flex h-[34px] shrink-0 items-center justify-center rounded-full ${focus} ${press}`}
+            style={{
+              width: state === "call" ? 46 : 34,
+              background: state === "send" && !enabled ? palette.accentDim : palette.accentFill,
+              color: state === "send" && !enabled ? palette.tertiary : "#fff",
+            }}
+          >
+            {state === "stop" ? <Stop size={14} weight="fill" /> : state === "call" ? <Waveform size={17} weight="bold" /> : <ArrowUp size={16} weight="bold" />}
+          </motion.button>
+        </div>
       </div>
     </form>
   );
@@ -455,7 +500,7 @@ export function Thread({
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[132px] bg-[linear-gradient(#fff_78%,rgba(255,255,255,0))]" />
       <div
         ref={scroller}
-        className="absolute inset-0 overflow-y-auto px-[16px] pt-[132px] pb-[112px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="absolute inset-0 overflow-y-auto px-[16px] pt-[132px] pb-[142px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         aria-label={`Conversation with ${chat.name}`}
         role="log"
       >

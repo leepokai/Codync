@@ -67,10 +67,13 @@ public struct PrimaryButtonStyle: ButtonStyle {
 
 /// A quieter filled button next to a primary one.
 public struct SecondaryButtonStyle: ButtonStyle {
-    public init() {}
+    /// A small pill on one line, for a row that holds its buttons beside its text.
+    var compact = false
+
+    public init(compact: Bool = false) { self.compact = compact }
 
     public func makeBody(configuration: Configuration) -> some View {
-        StyledButton(configuration: configuration, fill: Palette.bubbleUser, foreground: Palette.text)
+        StyledButton(configuration: configuration, fill: Palette.bubbleUser, foreground: Palette.text, compact: compact)
     }
 }
 
@@ -78,14 +81,16 @@ private struct StyledButton: View {
     let configuration: ButtonStyleConfiguration
     let fill: Color
     let foreground: Color
+    var compact = false
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         configuration.label
-            .font(.body.weight(.medium))
+            .font(compact ? .footnote.weight(.medium) : .body.weight(.medium))
+            .lineLimit(compact ? 1 : nil)
             .foregroundStyle(foreground)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 11)
+            .padding(.horizontal, compact ? 12 : 18)
+            .padding(.vertical, compact ? 6 : 11)
             .background(fill, in: Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
             .scaleEffect(configuration.isPressed ? Motion.pressScale : 1)
@@ -100,6 +105,7 @@ public extension ButtonStyle where Self == PrimaryButtonStyle {
 
 public extension ButtonStyle where Self == SecondaryButtonStyle {
     static var secondary: SecondaryButtonStyle { SecondaryButtonStyle() }
+    static var compactSecondary: SecondaryButtonStyle { SecondaryButtonStyle(compact: true) }
 }
 
 // MARK: - Menus
@@ -110,39 +116,54 @@ public struct ChoicePicker<ID: Hashable>: View {
     let options: [(id: ID, label: String)]
     var fill: Color
     var fitsAvailableWidth: Bool
+    /// A full-width row on `surface`, with the chevron at the trailing edge. Step sheets use this.
+    var wide: Bool
     /// A picture before each label, in the menu and on the pill (an agent's logo).
     var image: ((ID) -> Image?)?
+    /// A line under each option in the menu.
+    var detail: ((ID) -> String)?
 
     public init(selection: Binding<ID>, options: [(id: ID, label: String)], fill: Color = .clear, fitsAvailableWidth: Bool = false,
-                image: ((ID) -> Image?)? = nil) {
+                wide: Bool = false, image: ((ID) -> Image?)? = nil, detail: ((ID) -> String)? = nil) {
         _selection = selection
         self.options = options
         self.fill = fill
         self.fitsAvailableWidth = fitsAvailableWidth
+        self.wide = wide
         self.image = image
+        self.detail = detail
     }
 
     public var body: some View {
         DropdownMenu {
             options.map { option in
-                MenuItem(option.label, image: image?(option.id), selected: option.id == selection) { selection = option.id }
+                MenuItem(option.label, image: image?(option.id), selected: option.id == selection,
+                         detail: detail.map { L10n.tr($0(option.id)) }) { selection = option.id }
             }
         } label: {
-            HStack(spacing: 6) {
+            let row = HStack(spacing: 6) {
                 if let picture = image?(selection) {
                     picture.resizable().scaledToFit().frame(width: 16, height: 16)
                 }
                 Text(L10n.tr(options.first { $0.id == selection }?.label ?? "Choose")).lineLimit(1)
+                if wide { Spacer(minLength: 12) }
                 Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.secondary)
             }
             .font(.body)
             .foregroundStyle(Palette.text)
-            .pill(fill: fill)
-            .overlay {
-                if fill == .clear { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.border) }
+            if wide {
+                row.padding(.horizontal, 16)
+                    .padding(.vertical, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            } else {
+                row.pill(fill: fill)
+                    .overlay {
+                        if fill == .clear { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.border) }
+                    }
             }
         }
-        .fixedSize(horizontal: !fitsAvailableWidth, vertical: true)
+        .fixedSize(horizontal: !fitsAvailableWidth && !wide, vertical: true)
         .help(L10n.tr(options.first { $0.id == selection }?.label ?? "Choose"))
     }
 }
@@ -244,10 +265,13 @@ public struct TabChoice<ID: Hashable>: View {
 public struct ChoiceList<ID: Hashable>: View {
     @Binding var selection: ID
     let options: [(id: ID, label: String, detail: String?)]
+    /// Those that can't be picked: their detail says why.
+    let disabled: Set<ID>
 
-    public init(selection: Binding<ID>, options: [(id: ID, label: String, detail: String?)]) {
+    public init(selection: Binding<ID>, options: [(id: ID, label: String, detail: String?)], disabled: Set<ID> = []) {
         _selection = selection
         self.options = options
+        self.disabled = disabled
     }
 
     public var body: some View {
@@ -256,7 +280,7 @@ public struct ChoiceList<ID: Hashable>: View {
                 Button { selection = option.id } label: {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(L10n.tr(option.label)).foregroundStyle(Palette.text)
+                            Text(L10n.tr(option.label)).foregroundStyle(Palette.text).opacity(disabled.contains(option.id) ? 0.4 : 1)
                             if let detail = option.detail, !detail.isEmpty {
                                 Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.secondary)
                             }
@@ -270,6 +294,7 @@ public struct ChoiceList<ID: Hashable>: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(disabled.contains(option.id))
                 .accessibilityAddTraits(option.id == selection ? .isSelected : [])
             }
         }
@@ -331,7 +356,7 @@ public struct SearchField: View {
     public var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Palette.secondary)
-            TextField(prompt, text: $text).textFieldStyle(.plain).plainTextInput()
+            TextField(L10n.tr(prompt), text: $text).textFieldStyle(.plain).plainTextInput()
                 .focused($focused)
                 .onAppear { if autoFocus { focused = true } }
             if !text.isEmpty {
@@ -384,6 +409,25 @@ public struct Disclosure<Label: View, Content: View>: View {
     }
 }
 
+/// A chip's label in a row of chips (a chat's model chip, New thread's bot and model): what it shows, then a small
+/// chevron, in secondary ink.
+struct ChipLabel<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: 5) {
+            content
+            Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.tertiary)
+        }
+        .font(.subheadline)
+        .foregroundStyle(Palette.secondary)
+        .lineLimit(1)
+        .padding(.horizontal, 8)
+        .frame(height: 34)
+        .contentShape(Rectangle())
+    }
+}
+
 // MARK: - Shared bits
 
 extension View {
@@ -406,10 +450,7 @@ extension View {
         padding(.horizontal, 14)
             .padding(.vertical, vertical)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Palette.border, style: StrokeStyle(lineWidth: 1, dash: dashed ? [4, 3] : []))
-            )
+            .overlay(CardOutline(dashed: dashed))
     }
 }
 

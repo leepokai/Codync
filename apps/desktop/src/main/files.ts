@@ -9,7 +9,9 @@ export async function readFiles(paths: string[]) {
   for (const path of paths) {
     try {
       out.push({ name: basename(path), data: new Uint8Array(await fs.readFile(path)) })
-    } catch {}
+    } catch (error) {
+      console.error('files: could not read a picked file', error)
+    }
   }
   return out
 }

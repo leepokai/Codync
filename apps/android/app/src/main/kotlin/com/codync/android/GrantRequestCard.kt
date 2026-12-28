@@ -1,0 +1,81 @@
+package com.codync.android
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.codync.android.design.*
+import com.kyant.shapes.RoundedRectangle
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+
+/** The kind of Codync's own action an approval card asks about when another computer's bot asks to use this one. */
+internal const val GRANT_REQUEST = "remoteGrant"
+
+/** An approval card asking to let another computer's bot use this computer (its `actionKind`). */
+internal val JsonObject.isGrantRequest: Boolean get() = text("actionKind") == GRANT_REQUEST
+
+/**
+ * The Allow card on this computer for another computer's bot asking to use it (iOS `GrantRequestCard`, a `remoteGrant`
+ * action): who asks for what ("lead on laptop asks to use this computer: files, shell"), what each grant gives, then
+ * Allow and Decline. Allow is confirmed first ([ConfirmationDialog]), since it lets that bot read files, run commands
+ * or use the screen here; Decline answers at once.
+ */
+@Composable internal fun GrantRequestCard(d: JsonObject, answering: Boolean, respond: (String?) -> Unit) {
+    var confirming by remember { mutableStateOf(false) }
+    var chosen by remember { mutableStateOf<String?>(null) }
+    val options = (d["options"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+    val allow = options.firstOrNull { it.text("kind") == "allow_once" }?.text("optionId")
+    val decline = options.firstOrNull { it.text("kind") == "reject_once" }?.text("optionId")
+    fun answer(id: String) { chosen = id; respond(id) }
+    Column(Modifier.padding(end = 40.dp).widthIn(max = 420.dp).clip(RoundedRectangle(22.dp)).background(Palette.bubbleAgent)
+        .padding(vertical = 16.dp, horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // The rows run 8dp wider than the words, so their numbers line up under them, as on the choice card.
+        Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(d.text("title").orEmpty(), style = Type.headline, color = Palette.text)
+            d.text("detail")?.trim()?.takeIf(String::isNotEmpty)?.let { Text(it, style = Type.subheadline, color = Palette.secondary) }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (allow != null) GrantOption(1, "Allow", allow, answering, chosen) { confirming = true }
+            if (decline != null) GrantOption(2, "Decline", decline, answering, chosen) { answer(decline) }
+        }
+    }
+    ConfirmationDialog(tr("Let another computer's bot use this computer?"), confirming, { confirming = false }, message = d.text("title")) {
+        listOfNotNull(allow?.let { id -> DialogAction("Allow") { answer(id) } })
+    }
+}
+
+/** A numbered answer, as the choice card's rows; dimmed while another's answer is on its way. */
+@Composable private fun GrantOption(number: Int, title: String, id: String, answering: Boolean, chosen: String?, action: () -> Unit) {
+    val (source, pressed) = rememberPress()
+    val waiting = answering && chosen != null
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(12.dp))
+        .background(Palette.text.copy(alpha = if (pressed) 0.08f else 0f))
+        .clickable(source, null, enabled = !answering, role = Role.Button, onClick = action)
+        .graphicsLayer { alpha = if (!waiting || chosen == id) 1f else 0.4f }
+        .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        RowNumber {
+            if (answering && chosen == id) Spinner(12.dp)
+            else Text("$number", style = Type.caption.semibold.copy(fontFeatureSettings = "tnum"), color = Palette.secondary)
+        }
+        Text(tr(title), Modifier.weight(1f), style = Type.body, color = Palette.text)
+    }
+}

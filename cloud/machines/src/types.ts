@@ -2,21 +2,27 @@
 // answers back; it never sends anything itself and never sees a credential.
 
 /** A request for the caller to send to a provider's API, relative to that provider's base URL.
- * The caller adds the base URL and its own `Authorization` header. */
+ * The caller adds the base URL and the key (`Driver.keyHeader`). */
 export interface HttpRequest {
   method: "GET" | "POST" | "DELETE";
   path: string;
   headers?: Record<string, string>;
   body?: unknown;
+  /** Sent to this whole URL instead, as is (`path` ignored), without the key: a machine's own endpoint, which takes
+   * the machine's `access` token in `headers`. */
+  url?: string;
+  /** Sent as these bytes instead of `body` as JSON. */
+  raw?: Uint8Array;
 }
 
-/** What the caller got back: the status and the parsed JSON body (or `null`). */
+/** What the caller got back: the status and the parsed JSON body (or `null`); a Connect stream
+ * (`application/connect+json`) as the list of its messages. */
 export interface HttpResponse {
   status: number;
   body: unknown;
 }
 
-export type ProviderId = "boat" | "instabox";
+export type ProviderId = "boat" | "instabox" | "e2b";
 
 /** A machine's life as Codync sees it, whatever the provider calls it. `running` means usable: booted and ready. */
 export type MachineState = "starting" | "running" | "stopping" | "stopped" | "failed" | "deleted";
@@ -24,6 +30,15 @@ export type MachineState = "starting" | "running" | "stopping" | "stopped" | "fa
 export interface Machine {
   provider: ProviderId;
   id: string;
+  state: MachineState;
+  /** What running a command on it takes, where the provider gives a token per machine (E2B's envd token). */
+  access?: string;
+}
+
+/** A machine already in the provider account, as a list of them names it. */
+export interface ListedMachine {
+  id: string;
+  name: string;
   state: MachineState;
 }
 
@@ -98,6 +113,16 @@ export type Outcome<T> =
       needsOwner: boolean;
     };
 
+/** A command the provider ran that exited `code` (not 0): it may work another time. */
+export const exited = (code: unknown): Outcome<never> => ({
+  ok: false,
+  code: "refused",
+  detail: `exit${String(code)}`,
+  message: `The command exited ${String(code)}`,
+  retryable: true,
+  needsOwner: false,
+});
+
 /** The failures only the account's owner can fix. */
 export const OWNER_FAILURES: ReadonlySet<Failure> = new Set([
   "keyRejected",
@@ -123,6 +148,17 @@ export interface Driver {
   readonly url: string;
   /** What this provider's keys look like: anything else is turned down before a call. */
   readonly keyPattern: RegExp;
+  /** The header the key goes in, as `<header>: <key>`; unset, `Authorization: Bearer <key>`. */
+  readonly keyHeader?: string;
+  /** Present when the account's machines can be listed: with `setup`, the apps offer the ones Codync doesn't know to
+   * add. */
+  readonly list?: {
+    request(): HttpRequest;
+    read(res: HttpResponse): Outcome<ListedMachine[]>;
+  };
+  /** Present when a running machine stops itself after a while unless told again (E2B's timeout): the cron asks it
+   * again for the running ones. */
+  keepAwake?(id: string): HttpRequest;
   /** Present when a stopped machine's own disk expires (`backupNeeded`): the caller saves a backup that doesn't,
    * `beforeDays` into its sleep, and creates a machine from it when needed. Absent: a stopped disk stays until
    * the machine is deleted. */
@@ -142,9 +178,12 @@ export interface Driver {
   wake(id: string, idempotencyKey: string): HttpRequest;
   /** Erases the machine and what the provider keeps of it. */
   destroy(id: string, idempotencyKey: string): HttpRequest;
-  /** Present when a machine takes nothing at create (its `files` and `setupScript` are ignored there): writes the
-   * files and starts the script in the background once it is running. Absent: the create call takes both. */
-  setup?(id: string, setup: Setup): HttpRequest;
+  /** Writes the files and starts the script in the background on a running machine (`machine`: as `get` read it), by
+   * running a command there. A new machine gets them this way once it runs, unless `setsUpAtCreate`; a machine
+   * already in the account (`list`) only this way. Absent: the provider can't run a command on a machine. */
+  setup?(machine: Machine, setup: Setup): HttpRequest;
+  /** The create call takes the files and the setup script (`setup` then serves only machines added from `list`). */
+  readonly setsUpAtCreate?: boolean;
   /** Erases the provider's automatic history of a running machine's earlier states; absent when it keeps none. */
   deleteHistory?(id: string): HttpRequest;
   /** A cheap read that only a working key gets through. */
@@ -153,7 +192,7 @@ export interface Driver {
    * nothing more is needed to know it can't. `isAdmin` reads the answer. */
   checkAdmin(checked: HttpResponse): HttpRequest | null;
 
-  /** Any machine answer (create, get, sleep, wake). */
+  /** Any machine answer (create, get, sleep, wake); one without a body (E2B's pause) has no `id`. */
   machine(res: HttpResponse): Outcome<Machine>;
   /** An answer that carries no machine. */
   done(res: HttpResponse): Outcome<null>;

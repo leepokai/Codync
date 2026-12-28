@@ -1,7 +1,7 @@
 package com.codync.android
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -18,6 +18,7 @@ import com.codync.android.core.*
 import kotlinx.serialization.json.*
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 
 /** Opt-in: the paired, isolated acceptance host uses host/tests/fake_agent.py. */
 class LiveChatTest {
@@ -35,10 +36,11 @@ class LiveChatTest {
         val local = LocalStore(context)
         requireFixtureHost(local.computers().single().id)
         val mirror = MirrorDatabase(context, local.directory, local.computers().single().id)
+        val prompts = savedReviewPrompts(context)
         compose.onNode(hasSetTextAction()).performTextReplacement(message)
         compose.onNodeWithContentDescription("Send").performClick()
-        compose.waitUntil(30_000) { compose.onAllNodesWithText("Allow once").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Allow once").performScrollTo().performClick()
+        compose.waitUntil(30_000) { compose.onAllNodesWithText("Allow").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Allow").performScrollTo().performClick()
         try {
             compose.waitUntil(30_000) {
                 val entries = mirror.snapshot().entries
@@ -46,6 +48,8 @@ class LiveChatTest {
                 sent != null && entries.any { it.seq > sent.seq && it.kind == "agent" && it.isChat }
             }
             compose.onAllNodes(hasText("Done:", substring = true)).onLast().assertIsDisplayed()
+            // A prompt that arrived counts toward the rating invitation, once.
+            assertEquals(prompts + 1, savedReviewPrompts(context))
             if (InstrumentationRegistry.getArguments().getString("layoutSnapshots") == "true") {
                 val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
                 File(context.cacheDir, "layout-chat.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -62,8 +66,8 @@ class LiveChatTest {
                 compose.onNodeWithText("Paste").performClick()
                 compose.waitUntil(10_000) { compose.onAllNodes(hasText(source.name, substring = true)).fetchSemanticsNodes().isNotEmpty() }
                 compose.onNodeWithContentDescription("Send").performClick()
-                compose.waitUntil(30_000) { compose.onAllNodesWithText("Allow once").fetchSemanticsNodes().isNotEmpty() }
-                compose.onNodeWithText("Allow once").performScrollTo().performClick()
+                compose.waitUntil(30_000) { compose.onAllNodesWithText("Allow").fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithText("Allow").performScrollTo().performClick()
                 var sent: Entry? = null
                 compose.waitUntil(30_000) {
                     val entries = mirror.snapshot().entries

@@ -10,10 +10,10 @@ use super::buffer::{centered, frame_box, put, u};
 use super::overlay::field_line;
 use super::style::theme;
 
-/// The key of the page of every bot's work: listed only while some bot has a live or waiting item.
+/// The key of the page of every bot's work: listed only while some bot has a live or waiting task or an open plan.
 const WORK_KEY: &str = "E";
 
-const HELP: [(&str, &str, &str); 82] = [
+const HELP: [(&str, &str, &str); 95] = [
     ("MOVE", "j k  ↑ ↓", "next / previous bot"),
     ("MOVE", "[ ]", "previous / next bot"),
     ("MOVE", "1…9", "jump to bot 1–9"),
@@ -29,16 +29,22 @@ const HELP: [(&str, &str, &str); 82] = [
     ("CHAT", "n", "reject"),
     ("CHAT", "N", "reject and say why"),
     ("CHAT", "1…9", "pick an approval option"),
-    ("CHAT", "s", "stop the bot"),
+    ("CHAT", "p  n", "use the project's agent settings / not now (while offered)"),
+    ("CHAT", "s", "stop the bot, or cancel a resend that waits for a limit"),
+    ("CHAT", "esc esc", "stop the running turn"),
     ("CHAT", "S", "send the next queued message now"),
-    ("CHAT", "D", "take back the last queued message"),
+    (
+        "CHAT",
+        "D  Y",
+        "take back / edit the last queued message (↑ in an empty box too, or after a stop the stopped one)",
+    ),
     ("CHAT", "B", "details: what the bot does in the background"),
-    ("CHAT", "X", "stop the one item in the background"),
+    ("CHAT", "X", "stop the one task in the background"),
     ("CHAT", ">", "show / hide the working turn's steps (thinking details on)"),
     ("CHAT", "o", "last turn's steps"),
     ("CHAT", "c", "copy the last reply"),
     ("CHAT", "C", "open connection / login request"),
-    ("CHAT", "F", "try a failed routine run again"),
+    ("CHAT", "F", "try a failed routine run again, or continue a stopped bot chain"),
     ("CHAT", "r", "reply to a message"),
     ("CHAT", "v", "pick a message"),
     ("CHAT", "j k  ↵", "picking: move / reply"),
@@ -46,9 +52,13 @@ const HELP: [(&str, &str, &str); 82] = [
     ("CHAT", "f", "picking: save its files or artifact"),
     ("CHAT", "o", "picking an artifact: open it in the browser"),
     ("CHAT", "o", "picking: show a summary, handoff or note change"),
+    ("CHAT", "q", "picking a quote: show the quoted message"),
+    ("CHAT", "z", "picking your message: rewind the chat to it"),
     ("CHAT", "e K", "picking a handoff: edit / keep the chat"),
     ("CHAT", "A", "picking a failure: add a fallback agent"),
     ("CHAT", "↵", "picking a bot message: open its conversation"),
+    ("CHAT", "p", "in a conversation: the bot's private chat"),
+    ("CHAT", "↵", "picking a plan's notice: open the plan thread"),
     ("CHAT", "/  ^f", "find in the chat: ↵ ↓ next · ↑ previous · esc closes"),
     ("CHAT", "esc", "cancel the reply"),
     ("TYPE", "↵", "send"),
@@ -59,7 +69,7 @@ const HELP: [(&str, &str, &str); 82] = [
     ("TYPE", "alt b / f", "word left / right"),
     ("TYPE", "^w ^u", "delete word / line"),
     ("TYPE", "@name", "group: ask just that bot"),
-    ("TYPE", "/", "commands: /fast, /servers, skills"),
+    ("TYPE", "/", "commands: /servers, /side, /plan, skills"),
     ("BOTS", "n", "new bot"),
     ("BOTS", "m", "new group chat"),
     ("BOTS", "e", "settings, or edit a group"),
@@ -70,14 +80,21 @@ const HELP: [(&str, &str, &str); 82] = [
     ("BOTS", "J K", "move bot down / up"),
     ("BOTS", "w", "move to section"),
     ("BOTS", "W", "rename / remove section"),
-    ("BOTS", WORK_KEY, "work: every bot's items"),
+    ("BOTS", WORK_KEY, "work: every bot's tasks"),
     ("BOTS", "z", "fold / unfold section"),
+    ("BOTS", "H", "unhide, in the Hidden section"),
     ("BOTS", "M", "memory"),
+    ("BOTS", "^k session", "new session: fresh agent context; the chat stays"),
     ("BOTS", "R", "details: threads, event box, routines, recent"),
-    ("BOTS", "↵ X", "details, on an item: its transcript / stop"),
-    ("BOTS", "F C D A", "details, on an item: first / cut in / drop / try again"),
-    ("BOTS", "b", "settings, on Agent: switch back to the bot's own agent"),
-    ("BOTS", "O", "computer: where it runs, use the computer"),
+    ("BOTS", "f", "workflows"),
+    ("BOTS", "↵ X", "details, on a task: its thread / stop"),
+    ("BOTS", "F C D A", "details, on a task: first / cut in / drop / try again"),
+    ("BOTS", "i S D", "a task's thread: write to it / send now / take back"),
+    ("BOTS", "tab ↵", "a task's thread: pick what it put in the chat / show it there"),
+    ("BOTS", "b F", "on a fallback: switch back; a pinned thread: follow the bot"),
+    ("BOTS", "P ← →", "a plan thread: its plan / older and newer versions"),
+    ("BOTS", "l ↵", "a thread's links (plan, working threads): pick one / open it"),
+    ("BOTS", "O", "computer: where it runs, use the computer, other computers"),
     ("BOTS", "L", "library: artifacts and files; open, save, rename"),
     ("BOTS", "⇧← ⇧→", "between details, computer, library, memory and settings"),
     ("BOTS", "A", "extensions, sign-in"),
@@ -98,11 +115,11 @@ const HELP: [(&str, &str, &str); 82] = [
     ("MOUSE", "wheel", "scroll under pointer"),
 ];
 
-/// The keys; `work`: some bot has a live or waiting item, so `E` has a page to open.
+/// The keys; `work`: some bot has a live or waiting task or an open plan, so `E` has a page to open.
 pub(super) fn help(buf: &mut Buffer, area: Rect, filter: &Editor, work: bool) {
     let t = theme();
-    // Two columns fit everything from 42 rows up; shorter windows get a third.
-    let r = centered(area, if area.height >= 42 { 80 } else { 120 }, 40);
+    // Two columns fit everything from 43 rows up; shorter windows get a third.
+    let r = centered(area, if area.height >= 43 { 80 } else { 120 }, 41);
     let inner = frame_box(buf, r, t.text, t.panel, Some((tr("Keys").as_ref(), t.text)));
     field_line(buf, inner, inner.y, filter, "filter actions and keys", true);
     let q = filter.text.to_lowercase();
@@ -137,7 +154,8 @@ pub(super) fn help(buf: &mut Buffer, area: Rect, filter: &Editor, work: bool) {
             section = sec;
         }
         put(buf, x, y, 11, k, t.bold.patch(t.panel));
-        put(buf, x + 12, y, col_w.saturating_sub(13), d, t.secondary.patch(t.panel));
+        let label = tr(d);
+        put(buf, x + 12, y, col_w.saturating_sub(13), label.as_ref(), t.secondary.patch(t.panel));
         y += 1;
         shown += 1;
     }

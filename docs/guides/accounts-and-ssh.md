@@ -1,6 +1,6 @@
 # Accounts, device approval and SSH
 
-The iOS app uses the official ClerkKit SDK (1.5.6). The desktop app talks to Clerk's
+The iOS app uses the official ClerkKit SDK (1.8.1). The desktop app talks to Clerk's
 Frontend API directly, the way ClerkKit does on native apps (`apps/desktop/src/main/account.ts`):
 a device token kept encrypted with Electron `safeStorage`, OAuth in the system browser.
 
@@ -32,7 +32,7 @@ Confirm Apple, Google and GitHub sign-in, Native API and the native app registra
 
 ### GitHub sign-in
 
-**Continue with GitHub** sits under Google on every sign-in surface (welcome, account menu, custom icon dialog; desktop Settings → General → Account). It is Clerk's built-in GitHub connection, run like Google: `oauth_github` through the system browser on the desktop, `clerk.auth.signInWithOAuth(provider: .github)` on iOS, `OAuthProvider.GITHUB` on Android. GitHub gives Clerk the account's verified email, so nothing in `cloud/` changes. The development instance can use Clerk's shared credentials; production needs a GitHub OAuth App (GitHub → Settings → Developer settings → OAuth Apps) whose callback URL is the one Clerk shows under SSO connections → GitHub → Use custom credentials, with its Client ID and secret pasted there. Enable it in production before a release with the button ships.
+**Continue with GitHub** sits under Google on every sign-in surface (welcome, the phones' account sheet, custom icon dialog; desktop Settings → General → Account). It is Clerk's built-in GitHub connection, run like Google: `oauth_github` through the system browser on the desktop, `clerk.auth.signInWithOAuth(provider: .github)` on iOS, `OAuthProvider.GITHUB` on Android. GitHub gives Clerk the account's verified email, so nothing in `cloud/` changes. The development instance can use Clerk's shared credentials; production needs a GitHub OAuth App (GitHub → Settings → Developer settings → OAuth Apps) whose callback URL is the one Clerk shows under SSO connections → GitHub → Use custom credentials, with its Client ID and secret pasted there. Enable it in production before a release with the button ships.
 
 ### Desktop Sign in with Apple
 
@@ -116,7 +116,15 @@ from it. With computers in the account, the first page lists them (**Ask for acc
 is requested until the tap, since the user may be here to set up another computer) next to
 **Pair a new computer**, which leads to the install page. With none, or only older copies, setup
 goes straight to the install page. That page has a button that copies the website's link,
-to open on the computer. A computer that joins the account meanwhile brings up the first page the next
+to open on the computer. Signed in, while Codync Cloud is open to the account, both pages also offer
+**Start a cloud computer** (first run only, not the pairing sheet from Computers): once one is created, a wait page
+(`CloudStartView`) replaces the setup pages, preparing → connecting → the tabs once it's reached; it fails → its
+message. While connecting, the page asks the account again every 5 s (`reachCloudComputer`), so a lookup or an access
+request the network lost doesn't leave it waiting: a cloud computer the account lists as asked while the phone holds no
+request for it is asked again, and such a request fails without a dialog. **Back** in any stage returns to the pages
+and stops waiting for that one, **Skip** finishes setup. A cloud
+computer of the account still preparing, made on another device too, also leads there
+([Codync Cloud](../plans/codync-cloud.md)). A computer that joins the account meanwhile brings up the first page the next
 time the app is opened, unless the user already chose to pair or moved on to scanning. Only
 reaching a computer or **Skip** finishes setup. The first page and the scan step always offer
 **Skip**. Skipping finishes onboarding and opens the main
@@ -125,16 +133,16 @@ offers **Computers** to pair later. Skipping while adding a computer from settin
 only closes that pairing sheet. It does not grant access to a computer or change
 the account approval flow. **Start over** resets the onboarding choice.
 
-The desktop app's menu bar **Settings → Reset all data…** (confirmed in the window) is
+The desktop app's menu bar **Settings → Reset all data…**, or **Reset everything** under Reset on the Computers page (both asked twice in the window), is
 the computer's start over: it removes this computer from the account, revokes every
-paired device, signs out, uninstalls the host, deletes its data folder and the app's
+paired device, signs out, uninstalls the host, removes the Codync Screen helper (macOS), deletes its data folder and the app's
 settings, and relaunches into the welcome screen. The host comes back with a new
 identity, so phones see the old computer as **No access** (if they were connected),
 and phones and the desktop app see it as an older copy once the new one is reachable
 (offline, named like a computer they use or see online, and last seen before that one
 joined the account) and offer to remove it; pair again or ask for access to reach the new one.
 
-On the computer, open Codync in the menu bar and choose **Pair iPhone…**, then scan the
+On the computer, open Codync in the menu bar and choose **Pair phone…**, then scan the
 code on the phone (or paste its `codync://pair` link, or type the short code
 `codync-host pair` prints). The phone sends a device certificate from the cloud with
 `pair`, and the host checks it offline: a computer in an account lets in phones of that
@@ -148,9 +156,9 @@ Clerk user ID on both devices.
 
 On 2026-09-30, the production dashboard confirmed a successful Apple registration
 with a private relay address. The subsequent native `/v1/devices` and
-`/v1/computers` requests failed with 401 because the Worker's `CLERK_SECRET_KEY`
+`/v1/computers` requests failed with 401 because the Cloudflare Worker's `CLERK_SECRET_KEY`
 contained the dashboard's abbreviated value. The complete key was verified
-against production JWKS and stored in the Worker. Relaunching the Release build
+against production JWKS and stored in the Cloudflare Worker. Relaunching the Release build
 on the physical iPhone restored the Apple session, and both endpoints returned
 200 without warnings. The cloud API regression tests
 cover native device registration and computer listing with both an absent email
@@ -164,11 +172,11 @@ uses the SDK's system browser authentication session. Clerk handles new-user
 transfer, callback validation, session restoration and Keychain storage.
 Incomplete sign-in/sign-up results are reported explicitly; additional MFA or
 required profile fields need a separate continuation UI if enabled later. Browser cancellation is silent;
-network failures leave the user in the custom account menu with a retryable
+network failures leave the user where they signed in with a retryable
 error. Log out calls Clerk's sign-out API. The desktop app follows the same
 flow over the Frontend API (`apps/desktop/src/main/account.ts`).
 
-The custom account menu displays the authenticated email and avatar when
+The account's avatar (the phones' account button, the bottom of the desktop's rail) and its email (the account sheet, the desktop's Settings › General) show when
 available. `AccountSession.sessionToken()` (desktop: `AccountService.sessionToken()`, used by `cloud.ts`)
 hands the session JWT to the Codync cloud client. A Clerk session never authorizes a computer by itself: each
 computer approves each device after comparing a 6-digit code
@@ -178,8 +186,7 @@ computer approves each device after comparing a 6-digit code
 
 - Build the iOS scheme after `xcodegen generate --spec apps/project.yml`, and run the
   desktop app with `npm run dev` in `apps/desktop/`.
-- Open the account menu from either sidebar layout; test arrows, Return, Escape
-  and clicking outside the panel.
+- Open Settings from the avatar at the bottom of the desktop's rail, and the account sheet on the phones.
 - Sign in with Apple, Google and GitHub test users, verify the avatar/email, restart the app and
   verify session restoration, then log out and verify the anonymous state.
 - Cancel the browser flow and verify no error; retry with networking unavailable
@@ -195,8 +202,8 @@ References:
 ## iOS account switching
 
 The iOS app now uses the same ClerkKit dependency and shared AccountSession.
-Its top-left button opens Accounts. Settings, the tab to the right of State,
-holds the phone's own settings. Manage computers opens Computer management,
+Its top-left button opens Accounts. Settings, the tab to the right of Workflows,
+holds the phone's own settings, including Show status. Manage computers opens Computer management,
 which holds each computer's settings. The iOS native application must be registered in the same Clerk
 instance with bundle ID `com.pokai.Codync.ios` and its own callback
 `com.pokai.Codync.ios://callback`. The iOS public configuration is in
@@ -274,12 +281,51 @@ A changed host key or a different computer ID blocks the connection. Sign-in is 
 ssh-agent only (`BatchMode`: nothing prompts for a password or passphrase); a refused key
 stops with a message instead of retrying. The remote command searches Homebrew,
 `~/.local/bin` and the Mac app bundle for `codync-host` too, since `sh -l` doesn't read
-`~/.zprofile`. At launch the app removes tunnels a crashed or force-quit copy left behind.
+`~/.zprofile`.
+
+A computer that doesn't answer is offline, never "not installed". ssh's `ConnectTimeout` covers only the TCP
+connect, so a computer that sleeps or drops off the network mid sign-in hangs ssh until `run` kills it (30 s, status
+-1): that, ssh's own 255 and an empty host-key scan retry with backoff (1 s doubling to 30 s, jittered; the user's
+*Connect*, or *Reconnect* on the computer's heading, starts over at once). Only a session that ran and found no host (exit 127, or 0 with no identity) means
+*not installed* (`readInfo` in `main/ssh-parse.ts`), and only for a computer that never connected: one whose
+`computerId` is remembered keeps retrying (`hostMissing`: "codync-host on {name} isn't answering", which names
+`codync-host install` for a host that was really removed), since a host mid-update or a computer still waking looks
+the same. While its tunnel reconnects (connecting or retrying), a remembered computer stays in the window's list with
+its bots, as **Offline** (`sshComputers` in `shared/ssh-startup.ts`; its store reads an `AwayTransport` and restarts
+its stream when the tunnel is back); Disconnect, Remove or a stop that needs the user (failed, confirm host key) takes
+it out, back to a pending row with its reason (`sshPending`). A second profile of the same computer never replaces
+the one whose tunnel is up. `ssh_connect_problem`
+(`unreachable`, `host_missing`, `not_installed`) is sent once per change of reason.
+
+At launch the app removes tunnels a crashed or force-quit copy left behind.
 Unix uses `pkill` with this app's exact data directory and `ssh_known_hosts` path,
 so development sandboxes stay separate. Windows inspects native OpenSSH
 processes and terminates only tunnels whose executable and quoted known-hosts
 path match this app. It uses Windows' OpenSSH Client feature and the device's
 existing SSH config and agent.
+
+Every connection that signs in (the probe, the identity command, the install steps and the tunnel) puts the
+post-quantum key exchanges the local ssh has ahead of the host's `ssh -G`-resolved `KexAlgorithms` (`^` and only
+those when nothing was resolved): `mlkem768x25519-sha256` (OpenSSH 9.9+), then `sntrup761x25519-sha512@openssh.com`
+(8.5+). `ssh -Q kex` says which it has, asked once per run of the app and again when it didn't answer (`signInKex` in
+`ssh-process.ts`); a name it doesn't list is left out, since ssh refuses to start with one it doesn't know. The client's
+order decides the key exchange, and not every ssh puts these first by itself: macOS' `/etc/ssh/crypto.conf` starts with
+classical `ecdh-sha2-nistp256`, and OpenSSH 8.9 (Ubuntu 22.04) with classical `curve25519-sha256`. Carrying the
+host's resolved list behind them keeps any legacy algorithm the user's `~/.ssh/config` enabled for an older server, and
+a server without either gets the next exchange both sides have. An ssh with neither, as Windows' built-in one, keeps
+its own order. `ssh_kex_gap` reports a sign-in that named none.
+
+The remote shell decides the command lines. Before asking for the identity, the app sends one probe,
+`echo %OS% $env:OS`, that `cmd.exe`, PowerShell and a POSIX shell all accept and answer differently
+(`remoteShell` in `main/ssh-command.ts`), and keeps the answer per profile (`main/ssh-shells.ts`) until the
+profile is edited or the identity command fails, so a changed default shell is probed again.
+A Mac or Linux computer gets `sh -lc 'codync-host info …'`. A Windows computer (OpenSSH Server: `cmd.exe`
+by default, PowerShell when the admin changed it) gets the same `codync-host info --json --port N` with
+`%LOCALAPPDATA%\Programs\codync-desktop\resources` appended to its PATH, because the desktop app's
+installer puts `codync-host.exe` there but not on PATH; a missing host exits 127 there too. The tunnel runs no
+remote command, so it is the same `-L` forward everywhere. Codync has no installer to run over SSH on
+Windows (the host ships inside the desktop app), so its card says to install the Codync app there and open
+it once, instead of *Install*.
 
 A computer without the host shows *Install* on its card (production app only; there is no
 released development host): two SSH commands from `main/ssh-command.ts`, the released

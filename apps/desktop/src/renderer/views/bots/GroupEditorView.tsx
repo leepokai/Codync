@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { Limit } from '@shared/limits'
 import { isGroup, type Bot } from '@shared/models'
 import { BotAvatar, GroupAvatar } from '../../components/Avatar'
 import { IconButton, Spinner } from '../../components/Controls'
@@ -8,9 +9,11 @@ import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useStore } from '../../store/context'
 import { errorText } from './drafts'
+import { GroupLimitsSection } from './Limits'
 import { AutoTextArea } from './parts'
 import './bots.css'
 import { useTr } from '../../lib/use-language'
+import { fill } from '@shared/fill'
 
 
 /**
@@ -29,6 +32,8 @@ export function GroupEditorView({ group }: { group: Bot }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<Bot | null>(null)
+  // Only the limits changed here: the host keeps the others as they are.
+  const [limits, setLimits] = useState<Record<string, Limit> | undefined>(undefined)
 
   const picked = members.map((id) => store.bots.get(id)).filter((b): b is Bot => !!b)
   // Bots that can still join, filtered by the search.
@@ -48,7 +53,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
     setSaving(true)
     setError(null)
     store
-      .updateGroup({ id: group.id, kind: 'group', name: name.trim() || defaultName, description: about.trim(), members, pinned: current?.pinned })
+      .updateGroup({ id: group.id, kind: 'group', name: name.trim() || defaultName, description: about.trim(), members, pinned: current?.pinned, limits })
       .then(dismiss)
       .catch((e: unknown) => setError(errorText(e)))
       .finally(() => setSaving(false))
@@ -57,15 +62,15 @@ export function GroupEditorView({ group }: { group: Bot }) {
   return (
     <SheetPage>
       <ModalHeader icon="person.2" title={tr(`Group chat`)} trailing={saving ? <Spinner /> : <IconButton title="Save" icon="checkmark" disabled={!canSave} onClick={save} />} />
-      <div className="group-scroll">
+      <div className="group-scroll scroll-edges">
         <div className="group-form">
           <div className="group-identity">
             <GroupAvatar members={picked} size={84} />
-            <input className="group-name" value={name} placeholder={defaultName} aria-label="Name" onChange={(e) => setName(e.target.value)} />
+            <input className="group-name" value={name} placeholder={defaultName} aria-label={tr('Name')} onChange={(e) => setName(e.target.value)} />
             <AutoTextArea className="group-about" value={about} placeholder="What this group works on" minRows={1} maxRows={4} onChange={setAbout} />
           </div>
           <VStack>
-            <div className="group-section-title">Members</div>
+            <div className="group-section-title">{tr('Members')}</div>
             {picked.map((bot) => (
               <div key={bot.id} className="member-row fade-in">
                 <BotAvatar bot={bot} size={32} animated={false} />
@@ -79,7 +84,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
                   className="field-box fade-in group-search"
                   autoFocus
                   value={query}
-                  placeholder="Search bots"
+                  placeholder={tr('Search bots')}
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.nativeEvent.isComposing && candidates[0]) toggle(candidates[0].id)
@@ -104,10 +109,11 @@ export function GroupEditorView({ group }: { group: Bot }) {
             ) : null}
             <Text as="div" size="caption" tone="tertiary" className="group-note">{tr(`Everyone answers in turn unless you @mention someone.`)}</Text>
           </VStack>
+          {current ? <GroupLimitsSection limits={limits} saved={current} set={(key, limit) => setLimits((l) => ({ ...l, [key]: limit }))} /> : null}
           {error ? <Text size="footnote" tone="danger" className="fade-in">{error}</Text> : null}
           {current ? (
             <button className="press group-delete" onClick={() => setConfirmDelete(current)}>
-              Delete group chat
+              {tr('Delete group chat')}
             </button>
           ) : null}
         </div>
@@ -124,7 +130,7 @@ function DeleteBotDialog({ bot, onClose, onDeleted }: { bot: Bot | null; onClose
   return (
     <Dialog
       open={bot !== null}
-      title={`Delete ${bot?.name ?? 'bot'}?`}
+      title={fill(tr('Delete {name}?'), { name: bot?.name ?? 'bot' })}
       message={tr(bot && isGroup(bot) ? 'Its bots and their own chats stay.' : 'Files it changed on your computer stay as they are.')}
       actions={[
         {

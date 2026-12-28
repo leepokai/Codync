@@ -1,11 +1,13 @@
 //! Quote replies: a message the user sends in answer to an earlier one of the same chat (theirs or a bot's).
 //! `send` stores the answered message as the new one's `replyTo`; the agent reads it as a note before the text.
+//! A bot quotes the same way, with `reply_to` on `send_message` and `send_file` (`chat::outbox`).
 //! A reply can answer one part of the message, the text the user selected in it: the quote is then that part.
 
-use crate::agent::acp;
 use crate::hub::Hub;
+use crate::prompt::{Element, Tag};
 use crate::store::{EntryKind, Store, message_text};
 use anyhow::{Result, anyhow, ensure};
+use codync_agent::acp;
 use serde_json::{Value, json};
 
 /// How much of the answered message's text the reply keeps.
@@ -18,12 +20,14 @@ const PART_BYTES: usize = 4000;
 /// that message, the quote is that part (`part: true`). The part is taken as sent: it comes from the user's own app, and
 /// what they select in the rendered message isn't a substring of its Markdown source.
 pub fn quote(store: &Store, chat: &str, id: &str, part: Option<&str>) -> Result<Value> {
-    let e = store.entry(id).filter(|e| e.bot_id == chat).ok_or_else(|| anyhow!("unknown message"))?;
+    let e = store
+        .entry(id)
+        .filter(|e| e.bot_id == chat || artifact_card_for(store, e, chat))
+        .ok_or_else(|| anyhow!("unknown message"))?;
     let user = e.kind == EntryKind::User.as_str();
     ensure!(e.is_message(), "only messages take replies");
     let author = if user { "user" } else { e.data["author"].as_str().unwrap_or(chat) };
-    let mut quote =
-        json!({"id": e.id, "author": author, "text": acp::truncate(message_text(&e.data).trim(), QUOTE_BYTES)});
+    let mut quote = quote_of(&e.id, author, message_text(&e.data).trim());
     if let Some(artifact) = e.data["artifact"]["id"].as_str() {
         // Quoted under the artifact's current title: the card's text keeps the one it was published with.
         if let Some(current) = crate::chat::artifacts::get(store, author, artifact) {
@@ -37,11 +41,36 @@ pub fn quote(store: &Store, chat: &str, id: &str, part: Option<&str>) -> Result<
     Ok(quote)
 }
 
-/// The note `me` reads before a reply's text: `[Codync: this replies to your message: "…"]` (`… to this part of your
-/// message: "…"]` when the user selected a part), or for its own artifact's
-/// card, where that artifact is (`artifacts::note`). Coming from Codync, it stands even when the quoted message is no longer
-/// in the agent's session.
-pub fn note(hub: &Hub, me: &str, reply: &Value) -> Option<String> {
+/// Whether `e` is an artifact card that a message in `chat` may be about though it's in another chat: its bot's
+/// artifact is the bot's wherever its card went, so its own chat, the groups it is in and a group that holds a card of
+/// that artifact (from a member since gone) reply to it from where the user opened it (the viewer's message box).
+fn artifact_card_for(store: &Store, e: &crate::store::Entry, chat: &str) -> bool {
+    let (Some(artifact), Some(author)) = (e.data["artifact"]["id"].as_str(), e.data["author"].as_str()) else {
+        return false;
+    };
+    author == chat
+        || crate::chat::group::chats::has_member(store, chat, author)
+        || (crate::chat::group::chats::group(store, chat).is_some() && store.has_artifact_card(chat, artifact))
+}
+
+/// A `replyTo` quoting `text` of message `id` by `author`, as long as a quote keeps.
+pub fn quote_of(id: &str, author: &str, text: &str) -> Value {
+    json!({"id": id, "author": author, "text": acp::truncate(text, QUOTE_BYTES)})
+}
+
+/// A bot message's `data` with the message it quotes (`reply_to`, a `quote`), if any, as its `replyTo`.
+pub fn with_quote(mut data: Value, quote: Option<Value>) -> Value {
+    if let Some(quote) = quote {
+        data["replyTo"] = quote;
+    }
+    data
+}
+
+/// The note `me` reads before a reply's text: a `<replying_to>` saying whose message it quotes ("This replies to your
+/// message:", "… to this part of your message:" when the user selected a part) and the quote, or for its own
+/// artifact's card, where that artifact is (`artifacts::note`). Coming from Codync, it stands even when the quoted
+/// message is no longer in the agent's session.
+pub fn note(hub: &Hub, me: &str, reply: &Value) -> Option<Element> {
     if reply["author"] == me
         && let Some(note) =
             reply["artifact"].as_str().and_then(|artifact| crate::chat::artifacts::note(&hub.store, me, artifact))
@@ -55,7 +84,8 @@ pub fn note(hub: &Hub, me: &str, reply: &Value) -> Option<String> {
         author => format!("{}'s message", hub.bot_name(author)),
     };
     let part = if reply["part"] == true { "this part of " } else { "" };
-    Some(format!("[Codync: this replies to {part}{whose}: \"{text}\"]"))
+    // A bot's name is the user's to choose: the sentence goes in as outside words.
+    Some(Element::new(Tag::ReplyingTo).data(&format!("This replies to {part}{whose}:")).data(&text))
 }
 
 #[cfg(test)]
@@ -85,6 +115,37 @@ mod tests {
         assert_eq!(quote(&store, "b", &files.id, None).unwrap()["author"], "user");
         assert!(quote(&store, "b", &narration.id, None).is_err(), "the trace isn't in the chat");
         assert!(quote(&store, "other", &reply.id, None).is_err(), "another chat's message");
+    }
+
+    #[test]
+    fn an_artifact_card_is_quoted_from_any_chat_its_bot_is_in() {
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let group: crate::store::BotConfig = serde_json::from_value(
+            json!({"id": "g", "name": "Crew", "kind": "group", "members": ["b"], "backend": "claude", "cwd": "/tmp"}),
+        )
+        .unwrap();
+        store.save_bot(&group).unwrap();
+        let card = json!({"text": "Artifact: Plan", "final": true, "author": "b", "artifact": {"id": "a1"}});
+        let in_room = store.insert_entry(&Lane::main("g"), EntryKind::Agent, 1, &card).unwrap();
+        let in_chat = store.insert_entry(&Lane::main("b"), EntryKind::Agent, 1, &card).unwrap();
+        assert_eq!(
+            quote(&store, "b", &in_room.id, None).unwrap()["artifact"],
+            "a1",
+            "the bot's chat, about its room card"
+        );
+        assert_eq!(quote(&store, "g", &in_chat.id, None).unwrap()["artifact"], "a1", "its group, about its own chat's");
+        assert!(quote(&store, "other", &in_room.id, None).is_err(), "a chat the bot isn't in");
+        let left: crate::store::BotConfig = serde_json::from_value(
+            json!({"id": "g2", "name": "Old", "kind": "group", "members": [], "backend": "claude", "cwd": "/tmp"}),
+        )
+        .unwrap();
+        store.save_bot(&left).unwrap();
+        assert!(quote(&store, "g2", &in_chat.id, None).is_err(), "a group the bot left, without its card");
+        store.insert_entry(&Lane::main("g2"), EntryKind::Agent, 1, &card).unwrap();
+        assert_eq!(quote(&store, "g2", &in_chat.id, None).unwrap()["artifact"], "a1", "a group holding its older card");
+        let reply = json!({"text": "Plan ready", "final": true, "author": "b"});
+        let message = store.insert_entry(&Lane::main("g"), EntryKind::Agent, 1, &reply).unwrap();
+        assert!(quote(&store, "b", &message.id, None).is_err(), "only artifact cards cross chats");
     }
 
     #[test]

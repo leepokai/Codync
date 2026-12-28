@@ -1,0 +1,47 @@
+# Opening a bot's artifact on the phones: the card in the chat opens the viewer, which reads the HTML from the host chunk
+# by chunk and shows the page (its heading, inside the web view, besides the viewer's title). The phone must already be
+# signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart
+# from `welcome`; the flow makes its own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags artifacts \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e ARTIFACT_AGENT="$PWD/host/tests/fixtures/artifact_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - artifacts
+onFlowComplete:
+  - runScript:
+      file: artifact.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: artifact.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- extendedWaitUntil:
+    visible: ${output.bot.name}
+    timeout: 30000
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "Artifact"
+    timeout: 30000
+- tapOn: "Artifact"
+# The viewer's title and the page's own heading: the second shows only once the HTML was read and decoded.
+- extendedWaitUntil:
+    visible:
+      text: "Weekly report"
+      index: 1
+    timeout: 30000
+- assertNotVisible: "Couldn't open the artifact"
+- takeScreenshot: artifact-open

@@ -9,7 +9,7 @@ public struct Computer: Codable, Hashable, Sendable, Identifiable {
     public var name: String
     /// Pinned host signing key: the QR's `sk`, or the account flow's key once its SAS matched.
     public var signKey: String
-    /// Pinned mailbox key: only from the QR's `bk` or the E2E `hello`; nil = no mailbox yet.
+    /// Pinned mailbox key, only from the E2E `hello`: see `mailboxKey`.
     public var boxKey: String?
     /// Direct candidates (`http://ip:port`), tried before the relay.
     public var urls: [String]
@@ -21,8 +21,8 @@ public struct Computer: Codable, Hashable, Sendable, Identifiable {
     public var color: String?
     /// How this device reaches the computer, picked per computer; nil = `.automatic`.
     public var route: ConnectionRoute?
-    /// Whether the computer sends push alerts to this device, picked per computer; nil = on.
-    public var notifications: Bool?
+    /// How much the computer notifies this device, picked per computer; nil = `.important`.
+    public var notificationLevel: NotificationLevel?
 
     public init(id: ComputerID, name: String, signKey: String, boxKey: String? = nil, urls: [String] = [],
                 cloud: URL? = nil, device: String? = nil, color: String? = nil) {
@@ -40,7 +40,13 @@ public struct Computer: Codable, Hashable, Sendable, Identifiable {
     public mutating func keepDevicePicks(from previous: Computer) {
         color = previous.color
         route = previous.route
-        notifications = previous.notifications
+        notificationLevel = previous.notificationLevel
+    }
+
+    /// The pinned X-Wing mailbox key (§3.3); nil = no mailbox yet. A key pinned before 2.58.1 is classical
+    /// X25519: not one, until the next `hello` pins the computer's X-Wing key over it.
+    public var mailboxKey: Data? {
+        boxKey.flatMap { Data(base64URL: $0) }.flatMap { $0.count == RelayCrypto.kemPublicCount ? $0 : nil }
     }
 
     /// `true` when `id` really is the computer ID of `signKey`.

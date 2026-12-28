@@ -5,11 +5,12 @@ Codync keeps your work on your computer. The phone and desktop apps are windows 
 - **Bots, conversations, routines and memory** are kept by the host in `~/.codync` on your computer. Your phone keeps a cache so the app opens quickly.
 - **Agents run with their own logins.** Claude Code, Codex and the other agents use the sign-ins you set up on the computer. Your prompts go from the agent to its provider, as they would without Codync.
 - **Secrets are encrypted.** Connector credentials, voice API keys and other keys you enter in Codync are stored encrypted on the computer. The encryption key is held by the system's credential store (Keychain on macOS, Secret Service on Linux, Credential Manager on Windows). They're never sent to Codync's cloud. Codync Cloud computers work differently: see [Codync Cloud](#codync-cloud) below.
-- **Usage limits are read on your computer,** and only for the agents your bots run and the ones you turn on in the Usage screen. An agent you don't use is never started, and its saved sign-in is never read. Claude Code uses its usage command and status line, and the Codex CLI a read-only current-account query; each account you added to either as a login profile is read the same way. oh-my-pi, Amp, Hermes Agent, Auggie, Kilo, Kiro, Kimi, OpenCode, Mistral Vibe and Junie report through their own command, a local database or an IDE file. GitHub Copilot (`account.getQuota`), Grok Build (`x.ai/billing`) and Antigravity (`/usage`, or its running app) are read by starting the agent's own server on your computer, which asks its provider with the agent's login; the host never handles that login. None of these starts a conversation or model turn. Cursor is the exception. It has no such report, so the host reads the sign-in Cursor saved and asks Cursor's dashboard service for unified-plan usage, or cursor.com for a legacy-plan summary. That token is not logged, and Codync does not call any other provider's API with an agent's login. To read Claude Code's limits, `codync-host install` routes its status line through `codync-host statusline`; a status line you already had keeps working and is restored when you uninstall.
+- **Usage limits are read on your computer,** and only for the agents your bots run and the ones you turn on in the Usage screen. An agent you don't use is never started, and its saved sign-in is never read. Claude Code uses its usage command and status line, and the Codex CLI a read-only current-account query; each account you added to either as a login profile is read the same way. oh-my-pi, Amp, Hermes Agent, Auggie, Kilo, Kiro, Kimi, OpenCode, Mistral Vibe and Junie report through their own command, a local database or an IDE file. GitHub Copilot (`account.getQuota`) and Grok Build (`x.ai/billing`) are read by starting the agent's own server on your computer, which asks its provider with the agent's login; the host never handles that login. Antigravity is read by its own `agy usage` command or the `/usage` command of its server, which ask Google with its login. For an Antigravity account you added as a login profile, the host copies that account's saved sign-in into a private folder in `~/.codync` for the moment `agy usage` runs, and deletes it right after; it doesn't read, log or send it. None of these starts a conversation or model turn. Cursor is the exception. It has no such report, so the host reads the sign-in Cursor saved and asks Cursor's dashboard service for unified-plan usage, or cursor.com for a legacy-plan summary. That token is not logged, and Codync does not call any other provider's API with an agent's login. To read Claude Code's limits, `codync-host install` routes its status line through `codync-host statusline`; a status line you already had keeps working and is restored when you uninstall.
+- **Other computers' bots leave a record.** When you let a bot from one of your computers work on another ([other computers](/docs/other-computers)), the computer it works on keeps what each grant was used for (time, computer, bot, file or command, outcome) for 30 days. It isn't sent anywhere. Files and screenshots the bot reads there travel to its home computer over your network's encrypted connection, and reach the agent's provider like anything else the agent reads.
 
 ## Codync Cloud
 
-If you start a [cloud computer](/docs/codync-cloud), your bots, conversations, agent sign-ins and code live on a machine in your own account with the provider (Boat or InstaBox), not on your computer.
+If you start a [cloud computer](/docs/codync-cloud), your bots, conversations, agent sign-ins and code live on a machine in your own account with the provider (Boat, InstaBox or E2B), not on your computer.
 
 - **Your provider key** is kept by Codync's account service, encrypted, and shown back only by its last four characters. The service opens it to create your cloud computers, put them to sleep, wake them, back them up and delete them. A Boat key reaches only its `codync` environment; an InstaBox key reaches every machine in its workspace and can run commands on them.
 - **The cloud computer's vault key**, which unlocks the secrets you save there, is kept by the same service, encrypted. With the access above, whoever controls that service could open those secrets.
@@ -29,13 +30,14 @@ If you point a computer at [a relay you run yourself](/docs/remote-access#your-o
 - that your computer is registered, with its name, platform, device type, Codync version and public keys;
 - when your computer and your devices connect, how often, and how much data passes;
 - messages you send from the iPhone while the computer is offline, which wait there, encrypted, for up to 24 hours until the computer picks them up;
-- your account's email address, the names and platforms of your signed-in devices, and which of them may use which computer. Sign-in itself is handled by Clerk, the sign-in service Codync uses. You can delete your account in the apps; see [Deleting your account](/docs/remote-access#deleting-your-account).
+- your account's email address, the names and platforms of your signed-in devices, and which of them may use which computer;
+- for each cloud assistant app you connect (ChatGPT, Claude, …), its sign-in client, the address and name Codync gives it, the domain it comes from and when it last called, never what it asks or reads. The addresses it gave up (renamed or forgotten) stay with your account until you delete it, so no other app is ever given them. Sign-in itself is handled by Clerk, the sign-in service Codync uses. You can delete your account in the apps; see [Deleting your account](/docs/remote-access#deleting-your-account).
 
 The relay can't add a device to your computer. A new device needs either a pairing code shown on the computer or your approval there. The one exception is the setting **Skip the 6-digit check**, which lets any device signed in to your account in without that check.
 
 **Public routine webhooks are the exception to end-to-end encryption.** A service that calls a routine's public URL sends its data to the relay over HTTPS. The relay can read it and keeps the routine's key to check signatures. If you don't want that, use the routine's local URL instead.
 
-**Cloud assistants are the other exception.** If you turn them on at a computer and add the Codync connector to ChatGPT, Claude or another assistant, the assistant's requests to your bots and the bots' replies pass through the relay over HTTPS, and the relay can read them (it doesn't store them). They're off until you turn them on at the computer, and the relay passes on only requests from your own account. See [Cloud assistants](/docs/cloud-assistants).
+**Cloud assistants are the other exception.** If you turn them on at a computer and add the Codync connector to ChatGPT, Claude or another assistant, the assistant's requests to your bots and the bots' replies pass through the relay over HTTPS, and the relay can read them (it doesn't store them). They also pass on what the assistant reads of your routines (their instructions and recent runs) and the list of your workflows, and, the threads it starts, step by step (its level in MCP access is Auto by default; Read only keeps it from starting any). They're off until you turn them on at the computer, and the relay passes on only requests from your own account. Letters for an assistant (bots' replies, and what your bots and coding agents write to it) wait on that computer's disk, up to 100 per assistant and unread ones for 30 days, until the assistant reads them through the relay. See [Cloud assistants](/docs/cloud-assistants). Coding agents and other apps on your computer that you give [MCP access](/docs/mcp-access) talk to Codync on the computer itself.
 
 **Remote screen** sessions are encrypted between your phone or desktop app and the computer you're viewing. When there's no direct path, the video goes through a Cloudflare relay that can't see what's on your screen. The desktop app uses that relay only for computers in your account (a cloud computer, for one); a computer it reaches over SSH always connects directly.
 
@@ -45,14 +47,14 @@ The relay can't add a device to your computer. A new device needs either a pairi
 
 ## Push notifications
 
-On the iPhone, a bot can notify you when it needs you, when it's done, or when it failed. Your computer encrypts each notification's text (the bot's name and a short preview) to a key that only your iPhone holds. Codync's push service, a separate Cloudflare Worker, forwards it to Apple's push service with only a generic text such as "Your task is complete. Open Codync to read the result." Your iPhone decrypts the real text on the device. If it can't (for example before you first unlock the phone after a restart), you see the generic text.
+On the iPhone, a bot can notify you when it needs you, when it's done, or when it failed. Your computer encrypts each notification's text (the bot's name and a short preview) to a post-quantum key that only your iPhone holds. Codync's push service, a separate Cloudflare Worker, forwards it to Apple's push service with only a generic text such as "Your task is complete. Open Codync to read the result." Your iPhone decrypts the real text on the device. If it can't (for example before you first unlock the phone after a restart), you see the generic text.
 
 - The push service and Apple see the generic text, the encrypted text, and identifiers that say which computer and bot the alert is for (not their names).
 - Your phone's push token is wrapped in a ticket that only the push service can open. Your computer never sees the raw token. The push service doesn't store notifications.
 - Live Activities on the Lock Screen and in the Dynamic Island get only the bot's status from the computer, never message text.
 - No notification is sent while the iPhone app is connected to the computer. Muted and hidden bots don't notify.
 
-To turn notifications off on an iPhone, tap the connection status at the top of the Bots tab (such as **1 connected**), choose **Manage computers**, and turn off **Push notifications** on that computer. Each bot's settings have their own notification options.
+To turn notifications off on an iPhone, tap the filter button at the top right of the Bots tab, choose **Manage computers**, and set **Push notifications** to **Off** on that computer. Each bot's settings have their own notification options. See [Notifications](/docs/conversations#notifications).
 
 ## Voice
 
@@ -100,15 +102,15 @@ The info button next to the switch (**About usage analytics…** in the terminal
 
 Delete a bot to remove its conversation. To remove everything from a computer, see "Uninstalling" in [Updates](/docs/updates). On the iPhone, **Start over** on the **Settings** tab signs out and forgets every computer; your computers keep their bots and chats. Deleting the iPhone app removes its cache.
 
-## iPhone rating invitations
+## Rating invitations
 
-Codync may invite you to rate it when you've sent your fifth message from your iPhone. It
+Codync may invite you to rate it when you've sent your fifth message from your iPhone or Android phone. It
 does not ask when you open the app, and voice calls don't count.
-Invitations are at least 120 days apart, with at most two requests in a year. Apple decides
-whether to show its rating window. You can also choose **Rate on the App Store** on the
+Invitations are at least 120 days apart, with at most two requests in a year. Apple (on Android, Google Play) decides
+whether to show its rating window. You can also choose **Rate on the App Store** (on Android, **Rate on Google Play**) on the
 **Settings** tab at any time. **Report an issue** opens a separate feedback link,
 regardless of whether you choose to rate the app.
 
-The timing history stays on your iPhone. If **Share usage analytics** is on, Codync records
+The timing history stays on your phone. If **Share usage analytics** is on, Codync records
 requests and taps on the rating link, with the number of messages sent. It does not send
 conversation content or know whether you rated it.

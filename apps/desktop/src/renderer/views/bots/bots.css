@@ -63,12 +63,41 @@ textarea.field-box {
   background: var(--chip-on);
   box-shadow: var(--chip-shadow);
   white-space: nowrap;
+  margin-top: 6px;
 }
 .fallback-menu {
   flex: none;
   width: 28px;
   height: 28px;
+  margin-top: 2px;
   border-radius: var(--radius-s);
+}
+/* A fallback's number and menu (and its chip, above) line up with its picker's summary line (32px); its rest line under the picker. */
+.fallback-number {
+  height: 32px;
+}
+/* IconSlot stretches its child; the number sits on the summary's middle instead. */
+.fallback-number > * {
+  align-self: center;
+}
+.fallback-rest {
+  padding-left: 20px;
+}
+/* A row dragged to another place (with two or more): grabbed anywhere but its controls, lifted while held. */
+.fallback-row {
+  border-radius: var(--radius-m);
+  outline-offset: 2px;
+}
+.fallback-row.movable {
+  cursor: grab;
+  touch-action: none;
+}
+.fallback-row.held {
+  position: relative;
+  z-index: 1;
+  background: var(--sheet);
+  box-shadow: var(--shadow-m);
+  scale: 1.02;
 }
 
 .avatar-button {
@@ -340,4 +369,19 @@ button.member-row:hover {
 .workspace-pill {
   gap: 6px;
   color: var(--text);
+}
+/* A project's shared folders sheet: lined up with its title. */
+.shared-folders-body {
+  padding: 4px 20px 20px;
+}
+
+/* Project agent settings: a group's files sit under its title. */
+.project-file-row {
+  padding-left: 12px;
+}
+/* Threads at once: the number typed in under the Unlimited / Specific number choice. */
+.threads-input {
+  width: 64px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }

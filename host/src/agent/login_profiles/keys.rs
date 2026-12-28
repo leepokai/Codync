@@ -24,7 +24,7 @@ fn slot(id: &str) -> String {
 
 /// A variable the user may keep in a profile: a name of their own, never Codync's.
 fn offered(name: &str) -> bool {
-    crate::shell::is_env_name(name)
+    codync_agent::shell::is_env_name(name)
         && !name.starts_with("CODYNC_")
         && !name.starts_with("LC_")
         && !NOT_KEYS.contains(&name)
@@ -37,9 +37,25 @@ pub(super) fn env(store: &Store, id: &str) -> Result<(Vec<(String, String)>, Gra
     Ok((env, grants))
 }
 
+/// Profile `id`'s variable `name`, as saved.
+pub(super) fn value(store: &Store, id: &str, name: &str) -> Result<Option<String>> {
+    auth::slot_value(store, &slot(id), name)
+}
+
 /// Forgets profile `id`'s variables.
 pub(super) fn forget(store: &Store, id: &str) -> Result<()> {
     auth::forget_env(store, &slot(id))
+}
+
+/// After the vault's reset deleted every profile's variables: no API key profile lists them or counts as signed in.
+pub fn forget_all(store: &Store) -> Result<()> {
+    change(store, |profiles| {
+        for profile in profiles.iter_mut().filter(|p| p.kind == Kind::ApiKey) {
+            profile.vars.clear();
+            profile.account.signed_in = false;
+        }
+        Ok(())
+    })
 }
 
 /// The names of the login shell's variables the user can import, sorted.
@@ -50,7 +66,9 @@ pub async fn shell_names() -> Result<Vec<String>> {
 
 /// The login shell's variables, as a fresh terminal has them.
 async fn shell_env() -> Result<Vec<(String, String)>> {
-    tokio::task::spawn_blocking(crate::shell::user_env).await?.context("couldn't read your login shell's variables")
+    tokio::task::spawn_blocking(codync_agent::shell::user_env)
+        .await?
+        .context("couldn't read your login shell's variables")
 }
 
 /// Sets API key profile `id`'s variables: `typed` (name → value; an empty value removes it) and `import`, names
@@ -92,7 +110,7 @@ pub async fn set(store: &Store, id: &str, typed: &Map<String, Value>, import: &[
         Ok(profile.clone())
     })?;
     // New keys are a new sign-in: the prompt the old ones got refused no longer counts.
-    crate::agent::backends::clear_prompt_refused(id);
+    codync_agent::backends::clear_prompt_refused(id);
     Ok(profile)
 }
 

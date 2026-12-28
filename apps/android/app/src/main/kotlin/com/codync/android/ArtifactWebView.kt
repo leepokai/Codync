@@ -30,7 +30,7 @@ import androidx.compose.ui.viewinterop.AndroidView
     AndroidView({ view }, modifier, onRelease = ArtifactView::destroy, update = { it.show(html) })
 }
 
-@SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
+@SuppressLint("SetJavaScriptEnabled", "ViewConstructor") // An artifact is an HTML page that runs its own scripts; only built in code, never inflated from XML.
 private class ArtifactView(context: Context, id: String, interactive: Boolean, open: (String) -> Unit, gone: () -> Unit) : WebView(context) {
     private var shown: String? = null
     /** Never resolves: relative links go nowhere, and the artifact gets an origin to keep its storage under (as on iPhone). */
@@ -45,6 +45,10 @@ private class ArtifactView(context: Context, id: String, interactive: Boolean, o
         settings.setSupportMultipleWindows(false)
         isVerticalScrollBarEnabled = false
         isHorizontalScrollBarEnabled = false
+        // Under the viewer's blurred header the WebView is drawn twice, as itself and into the GlassStage's backdrop.
+        // Drawn straight, parts of the page stayed unpainted after a scroll; a software layer squeezed its text. In a
+        // hardware layer (one texture, drawn in both places) it paints whole.
+        if (interactive) setLayerType(LAYER_TYPE_HARDWARE, null)
         if (!interactive) importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

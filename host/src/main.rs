@@ -1,12 +1,16 @@
 //! `codync-host`: runs coding-agent bots over ACP and serves the Codync apps.
 
+mod access;
+mod actions;
 mod agent;
 mod analytics;
 mod analytics_cli;
 mod api;
+mod ask;
 mod background;
 mod chat;
 mod cloud_cli;
+mod command_words;
 mod compat;
 mod dev_servers;
 mod environment;
@@ -17,6 +21,7 @@ mod import;
 mod import_cli;
 mod keeper;
 mod local_api;
+mod logging;
 mod market;
 mod mcp;
 mod network;
@@ -24,18 +29,21 @@ mod network_cli;
 mod pair_cli;
 mod prompt;
 mod remote;
+mod remote_work;
 mod routines;
+mod sandbox;
 mod screen;
 mod send_cli;
 mod service;
-mod shell;
 mod store;
 mod tui;
 mod update;
 mod usage;
 mod voice;
+mod watchdog;
+mod workflows;
 
-use agent::backends;
+use codync_agent::{backends, shell};
 use local_api::local_call;
 use remote::identity;
 
@@ -56,6 +64,7 @@ pub trait LockExt<T> {
 }
 
 impl<T> LockExt<T> for Mutex<T> {
+    #[expect(clippy::disallowed_methods, reason = "the one place that locks a std mutex directly")]
     fn locked(&self) -> MutexGuard<'_, T> {
         self.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -79,6 +88,11 @@ pub fn http() -> &'static reqwest::Client {
 struct Cli {
     #[command(subcommand)]
     cmd: Option<Sub>,
+}
+
+/// Whether this version's command line takes `args` (what follows `codync-host`).
+fn takes_args<'a>(args: impl Iterator<Item = &'a str>) -> bool {
+    Cli::try_parse_from(std::iter::once("codync-host").chain(args)).is_ok()
 }
 
 #[derive(Subcommand)]
@@ -130,6 +144,8 @@ enum Sub {
     Network(network_cli::NetworkArgs),
     /// Import bots from another app's export file (`--skill` prints the skill that writes one in Grok Bot).
     Import(import_cli::ImportArgs),
+    /// Write this computer's bots and group chats to a file another computer's import reads.
+    Export(import_cli::ExportArgs),
     /// Install and start the host as a background service (launchd / systemd --user).
     Install {
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
@@ -143,6 +159,15 @@ enum Sub {
     Uninstall,
     /// Stop the background service, keeping its configuration and all data.
     Stop,
+    /// Whether the background service starts at login (macOS and Windows): the desktop app keeps it in step with
+    /// its Open at login. The service stays installed either way.
+    Login {
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+    },
+    /// The desktop app's full Quit: stop the host and its agents, and keep it from starting at login until the
+    /// app opens again (which installs the service again). Data and settings stay.
+    Quit,
     /// Update a standalone host, or inspect/configure its automatic updates.
     Update {
         #[arg(long, conflicts_with_all = ["status", "worker"])]
@@ -217,6 +242,13 @@ enum Sub {
     /// service there).
     #[command(hide = true)]
     Keeper,
+    /// Hold one agent's stdio so it outlives a host restart (`agent::shim`). The host spawns this itself.
+    #[command(hide = true, name = "agent-shim")]
+    AgentShim { socket: std::path::PathBuf },
+    /// Codync's own ACP adapter for Claude Code or Codex (`codync_agent::native`), started as `cli`. The host
+    /// starts this itself, as the agent of a bot on that harness.
+    #[command(hide = true, name = "agent-native")]
+    AgentNative { harness: String, cli: std::path::PathBuf },
     /// Built-in MCP servers that bots are started with (stdio).
     #[command(hide = true)]
     Mcp {
@@ -239,11 +271,34 @@ enum McpServer {
     Local {
         #[arg(long)]
         connector: String,
+        /// The bot whose chat hears when it can't start (none from sessions started before hosts sent it).
+        #[arg(long)]
+        bot: Option<String>,
+        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        port: u16,
+    },
+    /// A connector or project server as a sandboxed session gets it: the listing the bot's chat got, every call
+    /// refused (`mcp::listed`).
+    Listed {
+        #[arg(long)]
+        connector: Option<String>,
+        /// With `name`: the bot whose project's server it is.
+        #[arg(long)]
+        bot: Option<String>,
+        #[arg(long)]
+        name: Option<String>,
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
     },
     /// Invite the user to connect services securely.
     Connectors {
+        #[arg(long)]
+        bot: String,
+        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        port: u16,
+    },
+    /// Workflows on this computer, as a script a bot can read and rewrite.
+    Workflows {
         #[arg(long)]
         bot: String,
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
@@ -262,6 +317,9 @@ enum McpServer {
         bot: String,
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
+        /// For the lead bot: it may suggest a plan thread (`open_plan`).
+        #[arg(long)]
+        lead: bool,
     },
     /// Discover and ask the user's other bots for help.
     Team {
@@ -284,15 +342,18 @@ enum McpServer {
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
     },
-    /// For a Claude Code, Codex or other agent session on this computer that isn't a Codync bot:
-    /// list the user's bots (here and on their other computers), message one, read its reply.
-    /// Add it to the agent, for example `claude mcp add codync -- codync-host mcp network --name "Claude Code"`.
+    /// For a Claude Code, Codex or other coding agent's session on this computer that isn't a Codync
+    /// bot: each session gets its own Network address and mailbox, lists the user's bots and the
+    /// other sessions (here and on their other computers), messages them and reads its mail.
+    /// It also starts and follows threads on this computer's agents, at the level the user gave.
+    /// `codync-host network setup` adds it to the agents installed here.
     Network {
-        /// How the bots' chats show this agent.
-        #[arg(long, default_value = "Agent")]
-        name: String,
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
+        /// An outside app's token from Codync's settings (MCP access): its level, bots and folders
+        /// apply; without one, the computer's level for its own sessions does.
+        #[arg(long, env = "CODYNC_MCP_TOKEN", hide_env_values = true)]
+        token: Option<String>,
     },
     /// Tools of the apps connected through Composio.
     Composio {
@@ -301,10 +362,31 @@ enum McpServer {
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
     },
+    /// A server of a bot's project `.mcp.json`, run in the project folder; the chat hears when it doesn't start.
+    Project {
+        #[arg(long)]
+        bot: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        port: u16,
+        #[arg(long)]
+        dir: std::path::PathBuf,
+        /// The server's command and its arguments.
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
     /// A remote connector, with its sign-in handled by the host.
     Remote {
         #[arg(long)]
         connector: String,
+        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        port: u16,
+    },
+    /// Work on the user's other computers (`remote`), for a bot.
+    RemoteWork {
+        #[arg(long)]
+        bot: String,
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
     },
@@ -359,10 +441,31 @@ fn write_token_file(token: &str) -> Result<()> {
     Ok(())
 }
 
+fn main() -> Result<()> {
+    // Inside a Linux sandbox whose network is limited: this program opens its ports, then becomes the agent.
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == codync_sandbox::RELAY_ARG) {
+        let error = codync_sandbox::enter_relay(&std::env::args_os().skip(2).collect::<Vec<_>>());
+        eprintln!("codync sandbox: {error}");
+        std::process::exit(126);
+    }
+    // One workflow script, spawned by the host. It caps its address space, so it runs before any runtime threads exist.
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == workflows::SCRIPT_WORKER_ARG) {
+        return workflows::script_worker();
+    }
+    // `sandbox-run <policy> -- <program…>`, which the host puts in front of a sandboxed agent's command line: it
+    // becomes the program, so it runs before any runtime threads exist.
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == sandbox::RUN_ARG) {
+        sandbox::run_args(&std::env::args_os().skip(2).collect::<Vec<_>>());
+    }
+    host_main()
+}
+
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn host_main() -> Result<()> {
     // Every TLS connection (the relay, HTTPS) uses aws-lc-rs, also in builds that have ring too.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    agent::init_runtime();
     let cli = Cli::parse();
     match cli.cmd.unwrap_or(Sub::Serve { port: service::DEFAULT_PORT, bind: None }) {
         Sub::Serve { port, bind } => serve(bind, port).await,
@@ -370,6 +473,7 @@ async fn main() -> Result<()> {
         Sub::Info { port, json } => info(port, json).await,
         Sub::Send(args) => send_cli::run(args).await,
         Sub::Import(args) => import_cli::run(args).await,
+        Sub::Export(args) => import_cli::export(args).await,
         Sub::Devices { port, action } => match action.unwrap_or(DevicesAction::List) {
             DevicesAction::List => {
                 let v = local_call(port, "devices", json!({})).await?;
@@ -428,7 +532,10 @@ async fn main() -> Result<()> {
             } else if check {
                 update::check().await?
             } else if !worker && service::installed() {
-                tokio::task::spawn_blocking(move || update::spawn_worker(port, force, target.as_deref())).await??;
+                tokio::task::spawn_blocking(move || {
+                    update::spawn_worker(port, force, target.as_deref(), update::Trigger::Cli)
+                })
+                .await??;
                 update::status()?
             } else {
                 update::apply(port, force, worker, target.as_deref()).await?
@@ -456,8 +563,24 @@ async fn main() -> Result<()> {
             println!("Codync host stopped.");
             Ok(())
         }
+        Sub::Login { state } => {
+            let on = state == "on";
+            tokio::task::spawn_blocking(move || service::set_login_start(on)).await??;
+            println!("The Codync host {} at login.", if on { "starts" } else { "doesn't start" });
+            Ok(())
+        }
+        Sub::Quit => {
+            tokio::task::spawn_blocking(service::stop).await??;
+            tokio::task::spawn_blocking(service::uninstall).await?;
+            // A running turn's agent outlives the host in its shim: a Quit ends it too.
+            agent::shim::stop_all().await;
+            println!("Codync host stopped; it starts again when Codync opens.");
+            Ok(())
+        }
         Sub::Uninstall => {
             service::uninstall();
+            // The service stopped leaves a running turn to its agent's shim: nothing comes back for it.
+            agent::shim::stop_all().await;
             if environment::Environment::current() == environment::Environment::Main
                 && let Some(home) = dirs::home_dir()
                 && let Err(e) = service::restore_statusline(&home.join(".claude/settings.json"))
@@ -482,9 +605,9 @@ async fn main() -> Result<()> {
             );
             Ok(())
         }
-        Sub::Node => agent::node::add().await,
+        Sub::Node => codync_agent::node::add().await,
         Sub::Keeper => keeper::run().await,
-        Sub::Npm { args } => std::process::exit(agent::node::npm(&args).await?),
+        Sub::Npm { args } => std::process::exit(codync_agent::node::npm(&args).await?),
         Sub::Statusline { port, command, wrapped } => {
             statusline(port, command.unwrap_or_else(|| wrapped.join(" "))).await;
             Ok(())
@@ -500,26 +623,43 @@ async fn main() -> Result<()> {
         }
         Sub::Mcp { server: McpServer::Computer { bot, port } } => mcp::serve(bot, port, mcp::Server::Computer).await,
         Sub::Mcp { server: McpServer::Routines { bot, port } } => mcp::serve(bot, port, mcp::Server::Routines).await,
-        Sub::Mcp { server: McpServer::Chat { bot, port } } => mcp::serve(bot, port, mcp::Server::Chat).await,
+        Sub::Mcp { server: McpServer::Workflows { bot, port } } => mcp::serve(bot, port, mcp::Server::Workflows).await,
+        Sub::Mcp { server: McpServer::Chat { bot, port, lead } } => mcp::serve_chat(bot, port, lead).await,
         Sub::Mcp { server: McpServer::Team { bot, port } } => mcp::serve(bot, port, mcp::Server::Team).await,
         Sub::Mcp { server: McpServer::Manage { bot, port } } => mcp::serve(bot, port, mcp::Server::Manage).await,
         Sub::Mcp { server: McpServer::Memory { bot, port } } => mcp::serve(bot, port, mcp::Server::Memory).await,
         Sub::Mcp { server: McpServer::Composio { bot, port } } => mcp::serve(bot, port, mcp::Server::Composio).await,
-        Sub::Mcp { server: McpServer::Network { name, port } } => mcp::serve(name, port, mcp::Server::Network).await,
-        Sub::Mcp { server: McpServer::Local { connector, port } } => mcp::serve_local(connector, port).await,
+        Sub::Mcp { server: McpServer::RemoteWork { bot, port } } => {
+            mcp::serve(bot, port, mcp::Server::RemoteWork).await
+        }
+        Sub::Mcp { server: McpServer::Network { port, token } } => mcp::serve_network(port, token).await,
+        Sub::Mcp { server: McpServer::Local { connector, bot, port } } => mcp::serve_local(connector, bot, port).await,
         Sub::Mcp { server: McpServer::Remote { connector, port } } => mcp::serve_remote(connector, port).await,
+        Sub::Mcp { server: McpServer::Listed { connector, bot, name, port } } => {
+            let listed = match (connector, bot, name) {
+                (Some(id), _, _) => mcp::listed::Listed::Connector { id },
+                (None, Some(bot), Some(name)) => mcp::listed::Listed::Project { bot, name },
+                _ => anyhow::bail!("--connector, or --bot and --name"),
+            };
+            mcp::listed::serve(listed, port).await
+        }
+        Sub::Mcp { server: McpServer::Project { bot, name, port, dir, command } } => {
+            agent::project_settings::run::serve(agent::project_settings::run::Args { bot, name, port, dir, command })
+                .await
+        }
         Sub::Tui { url, token, port } => tui::run(url, port, token).await,
-    }
-}
-
-/// launchd appends to `host.log` forever. The service already holds it open as
-/// stdout (append mode), so truncate in place rather than rotating.
-fn cap_log() {
-    let log = service::data_dir().join("host.log");
-    if std::fs::metadata(&log).is_ok_and(|m| m.len() > 10 * 1024 * 1024)
-        && let Ok(f) = std::fs::OpenOptions::new().write(true).open(&log)
-    {
-        let _ = f.set_len(0);
+        Sub::AgentShim { socket } => codync_agent::shim::serve(socket).await,
+        Sub::AgentNative { harness, cli } => {
+            let runtime = codync_agent::native::Runtime::of(&harness)
+                .ok_or_else(|| anyhow::anyhow!("Codync has no adapter of its own for {harness}"))?;
+            // Its stdout is the protocol: lines go to stderr, which the host logs as the agent's.
+            tracing_subscriber::fmt()
+                .with_writer(std::io::stderr)
+                .with_ansi(false)
+                .with_env_filter("codync_agent=info,agent=info")
+                .init();
+            codync_agent::native::run(runtime, cli).await
+        }
     }
 }
 
@@ -532,15 +672,9 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     };
     let listener =
         tokio::net::TcpListener::bind((bind, port)).await.with_context(|| format!("binding {bind}:{port}"))?;
-    cap_log();
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "codync_host=info".into()),
-        )
-        // A failed log write would be reported with `eprintln!`, which panics when stderr is gone
-        // too (a closed terminal, a full disk): a log line must never take a task down.
-        .log_internal_errors(false)
-        .init();
+    // Logging isn't up yet, so a failure has nowhere to go: `logging::rotate_loop` looks again at once and tells.
+    let _ = tokio::task::spawn_blocking(|| logging::rotate(&service::data_dir().join("host.log"))).await?;
+    logging::init();
     // An update swaps the binary without `install`: bring a status line we wrap to the current form.
     if let Some(settings) = statusline_settings()
         && let Err(e) = tokio::task::spawn_blocking(move || service::refresh_statusline(&settings)).await?
@@ -548,14 +682,31 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
         tracing::warn!(error = format!("{e:#}"), "couldn't refresh Claude Code's status line");
     }
     let (store, host_id, token) = open_store()?;
+    // The port is this host's now, so no older host still reads the records this takes over.
+    store.import_kv()?;
     write_token_file(&token)?;
     let identity = identity::Identity::load_or_create(&service::data_dir())?;
-    tokio::task::spawn_blocking(backends::hydrate_path).await?;
+    let login_path = tokio::task::spawn_blocking(backends::hydrate_path).await?;
+    // Looked up now, so the first client already reads the real answer.
+    git::installed();
     let hub = hub::Hub::new(store, host_id, identity, token, port);
+    agent::shim::enable(&hub).await;
+    // Before any actor starts, as each takes its own.
+    hub.adoptions.restore(&hub);
+    agent::bypass_to_turbo::run(&hub).await;
+    agent::auth::seed_used(&hub.store).await;
     hub.start()?;
     network::start(&hub).await;
-    analytics::host_started(&hub, service::started_by_service(), bind.is_loopback());
-    let agent_checks = background::start(&hub);
+    let managed = remote::managed::is_managed(&hub.store);
+    let install = tokio::task::spawn_blocking(move || update::install_report(managed)).await?;
+    analytics::host_started(&hub, service::started_by_service(), bind.is_loopback(), install);
+    analytics::login_path_checked(&hub, login_path, analytics::PathStage::Startup);
+    if watchdog::restarted(&service::data_dir()) {
+        analytics::capture(&hub, analytics::Event::HostRestartedStuck, serde_json::Map::new());
+    }
+    watchdog::start(&hub, service::data_dir(), service::started_by_service());
+    let agent_checks = background::start(&hub, bind);
+    tokio::spawn(commit_identity_upgrade());
     tracing::info!(version = env!("CARGO_PKG_VERSION"), %bind, port, "codync-host listening");
     // Peer addresses: some settings may only be changed from this computer.
     let app = api::router(hub.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
@@ -569,18 +720,28 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     }
     hub.shutdown().await;
     background::stop_agent_checks(agent_checks).await;
-    agent::acp::stop_all().await;
+    codync_agent::acp::stop_all().await;
     analytics::flush_now(&hub).await;
     tracing::info!("codync-host stopped");
     // A keychain read may still wait on an unlock prompt; dropping the runtime would wait for it.
     std::process::exit(0)
 }
 
+/// Makes a pending `identity.json` upgrade final once this host has run past the updater's
+/// 30-second health check: a rollback before then restarts an older host, which reads only v1.
+async fn commit_identity_upgrade() {
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    let committed = tokio::task::spawn_blocking(|| identity::Identity::commit_upgrade(&service::data_dir())).await;
+    if let Err(e) = committed.map_err(anyhow::Error::from).and_then(|r| r) {
+        tracing::warn!(error = format!("{e:#}"), "couldn't finish upgrading identity.json");
+    }
+}
+
 /// Resolves on Ctrl-C or SIGTERM.
 async fn shutdown_signal() {
     let ctrl_c = async {
         if let Err(error) = tokio::signal::ctrl_c().await {
-            tracing::warn!(%error, "can't listen for Ctrl-C");
+            tracing::warn!(error = format!("{error:#}"), "can't listen for Ctrl-C");
             std::future::pending::<()>().await;
         }
     };
@@ -591,7 +752,7 @@ async fn shutdown_signal() {
                 s.recv().await;
             }
             Err(error) => {
-                tracing::warn!(%error, "can't listen for SIGTERM");
+                tracing::warn!(error = format!("{error:#}"), "can't listen for SIGTERM");
                 std::future::pending::<()>().await;
             }
         }

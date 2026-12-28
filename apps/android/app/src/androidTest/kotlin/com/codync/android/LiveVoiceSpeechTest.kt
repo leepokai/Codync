@@ -2,7 +2,7 @@ package com.codync.android
 
 import android.os.Build
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.*
@@ -38,7 +38,7 @@ class LiveVoiceSpeechTest {
             val draft = buildJsonObject {
                 for (key in listOf("backend", "command", "cwd", "model")) source[key]?.let { put(key, it) }
                 put("name", "Android speech acceptance " + UUID.randomUUID().toString().take(8))
-                put("permission", "auto"); put("notify", false); put("connectors", JsonArray(emptyList())); put("skills", JsonArray(emptyList()))
+                put("mode", AgentMode.APPROVE_ALL); put("notify", false); put("connectors", JsonArray(emptyList())); put("skills", JsonArray(emptyList()))
             }
             val created = runBlocking { channel.call("createBot", draft) }
             val id = created.jsonObject.getValue("bot").jsonObject.getValue("id").jsonPrimitive.content
@@ -73,6 +73,7 @@ class LiveVoiceSpeechTest {
                             assertEquals(callId, voice.id); break
                         }
                         assertNull(store.state.value.error)
+                        // sleep-ok: poll interval of a loop that checks the call state under withTimeout.
                         delay(100)
                     }
                 } }

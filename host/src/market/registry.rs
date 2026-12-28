@@ -86,6 +86,7 @@ pub(super) fn listing(server: &Value, installed: &[Connector]) -> Option<Value> 
         "description": server["description"],
         "version": server["version"],
         "website": server["websiteUrl"].as_str().or_else(|| server["repository"]["url"].as_str()),
+        // Only for apps before 2.56.2: newer ones read Added from the installed list. Goes at the next minApp raise.
         "installed": installed.iter().any(|c| c.registry_name.as_deref() == Some(name)),
         "options": options,
     }))

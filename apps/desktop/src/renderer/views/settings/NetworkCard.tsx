@@ -1,10 +1,12 @@
-import type { Network, NetworkComputer, NetworkRule } from '@shared/network'
+import type { AccessLevel, Network, NetworkComputer, NetworkRule } from '@shared/network'
 import { Button, CardSection, IconButton } from '../../components/Controls'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { botsTemplate, moved, presenceTitle, roleTitle, ruleLine } from '../../lib/network-copy'
+import { botsTemplate, moved, presenceTitle, roleTitle, ruleLine, rulesFooter } from '../../lib/network-copy'
+import { networkDefault } from '../../lib/access-rules'
 import { useTr } from '../../lib/use-language'
 import type { BotStore } from '../../store/bot-store'
+import { DefaultRow } from './AccessRulesCard'
 
 /** What a network card asks its section to do. */
 export interface NetworkActions {
@@ -14,10 +16,12 @@ export interface NetworkActions {
   leave: () => void
   promote: (computer: NetworkComputer) => void
   remove: (computer: NetworkComputer) => void
-  /** Puts a computer this one manages over SSH in the network. */
+  /** Puts a computer this one manages over SSH, or a Codync Cloud computer of the account, in the network. */
   add: (computer: BotStore) => void
   addRule: (of: RulesOf) => void
   setRules: (of: RulesOf, rules: NetworkRule[]) => void
+  /** What a computer no rule matches gets. */
+  setDefault: (of: RulesOf, access: AccessLevel) => void
 }
 
 /** A computer's own copy of a network, whose rules say who may message its bots. */
@@ -27,8 +31,8 @@ export interface RulesOf {
 }
 
 /**
- * One of this computer's networks: who is in it, the computers it manages over SSH that aren't
- * (`outside`), and who may message the bots on each computer here that is (`rulesOf`, this one first).
+ * One of this computer's networks: who is in it, the computers it manages over SSH and the account's cloud computers
+ * that aren't (`outside`), and who may message the bots on each computer here that is (`rulesOf`, this one first).
  */
 export function NetworkCard({ net, outside, rulesOf, several, disabled, act }: { net: Network; outside: BotStore[]; rulesOf: RulesOf[]; several: boolean; disabled: boolean; act: NetworkActions }) {
   const tr = useTr()
@@ -60,7 +64,7 @@ export function NetworkCard({ net, outside, rulesOf, several, disabled, act }: {
             <span className="network-dot" aria-hidden />
             <VStack grow className="settings-stack">
               <Text>{o.hostName}</Text>
-              <Text size="caption" tone="secondary">{`${tr('Over SSH')} · ${tr('Not in the network')}`}</Text>
+              <Text size="caption" tone="secondary">{`${tr(o.isLoopback ? 'Over SSH' : 'Codync Cloud')} · ${tr('Not in the network')}`}</Text>
             </VStack>
             <IconButton title="Add to the network" icon="plus" disabled={disabled || o.connection.kind !== 'online' || o.mismatch !== null} onClick={() => act.add(o)} />
           </HStack>
@@ -72,9 +76,9 @@ export function NetworkCard({ net, outside, rulesOf, several, disabled, act }: {
           title={rulesOf.length > 1 ? tr('Who may message bots on {name}').replaceAll('{name}', of.net.computer) : 'Who may message bots here'}
           accessory={<IconButton title="Add rule" icon="plus" disabled={disabled} onClick={() => act.addRule(of)} />}
           footer={
-            n === rulesOf.length - 1
-              ? "The first rule that matches decides. Without rules, every computer in the network may message every bot here. Answers to this computer's own messages always get in."
-              : null
+            // ponytail: the last computer's default stands for all; computers on hosts of different versions
+            // can differ, a footer per computer if that matters.
+            n === rulesOf.length - 1 ? rulesFooter(of.net, tr, defaultOf(of) !== null) : null
           }
         >
           {of.net.rules.map((rule, i) => (
@@ -85,10 +89,20 @@ export function NetworkCard({ net, outside, rulesOf, several, disabled, act }: {
               <IconButton title="Delete rule" icon="trash" disabled={disabled} onClick={() => act.setRules(of, of.net.rules.filter((_, j) => j !== i))} />
             </HStack>
           ))}
+          <NetworkDefaultRow of={of} disabled={disabled} change={(level) => act.setDefault(of, level)} />
         </CardSection>
       ))}
     </VStack>
   )
+}
+
+const defaultOf = (of: RulesOf) => networkDefault(of.store.network?.accessRules ?? [], of.net.id)
+
+/** The last row: what a computer no rule matches gets. Nothing from a host that can't change it; the footer says it there. */
+function NetworkDefaultRow({ of, disabled, change }: { of: RulesOf; disabled: boolean; change: (level: AccessLevel) => void }) {
+  const tr = useTr()
+  const row = defaultOf(of)
+  return row ? <DefaultRow line={`${tr('Any computer')} → ${tr('any bot')}`} {...row} disabled={disabled} change={change} /> : null
 }
 
 function ComputerRow({ computer: c, disabled, promote, remove }: { computer: NetworkComputer; disabled: boolean; promote: () => void; remove: () => void }) {

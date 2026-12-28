@@ -1,0 +1,48 @@
+# An installed connector's page on the phones: its row under Connectors & skills opens it, with how it connects and how
+# it was set up (a custom URL connector, its address answering nothing). The desktop's half is
+# apps/desktop/e2e/connector-reconnect.spec.ts. The phone must already be signed in and paired with the host (a
+# worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`.
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags extensions \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - extensions
+---
+- runScript: installed-connector.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- openLink: codync-dev://plugins
+- extendedWaitUntil:
+    visible: "Extensions"
+    timeout: 20000
+- tapOn: "Connectors & skills"
+- extendedWaitUntil:
+    visible: ${output.installed.name}
+    timeout: 20000
+# The row opens its page.
+- tapOn: ${output.installed.name}
+- extendedWaitUntil:
+    visible: "Installed from"
+    timeout: 20000
+- assertVisible: "Custom URL"
+- assertVisible: "Address"
+# Its Remove sits at the bottom of the page.
+- scrollUntilVisible:
+    element: "Remove"
+- tapOn: "Close"
+- runScript:
+    file: installed-connector.js
+    env:
+      REMOVE: "1"

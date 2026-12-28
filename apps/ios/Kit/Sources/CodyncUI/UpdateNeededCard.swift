@@ -47,7 +47,7 @@ public struct UpdateNeededCard: View {
                     .foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let action {
-                    Button(action.title, action: action.run)
+                    Button(L10n.tr(action.title), action: action.run)
                         .buttonStyle(.primary)
                         .disabled(inReview)
                         .padding(.top, 4)
@@ -120,8 +120,12 @@ public enum UpdateNeededText {
             return L10n.fill(translate("Your cloud computer is updating to Codync {minimum} or newer; this app reconnects when it is done."),
                              ["minimum": minimum])
         case let .updateHost(version, minimum):
-            let needs = L10n.fill(translate("Codync on {host} is {version}; that computer needs Codync {minimum} or newer."),
-                                  ["host": host, "version": version, "minimum": minimum])
+            let needs = if let version {
+                L10n.fill(translate("Codync on {host} is {version}; that computer needs Codync {minimum} or newer."),
+                          ["host": host, "version": version, "minimum": minimum])
+            } else {
+                L10n.fill(translate("{host} needs Codync {version} or newer."), ["host": host, "version": minimum])
+            }
             return instructions ? "\(needs) \(translate(how(os: os)))" : needs
         }
     }
@@ -206,7 +210,7 @@ public struct UpdateReminderCard: View {
                 .foregroundStyle(Palette.text)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
-                Text(L10n.tr(title)).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
                 Text(detail)
                     .font(.footnote)
                     .foregroundStyle(Palette.secondary)
@@ -237,9 +241,10 @@ public struct AppUpdateReminder: View {
 
     public var body: some View {
         if let appUpdates, let version = appUpdates.newerApp {
-            UpdateReminderCard(title: "Codync \(version) is available",
-                               detail: "You have \(AppVersion.current).",
-                               actionTitle: appUpdate == nil ? nil : "Update",
+            // Filled from the phrase keys: a sentence already holding "2.47.0" can't be matched back to "You have {version}.".
+            UpdateReminderCard(title: L10n.fill(L10n.tr("Codync {version} is available"), ["version": version]),
+                               detail: L10n.fill(L10n.tr("You have {version}."), ["version": AppVersion.current]),
+                               actionTitle: appUpdate == nil ? nil : L10n.tr("Update"),
                                action: { appUpdate?() },
                                dismiss: appUpdates.dismissApp)
                 .padding(.vertical, 4)

@@ -3,6 +3,7 @@ package com.codync.android
 import android.content.ClipData
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -71,12 +73,17 @@ import kotlinx.coroutines.launch
         null -> null
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.weight(1f).then(if (tap != null) Modifier.plainButton(action = tap) else Modifier),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(server.name, Modifier.weight(1f), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (server.status == DevServerStatus.Starting) Spinner(11.dp)
-            Text(tr(server.rowValue), style = Type.body.monospacedDigit, maxLines = 1,
-                color = if (server.status == DevServerStatus.Failed) Palette.danger else Palette.secondary)
+        BoxWithConstraints(Modifier.weight(1f)) {
+            // A long name gives way first; a server on many ports leaves the name 80 dp (iOS `DevServerRow`).
+            val portsRoom = maxWidth - 88.dp
+            Row(Modifier.fillMaxWidth().then(if (tap != null) Modifier.plainButton(action = tap) else Modifier),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(server.name, Modifier.weight(1f), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (server.status == DevServerStatus.Starting) Spinner(11.dp)
+                Text(tr(server.rowValue), Modifier.widthIn(max = portsRoom), style = Type.body.monospacedDigit, maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                    color = if (server.status == DevServerStatus.Failed) Palette.danger else Palette.secondary)
+            }
         }
         // A 44 dp target in a row of the card's height, its glyph near the card's edge.
         DropdownMenu({ menuItems(botId, server, store, showLogs, ::open, ::copy) }, Modifier.offset(x = 12.dp).height(32.dp).requiredSize(44.dp),

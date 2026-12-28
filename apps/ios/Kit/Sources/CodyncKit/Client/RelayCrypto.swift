@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-// The relay protocol's cryptography (docs/reference/remote-relay.md §5, §6), checked field by field
+// The relay protocol's cryptography (docs/reference/remote-relay.md §5, §6; every key agreement X-Wing), checked field by field
 // against docs/reference/fixtures/remote-relay-vectors.json. Labels are ASCII without a trailing NUL.
 
 extension Data {
@@ -30,7 +30,6 @@ extension Data {
 
 public enum RelayCryptoError: Error, Equatable {
     case badKey
-    case zeroSharedSecret
     case badSignature
     case decryptFailed
     case badCounter
@@ -69,13 +68,28 @@ public enum RelayCrypto {
     /// `offerId` of a pairing code (§4.1).
     static func offerId(code: Data) -> String { sha256(label("codync/offer/v1"), code).prefix(16).base64URL }
 
-    // MARK: X25519 + HKDF
+    // MARK: X-Wing + HKDF
 
-    static func sharedSecret(_ priv: Curve25519.KeyAgreement.PrivateKey, _ pub: Data) throws -> Data {
-        guard pub.count == 32, let key = try? Curve25519.KeyAgreement.PublicKey(rawRepresentation: pub) else { throw RelayCryptoError.badKey }
-        let ss = try priv.sharedSecretFromKeyAgreement(with: key).withUnsafeBytes { Data($0) }
-        guard ss.contains(where: { $0 != 0 }) else { throw RelayCryptoError.zeroSharedSecret }
-        return ss
+    /// Every key agreement is X-Wing (ML-KEM-768 + X25519): its public keys and ciphertexts have these sizes.
+    static let kemPublicCount = 1216
+    static let kemCiphertextCount = 1120
+
+    static func kemPublicKey(_ raw: Data) throws -> XWingMLKEM768X25519.PublicKey {
+        guard raw.count == kemPublicCount, let key = try? XWingMLKEM768X25519.PublicKey(rawRepresentation: raw) else {
+            throw RelayCryptoError.badKey
+        }
+        return key
+    }
+
+    /// A fresh encapsulation to `publicKey`: its ciphertext and shared secret.
+    static func encapsulate(to publicKey: Data) throws -> (ct: Data, sharedSecret: Data) {
+        let result = try kemPublicKey(publicKey).encapsulate()
+        return (result.encapsulated, result.sharedSecret.withUnsafeBytes { Data($0) })
+    }
+
+    static func decapsulate(_ priv: XWingMLKEM768X25519.PrivateKey, _ ct: Data) throws -> Data {
+        guard ct.count == kemCiphertextCount, let ss = try? priv.decapsulate(ct) else { throw RelayCryptoError.malformed }
+        return ss.withUnsafeBytes { Data($0) }
     }
 
     static func extract(salt: Data, ikm: Data) -> Data {
@@ -89,11 +103,11 @@ public enum RelayCrypto {
     // MARK: handshake (§6.2)
 
     static func hs1Input(cid: Data, dk: Data, ekD: Data, n: Data) -> Data {
-        label("codync/hs1/v1") + cid + dk + ekD + n
+        label("codync/hs1/v2") + cid + dk + ekD + n
     }
 
-    static func transcriptHash(cid: Data, dk: Data, ekD: Data, n: Data, ekH: Data) -> Data {
-        sha256(label("codync/hs2/v1"), cid, dk, ekD, n, ekH)
+    static func transcriptHash(cid: Data, dk: Data, ekD: Data, n: Data, ct: Data) -> Data {
+        sha256(label("codync/hs2/v2"), cid, dk, ekD, n, ct)
     }
 
     struct ChannelKeys {
@@ -104,37 +118,40 @@ public enum RelayCrypto {
 
     static func channelKeys(sharedSecret ss: Data, transcriptHash th: Data) -> ChannelKeys {
         let prk = extract(salt: th, ikm: ss)
-        return ChannelKeys(prk: prk, d2h: expand(prk, "codync/d2h/v1"), h2d: expand(prk, "codync/h2d/v1"))
+        return ChannelKeys(prk: prk, d2h: expand(prk, "codync/d2h/v2"), h2d: expand(prk, "codync/h2d/v2"))
     }
 
-    /// The device's half of one handshake: fresh ephemeral key and nonce each connection.
+    /// The device's half of one handshake: a fresh X-Wing key and nonce each connection.
     struct Handshake {
         let cid: Data
         let dk: Data
         let hostSignKey: Curve25519.Signing.PublicKey
-        let ephemeral: Curve25519.KeyAgreement.PrivateKey
+        let ephemeral: XWingMLKEM768X25519.PrivateKey
+        /// `ephemeral`'s public key, the hello's `ek`.
+        let ekD: Data
         let n: Data
 
-        init(computer: Computer, deviceKey: Data,
-             ephemeral: Curve25519.KeyAgreement.PrivateKey = .init(), n: Data = .random(32)) throws {
+        init(computer: Computer, deviceKey: Data, ephemeral: XWingMLKEM768X25519.PrivateKey? = nil, n: Data = .random(32)) throws {
             guard let sk = Data(base64URL: computer.signKey), sk.count == 32,
                   let hostKey = try? Curve25519.Signing.PublicKey(rawRepresentation: sk),
                   computerId(signKey: sk) == computer.id else { throw RelayCryptoError.badKey }
             cid = computerIdRaw(signKey: sk)
             dk = deviceKey
             hostSignKey = hostKey
-            self.ephemeral = ephemeral
+            self.ephemeral = try ephemeral ?? .generate()
+            ekD = self.ephemeral.publicKey.rawRepresentation
             self.n = n
         }
 
-        var ekD: Data { ephemeral.publicKey.rawRepresentation }
         var signInput: Data { hs1Input(cid: cid, dk: dk, ekD: ekD, n: n) }
 
-        /// Checks `welcome.sig` against the pinned host key, then derives both directions' keys.
-        func finish(ekH: Data, sig: Data) throws -> ChannelKeys {
-            let th = transcriptHash(cid: cid, dk: dk, ekD: ekD, n: n, ekH: ekH)
+        /// Checks `welcome.sig` against the pinned host key, then opens the host's encapsulation `ct`
+        /// and derives both directions' keys.
+        func finish(ct: Data, sig: Data) throws -> ChannelKeys {
+            guard ct.count == kemCiphertextCount else { throw RelayCryptoError.malformed }
+            let th = transcriptHash(cid: cid, dk: dk, ekD: ekD, n: n, ct: ct)
             guard hostSignKey.isValidSignature(sig, for: th) else { throw RelayCryptoError.badSignature }
-            return channelKeys(sharedSecret: try sharedSecret(ephemeral, ekH), transcriptHash: th)
+            return channelKeys(sharedSecret: try decapsulate(ephemeral, ct), transcriptHash: th)
         }
     }
 
@@ -208,44 +225,51 @@ public enum RelayCrypto {
     // MARK: mailbox (§6.4)
 
     struct Mailbox {
-        var epk: Data
+        var kct: Data
         var ciphertext: Data
         var sig: Data
-        var blob: Data { epk + sig + ciphertext }
+        var blob: Data { kct + sig + ciphertext }
     }
 
-    /// Seals one inner message for an offline host. A fresh ephemeral key every time (MUST):
+    /// Seals one inner message for an offline host. A fresh encapsulation every time (MUST):
     /// the fixed nonce is only safe because the key is never reused.
     static func sealMailbox(_ plaintext: Data, hostBoxKey: Data, computerId: ComputerID, deviceKey dk: Data, clientNonce: String,
-                            sign: (Data) throws -> Data,
-                            ephemeral: Curve25519.KeyAgreement.PrivateKey = .init()) throws -> Mailbox {
-        guard let cid = computerIdRaw(computerId) else { throw RelayCryptoError.badKey }
-        let epk = ephemeral.publicKey.rawRepresentation
-        let ss = try sharedSecret(ephemeral, hostBoxKey)
-        let prk = extract(salt: label("codync/mbox/v1") + cid + dk + epk, ikm: ss)
-        let box = try ChaChaPoly.seal(plaintext, using: expand(prk, "codync/mbox-key/v1"),
-                                      nonce: ChaChaPoly.Nonce(data: Data(count: 12)), authenticating: dk + Data(clientNonce.utf8))
-        let ct = box.ciphertext + box.tag
-        return Mailbox(epk: epk, ciphertext: ct, sig: try sign(label("codync/mbox/v1") + cid + epk + ct))
+                            sign: (Data) throws -> Data) throws -> Mailbox {
+        let (kct, ss) = try encapsulate(to: hostBoxKey)
+        return try sealMailbox(plaintext, kct: kct, sharedSecret: ss, hostBoxKey: hostBoxKey, computerId: computerId,
+                               deviceKey: dk, clientNonce: clientNonce, sign: sign)
     }
 
-    static func mailboxKey(sharedSecret ss: Data, cid: Data, dk: Data, epk: Data) -> SymmetricKey {
-        expand(extract(salt: label("codync/mbox/v1") + cid + dk + epk, ikm: ss), "codync/mbox-key/v1")
+    /// The seal for one encapsulation (`kct`, `ss`); only `sealMailbox` above may pick them.
+    static func sealMailbox(_ plaintext: Data, kct: Data, sharedSecret ss: Data, hostBoxKey: Data, computerId: ComputerID,
+                            deviceKey dk: Data, clientNonce: String, sign: (Data) throws -> Data) throws -> Mailbox {
+        guard let cid = computerIdRaw(computerId) else { throw RelayCryptoError.badKey }
+        let key = mailboxKey(sharedSecret: ss, cid: cid, dk: dk, hostBoxKey: hostBoxKey, kct: kct)
+        let box = try ChaChaPoly.seal(plaintext, using: key, nonce: ChaChaPoly.Nonce(data: Data(count: 12)),
+                                      authenticating: dk + Data(clientNonce.utf8))
+        let ct = box.ciphertext + box.tag
+        return Mailbox(kct: kct, ciphertext: ct, sig: try sign(label("codync/mbox/v2") + cid + kct + ct))
+    }
+
+    static func mailboxKey(sharedSecret ss: Data, cid: Data, dk: Data, hostBoxKey: Data, kct: Data) -> SymmetricKey {
+        expand(extract(salt: sha256(label("codync/mbox/v2"), cid, dk, hostBoxKey, kct), ikm: ss), "codync/mbox-key/v2")
     }
 
     // MARK: push (§6.7)
 
-    static func pushKey(sharedSecret ss: Data, cid: Data, pushKey: Data, epk: Data) -> SymmetricKey {
-        expand(extract(salt: label("codync/push/v1") + cid + pushKey + epk, ikm: ss), "codync/push-key/v1")
+    static func pushKey(sharedSecret ss: Data, cid: Data, pushKey: Data, kct: Data) -> SymmetricKey {
+        expand(extract(salt: sha256(label("codync/push/v2"), cid, pushKey, kct), ikm: ss), "codync/push-key/v2")
     }
 
-    /// Opens `sealed = b64url(epk ‖ ct)` with the device's push key.
-    static func openPush(sealed: String, computerId: ComputerID, pushPrivate: Curve25519.KeyAgreement.PrivateKey) throws -> Data {
-        guard let raw = Data(base64URL: sealed), raw.count > 32 + 16, let cid = computerIdRaw(computerId) else { throw RelayCryptoError.malformed }
-        let epk = raw.prefix(32)
-        let ct = raw.dropFirst(32)
-        let key = pushKey(sharedSecret: try sharedSecret(pushPrivate, Data(epk)), cid: cid,
-                          pushKey: pushPrivate.publicKey.rawRepresentation, epk: Data(epk))
+    /// Opens `sealed = b64url(kct ‖ ct)` with the device's push key.
+    static func openPush(sealed: String, computerId: ComputerID, pushPrivate: XWingMLKEM768X25519.PrivateKey) throws -> Data {
+        guard let raw = Data(base64URL: sealed), raw.count > kemCiphertextCount + 16, let cid = computerIdRaw(computerId) else {
+            throw RelayCryptoError.malformed
+        }
+        let kct = Data(raw.prefix(kemCiphertextCount))
+        let ct = raw.dropFirst(kemCiphertextCount)
+        let key = pushKey(sharedSecret: try decapsulate(pushPrivate, kct), cid: cid,
+                          pushKey: pushPrivate.publicKey.rawRepresentation, kct: kct)
         let box = try ChaChaPoly.SealedBox(nonce: ChaChaPoly.Nonce(data: Data(count: 12)), ciphertext: ct.dropLast(16), tag: ct.suffix(16))
         guard let plain = try? ChaChaPoly.open(box, using: key, authenticating: cid) else { throw RelayCryptoError.decryptFailed }
         return plain

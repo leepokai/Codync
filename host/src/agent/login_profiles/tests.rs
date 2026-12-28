@@ -1,4 +1,5 @@
 use super::*;
+use crate::agent::term::LoginMode;
 use std::path::Path;
 
 /// Adds signed-out account profiles `(id, agent)` to `store`.
@@ -196,6 +197,21 @@ fn the_user_names_an_account_and_the_computers_own_login() {
     assert!(rename(&store, "claude", Some("gone"), "x").is_err());
 }
 
+#[test]
+fn only_a_default_login_that_is_there_is_offered() {
+    let store = store_with(&[]);
+    let mut agents = vec![
+        json!({"id": "claude", "installed": true, "signedIn": true}),
+        json!({"id": "codex", "installed": true}),
+        json!({"id": "kiro", "installed": true, "signedIn": false}),
+        json!({"id": "dirac", "installed": false}),
+        json!({"id": "goose", "installed": false, "signedIn": true}),
+    ];
+    annotate(&store, &mut agents);
+    let offered: Vec<_> = agents.iter().map(|a| a["defaultLogin"].clone()).collect();
+    assert_eq!(offered, [true, true, false, false, true], "signed in, or installed and not signed out");
+}
+
 /// A store whose vault is open, as after the user unlocked it.
 fn unlocked(profiles: &[(&str, &str)]) -> Store {
     let store = store_with(profiles);
@@ -220,7 +236,10 @@ async fn an_api_key_profile_sets_its_variables_and_never_shows_their_values() {
     assert!(env.contains(&("MY_KEY".into(), "secret".into())) && env.contains(&(PROFILE_VAR.into(), id.clone())));
     assert!(reads_vault(&store, "cursor", Some(&id)) && !reads_vault(&store, "cursor", None));
     assert_eq!(super::env(&store, "claude", Some(&id)).expect("another agent's").0, Vec::new());
-    assert!(login_command(&store, &id).await.is_err(), "its variables never show in a sign-in terminal");
+    assert!(
+        login_command(&store, &id, LoginMode::Device).await.is_err(),
+        "its variables never show in a sign-in terminal"
+    );
     assert_eq!(vars(&store, "cursor", Some(&id)), Some(set.vars.clone()));
 
     // A refused prompt outranks having a key, until new keys come.
@@ -244,6 +263,20 @@ fn an_api_key_profile_is_forgotten_while_the_vault_is_locked() {
     *store.secret_key.locked() = None;
     keys::forget(&store, "k1").expect("nothing is read to delete it");
     assert!(!crate::market::vault::saved(&store, "login-profile:k1").expect("looked"));
+}
+
+#[test]
+fn a_folder_the_agent_runs_with_is_read_without_starting_it() {
+    let store = unlocked(&[("c1", "codex")]);
+    crate::market::vault::write(&store, "agent-env:codex", r#"{"CODEX_HOME":"/saved"}"#).expect("saved");
+    let value = |backend: &str, profile: Option<&str>| {
+        crate::agent::auth::launch_value(&store, backend, profile, "CODEX_HOME").expect("read")
+    };
+    let slot = crate::service::data_dir().join("login-profiles").join("codex").join("c1");
+    assert_eq!(value("codex", Some("c1")), Some(slot.to_string_lossy().into_owned()), "the profile's own folder");
+    assert!(!slot.exists(), "nothing made for it");
+    assert_eq!(value("codex", None).as_deref(), Some("/saved"), "the default login: the saved one");
+    assert_eq!(value("claude", Some("c1")), None, "another agent's profile sets nothing");
 }
 
 #[test]
@@ -276,14 +309,24 @@ fn an_account_is_in_use_by_a_bot_on_it_and_by_one_that_falls_back_to_it() {
 }
 
 #[test]
-fn an_account_is_in_use_by_a_task_that_works_on_it() {
+fn an_account_is_in_use_by_a_thread_that_works_on_it() {
     let store = store_with(&[("a1", "claude"), ("a2", "claude")]);
     let save = |cfg: Value| store.save_bot(&serde_json::from_value(cfg).expect("bot")).expect("saved");
-    // The bot moved to another account since its task started.
+    // The bot moved to another account since its thread started.
     save(json!({"id": "own", "name": "Own", "backend": "claude", "loginProfile": "a1"}));
-    save(json!({"id": "task-1", "name": "Own", "backend": "claude", "loginProfile": "a2", "taskOf": "own"}));
-    save(json!({"id": "task-2", "name": "Own", "backend": "claude", "loginProfile": "gone", "taskOf": "own"}));
-    crate::chat::tasks::put_working_for_test(&store, "own", "task-1");
-    assert_eq!(users(&store, "a2").expect("bots"), ["Own"], "its agent runs on it until its item ends");
-    assert_eq!(users(&store, "gone").expect("bots"), Vec::<String>::new(), "a task that ended holds nothing");
+    save(json!({"id": "thread-1", "name": "Own", "backend": "claude", "loginProfile": "a2", "threadOf": "own"}));
+    save(json!({"id": "thread-2", "name": "Own", "backend": "claude", "loginProfile": "gone", "threadOf": "own"}));
+    crate::chat::work::put_working_for_test(&store, "own", "thread-1");
+    assert_eq!(users(&store, "a2").expect("bots"), ["Own"], "its agent runs on it until its task ends");
+    assert_eq!(users(&store, "gone").expect("bots"), Vec::<String>::new(), "a thread that ended holds nothing");
+}
+
+#[test]
+fn a_slot_that_cant_be_set_up_reports_its_agent_and_why() {
+    let refused = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::PermissionDenied)).context("linking");
+    let sent = crate::analytics::tests::queued(|hub| setup_failed(hub, "claude", &refused));
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["event"], "login_profile_setup_failed");
+    assert_eq!(sent[0]["properties"]["agent"], "claude");
+    assert_eq!(sent[0]["properties"]["reason"], "permission");
 }

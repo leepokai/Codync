@@ -1,0 +1,93 @@
+# A computer's Network sheet on the phones (docs/features/codync-network.md#access-rules): the "Who may do what here"
+# card lists the access rules read-only, one row each with its level, and shows for a rule of the user's alone. The
+# defaults come last and say the level they come with. Rules are changed on a computer, so the script sets them on the host. The phone must already be paired with the host (a
+# worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`. Phones in one run
+# share the host's table, which the first to complete puts back: run this flow on one phone at a time.
+#   maestro --device "<simulator udid or adb serial>" test --include-tags network \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - network
+onFlowComplete:
+  - runScript:
+      file: access-rules.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: access-rules.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+# `when` doesn't wait: first let the spinner give way to first-run setup or the tabs.
+- extendedWaitUntil:
+    visible: "(Connect a computer|Settings)"
+    timeout: 20000
+- runFlow:
+    when:
+      visible: "Skip"
+    commands:
+      - tapOn: "Skip"
+# The bot list's filter button (Computers, or how many are connected) opens a menu that leads there.
+- runFlow:
+    when:
+      visible: ".*Filter conversations.*"
+    commands:
+      - tapOn: ".*Filter conversations.*"
+- runFlow:
+    when:
+      notVisible: "Manage computers"
+    commands:
+      - tapOn: "(Computers|\\d+ connected)"
+- runFlow:
+    when:
+      visible: "Manage computers"
+    commands:
+      - tapOn: "Manage computers"
+# The Network row shows for the rule alone, even on a computer in no network.
+- scrollUntilVisible:
+    element: "Network"
+    centerElement: true
+- tapOn: "Network"
+# A sandbox with many sessions puts the card far down: give the scroll time.
+- scrollUntilVisible:
+    element: "Who may do what here"
+    centerElement: true
+    timeout: 120000
+- assertVisible: ".*Any session → any bot.*"
+- assertVisible: ".*Read only.*"
+# A default says the level it comes with once it was changed, this computer's own row too.
+- scrollUntilVisible:
+    element: ".*Between your threads and bots.*"
+    centerElement: true
+# Each row's name, the level it comes with and its level now: iOS reads a row as one element, Android each text apart.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible: "(?s).*Any app → any bot.*Default: Auto.*Ask for every request.*"
+      - assertVisible: "(?s).*Between your threads and bots.*Default: Allow.*Auto.*"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible: "Any app → any bot"
+      - assertVisible: "Default: Auto"
+      - assertVisible: "Between your threads and bots"
+      - assertVisible: "Default: Allow"
+      # Ask for Any app, Auto for this computer's own row.
+      - assertVisible: "Ask for every request"
+      - assertVisible: "Auto"
+- scrollUntilVisible:
+    element: ".*Change these on the computer.*"
+- takeScreenshot: access-rules

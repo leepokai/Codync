@@ -2,11 +2,6 @@
 //! end of a turn, its loop guard turning to a rollover, the handoff card the user edits or turns down, and a queued
 //! compaction or a card the conversation no longer calls for.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-#[allow(dead_code)]
-mod common;
-
 use common::host::Host;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -23,7 +18,13 @@ async fn notice(host: &Host, bot: &str, field: &str) -> Value {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let history = host.call("history", json!({"botId": bot})).await;
-        if let Some(e) = history["entries"].as_array().unwrap().iter().rev().find(|e| e["data"][field].is_object()) {
+        if let Some(e) = history["entries"]
+            .as_array()
+            .expect("entries is a list")
+            .iter()
+            .rev()
+            .find(|e| e["data"][field].is_object())
+        {
             return e.clone();
         }
         assert!(Instant::now() < deadline, "no {field} notice: {history}");
@@ -44,15 +45,36 @@ async fn a_full_conversation_is_compacted_with_its_keep_list() {
     let prompts = host.prompts(&claude);
     let compact = prompts.iter().find(|p| p.starts_with("/compact")).unwrap();
     assert!(compact.starts_with("/compact When your context is summarized"), "Claude gets the keep-list: {compact}");
-    // Memory changed since the session opened, so the compaction keeps an opening rendered just before it.
+    // The compaction is the rebase: the agent stops, and the next message reopens the session with its instructions
+    // rendered anew, the memory that changed since it opened among them, so the message itself names nothing again.
+    host.reply(&claude, "thanks").await;
+    let prompts = host.prompts(&claude);
+    let next = prompts.last().unwrap();
+    assert!(!next.contains("Memory updated") && !next.contains("<bot_profile>"), "{next}");
     let loads = host.requests(&claude, "session/load");
-    let opening = loads.last().unwrap()["params"]["_meta"]["systemPrompt"]["append"].as_str().unwrap();
-    assert!(opening.contains("Allergic to peanuts"), "{opening}");
+    assert_eq!(loads.len(), 1, "stopped and reopened once");
+    assert!(loads[0].to_string().contains("Allergic to peanuts"), "the memory is in its opening: {}", loads[0]);
 
     let codex = early_bot(&host, "Codex-like", "codex").await;
     host.reply(&codex, "USAGE 150000 SIZE 200000").await;
     notice(&host, &codex, "compaction").await;
     assert!(host.prompts(&codex).iter().any(|p| p == "/compact"), "Codex's keep-list is in its config");
+}
+
+/// A gateway's Responses stream announces itself before the model answers, so the adapter reports zero use; an agent
+/// that never reports compactions must not have that zero read as one (issue #496).
+#[tokio::test]
+async fn a_stream_that_reports_zero_use_is_not_a_compaction() {
+    let host = Host::start().await;
+    let silent = host.fixture_bot("Silent", "instructions_agent.py", "silent").await;
+    host.reply(&silent, "USAGE 26247 SIZE 200000").await;
+    host.reply(&silent, "USAGE 0 SIZE 200000").await;
+    host.reply(&silent, "USAGE 27643 SIZE 200000").await;
+    let history = host.call("history", json!({"botId": silent})).await;
+    assert!(
+        !history["entries"].as_array().unwrap().iter().any(|e| e["data"]["compaction"].is_object()),
+        "a zero reading is not a compaction: {history}"
+    );
 }
 
 #[tokio::test]
@@ -87,6 +109,130 @@ async fn the_users_threshold_decides_when_the_host_compacts() {
     host.reply(&auto, "next").await;
     assert!(!host.prompts(&auto).iter().any(|p| p == "/compact"), "by default left to the agent's own compaction");
     assert!(host.refused("updateBot", json!({"id": auto, "compaction": 123_456})).await.contains("multiple of"));
+}
+
+/// Waits until the bot offers Summarize long chats, which an ACP agent gets once it reported its window.
+async fn offered(host: &Host, bot: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while common::bot(&host.snapshot().await, bot)["compaction"].is_null() {
+        assert!(Instant::now() < deadline, "the setting never showed");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Any ACP agent that reports its context use gets the setting: one that lists a command for it (Qwen Code's
+/// `/compress`) is compacted with that, one that lists none goes on in a new session that hears Codync's recap.
+#[tokio::test]
+async fn an_acp_agent_is_compacted_with_its_own_command_or_rolled_over() {
+    let host = Host::start().await;
+    let qwen = host.fixture_bot("Qwen-like", "instructions_agent.py", "listing").await;
+    assert!(common::bot(&host.snapshot().await, &qwen)["compaction"].is_null(), "not before it tells its window");
+    host.reply(&qwen, "USAGE 10000 SIZE 1000000").await;
+    offered(&host, &qwen).await;
+    host.call("updateBot", json!({"id": qwen, "compaction": "early"})).await;
+    host.reply(&qwen, "USAGE 210000 SIZE 1000000").await;
+    let line = notice(&host, &qwen, "compaction").await;
+    assert_eq!(line["data"]["compaction"]["byHost"], true);
+    assert!(host.prompts(&qwen).iter().any(|p| p == "/compress"), "its own command: {:?}", host.prompts(&qwen));
+
+    let plain = host.fixture_bot("Plain", "instructions_agent.py", "silent").await;
+    host.reply(&plain, "USAGE 10000 SIZE 1000000").await;
+    offered(&host, &plain).await;
+    host.call("updateBot", json!({"id": plain, "compaction": "early"})).await;
+    host.reply(&plain, "USAGE 210000 SIZE 1000000").await;
+    host.reply(&plain, "Where were we?").await;
+    assert!(!host.prompts(&plain).iter().any(|p| p.starts_with('/')), "nothing to compact with");
+    assert_eq!(host.requests(&plain, "session/new").len(), 2, "a new session");
+    let last = host.prompts(&plain).last().unwrap().clone();
+    assert!(last.contains("USAGE 210000") && last.contains("Where were we?"), "it hears the chat so far: {last}");
+}
+
+/// An agent whose compaction shows neither in a `compaction_update` nor in its usage during the command's turn still
+/// compacted: that counts once, and the lower usage it reports on the next prompt settles it instead of counting again.
+#[tokio::test]
+async fn an_unconfirmed_compaction_counts_once() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Quiet", "instructions_agent.py", "quiet").await;
+    host.reply(&bot, "USAGE 10000 SIZE 1000000").await;
+    offered(&host, &bot).await;
+    host.call("updateBot", json!({"id": bot, "compaction": "early"})).await;
+    host.reply(&bot, "USAGE 210000 SIZE 1000000").await;
+    let line = notice(&host, &bot, "compaction").await;
+    assert_eq!(line["data"]["compaction"]["byHost"], true);
+    host.reply(&bot, "USAGE 30000 SIZE 1000000").await;
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    let notices = entries.iter().filter(|e| e["data"]["compaction"].is_object()).count();
+    assert_eq!(notices, 1, "one compaction, one notice: {history}");
+    assert_eq!(host.prompts(&bot).iter().filter(|p| *p == "/compress").count(), 1, "{:?}", host.prompts(&bot));
+}
+
+#[tokio::test]
+async fn a_size_reaches_claude_code_at_the_rebase() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Sized", "instructions_agent.py", "claude").await;
+    host.reply(&bot, "USAGE 10000 SIZE 1000000").await;
+    // The settings of the latest session the agent opened (`session/new` or `session/load` after a restart).
+    let window = || {
+        let opened = |r: &&Value| r["method"] == "session/new" || r["method"] == "session/load";
+        let log = host.log(&bot, "requests.jsonl");
+        let last = log.iter().rev().find(opened).expect("a session").clone();
+        last["params"]["_meta"]["claudeCode"]["options"]["settings"]["autoCompactWindow"].clone()
+    };
+    let starts = || host.requests(&bot, "initialize").len();
+    assert_eq!((window(), starts()), (Value::Null, 1), "Auto leaves Claude Code's own");
+
+    // Read when the agent starts: the size waits for the rebase (here the user's own compaction), not the next turn.
+    host.call("updateBot", json!({"id": bot, "compaction": 300_000})).await;
+    host.reply(&bot, "next").await;
+    assert_eq!((window(), starts()), (Value::Null, 1), "the warm session keeps its process");
+    host.call("send", json!({"botId": bot, "text": "/compact"})).await;
+    host.reply(&bot, "after").await;
+    assert_eq!((window(), starts()), (json!(300_000), 2), "started again after the rebase, with the size");
+
+    host.call("updateBot", json!({"id": bot, "compaction": "off"})).await;
+    host.call("send", json!({"botId": bot, "text": "/compact"})).await;
+    host.reply(&bot, "again").await;
+    assert_eq!((window(), starts()), (Value::Null, 3));
+}
+
+#[tokio::test]
+async fn auto_shows_the_size_claude_code_compacts_at_by_the_users_settings() {
+    let config = std::env::temp_dir().join(format!("codync-claude-config-{}", std::process::id()));
+    std::fs::create_dir_all(&config).expect("config folder");
+    std::fs::write(config.join("settings.json"), r#"{"autoCompactWindow": 400000}"#).expect("settings");
+    let host = Host::start_with(&[("CLAUDE_CONFIG_DIR", config.as_os_str())]).await;
+    let bot = host.fixture_bot("Own size", "instructions_agent.py", "claude").await;
+    host.reply(&bot, "USAGE 10000 SIZE 1000000").await;
+    let own = async || common::bot(&host.snapshot().await, &bot)["agentCompactSize"].clone();
+    assert_eq!(own().await, 400_000, "read before the turn");
+
+    // Edited meanwhile: the next turn reads it again.
+    std::fs::write(config.join("settings.json"), r#"{"autoCompactWindow": "auto"}"#).expect("settings");
+    host.reply(&bot, "again").await;
+    assert_eq!(own().await, Value::Null, "auto: no number to show");
+
+    // A model's own size wins over the top-level one; `default` is looked up by the model its description names, as
+    // in Claude Code's list.
+    let list = json!({"at": 0, "list": {"models": [
+        {"id": "default", "name": "Default (recommended)", "description": "Opus 5.5"},
+        {"id": "sonnet", "name": "Sonnet 5.5", "description": "Most efficient for simpler tasks"},
+    ]}});
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("the host's store");
+    db.execute("INSERT OR REPLACE INTO kv(k, v) VALUES('models.claude/', ?1)", [list.to_string()]).expect("a list");
+    let settings = json!({"autoCompactWindow": 200_000, "modelSettings": {
+        "claude-opus-5-5": {"autoCompactWindow": 400_000},
+    }});
+    std::fs::write(config.join("settings.json"), settings.to_string()).expect("settings");
+    host.reply(&bot, "per model").await;
+    assert_eq!(own().await, 400_000, "the default model's entry");
+
+    // Another model's size isn't known until its turn reads it.
+    host.call("updateBot", json!({"id": bot, "model": "sonnet"})).await;
+    common::eventually("dropped with the model", Duration::from_secs(10), async || own().await.is_null()).await;
+    host.reply(&bot, "on sonnet").await;
+    assert_eq!(own().await, 200_000, "no entry of its own: the top-level size");
+    let _ = std::fs::remove_dir_all(&config);
 }
 
 #[tokio::test]
@@ -137,6 +283,43 @@ async fn compacting_too_often_turns_into_a_rollover_the_user_can_edit_or_turn_do
     assert!(!host.prompts(&bot).last().unwrap().contains("<handoff>"));
 }
 
+/// The chat goes on in its first conversation, and no new one was offered.
+async fn same_conversation(host: &Host, bot: &str) {
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    assert!(!entries.iter().any(|e| e["data"]["handoff"].is_object()), "a new conversation was offered: {history}");
+    assert_eq!(host.requests(bot, "session/new").len(), 1, "the same conversation");
+}
+
+/// What a compaction left is what the agent reports after it, never the size from before: a conversation that fills up
+/// again several turns later is compacted again, not started over.
+#[tokio::test]
+async fn a_conversation_that_fills_up_again_is_compacted_again() {
+    let host = Host::start().await;
+    let bot = early_bot(&host, "Long", "claude").await;
+    host.reply(&bot, "USAGE 200974 SIZE 1000000").await;
+    notice(&host, &bot, "compaction").await;
+    for used in [59_000, 80_000, 110_000, 140_000, 170_000, 201_000] {
+        host.reply(&bot, &format!("USAGE {used} SIZE 1000000")).await;
+    }
+    reaches_agent(&host, &bot, "next").await;
+    assert_eq!(compactions(&host, &bot), 2);
+    same_conversation(&host, &bot).await;
+}
+
+/// The user's own `/compact` is a turn of the chat, which ends with no use reported: it isn't still as full as before.
+#[tokio::test]
+async fn the_users_own_compaction_is_not_followed_by_a_new_conversation() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("By hand", "instructions_agent.py", "claude").await;
+    host.reply(&bot, "USAGE 210000 SIZE 1000000").await;
+    host.call("updateBot", json!({"id": bot, "compaction": "early"})).await;
+    host.reply(&bot, "COMPACT_NOW").await;
+    reaches_agent(&host, &bot, "next").await;
+    notice(&host, &bot, "compaction").await;
+    same_conversation(&host, &bot).await;
+}
+
 #[tokio::test]
 async fn turning_summaries_off_withdraws_a_fresh_conversation_already_drafted() {
     let host = Host::start().await;
@@ -155,6 +338,24 @@ async fn turning_summaries_off_withdraws_a_fresh_conversation_already_drafted() 
     host.reply(&bot, "carry on").await;
     assert_eq!(host.requests(&bot, "session/new").len(), 1, "same conversation");
     assert!(!host.prompts(&bot).last().unwrap().contains("<handoff>"));
+}
+
+#[tokio::test]
+async fn a_new_session_carries_no_fresh_conversation_already_drafted() {
+    let host = Host::start().await;
+    let bot = early_bot(&host, "Fresh", "codex").await;
+    host.reply(&bot, "USAGE 210000 SIZE 1000000").await;
+    notice(&host, &bot, "compaction").await;
+    host.reply(&bot, "USAGE 210000 SIZE 1000000").await;
+    let card = notice(&host, &bot, "handoff").await;
+    assert_eq!(card["data"]["handoff"]["status"], "draft");
+
+    host.call("newSession", json!({"botId": bot})).await;
+    host.reply(&bot, "something else").await;
+    assert_eq!(host.requests(&bot, "session/new").len(), 2, "a new conversation");
+    assert!(!host.prompts(&bot).last().unwrap().contains("<handoff>"), "the old one's summary stays behind");
+    let card = common::steer::entry(&host, &bot, card["id"].as_str().unwrap()).await;
+    assert_eq!(card["data"]["handoff"]["status"], "kept", "the card is settled without being sent");
 }
 
 /// Holds a turn that fills the conversation, queues "second" (held too) behind it and lets the first end: the
@@ -177,7 +378,8 @@ async fn prompted(host: &Host, bot: &str, prompts: usize) {
 
 /// Ends the bot's held turn (`HOLD` in `instructions_agent.py`).
 fn release(host: &Host, bot: &str) {
-    std::fs::write(host.home.join("bots").join(bot).join("workspace").join("release"), "").unwrap();
+    std::fs::write(host.home.join("bots").join(bot).join("workspace").join("release"), "")
+        .expect("write the test file");
 }
 
 /// Sends `text` and waits until the agent has it, after everything queued before it.

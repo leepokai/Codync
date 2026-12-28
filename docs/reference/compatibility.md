@@ -32,7 +32,7 @@ reason to lock someone out.
 |---|---|---|
 | Notice | `UpdateNeededCard` above the computer's bots and in place of the composer; status reads *Needs update* | *needs update* in the status line, with the reason |
 | Update this app | iPhone: App Store page. Desktop: electron-updater check (`apps/desktop/src/main/updates.ts`). Android: text only | Text only |
-| Update the host | Desktop on macOS and Windows, its own computer: the bundled host is reinstalled (**Update now**). Any computer whose `hello` has `canUpdate` (the Linux desktop's own too): **Update now** calls `installHostUpdate` ([updates](../guides/updates.md#standalone-hosts-on-linux-and-macos)), and the notice reads *Updating Codync on …* until the host comes back newer, or for 10 minutes; then it offers the update again with why. Otherwise: instructions for that computer. The phones also offer it, and any newer release (`hello.latestVersion`), on the Codync row of the computer's card in Computer management; the desktop on SSH computers' cards in Settings > Computers | `^k` → Check for updates |
+| Update the host | Desktop on macOS and Windows, its own computer: the bundled host is reinstalled (**Update now**). Any computer whose `hello` has `canUpdate` (the Linux desktop's own too): **Update now** calls `installHostUpdate` ([updates](../guides/updates.md#standalone-hosts-on-linux-and-macos)), and the notice reads *Updating Codync on …* until the host comes back newer, or for 10 minutes; then it offers the update again with why. Otherwise: instructions for that computer. The phones also offer it, and any newer release (`hello.latestVersion`), on the Codync row of the computer's card in Computer management; the desktop on SSH computers' cards on the Computers page | `^k` → Check for updates |
 | Sync while mismatched | Stopped; `hello` is asked again every 30 s (5 s while an update asked from here runs) and on every reconnect | Continues; sending is blocked |
 
 Update notices name which side needs updating and its minimum version: this app, Codync on the named computer, or a cloud computer updating itself.
@@ -74,8 +74,28 @@ Apps older than 2.45.1 would show a voice note (`voiceNote: true`, a sound in `f
 
 Apps older than 2.49.0 don't know a bot's box (`work`, `outside`), where its routine runs and other bots' requests now work: the chat's `status` stays idle while one runs, so they show no work and no Stop for it (the chat's Stop leaves the box alone), and a choice card a task raises in the chat still has their **Something else** field, whose text goes to the chat as a message and never answers the card. So 2.49.0 raises `minApp`.
 
+Writing to an item's thread adds only: `itemId` on `send`, `steer` and `unqueue`, `work[].talk` and
+`work[].folder`, and the user's own entries in a task's transcript. An app from before it shows the transcript to
+read as before, with those entries among the steps, and an item the user reopened elsewhere as working again. A
+host from before it sends no `talk`, so a newer app shows no composer there. It raises no floor.
+
+Files in a message to a thread add only: `taskId` on `upload` and `readUpload`, `attachments` on a `send` with
+`taskId`, and `work[].talkFiles`. A host from before it sends no `talkFiles`, so a newer app shows no + (and takes no
+drop or paste) in a thread's box; an app from before it never attaches there. It raises no floor.
+
 Apps older than 2.39.0 don't read `removed`: a queued message taken back on a newer client (`unqueue`) stays in their
 chat as *Not sent — stopped*. Nothing breaks and the message never went out, so it raises no floor.
+
+Fallbacks have no limit from 2.64.3 (they were at most 3). A newer app on an older host still offers a fourth: the host
+refuses the save with "a bot has at most 3 fallbacks", which the settings form shows where it was made while the draft is
+kept, so nothing is dropped unseen; an older app on a newer host shows and saves every step it gets, only its + stops at
+three. It raises no floor.
+
+`recallQueued` (2.59.1) is a new method: clients show Edit on a queued message only on a host at 2.59.1 or newer, and
+the recalled entry is an `unqueue`'s tombstone (`removed`) with one more field, `recalled`. It raises no floor.
+
+`recallStopped` (2.63.0) is a new method: the desktop and terminal call it on ↑ after a Stop only on a host at 2.63.0
+or newer (older: ↑ keeps its old meaning). The entries it takes back are a rewind's. It raises no floor.
 
 ## Changing what crosses the wire
 
@@ -84,44 +104,70 @@ in **one release** that raises the floor, and updates are held back only as long
 couldn't get the matching side yet.
 
 - **Additive changes need no floor change**: new fields (clients decode leniently; new
-  Swift fields are optional), new methods, new enum values (kept as strings).
+  Swift fields are optional), new methods, new enum values (kept as strings). A new field may stand in for an old one
+  while the old one keeps its meaning for older apps: a bot's `projects` and `worktreeMode` came with the
+  host still taking an older app's `cwd` (as the first project) and `threadWorktrees`, and still sending
+  `threadWorktrees` and `gitRepo` ([where a thread works](../features/work.md#where-a-thread-works)). Such an older app
+  can't change the worktree setting on a newer host: every bot there says `managedWorkspace`, which hides its
+  Worktree per thread switch.
 - **Renaming, removing or changing the meaning** of anything an older client reads or sends:
   change it, set `MIN_APP` to this release (the phone apps ship with it: `Submit iOS` and
   `Submit Android` ship any release whose `MIN_APP` is above their store's version, even
   without app changes), add a row to the floor history, and re-record
   the wire shape snapshot. That release isn't offered (downloads, updaters, Homebrew) until
-  the App Store has the iPhone app (next section), so nobody is asked for an update that
+  the App Store has the iPhone app and Google Play the Android app (next section), so nobody is asked for an update that
   isn't there yet.
 - **Raise `minHost`** when the client's core flows need something older hosts lack. Hosts
   update without review, so this only asks the person to update the computer. An optional
-  feature that needs a newer host hides its control instead.
+  feature that needs a newer host hides its control instead (a new thread's login
+  profiles: without `hello.threadLogins` the desktop lists each agent on its default login only, the bot's on its own; the `/` list's Side question only on a host from 2.55.0, since an older one would run `/side …` as a turn of the bot's with its tools, and its row says why it can't run from the bot's `sideUnavailable` (additive: an older host sends none and the row keeps its usual text); the `/` list later in the text and the skill chips (terminal) only on a host from 2.57.1, since an older one reads only a `/<skill id>` that starts the message, and the agent's own skills there only on a host from 2.57.2, which marks them (`agentCommands[].skill`, additive, so no `minHost` change); Rewind to here only on a host from 2.57.2, which has `rewind` and `rewindPoint` (a client drops such a check once its `minHost` passes it: the desktop, iPhone and Android, at 2.58.1, have none of these three, and on a host below their `minHost` they show the update card and hide every control that calls the host: `hostSupported`); editing memory (the pencils, a note's menu, and the terminal's edit keys) only on a host from 2.58.3, which has `saveMemoryFile`, `renameMemoryFile`, `deleteMemoryFile`, `restoreMemoryFile`, `memoryImportSources` and `importMemory`; the Other computers row's Sandbox switch only for a computer that answers `sandboxSupport` (one without it ignores `sandbox` and always sandboxes where it can); background installs: a stream `hello` without `agentSetups` keeps the install sheet attached, with no *Continue in background*, and closes the terminal on leave, on the desktop, iPhone and Android, [background installs](../features/marketplace.md#background-installs)). A client's `minHost` never rises to
+  a release the gate holds ([below](#holding-releases-for-the-stores)): not in the release that
+  raises `MIN_APP`, nor in one published while an earlier raise still waits for a store. Each
+  store publishes its app the moment its own review passes, so the faster store's phones would
+  ask for a host no updater can see until the slower review ends. There, raise `minHost` only to
+  a release that is already *latest*, or in the next release once the gate has caught up.
 - Floors never exceed the release that ships them (unit tests in both crates check this).
 - The encrypted channel's handshake version (`v` in its `hello`, rejected with
   `unsupportedVersion`, close code 4400) is separate: the host must keep accepting every `v`
-  a supported client sends.
+  a supported client sends. Changing it (2.58.1: `v` 2, the post-quantum X-Wing handshake,
+  [remote relay §6.2](remote-relay.md#62-握手)) is a break below `hello`: neither side can read the
+  other's `hello`, so the floors can't be compared there. The host's `reject unsupportedVersion`
+  carries its `version` and `minApp` instead (from 2.58.1); a client that sees `minApp` above its
+  own version shows **Update this app**, and one whose `reject` has no `version` (a host from before
+  2.58.1) shows **Update Codync on** the computer, with its `minHost` as the minimum and
+  `channel_version_refused` (`needs`) reported. With no channel there is no `canUpdate`, so the
+  phones' notice gives instructions instead of **Update now**. The `reject` is unsigned: it only
+  picks the notice, and no client ever retries with an older `v`.
 
-### Holding releases for the App Store
+### Holding releases for the stores
 
-A release that raises `minApp` would lock out paired iPhones until App Review passes, and a
-computer set up from it would lock out the iPhone it pairs with. So what anyone can get
-follows the App Store:
+A release that raises `minApp` would lock out paired phones until their store's review passes, and a
+computer set up from it would lock out the phone it pairs with. So what anyone can get
+follows the App Store and Google Play:
 
 - **Release gate** (`tools/release-gate.py`, run by `.github/workflows/release-gate.yml` after
   each release, and every 5 minutes while a newer release waits or the Homebrew tap trails the
-  latest one, dispatched by the cloud Worker's cron: `cloud/src/release-gate.ts`, token
+  latest one, dispatched by the `cloud/` Cloudflare Worker's cron: `cloud/src/release-gate.ts`, token
   `RELEASE_GATE_TOKEN`): releases are published without GitHub's *latest* mark. The gate marks
-  the newest fully uploaded release whose `MIN_APP` the App Store's iPhone version meets
-  (`itunes.apple.com/lookup?id=6760984418`, with a query string of its own each time: Apple's CDN
-  keeps the bare URL for up to a day after a release) and points the Homebrew tap (cask and formula) at
-  it. The website's download links (`releases/latest/download/…`), `packaging/install.sh`,
+  the newest fully uploaded release whose `MIN_APP` both stores' versions meet: the App Store's
+  iPhone version (`itunes.apple.com/lookup?id=6760984418`, with a query string of its own each time:
+  Apple's CDN keeps the bare URL for up to a day after a release) and Google Play's Android version,
+  and points the Homebrew tap (cask and formula) at it. Google Play's version is read from the app's
+  public listing page (`play.google.com/store/apps/details?id=com.pokai.Codync.android`, the version
+  in the page's data before the target and minimum SDK): Play has no lookup like Apple's, and its
+  publishing API lists a release from the moment it is sent for review, so only the listing says
+  what people can install. While the app has no listing (404) Google Play holds nothing; a listing
+  without a readable version fails the run (red, the mark stays) rather than guess. The website's
+  download links (`releases/latest/download/…`), `packaging/install.sh`,
   electron-updater and `codync-host update` all read the latest release, so none of them sees
   a release that waits. Every release after a raise waits with it, desktop-only ones too, until
-  App Review passes; within 5 minutes the gate then offers the newest. The new iPhone app asks for
-  its own host at once, so the wait has to be short. The gate itself reads the App Store from
-  GitHub's runners (Apple answers Workers with 403). The cron replaced the workflow's hourly GitHub
+  both reviews pass; within 5 minutes the gate then offers the newest. One store's phones can
+  run the new app while the release still waits for the other store, which is why a client's
+  `minHost` never rises to a held release (above). The gate itself reads the App Store from
+  GitHub's runners (Apple answers Cloudflare Workers with 403). The cron replaced the workflow's hourly GitHub
   schedule, which GitHub ran late or not at all: on 2026-10-20 iPhone 2.20.1 reached the App Store
   at 09:49 UTC while the next scheduled run came at 11:43, so for two hours every phone that
-  updated said to update the computer to a host no updater could see. If the Worker can't dispatch
+  updated said to update the computer to a host no updater could see. If the Cloudflare Worker can't dispatch
   (its cron logs show `GitHub graphql: 401` or `release gate dispatch: 403`), releases wait for the
   next release's own run or a run by hand. The mark only moves forward on its own (a lookup can
   briefly answer with an older version); to move it back, run the *Release gate* workflow by hand
@@ -176,6 +222,12 @@ Update this table in the release that changes a floor, with the reason.
 
 | Release | Host `minApp` | Client `minHost` | Why |
 |---|---|---|---|
+| 2.65.0 | 2.65.0 | unchanged | Limits on rounds became one brake: a bot's `limits.botRounds` is now `limits.conversationRounds` (for chains across every conversation, other computers' included, on the bot a chain reaches), and `limits.threadMessages` is gone ([conversations](../features/conversations.md#round-limits)). Older apps keep only the limits a host sends, so they show neither row; the floor rises with the conversations release, whose capsule rows they can't draw either: a notice's `conversation` gained `lead` and `app`, conclusions come as `conclusion`, a conversation's row carries `level` and `threads`, and the `threadAsk` notice is gone ([the capsule](../features/conversations.md#capsule)). |
+| 2.62.0 | 2.62.0 | unchanged | Memory shows a layer's whole `MEMORY.md` and edits it as one file: `memory` layers no longer carry `entries` (only `used` and `cap`; the text comes from `memoryFile`) and `editMemoryLine` is gone. Older apps read and edit memory line by line through those, so their memory page would fail to load or show nothing and their line edits would fail. |
+| 2.61.0 | 2.61.0 | unchanged | Two bots' messages became [a conversation they and the user are in](../features/groups-and-replies.md#two-bots-conversations): the `botConversation` method is gone, bot-message notices no longer carry `botMessage` / `delegationId`, and a conversation is a group an older app would list and count as an ordinary one. Notices written before stay as plain text rows. |
+| 2.58.1 | 2.58.1 | 2.58.1 (iPhone, Android, desktop); terminal client unchanged (2.20.1: it talks to its host over loopback, never the channel) | Every key agreement became post-quantum, with no classical path ([remote relay](remote-relay.md)): the channel handshake is `v` 2 (X-Wing), pushes are sealed to an X-Wing push key and mailbox messages to the host's X-Wing box key, which phones now get only from `hello` (the QR is `v=4`, without `bk`). A host from 2.58.1 refuses an older app's `v` 1 `hello`, and a 2.58.1 app refuses a host that can't answer `v` 2, so `minHost` rises to the release that holds `minApp` (the one exception to the rule above: the handshake itself breaks, so no app could reach an older host anyway). Between the two stores' reviews, phones that already updated reach only computers on 2.58.1, which the gate still holds; Codync Cloud computers update themselves (`Codync-App` `minHost`). A [private relay](../../private-relay/README.md) must be updated before or with its computers: an older one refuses the 1216-byte X-Wing `boxKey` in `register` (400), so the computer stays unreachable through it. Pairings, device keys and account approvals stay: `identity.json` moves to `v` 2 with a new box key and the same signing key (written beside it as `identity.next.json` and swapped in after two minutes, so an updater rollback still restarts a host that reads it), and each app makes its X-Wing push key on its own and registers it on the next connection. Older tickets' pushes carry only the generic text. With `minHost` at 2.58.1 the apps' seams for older hosts (the 2.51.0 and 2.57.0 rows: `old-host.ts`, `HostClient+OldHosts.swift`, `OldHostWire.kt`) are gone; the terminal client keeps `tui/net/old_host.rs`, since its floor stays. |
+| 2.57.0 | 2.57.0 | 2.26.0 (unchanged) | A bot's `status` (and `outside.status`) names what it shares with a task's `status` and a dot the same way: `needsInput` → `needsYou`, `error` → `failed`. Older apps would read `needsYou` as idle, so a bot waiting on an approval would show neither its amber mark nor a stop. Newer clients still read the old words from older hosts. A Live Activity's `contentState.status` keeps the old words: the relay Cloudflare Worker serves every host version. The bot's `permission` field (Codync's own Approvals) is removed too: the agent's `mode` alone says how a bot is approved, with `ask` / `approveAll` for an agent without modes. Older apps' Approvals row would show the wrong thing. Until `minHost` reaches 2.57.0, each app's old-host seam (`old-host.ts`, `HostClient+OldHosts.swift`, `OldHostWire.kt`) adds the `permission` an older host requires to a thread setup's `approval` (`auto` for `approveAll`, else `ask`), which a newer host ignores; on such a host a bot still set to approve automatically shows by its mode alone. |
+| 2.51.0 | 2.51.0 | 2.26.0 (unchanged) | A piece of work is a `task` and what does it a `thread` on the wire: `itemId` → `taskId`, the old `taskId` → `threadId`, `taskEntries`/`taskEntry` → `threadEntries`/`threadEntry`, `maxAgents`/`taskWorktrees` → `maxThreads`/`threadWorktrees`, and a card's `data.task` (an object) → `data.thread` with `data.item` → `data.task`. An older app would send `itemId`, which the host no longer reads: a message to a thread would land in the chat. Until `minHost` reaches 2.51.0 each client has one seam for hosts before 2.51.0 (`old-host.ts`, `HostClient+OldHosts.swift`, `OldHostWire.kt`, `tui/net/old_host.rs`): a call that names a task or a bot's thread settings carries both names (`taskId` and `itemId`, `maxThreads` and `maxAgents`, `threadWorktrees` and `taskWorktrees`) whatever the host's version, so one sent before `hello` or under the last connection's version still reaches the thread on either host; only `threadEntries`/`taskEntries` is chosen by the host's version, and what comes in is read in either shape. |
 | 2.49.0 | 2.49.0 | 2.26.0 (unchanged) | Routine runs and other bots' requests work as items in the bot's box, away from its chat: the chat's `status` no longer says they run and its Stop no longer stops them, and a task's choice card in the chat isn't answered by a typed message. Older apps show a running routine as an idle bot with nothing to stop, and their **Something else** answer to a task's card becomes an unrelated message. |
 | 2.45.1 | 2.45.1 | 2.26.0 (unchanged) | A bot's voice note is one message: the player and, in `text`, what the bot wrote. Older apps show a message with `files` as the file card only and never its `text`, so they would drop the message. |
 | 2.36.0 | 2.36.0 | 2.26.0 (unchanged) | Pairing proves the phone's account with a cloud-signed device certificate; older apps send none, so the host rejects their `pair` with `unsupportedVersion`. |
@@ -187,6 +239,15 @@ Update this table in the release that changes a floor, with the reason.
 | 2.18.0 | 2.18.0 | 2.12.0 | Memory moved from Engram into the host: the memory methods take and return the new two layers, and the Engram ones (`memoryDetail`, `reviewMemory`, `exportMemory`, `importMemory`) are gone. Clients still talk to older hosts; only their memory screen shows an error there. |
 | 2.12.0 | 2.3.0 | 2.12.0 | The clients require Engram memory management fields and methods. Older clients can still list and forget memories on the new host. |
 | 2.4.0 | 2.3.0 | 2.3.0 | First release with the check. Since 2.3.0 the wire only gained `minApp` and lost the unused `protocol`; 2.3.0 is the oldest pairing verified to work, and a higher floor would lock out hosts that never auto-update. |
+
+Releases that kept the floor on purpose:
+
+- 2.52.0 (`minApp` stays 2.51.0): an agent's own question (ACP elicitation) that has options comes with `ownWords: false`. Apps older than 2.52.0 ignore the field and still show **Something else** on it; words typed there match no option, so they cancel the question and reach the bot as the next message. Kept because the question is new (older apps lose nothing they had), its options still answer it, and the agent hears `cancel` rather than a wrong answer.
+
+- 2.54.0 (`minApp` stays 2.51.0): `agentModels` answers from the list the host kept, and a refresh asks for a new read with `refresh: true`; a list read again behind a kept one goes out only as a `models` event. Older apps send no `refresh` and pass the event over, so their Refresh may show the kept list (for 10 minutes, or until a second press once it's older). Kept because nothing breaks: the list is the one the host last read, and the next open shows the new one.
+
+- 2.55.0 (`minApp` stays 2.51.0 on purpose, decided for this release): a thread the user started alerts as the thread (`threadId` beside `botId`), and a thread without a bot alerts too, its `botId` the hidden box of those threads. Apps older than 2.55.0 ignore `threadId`: tapping a thread's push or desktop notification opens its bot's chat, where the thread's reply isn't shown, and for a thread without a bot the hidden box's own chat, empty and never listed. Push tickets carry no app version, so the host can't hold these back from older apps. Kept because only the tap lands in the wrong place (the alert's text is right, and the thread is in the app's thread list); raising `minApp` to 2.55.0 instead would hold this release until both stores have it ([notification dots](../design/notification-dots.md)).
+- 2.61.2 (`minApp` stays 2.61.0 on purpose): a bot's `maxThreads` may be up to `hello.maxThreadsLimit` (99; absent means 6) and is Unlimited (`null`) unless set. An app from before shows a number above 6 as 6 and writes 6 back when the user saves any setting of that bot (every client sends the whole bot); nothing breaks, so the release isn't held. A new app on a host without the flag keeps the number to 6.
 
 ## Trying it on a simulator
 

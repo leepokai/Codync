@@ -5,13 +5,13 @@ use super::files::{self, Writer};
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::{Result, anyhow, bail};
+use codync_mem::check::Warning;
 use codync_mem::files::{self as mf, Author, Cause, MAIN};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
 pub fn definitions() -> [Value; 2] {
-    let file =
-        json!({"type": "string", "description": "MEMORY.md, or a note's name like people.md or health/allergies.md."});
+    let file = json!({"type": "string", "description": "MEMORY.md, or a note's name like my-app/decisions.md."});
     let shared = json!({"type": "boolean", "description": "True for the memory all the user's bots share."});
     [
         json!({
@@ -22,7 +22,7 @@ pub fn definitions() -> [Value; 2] {
         }),
         json!({
             "name": "edit_memory",
-            "description": "Change one of your memory files. MEMORY.md holds one short fact about the user per line and is in every session in full; dreaming keeps it within its cap by moving detail into notes. A note holds one topic's detail, in a topic folder when one fits (health/allergies.md); it starts with frontmatter whose description: line says when to read it, and holds at most 2,000 tokens. Give append to add a line, old and new to replace text that appears once, content to write the whole file, or delete. Changing or taking out lines works only in a turn the user started in your own chat; a line the user had you forget comes back only when they ask for it there.",
+            "description": "Change one of your memory files: MEMORY.md (one short line per rule or fact, in every session) or a note (one topic, frontmatter description: first, about 2,000 tokens at most; in its topic's folder: <topic>/feedback/ for how the user wants that work done, <topic>/decisions.md for decisions and fixes, <topic>/reference/ for where things are). Give append to add a line, old and new to replace text that appears once, content to write the whole file (a new note), or delete. Only in your own chat with the user can you change or take out lines; elsewhere you can only add.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -40,7 +40,7 @@ pub fn definitions() -> [Value; 2] {
     ]
 }
 
-/// `actor`: whose turn makes the call, `cfg` itself or one of its tasks.
+/// `actor`: whose turn makes the call, `cfg` itself or one of its threads.
 pub async fn call(hub: &Arc<Hub>, cfg: &BotConfig, actor: &str, name: &str, args: &Value) -> Result<Value> {
     let (hub, cfg, actor, name, args) = (hub.clone(), cfg.clone(), actor.to_owned(), name.to_owned(), args.clone());
     tokio::task::spawn_blocking(move || match name.as_str() {
@@ -119,7 +119,7 @@ fn edit(hub: &Hub, cfg: &BotConfig, actor: &str, args: &Value) -> Result<Value> 
     };
     let expected = before.as_deref().map(mf::hash);
     let cause = if after.is_some() { Cause::Edit } else { Cause::Delete };
-    // The write is its turn's: a task's is made in the task's session, and no user's message started it, so it
+    // The write is its turn's: a thread's is made in the thread's session, and no user's message started it, so it
     // only adds. With no turn running (a call from outside one), the actor's runtime says the same.
     let (session, message) = super::turns::running(actor).map_or_else(
         || {
@@ -130,6 +130,11 @@ fn edit(hub: &Hub, cfg: &BotConfig, actor: &str, args: &Value) -> Result<Value> 
     );
     let writer =
         Writer { author: Author::Bot, bot: Some(cfg), cause, message: message.as_deref(), session: session.as_deref() };
-    files::write(hub, layer.as_deref(), name, after.as_deref(), expected.as_deref(), writer)?;
-    Ok(json!({"status": "saved", "file": name}))
+    let saved = files::write(hub, layer.as_deref(), name, after.as_deref(), expected.as_deref(), writer)?;
+    if saved.warnings.is_empty() {
+        return Ok(json!({"status": "saved", "file": name}));
+    }
+    // Sizes and a note's description are recommendations: the change stands, and the bot hears what to tidy.
+    let codes: Vec<&str> = saved.warnings.iter().map(|w| w.code()).collect();
+    Ok(json!({"status": "saved", "file": name, "warnings": codes, "note": Warning::said(&saved.warnings)}))
 }

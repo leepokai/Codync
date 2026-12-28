@@ -1,7 +1,7 @@
 import type { SharedFile } from '@shared/models'
 import { decodeFileChunk, validateSharedFile } from '../../shared/files.ts'
 import type { HostClient } from '../client/host-client'
-import { trNow } from '../lib/l10n.ts'
+import { trNow } from '../lib/tr-now.ts'
 
 export type DownloadState = { kind: 'downloading'; received: number } | { kind: 'saved' } | { kind: 'failed'; message: string }
 /** How a save ended: `cancelled` also covers one that never started (already running, or the store retired). */

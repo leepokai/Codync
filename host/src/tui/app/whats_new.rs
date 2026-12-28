@@ -72,7 +72,7 @@ fn due(all: Vec<Announcement>, seen: Option<&str>, current: &str) -> Vec<Announc
 
 fn save() {
     if let Err(error) = super::super::choice::write(FILE, CURRENT) {
-        tracing::warn!(%error, "couldn't save the version What's new last showed");
+        tracing::warn!(error = format!("{error:#}"), "couldn't save the version What's new last showed");
     }
 }
 

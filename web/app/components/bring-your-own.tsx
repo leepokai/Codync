@@ -17,7 +17,7 @@ export default function BringYourOwn() {
           <Reveal>
             <Card
               title="Your sandbox"
-              body="Your Mac or PC, a Linux server over SSH, or a cloud computer on your own Boat or InstaBox account."
+              body="Your Mac or PC, a Linux server over SSH, or a cloud computer on your own Boat, InstaBox or E2B account."
             >
               <SandboxPanel />
             </Card>
@@ -49,7 +49,7 @@ export default function BringYourOwn() {
             <Card
               id="cloud"
               title="Codync Cloud (beta)"
-              body="No computer on all day? Start one on your own Boat or InstaBox account; InstaBox's free plan includes one machine. It sleeps while your bots are idle."
+              body="No computer on all day? Start one on your own Boat, InstaBox or E2B account, or add a machine you already have there; InstaBox and E2B have free plans. It sleeps while your bots are idle."
             >
               <CloudPanel />
             </Card>

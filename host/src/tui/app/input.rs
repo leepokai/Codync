@@ -3,6 +3,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 use serde_json::json;
+use std::time::Instant;
 
 use super::editor::move_line;
 use super::{
@@ -17,7 +18,19 @@ impl App {
             return;
         }
         let s = s.replace("\r\n", "\n").replace('\r', "\n");
-        if let Some(ed) = self.top_editor() {
+        // A file dragged onto the terminal while writing to a thread that takes files: attach it there.
+        let takes_files = matches!(self.overlays.last(), Some(Overlay::Thread(sheet))
+            if sheet.typing && sheet.task(self).is_some_and(|task| task.talk_files));
+        if takes_files
+            && let Some(paths) = dropped_files(&s)
+            && let Some(Overlay::Thread(sheet)) = self.overlays.last_mut()
+        {
+            sheet.files.extend(paths);
+            return;
+        }
+        if let Some(Overlay::ProjectFiles(sheet)) = self.overlays.last_mut() {
+            sheet.paste(&s);
+        } else if let Some(ed) = self.top_editor() {
             ed.insert(&s);
         } else if !self.paste_find(&s)
             && let Some(key) = self.selected.clone()
@@ -40,24 +53,24 @@ impl App {
             Overlay::Help(e) => Some(e),
             Overlay::NewBot(n) => (n.field == NewBotField::Name).then_some(&mut n.name),
             Overlay::Folder(p) => Some(&mut p.query),
+            Overlay::Computer(p) => p.add.as_mut().filter(|a| a.cursor.is_none()).map(|a| &mut a.path),
             Overlay::Group(g) => match g.field {
                 GroupField::Name => Some(&mut g.name),
                 GroupField::About => Some(&mut g.about),
-                GroupField::Bots => None,
+                GroupField::Bots | GroupField::Limit(_) => None,
             },
             Overlay::Form(f) => match f.current() {
                 Field::Name => Some(&mut f.name),
                 Field::Instructions => Some(&mut f.instructions),
                 Field::Model => Some(&mut f.model),
+                Field::SandboxDomains | Field::SandboxPorts => Some(&mut f.sandbox_item),
                 _ => None,
             },
             Overlay::Market(m) => Some(&mut m.query),
+            Overlay::Thread(s) if s.typing => Some(&mut s.draft),
             Overlay::Fields(f) => f.current().map(|i| &mut i.ed),
-            Overlay::Routine(f) => Some(match f.field {
-                super::super::manage::RoutineField::Name => &mut f.name,
-                super::super::manage::RoutineField::Instruction => &mut f.instruction,
-                super::super::manage::RoutineField::When => &mut f.when,
-            }),
+            Overlay::Workflows(sheet) => sheet.text_editor(),
+            Overlay::Routine(f) => f.editor(),
             _ => None,
         }
     }
@@ -80,6 +93,9 @@ impl App {
             self.overlay_key(k);
             return;
         }
+        if k.code == KeyCode::Esc && self.find.is_none() && self.double_esc(Instant::now()) {
+            return;
+        }
         if self.find.is_some() {
             self.find_key(k);
             return;
@@ -96,12 +112,17 @@ impl App {
             self.typing = false;
             return;
         };
-        if self.slash_key(k) {
+        if self.slash_key(k) || self.capsule_key(k) {
             return;
         }
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let newline = k.modifiers.intersects(KeyModifiers::SHIFT | KeyModifiers::ALT);
         let reply = self.reply.clone();
+        // ↑ recalls in an empty box, or again in one the last recall filled and nothing changed since.
+        let untouched =
+            self.recalled_text.get(&key).is_some_and(|t| self.drafts.get(&key).is_some_and(|d| &d.text == t));
+        let recalls = self.recalls(&key);
+        let recalls_stopped = !recalls && self.recalls_stopped(&key);
         let draft = self.drafts.entry(key.clone()).or_default();
         match k.code {
             KeyCode::Esc => self.typing = false,
@@ -110,10 +131,11 @@ impl App {
             KeyCode::Enter => {
                 let text = draft.text.trim().to_owned();
                 let files = self.files.get(&key).cloned().unwrap_or_default();
-                if text.is_empty() && files.is_empty() {
+                let uploaded = super::queue::upload_ids(self.uploaded.get(&key));
+                if text.is_empty() && files.is_empty() && uploaded.is_empty() {
                     return;
                 }
-                if files.is_empty() && self.built_in_command(&text) {
+                if files.is_empty() && uploaded.is_empty() && self.built_in_command(&text) {
                     return;
                 }
                 if let Some(m) = &self.mismatch {
@@ -137,23 +159,23 @@ impl App {
                 );
                 self.chat_scroll = 0;
                 let mut body = json!({"botId": key, "text": text, "clientNonce": nonce});
+                if !uploaded.is_empty() {
+                    body["attachments"] = uploaded.into();
+                }
                 if let Some(reply) = reply {
                     body["replyTo"] = reply.into();
                 }
                 if let Some(pasted) = self.pasted.get(&key).filter(|p| !p.is_empty()) {
                     body["pasted"] = json!(pasted);
                 }
-                let after = After::Sent(key);
-                if files.is_empty() {
-                    self.call("send", body, after);
-                } else {
-                    self.client.spawn_send_files(body, files, after, self.tx.clone());
-                }
+                self.send_message(body, files, After::Sent(key));
                 self.flash("Sending… Your draft stays here until delivered.");
             }
             KeyCode::Backspace if draft.text.is_empty() => {
-                if let Some(files) = self.files.get_mut(&key) {
-                    files.pop();
+                if self.files.get_mut(&key).and_then(Vec::pop).is_none()
+                    && let Some(uploaded) = self.uploaded.get_mut(&key)
+                {
+                    uploaded.pop();
                 }
             }
             KeyCode::Char('c') if ctrl => {
@@ -163,6 +185,10 @@ impl App {
                     draft.clear();
                 }
             }
+            // ↑ in an empty box brings back the last queued message (again: the one before), else scrolls.
+            KeyCode::Up if (draft.text.is_empty() || untouched) && recalls => self.recall_last(),
+            // Right after a Stop, ↑ in the empty box brings back the message it interrupted.
+            KeyCode::Up if draft.text.is_empty() && recalls_stopped => self.recall_stopped(),
             KeyCode::Up if draft.text.is_empty() => self.scroll_chat(1),
             KeyCode::Down if draft.text.is_empty() => self.scroll_chat(-1),
             KeyCode::PageUp => self.scroll_chat(page(self.chat_height)),
@@ -173,6 +199,8 @@ impl App {
                 draft.key(k);
             }
         }
+        self.keep_off_capsule();
+        self.slash_reopen();
         self.slash_typed();
     }
 
@@ -198,8 +226,8 @@ impl App {
             KeyCode::Char('u') if ctrl => self.scroll_focused(half),
             KeyCode::Char('q') => self.quit = true,
             KeyCode::Char('C') => self.open_connection(),
-            KeyCode::Char('F') => self.retry_failed_run(),
-            KeyCode::Char('I') if self.error.is_some() && self.bots.is_empty() => self.install_host(),
+            KeyCode::Char('F') => self.retry_or_continue(),
+            KeyCode::Char('I') if self.offers_install() => self.install_host(),
             KeyCode::Char('I') if self.bot().is_some_and(|b| b.lead) => self.overlays.push(Overlay::LeadAgent(0)),
             KeyCode::Char('?') => self.overlays.push(Overlay::Help(Editor::default())),
             KeyCode::Char('/') if !roster_page => self.open_find(),
@@ -214,8 +242,13 @@ impl App {
             KeyCode::Char('J') => self.reorder_bot(1),
             KeyCode::Char(c @ '1'..='9') => {
                 let i = (c as usize) - ('1' as usize);
-                let pending =
-                    if roster_page { None } else { self.pending().map(|e| (e.id.clone(), e.answer_options())) };
+                // Only a card the bot waits on, or the picked one: a choice card left open by an idle bot keeps its
+                // F-keys, so 1–9 still jump to a bot.
+                let waits = self.bot().is_some_and(|b| b.status == Status::NeedsYou);
+                let pending = self
+                    .pending()
+                    .filter(|e| !roster_page && (waits || self.pick.as_ref() == Some(&e.id)))
+                    .map(|e| (e.id.clone(), e.answer_options()));
                 match pending {
                     Some((entry, opts)) if !opts.is_empty() => {
                         if let Some(option) = opts.get(i) {
@@ -242,6 +275,20 @@ impl App {
             {
                 self.answer_kind(c);
             }
+            // A grant request's card declines with `d`, as it reads (`a` allows, above).
+            KeyCode::Char('d')
+                if !roster_page && self.pending_of(Kind::Permission).is_some_and(super::Entry::is_grant_request) =>
+            {
+                self.answer_kind('n');
+            }
+            // A folder trust card, while it's open: before pin and new bot.
+            KeyCode::Char(c @ ('y' | 'n')) if !roster_page && self.open_folder_trust().is_some() => {
+                self.answer_folder_trust(c == 'y');
+            }
+            // The chat's offer to use the project's agent settings, while it's open: before pin and new bot.
+            KeyCode::Char(c @ ('p' | 'n')) if !roster_page && self.open_project_offer().is_some() => {
+                self.answer_project_offer(c == 'p');
+            }
             KeyCode::Char('n') => self.new_bot(),
             KeyCode::Char('m') => self.new_group(),
             KeyCode::Char('i') if !roster_page => self.start_typing(),
@@ -262,6 +309,7 @@ impl App {
                     self.focus = Focus::Chat;
                 } else if self.reply.is_some() {
                     self.reply = None;
+                } else if self.leave_conversation() {
                 } else if narrow && self.chat_page {
                     self.chat_page = false;
                     self.focus = Focus::Roster;
@@ -325,6 +373,13 @@ impl App {
                 }
                 self.focus = Focus::Trace;
             }
+            KeyCode::Char('f') => self.open_workflows(),
+            // On a fallback, the chat's own agent again (the key hint says so); else the compact roster.
+            KeyCode::Char('b') if !roster_page && self.bot().is_some_and(super::Bot::on_fallback) => {
+                if let Some(id) = self.selected.clone() {
+                    self.switch_back(&id, None);
+                }
+            }
             KeyCode::Char('b') => self.compact = !self.compact,
             KeyCode::Char('U') => self.overlays.push(Overlay::Usage(0)),
             KeyCode::Char('M') => self.open_memory(),
@@ -342,18 +397,26 @@ impl App {
             KeyCode::Char('N') => self.open_network(),
             KeyCode::Char('s') => {
                 if let Some(b) = self.bot() {
-                    if matches!(b.status, Status::Working | Status::NeedsInput) {
+                    if matches!(b.status, Status::Working | Status::NeedsYou) {
                         let id = b.id.clone();
                         self.call("stop", json!({"botId": id}), After::Nothing);
                         self.flash("Stopping…");
                     } else {
-                        self.flash("Not working right now");
+                        // A turn waiting for a limit to reset is the one to stop.
+                        let id = b.id.clone();
+                        if !self.cancel_resend(&id) {
+                            self.flash("Not working right now");
+                        }
                     }
                 }
             }
             KeyCode::Char('S') => self.steer_next(),
             KeyCode::Char('D') => self.unqueue_last(),
+            KeyCode::Char('Y') => self.recall_last(),
             KeyCode::Char('X') => self.ask_stop_work(),
+            KeyCode::Char('p') if self.bot().is_some_and(|b| b.conversation) => self.leave_to_chat(),
+            // A conversation of two bots can't be deleted or made the lead from here.
+            KeyCode::Char('*' | 'x') if self.bot().is_some_and(|b| b.conversation) => {}
             KeyCode::Char('*') => self.make_lead(),
             KeyCode::Char('x') => {
                 // An older host keeps its lead.
@@ -379,7 +442,9 @@ impl App {
             }
             KeyCode::Char('e') => self.edit_bot(),
             KeyCode::Char('p') => {
-                if let Some(b) = self.bot() {
+                if !self.hidden_selected()
+                    && let Some(b) = self.bot()
+                {
                     let (id, pinned) = (b.id.clone(), !b.pinned);
                     self.call("updateBot", json!({"id": id, "pinned": pinned}), After::Nothing);
                 }
@@ -388,6 +453,7 @@ impl App {
             KeyCode::Char('W') => self.ask_rename_section(),
             KeyCode::Char('E') => self.open_all_work(),
             KeyCode::Char('z') => self.toggle_section(),
+            KeyCode::Char('H') => self.unhide(),
             KeyCode::Char('c') => self.copy_last(),
             _ => {}
         }
@@ -432,10 +498,15 @@ impl App {
                     }
                     Some(Click::Composer) => self.start_typing(),
                     Some(Click::Steps) => self.toggle_steps(),
-                    Some(Click::BotChat(entry)) => self.open_bot_chat(&entry),
+                    Some(Click::Conversation(id)) => self.open_conversation(&id),
+                    Some(Click::ThreadAsk { bot, task }) => self.open_thread_ask(&bot, &task),
                     Some(Click::DevServers) => self.open_dev_servers(),
                     Some(Click::Section(name)) => {
                         self.click_section(&name);
+                        self.focus = Focus::Roster;
+                    }
+                    Some(Click::Hidden) => {
+                        self.click_hidden();
                         self.focus = Focus::Roster;
                     }
                     None => {
@@ -458,7 +529,8 @@ impl App {
 
 /// Paths a terminal pastes for dropped files (shell-escaped, quoted or `file://`), when every one is a file.
 fn dropped_files(s: &str) -> Option<Vec<std::path::PathBuf>> {
-    let paths: Vec<std::path::PathBuf> = shlex::split(s.trim())?
+    let words = crate::command_words::split(s.trim())?;
+    let paths: Vec<std::path::PathBuf> = words
         .into_iter()
         .map(|p| match p.strip_prefix("file://") {
             Some(url) => url.replace("%20", " "),

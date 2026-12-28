@@ -3,9 +3,11 @@
 
 use super::X11;
 use super::keymap::{Bound, Keymap, Stroke};
-use crate::backend::Display;
-use crate::input::{Button, DRAG_STEP, Event, Point, Press, ScrollUnit, char_keysym, drag_path};
+use crate::control::Display;
 use anyhow::{Context, Result};
+use codync_computer::input::{
+    Button, DRAG_STEP, Event, Point, Press, ScrollUnit, char_keysym, drag_path,
+};
 use std::sync::PoisonError;
 use std::time::Instant;
 use x11rb::connection::Connection;
@@ -234,14 +236,17 @@ fn modifier_codes(map: &Keymap, modifiers: &[i32]) -> Result<Vec<u8>> {
 /// A display point as a root window pixel, kept on the screen.
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "X screens are under 32768 pixels"
+    reason = "float to integer, which std can't check: clamped to the screen, and X screens are under 32768 pixels"
 )]
 fn pixel(v: f64, size: f64) -> i16 {
     v.clamp(0.0, (size - 1.0).max(0.0)).round() as i16
 }
 
 /// Wheel clicks for a scroll; pixel scroll that doesn't make a whole click carries over.
-#[expect(clippy::cast_possible_truncation, reason = "clamped to MAX_CLICKS")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "float to integer, which std can't check: clamped to MAX_CLICKS"
+)]
 fn clicks(carry: &mut f64, delta: f64, unit: ScrollUnit) -> i32 {
     if !delta.is_finite() {
         return 0;

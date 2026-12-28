@@ -140,7 +140,7 @@ const crew: { shape: string; color: string; size: number; x: number; y: number; 
   { shape: 'squircle', color: 'orange', size: 64, x: -104, y: -34, mood: 'idle' },
   { shape: 'teardrop', color: 'violet', size: 58, x: 100, y: -46, mood: 'working' },
   { shape: 'hex', color: 'green', size: 48, x: -76, y: 64, mood: 'idle' },
-  { shape: 'cloud', color: 'magenta', size: 52, x: 84, y: 58, mood: 'needsInput' },
+  { shape: 'cloud', color: 'magenta', size: 52, x: 84, y: 58, mood: 'needsYou' },
 ]
 
 /** The animated bot group from the first iPhone onboarding screen. */

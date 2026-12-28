@@ -1,6 +1,14 @@
+import AuthenticationServices
 import Foundation
 import Testing
 @testable import CodyncKit
+
+@Test func onlyTheAppSendsSoTestRunsArentCountedAsUsers() {
+    // A test run's main bundle is Xcode's runner, whose version (16.0, 27.2) showed up as the app's in PostHog.
+    #expect(!Analytics.sendsFrom(Bundle.main.bundleURL))
+    #expect(Analytics.sendsFrom(URL(filePath: "/private/var/containers/Bundle/Application/X/Codync.app")))
+    #expect(!Analytics.sendsFrom(URL(filePath: "/Applications/Xcode.app/Contents/Developer/usr/bin")))
+}
 
 @MainActor
 @Test func analyticsIsOnByDefaultAndIdentifiesOnlyTheFirstAccount() throws {
@@ -79,9 +87,35 @@ import Testing
         == #"{"action":"copy_image","error":"unavailable","from":"viewer","outcome":"failed"}"#)
     #expect(try json(.imagePreviewAction(.copyImage, from: .viewer, outcome: .failed(.clipboard)))
         == #"{"action":"copy_image","error":"clipboard","from":"viewer","outcome":"failed"}"#)
+    #expect(try json(.composerFilesPasted(.field, files: 1)) == #"{"files":1,"from":"field","outcome":"attached"}"#)
+    #expect(try json(.composerFilesPasted(.menu, files: 0, failure: .unreadable))
+        == #"{"error":"unreadable","files":0,"from":"menu","outcome":"failed"}"#)
+    #expect(try json(.composerFilesPasted(.field, files: 0, failure: .tooLarge))
+        == #"{"error":"too_large","files":0,"from":"field","outcome":"failed"}"#)
+    #expect(AnalyticsEvent.composerFilesPasted(.field, files: 1).name == "composer_files_pasted")
+    #expect(AnalyticsEvent.planUnavailable(reason: "agent", at: .menu).name == "plan_unavailable")
+    #expect(try json(.planUnavailable(reason: "temp_folder", at: .command)) == #"{"at":"command","reason":"temp_folder"}"#)
+    #expect(AnalyticsEvent.draftFilesRestoreFailed(files: 2).name == "draft_files_restore_failed")
+    #expect(try json(.draftFilesRestoreFailed(files: 2)) == #"{"files":2}"#)
+    #expect(AnalyticsEvent.channelVersionRefused(needs: .host).name == "channel_version_refused")
+    #expect(try json(.channelVersionRefused(needs: .init(.updateHost(version: nil, minimum: "2.58.1")))) == #"{"needs":"host"}"#)
+    #expect(try json(.channelVersionRefused(needs: .init(.updateApp(minimum: "3.0.0")))) == #"{"needs":"app"}"#)
+    #expect(AnalyticsEvent.PairingFailure(HostError.versionRefused(.updateHost(version: nil, minimum: "2.58.1"))) == .outdatedHost)
+    #expect(AnalyticsEvent.PairingFailure(HostError.versionRefused(.updateApp(minimum: "3.0.0"))) == .upgradeRequired)
     #expect(try json(.imagePreviewOpened) == "{}")
     #expect(AnalyticsEvent.imagePreviewOpened.name == "image_preview_opened")
+    #expect(try json(.detailsPageOutOfView) == "{}")
+    #expect(AnalyticsEvent.detailsPageOutOfView.name == "details_page_out_of_view")
     #expect(AnalyticsEvent.imagePreviewAction(.zoom, from: .viewer).name == "image_preview_action")
+    #expect(try json(.connectorDetailOpened(.chat, state: .needsRuntime)) == #"{"from":"chat","state":"needs_runtime"}"#)
+    #expect(try json(.connectorConnectTapped(.extensions, step: .signIn)) == #"{"from":"extensions","step":"sign_in"}"#)
+    #expect(try json(.connectorConnectFinished(.extensions, outcome: .connected)) == #"{"from":"extensions","outcome":"connected"}"#)
+    // `error` only when it failed: which step, never the connector.
+    #expect(try json(.connectorConnectFinished(.chat, outcome: .failed(.signIn)))
+        == #"{"error":"sign_in","from":"chat","outcome":"failed"}"#)
+    #expect(AnalyticsEvent.connectorDetailOpened(.chat, state: .connected).name == "connector_detail_opened")
+    #expect(AnalyticsEvent.connectorConnectTapped(.chat, step: .setup).name == "connector_connect_tapped")
+    #expect(AnalyticsEvent.connectorConnectFinished(.chat, outcome: .cancelled).name == "connector_connect_finished")
     #expect(try json(.voiceCallStarted(.onDevice)) == #"{"engine":"on_device"}"#)
     #expect(try json(.voiceCallQuality(.gemini, readyMs: 1200, reconnects: 1, stuck: .none, failure: .connection))
         == #"{"engine":"gemini","failure":"connection","ready_ms":1200,"reconnects":1,"stuck":"none"}"#)
@@ -94,6 +128,8 @@ import Testing
     #expect(try json(.linkOpened(.installCommand)) == #"{"link":"install_command"}"#)
     #expect(try json(.linkOpened(.installLink)) == #"{"link":"install_link"}"#)
     #expect(try json(.onboardingStepViewed(.choose)) == #"{"step":"choose"}"#)
+    #expect(try json(.onboardingStepViewed(.cloud)) == #"{"step":"cloud"}"#)
+    #expect(try json(.onboardingCompleted(via: .cloud)) == #"{"via":"cloud"}"#)
     #expect(try json(.signedOutPairingsMoved(computers: 2, keys: .rescan)) == #"{"computers":2,"keys":"rescan"}"#)
     #expect(try json(.cloudKeySaved(.refused, provider: "instabox")) == #"{"outcome":"refused","provider":"instabox"}"#)
     #expect(try json(.cloudOfferOpened(provider: "instabox")) == #"{"provider":"instabox"}"#)
@@ -129,6 +165,8 @@ import Testing
     #expect(AnalyticsEvent.PairingFailure(URLError(.timedOut)) == .timeout)
     #expect(AnalyticsEvent.PairingFailure(CocoaError(.fileNoSuchFile)) == .other)
     #expect(AnalyticsEvent.PairingFailure(CancellationError()) == nil)
+    // A network failure other than a timeout is unreachable, as on Android.
+    #expect(AnalyticsEvent.PairingFailure(URLError(.notConnectedToInternet)) == .unreachable)
 }
 
 @MainActor
@@ -173,6 +211,23 @@ import Testing
     let unknown = CrashReports.properties(callStack: Data("{}".utf8), exceptionType: 99, signal: nil, appVersion: "1")
     let encoded = String(decoding: try JSONEncoder().encode(unknown), as: UTF8.self)
     #expect(encoded.contains(#""type":"Crash""#) && encoded.contains(#""frames":[]"#) && unknown["$debug_images"] == nil)
+    // A crash without frames says why, in the payload's key names only.
+    #expect(unknown["stack_problem"] == .string("no callStacks"))
+    #expect(p["stack_problem"] == nil)
+    let broken = CrashReports.stack(Data(#"{"callStacks":[{"callStackRootFrames":[{"subFrames":"secret"}]}]}"#.utf8))
+    #expect(broken.frames.isEmpty)
+    #expect(broken.problem == "unreadable: callStacks.0.callStackRootFrames.0.subFrames: type mismatch")
+    // An attributed thread with no frames falls back to one that has them, and says so.
+    let empty = CrashReports.stack(Data(#"{"callStacks":[{"threadAttributed":true,"callStackRootFrames":[]},{"callStackRootFrames":[\#(frame("Codync", 7))]}]}"#.utf8))
+    #expect(empty.frames.count == 1)
+    #expect(empty.problem == "attributed thread has no frames")
+    let none = CrashReports.stack(Data(#"{"callStacks":[{"threadAttributed":true}]}"#.utf8))
+    #expect(none.frames.isEmpty && none.problem == "no frames")
+    // An address written as a float still counts.
+    let float = CrashReports.stack(Data(#"{"callStacks":[{"callStackRootFrames":[{"binaryName":"Codync","address":4370464775.0,"offsetIntoBinaryTextSegment":7.0}]}]}"#.utf8))
+    #expect(float.frames == [.object(["platform": .string("apple"), "function": .string("Codync + 7"), "module": .string("Codync"),
+                                      "in_app": .bool(true), "instruction_addr": .string("0x104800007"), "image_addr": .string("0x104800000")])])
+    #expect(float.problem == nil)
 
     // A runaway stack keeps the 200 frames nearest the crash, all in one binary.
     var deep = frame("Codync", 0)
@@ -191,6 +246,24 @@ import Testing
     analytics.setEnabled(false)
     analytics.record("$exception", p)
     #expect(analytics.pending.isEmpty)
+}
+
+@Test func hangReportsAreAppHangErrorsWithTheirStack() {
+    // A hang's stack is the main thread where it stood still (the folder picker's relayout in 2.57.2).
+    let json = #"{"callStacks":[{"threadAttributed":true,"callStackRootFrames":[{"binaryName":"Codync","binaryUUID":"d97c7f78-3fcc-389d-9047-deafc1d7bdc3","offsetIntoBinaryTextSegment":5,"address":4370464773}]}]}"#
+    let p = CrashReports.hangProperties(callStack: Data(json.utf8), seconds: 7.6, appVersion: "2.57.3")
+    guard case .array(let list) = p["$exception_list"], case .object(let exception) = list.first,
+          case .object(let stack) = exception["stacktrace"], case .array(let frames) = stack["frames"] else {
+        Issue.record("no exception")
+        return
+    }
+    #expect(exception["type"] == .string("AppHang"))
+    #expect(exception["value"] == .string(""))
+    #expect(frames.count == 1)
+    #expect(p["$exception_level"] == .string("error"))
+    #expect(p["hang_seconds"] == .int(8))
+    #expect(p["app_version"] == .string("2.57.3"))
+    #expect(p["process"] == .string("ios"))
 }
 
 @MainActor
@@ -231,4 +304,31 @@ import Testing
         t += 20 * 60
     }
     #expect(session.id(at: t) != second)
+}
+
+@Test func aPairingThatFailedAsOtherSaysWhatItRanIntoAsOnAndroid() throws {
+    func json(_ error: any Error) throws -> String? {
+        guard let event = AnalyticsEvent.pairingFailure(error) else { return nil }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return String(decoding: try encoder.encode(event.properties), as: UTF8.self)
+    }
+    #expect(try json(CloudError(status: 0, code: "noDirectAddress")) == #"{"cause":"no_direct_address","reason":"other"}"#)
+    #expect(try json(CloudError(status: 0, code: "noCertificate")) == #"{"cause":"no_certificate","reason":"other"}"#)
+    #expect(try json(CloudError(status: 0, code: "signInForShortCode")) == #"{"cause":"short_code_needs_account","reason":"other"}"#)
+    #expect(try json(CloudError(status: 404, code: "notFound")) == #"{"cause":"cloud","reason":"other"}"#)
+    #expect(try json(HostError.http(500, "secret")) == #"{"cause":"host","reason":"other"}"#)
+    #expect(try json(CocoaError(.fileNoSuchFile)) == #"{"cause":"other","reason":"other"}"#)
+    #expect(try json(URLError(.timedOut)) == #"{"reason":"timeout"}"#)
+    #expect(try json(CancellationError()) == nil)
+}
+
+@Test func aSignInErrorSaysWhatItRanIntoNeverItsText() throws {
+    #expect(AnalyticsEvent.SignInCause(URLError(.notConnectedToInternet)) == .network)
+    #expect(AnalyticsEvent.SignInCause(ASAuthorizationError(.failed)) == .provider)
+    #expect(AnalyticsEvent.SignInCause(CocoaError(.fileNoSuchFile)) == .other)
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    let event = AnalyticsEvent.signInFailed(.apple, reason: .error, cause: .refused)
+    #expect(String(decoding: try encoder.encode(event.properties), as: UTF8.self) == #"{"cause":"refused","provider":"apple","reason":"error"}"#)
 }

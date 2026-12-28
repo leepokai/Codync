@@ -63,6 +63,14 @@ pub fn address_of(var: &str) -> Option<&'static str> {
     KEYS.iter().find(|k| k.var == var).map(|k| k.base)
 }
 
+/// Whether `env` sends what goes to the address variable `base` through the keeper: a key it is the address of
+/// stands in as the placeholder.
+pub fn through_keeper(env: &[(String, String)], base: &str) -> bool {
+    KEYS.iter()
+        .filter(|k| k.base == base)
+        .any(|k| env.iter().any(|(name, value)| name == k.var && value == PLACEHOLDER))
+}
+
 /// Deletes `slot`'s proxied keys.
 pub fn forget(store: &Store, slot: &str) -> Result<()> {
     names(store, slot)?.iter().try_for_each(|var| client::delete(store, &proxied_slot(slot, var)))
@@ -122,9 +130,9 @@ pub fn save(store: &Store, slot: &str, changes: &[(String, Option<String>)]) -> 
     Ok(())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::super::{env_slot, env_without, saved_env};
     use super::*;
     use std::collections::BTreeMap;
@@ -225,13 +233,13 @@ mod tests {
         let (vars, grants) = env_without(&store, &env_slot("claude"), &[]).unwrap();
         let base = vars.iter().find(|(k, _)| k == "GOOGLE_GEMINI_BASE_URL").unwrap().1.clone();
         let token = base.rsplit('/').next().unwrap().to_owned();
-        let (acp, _inbox) = crate::agent::acp::Acp::spawn("cat", env!("CARGO_MANIFEST_DIR"), &vars).unwrap();
-        acp.hold(grants);
-        assert!(acp.holds_grants());
+        let (acp, _inbox) = codync_agent::acp::Acp::spawn("cat", env!("CARGO_MANIFEST_DIR"), &vars).unwrap();
+        grants.held_by(&acp);
+        assert!(acp.holds());
         assert!(k.keeper.granted(&token).is_some());
         acp.kill().await;
         assert!(k.keeper.granted(&token).is_none(), "revoked as the agent stops");
-        assert!(!acp.holds_grants());
+        assert!(!acp.holds());
     }
 
     #[tokio::test(flavor = "multi_thread")]

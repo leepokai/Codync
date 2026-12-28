@@ -12,28 +12,22 @@ async fn restart_with_follow_ups_due(host: &mut Host) {
 async fn restart_with_follow_ups_due_in_chain(host: &mut Host, chain: u32) {
     common::stop(&mut host.child);
     {
-        let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
-        let raw: String = db.query_row("SELECT v FROM kv WHERE k = 'routines.v1'", [], |r| r.get(0)).unwrap();
-        let mut state: Value = serde_json::from_str(&raw).unwrap();
-        for follow_up in state["follow_ups"].as_array_mut().unwrap() {
+        let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("open the host's store");
+        let raw: String =
+            db.query_row("SELECT v FROM kv WHERE k = 'routines.v1'", [], |r| r.get(0)).expect("read the host's store");
+        let mut state: Value = serde_json::from_str(&raw).expect("valid JSON");
+        for follow_up in state["follow_ups"].as_array_mut().expect("follow_ups is a list") {
             follow_up["at"] = 0.into();
             follow_up["chain"] = chain.into();
         }
-        db.execute("UPDATE kv SET v = ?1 WHERE k = 'routines.v1'", [state.to_string()]).unwrap();
+        db.execute("UPDATE kv SET v = ?1 WHERE k = 'routines.v1'", [state.to_string()])
+            .expect("write the host's store");
     }
     (host.child, host.base) = common::serve(&host.home).await;
 }
 
 async fn follow_up(host: &Host, bot: &str, note: &str) -> Value {
     host.call("routineCall", json!({"botId":bot,"name":"follow_up","arguments":{"minutes":1,"note":note}})).await
-}
-
-async fn entries(host: &Host, bot: &str) -> Vec<Value> {
-    host.call("history", json!({"botId":bot})).await["entries"].as_array().unwrap().clone()
-}
-
-fn finals(entries: &[Value]) -> usize {
-    entries.iter().filter(|e| e["kind"] == "agent" && e["data"]["final"] == true).count()
 }
 
 fn notices(entries: &[Value]) -> Vec<&str> {
@@ -104,22 +98,25 @@ async fn a_follow_up_with_nothing_to_say_is_silent_and_one_set_in_its_turn_conti
 }
 
 #[tokio::test]
-async fn a_follow_up_is_refused_in_a_room_and_taken_in_the_bots_own_chat() {
+async fn a_follow_up_set_in_a_group_is_told_there_not_in_the_bots_own_chat() {
     let host = Host::start().await;
     let member = host.stable_bot("member").await;
     let room = host.call("createBot", json!({"name":"Room","kind":"group","members":[member]})).await["bot"]["id"]
         .as_str()
         .unwrap()
         .to_owned();
-    // The room would see neither the line nor the later turn: the member is told why, to say so there.
+    // The member's chat in the group has follow_up too: the line goes to the room, where the follow-up comes back.
     host.send(&room, "FOLLOW_UP_HERE[Check CI]").await;
-    host.wait_event("member", "follow_up_refused", "only in your own chat").await;
-    assert_eq!(host.call("routines", json!({"botId":member})).await["followUps"], json!([]));
-
-    host.send(&member, "FOLLOW_UP_HERE[Check CI]").await;
     host.wait_event("member", "follow_up_set", "Check CI").await;
-    assert!(notices(&entries(&host, &member).await).contains(&"Follow-up in 30 minutes: Check CI"));
-    assert!(notices(&entries(&host, &room).await).iter().all(|text| !text.starts_with("Follow-up")));
+    assert_eq!(host.call("routines", json!({"botId":member})).await["followUps"].as_array().map(Vec::len), Some(1));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !notices(&entries(&host, &room).await).contains(&"Follow-up in 30 minutes: Check CI") {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the room hears the follow-up was set");
+    assert!(notices(&entries(&host, &member).await).iter().all(|text| !text.starts_with("Follow-up")));
 }
 
 #[tokio::test]
@@ -133,8 +130,10 @@ async fn a_follow_up_cut_off_by_a_restart_is_resumed_as_a_follow_up() {
     host.wait_event("cutoff", "started", "BLOCK[look] the build").await;
     host.restart().await;
     // Told it is still its follow-up, so a look that found nothing passes without a word or an alert.
-    host.wait_event("cutoff", "resume_prompt", "still the follow-up you set for yourself").await;
-    std::fs::write(host.home.join("cutoff/release-look"), "").unwrap();
+    let resumed = host.wait_event("cutoff", "resume_prompt", "still the follow-up you set for yourself").await;
+    let text = resumed["text"].as_str().unwrap();
+    assert!(text.starts_with("<codync_note kind=\"restart\">\n") && text.ends_with("\n</codync_note>"), "{text}");
+    std::fs::write(common::folder(&host.home, "cutoff").join("release-look"), "").unwrap();
     host.wait_event("cutoff", "finished", "BLOCK[look] the build").await;
     // What it set after the restart continues its chain (3, then 4): a restart doesn't reset the limit on a watch.
     let next = host.call("routines", json!({"botId":bot})).await["followUps"].clone();

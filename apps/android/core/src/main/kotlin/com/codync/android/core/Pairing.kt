@@ -27,6 +27,8 @@ data class Pairing(val computer: Computer, val code: String) {
     fun checkCode(identity: DeviceIdentity): String = computer.checkCode(identity)
 
     companion object {
+        /** The pairing link's `v`: 4 since the channel is X-Wing and the link carries no mailbox key (remote-relay §4.1). */
+        private const val QR_VERSION = "4"
         private val SHORT_CODE = Regex("([A-Za-z]{4})[- ]?([0-9]{4})")
 
         /**
@@ -49,14 +51,13 @@ data class Pairing(val computer: Computer, val code: String) {
                     val value = URLDecoder.decode(part.substringAfter('=', ""), "UTF-8")
                     require(params.put(key, value) == null) { "Duplicate pairing field" }
                 }
-                require(params["v"] == "3") { "Update Codync on your computer, then show a new pairing code." }
+                require(params["v"] == QR_VERSION) { "Update Codync on your computer, then show a new pairing code." }
                 val code = requireNotNull(params["code"])
                 code.decodeBase64Url(16)
                 val computer = Computer(
                     id = requireNotNull(params["id"]),
                     name = params["name"]?.takeIf(String::isNotBlank) ?: "My computer",
                     signKey = requireNotNull(params["sk"]),
-                    boxKey = requireNotNull(params["bk"]),
                     urls = directUrls(params["urls"].orEmpty().split(',')),
                     cloud = params["cloud"]?.takeIf(String::isNotEmpty),
                 )
@@ -64,7 +65,7 @@ data class Pairing(val computer: Computer, val code: String) {
                 require(computer.urls.isNotEmpty() || computer.cloud != null) { "No valid computer address" }
                 return Pairing(computer, code)
             } catch (error: IllegalArgumentException) {
-                throw PairingProblem(if (params["v"] != "3") PairingProblem.Kind.OutdatedHost else PairingProblem.Kind.Invalid, error)
+                throw PairingProblem(if (params["v"] != QR_VERSION) PairingProblem.Kind.OutdatedHost else PairingProblem.Kind.Invalid, error)
             }
         }
     }

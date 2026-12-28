@@ -4,15 +4,15 @@ import { Icon } from '../../components/Icon'
 import { ModalHeader, SheetPage } from '../../components/Overlay'
 import { Text } from '../../components/Text'
 import { useStore } from '../../store/context'
-import { MarkdownText } from '../thread/Markdown'
-import { errorText, market } from './market-models'
+import { MarkdownText } from '../chat/Markdown'
+import { errorText, market, type MarketSkill } from './market-models'
 import { ErrorText } from './pieces'
 import { usePlugins } from './plugins'
 import { useTr } from '../../lib/use-language'
 
 
 /** The skill a details sheet shows: an installed one (`id`) or one from the catalog (`source`). */
-export type SkillRef = { name: string; description: string } & ({ id: string; source?: never; installed?: never } | { source: string; installed?: boolean; id?: never })
+export type SkillRef = { name: string; description: string } & ({ id: string; source?: never } | ({ id?: never } & Pick<MarketSkill, 'source' | 'installedId'>))
 
 /** A skill's details (kit `SkillSheet`): what it tells the bot, its `SKILL.md`, with Add while it isn't installed. */
 export function SkillSheet({ skill }: { skill: SkillRef }) {
@@ -24,7 +24,7 @@ export function SkillSheet({ skill }: { skill: SkillRef }) {
   const [adding, setAdding] = useState(false)
   const which = skill.source !== undefined ? { source: skill.source } : { id: skill.id }
   const source = skill.source ?? null
-  const added = source === null || skill.installed === true || plugins.installedSkills.some((s) => s.id === source.toLowerCase())
+  const added = skill.source === undefined || plugins.hasSkill(skill)
 
   useEffect(() => {
     let live = true
@@ -50,7 +50,7 @@ export function SkillSheet({ skill }: { skill: SkillRef }) {
   }
 
   const trailing = added ? (
-    <span title="Added" aria-label="Added" className="skill-added">
+    <span title={tr('Added')} aria-label={tr('Added')} className="skill-added">
       <Icon name="checkmark" size={13} weight="semibold" />
     </span>
   ) : adding ? <Spinner /> : <IconButton title="Add" icon="plus" onClick={() => void add()} />

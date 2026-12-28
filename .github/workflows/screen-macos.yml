@@ -4,22 +4,30 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# Release pull requests only, as every macOS job (docs/guides/test-stack.md#macos-only-on-release-pull-requests).
 on:
   pull_request:
+    branches: [main]
     paths:
       - "apps/screen-macos/**"
       - "apps/screen-macos-tests/**"
+      - "host/crates/screen-protocol/**"
       - "apps/project.yml"
       - "apps/ios/Kit/Package.swift"
       - "apps/ios/Kit/Package.resolved"
       - ".github/workflows/screen-macos.yml"
+
+permissions:
+  contents: read
 
 jobs:
   build:
     timeout-minutes: 25
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install XcodeGen
         run: command -v xcodegen >/dev/null || brew install xcodegen
@@ -27,7 +35,7 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate --spec apps/project.yml
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/screen-ci/SourcePackages
           key: ${{ runner.os }}-screen-packages-${{ hashFiles('apps/project.yml', 'apps/ios/Kit/Package.swift', 'apps/ios/Kit/Package.resolved') }}

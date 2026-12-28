@@ -1,19 +1,12 @@
 [
   {
-    "version": "2.47.1",
+    "version": "2.58.1",
     "features": [
       {
-        "title": "Codync Cloud",
-        "beta": true,
-        "body": "Start a cloud computer on your own Boat or InstaBox account, so your bots work while your computer is off.",
-        "media": "cloud",
-        "film": "https://youtu.be/VERc5uEeXCo"
-      },
-      {
-        "title": "Login profiles",
-        "body": "Sign an agent in to several accounts or add API keys under Login profiles in its setup, then pick which one each bot uses.",
-        "media": "login-profiles",
-        "film": "https://youtu.be/h6WgQWvbvsA"
+        "title": "Post-quantum encryption",
+        "body": "Everything between your devices and computers, messages waiting for an offline computer and notification text included, is now encrypted so a future quantum computer can't open it. Update Codync on every computer too: apps and computers from before this version can't connect.",
+        "media": "post-quantum",
+        "film": "https://youtube.com/shorts/nr8OcokS5kU"
       }
     ]
   }

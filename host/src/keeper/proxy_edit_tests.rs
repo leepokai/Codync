@@ -1,5 +1,5 @@
-#![allow(clippy::unwrap_used)]
 use super::*;
+use crate::LockExt;
 use crate::keeper::{client, record::Keep, tests::test_keeper};
 use crate::store::Store;
 use axum::{Json, Router, routing};
@@ -19,7 +19,7 @@ async fn a_remote_edit_during_refresh_never_sends_replacement_credentials_to_the
         .route(
             "/mcp",
             routing::post(move |headers: HeaderMap| {
-                capture.lock().unwrap().push(headers);
+                capture.locked().push(headers);
                 async { Json(serde_json::json!({"ok":true})) }
             }),
         )
@@ -43,7 +43,7 @@ async fn a_remote_edit_during_refresh_never_sends_replacement_credentials_to_the
     let next_app = Router::new().route(
         "/mcp",
         routing::post(move |headers: HeaderMap| {
-            capture.lock().unwrap().push(headers);
+            capture.locked().push(headers);
             async { Json(serde_json::json!({"ok":true})) }
         }),
     );
@@ -74,8 +74,8 @@ async fn a_remote_edit_during_refresh_never_sends_replacement_credentials_to_the
     release.notify_one();
     let status = tokio::time::timeout(Duration::from_secs(5), pending).await.unwrap().unwrap();
     assert_eq!(status, StatusCode::UNAUTHORIZED, "the in-flight request must stop after its connection changes");
-    assert_eq!(old_seen.lock().unwrap().len(), 0, "no replacement credential reaches the previous origin");
-    assert_eq!(new_seen.lock().unwrap().len(), 0, "no old request is retargeted to the replacement");
+    assert_eq!(old_seen.locked().len(), 0, "no replacement credential reaches the previous origin");
+    assert_eq!(new_seen.locked().len(), 0, "no old request is retargeted to the replacement");
     assert!(keeper.keeper.record("connector:race").unwrap().unwrap() == replacement);
     assert_eq!(
         reqwest::Client::new().post(format!("{grant}/mcp")).body("{}").send().await.unwrap().status(),
@@ -86,7 +86,7 @@ async fn a_remote_edit_during_refresh_never_sends_replacement_credentials_to_the
         reqwest::Client::new().post(format!("{fresh}/mcp")).body("{}").send().await.unwrap().status(),
         StatusCode::OK
     );
-    assert_eq!(new_seen.lock().unwrap()[0]["x-new"], "replacement-secret");
+    assert_eq!(new_seen.locked()[0]["x-new"], "replacement-secret");
     server.abort();
     next_server.abort();
 }
@@ -163,14 +163,14 @@ async fn path_and_query_edits_revoke_requests_waiting_for_their_body() {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let capture = seen.clone();
     let app = Router::new().fallback(move |uri: axum::http::Uri| {
-        capture.lock().unwrap().push(uri.to_string());
+        capture.locked().push(uri.to_string());
         async { StatusCode::OK }
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     for next_path in ["/next?team=1", "/mcp?team=2"] {
-        seen.lock().unwrap().clear();
+        seen.locked().clear();
         let keeper = test_keeper();
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
         keeper.manage(&store);
@@ -206,11 +206,11 @@ async fn path_and_query_edits_revoke_requests_waiting_for_their_body() {
         release.notify_one();
         let result = tokio::time::timeout(Duration::from_secs(5), pending).await.unwrap().unwrap();
         assert_eq!(result.unwrap_err(), StatusCode::UNAUTHORIZED, "the old path/query request must stop");
-        assert!(seen.lock().unwrap().is_empty(), "no request reaches the old endpoint after the edit");
+        assert!(seen.locked().is_empty(), "no request reaches the old endpoint after the edit");
         let fresh = crate::market::oauth::target(&store, "path-edit", false).await.unwrap();
         let url = fresh["url"].as_str().unwrap();
         assert_eq!(reqwest::Client::new().post(url).body("{}").send().await.unwrap().status(), StatusCode::OK);
-        assert_eq!(seen.lock().unwrap().as_slice(), [next_path]);
+        assert_eq!(seen.locked().as_slice(), [next_path]);
         crate::market::update_connectors(&store, |all| {
             all[0].description = "Metadata only".into();
             Ok(())

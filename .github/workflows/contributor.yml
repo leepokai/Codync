@@ -1,20 +1,35 @@
 name: contributor
 
 # A contributor's first merged pull request or first issue gets a thank-you with the link that adds them to the
-# Discord with the Contributor / Reporter role. pull_request_target runs this file from the default branch and never
-# checks out the PR's code.
+# Discord with the Contributor / Reporter role; so does someone our own pull request into dev first credits as
+# co-author (Co-authored-by with their numeric noreply address, tools/contributor-invite.mjs), on that pull request.
+# pull_request_target runs this file from the default branch, so a change here works once it is released, and never
+# checks out the PR's code: the co-author job checks out the default branch's script and reads the commits as data.
+# workflow_dispatch runs the co-author job for one merged pull request (a dry run by default), for one that merged
+# before this was released.
 on:
   pull_request_target:
     types: [closed]
   issues:
     types: [opened]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Our pull request merged into dev whose co-authors to invite
+        required: true
+        type: number
+      dry_run:
+        description: Only count and list who would be invited
+        type: boolean
+        default: true
 
-permissions:
-  issues: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   discord:
+    permissions:
+      issues: write
+      pull-requests: write
     if: >-
       (github.event_name == 'issues' || github.event.pull_request.merged) &&
       (github.event.pull_request.user.login || github.event.issue.user.login) != github.repository_owner &&
@@ -37,3 +52,39 @@ jobs:
           fi
           [ "$count" -le 1 ] || exit 0
           gh api "repos/$REPO/issues/$NUMBER/comments" -f body="Thanks for $what, @$AUTHOR! Join the Codync Discord with the **$role** role in one step: https://discord.codync.dev"
+
+  coauthors:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged && github.event.pull_request.base.ref == 'dev' &&
+      github.event.pull_request.user.login == github.repository_owner &&
+      github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    # One run at a time per pull request: each reads the invites already posted before it posts its own.
+    concurrency:
+      group: contributor-coauthors-${{ inputs.pr || github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # The default branch's script; the full history (commits only) tells who was credited before.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: tree:0
+          sparse-checkout: |
+            tools/contributor-invite.mjs
+            discord/src/coauthors.ts
+            discord/package.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr || github.event.pull_request.number }}
+          DRY_RUN: ${{ inputs.dry_run && 'yes' || '' }}
+        run: node tools/contributor-invite.mjs "$PR_NUMBER" ${DRY_RUN:+--dry-run}

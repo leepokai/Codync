@@ -1,5 +1,10 @@
 package com.codync.android
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,7 +16,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -22,12 +26,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.BotDraft
+import com.codync.android.core.Fallback
+import com.codync.android.core.GitState
+import com.codync.android.core.gitState
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.codync.android.core.LinkState
-import com.codync.android.core.MAX_AGENTS
+import com.codync.android.core.Login
+import com.codync.android.core.LoginSeat
+import com.codync.android.core.NotificationLevel
 import com.codync.android.core.login
-import com.codync.android.core.logins
 import com.codync.android.core.restOf
 import com.codync.android.core.ScreenState
+import com.codync.android.core.computerUseImpossible
+import com.codync.android.core.computerUseNote
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.serialization.json.contentOrNull
@@ -45,28 +58,27 @@ import androidx.compose.ui.semantics.semantics
     // The Avatar row unfolds the picker (iOS `pickingAvatar`).
     var pickingAvatar by remember { mutableStateOf(false) }
     var viewingSkill by remember { mutableStateOf<SkillRef?>(null) }
-    var addingFallback by remember { mutableStateOf(false) }
-    // Retry model list reloads Permissions too: its modes come from the same list.
-    var modelReload by remember { mutableIntStateOf(0) }
     val online = state.actualConnection is LinkState.Ready
     val bot = state.bots.firstOrNull { it.id == draft.id }
     LaunchedEffect(online) { if (online) store.refreshPlugins() }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(30.dp)) {
-        CardSection("Instructions") { instructionsRow(draft, change) }
-        CardSection("Agent") {
+        CardSection("Instructions", fold = "bot.instructions") { instructionsRow(draft, change) }
+        CardSection("Agent", fold = "bot.agent") {
             fallbackBanner(state, store, bot)
-            agentRows(state, store, draft, change, bot, modelReload, reloadModels = { modelReload++ }) { addingFallback = true }
-            compactionRow(bot, draft, change)
+            agentRows(state, store, draft, change, bot)
         }
-        CardSection("Profile") {
+        CardSection("Profile", fold = "bot.profile") {
             avatarRows(state, store, draft, change, pickingAvatar) { pickingAvatar = !pickingAvatar }
             nameRow(draft, change); createdByRow(state, bot)
         }
-        CardSection("Workspace") {
-            computerRow(state, online); placeRows(state, store, draft, change, modelReload) { folders = true }
+        CardSection("Workspace", fold = "bot.workspace") {
+            computerRow(state, online); placeRows(state, store, draft, change) { folders = true }
         }
-        CardSection("Activity") {
-            notifyRow(draft, change)
+        if (bot != null) bot.sandbox?.let { BotSandboxCard(state, store, bot, it) }
+        BotLimits(state, draft, change)
+        ProjectAgentSettingsCard(state, store, bot)
+        CardSection("Activity", fold = "bot.activity") {
+            notifyRow(state, draft, change)
             if (!inDetails) computerUseRow(state, draft, change)
             manageTeamRow(state, draft, change); reachRows(state, draft, change)
         }
@@ -75,13 +87,24 @@ import androidx.compose.ui.semantics.semantics
         error?.let { Text(tr(it), style = Type.footnote, color = Palette.danger) }
     }
     CodyncSheet(folders, { folders = false }) {
-        FolderPicker(draft.cwd.ifEmpty { state.hello?.get("home")?.jsonPrimitive?.contentOrNull }, online, state.hello?.get("name")?.jsonPrimitive?.contentOrNull ?: "Computer", store::listDirs, store::selectWorkspace) {
-            change(draft.copy(cwd = it)); folders = false
+        // With projects, as on the iPhone: from the default project, else the computer's home.
+        val start = if (state.botProjects) draft.projects?.firstOrNull() else draft.cwd.ifEmpty { null }
+        FolderPicker(start ?: state.hello?.get("home")?.jsonPrimitive?.contentOrNull, online, state.computerName, store::listDirs, store::selectWorkspace) {
+            change(if (state.botProjects) draft.withProject(it) else draft.copy(cwd = it)); folders = false
         }
     }
     CodyncSheet(viewingSkill, { viewingSkill = null }) { SkillSheet(it, state, store) }
-    CodyncSheet(addingFallback, { addingFallback = false }) {
-        AddFallbackSheet(state, store, draft.logins) { change(draft.copy(fallbacks = draft.fallbacks.orEmpty() + it)); addingFallback = false }
+}
+
+/** Project agent settings, its own card under Workspace once the bot's default project has agent settings; it unfolds
+ *  and folds away as they come and go, keeping the last ones while it folds. */
+@Composable private fun ProjectAgentSettingsCard(state: AppState, store: AppStore, bot: Bot?) {
+    val current = bot?.let { owner -> owner.projectSettings?.let { owner to it } }
+    var shown by remember { mutableStateOf(current) }
+    if (current != null) shown = current
+    AnimatedVisibility(current != null, enter = expandVertically(Motion.layout()) + fadeIn(Motion.fade()),
+        exit = shrinkVertically(Motion.layout()) + fadeOut(Motion.fade())) {
+        shown?.let { (owner, settings) -> ProjectAgentSettings(state, store, owner, settings) }
     }
 }
 
@@ -135,15 +158,18 @@ private fun CardRows.computerRow(state: AppState, online: Boolean) = row {
     }
 }
 
-/** The agent, its model and the fallbacks that carry on for it. */
-private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, bot: Bot?, modelReload: Int,
-    reloadModels: () -> Unit, addFallback: () -> Unit) {
+/** The agent, its model and permissions, the fallbacks that carry on for it and Thread settings' for its threads. */
+private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, bot: Bot?) {
     row {
         AgentModelPicker(state, store::agentModels, draft.backend, draft.model, draft.modelOptions, draft.fastMode ?: false, bot,
             { model, options -> change(draft.copy(model = model, modelOptions = options)) }, { change(draft.copy(fastMode = it)) },
-            agents = agentChoices(state) + ("custom" to "Custom command"),
-            chooseAgent = { if (it != draft.backend) change(draft.withAgent(it)) }, onReload = reloadModels) {
-                bot?.restOf(draft.login)?.let { Text(it.line(RelativeTime.clock(it.until)), style = Type.caption, color = Palette.secondary) }
+            agents = pickerSeats(agentBackends(state), draft.login) + LoginSeat(Login("custom"), tr("Custom command")),
+            chooseAgent = { change(draft.withAgent(it)) },
+            mode = draft.mode, setMode = { change(draft.copy(mode = it)) },
+            // Where Codync summarizes the bot's chat (the host sends a choice) or it has a cache switch.
+            compaction = compactionControl(draft, bot, backendName(state, bot?.backend ?: draft.backend), change),
+            loginProfile = draft.loginProfile, store = store, botId = bot?.id) {
+                bot?.restOf(draft.login)?.let { Text(tr(it.line(RelativeTime.clock(it.until))), style = Type.caption, color = Palette.secondary) }
                 backends(state).firstOrNull { it.text("id") == draft.backend && !it.available }?.text("installHint")?.takeIf(String::isNotBlank)?.let {
                     Text(it, style = Type.caption, color = Palette.warning)
                 }
@@ -151,63 +177,80 @@ private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft
                     "ACP command, e.g. my-agent --acp", style = Type.callout.monospaced, capitalize = false)
             }
     }
-    loginProfileRow(state, store, draft, change)
     // Only from a host that has fallbacks (its bots say).
     val list = draft.fallbacks ?: return
-    row { FallbackList(state, draft.login, list, bot, { change(draft.copy(fallbacks = it)) }, addFallback) }
+    row { FallbackList(state, store, Fallback(draft.backend, model = draft.model, modelOptions = draft.modelOptions, loginProfile = draft.loginProfile), list, bot, { change(draft.copy(fallbacks = it)) }) }
     row {
         SwitchRow("Let the bot change its fallbacks", "It can set this list itself, for example when you ask it to.", draft.selfFallbacks != false,
             { change(draft.copy(selfFallbacks = it)) })
     }
+    threadSettingsRow(state, store, draft, change, bot)
 }
 
-/** Where the bot works, how many of its agents work at once and what it may do there without asking. */
-private fun CardRows.placeRows(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, modelReload: Int,
-    chooseFolder: () -> Unit) {
+/** Where the bot works. */
+private fun CardRows.placeRows(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, chooseFolder: () -> Unit) {
+    if (state.botProjects) projectRows(state.bots.firstOrNull { it.id == draft.id }, draft, state.worktreeFill, change, chooseFolder) else workspaceRows(state, draft, change, chooseFolder)
+    // Only where it matters (a project folder in a git repository: a bot's own folder keeps all its work in one
+    // place) and the host has it.
+    if (!state.botProjects) draft.threadWorktrees?.takeIf { state.bots.firstOrNull { it.id == draft.id }?.let { it.gitRepo && !it.managedWorkspace } == true }?.let { on ->
+        row {
+            SwitchRow("Worktree per thread", "Threads that work at once in this repository each get their own branch.", on,
+                { change(draft.copy(threadWorktrees = it)) })
+        }
+    }
+}
+
+/** A host before projects: the one folder the bot works in, its own or a project. */
+private fun CardRows.workspaceRows(state: AppState, draft: BotDraft, change: (BotDraft) -> Unit, chooseFolder: () -> Unit) {
     row {
-        ValueRow("Workspace", detail = if (draft.cwd.isEmpty()) "This bot has its own space for files. It can work in other folders when you ask."
-            else "This project is the default starting folder. The bot can work elsewhere when you ask.") {
-            DropdownMenu({ listOf(
-                MenuItem("Personal workspace", selected = draft.cwd.isEmpty()) { change(draft.copy(cwd = "")) },
-                MenuItem("Choose project folder…", selected = draft.cwd.isNotEmpty(), action = chooseFolder),
-            ) }, label = "Workspace") {
-                Row(Modifier.outline().pill(androidx.compose.ui.graphics.Color.Transparent), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (draft.cwd.isEmpty()) tr("Personal") else draft.cwd.trimEnd('/').substringAfterLast('/').ifEmpty { "/" },
-                        style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Symbol("chevron.down", size = 13.dp, tint = Palette.secondary)
+        Column {
+            ValueRow("Workspace", detail = if (draft.cwd.isEmpty()) "This bot has its own space for files. It can work in other folders when you ask."
+                else "This project is the default starting folder. The bot can work elsewhere when you ask.") {
+                DropdownMenu({ listOf(
+                    MenuItem("Own folder", selected = draft.cwd.isEmpty()) { change(draft.copy(cwd = "")) },
+                    MenuItem("Choose project folder…", selected = draft.cwd.isNotEmpty(), action = chooseFolder),
+                ) }, label = "Workspace") {
+                    Row(Modifier.outline().pill(androidx.compose.ui.graphics.Color.Transparent), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(if (draft.cwd.isEmpty()) tr("Own folder") else draft.cwd.trimEnd('/').substringAfterLast('/').ifEmpty { "/" },
+                            style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Symbol("chevron.down", size = 13.dp, tint = Palette.secondary)
+                    }
                 }
+            }
+            // The folder as the computer has it saved: a new bot has none yet, and an older host doesn't say.
+            state.bots.firstOrNull { it.id == draft.id }?.let(::gitState)?.let { GitLine(it) }
+        }
+    }
+}
+
+/** Under the folder: whether it is a git repository, and the manual's page on what threads working at once do with and without git. */
+@Composable private fun GitLine(git: GitState) {
+    val uri = LocalUriHandler.current
+    Row(Modifier.semantics { testTagsAsResourceId = true }.testTag("git-state"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(tr(git.title), Modifier.weight(1f, fill = false), style = Type.caption, color = Palette.secondary)
+        IconButton("About working folders and git", "info.circle") { uri.open("https://codync.dev/docs/working-folders", OutboundLink.Docs) }
+    }
+}
+
+private fun CardRows.notifyRow(state: AppState, draft: BotDraft, change: (BotDraft) -> Unit) {
+    row { SwitchRow("Notifications", "Get notified when this bot finishes or needs you", draft.notify != false, { change(draft.copy(notify = it)) }) }
+    if (draft.notify == false || !state.notificationLevels) return
+    row {
+        ValueRow("Notification level") {
+            NotificationLevelMenu(draft.notificationLevel, NotificationLevel.entries - NotificationLevel.Off, "Notification level", follow = true) {
+                change(draft.copy(notificationLevel = it?.wire))
             }
         }
     }
-    // Only from a host that has the box (its bots say).
-    draft.maxAgents?.let { count ->
-        row { ValueRow("Agents at once") { Stepper(count, 1..MAX_AGENTS, { change(draft.copy(maxAgents = it)) }) } }
-    }
-    // Only where it matters (the bot's folder is in a git repository) and the host has it.
-    draft.taskWorktrees?.takeIf { state.bots.firstOrNull { it.id == draft.id }?.gitRepo == true }?.let { on ->
-        row {
-            SwitchRow("Worktree per agent", "Agents that work at once in this repository each get their own branch.", on,
-                { change(draft.copy(taskWorktrees = it)) })
-        }
-    }
-    row { ApprovalRow(state, store::agentModels, draft, change, modelReload) }
 }
-
-private fun CardRows.notifyRow(draft: BotDraft, change: (BotDraft) -> Unit) =
-    row { SwitchRow("Notifications", "Get notified when this bot finishes or needs you", draft.notify != false, { change(draft.copy(notify = it)) }) }
 
 private fun CardRows.computerUseRow(state: AppState, draft: BotDraft, change: (BotDraft) -> Unit) {
     val screen = state.screen ?: return
-    row { SwitchRow("Use the computer", computerUseDetail(screen), draft.computer, { change(draft.copy(computer = it)) }) }
-}
-
-/** What turning on "Use the computer" does on this computer, or what it needs first. */
-private fun computerUseDetail(screen: ScreenState): String = when {
-    !screen.controlReady -> "Let this bot use apps. On that computer, open Codync → Settings → Computer access to set up permissions first."
-    screen.enabled -> "Let this bot see the screen and use the mouse and keyboard. You can watch and take over from your phone."
-    screen.computerUse -> "Let this bot see the screen and use the mouse and keyboard."
-    else -> "Let this bot see the screen and use the mouse and keyboard. On that computer, open Codync → Settings → Computer access to set up permissions first."
+    row {
+        SwitchRow("Use the computer", screen.computerUseNote(translator()), draft.computer, { change(draft.copy(computer = it)) },
+            enabled = draft.computer || !screen.computerUseImpossible)
+    }
 }
 
 // Only from a host that has it (its bots say).

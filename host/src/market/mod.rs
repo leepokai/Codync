@@ -21,13 +21,20 @@
 pub mod agent_sign_in;
 pub mod composio;
 pub mod connector_update;
+pub mod details;
+pub mod folder_trust;
+pub mod health;
 pub mod logins;
 pub mod oauth;
 pub mod passwords;
 pub mod requests;
+pub mod runtime;
+pub mod told;
+pub mod unavailable;
 pub mod vault;
 pub mod verify;
 
+mod asked;
 mod command_line;
 mod connector_keeper;
 mod custom;
@@ -37,13 +44,15 @@ mod remote_update;
 mod skills;
 mod updates;
 
+pub(crate) use asked::slash_words;
+pub use asked::{Askable, SkillsAsked, Words, asked_skills, expand_command, slash_command};
 pub use connector_update::update_connector;
 pub use custom::add_custom_connector;
-pub use install::{import_connectors, install_connector, list_connectors, remove_connector};
+pub use install::{InstallRefused, import_connectors, install_connector, list_connectors, remove_connector};
 pub use registry::{browse_connectors, connector_info, refresh_first_page};
 pub use skills::{
-    add_custom_skill, browse_skills, expand_command, install_skill, list_skills, remove_skill, skill_details,
-    skills_brief, slash_command, turn_on_installed_once, update_custom_skill,
+    add_custom_skill, browse_skills, install_skill, list_skills, remove_skill, skill_details, skills_brief,
+    turn_on_installed_once, update_custom_skill,
 };
 pub(crate) use skills::{body as skill_body, front_matter};
 
@@ -55,6 +64,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 const MCP_REGISTRY: &str = "https://registry.modelcontextprotocol.io/v0/servers";
@@ -106,24 +116,41 @@ impl Connector {
         self.auth_revision = uuid::Uuid::new_v4().to_string();
     }
 
+    /// Its URL without credentials, query or fragment, which can carry a key.
+    pub fn public_url(&self) -> Option<String> {
+        self.url.as_deref().and_then(|raw| reqwest::Url::parse(raw).ok()).map(|mut url| {
+            let _ = url.set_username("");
+            let _ = url.set_password(None);
+            url.set_query(None);
+            url.set_fragment(None);
+            url.to_string()
+        })
+    }
+
     /// ACP `McpServer`. Remote servers run through this host's `remote` proxy (`codync-host mcp remote`),
     /// which keeps sign-in tokens fresh and works with agents that only speak stdio.
     /// A remote server still waiting for sign-in is left out.
-    pub fn acp(&self, exe: &std::path::Path, port: u16) -> Option<Value> {
-        let kind = if self.command.is_some() {
-            "local"
-        } else {
-            self.url.as_ref()?;
-            if self.oauth.as_ref().is_some_and(|o| !o.signed_in()) {
-                return None;
-            }
-            "remote"
-        };
-        Some(crate::mcp::acp_server(&self.id, exe, &[kind, "--connector", &self.id], port))
+    /// A local one names `bot`, whose chat hears when it can't start.
+    pub fn acp(&self, exe: &std::path::Path, port: u16, bot: &str) -> Option<Value> {
+        if self.command.is_some() {
+            return Some(crate::mcp::acp_server(
+                &self.id,
+                exe,
+                &["local", "--connector", &self.id, "--bot", bot],
+                port,
+            ));
+        }
+        self.url.as_ref()?;
+        if self.oauth.as_ref().is_some_and(|o| !o.signed_in()) {
+            return None;
+        }
+        Some(crate::mcp::acp_server(&self.id, exe, &["remote", "--connector", &self.id], port))
     }
 
-    /// What clients see: everything but the secret values.
+    /// What clients see: everything but the secret values. `needsReconnect` here is a sign-in that ended;
+    /// `health::annotate` adds a server that refused the key.
     pub fn public(&self) -> Value {
+        let signed_out = self.oauth.as_ref().is_some_and(|o| !o.signed_in());
         json!({
             "id": self.id,
             "name": self.name,
@@ -131,16 +158,14 @@ impl Connector {
             "registryName": self.registry_name,
             "kind": if self.command.is_some() { "local" } else { "remote" },
             "command": self.command.clone(),
-            "url": self.url.as_deref().and_then(|raw| reqwest::Url::parse(raw).ok()).map(|mut url| {
-                let _ = url.set_username(""); let _ = url.set_password(None);
-                url.set_query(None); url.set_fragment(None); url.to_string()
-            }),
+            "url": self.public_url(),
             "keys": self.env.keys().chain(self.headers.keys()).collect::<Vec<_>>(),
             "auth": match &self.oauth {
                 None => "none",
                 Some(o) if o.signed_in() => "signedIn",
                 Some(_) => "signedOut",
             },
+            "needsReconnect": signed_out,
             // Set up with a token before Codync could sign in to it (GitHub): it can switch.
             "canSignIn": self.oauth.is_none() && self.url.as_deref().is_some_and(oauth::offers_sign_in),
         })
@@ -247,14 +272,14 @@ impl Installed {
 }
 
 /// A connector or skill installed on the computer is on for every bot; each bot can turn it off.
-pub fn enable_new(hub: &crate::hub::Hub, kind: Installed, before: &[String]) -> Result<()> {
+pub fn enable_new(hub: &Arc<crate::hub::Hub>, kind: Installed, before: &[String]) -> Result<()> {
     let new: Vec<String> = kind.ids(&hub.store)?.into_iter().filter(|id| !before.contains(id)).collect();
     turn_on(hub, kind, &new, None)
 }
 
 /// Turns `ids` on for `bot`, or for every bot. One call at a time reads and writes the bots' lists, so two
 /// installs can't drop each other's ids; a bot that can't take the change (its folder is gone, say) is skipped.
-pub fn turn_on(hub: &crate::hub::Hub, kind: Installed, ids: &[String], bot: Option<&str>) -> Result<()> {
+pub fn turn_on(hub: &Arc<crate::hub::Hub>, kind: Installed, ids: &[String], bot: Option<&str>) -> Result<()> {
     static TURN_ON: std::sync::Mutex<()> = std::sync::Mutex::new(());
     if ids.is_empty() {
         return Ok(());
@@ -326,6 +351,7 @@ fn add_connector(store: &crate::store::Store, mut c: Connector) -> Result<Value>
         {
             c.id.clone_from(&existing.id);
             *existing = c;
+            health::clear(store, &existing.id);
             return Ok(existing.public());
         }
         c.id = unique_id(&c.name, &all.iter().map(|c| c.id.clone()).collect::<Vec<_>>());
@@ -346,7 +372,7 @@ fn ensure_name_available(name: &str, all: &[Connector], except_id: Option<&str>)
     Ok(())
 }
 
-fn unique_id(base: &str, taken: &[String]) -> String {
+pub(crate) fn unique_id(base: &str, taken: &[String]) -> String {
     let base = slug(base);
     let mut id = base.clone();
     let mut n = 2;
@@ -396,20 +422,21 @@ mod tests {
             auth_revision: String::new(),
         };
         let exe = std::path::Path::new("/bin/codync-host");
-        let config = c.acp(exe, 1).unwrap();
+        let config = c.acp(exe, 1, "b").unwrap();
         assert_eq!(config["args"][1], "local");
+        assert_eq!(config["args"][5], "b", "names the bot whose chat hears when it can't start");
         let only_data_dir = json!([{"name": "CODYNC_HOME", "value": crate::service::data_dir()}]);
         assert_eq!(config["env"], only_data_dir, "never the connector's secrets");
         assert!(!config.to_string().contains("secret"));
         assert!(c.public().get("env").is_none(), "secrets never leave the host");
         c.command = None;
         c.url = Some("https://example.com/mcp".into());
-        let remote = c.acp(exe, 1).unwrap();
+        let remote = c.acp(exe, 1, "b").unwrap();
         assert_eq!(remote["args"][1], "remote", "remote servers go through the proxy");
         assert_eq!(remote["env"], only_data_dir);
         assert_eq!(c.public()["canSignIn"], false, "only servers Codync has its own app for");
         c.oauth = Some(oauth::OAuth::default());
-        assert!(c.acp(exe, 1).is_none(), "not signed in yet");
+        assert!(c.acp(exe, 1, "b").is_none(), "not signed in yet");
         assert_eq!(c.public()["auth"], "signedOut");
         assert_eq!(c.public()["canSignIn"], false, "already signs in");
         c.url = Some("https://api.githubcopilot.com/mcp/".into());
@@ -483,6 +510,17 @@ mod tests {
         let skills = |id: &str| hub.store.bot(id).expect("read").expect("bot").config.skills;
         let pdf = vec!["pdf".to_owned()];
         assert_eq!((skills("a"), skills("b")), (pdf.clone(), pdf), "new skills too, but not one a bot wrote");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_live_bot_without_an_actor_is_spawned_when_a_new_install_is_turned_on() {
+        let (hub, dir) = requests::tests::fixture();
+        hub.stop_actor("bot");
+        assert!(!hub.has_actor("bot"), "the live row has no actor");
+        enable_new(&hub, Installed::Connectors, &[]).expect("enable");
+        assert!(hub.has_actor("bot"), "update_bot starts an actor instead of unknown bot");
+        assert_eq!(hub.store.bot("bot").expect("read").expect("bot").config.connectors, ["fixture"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

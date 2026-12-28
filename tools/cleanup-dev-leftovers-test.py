@@ -1,0 +1,405 @@
+#!/usr/bin/env python3
+"""python3 tools/cleanup-dev-leftovers-test.py: checks tools/cleanup-dev-leftovers.py's decisions, and on a scratch repo
+its merge check and worktree removal."""
+
+import importlib.util
+import os
+import pathlib
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location("cleanup", ROOT / "tools/cleanup-dev-leftovers.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+P = pathlib.Path
+
+# Worktree list.
+listed = (
+    "worktree /repo\nHEAD a\nbranch refs/heads/dev\n\n"
+    "worktree /w/b/t\nHEAD b\nbranch refs/heads/codync/x\nlocked\n\n"
+    "worktree /w/b/u\nHEAD c\ndetached\nprunable gitdir file points to non-existent location\n"
+)
+assert mod.parse_worktrees(listed) == [
+    {"path": P("/repo"), "branch": "dev", "locked": False, "prunable": False},
+    {"path": P("/w/b/t"), "branch": "codync/x", "locked": True, "prunable": False},
+    {"path": P("/w/b/u"), "branch": None, "locked": False, "prunable": True},
+]
+
+# A worktree goes only when nothing holds it.
+ok = {"locked": False, "live_task": False, "agent": "", "dirty": [], "merged": True, "idle": 10.0}
+assert mod.worktree_verdict(ok, 6) is None
+for key, value, reason in [
+    ("locked", True, "locked"),
+    ("live_task", True, "its task is still running"),
+    ("agent", "claude", "an agent works in it (claude)"),
+    ("dirty", ["a.rs"], "uncommitted or untracked changes (a.rs)"),
+    ("dirty", list("abcde"), "uncommitted or untracked changes (a, b, c and 2 more)"),
+    ("merged", False, "commits not in origin/dev, and no merged pull request into dev has its HEAD"),
+    ("idle", 1.0, "git used it 1.0 h ago"),
+]:
+    assert mod.worktree_verdict({**ok, key: value}, 6) == reason, key
+
+# --after-merge: idle hours don't count, its own agent and running task are waited out, anything else keeps it.
+assert mod.after_merge_verdict({**ok, "idle": 0.1}) == "remove"
+assert mod.after_merge_verdict({**ok, "live_task": True, "agent": "claude", "idle": 0.1}) == "wait"
+assert mod.after_merge_verdict({**ok, "agent": "claude", "merged": False}).startswith("commits not in origin/dev")
+assert mod.after_merge_verdict({**ok, "live_task": True, "dirty": ["x"]}) == "uncommitted or untracked changes (x)"
+assert mod.after_merge_verdict({**ok, "locked": True}) == "locked"
+
+# Codync's own skill file in a worktree isn't anyone's work; anything else is, listed.
+assert mod.dirty("?? skills/system/run-workflow/SKILL.md\n") == []
+assert mod.dirty("?? skills/system/run-workflow/SKILL.md\n?? notes.md\n M host/a.rs\n") == ["notes.md", "host/a.rs"]
+
+# Agents and their ACP adapters, by program name or a folder of it (one run by the node it ships with).
+named = lambda command: {"name": P(command.split(" ")[0]).name, "command": command, "cwd": "/"}  # noqa: E731
+assert mod.is_agent(named("/opt/claude-agent-acp")) and mod.is_agent(named("codex"))
+assert mod.is_agent(named("/h/.local/share/cursor-agent/versions/1/node /h/.local/share/cursor-agent/versions/1/index.js"))
+assert not mod.is_agent(named("node /opt/x.js")) and not mod.is_agent(named("/opt/Electron"))
+
+# Processes: what runs a program from a worktree that is gone, or works there.
+main = P("/repo")
+roots = [(P("/h/.codync-dev/worktrees"), 2), (main / ".claude/worktrees", 1)]
+gone = "/h/.codync-dev/worktrees/bot/gone"
+there = "/h/.codync-dev/worktrees/bot/there"
+exists = lambda path: str(path) in (f"{there}/.git", "/repo/.claude/worktrees/kept/.git")  # noqa: E731
+pids = iter(range(100, 200))
+
+
+def proc(command, cwd="/", ppid=1):
+    return {"pid": next(pids), "ppid": ppid, "name": P(command.split(" ")[0]).name, "command": command, "cwd": cwd}
+
+
+host = proc(f"{gone}/apps/desktop/build/native/codync-host serve --port 19326")
+helper = proc(f"{gone}/apps/desktop/node_modules/electron/dist/Electron.app/Contents/Frameworks/Electron Helper.app/x")
+vite = proc(f"node {gone}/apps/desktop/node_modules/.bin/electron-vite dev")
+claude_wt = proc("/repo/.claude/worktrees/fix-a/host/target/debug/codync-host serve")
+# `npm run dev` and its script (relative, after node's flags), and the app run from the main checkout's node_modules:
+# only their working folder says where they belong.
+npm = proc("npm run dev --cdp", cwd=f"{gone}/apps/desktop")
+dev = proc("node --experimental-strip-types tools/dev.mjs --cdp", cwd=f"{gone}/apps/desktop", ppid=npm["pid"])
+electron = proc("/repo/apps/desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron .", cwd=f"{gone}/apps/desktop")
+# A removed worktree a host moved to its trash.
+trashed = proc("node server.js", cwd="/h/.codync-dev/worktrees-trash/1234/web")
+# A worktree's Android emulator, started from a worktree that went since: its program is the SDK's.
+emulator = proc("/u/Library/Android/sdk/emulator/qemu/qemu-system-aarch64-headless -avd codync-gone", cwd=gone)
+shell = proc(f"/bin/zsh -c cd {gone}; ls", cwd=gone)
+# An agent whose worktree went, and the MCP server it runs itself.
+agent = proc("/opt/bin/claude --print", cwd=gone)
+mcp = proc("node /opt/mcp/server.js", cwd=gone, ppid=agent["pid"])
+alive = proc(f"{there}/apps/desktop/build/native/codync-host serve")
+kept = proc("/repo/.claude/worktrees/kept/x")
+app = proc("/Applications/Codync Dev.app/Contents/Resources/codync-host serve")
+# A sandbox of a worktree that is still there, run from the gone one's build (`CODYNC_HOST_BIN`).
+borrower = proc(f"{gone}/apps/desktop/build/native/codync-host serve --port 19327", cwd=f"{there}/apps/desktop")
+everything = [host, helper, vite, claude_wt, npm, dev, electron, trashed, emulator, shell, agent, mcp, alive, kept, app, borrower]
+mod.HOST_HOMES = (P("/h/.codync"), P("/h/.codync-dev"))
+found = mod.stray_processes(everything, roots, exists)
+assert found == [host, helper, vite, claude_wt, npm, dev, electron, trashed], [p["command"] for p in found]
+assert mod.gone_worktree(gone, roots, exists) and not mod.gone_worktree(there, roots, exists), "its top folder too"
+assert mod.program(dev["command"], dev["cwd"]) == f"{gone}/apps/desktop/tools/dev.mjs"
+assert mod.runs_from(host, gone) and not mod.runs_from(emulator, gone) and mod.works_in(emulator, gone)
+assert mod.leftovers_in(everything, P(gone), roots, exists) == [host, helper, vite, npm, dev, electron]
+assert mod.leftovers_in(everything, P(there), roots, exists) == [alive, borrower], "it goes with the worktree it works in"
+
+# Half removed: `.git` gone, or pointing to a record git no longer has; a running task's folder stays.
+with tempfile.TemporaryDirectory() as scratch:
+    base = P(scratch) / "worktrees"
+    for name in ("bare", "broken", "fine", "live", "elsewhere"):
+        (base / "bot" / name).mkdir(parents=True)
+    (base / "bot/broken/.git").write_text(f"gitdir: {scratch}/missing")
+    (base / "bot/fine/.git").write_text(f"gitdir: {scratch}")
+    # Another repository's record that is gone (moved, or on a volume that isn't there): repairable, not deleted.
+    (base / "bot/elsewhere/.git").write_text("gitdir: /moved/repo/.git/worktrees/x")
+    picked = mod.half_removed([(base, 2)], {"live"}, P(scratch))
+    assert sorted(f.name for f in picked) == ["bare", "broken"], picked
+
+# Files deleted and not staged are no one's work (a removal cut short); a staged deletion or anything beside them is.
+assert not mod.dirty(" D a\n") and mod.dirty("D  b\n") and mod.dirty(" D a\n M b\n")
+
+# Device locks: free when missing, stale (its owner gone, or over an hour old), else held.
+with tempfile.TemporaryDirectory() as scratch:
+    mod.LOCKS = P(scratch)
+    assert mod.lock_free("x.lock")[0]
+    (P(scratch) / "x.lock").mkdir()
+    (P(scratch) / "x.lock/owner").write_text(scratch)
+    assert not mod.lock_free("x.lock")[0], "held by a worktree that is there"
+    assert mod.lock_free("x.lock", now=time.time() + 2 * 3600)[0], "stale after an hour"
+    busy = lambda owner: owner == scratch  # noqa: E731
+    assert not mod.lock_free("x.lock", now=time.time() + 2 * 3600, busy=busy)[0], "held while its owner runs something"
+    (P(scratch) / "x.lock/owner").write_text(f"{scratch}/gone")
+    assert mod.lock_free("x.lock")[0], "its owner is gone"
+    done = []
+    mod.with_lock("x.lock", lambda: done.append((P(scratch) / "x.lock/owner").read_text()))
+    assert done == [str(mod.HERE)] and not (P(scratch) / "x.lock").exists(), "taken while stopping, then given back"
+    (P(scratch) / "x.lock").mkdir()
+    (P(scratch) / "x.lock/owner").write_text(scratch)
+    try:
+        mod.with_lock("x.lock", lambda: done.append("stole"))
+        raise AssertionError("took a fresh lock")
+    except RuntimeError:
+        pass
+    assert done == [str(mod.HERE)] and (P(scratch) / "x.lock/owner").read_text() == scratch, "a fresh lock taken since stays"
+    (P(scratch) / "x.lock/owner").write_text(f"{scratch}/gone")
+    mod.with_lock("x.lock", lambda: done.append("stale"))
+    assert done[-1] == "stale" and not list(P(scratch).iterdir()), "a stale one is taken over, nothing left aside"
+
+# The untrusted VM prunes old pull request copies, under the lock it already holds, before it stops; the Linux one only stops.
+# A failed prune is reported, and the VM still stops.
+assert mod.lima_prune("codync-linux") is None
+prune = mod.lima_prune("codync-untrusted")
+assert prune[1:2] == ["-I"] and prune[2].endswith("/tools/untrusted-vm.py") and prune[3:] == ["prune", "--locked"], prune
+ran, failed = [], []
+real_run = mod.run
+mod.run = lambda argv, check=True, **_: ran.append(argv) or mod.subprocess.CompletedProcess(argv, 1 if "prune" in argv else 0, "", "disk error")
+mod.stop_lima(type("R", (), {"fail": lambda self, what, why: failed.append((what, why))})(), "codync-untrusted")
+mod.run = real_run
+assert ran == [prune, ["limactl", "stop", "codync-untrusted"]] and failed == [("prune codync-untrusted", "disk error")], (ran, failed)
+
+# Devices: a worktree's AVD and a booted sandbox simulator only once its sandbox isn't running; your own AVD never.
+ports = {"up": 1, "down": 2, "off": 3}
+avds = {"emulator-5554": "codync_api36", "emulator-5556": "codync-up", "emulator-5558": "codync-down", "emulator-5560": "codync-none"}
+assert mod.idle_emulators(avds, ports.get, lambda port: port == 1) == ["emulator-5558"]
+booted = [{"name": f"Codync {n}", "state": s} for n, s in [("up", "Booted"), ("down", "Booted"), ("none", "Booted"), ("off", "Shutdown")]]
+idle = mod.idle_simulators(booted + [{"name": "iPhone 17", "state": "Booted"}], ports.get, lambda port: port == 1)
+assert [d["name"] for d in idle] == ["Codync down"], idle
+
+# Android emulators: a task id's AVD goes only once it has no sandbox folder, no worktree and doesn't run (a running
+# task's emulator was deleted mid-test: a task that tests Android without `npm run dev` has no sandbox folder).
+running_task, worktree_task, sandbox_task, gone_task = (f"0a1b2c3d-0000-4000-8000-00000000000{i}" for i in range(1, 5))
+with tempfile.TemporaryDirectory() as home:
+    avd_home = P(home) / "avd"
+    avd_home.mkdir()
+    for name in ["codync_api36", "codync-fix-x"] + [f"codync-{t}" for t in (running_task, worktree_task, sandbox_task, gone_task)]:
+        (avd_home / f"{name}.ini").write_text("")
+        (avd_home / f"{name}.avd").mkdir()
+    (P(home) / f".codync-dev-{sandbox_task}").mkdir()
+    emulators = {"emulator-5554": f"codync-{running_task}"}
+    stubs = {
+        "HOME": P(home),
+        "adb": lambda: "adb",
+        "running_emulators": lambda tool: dict(emulators),
+        "processes": lambda: [],
+        "worktree_names": lambda: {worktree_task},
+        "run": lambda argv, check=True, **_: emulators.clear() if "kill" in argv else None,
+    }
+    saved = {k: getattr(mod, k, None) for k in stubs}
+    saved_env = os.environ.get("ANDROID_AVD_HOME")
+    os.environ["ANDROID_AVD_HOME"] = str(avd_home)
+    for key, value in stubs.items():
+        setattr(mod, key, value)
+    try:
+        mod.clean_avds(mod.Run(True))
+    finally:
+        for key, value in saved.items():
+            setattr(mod, key, value)
+        if saved_env is None:
+            os.environ.pop("ANDROID_AVD_HOME")
+        else:
+            os.environ["ANDROID_AVD_HOME"] = saved_env
+    left = sorted(p.name.removesuffix(".ini") for p in avd_home.glob("*.ini"))
+    assert left == sorted(["codync_api36", "codync-fix-x"] + [f"codync-{t}" for t in (running_task, worktree_task, sandbox_task)]), left
+    assert not (avd_home / f"codync-{gone_task}.avd").exists() and emulators, emulators
+
+# An emulator started with `-avd` runs even when adb doesn't list it.
+saved = mod.adb, mod.processes
+mod.adb, mod.processes = lambda: None, lambda: [{"command": "/sdk/emulator/qemu/qemu-system-aarch64 -avd codync-x -no-window"}]
+try:
+    assert mod.running_avds() == {"codync-x"}
+finally:
+    mod.adb, mod.processes = saved
+
+# Simulators: the same rule, with booted for running; nothing but a task id's.
+task, kept_task = "0a1b2c3d-0000-4000-8000-000000000001", "0a1b2c3d-0000-4000-8000-000000000002"
+live_task, booted_task = "0a1b2c3d-0000-4000-8000-000000000003", "0a1b2c3d-0000-4000-8000-000000000004"
+names = ["Codync gone", f"Codync {task}", f"Codync {kept_task}", f"Codync {live_task}", f"Codync {booted_task}", "Codync Dev", "iPhone 17", "Codync fix-x"]
+devices = [{"name": n, "state": "Booted" if booted_task in n else "Shutdown"} for n in names]
+gone, kept = mod.orphans(
+    devices,
+    lambda d: mod.task_of(d["name"], mod.SIMULATOR_PREFIX),
+    lambda name: name == kept_task,
+    lambda name, d: mod.device_keep(name, {live_task}, d["state"] != "Shutdown"),
+)
+assert [d["name"] for d in gone] == [f"Codync {task}"], gone
+assert [(d["name"], why) for d, why in kept] == [
+    (f"Codync {live_task}", "its worktree is still there"),
+    (f"Codync {booted_task}", "it is running"),
+], kept
+
+if sys.platform != "darwin":
+    print("cleanup-dev-leftovers: decision checks pass (process listing and the scratch repo are macOS only)")
+    sys.exit(0)
+
+# A process's name is its program's, even past the 16 characters macOS keeps of `comm`.
+with tempfile.TemporaryDirectory() as bin_dir:
+    long_name = P(bin_dir) / "claude-agent-acp-with-a-long-name"
+    long_name.symlink_to("/bin/sleep")
+    sleeper = subprocess.Popen([str(long_name), "30"])
+    try:
+        listed_procs = {p["pid"]: p for p in mod.processes()}
+        assert listed_procs[sleeper.pid]["name"] == long_name.name, listed_procs.get(sleeper.pid)
+        assert mod.is_agent(listed_procs[sleeper.pid])
+    finally:
+        sleeper.kill()
+        sleeper.wait()
+
+with tempfile.TemporaryDirectory() as scratch:
+    scratch = P(scratch)
+    # Stale: by the folder's own time and its entries'.
+    old = scratch / "playwright-artifacts-old"
+    old.mkdir()
+    (old / "trace").write_text("x")
+    then = time.time() - 2 * 86400
+    for path in (old / "trace", old):
+        os.utime(path, (then, then))
+    assert mod.stale(old, 24, time.time())
+    (old / "new").write_text("x")
+    os.utime(old, (then, then))
+    assert not mod.stale(old, 24, time.time()), "an entry written now keeps it"
+    assert not mod.stale(scratch / "missing", 24, time.time())
+
+    # A scratch repository: merged, rebased (same patches) and unmerged work.
+    repo = scratch / "repo"
+    # The script's own git: without git's hook variables (a hook running this sets them), which would point it here.
+    git = lambda cwd, *a: mod.git(cwd, "-c", "user.name=t", "-c", "user.email=t@t", *a).stdout  # noqa: E731
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "dev")
+    (repo / "a").write_text("a")
+    git(repo, "add", "a")
+    git(repo, "commit", "-qm", "a")
+    shared = repo / "node_modules"
+    shared.mkdir()
+    (shared / "keep").write_text("k")
+    (repo / ".git/info/exclude").write_text("/node_modules\n")
+
+    def worktree(name, file):
+        path = scratch / "wt" / name
+        git(repo, "worktree", "add", "-q", "-b", f"codync/{name}", str(path))
+        (path / file).write_text(name)
+        git(path, "add", file)
+        git(path, "commit", "-qm", name)
+        return path
+
+    merged = worktree("merged", "m")
+    git(repo, "merge", "-q", "--ff-only", "codync/merged")
+    rebased = worktree("rebased", "r")
+    git(repo, "cherry-pick", "codync/rebased")
+    unmerged = worktree("unmerged", "u")
+    assert mod.merged(merged, "dev") and mod.merged(rebased, "dev") and not mod.merged(unmerged, "dev")
+
+    # Removal: the shared folder's link goes, never what it points to; the rebased branch goes too.
+    os.symlink(shared, rebased / "node_modules")
+    mod.remove_worktree({"path": rebased, "branch": "codync/rebased"}, repo, [])
+    assert not rebased.exists() and (shared / "keep").exists(), "the main checkout's folder stays"
+    assert "codync/rebased" not in git(repo, "branch", "--list")
+
+    # The worktrees a test device's name keeps it for: git's (one removed no longer), a task folder in a host's
+    # worktree root, and a host's live task (by path and by id); a finished task's doesn't.
+    host_home = scratch / "host"
+    (host_home / "worktrees/bot/task-folder").mkdir(parents=True)
+    db = sqlite3.connect(host_home / "codync.db")
+    tasks = [
+        {"id": "live-id", "status": "working", "worktree": {"path": "/elsewhere/live-path"}},
+        {"id": "done-id", "status": "done", "worktree": {"path": "/elsewhere/done-path"}},
+    ]
+    db.execute("create table kv (k text primary key, v text)")
+    db.execute("insert into kv values ('work.bot', ?)", (mod.json.dumps(tasks),))
+    db.commit()
+    db.close()
+    saved = mod.main_checkout, mod.HOST_HOMES
+    mod.main_checkout, mod.HOST_HOMES = lambda: repo, (host_home,)
+    try:
+        names = mod.worktree_names()
+    finally:
+        mod.main_checkout, mod.HOST_HOMES = saved
+    assert {"merged", "unmerged", "task-folder", "live-id", "live-path"} <= names, names
+    assert not names & {"rebased", "done-id", "done-path"}, names
+    # One whose only untracked file is the skill Codync wrote there goes too (git alone would refuse it).
+    skill = merged / "skills/system/run-workflow/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("s")
+    assert mod.idle_hours(merged) < 1
+    mod.remove_worktree({"path": merged, "branch": "codync/merged"}, repo, [])
+    assert not merged.exists()
+    # Merged by GitHub as other commits: squash-merged, and a branch that merged dev into itself first. Git alone can't
+    # tell; a merged pull request into dev whose head is HEAD, or after it, can.
+    def commit(path, file):
+        (path / file).write_text(file)
+        git(path, "add", file)
+        git(path, "commit", "-qm", file)
+
+    # Two commits each: squashed into one, no patch of theirs is in dev as it is.
+    squashed = worktree("squashed", "s")
+    commit(squashed, "s1")
+    git(repo, "merge", "-q", "--squash", "codync/squashed")
+    git(repo, "commit", "-qm", "squashed (#1)")
+    synced = worktree("synced", "y")
+    commit(synced, "y1")
+    commit(repo, "d")
+    git(synced, "merge", "-q", "--no-edit", "dev")
+    git(repo, "merge", "-q", "--squash", "codync/synced")
+    git(repo, "commit", "-qm", "synced (#2)")
+    assert not mod.merged(squashed, "dev") and not mod.merged(synced, "dev")
+    head = lambda path: git(path, "rev-parse", "HEAD").strip()  # noqa: E731
+    pulls = {head(squashed): [(1, head(squashed))], head(synced): [(2, head(synced))]}
+    asked = lambda _path, sha: pulls.get(sha, [])  # noqa: E731
+    assert mod.merged_pull(squashed, asked) == 1 and mod.merged_pull(synced, asked) == 2
+    # HEAD before the pull request's head (the PR got a later commit elsewhere): nothing here is lost.
+    earlier = head(squashed)
+    commit(squashed, "s2")
+    pulls[earlier] = [(1, head(squashed))]
+    git(squashed, "checkout", "-q", earlier)
+    assert mod.merged_pull(squashed, asked) == 1
+    # A commit made after the merge: GitHub doesn't know it, and an older pull request's head isn't after it.
+    git(squashed, "checkout", "-q", "codync/squashed")
+    assert mod.merged_pull(squashed, asked) is None
+    pulls[head(squashed)] = [(1, earlier)]
+    assert mod.merged_pull(squashed, asked) is None
+    # A pull request GitHub didn't merge, or none at all: kept.
+    assert mod.merged_pull(unmerged, asked) is None
+
+    # One a removal left half done (tracked files deleted) is finished.
+    half = worktree("half", "h")
+    git(repo, "merge", "-q", "--ff-only", "codync/half")
+    (half / "a").unlink()
+    assert not mod.dirty(git(half, "status", "--porcelain"))
+    mod.remove_worktree({"path": half, "branch": "codync/half"}, repo, [])
+    assert not half.exists()
+
+    # --after-merge on a worktree another removed first (a Codync host removes its task's): what the removal left is
+    # still cleaned, and a step that fails says so.
+    cleaned = []
+    after = {name: getattr(mod, name) for name in ("clean_processes", "prune_sandboxes", "clean_simulators", "clean_avds")}
+    for name in after:
+        setattr(mod, name, lambda *_, n=name: cleaned.append(n))
+    try:
+        assert mod.after_merge_step(half, repo) == "gone" and cleaned == list(after), cleaned
+        mod.prune_sandboxes = lambda *_: 1 / 0
+        assert mod.after_merge_step(half, repo) == "failed"
+    finally:
+        for name, real in after.items():
+            setattr(mod, name, real)
+
+    # The background waiter runs a copy outside the worktree, in the main checkout: a host stops what runs a program
+    # out of a worktree, or works there, when its task ends, and removing the worktree would take the script.
+    started = []
+    # Only the script's own Popen is replaced: its git calls go through subprocess.run, which uses the real one.
+    mod.subprocess = type("Sub", (), {"Popen": staticmethod(lambda argv, **kw: started.append((argv, kw))), "__getattr__": lambda _, name: getattr(subprocess, name)})()
+    try:
+        assert mod.wait_in_background(unmerged, repo) == 0
+    finally:
+        mod.subprocess = subprocess
+    [(argv, kw)] = started
+    copy, real_repo = P(argv[2]), repo.resolve()
+    assert copy == real_repo / ".git/cleanup-after-merge.py" and argv[3:] == ["--after-merge", str(unmerged), "--waiting"], argv
+    assert P(kw["cwd"]).resolve() == real_repo and not mod.under(copy, [(unmerged.resolve(), 0)])
+    assert copy.read_bytes() == (ROOT / "tools/cleanup-dev-leftovers.py").read_bytes()
+    waiter_spec = importlib.util.spec_from_file_location("waiter", copy)
+    waiter = importlib.util.module_from_spec(waiter_spec)
+    waiter_spec.loader.exec_module(waiter)
+    assert waiter.HERE == real_repo and waiter.main_checkout().resolve() == real_repo, waiter.HERE
+
+print("cleanup-dev-leftovers: ok")

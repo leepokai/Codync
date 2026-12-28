@@ -4,7 +4,8 @@ use anyhow::{Result, anyhow, bail};
 use serde_json::Value;
 
 /// A `command` line and an optional `args` list: the program, then its arguments.
-/// Without `args` (or with `null`) the line is split like a shell would (quotes work).
+/// Without `args` (or with `null`) the line is split like this computer's shell would (quotes work; on Windows
+/// backslashes stay literal except when escaping `"`: #1267).
 pub(super) fn split_command(line: &str, args: Option<&Value>) -> Result<(Option<String>, Vec<String>)> {
     let line = line.trim();
     if line.is_empty() {
@@ -13,9 +14,17 @@ pub(super) fn split_command(line: &str, args: Option<&Value>) -> Result<(Option<
     if let Some(args) = args.filter(|a| !a.is_null()) {
         return Ok((Some(line.to_owned()), string_args(args)?));
     }
-    let mut words = shlex::split(line).ok_or_else(|| anyhow!("the command has an unclosed quote"))?.into_iter();
-    Ok((words.next(), words.collect()))
+    let mut words =
+        crate::command_words::split(line).ok_or_else(|| anyhow!("the command has an unclosed quote"))?.into_iter();
+    let Some(program) = words.next().filter(|w| !w.is_empty()) else {
+        bail!("give a command");
+    };
+    Ok((Some(program), words.collect()))
 }
+
+#[cfg(all(test, windows))]
+#[path = "command_line_tests.rs"]
+mod windows_tests;
 
 /// An `args` list, every item of it a string.
 pub(super) fn string_args(args: &Value) -> Result<Vec<String>> {

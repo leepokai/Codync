@@ -1,18 +1,55 @@
 import { win32 } from 'node:path'
-import type { SSHProfile } from '../shared/ssh.ts'
+import type { RemoteShell, SSHProfile } from '../shared/ssh.ts'
 import type { Resolved } from './ssh-parse.ts'
 
 // Preserve the login shell's PATH, then try the supported installers and the Mac app bundle.
 const REMOTE_PATH = '$PATH:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:$HOME/.local/bin:/Applications/Codync.app/Contents/Resources'
 
+/** Where the Windows installer puts the desktop app, with the bundled `codync-host.exe` in its resources. */
+const WINDOWS_RESOURCES = 'Programs\\codync-desktop\\resources'
+const WINDOWS_DEV_RESOURCES = 'Programs\\codync-desktop-dev\\resources'
+
+/**
+ * One probe every default shell answers: `cmd.exe` expands `%OS%`, PowerShell `$env:OS`, a POSIX shell
+ * neither. So the reply names the shell before anything is sent that only one of them understands.
+ */
+export const REMOTE_PROBE = 'echo %OS% $env:OS'
+
+/** The shell that answered the probe; a reply without Windows' `OS` is a POSIX shell's. */
+export const remoteShell = (stdout: string): RemoteShell =>
+  !stdout.includes('Windows_NT') ? 'posix' : stdout.includes('$env:OS') ? 'cmd' : 'powershell'
+
+/** A Mac or Linux computer: the login shell's PATH, or the development host's two fixed locations. */
+const posixInfoCommand = (port: number, dev: boolean) => dev
+  ? `sh -lc 'export CODYNC_HOME="$HOME/.codync-dev"; if [ -x "/Applications/Codync Dev.app/Contents/Resources/codync-host" ]; then exec "/Applications/Codync Dev.app/Contents/Resources/codync-host" info --json --port ${port}; elif [ -x "$HOME/.local/bin/codync-dev-host" ]; then exec "$HOME/.local/bin/codync-dev-host" info --json --port ${port}; else exit 127; fi'`
+  : `sh -lc 'PATH="${REMOTE_PATH}" codync-host info --json --port ${port}'`
+
+/** cmd.exe: the app's own folder after the user's PATH, and a missing host exits 127, as a POSIX shell's would. */
+const cmdInfoCommand = (port: number, dev: boolean) => {
+  if (!dev) return `set "PATH=%PATH%;%LOCALAPPDATA%\\${WINDOWS_RESOURCES}" && (where codync-host >nul 2>nul || exit 127) && codync-host info --json --port ${port}`
+  const exe = `%LOCALAPPDATA%\\${WINDOWS_DEV_RESOURCES}\\codync-host.exe`
+  return `set "CODYNC_HOME=%USERPROFILE%\\.codync-dev" && (if not exist "${exe}" exit 127) && "${exe}" info --json --port ${port}`
+}
+
+/** PowerShell: single quotes only, so the double quotes sshd puts around the command can't end a string of ours. */
+const powershellInfoCommand = (port: number, dev: boolean) => {
+  const report = `info --json --port ${port}; exit $LASTEXITCODE`
+  if (!dev) return `$env:PATH = $env:PATH + ';' + $env:LOCALAPPDATA + '\\${WINDOWS_RESOURCES}'; if (-not (Get-Command codync-host -ErrorAction SilentlyContinue)) { exit 127 }; codync-host ${report}`
+  return `$env:CODYNC_HOME = $env:USERPROFILE + '\\.codync-dev'; $exe = $env:LOCALAPPDATA + '\\${WINDOWS_DEV_RESOURCES}\\codync-host.exe'; if (-not (Test-Path $exe)) { exit 127 }; & $exe ${report}`
+}
+
 /** The caller validates the port before constructing the remote shell command. */
-export const remoteInfoCommand = (port: number, folder = '.codync') => {
+export const remoteInfoCommand = (port: number, folder = '.codync', shell: RemoteShell = 'posix') => {
   // Only the fixed development folder is accepted; no arbitrary input enters this shell command.
   const dev = folder === '.codync-dev'
-  if (dev) {
-    return `sh -lc 'export CODYNC_HOME="$HOME/.codync-dev"; if [ -x "/Applications/Codync Dev.app/Contents/Resources/codync-host" ]; then exec "/Applications/Codync Dev.app/Contents/Resources/codync-host" info --json --port ${port}; elif [ -x "$HOME/.local/bin/codync-dev-host" ]; then exec "$HOME/.local/bin/codync-dev-host" info --json --port ${port}; else exit 127; fi'`
+  switch (shell) {
+    case 'cmd':
+      return cmdInfoCommand(port, dev)
+    case 'powershell':
+      return powershellInfoCommand(port, dev)
+    case 'posix':
+      return posixInfoCommand(port, dev)
   }
-  return `sh -lc 'PATH="${REMOTE_PATH}" codync-host info --json --port ${port}'`
 }
 
 const INSTALL_SCRIPT = 'https://raw.githubusercontent.com/leepokai/Codync/main/packaging/install.sh'
@@ -27,6 +64,7 @@ export const installSteps = [
 export type InstallStep = typeof installSteps[number]['kind']
 
 /**
+ * POSIX only: Windows ships the host inside the desktop app, so there is nothing to install over SSH there.
  * The released host into `~/.local/bin` (where `remoteInfoCommand` looks), then its service on the profile's
  * validated port. Linux keeps a user's services running after logout only with linger, which usually needs
  * sudo: the service step tries without it and prints `LINGER_NEEDED` when that fails.
@@ -75,6 +113,31 @@ export const hostKeyOptions = (h: string, dir?: string) => [
   '-o', 'StrictHostKeyChecking=yes',
 ]
 
+/** OpenSSH's hybrid ML-KEM key exchange (9.9+): a session recorded today stays sealed against a future quantum computer. */
+export const PQ_KEX = 'mlkem768x25519-sha256'
+
+/** Best first. The second is all that OpenSSH 8.5 to 9.8 has. */
+const PQ_FIRST = [PQ_KEX, 'sntrup761x25519-sha512@openssh.com']
+
+/**
+ * The `KexAlgorithms` to sign in with: the post-quantum key exchanges this ssh has (`supported`: what `ssh -Q kex`
+ * printed; it rejects a name it doesn't know) first, then the list `ssh -G` resolved for the host. Null when it has
+ * none, as Windows' built-in one. The client's order decides, and not every ssh puts them first by itself: macOS'
+ * `/etc/ssh/crypto.conf` starts with classical P-256, OpenSSH 8.9 with classical X25519. A command-line option replaces
+ * the config's own list, so that list is carried in whole: a key exchange the user's config enables for an older server
+ * stays. `^` only when nothing was resolved.
+ */
+export function pqKexAlgorithms(supported: string, resolved: string | null): string | null {
+  const known = new Set(supported.split(/\r?\n/).map((line) => line.trim()))
+  const first = PQ_FIRST.filter((k) => known.has(k))
+  if (first.length === 0) return null
+  if (!resolved) return `^${first.join(',')}`
+  return [...first, ...resolved.split(',').filter((k) => !first.includes(k))].join(',')
+}
+
+/** Null keeps ssh's own choice. */
+export const kexOptions = (kex: string | null) => kex ? ['-o', `KexAlgorithms=${kex}`] : []
+
 function targetOptions(p: SSHProfile) {
   const args: string[] = []
   if (p.port !== null) args.push('-p', String(p.port))
@@ -108,25 +171,28 @@ export function resolveArguments(p: SSHProfile) {
 }
 
 /** One fixed remote command; only the validated port number goes into it. */
-const commandArguments = (p: SSHProfile, h: string, dir: string | undefined, command: string) => [
+const commandArguments = (p: SSHProfile, h: string, kex: string | null, dir: string | undefined, command: string) => [
   '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no',
-  ...hostKeyOptions(h, dir), ...targetOptions(p),
+  ...kexOptions(kex), ...hostKeyOptions(h, dir), ...targetOptions(p),
   '--', p.host, command,
 ]
 
-export const infoArguments = (p: SSHProfile, h: string, folder = '.codync', dir = `${h}/${folder}`) =>
-  commandArguments(p, h, dir, remoteInfoCommand(p.remotePort, folder))
+/** `kex`: `pqKexAlgorithms` for the host, required so no sign-in misses the post-quantum key exchange. */
+export const probeArguments = (p: SSHProfile, h: string, kex: string | null, dir?: string) => commandArguments(p, h, kex, dir, REMOTE_PROBE)
 
-export const installArguments = (p: SSHProfile, step: InstallStep, h: string, dir?: string) =>
-  commandArguments(p, h, dir, remoteInstallCommand(step, p.remotePort))
+export const infoArguments = (p: SSHProfile, h: string, kex: string | null, folder = '.codync', dir = `${h}/${folder}`, shell: RemoteShell = 'posix') =>
+  commandArguments(p, h, kex, dir, remoteInfoCommand(p.remotePort, folder, shell))
 
-export const tunnelArguments = (p: SSHProfile, localPort: number, h: string, dir?: string) => [
+export const installArguments = (p: SSHProfile, step: InstallStep, h: string, kex: string | null, dir?: string) =>
+  commandArguments(p, h, kex, dir, remoteInstallCommand(step, p.remotePort))
+
+export const tunnelArguments = (p: SSHProfile, localPort: number, h: string, kex: string | null, dir?: string) => [
   '-N', '-T', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3',
   // A shared master owns the listener and lets this child exit. The app must own
   // its tunnel process to verify the listener and close the forward on disconnect.
   '-S', 'none',
   '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'BatchMode=yes',
-  ...hostKeyOptions(h, dir),
+  ...kexOptions(kex), ...hostKeyOptions(h, dir),
   '-L', `127.0.0.1:${localPort}:127.0.0.1:${p.remotePort}`,
   ...targetOptions(p), '--', p.host,
 ]

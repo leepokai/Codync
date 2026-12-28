@@ -72,20 +72,24 @@ namespace_id = "1061"
 simple = { limit = 5, period = 60 }
 
 # Sweep expired requests and nonces; wake the release gate (src/release-gate.ts).
-# src/index.ts routes on these exact strings (SWEEP_CRON, RELEASE_GATE_CRON): change both together.
+# src/index.ts routes on these exact strings (SWEEP_CRON, RELEASE_GATE_CRON, and dev's IDLE_ACCOUNTS_CRON): change both together.
 [triggers]
 crons = ["*/15 * * * *", "*/5 * * * *"]
 
 # dev: the deployed test environment at dev-api.codync.dev and dev-mcp.codync.dev (Clerk development instance).
+# IDLE_ACCOUNTS: "report" makes the daily 03:40 UTC run only list the accounts idle for 30 days, "delete" deletes them,
+# never before IDLE_ACCOUNTS_DELETE_FROM: 30 full days after the last owner was emailed (2026-12-19 08:06 UTC)
+# (docs/guides/dev-app.md, "Idle dev accounts"). Never in main's [vars] or [triggers].
+# FORGET_DELETED_EMAIL: a deleted account's row loses its email.
 [env.dev]
 name = "codync-cloud-dev"
 r2_buckets = [{ binding = "ICONS", bucket_name = "codync-icons-dev" }]
 routes = [{ pattern = "dev-api.codync.dev", custom_domain = true }, { pattern = "dev-mcp.codync.dev", custom_domain = true }]
-vars = { CLERK_ISSUER = "https://sunny-mollusk-8651.clerk.accounts.dev", RELAY_NEEDS_ACCOUNT = "1", CLOUD_MACHINE_PREFIX = "codync-dev", CLOUD_HOST_ENV = "CODYNC_CLOUD_URL=https://dev-api.codync.dev CODYNC_ANALYTICS_ENV=dev", HOST_RELEASES_URL = "https://dev-releases.codync.dev", POSTHOG_HOST = "https://us.i.posthog.com", ANALYTICS_ENV = "dev" }
+vars = { CLERK_ISSUER = "https://sunny-mollusk-8651.clerk.accounts.dev", RELAY_NEEDS_ACCOUNT = "1", CLOUD_MACHINE_PREFIX = "codync-dev", CLOUD_HOST_ENV = "CODYNC_CLOUD_URL=https://dev-api.codync.dev CODYNC_ANALYTICS_ENV=dev", HOST_RELEASES_URL = "https://dev-releases.codync.dev", POSTHOG_HOST = "https://us.i.posthog.com", ANALYTICS_ENV = "dev", FORGET_DELETED_EMAIL = "1", IDLE_ACCOUNTS = "delete", IDLE_ACCOUNTS_DELETE_FROM = "2027-01-18T08:10Z" }
 d1_databases = [{ binding = "DB", database_name = "codync-dev", database_id = "0c03c398-3cec-4f06-a76e-998176ca19ae", migrations_dir = "migrations" }]
 durable_objects.bindings = [{ name = "RELAY", class_name = "ComputerRelay" }]
 ratelimits = [{ name = "ICON_LIMITER", namespace_id = "1042", simple = { limit = 30, period = 60 } }, { name = "REGISTER_LIMITER", namespace_id = "1002", simple = { limit = 10, period = 60 } }, { name = "TURN_LIMITER", namespace_id = "1012", simple = { limit = 12, period = 60 } }, { name = "HOOK_LIMITER", namespace_id = "1022", simple = { limit = 60, period = 60 } }, { name = "ASSISTANT_LIMITER", namespace_id = "1032", simple = { limit = 120, period = 60 } }, { name = "PAIRING_CODE_LIMITER", namespace_id = "1052", simple = { limit = 10, period = 60 } }, { name = "CLOUD_KEY_LIMITER", namespace_id = "1062", simple = { limit = 5, period = 60 } }]
-triggers = { crons = ["*/15 * * * *"] }
+triggers = { crons = ["*/15 * * * *", "40 3 * * *"] }
 
 # local: wrangler dev / e2e with a local D1; CLERK_JWT_KEY is injected by the test (--var).
 [env.local]

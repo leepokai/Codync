@@ -8,12 +8,12 @@
 //!   vault and set for the process (`keys`). Any agent can have one.
 
 use crate::LockExt;
-use crate::agent::backends::{self, agent_id};
 use crate::hub::Hub;
 use crate::keeper::client::Grants;
 use crate::store::{BotConfig, Store};
 use anyhow::{Context, Result, anyhow, bail};
-use codync_accounts::{Account, Agent, SignIn};
+use codync_agent::accounts::{Account, Agent, SignIn};
+use codync_agent::backends::{self, agent_id};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Mutex;
@@ -23,7 +23,7 @@ pub mod keys;
 pub use account::{login_command, refresh_default};
 
 /// Set for an agent on a login profile, so its helpers know they don't report for the default login.
-pub use codync_accounts::ACCOUNT_VAR as PROFILE_VAR;
+pub use codync_agent::accounts::ACCOUNT_VAR as PROFILE_VAR;
 
 const KV: &str = "login-profiles";
 /// The names the user gave the default logins, by agent.
@@ -95,7 +95,7 @@ impl Profile {
 
 /// How `backend`'s agent keeps accounts, if it can have them.
 fn accounts_of(backend: &str) -> Option<&'static Agent> {
-    codync_accounts::agent(agent_id(backend))
+    codync_agent::accounts::agent(agent_id(backend))
 }
 
 fn default_names(store: &Store) -> serde_json::Map<String, Value> {
@@ -115,7 +115,7 @@ fn default_name(id: &str, names: &serde_json::Map<String, Value>) -> Option<Stri
 
 /// Names profile `id`, or with no id `backend`'s default login: an empty name takes it back to who it signs in.
 pub fn rename(store: &Store, backend: &str, id: Option<&str>, name: &str) -> Result<()> {
-    let label = codync_accounts::label(name)?;
+    let label = codync_agent::accounts::label(name)?;
     let Some(id) = id else {
         let agent = agent_id(backend);
         let _guard = CHANGING.locked();
@@ -141,25 +141,7 @@ fn resolve(store: &Store, backend: &str, profile: Option<&str>) -> Result<Option
 }
 
 /// A login profile that couldn't be added, changed or removed, with why for analytics (`category`).
-#[derive(Debug)]
-pub struct Refused {
-    pub category: &'static str,
-    message: String,
-}
-
-impl Refused {
-    fn error(category: &'static str, message: String) -> anyhow::Error {
-        Self { category, message }.into()
-    }
-}
-
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for Refused {}
+pub use crate::analytics::Refused;
 
 /// The login profiles agent processes run on now, one entry per process (`Running`).
 static RUNNING: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -171,6 +153,11 @@ impl Running {
     pub(crate) fn on(id: &str) -> Self {
         RUNNING.locked().push(id.to_owned());
         Self(id.to_owned())
+    }
+
+    /// The login profile held.
+    pub(crate) fn id(&self) -> &str {
+        &self.0
     }
 }
 
@@ -245,14 +232,16 @@ fn change<T>(store: &Store, apply: impl FnOnce(&mut Vec<Profile>) -> Result<T>) 
 
 /// Adds each agent's login profiles to its entry of the agent list (`backends::list`): `loginProfiles`,
 /// `defaultLoginProfile` (the login the computer already has), `loginProfileSignIn` (how an account of it signs
-/// in: `terminal`, `browser`, or null for an agent that keeps one sign-in, which can still have API keys) and
-/// `loginKeys` (the variables its API key usually goes in).
+/// in: `terminal`, `browser`, or null for an agent that keeps one sign-in, which can still have API keys),
+/// `loginKeys` (the variables its API key usually goes in) and `defaultLogin` (whether that computer's own login is
+/// there to run on: signed in, or the CLI installed and not known to be signed out; the agent pickers list an agent's
+/// default login only then, so a registry agent nobody signed in to isn't offered).
 pub fn annotate(store: &Store, agents: &mut [Value]) {
     let (profiles, names) = (all(store), default_names(store));
     for agent in agents {
         let Some(id) = agent["id"].as_str().map(|id| agent_id(id).to_owned()) else { continue };
         let own: Vec<Value> = profiles.iter().filter(|p| p.account.agent == id).map(Profile::wire).collect();
-        let accounts = codync_accounts::agent(&id);
+        let accounts = codync_agent::accounts::agent(&id);
         agent["loginProfiles"] = own.into();
         agent["defaultLoginProfile"] = default_wire(&id, &names);
         agent["loginProfileSignIn"] = match accounts.map(|a| a.sign_in) {
@@ -261,7 +250,13 @@ pub fn annotate(store: &Store, agents: &mut [Value]) {
             None => Value::Null,
         };
         agent["loginKeys"] = json!(accounts.map_or(&[][..], |a| a.login_keys));
+        agent["defaultLogin"] = default_login(agent).into();
     }
+}
+
+/// Whether agent entry `agent`'s own login (the computer's) is there to run on, as `defaultLogin` says.
+fn default_login(agent: &Value) -> bool {
+    agent["signedIn"] == true || (agent["installed"] == true && agent["signedIn"] != false)
 }
 
 /// A new profile of `kind` for `backend`, not signed in yet: an account with its slot ready for the agent's
@@ -311,31 +306,44 @@ pub async fn remove(hub: &Hub, id: &str) -> Result<()> {
     if RUNNING.locked().iter().any(|running| running == id) || hub.terms.signing_in(id) {
         let why = "An agent is still running on this login profile, its usage is being checked, or its sign-in is \
                    open. Try again once it's done.";
-        return Err(Refused::error("in_use", why.into()));
+        return Err(Refused::error("in_use", why));
     }
     match profile.kind {
         Kind::Account => account::remove(&profile.account).await?,
         Kind::ApiKey => keys::forget(&hub.store, id)?,
     }
+    crate::agent::auth::forget_model_list(&hub.store, &profile.account.agent, id);
+    crate::agent::mcp_status::forget(&hub.store, &profile.account.agent, id);
     change(&hub.store, |profiles| {
         profiles.retain(|p| p.account.id != id);
         Ok(())
     })
 }
 
-/// The bots whose agent or one of whose fallbacks is set to profile `id`, or one of whose tasks works on it, by name: saving one of them fails once
-/// the profile is gone (`settle`).
+/// The bots whose agent or one of whose fallbacks is set to profile `id`, or one of whose threads works or waits to
+/// work on it, by name: saving one of them, or starting the thread, fails once the profile is gone (`settle`).
 fn users(store: &Store, id: &str) -> Result<Vec<String>> {
     let uses = |cfg: &BotConfig| {
-        cfg.login_profile.as_deref() == Some(id) || cfg.fallbacks.iter().any(|f| f.login_profile.as_deref() == Some(id))
+        cfg.login_profile.as_deref() == Some(id) || cfg.fallback_steps().any(|f| f.login_profile.as_deref() == Some(id))
     };
-    // A task keeps the login its bot had when it started, whatever the bot is set to since.
-    let tasks = crate::chat::tasks::working_tasks(store);
+    // A thread keeps the login its bot had when it started, whatever the bot is set to since.
+    let threads =
+        crate::chat::work::working_threads(store).into_iter().chain(crate::chat::work::waiting_threads(store));
     let bots = store.bots()?.into_iter().filter(|b| !b.deleted).map(|b| b.config);
-    let mut names: Vec<String> = bots.chain(tasks).filter(uses).map(|cfg| cfg.name).collect();
+    let mut names: Vec<String> = bots.chain(threads).filter(uses).map(|cfg| cfg.name).collect();
     names.sort();
     names.dedup();
     Ok(names)
+}
+
+/// Variables pointing an account login profile at its folder, without touching the vault or spawning anything.
+/// Empty for the default login (`None`) or an API key profile; errors if a named profile was removed.
+pub fn account_env(store: &Store, backend: &str, profile: Option<&str>) -> Result<Vec<(String, String)>> {
+    let Some(profile) = resolve(store, backend, profile)? else { return Ok(Vec::new()) };
+    match profile.kind {
+        Kind::Account => account::env(&profile.account),
+        Kind::ApiKey => Ok(Vec::new()),
+    }
 }
 
 /// What `backend`'s process needs to run on `profile`: an account's folder, or an API key profile's variables (with
@@ -349,6 +357,17 @@ pub fn env(store: &Store, backend: &str, profile: Option<&str>) -> Result<(Vec<(
             only_own_login(&profile.account.agent, &mut env);
             Ok((env, grants))
         }
+    }
+}
+
+/// The value `profile` gives `backend`'s variable `name`: an account's folder, or an API key profile's own variable.
+/// None on the default login, or when the profile doesn't set it. Reads nothing an agent start would change.
+pub fn value(store: &Store, backend: &str, profile: Option<&str>, name: &str) -> Result<Option<String>> {
+    let Some(profile) = resolve(store, backend, profile)? else { return Ok(None) };
+    match profile.kind {
+        Kind::Account => Ok(account::env(&profile.account)?.into_iter().find(|(k, _)| k == name).map(|(_, v)| v)),
+        Kind::ApiKey if profile.vars.iter().any(|v| v == name) => keys::value(store, &profile.account.id, name),
+        Kind::ApiKey => Ok(None),
     }
 }
 
@@ -418,11 +437,18 @@ pub fn note_signed_in(store: &Store, id: &str, signed_in: bool) -> bool {
 
 /// Before an agent starts on a profile: an account's slot is brought up to date with the user's own setup
 /// (skills, rules, MCP servers, sessions). The process keeps what this returns for as long as it runs.
-pub async fn prepare(store: &Store, backend: &str, profile: Option<&str>) -> Result<Option<Running>> {
-    let Some(profile) = resolve(store, backend, profile)? else { return Ok(None) };
+pub async fn prepare(hub: &Hub, backend: &str, profile: Option<&str>) -> Result<Option<Running>> {
+    let Some(profile) = resolve(&hub.store, backend, profile)? else { return Ok(None) };
     let running = Running::on(&profile.account.id);
-    share(&profile).await?;
+    share(&profile).await.inspect_err(|e| setup_failed(hub, backend, e))?;
     Ok(Some(running))
+}
+
+fn setup_failed(hub: &Hub, backend: &str, error: &anyhow::Error) {
+    let reason = crate::analytics::LinkFailure::of(error);
+    let properties =
+        serde_json::Map::from_iter([("agent".to_owned(), json!(backend)), ("reason".to_owned(), json!(reason))]);
+    crate::analytics::capture(hub, crate::analytics::Event::LoginProfileSetupFailed, properties);
 }
 
 /// Before a usage check runs the agent's CLI on a profile: only kept from being removed meanwhile ([`prepare`] without
@@ -474,11 +500,11 @@ pub fn name_of(store: &Store, backend: &str, profile: Option<&str>) -> Option<St
     Some(resolve(store, backend, profile).ok()??.called())
 }
 
-/// Keeps the profiles a bot names its agents' own, for the bot's agent and each fallback: an agent changed to
+/// Keeps the profiles a bot names its agents' own, for the bot's agent and each other step: an agent changed to
 /// another, or run by a custom command, leaves its profile behind. A profile that is gone is an error.
 pub fn settle(store: &Store, cfg: &mut BotConfig) -> Result<()> {
     cfg.login_profile = settled(store, &cfg.backend, cfg.command.as_deref(), cfg.login_profile.take())?;
-    for step in &mut cfg.fallbacks {
+    for step in cfg.fallback_steps_mut() {
         step.login_profile = settled(store, &step.backend, step.command.as_deref(), step.login_profile.take())?;
     }
     Ok(())

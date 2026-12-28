@@ -5,6 +5,8 @@ import SwiftUI
 /// The summary expands into one searchable agent/model picker and its settings.
 struct AgentModelPicker: View {
     let backend: String
+    /// The login profile its models are listed for; nil for the default login.
+    var loginProfile: String?
     @Binding var selection: String?
     /// The selected model's settings (effort, fast…); they belong to one model.
     @Binding var options: [String: String]
@@ -12,51 +14,51 @@ struct AgentModelPicker: View {
     var fastMode: Binding<Bool>?
     /// The saved bot: whether its own sessions offer Fast mode, and why the agent refused it.
     var bot: Bot?
-    var agents: [(String, String)] = []
-    var onAgentChange: ((String) -> Void)?
+    /// Each agent once per login; picking one sets both.
+    var agents: [LoginSeat] = []
+    var onAgentChange: ((AgentLogin) -> Void)?
     var command: Binding<String?>?
     var installHint: String?
     var restLine: String?
-    /// Retry model list, for the rows that read the same list (Permissions).
-    var onReload: (() -> Void)?
-    /// False where picking is the whole sheet (Add fallback): no summary line, the choices show at once.
-    var collapsible = true
+    /// The mode the bot works in (its permissions, `ModeMenu`); nil for a fallback's or the threads' agent, which run
+    /// in the bot's. With `botId`, the computer may add permission modes that belong to this one bot (Turbo).
+    var mode: Binding<String?>?
+    var botId: String?
+    /// When the bot's chat is summarized, where Codync can do it (the bot's own agent only).
+    var compaction: Binding<CompactionThreshold>?
+    /// The bot's own settings, for its cache switches in the summarizing menu (`CacheSwitch`; the bot's own agent only).
+    var botSettings: Binding<BotDraft>?
+    /// Starts open on its choices (a fallback just added).
+    var expanded = false
+    /// Logins listed but not to be picked now: their model list hasn't come, and their default model runs elsewhere.
+    var unavailable: Set<AgentLogin> = []
+    /// Models not to be picked ("" the agent's default): the chain's other steps run them on this login.
+    var taken: Set<String> = []
     private enum Stage { case closed, agents, models, settings }
+    /// A row of the agent or model list.
+    private struct Choice: Identifiable {
+        let id: String
+        let name: String
+        let on: Bool
+        var note: String?
+        /// The provider named above it.
+        var heading: String?
+        let pick: () -> Void
+    }
     @State private var stage = Stage.closed
     @State private var query = ""
+    /// Local text for the custom-model field so typing through a blocked value doesn't overwrite the draft or lock edits.
+    @State private var typed = ""
     @Environment(BotStore.self) private var store
-    @State private var catalog: AgentModels?
-    @State private var catalogScope: String?
+    @State private var models = AgentModelCatalog()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var loading = false
-    @State private var failure: String?
-    @State private var retry = 0
+    @State private var adding: Backend?
 
-    private var requestKey: String {
-        "\(store.computer.id)/\(backend)/\(store.connection == .online)/\(retry)"
-    }
-
-    /// The agent's own "Default (recommended)" entry is the same choice as leaving the model unset,
-    /// so it folds into the single Default row instead of showing twice.
-    private var agentDefault: AgentModels.Model? {
-        catalog?.models.first { $0.name.lowercased().hasPrefix("default") }
-    }
-
-    private var modelChoices: [(String, String)] {
-        let available = (catalog?.models ?? []).filter { $0.id != agentDefault?.id }
-        let current = available.first { $0.id == catalog?.currentModelId }?.name
-        var result = [("", agentDefault?.name ?? current.map { "Default · \($0)" } ?? "Default")]
-        result += available.map { ($0.id, $0.name) }
-        if let selection, !selection.isEmpty, selection != agentDefault?.id,
-           !available.contains(where: { $0.id == selection }) {
-            result.append((selection, selection))
-        }
-        return result
-    }
+    private var modelChoices: [AgentModels.Choice] { AgentModels.choices(models.catalog, selection: selection) }
 
     private var value: Binding<String> {
         Binding(
-            get: { selection == agentDefault?.id ? "" : selection ?? "" },
+            get: { AgentModels.listValue(models.catalog, model: selection) },
             set: {
                 let model = $0.isEmpty ? nil : $0
                 guard model != selection else { return }
@@ -67,28 +69,27 @@ struct AgentModelPicker: View {
     }
 
     /// Settings the selected model offers.
-    private var selectedModel: AgentModels.Model? {
-        catalog?.models.first { $0.id == (selection ?? agentDefault?.id ?? catalog?.currentModelId) }
-    }
+    private var selectedModel: AgentModels.Model? { AgentModels.selected(models.catalog, model: selection) }
 
-    private var modelOptions: [AgentModels.Option] {
-        guard !value.wrappedValue.isEmpty || catalog?.defaultModelOptions == true else { return [] }
-        return selectedModel?.options ?? []
-    }
+    private var modelOptions: [AgentModels.Option] { AgentModels.settings(models.catalog, model: selection) }
 
     private var showsFastMode: Bool {
         guard let fastMode else { return false }
-        return (backend != "custom" && catalog?.fastMode == true) || fastMode.wrappedValue
-            || (bot?.backend == backend && bot?.fastModeShown == true)
+        return AgentModels.showsFast(models.catalog, backend: backend, on: fastMode.wrappedValue, bot: bot)
     }
 
-    private var agentName: String { agents.first { $0.0 == backend }?.1 ?? backend }
-    private var modelName: String { value.wrappedValue.isEmpty ? L10n.tr("Default") : modelChoices.first { $0.0 == value.wrappedValue }?.1 ?? value.wrappedValue }
+    private var current: AgentLogin { AgentLogin(backend: backend, loginProfile: loginProfile) }
+    private var agentName: String { agents.first { $0.login == current }?.name ?? backend }
+    private var modelName: String { value.wrappedValue.isEmpty ? L10n.tr("Default") : modelChoices.first { $0.id == value.wrappedValue }?.label ?? value.wrappedValue }
     private var summary: String {
         let settings = modelOptions.compactMap { option in
-            option.values.first { $0.id == (options[option.id] ?? option.default) }?.name
+            // The effort names the level in use, as its row does.
+            option.isReasoning && !option.values.isEmpty ? option.values[option.restingLevel(options[option.id])].name
+                : option.values.first { $0.id == (options[option.id] ?? option.default) }?.name
         }
-        return ([agentName, modelName] + settings + (fastMode?.wrappedValue == true ? ["Fast"] : [])).joined(separator: " · ")
+        let permissions = mode.map { ModeChoice.choices(mode: $0.wrappedValue, catalog: models.modeCatalog).selected.shownLabel }
+        return ([agentName, modelName] + settings + (fastMode?.wrappedValue == true ? ["Fast"] : []) + [permissions].compactMap(\.self))
+            .joined(separator: " · ")
     }
 
     private func open(_ next: Stage) {
@@ -97,22 +98,20 @@ struct AgentModelPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if collapsible {
-                Button { open(stage == .closed ? .models : .closed) } label: {
-                    HStack(spacing: 6) {
-                        Text(summary).font(.subheadline).lineLimit(2)
-                            .contentTransition(.opacity)
-                            .animation(Motion.reduced(Motion.fade, reduceMotion), value: summary)
-                        Spacer(minLength: 0)
-                        Image(systemName: stage == .closed ? "chevron.down" : "chevron.up").font(.caption)
-                    }
-                    .foregroundStyle(Palette.text)
-                    .contentShape(Rectangle())
+            Button { open(stage == .closed ? .models : .closed) } label: {
+                HStack(spacing: 6) {
+                    Text(summary).font(.subheadline).lineLimit(2)
+                        .contentTransition(.opacity)
+                        .animation(Motion.reduced(Motion.fade, reduceMotion), value: summary)
+                    Spacer(minLength: 0)
+                    Image(systemName: stage == .closed ? "chevron.down" : "chevron.up").font(.caption)
                 }
-                .buttonStyle(.plain)
-                .accessibilityValue(stage == .closed ? "Collapsed" : "Expanded")
+                .foregroundStyle(Palette.text)
+                .contentShape(Rectangle())
             }
-            if stage != .closed || !collapsible {
+            .buttonStyle(.plain)
+            .accessibilityValue(stage == .closed ? "Collapsed" : "Expanded")
+            if stage != .closed {
                 HStack {
                     if onAgentChange != nil {
                         Button { open(stage == .agents ? .settings : .agents) } label: { Text(agentName).lineLimit(1); Image(systemName: "chevron.down") }
@@ -157,19 +156,29 @@ struct AgentModelPicker: View {
                 if showsFastMode, let fastMode {
                     SwitchRow("Fast mode", detail: bot?.fastModeRefusal, isOn: fastMode)
                 }
+                PanelMenus(compaction: compaction, bot: bot, botSettings: botSettings, mode: mode, catalog: models.modeCatalog)
                 if let error = selectedModel?.optionsError { Text(error).font(.caption).foregroundStyle(Palette.warning) }
-                if let failure { Text(L10n.tr(failure)).font(.caption).foregroundStyle(Palette.warning) }
+                if let failure = models.failure { Text(L10n.tr(failure)).font(.caption).foregroundStyle(Palette.warning) }
                 if fastMode != nil {
                     Text(L10n.tr("Changing the model starts a new agent session. Chat history is kept."))
                         .font(.caption).foregroundStyle(Palette.secondary)
                 }
             }
         }
-        .task(id: requestKey) { await load() }
+        .task(id: models.key(store, backend: backend, loginProfile: loginProfile, botId: botId)) {
+            await models.load(store, backend: backend, loginProfile: loginProfile, botId: botId, animation: Motion.reduced(Motion.fade, reduceMotion))
+        }
+        .codyncSheet(item: $adding) { AgentSheet(initial: $0, opensLogins: true, loginProfile: loginProfile) }
+        .onAppear {
+            typed = value.wrappedValue
+            if expanded, stage == .closed { stage = .settings }
+        }
+        .onChange(of: value.wrappedValue) { _, new in if typed != new { typed = new } }
+        .onChange(of: current) { _, _ in typed = value.wrappedValue }
     }
 
     private var searchResults: some View {
-        VStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 if stage == .models, onAgentChange != nil {
                     IconButton("Back", systemImage: "chevron.left") { open(.agents) }
@@ -177,85 +186,108 @@ struct AgentModelPicker: View {
                 TextField(stage == .agents ? "Search agents" : "Search models", text: $query).plainTextInput()
                 refreshControl
             }
-            let choices = (stage == .agents ? agents : modelChoices).filter {
-                query.isEmpty || $0.1.localizedCaseInsensitiveContains(query)
-            }
+            let found = stage == .agents ? agentChoices.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+                : modelChoiceRows
+            let choices = found + (stage == .agents ? addLoginChoice : [])
             ScrollView {
                 VStack(spacing: 2) {
-                    ForEach(choices, id: \.0) { choice in
-                        Button {
-                            if stage == .agents {
-                                if choice.0 != backend { onAgentChange?(choice.0) }
-                                open(.models)
-                            }
-                            else { value.wrappedValue = choice.0; open(.settings) }
-                        } label: {
+                    ForEach(choices) { choice in
+                        if let heading = choice.heading { ProviderHeading(name: heading).padding(.horizontal, 6).scrollEdgeBlur() }
+                        Button(action: choice.pick) {
                             HStack {
-                                Text(L10n.tr(choice.1)).lineLimit(2)
+                                Text(choice.name).lineLimit(2)
                                 Spacer(minLength: 0)
-                                if choice.0 == (stage == .agents ? backend : value.wrappedValue) {
+                                if let note = choice.note { Text(L10n.tr(note)).font(.caption).foregroundStyle(Palette.secondary) }
+                                if choice.on {
                                     Image(systemName: "checkmark").font(.caption)
                                 }
                             }
-                            .foregroundStyle(Palette.text)
+                            .foregroundStyle(choice.note == nil ? Palette.text : Palette.secondary)
                             .padding(.vertical, 9).padding(.horizontal, 6)
                             .contentShape(Rectangle())
-                        }.buttonStyle(.plain).scrollEdgeBlur()
+                        }.buttonStyle(.plain).disabled(choice.note != nil).scrollEdgeBlur()
                     }
-                    if choices.isEmpty { Text(L10n.tr("No results")).font(.caption).foregroundStyle(Palette.secondary) }
+                    if found.isEmpty { Text(L10n.tr("No results")).font(.caption).foregroundStyle(Palette.secondary) }
                 }
             }
             .scrollEdges()
             .frame(maxHeight: 180)
-            if stage == .models, backend == "custom" || (!loading && catalog?.models.isEmpty != false) {
-                TextField("Default", text: value).plainTextInput().fieldBox()
+            if stage == .models, backend == "custom" || (!models.loading && models.catalog?.models.isEmpty != false) {
+                let typedKey = BotFallback.chainModel(typed) ?? ""
+                let currentKey = BotFallback.chainModel(value.wrappedValue) ?? ""
+                let blocked = typedKey != currentKey && taken.contains(typedKey)
+                TextField("Default", text: Binding(
+                    get: { typed },
+                    set: { next in
+                        typed = next
+                        let key = BotFallback.chainModel(next) ?? ""
+                        guard key == currentKey || !taken.contains(key) else { return }
+                        value.wrappedValue = next
+                    }
+                )).plainTextInput().fieldBox()
+                if blocked {
+                    Text(L10n.tr("Already in this list")).font(.caption).foregroundStyle(Palette.secondary)
+                }
             }
+        }
+    }
+
+    private var agentChoices: [Choice] {
+        agents.map { seat in
+            Choice(id: "\(seat.login.backend)/\(seat.login.loginProfile ?? "")", name: seat.name, on: seat.login == current,
+                   note: unavailable.contains(seat.login) ? "Model list not loaded" : nil) {
+                if seat.login != current { onAgentChange?(seat.login) }
+                open(.models)
+            }
+        }
+    }
+
+    /// The list ends with "Add login profile…" for an agent that has login profiles.
+    private var addLoginChoice: [Choice] {
+        guard let addsLoginTo = store.hello?.backends.first(where: { $0.id == backend && $0.loginProfiles != nil }) else { return [] }
+        return [Choice(id: "+", name: L10n.tr("Add login profile…"), on: false) { adding = addsLoginTo }]
+    }
+
+    private var modelChoiceRows: [Choice] {
+        let found = modelChoices.filter { query.isEmpty || $0.matches(query) }
+        let headings = AgentModels.headings(found)
+        return found.map { model in
+            let id = model.id
+            return Choice(id: id, name: L10n.tr(model.name), on: id == value.wrappedValue,
+                          note: id != value.wrappedValue && taken.contains(id) ? "Already in this list" : nil,
+                          heading: headings[id]) { value.wrappedValue = id; open(.settings) }
         }
     }
 
     /// Loading and refresh share one fixed slot, so the row never grows for loading.
     private var refreshControl: some View {
         ZStack {
-            IconButton(failure == nil ? "Refresh model list" : "Retry model list", systemImage: "arrow.clockwise") {
-                retry += 1
-                onReload?()
+            IconButton(models.failure == nil ? "Refresh model list" : "Retry model list", systemImage: "arrow.clockwise") {
+                models.retry += 1
             }
-            .opacity(loading ? 0 : 1)
-            .disabled(loading)
-            .accessibilityHidden(loading)
-            if loading {
+            .opacity(models.loading ? 0 : 1)
+            .disabled(models.loading)
+            .accessibilityHidden(models.loading)
+            if models.loading {
                 Spinner(size: 12)
                     .accessibilityLabel("Loading available models")
                     .transition(.opacity)
             }
         }
         .frame(width: 36, height: 36)
-        .animation(Motion.reduced(Motion.fade, reduceMotion), value: loading)
+        .animation(Motion.reduced(Motion.fade, reduceMotion), value: models.loading)
     }
+}
 
-    @MainActor private func load() async {
-        let scope = "\(store.computer.id)/\(backend)"
-        if catalogScope != scope {
-            catalog = nil
-            catalogScope = scope
-        }
-        failure = nil
-        loading = false
-        guard backend != "custom" else { return }
-        guard store.connection == .online, let client = store.client else {
-            failure = "Connect to this computer to load its models. You can still enter a model ID."
-            return
-        }
-        loading = true
-        do {
-            let response = try await client.agentModels(backend)
-            try Task.checkCancellation()
-            withAnimation(Motion.reduced(Motion.fade, reduceMotion)) { catalog = response }
-        } catch {
-            guard !Task.isCancelled else { return }
-            failure = "Couldn't load models: \(error.localizedDescription)"
-        }
-        loading = false
+/// The provider of the models under it, in a list of an agent that has several.
+struct ProviderHeading: View {
+    let name: String
+
+    var body: some View {
+        Text(verbatim: name).font(.caption).foregroundStyle(Palette.tertiary).lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 10).padding(.bottom, 2)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -287,10 +319,19 @@ private struct ScrollEdges: ViewModifier {
             }
             .mask {
                 VStack(spacing: 0) {
-                    LinearGradient(colors: [.black.opacity(more.contains(.top) ? 0 : 1), .black], startPoint: .top, endPoint: .bottom).frame(height: 32)
+                    LinearGradient(gradient: Self.fade(more.contains(.top)), startPoint: .top, endPoint: .bottom).frame(height: 48)
                     Color.black
-                    LinearGradient(colors: [.black, .black.opacity(more.contains(.bottom) ? 0 : 1)], startPoint: .top, endPoint: .bottom).frame(height: 32)
+                    LinearGradient(gradient: Self.fade(more.contains(.bottom)), startPoint: .bottom, endPoint: .top).frame(height: 48)
                 }
             }
+    }
+
+    /// From the edge inward: nothing at the edge easing up to whole along a smoothstep, flat at both ends, so the fade
+    /// has no visible start or end (a linear ramp shows a band); whole throughout when there is nothing past it.
+    private static func fade(_ on: Bool) -> Gradient {
+        Gradient(stops: (0...10).map { step in
+            let t = Double(step) / 10
+            return .init(color: .black.opacity(on ? t * t * (3 - 2 * t) : 1), location: t)
+        })
     }
 }

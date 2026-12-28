@@ -76,13 +76,13 @@ half rate); stopped time cost nothing. Starts used: 2 of 75 for the day (the war
 
 ### 11. Phase 1 end to end (2026-10-24)
 
-`npm run e2e:cloud` in `cloud/` (`test/e2e/cloud-computer.e2e.ts`): a local Worker with a scoped Boat key
+`npm run e2e:cloud` in `cloud/` (`test/e2e/cloud-computer.e2e.ts`): a local Cloudflare Worker with a scoped Boat key
 (`sandbox.create/read/stop/resume/delete`, expires with the trial; it also needs `snapshot.read/write`, see §14) creates the computer through
-`POST /v1/cloud-computers`; `boat forward --reverse` lets the sandbox reach the local Worker; the released host
+`POST /v1/cloud-computers`; `boat forward --reverse` lets the sandbox reach the local Cloudflare Worker; the released host
 installs, a Linux dev build of the host (built on a second Boat sandbox) is swapped in for the self-claim; then a
 fake phone signs in, asks for access and connects over the relay; `DELETE` cleans up.
 
-- First run refused: `trial_auto_stop_required` (trial sandboxes need an auto-stop of 2 h or less). The Worker
+- First run refused: `trial_auto_stop_required` (trial sandboxes need an auto-stop of 2 h or less). The Cloudflare Worker
   now takes `CLOUD_AUTO_STOP_SECONDS` (the test sets 3600); production leaves it unset.
 - The claim took 81 s on the second run: the host backed off (up to 60 s) while it waited for its own
   registration. Waiting for registration is a local check now, without backoff.
@@ -105,13 +105,13 @@ mailbox, which wakes the machine through the relay.
   which the relay counts as asleep, and timer gaps are too short to notice reliably. The host now asks
   `GET /v1/host/sleep` every 3 s after its request and reconnects once the cloud has started the machine again.
 - Not measured yet: a cold resume (stopped long enough to land on a new machine), the routine `wakeAt` alarm on
-  Boat (covered by the Worker tests).
+  Boat (covered by the Cloudflare Worker tests).
 
 ### 13. An app that needs a newer host (2026-10-24)
 
 The test host for this run was a production release build of this branch at version 2.23.9 (the updater refuses
 debug builds). After sleep and wake passed again (delivered 7.9 s after the message), the phone connected with
-`Codync-App: ios/9.0.0; minHost=2.24.0`. The Worker told the host, the host installed the published v2.24.0
+`Codync-App: ios/9.0.0; minHost=2.24.0`. The Cloudflare Worker told the host, the host installed the published v2.24.0
 through its signed updater, and it was **back online on 2.24.0 4.6 s after the app connected**; the app then
 talked to the updated host.
 
@@ -195,4 +195,4 @@ pointed at it, driven through its DevTools port:
 - Self-sleep option: Boat API keys can be limited to one sandbox and to chosen actions (`sandbox.stop`,
   `sandbox.read`, …) ([scopes](https://docs.boat.dev/api-keys/scopes.md)). A key that can only stop its own
   sandbox, passed in as an env var, would let the host put itself to sleep without a round trip through the
-  Worker; waking still needs the Worker (`resume`).
+  Cloudflare Worker; waking still needs the Cloudflare Worker (`resume`).

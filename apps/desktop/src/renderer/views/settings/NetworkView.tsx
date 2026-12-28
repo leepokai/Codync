@@ -6,7 +6,7 @@ import { NetworkSection } from './NetworkSection'
 export function NetworkView() {
   const managed = useApp().managedStores
   return (
-    <div className="settings-computers">
+    <div className="settings-computers scroll-edges">
       <VStack gap={26} className="settings-computers-content">
         {managed.map((store) => (
           <NetworkSection key={store.computer.id} store={store} heading={managed.length > 1 ? store.hostName : undefined} />

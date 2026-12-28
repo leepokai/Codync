@@ -1,11 +1,13 @@
-import { test, expect, type Browser, type Page } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { api, attach, echoBot, openGeneralSettings } from './sandbox.ts'
+import { api, attach, echoBot } from './sandbox.ts'
+import { ACCESSIBILITY_SKIP, appPid, systemEventsAllowed } from './system-events.ts'
 
 // ⌘F and ⌘G are menu accelerators, which keys sent over the DevTools protocol never reach: the specs pick the
 // menu items through System Events instead (macOS). Every unpackaged sandbox app is a process named "Electron",
 // so they pick the attached app by its process ID.
 test.skip(process.platform !== 'darwin', 'drives the app menu through System Events')
+test.skip(() => !systemEventsAllowed(), ACCESSIBILITY_SKIP)
 
 type History = { entries: { kind: string; data: { text?: string } }[] }
 
@@ -15,16 +17,6 @@ async function say(page: Page, botId: string, text: string) {
   await expect
     .poll(async () => (await api<History>(page, 'history', { botId })).entries.some((e) => e.kind !== 'user' && e.data.text?.endsWith(text)))
     .toBe(true)
-}
-
-/** The process ID of the app `browser` is attached to (its main process). */
-async function appPid(browser: Browser) {
-  const session = await browser.newBrowserCDPSession()
-  const { processInfo } = await session.send('SystemInfo.getProcessInfo')
-  await session.detach()
-  const main = processInfo.find((p) => p.type === 'browser')
-  if (!main) throw new Error('The attached app reported no main process.')
-  return main.id
 }
 
 /** Picks an item of the View menu of the app with process ID `pid`, as its shortcut does. */
@@ -131,19 +123,19 @@ test('find in a conversation keeps to the messages, steps through matches and ke
     expect((await current(page))?.message).toContain('needle three')
 
     // A menu or sheet opened over the bar takes Escape first.
-    await page.locator('.sidebar-account').click()
-    await expect(page.locator('.account-panel')).toBeVisible()
+    await page.locator('.sidebar-header').getByRole('button', { name: 'New', exact: true }).click()
+    await expect(page.getByRole('menu')).toBeVisible()
     await page.keyboard.press('Escape')
-    await expect(page.locator('.account-panel')).toHaveCount(0)
+    await expect(page.getByRole('menu')).toHaveCount(0)
     await expect(page.getByRole('search')).toBeVisible()
-    await openGeneralSettings(page)
+    await page.locator('.sidebar-header').getByRole('button', { name: 'Search', exact: true }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByRole('search')).toBeVisible()
 
     // Escape closes the bar from anywhere in the window, not only its field.
-    await page.locator('.composer textarea').click()
+    await page.locator('.composer .composer-input').click()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('search')).toHaveCount(0)
     expect(await page.evaluate(() => CSS.highlights.has('find-match'))).toBe(false)

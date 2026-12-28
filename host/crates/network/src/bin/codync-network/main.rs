@@ -7,7 +7,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use codync_network::{Access, Address, Agent, AgentKind, Connector, Letter, Node, Reach, Rule, Sent};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 const USAGE: &str = "usage: codync-network [--dir DIR] [--connector public|private|RELAY_URL] <command>
@@ -26,7 +26,8 @@ then, from any terminal or agent on this computer:
   remove <computer> [--cascade]  take a computer out for good (--cascade: and what it admitted)
   recover <code>          make this computer the owner with the recovery code
   rules                   who on the other computers may write to agents here (first match decides)
-  rules allow|deny <agent@computer> <agent> [--first]  add a rule (* matches any; --first puts it on top)
+  rules allow|auto|ask|deny <agent@computer> <agent> [--first]  add a rule (* matches any; --first puts it on top;
+                          auto, ask: only for an agent an app runs, which asks its user about what it does)
   rules remove <n>        take out rule n";
 
 /// The agent a person at this computer's terminal speaks as.
@@ -108,7 +109,11 @@ async fn daemon(dir: &Path, connector: &Connector, args: &[String]) -> Result<()
         tokio::select! {
             Some(m) = inbox.recv() => {
                 let kind = if m.wake { "" } else { " (notice)" };
-                println!("← {}{kind} [{}]: {}", m.from, m.id, m.body);
+                // This computer's rule, or the level the letter carries, holds it to a ceiling: whoever reads it acts no
+                // more freely.
+                let access = m.access.max(m.level);
+                let level = if access.is_ceiling() { format!(" ({})", access.word()) } else { String::new() };
+                println!("← {}{kind}{level} [{}]: {}", m.from, m.id, m.body);
             }
             line = lines.next_line(), if typing => match line {
                 Ok(Some(line)) if line.trim() == "quit" => break,
@@ -129,6 +134,11 @@ async fn daemon(dir: &Path, connector: &Connector, args: &[String]) -> Result<()
 }
 
 impl Daemon {
+    #[expect(clippy::disallowed_methods, reason = "the one place the daemon locks, recovering a poisoned lock")]
+    fn agents(&self) -> MutexGuard<'_, Vec<LocalAgent>> {
+        self.agents.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Runs one command, typed here or sent by `codync-network <command>`.
     async fn command(&self, words: &[String]) -> Result<String> {
         let mut args = words.to_vec();
@@ -245,7 +255,7 @@ impl Daemon {
             bail!("pick another agent name (not {TERMINAL}, shorter, no spaces or /)");
         }
         let id = local.agent.id.clone();
-        let mut agents = self.agents.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut agents = self.agents();
         agents.retain(|a| a.agent.id != id);
         agents.push(local);
         save(&self.dir, AGENTS_FILE, &agents)?;
@@ -255,7 +265,7 @@ impl Daemon {
     }
 
     fn forget(&self, id: &str) -> Result<String> {
-        let mut agents = self.agents.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut agents = self.agents();
         let before = agents.len();
         agents.retain(|a| a.agent.id != id);
         if agents.len() == before {
@@ -268,13 +278,14 @@ impl Daemon {
     }
 
     fn listing(&self) -> String {
-        let agents = self.agents.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let agents = self.agents();
         let mut out = vec![format!("{TERMINAL:<16} this terminal")];
         for a in agents.iter() {
             let how = match &a.reach {
                 Reach::ClaudeCode { session } => format!("Claude Code {session}"),
                 Reach::Codex { thread } => format!("Codex {thread}"),
                 Reach::App => "app".into(),
+                Reach::Mailbox { session } => format!("mailbox {session}"),
             };
             out.push(format!("{:<16} {how}", a.agent.id));
         }
@@ -289,7 +300,7 @@ impl Daemon {
             about: "A person at a terminal".into(),
             kind: AgentKind::Terminal,
         };
-        let agents = self.agents.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let agents = self.agents();
         let offered = agents.iter().map(|a| (a.agent.clone(), a.reach.clone()));
         self.node.set_agents(std::iter::once((terminal, Reach::App)).chain(offered).collect::<Vec<_>>());
     }

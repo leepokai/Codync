@@ -1,12 +1,13 @@
 //! An account login profile's side: the folder (its slot) the agent keeps that sign-in in, the sign-in itself, and
-//! who each agent's default login is signed in as. What each agent needs for it is the `codync-accounts` crate's.
+//! who each agent's default login is signed in as. What each agent needs for it is in `codync_agent::accounts`.
 
 use super::{accounts_of, find_account};
 use crate::LockExt;
-use crate::agent::backends;
+use crate::agent::term::LoginMode;
 use crate::store::Store;
 use anyhow::{Context, Result, anyhow};
-use codync_accounts::{Account, Agent, SignedIn};
+use codync_agent::accounts::{Account, Agent, SignedIn};
+use codync_agent::backends;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -28,11 +29,11 @@ pub async fn refresh_default() {
     let Some(home) = dirs::home_dir() else { return };
     let read = move || {
         let named = |agent: &'static Agent| agent.own_identity(&home).map(|email| (agent.id, email));
-        codync_accounts::agents().iter().filter_map(named).collect::<Vec<_>>()
+        codync_agent::accounts::agents().iter().filter_map(named).collect::<Vec<_>>()
     };
     match tokio::task::spawn_blocking(read).await {
         Ok(found) => *DEFAULT.locked() = found,
-        Err(error) => tracing::warn!(%error, "couldn't read who the agents are signed in as"),
+        Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't read who the agents are signed in as"),
     }
 }
 
@@ -74,11 +75,11 @@ pub(super) async fn remove(account: &Account) -> Result<()> {
 
 /// The command that signs account profile `id` in, for a setup terminal. Never an API key profile's: its
 /// variables would show in the terminal.
-pub async fn login_command(store: &Store, id: &str) -> Result<String> {
+pub async fn login_command(store: &Store, id: &str, mode: LoginMode) -> Result<String> {
     let account = find_account(store, id)?;
     let env = env(&account)?;
-    let prefix = crate::shell::env_prefix(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    Ok(format!("{prefix}{}", backends::login_command(&account.agent).await?))
+    let prefix = codync_agent::shell::env_prefix(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    Ok(format!("{prefix}{}", mode.command(&account.agent).await?))
 }
 
 /// `account`'s sign-in state (none: its check couldn't tell) and who it signs in: asked of its agent's CLI, or
@@ -94,9 +95,33 @@ pub(super) async fn state(account: &Account) -> Result<(Option<bool>, Option<Str
         SignedIn::Lists { args, none } => backends::run_cli(h, args, &env)
             .await
             .map(|out| out.status.success() && !String::from_utf8_lossy(&out.stdout).contains(none)),
-        SignedIn::File(_) | SignedIn::Logins(_) => None,
+        SignedIn::File(_) | SignedIn::Files(_) | SignedIn::Logins(_) => None,
     };
     let (on_disk, email) =
         tokio::task::spawn_blocking(move || (agent.signed_in_on_disk(&dir), agent.identity(&dir))).await?;
     Ok((said.or(on_disk), email))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A profile signed in through the registry build before `agy acp` was launched stays signed in once `agy` is
+    /// installed: its launch goes to the registry build (`backends::antigravity`), which reads its token.
+    #[tokio::test]
+    async fn a_registry_token_stays_signed_in_with_a_new_agy_on_path() {
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let dir = slots().join("antigravity").join(&id);
+        let server = dir.join("antigravity-acp");
+        std::fs::create_dir_all(&server).expect("slot");
+        let account =
+            Account { id, agent: "antigravity".into(), label: None, email: None, number: 2, signed_in: false };
+        assert_eq!(state(&account).await.expect("state").0, Some(false));
+        std::fs::write(server.join("acp_token.json"), "{}").expect("registry token");
+        assert_eq!(state(&account).await.expect("state").0, Some(true), "no marker needed");
+        std::fs::remove_file(server.join("acp_token.json")).expect("rm");
+        std::fs::write(server.join("antigravity-oauth-token"), "tok").expect("agy token");
+        assert_eq!(state(&account).await.expect("state").0, Some(true));
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
 }

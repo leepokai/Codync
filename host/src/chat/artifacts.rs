@@ -1,9 +1,11 @@
 //! Artifacts, Grok Bot's way: a self-contained HTML document a bot publishes for the user to come back to (a report,
 //! a tracker, a dashboard). The host keeps each artifact's latest HTML and title; publishing again with its id replaces
-//! it, and the apps show the newest. A publish in the bot's own chat also posts an artifact card there, and the user's
-//! replies to that card reach the bot as messages about the artifact (`chat::replies`).
+//! it, and the apps show the newest. A publish in the bot's own chat also posts an artifact card there — and so does a
+//! publish in a routine's run, which writes in that chat, and one from the bot's chat in a group, in that room — and
+//! the user's replies to that card reach the bot as messages about the artifact (`chat::replies`).
 
-use crate::agent::bot::Cmd;
+use crate::agent::bot::{Cmd, Handed, hand_over};
+use crate::analytics::Refused;
 use crate::chat::files;
 use crate::hub::Hub;
 use crate::store::{Store, now_ms};
@@ -16,7 +18,6 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::oneshot;
 
 /// Largest artifact, in bytes (images ride along as data URLs).
 pub const MAX_ARTIFACT: u64 = 5 * 1024 * 1024;
@@ -35,7 +36,7 @@ pub struct Artifact {
     pub sha256: String,
     pub created_at: i64,
     pub updated_at: i64,
-    /// Its newest card in the bot's chat: what a message about the artifact replies to.
+    /// Its newest card, in the bot's chat or a group's: what a message about the artifact replies to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry_id: Option<String>,
     /// The sync rev of its last change, so a client's catch-up brings changes it missed.
@@ -64,13 +65,14 @@ pub fn tools() -> [Value; 2] {
     [
         json!({
             "name": "publish_artifact",
-            "description": "Publish an Artifact: one self-contained HTML file (up to 5 MiB) the user opens from a card in your chat and from its Library. Without artifact, it creates a new artifact (title required). With artifact (an id from an earlier publish or list_artifacts), it replaces that artifact's HTML, and its title when given. Paths are absolute or relative to your working directory.",
+            "description": "Publish an Artifact: one self-contained HTML file (up to 5 MiB) the user opens from a card in the chat you are answering and from its Library. Without artifact, it creates a new artifact (title required). With artifact (an id from an earlier publish or list_artifacts), it replaces that artifact's HTML, and its title when given; notify: false refreshes its existing card instead of posting a new one in the chat you are answering. Paths are absolute or relative to your working directory.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "path": {"type": "string", "description": "The HTML file."},
                     "title": {"type": "string", "description": "The artifact's title, as the user should see it."},
                     "artifact": {"type": "string", "description": "The id of the artifact to update."},
+                    "notify": {"type": "boolean", "description": "With artifact: false updates it quietly, without a new card in the chat you are answering (default true)."},
                 },
                 "required": ["path"],
             },
@@ -109,6 +111,16 @@ pub fn html_path(bot: &str, id: &str) -> Result<PathBuf> {
 
 pub fn get(store: &Store, bot: &str, id: &str) -> Option<Artifact> {
     serde_json::from_str(&store.kv_get(&key(bot, id))?).ok()
+}
+
+/// Artifact `id` as chat `chat` shows it: its bot's own, or in a group, the one a member (or one since gone) posted
+/// there. Ids are UUIDs, so a group's card names one artifact.
+pub fn in_chat(store: &Store, chat: &str, id: &str) -> Option<Artifact> {
+    if let Some(artifact) = get(store, chat, id) {
+        return Some(artifact);
+    }
+    crate::chat::group::chats::group(store, chat)?;
+    saved(store, KEY_PREFIX).find(|artifact| artifact.id == id)
 }
 
 /// A bot's artifacts, the most recently published first.
@@ -161,10 +173,10 @@ fn write(dest: &Path, source: &Path) -> Result<(u64, String)> {
     Ok((u64::try_from(html.len())?, files::digest_hex(&Sha256::digest(&html))))
 }
 
-/// The `chat` server's artifact tools. A task's artifacts are its bot's; the card is posted by the actor that
-/// published it, the task's own, which puts it in the bot's chat.
+/// The `chat` server's artifact tools. A thread's artifacts are its bot's; the card is posted by the actor that
+/// published it, the thread's own, which puts it in the bot's chat.
 pub async fn call(hub: &Arc<Hub>, caller: &str, name: &str, args: &Value) -> Result<Value> {
-    let bot = &crate::chat::tasks::owner(&hub.store, caller);
+    let bot = &crate::chat::work::owner(&hub.store, caller);
     match name {
         "publish_artifact" => publish(hub, bot, caller, args).await,
         "list_artifacts" => {
@@ -183,23 +195,31 @@ pub async fn call(hub: &Arc<Hub>, caller: &str, name: &str, args: &Value) -> Res
 
 async fn publish(hub: &Arc<Hub>, bot: &str, actor: &str, args: &Value) -> Result<Value> {
     let row = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
-    let source = args["path"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("path is required"))?;
+    let source =
+        args["path"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| Refused::error("input", "path is required"))?;
     let existing = match args["artifact"].as_str().filter(|s| !s.is_empty()) {
-        Some(id) => {
-            Some(get(&hub.store, bot, id).ok_or_else(|| anyhow!("no artifact {id}: list_artifacts shows yours"))?)
-        }
+        Some(id) => Some(get(&hub.store, bot, id).ok_or_else(|| {
+            Refused::error("unknown_artifact", format!("no artifact {id}: list_artifacts shows yours"))
+        })?),
         None => None,
     };
     let title = match (args["title"].as_str(), &existing) {
-        (Some(value), _) => title(value)?,
+        (Some(value), _) => title(value).map_err(|e| Refused::error("input", format!("{e:#}")))?,
         (None, Some(artifact)) => artifact.title.clone(),
-        (None, None) => bail!("title is required for a new artifact"),
+        (None, None) => return Err(Refused::error("input", "title is required for a new artifact")),
     };
     let id = existing.as_ref().map_or_else(|| uuid::Uuid::new_v4().to_string(), |artifact| artifact.id.clone());
-    // From the folder of the actor that publishes: a task's may be a worktree of its own.
-    let folder = hub.store.bot(actor)?.map_or_else(|| row.config.cwd.clone(), |actor| actor.config.cwd);
-    let (dest, source) = (html_path(bot, &id)?, Path::new(&folder).join(source));
-    let (size, sha256) = tokio::task::spawn_blocking(move || write(&dest, &source)).await??;
+    // From the folder of the actor that publishes: a thread's may be a worktree of its own.
+    let actor_cfg = hub.store.bot(actor)?.map_or_else(|| row.config.clone(), |actor| actor.config);
+    let (dest, source) = (html_path(bot, &id)?, Path::new(&actor_cfg.cwd).join(source));
+    // A sandboxed agent doesn't publish a file its sandbox hides from it.
+    let reader = crate::sandbox::reader(&hub.store, &actor_cfg);
+    let (size, sha256) = tokio::task::spawn_blocking(move || {
+        crate::sandbox::check_read(reader.as_ref(), &source)?;
+        write(&dest, &source)
+    })
+    .await?
+    .map_err(|e| Refused::error("unreadable", format!("{e:#}")))?;
     let now = now_ms();
     let mut artifact = Artifact {
         id,
@@ -215,34 +235,38 @@ async fn publish(hub: &Arc<Hub>, bot: &str, actor: &str, args: &Value) -> Result
     // Saved before its card goes out, so an app opening the card finds it.
     put(hub, &mut artifact)?;
     let mut answer = json!({"published": true, "artifact": {"id": artifact.id, "title": artifact.title}});
-    let (reply, posted) = oneshot::channel();
-    hub.send_cmd(actor, Cmd::PostArtifact { data: artifact.card_entry(), reply })?;
-    let posted = tokio::time::timeout(Duration::from_secs(10), posted)
-        .await
-        .map_err(|_| anyhow!("the artifact was saved, but its card wasn't posted in time"))?
-        .map_err(|_| anyhow!("the artifact was saved, but the bot shut down before posting its card"))?;
+    // A quiet update (#387) refreshes the card it already has; a new artifact, or one without a card, gets one.
+    if args["notify"] == false && artifact.entry_id.is_some() {
+        refresh_card(hub, &artifact);
+        answer["quiet"] = true.into();
+        return Ok(answer);
+    }
+    let data = artifact.card_entry();
+    let within = Duration::from_secs(10);
+    let posted = hand_over(hub, actor, Handed::Artifact, within, |reply| Cmd::PostArtifact { data, reply }).await;
     match posted {
         Ok(entry) => {
             artifact.entry_id = Some(entry);
             put(hub, &mut artifact)?;
         }
-        // A routine, a room or a bot request: the artifact is in the chat's Library, and its reply says so.
+        // A bot request: the artifact is in the bot's Library, and its reply says so.
         Err(error) => answer["card"] = format!("not posted ({error:#}); mention the artifact in your reply").into(),
     }
     Ok(answer)
 }
 
 /// The apps' artifact methods: `readArtifact {botId, artifactId, offset}` and `renameArtifact {botId, artifactId,
-/// title}`. The list is the chat's Library (`chat::library`).
+/// title}`, `botId` the chat showing it (a group, for a member's card there: [`in_chat`]). The list is the chat's
+/// Library (`chat::library`).
 pub async fn api(hub: &Arc<Hub>, method: &str, b: &Value) -> Result<Value> {
-    let bot = b["botId"].as_str().ok_or_else(|| anyhow!("`botId` is required"))?;
-    ensure!(hub.store.bot(bot)?.is_some_and(|row| !row.deleted), "unknown bot");
+    let chat = b["botId"].as_str().ok_or_else(|| anyhow!("`botId` is required"))?;
+    ensure!(hub.store.bot(chat)?.is_some_and(|row| !row.deleted), "unknown bot");
     let id = b["artifactId"].as_str().ok_or_else(|| anyhow!("`artifactId` is required"))?;
-    let mut artifact = get(&hub.store, bot, id).ok_or_else(|| anyhow!("unknown artifact"))?;
+    let mut artifact = in_chat(&hub.store, chat, id).ok_or_else(|| anyhow!("unknown artifact"))?;
     match method {
         "readArtifact" => {
             let offset = b["offset"].as_u64().ok_or_else(|| anyhow!("offset must be a nonnegative integer"))?;
-            let path = html_path(bot, id)?;
+            let path = html_path(&artifact.bot_id, id)?;
             let size = artifact.size;
             let data = tokio::task::spawn_blocking(move || read(&path, size, offset)).await??;
             Ok(
@@ -252,26 +276,28 @@ pub async fn api(hub: &Arc<Hub>, method: &str, b: &Value) -> Result<Value> {
         "renameArtifact" => {
             artifact.title = title(b["title"].as_str().unwrap_or_default())?;
             put(hub, &mut artifact)?;
-            retitle_card(hub, &artifact);
+            refresh_card(hub, &artifact);
             Ok(json!({"artifact": artifact}))
         }
         _ => bail!("unknown artifact method: {method}"),
     }
 }
 
-/// The artifact's newest card takes the new title too: older apps and a cache that never saw the rename show the card's.
-fn retitle_card(hub: &Hub, artifact: &Artifact) {
+/// The artifact's newest card takes its current title and publish time: older apps and a cache that never saw the
+/// rename or the quiet update show the card's.
+fn refresh_card(hub: &Hub, artifact: &Artifact) {
     let Some(id) = artifact.entry_id.as_deref() else { return };
-    let retitled = hub.edit_entry(id, |card| {
+    let refreshed = hub.edit_entry(id, |card| {
         if card.data["artifact"]["id"] != artifact.id.as_str() {
             return Ok(false);
         }
         card.data["text"] = card_text(&artifact.title).into();
         card.data["artifact"]["title"] = artifact.title.clone().into();
+        card.data["artifact"]["updatedAt"] = artifact.updated_at.into();
         Ok(true)
     });
-    if let Err(e) = retitled {
-        tracing::info!(artifact = artifact.id, error = format!("{e:#}"), "couldn't retitle the artifact's card");
+    if let Err(e) = refreshed {
+        tracing::info!(artifact = artifact.id, error = format!("{e:#}"), "couldn't refresh the artifact's card");
     }
 }
 
@@ -282,15 +308,16 @@ fn read(path: &Path, size: u64, offset: u64) -> Result<Vec<u8>> {
 }
 
 /// The note a bot reads before a message about one of its artifacts (a reply to the artifact's card).
-pub fn note(store: &Store, bot: &str, id: &str) -> Option<String> {
+pub fn note(store: &Store, bot: &str, id: &str) -> Option<crate::prompt::Element> {
     let artifact = get(store, bot, id)?;
     let path = html_path(bot, id).ok()?;
-    Some(format!(
-        "[Codync: this is about your artifact \"{}\" (id {id}). Its current HTML is {}; to change the artifact, edit a copy \
-         and publish_artifact with artifact: \"{id}\".]",
+    // Its title is the bot's words: the sentence goes in as outside words.
+    Some(crate::prompt::NoteKind::Artifact.element().data(&format!(
+        "This is about your artifact \"{}\" (id {id}). Its current HTML is {}; to change the artifact, edit a copy \
+         and publish_artifact with artifact: \"{id}\".",
         artifact.title,
         path.display()
-    ))
+    )))
 }
 
 #[cfg(test)]

@@ -102,12 +102,9 @@ class ArtifactTest {
         return files to { calls }
     }
 
-    @Test fun `messages about an artifact quote its card, from a draft of their own, on a host with the Library`() {
+    @Test fun `messages about an artifact quote its card, from a draft of their own`() {
         assertEquals(ReplyQuote("e", "bot", "Artifact: Weekly report", "p"), artifactQuote("e", "bot", "p", "Weekly report"))
         assertEquals("bot/artifact/p", artifactDraftKey("bot", "p"))
-        assertTrue(hasLibrary("2.25.0"))
-        assertFalse(hasLibrary("2.24.3"))
-        assertFalse(hasLibrary(null))
     }
 
     @Test fun `an artifact is read in chunks and checked`() = runBlocking {

@@ -1,9 +1,8 @@
-#![allow(clippy::unwrap_used)]
-
 use super::client;
 use super::daemon::{Keeper, start};
 use super::record::{Keep, OAuth, Record};
 use super::store::{Kind, Secrets};
+use crate::LockExt;
 use crate::store::Store;
 use axum::extract::{Request, State};
 use axum::response::IntoResponse;
@@ -92,34 +91,6 @@ fn records_open_only_in_their_own_slot_and_kind() {
     assert!(!reopened.delete("b").unwrap());
     assert_eq!(reopened.names(""), ["a", "c"]);
     assert_eq!(reopened.kind("c"), Some(Kind::Proxied));
-}
-
-#[test]
-fn an_older_keeper_gets_proxied_records_without_the_connection_revision() {
-    use std::io::{BufRead as _, Write as _};
-    let socket = temp_dir().join("old.sock");
-    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
-    // A keeper from before the field: it can't parse a record that has one.
-    let old = std::thread::spawn(move || {
-        let mut lines = Vec::new();
-        for _ in 0..2 {
-            let (stream, _) = listener.accept().unwrap();
-            let mut line = String::new();
-            std::io::BufReader::new(&stream).read_line(&mut line).unwrap();
-            let answer =
-                if line.contains("authRevision") { "{\"error\":\"bad request\"}\n" } else { "{\"ok\":true}\n" };
-            (&stream).write_all(answer.as_bytes()).unwrap();
-            lines.push(line);
-        }
-        lines
-    });
-    let store = memory_store();
-    store.kv_set("test_keeper_socket", &socket.to_string_lossy()).unwrap();
-    let mut record = Record::header("https://mcp.example.com", "x-key", "k".into());
-    record.auth_revision = "after".into();
-    client::put_proxied(&store, "connector:x", &record, &Keep::default()).unwrap();
-    let lines = old.join().unwrap();
-    assert!(lines[0].contains("authRevision") && !lines[1].contains("authRevision"), "{lines:?}");
 }
 
 #[test]
@@ -232,7 +203,7 @@ async fn a_cloud_computers_unlock_waits_for_its_keeper() {
         keeper.set_key(Zeroizing::new([1; 32]));
     });
     crate::market::vault::unlock(hub.clone()).await.unwrap();
-    assert!(hub.store.secret_key.lock().unwrap().is_none(), "the host never holds a vault key");
+    assert!(hub.store.secret_key.locked().is_none(), "the host never holds a vault key");
 }
 
 // MARK: the proxy
@@ -289,9 +260,9 @@ async fn echo(State(s): State<Arc<Upstream>>, request: Request) -> axum::respons
     let headers: serde_json::Map<String, Value> =
         request.headers().iter().map(|(k, v)| (k.to_string(), json!(v.to_str().unwrap_or_default()))).collect();
     let seen = json!({"method": request.method().as_str(), "path": request.uri().path(), "query": request.uri().query(), "headers": headers});
-    s.seen.lock().unwrap().push(seen.clone());
+    s.seen.locked().push(seen.clone());
     if request.uri().path().starts_with("/oauth") {
-        let wanted = format!("Bearer {}", s.valid.lock().unwrap());
+        let wanted = format!("Bearer {}", s.valid.locked());
         if request.headers().get("authorization").and_then(|v| v.to_str().ok()) != Some(wanted.as_str()) {
             return axum::http::StatusCode::UNAUTHORIZED.into_response();
         }
@@ -308,7 +279,7 @@ async fn token(State(s): State<Arc<Upstream>>, body: String) -> axum::response::
     {
         return (axum::http::StatusCode::BAD_REQUEST, axum::Json(json!({"error": "invalid_grant"}))).into_response();
     }
-    *s.valid.lock().unwrap() = format!("access-{n}");
+    *s.valid.locked() = format!("access-{n}");
     axum::Json(
         json!({"access_token": format!("access-{n}"), "refresh_token": format!("refresh-{n}"), "expires_in": 3600}),
     )
@@ -361,15 +332,15 @@ async fn the_proxy_sends_the_secret_only_to_its_upstream() {
     }
     tokio::time::sleep(Duration::from_millis(1100)).await;
     assert_eq!(http.get(format!("{short}/x")).send().await.unwrap().status(), 401);
-    assert_eq!(up.seen.lock().unwrap().len(), 1);
+    assert_eq!(up.seen.locked().len(), 1);
     for url in &lasting {
         assert_eq!(http.get(format!("{url}/x")).send().await.unwrap().status(), 200);
     }
-    assert_eq!(up.seen.lock().unwrap().len(), 3);
+    assert_eq!(up.seen.locked().len(), 3);
     // TRACE would echo the request back, the key with it: only the methods an API takes go through.
     let trace = http.request(reqwest::Method::TRACE, format!("{}/x", lasting[0])).send().await.unwrap();
     assert_eq!(trace.status(), 405);
-    assert_eq!(up.seen.lock().unwrap().len(), 3, "the upstream never hears of it");
+    assert_eq!(up.seen.locked().len(), 3, "the upstream never hears of it");
 
     // An event stream flows as the upstream sends it.
     let mut record = record.clone();
@@ -417,7 +388,7 @@ async fn the_keeper_refreshes_a_sign_in_when_it_expires_and_once_on_a_401() {
     assert!(saved_oauth.expires_at > 1);
 
     // Ended early (the upstream says 401 with a token that looks valid): refreshed once, then sent again.
-    *up.valid.lock().unwrap() = "revoked".into();
+    *up.valid.locked() = "revoked".into();
     let answer = reqwest::get(format!("{grant}/x")).await.unwrap();
     assert_eq!(answer.status(), 200);
     assert_eq!(up.token_calls.load(Ordering::SeqCst), 2);
@@ -431,7 +402,7 @@ async fn the_keeper_refreshes_a_sign_in_when_it_expires_and_once_on_a_401() {
     let mut stale = k.keeper.record("connector:a").unwrap().unwrap();
     stale.oauth = Some(oauth("refresh-wrong", 0));
     k.keeper.put_record("connector:a", &stale).unwrap();
-    *up.valid.lock().unwrap() = "revoked".into();
+    *up.valid.locked() = "revoked".into();
     assert_eq!(reqwest::get(format!("{grant}/x")).await.unwrap().status(), 401);
     assert_eq!(up.token_calls.load(Ordering::SeqCst), 3);
     assert!(!client::signed_in(&store, "connector:a").unwrap());
@@ -449,6 +420,38 @@ async fn the_keeper_refreshes_a_sign_in_when_it_expires_and_once_on_a_401() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_keeper_uses_a_token_without_a_refresh_token_until_it_expires() {
+    let (base, up, _) = upstream().await;
+    let k = test_keeper();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let mut record = Record::header(&format!("{base}/oauth"), "authorization", "Bearer access-0".into());
+    record.oauth = Some(OAuth {
+        token_url: format!("{base}/token"),
+        client_id: "codync".into(),
+        client_secret: None,
+        refresh_token: None,
+        // Inside the window a renewable sign-in is refreshed in.
+        expires_at: now + 30,
+        header: "authorization".into(),
+        resource: None,
+    });
+    k.keeper.put_record("connector:a", &record).unwrap();
+    *up.valid.locked() = "access-0".into();
+    let grant = k.keeper.grant("connector:a", None).unwrap().url;
+
+    assert_eq!(reqwest::get(format!("{grant}/x")).await.unwrap().status(), 200);
+    let saved = k.keeper.record("connector:a").unwrap().unwrap();
+    assert!(saved == record, "a token that still worked was thrown away");
+
+    // Expired: nothing can renew it, so the sign-in is over.
+    record.oauth.as_mut().unwrap().expires_at = 1;
+    k.keeper.put_record("connector:a", &record).unwrap();
+    assert_eq!(reqwest::get(format!("{grant}/x")).await.unwrap().status(), 401);
+    assert!(k.keeper.record("connector:a").unwrap().unwrap().oauth.is_none());
+    assert_eq!(up.token_calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_keeper_asks_the_cloud_for_its_key_until_it_answers() {
     #[derive(Default)]
     struct Cloud {
@@ -458,7 +461,7 @@ async fn the_keeper_asks_the_cloud_for_its_key_until_it_answers() {
     async fn vault_key(State(c): State<Arc<Cloud>>, headers: axum::http::HeaderMap) -> axum::response::Response {
         let sig = headers.get("codync-sig").and_then(|v| v.to_str().ok()).unwrap_or_default();
         let kid = sig.split(',').find_map(|p| p.strip_prefix("kid=")).unwrap_or_default().to_owned();
-        c.kids.lock().unwrap().push(kid);
+        c.kids.locked().push(kid);
         match c.asked.fetch_add(1, Ordering::SeqCst) {
             0 => axum::http::StatusCode::NOT_FOUND.into_response(),
             1 => axum::http::StatusCode::BAD_GATEWAY.into_response(),
@@ -479,5 +482,5 @@ async fn the_keeper_asks_the_cloud_for_its_key_until_it_answers() {
     assert_eq!(*k.keeper.key().unwrap(), [9u8; 32]);
     assert_eq!(cloud.asked.load(Ordering::SeqCst), 3);
     let pubkey = k.keeper.identity.sign_pub_b64();
-    assert!(cloud.kids.lock().unwrap().iter().all(|kid| *kid == pubkey), "signed by the keeper it named");
+    assert!(cloud.kids.locked().iter().all(|kid| *kid == pubkey), "signed by the keeper it named");
 }

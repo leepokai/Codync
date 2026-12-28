@@ -91,7 +91,6 @@ pub(super) async fn post(api: &Api, path: &str, body: &Value) -> Result<Value> {
 
 #[cfg(all(test, unix))]
 mod tests {
-    #![allow(clippy::unwrap_used)]
     use super::*;
 
     fn config(key: String) -> Config {

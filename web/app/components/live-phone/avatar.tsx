@@ -233,8 +233,8 @@ export function GroupAvatar({ members, size }: { members: Face[]; size: number }
   );
 }
 
-/** AvatarWithStatus: amber "!" when it needs you, an ink dot when unread. */
-export function AvatarWithStatus({ face, members, unread, size }: { face: Face; members?: Face[]; unread: number; size: number }) {
+/** AvatarWithStatus: amber "!" when it needs you (the row's notification dot says what is unread). */
+export function AvatarWithStatus({ face, members, size }: { face: Face; members?: Face[]; size: number }) {
   const ring = { boxShadow: `0 0 0 2px ${palette.background}` };
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
@@ -246,8 +246,6 @@ export function AvatarWithStatus({ face, members, unread, size }: { face: Face; 
         >
           !
         </span>
-      ) : unread > 0 ? (
-        <span className="absolute right-0 bottom-0 rounded-full" style={{ width: size * 0.28, height: size * 0.28, background: palette.accentFill, ...ring }} />
       ) : null}
     </div>
   );

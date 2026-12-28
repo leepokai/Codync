@@ -6,7 +6,14 @@ import Foundation
 /// events for the app (`queueShare`).
 @MainActor
 public final class Analytics {
-    public static let shared = Analytics()
+    /// Sends only from the app itself: a test run's `Bundle.main` is Xcode's test runner, whose version (16.0, 27.2)
+    /// would read as the app's and whose events would count as users.
+    public static let shared = Analytics(upload: sendsFrom(Bundle.main.bundleURL) ? Analytics.post : { @Sendable _ in true })
+
+    /// Whether a process whose main bundle is at `bundle` is the app, the only one that sends.
+    nonisolated static func sendsFrom(_ bundle: URL) -> Bool {
+        bundle.pathExtension == "app"
+    }
 
     /// One event in PostHog's `/batch/` body.
     struct Event: Encodable, Equatable {

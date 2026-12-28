@@ -4,34 +4,43 @@ import Security
 import os
 
 /// This app install's keys for one account context (§3.2): an Ed25519 device key that hosts
-/// authorize, and an X25519 push key that opens notification contents. Private keys stay in the Keychain.
+/// authorize, and an X-Wing push key that opens notification contents. Private keys stay in the Keychain.
 public struct DeviceIdentity: Sendable {
     /// Ed25519, b64url.
     public let publicKey: String
-    /// X25519, b64url (§6.7).
+    /// X-Wing public key (1216 bytes), b64url (§6.7); `registerDevice` gives it to each computer.
     public let pushKey: String
     let signing: Curve25519.Signing.PrivateKey
-    let push: Curve25519.KeyAgreement.PrivateKey
+    let push: XWingMLKEM768X25519.PrivateKey
 
-    init(signing: Curve25519.Signing.PrivateKey, push: Curve25519.KeyAgreement.PrivateKey) {
+    init(signing: Curve25519.Signing.PrivateKey, push: XWingMLKEM768X25519.PrivateKey) {
         self.signing = signing
         self.push = push
         publicKey = signing.publicKey.rawRepresentation.base64URL
         pushKey = push.publicKey.rawRepresentation.base64URL
     }
 
+    /// Ed25519 `rawRepresentation`.
     static let deviceService = "com.pokai.Codync.device-key"
-    static let pushService = "com.pokai.Codync.push-key"
+    /// X-Wing `seedRepresentation` (32 bytes).
+    static let pushService = "com.pokai.Codync.push-kem"
+    /// The X25519 push keys from before X-Wing: deleted when the new key is made, never carried over.
+    static let classicalPushService = "com.pokai.Codync.push-key"
 
     /// Loads this context's keys, creating whichever is missing.
     public static func load(context: SharedStore.Context) throws -> DeviceIdentity {
-        let signing = try Keychain.read(service: deviceService, account: context.id)
-            .map { try Curve25519.Signing.PrivateKey(rawRepresentation: $0) }
-            ?? Keychain.create(service: deviceService, account: context.id) { Curve25519.Signing.PrivateKey() }
-        let push = try Keychain.read(service: pushService, account: context.id)
-            .map { try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: $0) }
-            ?? Keychain.create(service: pushService, account: context.id) { Curve25519.KeyAgreement.PrivateKey() }
+        let signing = try Curve25519.Signing.PrivateKey(rawRepresentation: Keychain.readOrAdd(service: deviceService, account: context.id) {
+            Curve25519.Signing.PrivateKey().rawRepresentation
+        })
+        let push = try pushKey(Keychain.readOrAdd(service: pushService, account: context.id) {
+            Keychain.deleteAll(service: classicalPushService)
+            return try XWingMLKEM768X25519.PrivateKey.generate().seedRepresentation
+        })
         return DeviceIdentity(signing: signing, push: push)
+    }
+
+    static func pushKey(_ seed: Data) throws -> XWingMLKEM768X25519.PrivateKey {
+        try XWingMLKEM768X25519.PrivateKey(seedRepresentation: seed, publicKey: nil)
     }
 
     /// Deleting an account: hosts and the cloud can no longer tie anything to it.
@@ -83,8 +92,7 @@ public struct DeviceIdentity: Sendable {
                 log.error("Notification push key missing; re-register this device")
                 return nil
             }
-            let key = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: raw)
-            let alert = openPush(sealed: sealed, computerId: computerId, key: key)
+            let alert = openPush(sealed: sealed, computerId: computerId, key: try pushKey(raw))
             if alert == nil { log.error("Notification authentication or content decoding failed") }
             return alert
         } catch {
@@ -93,14 +101,14 @@ public struct DeviceIdentity: Sendable {
         }
     }
 
-    static func openPush(sealed: String, computerId: ComputerID, key: Curve25519.KeyAgreement.PrivateKey) -> PushAlert? {
+    static func openPush(sealed: String, computerId: ComputerID, key: XWingMLKEM768X25519.PrivateKey) -> PushAlert? {
         guard let plain = try? RelayCrypto.openPush(sealed: sealed, computerId: computerId, pushPrivate: key),
               let alert = try? JSONDecoder().decode(PushAlert.self, from: plain) else { return nil }
         return alert
     }
 }
 
-/// Generic-password items holding 32-byte raw keys (§3.2): this device only, never synced,
+/// Generic-password items holding 32-byte private keys (§3.2): this device only, never synced,
 /// readable after first unlock (pushes arrive while locked).
 enum Keychain {
     struct Failure: LocalizedError {
@@ -148,15 +156,16 @@ enum Keychain {
         }
     }
 
-    /// Stores a new key; if another process won the race, returns the one it stored.
-    static func create<K: RawKey>(service: String, account: String, _ make: () -> K) throws -> K {
-        let key = make()
+    /// The stored key, or a new one from `make`; if another process stored one first, that one.
+    static func readOrAdd(service: String, account: String, _ make: () throws -> Data) throws -> Data {
+        if let stored = try read(service: service, account: account) { return stored }
+        let made = try make()
         do {
-            try add(key.rawRepresentation, service: service, account: account)
-            return key
+            try add(made, service: service, account: account)
+            return made
         } catch let error as Failure where error.status == errSecDuplicateItem {
-            guard let raw = try read(service: service, account: account) else { throw Failure(status: errSecItemNotFound) }
-            return try K(rawRepresentation: raw)
+            guard let stored = try read(service: service, account: account) else { throw Failure(status: errSecItemNotFound) }
+            return stored
         }
     }
 
@@ -194,11 +203,3 @@ enum Keychain {
         SecItemDelete(q as CFDictionary)
     }
 }
-
-protocol RawKey {
-    var rawRepresentation: Data { get }
-    init<D: ContiguousBytes>(rawRepresentation: D) throws
-}
-
-extension Curve25519.Signing.PrivateKey: RawKey {}
-extension Curve25519.KeyAgreement.PrivateKey: RawKey {}

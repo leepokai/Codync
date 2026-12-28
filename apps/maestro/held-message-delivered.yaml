@@ -2,6 +2,7 @@
 # sandbox again, with the app still open on that chat, and then:
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags held-message-delivered \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" -e BOT_ID=<the bot's id> apps/maestro
+# maestro-run: not in CI: a person restarts the host before it.
 appId: com.pokai.Codync.ios.dev
 tags:
   - held-message-delivered

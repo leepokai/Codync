@@ -8,13 +8,14 @@ import { SiteFooter, SiteHeader } from "../components/site-chrome";
 import Surfaces from "../components/surfaces";
 import { AppStoreButton, PlayStoreButton } from "../components/store-buttons";
 import { DMG, WINDOWS } from "../links";
+import { canonical } from "../site";
 
 // For people searching "free AI agent" / "AI agent app": what free means here, and what the bots do.
 export const metadata: Metadata = {
   title: "Free AI agent app for iPhone, Mac, Windows and Linux",
   description:
     "Codync is a 100% free, open-source AI agent app. Run Claude Code, Codex, Cursor, Gemini and 40+ agents as named bots on your own computer, for code and everyday tasks, and message them from your iPhone. No subscription.",
-  alternates: { canonical: "/free-ai-agent-app" },
+  ...canonical("/free-ai-agent-app"),
 };
 
 const uses = [

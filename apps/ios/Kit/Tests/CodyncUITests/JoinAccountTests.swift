@@ -46,7 +46,7 @@ private final class ClaimCloudStub: URLProtocol {
     Keychain.memory.withLock { $0 = $0 ?? [:] }
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [ClaimCloudStub.self]
-    let cloud = CloudClient(baseURL: URL(string: "https://cloud.test")!, identity: DeviceIdentity(signing: .init(), push: .init()),
+    let cloud = CloudClient(baseURL: URL(string: "https://cloud.test")!, identity: DeviceIdentity(signing: .init(), push: try! .init()),
                             session: URLSession(configuration: config)) { "token" }
     let storage = SharedStore.Context(accountID: "account", suite: suite)
     var paired = randomComputer("Mac")

@@ -1,0 +1,191 @@
+# Visual language
+
+How every Codync screen looks, on every client: quiet, black and white, the content first and the chrome out of the
+way, in the manner of the ChatGPT desktop and iPhone apps (references in [`reference/`](reference/)). The tokens live in
+`apps/desktop/src/renderer/styles/theme.css`, CodyncKit's `Palette` / `Design/` (iPhone) and the Android `design`
+module; this page says how to use them. Placement rules (which control, which menu) are in
+[UI conventions](ui-conventions.md).
+
+## Five rules
+
+1. **One ink, three strengths.** Text is `text`, `secondary` or `tertiary`; nothing else carries meaning by color.
+2. **Fill steps, not lines.** A surface is set off by a fill a step from what is behind it: the page, the bubble
+   (`bubble-agent`), then tints of the ink over it (`group` 4 %, `field` 6 %, hover/pressed about 9 %). Fill **or**
+   border, never both; only floating layers (sheets, dialogs, menus, the message box) get the 1px `outline`. A
+   dashed outline marks a card that isn't counted like its neighbours: a bot's threads outside the limit, in a card of
+   their own under **Threads** a small gap below its seats, each row with an info button
+   ([work](../features/work.md#in-the-apps)), and what is there only until it happens, its follow-ups under **Later**
+   ([follow-ups](../features/follow-ups.md)).
+3. **Three levels of type per block.** A card or row uses at most a headline, the body and a caption.
+4. **One radius scale, one spacing grid.** No value outside the tokens below.
+5. **Every element has a job.** If its job can't be said in one sentence, or the same fact is already shown elsewhere
+   on screen, it goes ([no unexplained elements](#review)).
+
+## Color
+
+| Use | Token |
+|---|---|
+| What is read: titles, answers, messages | `text` |
+| Supporting words: a request quoted, a hint, an inactive control | `secondary` |
+| Metadata: where, when, counts | `tertiary` |
+| The one thing that must be done next | `accent-fill` (black / white), at most one per screen, never inside a card |
+| Needs you | `warning` / `attention` (amber): the status mark only, never a fill or a whole line |
+| Error, destructive | `danger` (red): error text and the destructive confirm button only |
+| Identity | the bot's own color, on its avatar only; an agent's brand colors, on its logo only ([agent logos](#agent-logos)) |
+
+No green or blue in UI chrome (diff `added`/`removed` and a pull request's state glyph, `--pr-*`, excepted), no gradients (an agent's own logo excepted), no status dots beside every row, no
+tinted backgrounds for emphasis. Both themes are designed, not inverted: each token has its dark value in the same file.
+
+The desktop palette is a quiet neutral set (`styles/theme.css`): light ground `#ffffff`, list column `#f6f6f6`, ink
+`#1a1c1f`; dark ground `#181818`, list column `#141414`, ink `#dfdfdf`, menus `#2d2d2d`, sheets `#363636`. `secondary`
+and `tertiary` are the ink at about 70% and 50%; hairlines are the ink at 8% (`border`) and 12–16% (`stroke-strong`,
+the line around a text field); hover and chosen fills are the ink at 5–8% (`field`). The primary button is an ink
+pill (`accent-fill`) with the ground's color as its text.
+
+## Type
+
+The ramp is the platform's (macOS / iOS text styles; desktop `--text-*`, scaled by the user's text size; on the desktop body 14, callout and menus 13, caption 12, section titles 16–18, page titles 20, body weight 430):
+
+| Role | Style | Weight |
+|---|---|---|
+| Page title | `title` / `largeTitle` | semibold |
+| A card's question, a section's heading | `headline` | semibold |
+| Messages, answers, row titles | `body` | regular; medium only for the chosen or first answer |
+| Secondary line under a row, quoted request | `subheadline` / `callout` | regular |
+| Metadata, hints, timestamps | `caption` | regular, `tertiary` |
+
+- Weight and ink do the hierarchy; size steps stay small. Never bold body text for emphasis inside UI.
+- **Monospace only for literal machine text** (a command, a path, a tool name, a key), in `secondary`; when it is a
+  quote of what is asked, it sits in a well (`field`, `radius-s`, 8 × 10 padding).
+- Sentence case everywhere; no uppercase labels with tracking, no trailing periods on labels.
+- Digits that line up (counts, times, numbered answers) are tabular.
+
+## Spacing
+
+A 4-point grid: **2, 4, 8, 12, 16, 24, 32**.
+
+- Inside a group (a title and its caption, a question and its context): 2–4.
+- Between groups in a card (the question block, the answers): 12.
+- Card padding: 14 on the desktop, 16 on the phones; rows run 8 wider than the card's text so their badges line up
+  under it.
+- Between cards in a conversation: the transcript's own gap; never extra margins on a card.
+- Pages take the whole width beside the rail. A scrolling page or panel blurs and fades what scrolls past its top or
+  bottom edge into the ground, only while there is more that way. Every edge (under a header, the panel's tabs, the
+  composer, a list's end) is one treatment: the ground whole over the chrome, then eased out along a smoothstep over
+  about 48 pt past it, never a linear ramp or a short fade, which read as a hard band (desktop: `.scroll-edge` /
+  `.scroll-edges` in `components/controls.css`, the class on every page scroller; Android: `ScrollEdge` in the
+  `design` module; iOS: the system's soft scroll edge, and the model picker's `ScrollEdges`).
+
+## Shape
+
+`radius-xs` 6 (badges, keys; desktop 7.5) · `radius-s` 10 (rows, wells, fields) · `radius-m` 12 (desktop 12.5: a bordered
+list box) · `radius-l` 16 (a settled, folded card; desktop 15: sheets, dialogs and menu rows) · `radius-xl` 22 (cards,
+bubbles; desktop 20: menus) · pill (chips, the message box). A shape nested in another uses the smaller
+step. Shadows only on what floats (`shadow-s` … `shadow-xl`); nothing in the page casts one.
+
+## The card
+
+Every card the agent puts in a conversation (a choice, an approval, a sign-in, a file to review) has one anatomy, so
+two cards next to each other read as one family:
+
+1. **Question**: `headline`, what is asked, in words a person uses.
+2. **Context line**: `caption` `tertiary`, where and from what (a computer, a folder, a background task); its one
+   action (**Details**, **Show more**) sits at the end of this line, `caption` medium `secondary` with a chevron.
+3. **Quoted material**, when there is any: the request, the command, the option's preview, in a well.
+4. **Answers**: one row per answer, 36 px tall, a 22 px badge (`field` fill, its number or key in `secondary`
+   semibold) and the label in `body` `text`; the row fills with `field` on hover or press. No filled buttons, no red,
+   the first answer the safe one. The terminal draws the same rows with its own keys.
+5. **Settled**: the card folds to one line, `radius-l`: the question's subject and how it ended, in `secondary`.
+
+## Controls
+
+- Icon-only wherever an icon is unambiguous, with a tooltip / accessibility label; words only for answers and choices,
+  and for a failed message's **Try again** link ([ui conventions](ui-conventions.md)).
+- Hover and press are fills (`field`), never outlines or color shifts; disabled is 40 % opacity.
+- Every tap that shows or hides something animates with `Motion` (`layout` for size, `fade` for appearance); nothing
+  moves on its own (no pulses, shimmers or loops beyond a spinner while waiting).
+- Every loading state is `Spinner`, which draws the app's own thinking orb (working, `secondary` ink), never a
+  system spinner or a turning arc: `Controls.tsx` on the desktop, CodyncKit `Design/Spinner.swift`, the `design`
+  module's `Spinner` on Android. A working mark (a task, thread or workflow run that is going) is the same orb, never a
+  plain or pulsing dot; a task's needs-you mark (the Work capsule, the bot's Threads panel, a thread's header) is the orb
+  listening in amber (`warning`). The thread lists' notification dots stay dots ([notification dots](notification-dots.md)). Lint checks it on the desktop
+  (system and hand-made indicators), the iPhone (system indicators and a turning `repeatForever`) and Android (system
+  indicators); a hand-made Compose animation, the terminal and the site go unchecked
+  ([lint rules](../guides/clean-code.md#lint-rules)). The terminal can't draw the orb and keeps its braille spinner. One exception: the
+  iPhone's native `List` screens (bot list, Usage, Manage computers, the model panel) keep the system `.refreshable`
+  control, which can't take a custom view; the chat's own pull-to-refresh shows `Spinner`.
+
+## The conversation capsule
+
+A pill 28 tall, `field` fill, no line, centred in the transcript: the one row that stands for what two sides said to each
+other ([contents](../features/conversations.md#capsule)). Words in `footnote`, `secondary`; the other side's name
+semibold in `text`. Working is the thinking orb, waiting on the user words in `attention` and the amber orb, failed in `danger` with a warning mark.
+The level is always there, a symbol and a word in `secondary`: `lock.open` Allow, `checkmark.shield` Auto, `hand.raised`
+Ask. What it settled on is a `footnote` line under it. In the conversation's header the same capsule is larger. It is
+not the [command capsule](#slash-commands), which is smaller and stands in text.
+
+## Slash commands
+
+Every `/` command shows as a **capsule** (a `field` pill: its source's symbol and its name; no line) wherever it
+acts: in the `/` list's row icon, in the message box and in a sent bubble, the same symbol in all three and on every
+client. The shape is the desktop's `.command-capsule` everywhere: corner radius 7.5, 5 of side padding, 3 between the
+14 symbol and the name, medium weight. A capsule means "this does something here", so it is drawn where the command acts: any command leading the
+message, and a skill (Codync's, or the agent's own with `skill`) anywhere. The one exception: a command that only runs
+at the start (`/plan`, an agent's `/compact`) written later in the text stays plain text. Rules and behavior:
+[commands](../features/marketplace.md#commands).
+
+The symbol says where the command comes from. The host decides an agent command's source (`agentCommands[].source`,
+`host/src/agent/bot/commands.rs` `CommandSource`); clients only map it to a symbol (desktop `Icon`, Android `Symbol`),
+or, for the agent's own commands and skills, to the logo of the agent the bot runs on now (`runningAgent`, its fallback's
+while one answers; the same `AgentIcon` as the roster and the model chip; desktop `CommandIcon.tsx`, iPhone and Android
+`CommandIcon`).
+
+| Source | How the host knows | Symbol |
+| --- | --- | --- |
+| Codync's built-in command | the client's own list | its own: `/plan` `list.bullet.clipboard`, `/side` `questionmark.circle`, `/new` `arrow.counterclockwise`, the terminal's `/servers` `server.rack` |
+| Codync skill (Extensions, bot settings) | `bot.skills` | `book.pages` |
+| The agent's own command (`/compact`, a bundled skill without a file Codync knows) | `source: "command"` | the agent's logo (Claude Code's, Codex's …; `terminal` for an agent without one) |
+| The agent's own skill (`~/.claude/skills`, the project's `.agents/skills` …) | `source: "skill"` | the agent's logo, as its commands |
+| A plugin's skill or command (`<plugin>:<name>`) | `source: "plugin"` | `puzzlepiece.extension` |
+| An MCP server's prompt (`mcp:<server>:<prompt>`) | `source: "mcp"` | `point.3.connected.trianglepath.dotted` (Extensions' connectors) |
+
+A host older than `source` sends none: a command marked `skill` then counts as `skill`, any other as `command`. The
+terminal has no symbols: its capsule is the word in the chip style, and its `/` list names the source in words
+(Codync, plugin, MCP, the agent's name for its commands and skills). The phones keep their box the platform's own text
+field, so there a capsule draws its symbol where the `/` is and names the command by its `/<name>` word (a Codync
+skill's id, not its title; so does a skill later in a sent bubble) ([command capsule](../features/marketplace.md#commands)).
+
+## Tool calls
+
+A tool call in the steps, Full conversation and an approval is one line: a symbol, then a sentence of what it does
+(**Add task: Fix login**, **GitHub · Create pull request**), then its state (the orb while it runs, an ink check, a
+`danger` cross). A Codync tool's symbol is the one the app already uses for the feature it acts on (Threads'
+checklist for a task, the custom Bots, Workflows and codync-network marks …); only a tool whose feature has no
+symbol in the app gets an SF Symbol of its own. An outside service's tool shows its logo (`ServiceLogo`), else the
+MCP mark. Its arguments open under it as name and value rows in a `field` well. Mapping and rules:
+[tool calls](../features/chat-messages.md#tool-calls).
+
+## Agent logos
+
+An agent's logo is always drawn in that agent's official colors, wherever it appears (the model chip and panel, the
+roster's badge, threads, fallbacks, agent sheets, `/` commands, usage's "Original icon", widgets, the tray): never in
+`secondary` or a caller's color. The marks are the ACP registry's one-color SVGs (`apps/desktop/src/renderer/assets/agents/`,
+copied into CodyncKit `ProviderIcons.xcassets`, and converted for Android by `apps/android/tools/agent_icons.py`), painted with the brand's color or
+gradient from one table per platform: desktop `components/agent-brands.ts`, CodyncKit `Design/AgentBrand.swift`,
+Android `AgentIcon.kt` (values from each brand's own palette, as lobe-icons records them; `tools/repo-lint.mjs` fails when the three disagree). The colors stay the same
+in both themes; an agent whose official mark is black (Codex/OpenAI, Cursor, Copilot, OpenCode, Grok, Cline, Goose …)
+is drawn in ink, which is that mark's official white version in dark mode. An agent without a logo gets the `terminal`
+symbol in ink. A logo that is a picture in its own colors (Doubao's portrait) is drawn as it is: desktop `pictures`
+in `AgentIcon.tsx`, an iOS asset rendered as original, Android `agentIconIsColor` (generated from its fills). The
+roster's **Agent portrait** setting (Appearance) shows either the bot's icon with the agent's logo as a corner badge
+(default) or only the agent's logo as the face (a group: its members' logos). The terminal UI draws no logos.
+
+## Review
+
+Before a UI change is done, for each new or changed element:
+
+- What is its job, in one sentence? Where else is the same fact shown? Remove it if the answer is "nowhere new".
+- Does it use only the tokens above (ink, fill steps, type roles, spacing, radius)?
+- Is it the card anatomy, a row, or an existing control, rather than a new shape?
+- Does it look right in dark mode and at the largest text size?
+- Is it the same on the desktop, iPhone, Android and terminal ([cross-platform rule](../../AGENTS.md#cross-platform-ui-changes))?

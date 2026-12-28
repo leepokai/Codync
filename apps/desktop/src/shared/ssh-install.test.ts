@@ -76,7 +76,7 @@ test('a failed service install fails the step without a linger hint', { skip }, 
 test('install steps run in order over the same hardened ssh options as the info command', () => {
   assert.deepEqual(installSteps.map((s) => s.kind), ['download', 'service'])
   const profile: SSHProfile = { id: 'p', host: 'vps', user: 'me', port: 2222, identityFile: null, remotePort: 19333, computerId: null, name: '' }
-  const args = installArguments(profile, 'service', '/home/me', '/home/me/.codync')
+  const args = installArguments(profile, 'service', '/home/me', null, '/home/me/.codync')
   assert.deepEqual(args.slice(-3), ['--', 'vps', remoteInstallCommand('service', 19333)])
   for (const option of ['BatchMode=yes', 'ForwardAgent=no', 'StrictHostKeyChecking=yes']) assert.ok(args.includes(option), option)
   assert.deepEqual(args.slice(args.indexOf('-p'), args.indexOf('-p') + 2), ['-p', '2222'])

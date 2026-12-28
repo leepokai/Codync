@@ -23,7 +23,8 @@ suspend fun AppStore.setAgentEnv(backend: String, values: Map<String, String>): 
     refreshBackends()
     return WireJson.decodeFromJsonElement(response)
 }
-internal fun AppStore.setupTerminal(owner: String, backend: String, step: String, method: String?, loginProfile: String? = null): SetupTerminalSession {
+/** `attach`: a run the computer already has (an install, ended or not), shown instead of starting one. */
+internal fun AppStore.setupTerminal(owner: String, backend: String, step: String, method: String?, loginProfile: String? = null, attach: String? = null): SetupTerminalSession {
     require(step in listOf("install", "login", "node"))
     return setupTerminals.getOrPut(owner) {
         val generation = state.value.generation
@@ -36,12 +37,14 @@ internal fun AppStore.setupTerminal(owner: String, backend: String, step: String
                 return active
             }
             override suspend fun setup(cols: Int, rows: Int): String {
+                if (attach != null) return attach
                 val active = connection()
                 val response = active.call("agentSetup", buildJsonObject { put("backend", backend); put("step", step);
                     method?.let { put("method", it) }; loginProfile?.let { put("loginProfile", it) }; put("cols", cols); put("rows", rows) }, 300_000)
                 return response.jsonObject.getValue("term").jsonPrimitive.content
             }
-            override suspend fun awaitActive() { foregroundState.first { it } }
+            override suspend fun awaitActive() = awaitReachable(generation)
+            override fun reachable() = this@setupTerminal.reachable
             override fun output(term: String): Flow<TerminalEvent> = flow {
                 val active = connection()
                 emitAll(active.subscribe("term", body("term" to term)).map(TerminalEvent::decode))
@@ -56,10 +59,13 @@ internal fun AppStore.setupTerminal(owner: String, backend: String, step: String
             }
             override suspend fun close(term: String) { last?.takeIf { it.state.value is LinkState.Ready }?.call("termClose", body("term" to term), 2_000) }
         }
-        SetupTerminalSession(contextScope, transport)
+        // An install runs on the computer on its own: leaving its sheet leaves it running (not on a computer before that).
+        SetupTerminalSession(contextScope, transport, keepsRunning = step != "login" && state.value.runsSetups)
     }
 }
 internal fun AppStore.closeSetupTerminal(owner: String) { setupTerminals.remove(owner)?.close(); refreshBackends() }
+/** Leaving an install's sheet: this phone stops watching it, and it runs on. */
+internal fun AppStore.leaveSetupTerminal(owner: String) { setupTerminals.remove(owner)?.close() }
 fun AppStore.refreshPlugins() {
     if ("plugins" in state.value.busy) { pluginsRefreshAgain = true; return }
     action("plugins") {
@@ -88,6 +94,11 @@ suspend fun AppStore.connectorInfo(name: String): MarketConnector {
 suspend fun AppStore.installedConnectors(): List<InstalledConnector> {
     val response = hostQuery("connectors", JsonObject(emptyMap()), 60_000)
     return WireJson.decodeFromJsonElement(response.jsonObject.getValue("items"))
+}
+/** An installed connector's page; the host starts it to list its tools, which can take a minute and a half. */
+suspend fun AppStore.connectorDetails(id: String): ConnectorDetails {
+    val response = hostQuery("connectorDetails", body("id" to id), 120_000)
+    return WireJson.decodeFromJsonElement(response)
 }
 suspend fun AppStore.verifyConnector(id: String) {
     hostQuery("connectorVerify", body("id" to id), 120_000)
@@ -137,11 +148,7 @@ suspend fun AppStore.composioApps(search: String, cursor: String?): ComposioApps
 internal fun AppStore.appConnection(owner: String, slug: String, resumeId: String? = null): AppConnectionSession = appConnections.getOrPut(owner) {
     val generation = state.value.generation
     val transport = object : AppConnectionTransport {
-        override suspend fun awaitActive() {
-            combine(foregroundState, state) { visible, current ->
-                visible && current.generation == generation && current.actualConnection is LinkState.Ready
-            }.first { it }
-        }
+        override suspend fun awaitActive() = awaitReachable(generation)
         override suspend fun start(): ComposioConnect {
             val response = hostQuery("composioConnect", body("toolkit" to slug), 60_000, generation)
             return WireJson.decodeFromJsonElement(response)

@@ -26,7 +26,8 @@ UI: *About usage analytics…*) shows the same promise in the app, in one text p
   (`resources/installer.nsh`): *No* runs `codync-host analytics off`; *Yes* leaves the setting
   as it is (on for a new computer), so the first launch can still report `host_setup_failed`.
   Known gap: a reinstall answered *No* over an app that last saw analytics on can still report
-  one `host_setup_failed` if the host never starts (the app's `host-prefs.json` copy is stale).
+  `host_setup_failed` (once per stage and reason) if the host never starts, or `host_install_slow` from the install
+  before the host's first answer (the app's `host-prefs.json` copy is stale).
   Open source code signing (SignPath) requires this for a signed installer; the Mac and Linux
   packages have no install step that could ask.
 - **Identity.** Every device gets a person profile. Signed in to a Codync account: the Clerk
@@ -47,7 +48,11 @@ UI: *About usage analytics…*) shows the same promise in the app, in one text p
   send nothing: every e2e test starts a fresh host that would count as a new user. Test machines that run
   release builds (Dev and end-to-end cloud computers) start with `CODYNC_ANALYTICS_ENV=dev`: their events say
   `env: dev`, so no chart counts them, and the mark is stored, so a release the machine updates to keeps it
-  (releases from before the mark, such as 2.24.0, don't know it).
+  (releases from before the mark, such as 2.24.0, don't know it). CI runs that start a release host set it too (the
+  Windows installer's smoke test in `release-desktop.yml`: before 2.65.0 it showed as dozens of new production
+  computers in Azure cities on every run). The iPhone's analytics client sends only from the app itself
+  (`Analytics.sendsFrom`): a Kit test run's main bundle is Xcode's runner, whose version (16.0, 27.2) read as
+  `app_version`.
 
 ## Adding a feature
 
@@ -56,44 +61,76 @@ can be traced from the events around it:
 
 - **Use**: an event when it is used. A host method gets it from `api::dispatch`
   (`analytics::observe_call` in `analytics/observe.rs`); an app-only action from its client
-  (`track` on the desktop and terminal UI, added to `analytics::Reported`; the analytics client
+  (`track` on the desktop, the terminal UI and `codync-host` commands, added to `analytics::Reported`; the analytics client
   on the iPhone and Android, both alike).
 - **Outcome**: how it ended, as `turn_finished` does: `outcome` (`done`, `failed`, …) and, for a
-  failure, its category in `error`. Never the error's message.
-- **Errors**: failures that should never happen go to *Error tracking* below (`reportError` on
-  the host, desktop and terminal UI); crashes are already caught.
+  failure, its category in `error`. Never the error's message. A call's refusal names its own category
+  (`analytics::Refused`); any other failure of a call reported through `analytics::category` names what it ran into,
+  `actor_gone`, `sqlite:<code>` or `serde` (2.65.0), else `other`.
+- **Errors**: failures that should never happen go to *Error tracking* below (`host_error!` inside
+  the host, which logs one and reports it under the same name; `reportError` from the desktop and
+  terminal UI); crashes are already caught.
 - **Display preferences send nothing.** A device's own look (Settings › Appearance: theme, text
-  size, usage icons, compact sidebar, agent logos; thinking details) has no outcome or failure to
-  trace, so switching one is not an event.
+  size, usage icons, agent logos, agent portrait; thinking details) has no outcome or failure to
+  trace, so switching one is not an event. Settings › Chat's Show routine runs is the exception
+  (`routine_runs_shown`): it hides lines from the chats rather than restyling them.
 - The *Rules* above apply: feature use only, never content. List each new event and property in
   [analytics events](../reference/analytics-events.md), and check they arrive in PostHog
-  (`env = dev`) during the change's e2e test.
+  (`env = dev`) during the change's e2e test. `tools/repo-lint.mjs` (`analytics-catalogue`) fails an event a sender
+  names without a row there, a row nothing sends, and a desktop event that isn't an `analytics::Reported` variant
+  (the host's `track` refuses it: the desktop's `plan_viewed` and `plan_tab_opened` never arrived before 2.65.0).
+
+For a direct follow-up to an ended task, `work_finished.directReply` is `thread` when the reply stays
+there or `unexpected_report` if the host generated a report for that round. Neither records message content.
+
+## Fixing a bug
+
+Every bug fix leaves a way to see in PostHog whether the bug still happens in the versions after it:
+
+- **A failure event that names the bug.** The fix keeps, or adds in the same change, a failure event
+  (or an `outcome`/`error` category) that fires when this bug happens, distinct enough that its count
+  is this bug and not a neighbour's. When the fix turns a failure into a handled case, give that case
+  its own category (as `own_folder_save_failed` got `stage: unreadable`), so the handled path shows
+  apart from the bug.
+- **An insight on the *Bug fixes* dashboard** (id 2404829), named `Fixed in X.Y.Z: <the bug>`: that
+  event, production only (`env = main`), users per day broken down by `app_version`, with the fix's
+  commit in its description. The bug is gone when the fixed versions stop showing it; if they don't,
+  reopen the issue.
 
 ## Where events come from
 
 - **Host** (`host/src/analytics.rs`, `analytics/`): `api::dispatch` maps successful API calls to
   events (`analytics::observe_call`), so every client is covered once; a resent message (same
   `clientNonce`) is not counted again. Bot actors report `turn_finished`, `agent_fell_back` (a turn moved on to the bot's next
-  agent: the agent and why, see [agent fallbacks](agent-fallback.md)), `handoff_carried` (what the agent taking over
-  was told first, by size) and `agent_retired` (an agent stopped between
-  turns to give back its processes, and why), the phone channel
+  agent: the agent and why, and `step`: `model` for another model on the same login, `login` for another login, see
+  [agent fallbacks](agent-fallback.md)), `model_fell_back` (a conversation moved to another model on the same login:
+  `from` and `to`, Claude Code's model family or the model's id), `handoff_carried` (what the agent taking over
+  was told first, by size; `kind: move` after the user moved the bot to another folder), `agent_switched_by_user` (the user moved a bot's chat or a thread with a conversation to another
+  agent or login profile: the agent, `loginProfile` when on one; a thread's switch also counts in `thread_model_switched`), `agent_retired` (an agent stopped between
+  turns to give back its processes, or because it dropped Codync's MCP servers, and why; an idle stop also says what set
+  its wait and how many minutes it was), `agent_idle_held` (an idle agent kept running, sessions and all, for something it runs detached, and what kind of program that is; once per process), `agent_registry_missing` (a host with no saved copy of the ACP registry couldn't download it, and when a later try did), `agent_build_installed` (a registry build, an archive or an npm or Python package, installed on its first start or failing to, and why), `opencode_logins_imported` (an OpenCode 1.x login handed to the registry
+  2.x build standing in for it, or why it couldn't be) and `agent_server_started` (whether Antigravity started on
+  `agy acp` or on its registry build, and why not `agy`; Kimi Code's start that skipped the archived Kimi CLI's `kimi`), the phone channel
   reports pairing and daily phone connections, and the host reports its own start. Each event
   carries its own `timestamp` and `uuid` (a resent batch counts once) and the computer's key
   (`computer`, a hash of its id); batches go to `/batch/` every 30 s and once more when the
   host stops.
 - **Desktop and terminal UI** report app-level events (opening, onboarding, sign-in, screens,
   the star ask, links) through the loopback-only `track` method, which accepts only the
-  catalog's events and properties. The desktop app queues them until the host answers; when it
+  catalog's events and properties. `codync-host` commands report theirs the same way with `app` =
+  `cli`, not counted when the host isn't running. The desktop app queues them until the host answers; when it
   can't get a working host at all, its main process reports `host_setup_failed` straight to
   PostHog, only while the host's last answer said sharing is on (or on a first install, before
-  the host stored any setting). It turns sharing on or off with `setAnalytics`; `hello` carries
-  `analytics: true | false`.
+  the host stored any setting), and `host_setup_recovered` at the host's next `hello`, as the same
+  person; `host_install_slow` the same way when an install worked but took a minute or more. It sends them as the host's install id (`hello`'s `hostId`, kept in `host-prefs.json`),
+  so they join the host's own events, or the app's own id before any host answered. It turns
+  sharing on or off with `setAnalytics`; `hello` carries `analytics: true | false`.
 - **iPhone** (`CodyncKit` analytics client, no SDK) and **Android** (`Analytics.kt`, its port)
   send their own app-level events straight to PostHog. Widgets and the notification extension
   never send. The iPhone's share extension has neither the install ID nor the Settings switch, so
   it leaves its `share_sent` in the App Group (`Analytics.queueShare`) and the app sends it on its
   next trip to the foreground.
-- **The Codync cloud** (Worker, `cloud/src/analytics.ts`) reports only what no device can see: asking
+- **The Codync cloud** (Cloudflare Worker, `cloud/src/analytics.ts`) reports only what no device can see: asking
   the provider to wake a sleeping Codync Cloud computer and how long until its host was back. It
   follows that computer's own switch: the host tells the cloud as soon as it turns
   (`POST /v1/host/analytics`, `remote::managed::share_analytics`) and again with every sleep
@@ -115,42 +152,70 @@ builds PostHog frames itself (oldest first, the failing one last): generic `cust
 `apple` frames on the iPhone.
 
 - **Host** (`host/src/analytics/errors.rs`): its own panics (a panic hook queues them for the
-  analytics task), and `reportError`, loopback only, for the computer's apps. Process `host`.
+  analytics task), failures it got past that should never happen (`host_error!`: type
+  `HostError`, mechanism `handled`, what failed as a literal written in the code and the place that
+  noticed it, and with the error (`host_error!(hub, "…", error: &e)`) a fixed `cause` property: `sqlite:<code>`
+  (SQLite's primary result code: `busy`, `full`, `ioerr`, `readonly`, `error`…), `actor_gone` (the bot's actor
+  wasn't running), `serde` or `other`, never the error's text (2.65.0); once per place and cause while the host
+  runs; so far the [work](work.md) box: one that won't save, a thread that is gone, a result that can't be handed
+  on), and `reportError`,
+  loopback only, for the computer's apps. Process `host`.
 - **Terminal UI**: its panics, through `reportError` from the panic hook. Process `tui`.
 - **Desktop** (`apps/desktop/src/main/error-reports.ts`, `shared/error-report.ts`): uncaught
   errors and rejections in the main process and every window, errors a view threw while
   rendering (mechanism `react`: the chat and pairing windows show *Something went wrong* with
   *Try again* instead of going blank), and windows or helpers that crashed (`RendererGone`,
-  `GPUGone`, … with Electron's reason), through `reportError`. A window whose page crashed loads
+  `GPUGone`, … with Electron's reason, the helper's name and its exit code, in hex on Windows:
+  `crashed · network.mojom.NetworkService · exit 0xC0000005`) and system notifications the system failed to show
+  (`NotificationFailed`, `main/notifications.ts`: the step Electron names and its HRESULT,
+  `Toast failed 0x803E0207`, once per run and value), through `reportError`. A toast Windows
+  settings turned off (`0x803E0111`, `0x803E0114`) is a setting, not a fault: it goes out as
+  `notifications_blocked` (once per run and HRESULT) and Settings says Windows notifications are off.
+  A host call that failed reports as `HostError` with its method and status
+  (`sendMessage · status 403`), never its message. A window whose page crashed loads
   it again (`renderer-recovery.ts`), at most twice in a row before it has stayed up a minute, and
   says what came of it (`window_recovery`). Not
   reported: error events that carry no error (the ResizeObserver loop notice), and helpers that
   exited normally or were ended from outside (`clean-exit`, `killed`: logout, shutdown, an update),
-  and a GPU process that couldn't launch (the app goes on with software rendering).
+  a GPU process that couldn't launch (the app goes on with software rendering) or crashed with
+  exit 34 (Chromium starting it again after the graphics driver lost its context), and utility
+  helpers (the network service) that ended after the app began to quit.
   Processes `desktop-main`, `desktop-renderer`. The renderer is built unminified so function
   names stay readable.
 - **iPhone** (`CodyncKit` `CrashReports`): MetricKit's crash diagnostics, delivered on the next
-  launch, straight to PostHog with the version that crashed and the session it ended. Frames are
+  launch, straight to PostHog with the version that crashed and the session it ended. Its hang
+  diagnostics (a main thread that stopped answering, like the folder picker's endless relayout in
+  2.57.2) come as soon as the hang ends and go as type `AppHang`, level `error`, with the stuck
+  thread's frames and `hang_seconds`, in the session they happened in. Frames are
   code addresses with the binaries they ran in (`$debug_images`: each binary's UUID and load
-  address). PostHog symbolicates them with the release's dSYMs, which the *iOS dSYMs* workflow
+  address). A crash whose stack can't be read says why in `stack_problem`
+  (`no callStacks`, `no frames`, `attributed thread has no frames` when another thread stands in, or
+  where decoding stopped, as MetricKit's key names: `unreadable: callStacks.0.callStackRootFrames.0.subFrames: type mismatch`).
+  PostHog symbolicates them with the release's dSYMs, which the *iOS dSYMs* workflow
   uploads from its Xcode Cloud archive after *Submit iOS* (`tools/upload-dsyms.py`, secret
   `POSTHOG_CLI_API_KEY`: a personal API key with *error tracking write* on this project). A frame
   it can't resolve, such as the system's, shows `binary + offset`. Process `ios`. Reading one,
   older versions and fixes: [iPhone crash tracing](../guides/iphone-crash-tracing.md).
 - **Android** (`CrashReports.kt`): an uncaught exception is written down as it happens and sent
-  on the next launch: its type and frames (class, method, file name, line), never the message.
+  on the next launch: its type and frames (class, method, file name, line), never the message. An
+  ANR the system ended the app for since the last launch (Android 11+, `ApplicationExitInfo`) is
+  sent on the next one as type `AppHang`, level `error`, without frames, with the version that hung.
   Process `android`.
 
 What leaves the device: the error's type (`Panic`, `TypeError`, `EXC_BAD_ACCESS`), how it was
 caught, function names, and file names and line numbers inside Codync's code (on the iPhone,
 code addresses and binary UUIDs instead); an absolute path keeps only its file name. Never the
-error's message: only a panic message written as a literal in the code, an Electron crash reason
-or a signal name. Release host builds are stripped, so a
-host panic is its location only.
+error's message: only a panic message or a handled failure's name written as a literal in the
+code, the fixed start of a runtime panic whose rest carries data (`OS can't spawn worker thread`,
+`index out of bounds`) with the number of an OS error at its end (`(os error 1455)`, not its text), an Electron crash reason, helper name and exit code, the failed
+step and HRESULT of a Windows notification, or a signal name. Release host builds are
+stripped, so a host panic is its location only.
 
 Alerts email the owner, from insights on the *Codync users* dashboard (production only): *Any
-crash or error in a day* (`$exception` > 0, checked daily) and *Failed agent turns over 15 in an
-hour* (`turn_finished` with `outcome = failed`, checked hourly; a normal hour has a few). A turn
+crash or error in a day* (`$exception` > 0, checked daily), *Failed agent turns over 15 in an
+hour* (`turn_finished` with `outcome = failed`, checked hourly; a normal hour has a few) and
+*Background work lost by the computer in a day* (`work_finished` with `error` `dispatch`, `lost` or
+`restart` > 0, checked daily: none of these is the user's setup). A turn
 that only needs the user to sign in or install the agent reports `needs_setup` and isn't counted;
 older hosts still report it as `failed` with `error` `sign_in`/`not_installed`. Error
 tracking's own issue alerts (new, reopened, spiking) need a Slack or Discord destination.
@@ -173,7 +238,7 @@ join an iPhone's `computer_paired` to the computer's events on `computer` in SQL
 | New user | First event of any kind in the period. A new computer also sends `host_started` with `first_run`. |
 | Onboarded | Desktop: `onboarding_completed`. Phones: `computer_paired` (or `onboarding_completed` with `via = skipped`, which is not onboarded). Funnels: [analytics events](../reference/analytics-events.md#funnels). |
 | Star rate | `star_prompt_answered` with `starred` ÷ all `star_prompt_answered`, per `ask`. |
-| Ko-fi rate | `kofi_invite_answered` with `opened` ÷ `kofi_invite_shown`, per `app` (the terminal UI sends only `kofi_invite_shown`: its link opens in the terminal). |
+| Ko-fi rate | `kofi_invite_answered` with `opened` ÷ `kofi_invite_shown`, per `app` and `ask` (the terminal UI sends only `kofi_invite_shown`: its link opens in the terminal). |
 | Activated | Sent ≥1 message from a phone (`message_sent`, `client = remote`) within 7 days of first seen. In the first week of data, 4 of 5 such users came back after 24 h and none of the 6 computer-only ones did. |
 | Successful turn rate | `turn_finished` with `outcome = done` ÷ all `turn_finished` with `source = user`, per agent and per `$os`. |
 | Frustration rate | (`turn_stopped` + `session_reset`) ÷ `message_sent`, per `$os`. |

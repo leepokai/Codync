@@ -1,15 +1,15 @@
-import { memo, useEffect, useRef, type CSSProperties } from 'react'
+import { memo, useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { isGroup, type Bot } from '@shared/models'
 import { outsideStatus } from '@shared/work'
 import { dotGrid, dotRadius } from '../lib/dot-grid'
 import { avatarColor, palette, useDark, usePixelRatio, useReduceMotion } from '../lib/theme'
 import { Icon } from './Icon'
 import './avatar.css'
-import { AgentIcon, agentTint } from './AgentIcon'
+import { AgentIcon } from './AgentIcon'
 import { LeadAgentBadge } from './LeadAgentBadge'
 import { CustomIcon } from './CustomIcon'
 
-export type Mood = 'idle' | 'working' | 'needsInput' | 'failed'
+export type Mood = 'idle' | 'working' | 'needsYou' | 'failed'
 
 /** The eight Grok Bot character silhouettes, in a w×h box. */
 export function characterPath(kind: string, w: number, h: number) {
@@ -196,24 +196,20 @@ export function drawCharacter(
   const ly = 0.55
   const lz = Math.cos(yaw) * 0.5 + 0.6 // never fully behind
   const ll = Math.hypot(lx, ly, lz)
-  const mouthCenter = Math.floor(cells / 2)
-  const closedEyeRow = eyeRowsAll[eyeRowsAll.length - 1]!
+  const centerCol = Math.floor(cells / 2)
+  const lowerEyeRow = eyeRowsAll[eyeRowsAll.length - 1]!
+  // Open eyes whose outer corners droop, like a sad face.
+  const isFailedEye = (d: Dot) => eyeColumns.some((col) => (d.col === col && eyeRowsAll.includes(d.row))
+    || (d.row === lowerEyeRow && d.col === col + Math.sign(col - centerCol)))
   for (const d of dots) {
-    // Closed eyes droop away from the nose, like a disappointed face.
-    const isEye = mood === 'failed'
-      ? eyeColumns.some((col) => Math.abs(d.col - col) <= 1
-        && d.row === closedEyeRow - (Math.abs(d.col - mouthCenter) < Math.abs(col - mouthCenter) ? 1 : 0))
-      : eyeCols.includes(d.col) && eyeRows.includes(d.row)
+    const isEye = mood === 'failed' ? isFailedEye(d) : eyeCols.includes(d.col) && eyeRows.includes(d.row)
     if (isEye) continue
-    // A downturned mouth, cut out of the same dot grid as the eyes.
-    const mouthOffset = Math.abs(d.col - mouthCenter)
-    if (mood === 'failed' && mouthOffset <= 1 && d.row === Math.floor(cells * 0.65) + mouthOffset) continue
     const u = (d.x - half) / half
     const v = (half - d.y) / half
     const z = Math.sqrt(Math.max(0.2, 1 - u * u - v * v))
     const nl = Math.hypot(u, v, z)
     let shade = 0.3 + 0.7 * Math.max(0, (u * lx + v * ly + z * lz) / (nl * ll))
-    if (mood === 'needsInput') {
+    if (mood === 'needsYou') {
       const ripple = 0.5 + 0.5 * Math.sin(Math.hypot(u, v) * 9 - t * 5)
       shade *= 0.6 + 0.4 * ripple
     }
@@ -231,11 +227,11 @@ export function drawCharacter(
   }
 }
 
-/** A bot's face, as it stands outside its chat: its items at work and their cards count (iPhone `Bot.mood`). */
+/** A bot's face, as it stands outside its chat: its tasks at work and their cards count (iPhone `Bot.mood`). */
 export function moodOf(bot: Bot, animated = true): Mood {
   if (!animated) return 'idle'
   const status = outsideStatus(bot)
-  return status === 'needsInput' ? 'needsInput' : status === 'working' ? 'working' : 'idle'
+  return status === 'needsYou' ? 'needsYou' : status === 'working' ? 'working' : 'idle'
 }
 
 export function BotAvatar({ bot, size = 40, animated = true }: { bot: Bot; size?: number; animated?: boolean }) {
@@ -245,17 +241,17 @@ export function BotAvatar({ bot, size = 40, animated = true }: { bot: Bot; size?
 }
 
 /**
- * A group chat's face, clustered like iMessage: two bots tucked diagonally, three in a
- * triangle, four in a 2×2 grid; past four the last cell counts the rest.
+ * A group's faces, clustered like iMessage: two tucked diagonally, three in a triangle, four in a 2×2 grid; past four
+ * the last cell counts the rest. `cell` draws one face at a side length.
  */
-export function GroupAvatar({ members, size = 40, animated = true }: { members: Bot[]; size?: number; animated?: boolean }) {
-  const place = (bot: Bot, side: number, corner: CSSProperties) => (
-    <div key={bot.id} className="avatar-slot" style={corner}>
-      <BotAvatar bot={bot} size={side} animated={animated} />
+function AvatarCluster<T>({ items, size, keyOf, cell }: { items: T[]; size: number; keyOf: (item: T, index: number) => string; cell: (item: T, side: number) => ReactNode }) {
+  const place = (index: number, side: number, corner: CSSProperties) => (
+    <div key={keyOf(items[index]!, index)} className="avatar-slot" style={corner}>
+      {cell(items[index]!, side)}
     </div>
   )
   let content
-  switch (members.length) {
+  switch (items.length) {
     case 0:
       content = (
         <div className="avatar-empty">
@@ -264,28 +260,28 @@ export function GroupAvatar({ members, size = 40, animated = true }: { members: 
       )
       break
     case 1:
-      content = <BotAvatar bot={members[0]!} size={size} animated={animated} />
+      content = cell(items[0]!, size)
       break
     case 2:
-      content = [place(members[1]!, size * 0.66, { top: 0, right: 0 }), place(members[0]!, size * 0.66, { bottom: 0, left: 0 })]
+      content = [place(1, size * 0.66, { top: 0, right: 0 }), place(0, size * 0.66, { bottom: 0, left: 0 })]
       break
     case 3:
       content = [
-        place(members[0]!, size * 0.55, { top: 0, left: (size - size * 0.55) / 2 }),
-        place(members[1]!, size * 0.55, { bottom: 0, left: 0 }),
-        place(members[2]!, size * 0.55, { bottom: 0, right: 0 }),
+        place(0, size * 0.55, { top: 0, left: (size - size * 0.55) / 2 }),
+        place(1, size * 0.55, { bottom: 0, left: 0 }),
+        place(2, size * 0.55, { bottom: 0, right: 0 }),
       ]
       break
     default:
       content = [
-        place(members[0]!, size * 0.5, { top: 0, left: 0 }),
-        place(members[1]!, size * 0.5, { top: 0, right: 0 }),
-        place(members[2]!, size * 0.5, { bottom: 0, left: 0 }),
-        members.length === 4 ? (
-          place(members[3]!, size * 0.5, { bottom: 0, right: 0 })
+        place(0, size * 0.5, { top: 0, left: 0 }),
+        place(1, size * 0.5, { top: 0, right: 0 }),
+        place(2, size * 0.5, { bottom: 0, left: 0 }),
+        items.length === 4 ? (
+          place(3, size * 0.5, { bottom: 0, right: 0 })
         ) : (
           <div key="more" className="avatar-more" style={{ width: size * 0.5, height: size * 0.5, fontSize: size * 0.24 }}>
-            +{members.length - 3}
+            +{items.length - 3}
           </div>
         ),
       ]
@@ -293,30 +289,58 @@ export function GroupAvatar({ members, size = 40, animated = true }: { members: 
   return <div aria-hidden className="avatar-frame" style={{ width: size, height: size }}>{content}</div>
 }
 
+/** A group chat's face: its members' characters in a cluster. */
+export function GroupAvatar({ members, size = 40, animated = true }: { members: Bot[]; size?: number; animated?: boolean }) {
+  return <AvatarCluster items={members} size={size} keyOf={(bot) => bot.id} cell={(bot, side) => <BotAvatar bot={bot} size={side} animated={animated} />} />
+}
+
 /** A bot's character, or a group's members (Android `BotAvatar`). */
 export function BotOrGroupAvatar({ bot, members = [], size = 44, animated = true }: { bot: Bot; members?: Bot[]; size?: number; animated?: boolean }) {
   return isGroup(bot) && !bot.customIcon ? <GroupAvatar members={members} size={size} animated={animated} /> : <BotAvatar bot={bot} size={size} animated={animated} />
 }
 
-/** Avatar with the roster status dot: filled = unread, amber = needs you. A group shows its members; `agent`
- * (a registry id) puts the agent's logo in the bottom-left corner. */
-export function AvatarWithStatus({ bot, members = [], size = 44, agent = null }: { bot: Bot; members?: Bot[]; size?: number; agent?: string | null }) {
+/** What a roster avatar shows as its face: the bot's character (a group's members), that with its agent's logo in the
+ * corner, the agent's picture alone, or a group's members as their agents' pictures (registry ids). */
+export type AvatarFace =
+  | { kind: 'character' }
+  | { kind: 'badge'; registry: string }
+  | { kind: 'picture'; registry: string }
+  | { kind: 'groupPictures'; registries: string[] }
+
+const characterFace: AvatarFace = { kind: 'character' }
+
+/** Avatar with the needs-you badge (the row's notification dot says what is unread), around its `face`. */
+export function AvatarWithStatus({ bot, members = [], size = 44, face = characterFace }: { bot: Bot; members?: Bot[]; size?: number; face?: AvatarFace }) {
   return (
     <div className={`avatar-frame ${bot.lead ? 'lead-avatar' : ''}`} style={{ width: size, height: size }}>
-      <BotOrGroupAvatar bot={bot} members={members} size={size} />
-      {agent ? (
+      {face.kind === 'picture' ? (
+        <AgentIcon registry={face.registry} size={size} />
+      ) : face.kind === 'groupPictures' ? (
+        <AvatarCluster items={face.registries} size={size} keyOf={(_, index) => String(index)} cell={(registry, side) => <AgentIcon registry={registry} size={side} />} />
+      ) : (
+        <BotOrGroupAvatar bot={bot} members={members} size={size} />
+      )}
+      {face.kind === 'badge' ? (
         <span className="avatar-agent" style={{ width: size * 0.4, height: size * 0.4 }}>
-          <AgentIcon registry={agent} size={size * 0.28} color={agentTint(agent)} />
+          <AgentIcon registry={face.registry} size={size * 0.28} />
         </span>
       ) : null}
       {bot.lead ? <LeadAgentBadge size={Math.max(12, size * 0.34)} /> : null}
-      {outsideStatus(bot) === 'needsInput' ? (
+      {outsideStatus(bot) === 'needsYou' ? (
         <div className="avatar-badge needs-you" style={{ width: size * 0.36, height: size * 0.36 }}>
           <Icon name="exclamationmark" size={size * 0.2} weight="black" scaled={false} />
         </div>
-      ) : bot.unread > 0 ? (
-        <div className="avatar-badge unread" style={{ width: size * 0.28, height: size * 0.28 }} />
       ) : null}
     </div>
+  )
+}
+
+/** Where a bot's face would be, for a thread without a bot: an empty dashed ring the size of an avatar. */
+export function NoBotAvatar({ size = 40 }: { size?: number }) {
+  // The system's empty-person mark: a conversation with no one's bot in it, only the agent.
+  return (
+    <span aria-hidden className="no-bot-avatar" style={{ width: size, height: size }}>
+      <Icon name="app.dashed" size={size} color="var(--secondary)" />
+    </span>
   )
 }

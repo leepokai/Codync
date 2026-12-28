@@ -2,6 +2,8 @@
 import json
 import sys
 
+from prompt_tags import check, unwrap
+
 effort = "medium"
 model = "default"
 
@@ -33,7 +35,7 @@ for line in sys.stdin:
         effort = params["value"]
         result = options()
     elif method == "session/prompt":
-        text = " ".join(b.get("text", "") for b in params.get("prompt", []))
+        text = unwrap(check(" ".join(b.get("text", "") for b in params.get("prompt", []))))
         send({"method": "session/update", "params": {"sessionId": "s1", "update": {
             "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"{model} {effort} · {text}"}}}})
         result = {"stopReason": "end_turn"}

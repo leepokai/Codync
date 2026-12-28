@@ -41,9 +41,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AppearancePreferences.initialize(applicationContext)
         ThinkingDetails.initialize(applicationContext)
+        RoutineRuns.initialize(applicationContext)
         NativeAccounts.initialize(this)
         Analytics.start(applicationContext)
-        WhatsNew.start(applicationContext)
+        PostQuantumTls.reportOnce { Analytics.capture(AnalyticsEvent.PostQuantumTlsUnavailable(it)) }
+        // Launch arguments for e2e flows (the iPhone's launch arguments), read only in debug builds: the activity is
+        // exported, so another app could otherwise set them.
+        val testing = BuildConfig.DEBUG
+        if (testing) intent.getStringExtra("appLanguage")?.let(AppLanguageStore::launch)
+        if (testing) intent.getStringExtra("cameraStandIn")?.let(CameraStandIn::launch)
+        WhatsNew.start(applicationContext, if (testing) intent.getStringExtra("whatsNewSeen") else null)
         // Clerk's session, not the UI's copy of it: right as sign-in and sign-out happen.
         Analytics.userId = NativeAccounts::activeUserId
         NotificationDisplay.channels(this)
@@ -95,6 +102,7 @@ class MainActivity : ComponentActivity() {
                             isAppearanceLightNavigationBars = !darkBars
                         }
                     }
+                    ReviewInvitationEffect()
                     var launching by remember { mutableStateOf(true) }
                     CodyncTheme(dark = dark) { OverlayRoot { CodyncApp(state, computers, accounts, launching)
                         // Held while sign-in restores too: signed out, the app is only the welcome.
@@ -151,7 +159,15 @@ class MainActivity : ComponentActivity() {
             accounts.pair(uri.toString(), PairedVia.Link)
         }
         // Retain the scoped, non-secret destination for Activity/process restoration.
-        if (uri.scheme == BuildConfig.URL_SCHEME && uri.host in setOf("bot", "usage")) accounts.openLink(uri)
+        if (uri.scheme == BuildConfig.URL_SCHEME && uri.host in setOf("bot", "usage")) {
+            val workflowId = intent.getStringExtra(NotificationDisplay.WORKFLOW_ID) ?: uri.getQueryParameter("workflow")
+            val runId = intent.getStringExtra(NotificationDisplay.RUN_ID) ?: uri.getQueryParameter("run")
+            val stepId = intent.getStringExtra(NotificationDisplay.STEP_ID) ?: uri.getQueryParameter("step")
+            val threadId = intent.getStringExtra(NotificationDisplay.THREAD_ID) ?: uri.getQueryParameter("thread")
+            if (uri.host == "bot" && !workflowId.isNullOrBlank()) accounts.openWorkflowLink(uri, workflowId, runId, stepId)
+            else if (uri.host == "bot" && !threadId.isNullOrBlank()) accounts.openThreadLink(uri, threadId)
+            else accounts.openLink(uri)
+        }
         if (uri.scheme == BuildConfig.URL_SCHEME && uri.host == "oauth") { intent.data = null; accounts.finishConnectorSignIn(uri) }
         if (uri.scheme == BuildConfig.URL_SCHEME && uri.host == "screen") { intent.data = null; accounts.openScreenLink() }
         if (uri.scheme == BuildConfig.URL_SCHEME && uri.host == "computers") { intent.data = null; accounts.openPage(LinkPage.Computers) }

@@ -2,17 +2,21 @@ package com.codync.android
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import com.codync.android.core.*
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -62,6 +66,40 @@ class AttachmentFiles(private val context: Context, private val directory: File)
         } catch (error: Throwable) { destination.delete(); throw error }
     }
 
+    /**
+     * A camera card's [shot] as an attachment named [name] (iOS `OutgoingFile.cameraPhoto`): upright (its EXIF turn applied),
+     * at most about 4096 pixels on its long side and JPEG, as a converted HEIC is. The shot itself is left for the caller.
+     * Cancelled meanwhile (the card closed), the converted file is deleted again: the return to the caller throws.
+     */
+    suspend fun importPhoto(shot: File, name: String): OutgoingFile {
+        var made: OutgoingFile? = null
+        try {
+            return withContext(Dispatchers.IO) { convertPhoto(shot, name).also { made = it } }
+        } catch (error: CancellationException) {
+            made?.let(::discard)
+            throw error
+        }
+    }
+
+    private fun convertPhoto(shot: File, name: String): OutgoingFile {
+        check(outgoing.mkdirs() || outgoing.isDirectory)
+        val used = outgoing.listFiles().orEmpty().sumOf { it.length() }
+        require(outgoing.listFiles().orEmpty().size < 200 && used < 512L * 1024 * 1024) {
+            "Attachment storage is full. Send or remove older files first."
+        }
+        val bitmap = thumbnail(shot, 4096)
+        val destination = File(outgoing, UUID.randomUUID().toString())
+        return try {
+            destination.outputStream().use { target -> check(bitmap.compress(Bitmap.CompressFormat.JPEG, 85, target)); target.fd.sync() }
+            if (destination.length() > MAX_FILE_BYTES) throw PhotoTooLarge()
+            OutgoingFile(destination.path, cleanName(name), destination.length())
+        } catch (error: Throwable) { destination.delete(); throw error }
+        finally { bitmap.recycle() }
+    }
+
+    /** A camera shot past the 100 MiB attachment limit. */
+    class PhotoTooLarge : IllegalArgumentException("The photo is larger than 100 MB.")
+
     fun discard(file: OutgoingFile) {
         if (inOutgoing(directory, file.path)) File(file.path).delete()
     }
@@ -95,6 +133,9 @@ class AttachmentFiles(private val context: Context, private val directory: File)
         return File(root, UUID.randomUUID().toString())
     }
 
+    /** A new folder for one file being previewed, deleted when its preview closes (and at app start). */
+    fun previewFolder(): File = File(previewRoot(context).apply { mkdirs() }, UUID.randomUUID().toString())
+
     /**
      * Picture [source] itself as a clip (iOS `UIPasteboard` image): a copy named [name] in a `shareFolder`, as a
      * `content://` link the app that pastes reads through the FileProvider. The clipboard grants it that read once
@@ -111,15 +152,41 @@ class AttachmentFiles(private val context: Context, private val directory: File)
 
     private fun uri(shared: File) = FileProvider.getUriForFile(context, context.packageName + ".files", shared)
 
+    /**
+     * A copy of [source] named [name] in the phone's Downloads/Codync, through MediaStore (no storage permission from
+     * Android 10, the app's minimum); a name already there gets a number. Blocking: call it off the main thread.
+     */
+    fun saveToDownloads(source: File, name: String) {
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, cleanName(name))
+            put(MediaStore.Downloads.MIME_TYPE, mimeType(name))
+            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Codync")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val target = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)) { "Downloads refused the file." }
+        try {
+            checkNotNull(resolver.openOutputStream(target)) { "Couldn't open the file in Downloads." }.use { output ->
+                source.inputStream().use { it.copyTo(output) }
+            }
+            resolver.update(target, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+        } catch (error: Exception) {
+            resolver.delete(target, null, null)
+            throw error
+        }
+    }
+
     /** The system share sheet for a file in a `shareFolder`. */
     fun open(shared: File, name: String) {
         val uri = uri(shared)
-        val type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(shared.extension.lowercase()) ?: "application/octet-stream"
+        val type = mimeType(shared.name)
         val intent = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(Intent.createChooser(intent, "Share $name").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     companion object {
+        fun previewRoot(context: Context) = File(context.cacheDir, "file-previews")
+
         /** Where account folder [directory] keeps the files its drafts and queued messages send. */
         fun outgoingFolder(directory: File) = File(directory, "outgoing")
         fun inOutgoing(directory: File, path: String) = File(path).canonicalFile.parentFile == outgoingFolder(directory).canonicalFile
@@ -140,6 +207,10 @@ class AttachmentFiles(private val context: Context, private val directory: File)
             }
             return (name?.takeIf { it.isNotBlank() } ?: "file") to size
         }
+
+        /** The MIME type [name]'s extension names; `application/octet-stream` when it names none. */
+        fun mimeType(name: String): String =
+            android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
 
         fun cleanName(value: String): String {
             val name = value.substringAfterLast('/').substringAfterLast('\\').trim().trimStart('.').filter { !it.isISOControl() }

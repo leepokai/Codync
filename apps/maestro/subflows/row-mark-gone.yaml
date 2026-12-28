@@ -1,0 +1,18 @@
+# No list row tagged ${ID} whose title matches ${TITLE} is on screen (the other side of row-mark.yaml).
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertNotVisible:
+          id: "${ID}"
+          text: ".*${TITLE}.*"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertNotVisible:
+          id: "${ID}"
+          containsDescendants:
+            - text: ".*${TITLE}.*"

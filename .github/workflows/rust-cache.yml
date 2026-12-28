@@ -1,28 +1,96 @@
 name: Rust cache
 
-# Saves on main the Rust cache the desktop release's macOS job restores. A run can only read caches
-# saved on its own ref or on main, so the caches PR and tag runs save never reach the next run, and
-# without this one each release builds the host's dependencies from scratch (about 5 minutes).
+# Saves the Rust caches other workflows only restore. A run can read caches saved on its own ref, its
+# PR's base branch or main, so a cache a PR saves never reaches the next PR, and with every PR saving
+# its own the repository's 10 GB filled up and each PR started from scratch.
+# - On main: the desktop release's macOS job (release-desktop.yml), which tag runs read; without it
+#   each release builds the host's dependencies from scratch (about 5 minutes).
+# - On dev, which PRs into dev read: the host tests (host.yml, Linux and Windows) and the Linux and Windows
+#   desktop e2e host (desktop-e2e-platform.yml), about 4 to 9 minutes each on a cold cache
+#   (Windows' about 20). The host tests' cache is saved on
+#   main too, macOS included, for release PRs into main (the nightly desktop e2e run saves its macOS host there).
+# rust-cache keys a cache on Cargo.lock, the Cargo.toml files and the toolchain, and saves nothing when
+# that key already exists, so it saves again only when one of them changes or after GitHub evicted the
+# cache (7 days unread); by hand after an eviction: `gh workflow run rust-cache.yml --ref dev` (or
+# `--ref main`).
 on:
   push:
-    branches: [main]
-    paths: ["host/Cargo.lock", "host/rust-toolchain.toml", ".github/workflows/rust-cache.yml"]
+    branches: [main, dev]
+    paths:
+      - host/Cargo.lock
+      - host/**/Cargo.toml
+      - host/rust-toolchain.toml
+      - .github/workflows/rust-cache.yml
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   desktop-macos:
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-26
     defaults:
       run:
         working-directory: host
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install Rust (rust-toolchain.toml)
         run: rustup toolchain install
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
           shared-key: desktop-macos
       # The same targets and profile as tools/native-host.mjs builds for the release.
       - run: cargo build --release --target aarch64-apple-darwin --target x86_64-apple-darwin
+
+  # The same build steps as host.yml's `test` job, without running anything.
+  host-test:
+    strategy:
+      # One OS failing still saves the others.
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.ref == 'refs/heads/main' && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: host
+          shared-key: host-test
+      - run: cargo clippy --workspace --all-targets
+      - run: cargo test --workspace --no-run
+
+  # The host desktop-e2e-platform.yml builds for its sandbox, on Linux and Windows (the OSes a PR into dev runs it on).
+  desktop-e2e-host:
+    if: github.ref == 'refs/heads/dev'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust (rust-toolchain.toml)
+        working-directory: host
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: host
+          shared-key: desktop-e2e-host
+      - run: tools/ci-desktop-host.sh

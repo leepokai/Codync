@@ -66,23 +66,35 @@ enum class Edge { Top, Bottom }
 /**
  * iOS 26's soft scroll edge under a bar: content passing beneath blurs and washes into [ground]
  * (the stage's), strongest at the screen's edge, so the bar stays legible over it. Chrome of a
- * `GlassStage`, like the bar it sits under.
+ * `GlassStage`, like the bar it sits under. It is whole over the first [solid] of its height (the bar's side), then
+ * eases out along a smoothstep to nothing (the desktop's `.scroll-edge`): a linear ramp shows a band where it ends.
  */
-@Composable fun ScrollEdge(edge: Edge, height: Dp, modifier: Modifier = Modifier, ground: Color = Palette.background) {
+@Composable fun ScrollEdge(edge: Edge, height: Dp, modifier: Modifier = Modifier, ground: Color = Palette.background,
+    solid: Float = 0.6f) {
     val backdrop = LocalBackdrop.current
     val top = edge == Edge.Top
+    val scrim = remember(solid, top) { edgeScrim(solid, top) }
     Box(modifier.fillMaxWidth().height(height)
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
             // The blur and the wash both fade out toward the content.
-            drawRect(Brush.verticalGradient(*if (top) arrayOf(0f to Color.Black, 0.8f to Color.Black, 1f to Color.Transparent)
-                else arrayOf(0f to Color.Transparent, 0.2f to Color.Black, 1f to Color.Black)), blendMode = BlendMode.DstIn)
+            drawRect(scrim, blendMode = BlendMode.DstIn)
         }
         .drawPlainBackdrop(backdrop, shape = { RoundedRectangle(0.dp) }, effects = { blur(10.dp.toPx()) }, onDrawSurface = {
             val wash = listOf(ground.copy(alpha = 0.85f), ground.copy(alpha = 0.45f))
             drawRect(Brush.verticalGradient(if (top) wash else wash.reversed()))
         }))
+}
+
+/** A mask whole from the bar's side to [solid], then a smoothstep (flat at both ends) down to none at the far edge. */
+private fun edgeScrim(solid: Float, top: Boolean): Brush {
+    val fromBar = (0..10).map { step ->
+        val t = step / 10f
+        solid + (1f - solid) * t to Color.Black.copy(alpha = 1f - t * t * (3f - 2f * t))
+    }
+    val stops = if (top) fromBar else fromBar.map { (at, color) -> 1f - at to color }.reversed()
+    return Brush.verticalGradient(*stops.toTypedArray())
 }
 
 /**
@@ -94,8 +106,8 @@ enum class Edge { Top, Bottom }
     GlassStage(modifier, ground = ground, chrome = {
         val top by animateFloatAsState(if (state.canScrollBackward) 1f else 0f, Motion.fade(), label = "Top edge")
         val bottom by animateFloatAsState(if (state.canScrollForward) 1f else 0f, Motion.fade(), label = "Bottom edge")
-        ScrollEdge(Edge.Top, 32.dp, Modifier.graphicsLayer { alpha = top }, ground)
-        ScrollEdge(Edge.Bottom, 32.dp, Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = bottom }, ground)
+        ScrollEdge(Edge.Top, 48.dp, Modifier.graphicsLayer { alpha = top }, ground, solid = 0f)
+        ScrollEdge(Edge.Bottom, 48.dp, Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = bottom }, ground, solid = 0f)
     }) { list() }
 }
 

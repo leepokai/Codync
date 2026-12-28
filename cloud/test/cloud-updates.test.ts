@@ -22,7 +22,8 @@ async function withPhone(app: string) {
 describe("app versions", () => {
   it("keeps each device's version and shows which provider runs a cloud computer", async () => {
     const { listed, device } = await withPhone("ios/2.26.0; minHost=2.25.0");
-    expect(listed.body.computers[0].cloud).toEqual({ provider: "boat", providerName: "Boat", region: "EU", state: "starting" });
+    // Its host is connected, so it booted.
+    expect(listed.body.computers[0].cloud).toEqual({ provider: "boat", providerName: "Boat", region: "EU", state: "running" });
     const row = await env.DB.prepare("SELECT app_version, min_host FROM devices WHERE sign_pub = ?").bind(ref.b64url(device.pub)).first();
     expect(row).toEqual({ app_version: "2.26.0", min_host: "2.25.0" });
   });
@@ -92,6 +93,16 @@ describe("cloud host updates", () => {
     const res = await call("POST", "/v1/host/sleep", { key: host.sign, body: { wakeAt: null } });
     expect(res.body).toEqual({ update: { version: "2.25.0", force: false } });
     expect(calls(fetch)).not.toContain("POST https://boat.dev/api/v1/sandboxes/bx_test/stop");
+  });
+
+  it("puts a computer to sleep when its host declines the release it couldn't install", async () => {
+    const { host } = await withPhone("ios/2.22.0; minHost=2.20.0");
+    await env.DB.prepare("INSERT OR REPLACE INTO host_releases(version, min_app) VALUES (?, ?)").bind("2.25.0", "2.21.0").run();
+    const fetch = boat("archiving");
+    const declined = await call("POST", "/v1/host/sleep", { key: host.sign, body: { wakeAt: null, declineUpdate: "2.25.0" } });
+    expect(declined.status).toBe(200);
+    expect(declined.body).toEqual({});
+    expect(calls(fetch)).toContain("POST https://boat.dev/api/v1/sandboxes/bx_test/stop");
   });
 
   it("keeps each release its channel marks latest, with its MIN_APP, and drops any above it", async () => {

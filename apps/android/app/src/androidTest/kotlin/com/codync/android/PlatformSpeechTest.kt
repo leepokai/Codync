@@ -22,6 +22,7 @@ class PlatformSpeechTest {
                 val audio = pcm + ByteArray(Pcm.RATE * 2 * 2)
                 for (start in audio.indices step 3_200) {
                     frames(audio.copyOfRange(start, minOf(start + 3_200, audio.size)), 0.5f)
+                    // sleep-ok: paces the audio frames at real time, as a microphone delivers them.
                     delay(100)
                 }
             }

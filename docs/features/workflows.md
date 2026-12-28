@@ -20,6 +20,8 @@ An agent step is a turn on that bot, in its own session slot `workflow-{stepId}`
 
 An approval step waits until someone accepts or rejects it. Rejecting stops the run. An output step either posts a notice into a bot's chat or sends a done notification. The notification's `userInfo` carries the workflow, run and step ids.
 
+The computer admits six agent steps at once by default. Local `workflowSettings` reads `stepsAtOnce`, and `setWorkflowStepsAtOnce` accepts an integer from 1 through 16. The host rebuilds the queue from running steps on restart. Runs take turns, skipping busy workflow actors. Approval steps and timers use no place. An agent waiting for a permission card can let another agent start. Lowering the limit leaves work in progress alone. This setting is independent of a bot's thread limit.
+
 Each script run keeps one `codync-host workflow-script` child. The parent allows two seconds per slice of JavaScript. Time waiting for people and agents is separate. After ten idle minutes the host releases the child. On the next answer, or on restart, it reconstructs the script from recorded calls and results in settlement order. A mismatch stops the run. The child caps its address space, and Boa limits recursion and stack depth. Each pipeline item advances independently. Results retain input order. An agent failure gives `null` unless the call specifies `required: true`. The slice deadline applies to loops and regular expressions too. The host's `match()` is the linear matcher. The replay does not hold the workflow gate.
 
 ## Where a definition lives

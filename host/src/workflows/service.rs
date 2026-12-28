@@ -19,6 +19,7 @@ use tokio::sync::watch;
 
 pub struct Workflows {
     pub(super) children: super::script_live::Pool,
+    pub(super) slots: Mutex<super::slots::Queue>,
     gate: Mutex<()>,
     /// Runs whose script replay is in progress. A second replay waits, then runs.
     replaying: Mutex<HashSet<String>>,
@@ -32,6 +33,7 @@ impl Default for Workflows {
     fn default() -> Self {
         Self {
             children: super::script_live::Pool::default(),
+            slots: Mutex::default(),
             gate: Mutex::new(()),
             replaying: Mutex::new(HashSet::new()),
             dispatch_failures: Mutex::new(HashSet::new()),
@@ -339,6 +341,7 @@ fn stop_locked(hub: &Hub, run_id: &str) -> Result<()> {
         Ok(rows)
     })?;
     for (bot, step) in agents {
+        super::slots::release(hub, &step);
         let _ = hub.send_cmd(&bot, crate::agent::bot::Cmd::WorkflowStop { step_id: step });
     }
     let effects = run::advance(hub, run_id)?;
@@ -359,6 +362,12 @@ pub fn start(hub: &Arc<Hub>) {
         loop {
             tick.tick().await;
             running.workflows.children.expire();
+            {
+                let _gate = running.workflows.enter();
+                if let Err(error) = super::slots::dispatch(&running) {
+                    tracing::warn!(error = format!("{error:#}"), "couldn't dispatch workflow steps");
+                }
+            }
             if let Err(error) = super::script_journal::wake_runs(&running) {
                 tracing::warn!(error = format!("{error:#}"), "workflow recovery");
             }
@@ -453,7 +462,11 @@ fn recover(hub: &Arc<Hub>) -> Result<()> {
     };
     for run_id in scripts {
         super::script_run::replay(hub, &run_id)?;
-        for again in resume_open(hub, Some(&run_id), &[])? {
+        let resumed = {
+            let _gate = hub.workflows.enter();
+            resume_open(hub, Some(&run_id), &[])?
+        };
+        for again in resumed {
             super::script_run::replay(hub, &again)?;
         }
     }
@@ -464,7 +477,7 @@ fn recover(hub: &Arc<Hub>) -> Result<()> {
 fn resume_open(hub: &Hub, run_id: Option<&str>, started: &[(String, String)]) -> Result<Vec<String>> {
     let open = hub.store.with_immediate(|tx| {
         let mut st = tx.prepare(
-            "SELECT id, COALESCE(bot_id, ''), started_at FROM workflow_steps WHERE run_id IS ?1 AND kind = 'agent' AND status = 'running'",
+            "SELECT id, COALESCE(bot_id, ''), started_at FROM workflow_steps WHERE run_id IS ?1 AND kind = 'agent' AND status = 'running' ORDER BY rowid",
         )?;
         let rows = st
             .query_map([run_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<i64>>(2)?)))?
@@ -472,6 +485,7 @@ fn resume_open(hub: &Hub, run_id: Option<&str>, started: &[(String, String)]) ->
         Ok(rows)
     })?;
     let mut replay = Vec::new();
+    let mut resume = Vec::new();
     for (step, bot, began) in open {
         if bot.is_empty() || started.iter().any(|(_, id)| id == &step) {
             continue;
@@ -484,10 +498,11 @@ fn resume_open(hub: &Hub, run_id: Option<&str>, started: &[(String, String)]) ->
             {
                 replay.push(run_id);
             }
-        } else if let Err(error) = hub.send_cmd(&bot, crate::agent::bot::Cmd::WorkflowStep { step_id: step }) {
-            tracing::warn!(error = format!("{error:#}"), "couldn't resume a workflow step");
+        } else {
+            resume.push((bot, step));
         }
     }
+    super::slots::enqueue(hub, &resume)?;
     Ok(replay)
 }
 

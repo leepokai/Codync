@@ -628,3 +628,43 @@ return "complete";"#;
     let failed = wait_status(&host, id, "failed").await;
     assert_eq!(failed["run"]["error"], "Choose a bot for this step");
 }
+
+#[tokio::test]
+async fn a_computer_limit_holds_a_second_run_until_the_first_stops() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    assert_eq!(host.call("workflowSettings", json!({})).await["stepsAtOnce"], 6);
+    host.call("setWorkflowStepsAtOnce", json!({"stepsAtOnce":1})).await;
+    host.restart(|_| {}).await;
+    assert_eq!(host.call("workflowSettings", json!({})).await["stepsAtOnce"], 1);
+    let mut runs = vec![];
+    for name in ["first", "next"] {
+        let bot = json!({"name":name,"backend":"custom","command":common::fixture_command("relay_agent.py",name),
+            "connectors":[],"notify":false});
+        let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+        if name == "first" {
+            std::fs::write(host.workspace(&bot).join("first.stuck"), "").unwrap();
+        }
+        let script = r#"export const meta = { name: "Limit" }
+return await agent("Read", { bot:"BOT" });"#;
+        let made = host.call("createWorkflow", json!({"title":name,"script":script.replace("BOT",&bot)})).await;
+        let run = host.call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":name})).await;
+        let id = run["run"]["id"].as_str().unwrap().to_owned();
+        if name == "first" {
+            common::eventually("the first agent receives its prompt", Duration::from_secs(20), async || {
+                host.log(&bot, "first.jsonl").iter().any(|v| v["method"] == "session/prompt")
+            })
+            .await;
+        } else {
+            let detail = host.call("workflowRun", json!({"runId":id})).await;
+            assert_eq!(detail["run"]["status"], "running");
+            assert!(detail["run"]["steps"][0]["startedAt"].is_null());
+        }
+        runs.push(id);
+    }
+    host.call("stopWorkflowRun", json!({"runId":runs[0]})).await;
+    let done = wait_done(&host, &runs[1]).await;
+    assert_eq!(done["run"]["output"], "next answered", "{done}");
+}

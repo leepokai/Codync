@@ -1003,15 +1003,13 @@ pub fn dispatch_pushes(hub: &Hub, effects: &Effects) {
 }
 
 pub fn dispatch_agents(hub: &Hub, effects: &Effects) {
-    for (bot, step) in &effects.agents {
-        if let Err(error) = hub.send_cmd(bot, crate::agent::bot::Cmd::WorkflowStep { step_id: step.clone() }) {
-            tracing::warn!(bot, step, error = format!("{error:#}"), "couldn't start a workflow step");
-            let _ = fail_step(hub, step, "Choose a bot for this step");
-        }
+    if let Err(error) = super::slots::enqueue(hub, &effects.agents) {
+        tracing::warn!(error = format!("{error:#}"), "couldn't queue workflow steps");
     }
 }
 
 pub fn fail_step(hub: &Hub, step: &str, error: &str) -> Result<()> {
+    super::slots::release(hub, step);
     let now = now_ms();
     let run: Option<String> = hub.store.with_immediate(|tx| {
         tx.execute("UPDATE workflow_steps SET status = 'failed', error = ?2, ended_at = ?3, updated_at = ?3 WHERE id = ?1 AND status = 'running'", params![step, error, now])?;
@@ -1213,6 +1211,7 @@ pub fn stop_one(hub: &Hub, step_id: &str) -> Result<()> {
         }
         return Ok(());
     }
+    super::slots::release(hub, step_id);
     if row.kind == "agent"
         && row.status == StepStatus::Running
         && let Some(bot) = &row.bot

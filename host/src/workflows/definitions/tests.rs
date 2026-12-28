@@ -395,7 +395,7 @@ fn losing_a_project_does_not_prevent_removal_or_other_file_cleanup() {
     store::remove(&db, &other).unwrap();
     assert!(!home.folder().join(format!("{other}.js")).exists());
     store::remove(&db, &linked).unwrap();
-    assert!(store::list(&db).unwrap().is_empty());
+    assert_eq!(store::list(&db).unwrap(), Vec::<serde_json::Value>::new());
     assert!(moved.join("workflows").join(format!("{linked}.js")).is_file());
     db.with_immediate(|tx| {
         for table in

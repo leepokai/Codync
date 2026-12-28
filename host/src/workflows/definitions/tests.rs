@@ -375,3 +375,35 @@ fn a_project_link_cannot_redirect_the_move_through_a_symlink() {
     assert!(home.folder().join(format!("{id}.js")).exists());
     assert!(!other.folder().exists());
 }
+
+#[test]
+fn losing_a_project_does_not_prevent_removal_or_other_file_cleanup() {
+    let home = Home::new();
+    let project = Home::new();
+    let db = home.open();
+    let root = register_project(&db, &project);
+    let linked = store::create(&db, "Linked", None, None, None).unwrap();
+    super::location::transfer(&db, &linked, 1, Some(&root)).unwrap();
+    let moved = project.0.join("offline");
+    fs::rename(project.0.join(".codync"), &moved).unwrap();
+    db.with_immediate(|tx| {
+        tx.execute("INSERT INTO workflow_published VALUES(?1)", [&linked])?;
+        Ok(())
+    })
+    .unwrap();
+    let other = store::create(&db, "Other", None, None, None).unwrap();
+    store::remove(&db, &other).unwrap();
+    assert!(!home.folder().join(format!("{other}.js")).exists());
+    store::remove(&db, &linked).unwrap();
+    assert!(store::list(&db).unwrap().is_empty());
+    assert!(moved.join("workflows").join(format!("{linked}.js")).is_file());
+    db.with_immediate(|tx| {
+        for table in
+            ["workflow_projects", "workflow_files", "workflow_published", "workflow_retired", "workflow_transfers"]
+        {
+            assert!(!tx.prepare(&format!("SELECT 1 FROM {table} WHERE workflow_id=?1"))?.exists([&linked])?);
+        }
+        Ok(())
+    })
+    .unwrap();
+}

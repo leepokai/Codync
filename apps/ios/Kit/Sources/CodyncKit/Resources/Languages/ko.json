@@ -296,6 +296,8 @@
   "Show Live Activities": "실시간 활동 표시",
   "Show Substitutions": "대체 항목 보기",
   "Show in Dock": "Dock에 표시",
+  "Show in menu bar": "메뉴 막대에 표시",
+  "Hidden, Codync keeps running. Open the app again to see its window.": "숨겨도 Codync는 계속 실행됩니다. 앱을 다시 열면 창이 나타납니다.",
   "Show in Dynamic Island": "Dynamic Island에 표시",
   "Sign in to reach your computers from anywhere": "어디에서나 컴퓨터에 접속하려면 로그인하세요.",
   "Sign in to see the computers in your account.": "계정에 있는 컴퓨터를 보려면 로그인하세요.",

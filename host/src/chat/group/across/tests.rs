@@ -183,6 +183,18 @@ async fn a_turn_is_asked_once_at_the_stricter_level_and_keeps_the_groups_words_o
 }
 
 #[tokio::test]
+async fn a_turn_asked_at_a_looser_level_is_held_to_this_computers_rule() {
+    let desk = Desk::in_group().await;
+    let rule = |access| [Rule::new(access, "*@laptop", "*").unwrap()];
+    crate::access::set_network(&desk.hub.store, "home", &rule(Access::Ask)).unwrap();
+    desk.turn("t1", Access::Allow).await.unwrap();
+    let page = conversation::get(&desk.hub.store, &desk.question("t1").page).unwrap();
+    assert_eq!(conversation::level(&desk.hub, &page, "r"), Access::Ask);
+    crate::access::set_network(&desk.hub.store, "home", &rule(Access::Allow)).unwrap();
+    assert_eq!(conversation::level(&desk.hub, &page, "r"), Access::Allow, "only the rule held it");
+}
+
+#[tokio::test]
 async fn an_answer_goes_back_with_the_level_of_what_was_read_for_it() {
     let desk = Desk::in_group().await;
     desk.turn("t1", Access::Allow).await.unwrap();

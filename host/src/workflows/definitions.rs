@@ -150,6 +150,7 @@ pub(super) fn read(tx: &Transaction<'_>, id: &str) -> Result<Definition> {
     Definition::decode(std::str::from_utf8(&raw)?, source)
 }
 
+#[cfg_attr(not(unix), expect(clippy::unnecessary_wraps, reason = "only Unix flushes directory entries"))]
 fn sync(dir: &Dir) -> Result<()> {
     #[cfg(unix)]
     dir.open(".")?.sync_all()?;

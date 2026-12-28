@@ -8,6 +8,12 @@ use rusqlite::{Transaction, params};
 use sha2::{Digest, Sha256};
 
 pub(crate) const TABLES: &str = "
+CREATE TABLE IF NOT EXISTS workflow_run_workers(run_id TEXT PRIMARY KEY,plan TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS workflow_workers(step_id TEXT PRIMARY KEY,request TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS workflow_worker_cleanup AFTER DELETE ON workflow_steps
+BEGIN DELETE FROM workflow_workers WHERE step_id=OLD.id; END;
+CREATE TRIGGER IF NOT EXISTS workflow_worker_plan_cleanup AFTER DELETE ON workflow_runs
+BEGIN DELETE FROM workflow_run_workers WHERE run_id=OLD.id; END;
 CREATE TABLE IF NOT EXISTS workflow_timers(
  id TEXT PRIMARY KEY,run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
  call INTEGER NOT NULL,due INTEGER NOT NULL,status TEXT NOT NULL,UNIQUE(run_id,call));

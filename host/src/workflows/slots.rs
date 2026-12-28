@@ -149,7 +149,9 @@ pub(super) fn dispatch(hub: &Hub) -> Result<()> {
     let max = limit(&hub.store)?;
     let steps = hub.workflows.slots.locked().take(max, |bot| hub.runtime(bot).status == BotStatus::NeedsYou);
     for (bot, step) in steps {
-        if let Err(error) = hub.send_cmd(&bot, crate::agent::bot::Cmd::WorkflowStep { step_id: step.clone() }) {
+        if let Err(error) = super::worker::prepare(hub, &bot, &step)
+            .and_then(|()| hub.send_cmd(&bot, crate::agent::bot::Cmd::WorkflowStep { step_id: step.clone() }))
+        {
             tracing::warn!(bot, step, error = format!("{error:#}"), "couldn't start a workflow step");
             super::run::fail_step(hub, &step, "Choose a bot for this step")?;
         }

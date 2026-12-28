@@ -100,8 +100,8 @@ fn replay_child(hub: &Hub, run_id: &str) -> Result<ReplayBody> {
     let script = rewrite(&row.script)?;
     let interpreted = script_live::advance(hub, run_id, script, row.payload, history).and_then(|host| {
         if host.fresh.iter().any(|f| f.kind == "agent") {
-            let declared = super::script::agent_ids(&row.script)?;
-            if host.fresh.iter().any(|f| f.kind == "agent" && !declared.contains(&f.bot)) {
+            let declared = super::script::requests(&row.script)?;
+            if host.fresh.iter().any(|f| f.kind == "agent" && !super::worker::declared(&declared, f)) {
                 bail!("Choose a bot for this step");
             }
         }
@@ -309,6 +309,24 @@ fn register(context: &mut Context) -> Result<()> {
     Ok(())
 }
 
+fn one_off(options: Option<&JsValue>, context: &mut Context) -> JsResult<super::executor::Request> {
+    let mut request = super::executor::Request::default();
+    if let Some(object) = options.and_then(JsValue::as_object) {
+        let value = object.get(js_string!("harness"), context)?;
+        if !value.is_undefined() {
+            request.harness = Some(
+                bounded_json(&value, context)
+                    .and_then(|v| serde_json::from_value(v).ok())
+                    .ok_or_else(|| JsError::from_opaque(js_string!("Invalid harness").into()))?,
+            );
+        }
+        let mut field = |key| Some(object_string(options, key, context)).filter(|s| !s.is_empty());
+        request.model = field("model");
+        request.effort = field("effort");
+    }
+    Ok(request)
+}
+
 fn js_agent(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
     let bot = object_string(args.get(1), "bot", context);
     let prompt = arg_string(args, 0);
@@ -318,6 +336,13 @@ fn js_agent(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResul
     if phase.is_empty() {
         phase = HOST.with(|host| host.borrow().phase.clone().unwrap_or_default());
     }
+    let worker = if bot.is_empty() {
+        let mut request = one_off(args.get(1), context)?;
+        request.label = (!label.is_empty()).then(|| label.clone());
+        Some(request)
+    } else {
+        None
+    };
     let required = args
         .get(1)
         .and_then(JsValue::as_object)
@@ -327,6 +352,7 @@ fn js_agent(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResul
     host_call(
         context,
         HostRequest {
+            worker,
             optional: !required,
             kind: "agent".into(),
             bot,
@@ -346,6 +372,7 @@ fn js_approval(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsRe
     host_call(
         context,
         HostRequest {
+            worker: None,
             optional: false,
             kind: "approval".into(),
             bot: String::new(),
@@ -367,6 +394,7 @@ fn js_output(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResu
     host_call(
         context,
         HostRequest {
+            worker: None,
             optional: false,
             kind: "output".into(),
             bot,
@@ -432,6 +460,7 @@ fn js_cancel(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResu
 
 #[derive(Default)]
 struct HostRequest {
+    worker: Option<super::executor::Request>,
     optional: bool,
     kind: String,
     bot: String,
@@ -475,6 +504,7 @@ fn host_call(context: &mut Context, request: HostRequest) -> JsResult<JsValue> {
     HOST.with(|host| {
         host.borrow_mut().fresh.push(Fresh {
             index,
+            worker: request.worker,
             kind: request.kind,
             bot: request.bot,
             prompt: request.prompt,
@@ -533,6 +563,7 @@ fn apply(hub: &Hub, run: &RunInfo, host: &WorkerReply) -> Result<Lifetime> {
             continue;
         }
         let node = format!("call-{}", fresh.index);
+        let actor = if fresh.worker.is_some() { super::worker::actor(&step) } else { fresh.bot.trim().to_owned() };
         let missing_chat = fresh.kind == "output"
             && fresh.fail.is_none()
             && OutputTarget::parse(Some(&fresh.target)).is_chat()
@@ -565,13 +596,16 @@ fn apply(hub: &Hub, run: &RunInfo, host: &WorkerReply) -> Result<Lifetime> {
                  VALUES(?1,?2,?3,?4,?5,?6,1,?7,?8,?9,?10,?11,1,?12,?13,?14,?15,?16,?16)",
                 params![
                     step, run.workflow, run.id, node, fresh.kind, status, request, prompt, output, error,
-                    fresh.bot.trim(), truncated, clip(&fresh.label, 80), clip(&fresh.phase, 80), fresh.schema, now
+                    actor, truncated, clip(&fresh.label, 80), clip(&fresh.phase, 80), fresh.schema, now
                 ],
             )?;
+            if let Some(worker) = &fresh.worker {
+                tx.execute("INSERT INTO workflow_workers(step_id,request) VALUES(?1,?2)",params![step,serde_json::to_string(worker)?])?;
+            }
             script_journal::record(tx, &step, fresh, status)
         })?;
         if fresh.kind == "agent" && status == "running" {
-            effects.agents.push((fresh.bot.clone(), step.clone()));
+            effects.agents.push((actor, step.clone()));
         }
         if fresh.kind == "approval"
             && let Some(bot) = anchor(hub, &run.graph)
@@ -833,6 +867,7 @@ pub fn start_script(
     {
         bail!("That step is not in this workflow");
     }
+    let plan = super::worker::preflight(hub, id, summary)?;
     let run_id = new_id();
     let now = now_ms();
     hub.store.with_immediate(|tx| {
@@ -847,6 +882,9 @@ pub fn start_script(
                 summary["script"].as_str().unwrap_or("")
             ],
         )?;
+        if let Some(plan) = plan {
+            tx.execute("INSERT INTO workflow_run_workers(run_id,plan) VALUES(?1,?2)",params![run_id,plan])?;
+        }
         if json_args {
             tx.execute("INSERT INTO workflow_json_args(run_id) VALUES(?1)", [&run_id])?;
         }

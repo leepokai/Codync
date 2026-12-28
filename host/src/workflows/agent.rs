@@ -61,6 +61,14 @@ pub fn begin(hub: &Hub, step_id: &str) -> Result<Option<Prepared>> {
     }
     if row.8 == "script" {
         let bot = row.7.trim();
+        if super::worker::begin(hub, bot, step_id)? {
+            let prompt = if row.9 >= 2 { ask_again(&row.1, &row.12, &row.10, &row.13) } else { row.1.clone() };
+            return Ok(Some(Prepared {
+                lane: Lane::main(bot),
+                prompt: frame_prompt(hub, &row.11, bot, &row.5, &prompt, "", true),
+                timeout: STEP_TIMEOUT,
+            }));
+        }
         if refuses_other_bot(&row.11, bot) {
             run::fail_step(hub, step_id, "Name your own bot in agent()")?;
             return Ok(None);
@@ -201,9 +209,9 @@ pub fn settle(hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str
     };
     let now = now_ms();
     let placed = hub.store.with_immediate(|tx| {
-        let Some((run, workflow)) = tx
-            .query_row("SELECT run_id, workflow_id FROM workflow_steps WHERE id = ?1 AND status = 'running'", [step_id], |r| {
-                Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?))
+        let Some((run, workflow, actor)) = tx
+            .query_row("SELECT run_id, workflow_id, COALESCE(bot_id, '') FROM workflow_steps WHERE id = ?1 AND status = 'running'", [step_id], |r| {
+                Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?,r.get::<_,String>(2)?))
             })
             .optional()? else { return Ok(None) };
         // A rejected draft is not a settlement. Never publish it to a concurrent replay.
@@ -224,12 +232,12 @@ pub fn settle(hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str
                 params![step_id, status, output, error, now],
             )?;
         }
-        Ok(Some((run, workflow, review)))
+        Ok(Some((run, workflow, actor, review)))
     })?;
-    if !matches!(placed, Some((_, _, Review::Retry { .. }))) {
+    if !matches!(placed, Some((_, _, _, Review::Retry { .. }))) {
         super::slots::release(hub, step_id);
     }
-    let Some((run, workflow, review)) = placed else { return Ok(Settled { keep: false, replay: None }) };
+    let Some((run, workflow, actor, review)) = placed else { return Ok(Settled { keep: false, replay: None }) };
     if !matches!(review, Review::Accept) {
         let asked = if matches!(review, Review::Reject) { "again" } else { "once" };
         let properties = serde_json::Map::from_iter([("asked".into(), asked.into())]);
@@ -244,8 +252,9 @@ pub fn settle(hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str
                 keep = true;
             } else {
                 let outcome = if matches!(review, Review::Reject) { "schema" } else { status };
+                let kind = if super::worker::private(&actor) { "one_off" } else { "agent" };
                 let props =
-                    serde_json::Map::from_iter([("kind".into(), "agent".into()), ("outcome".into(), outcome.into())]);
+                    serde_json::Map::from_iter([("kind".into(), kind.into()), ("outcome".into(), outcome.into())]);
                 crate::analytics::capture(hub, crate::analytics::Event::WorkflowStepRan, props);
                 replay = Some(run_id.to_owned());
             }

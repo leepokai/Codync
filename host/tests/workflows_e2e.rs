@@ -693,3 +693,58 @@ return await agent("Finish")"#;
     assert_eq!(steps[2]["source"], "default");
     assert!(!preview.to_string().contains("relay_agent.py"));
 }
+
+#[tokio::test]
+async fn a_pasted_agent_needs_a_local_starter_and_keeps_its_prompt_private() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    let bot=host.call("createBot",json!({"name":"Starter","backend":"custom","command":common::fixture_command("relay_agent.py","single"),"connectors":[],"notify":false})).await;
+    let starter = bot["bot"]["id"].as_str().unwrap();
+    let script = r#"export const meta = {name:"Independent"}
+return await agent("Read this step", {required:true})"#;
+    let made = host.call("createWorkflow", json!({"title":"Independent","script":script})).await;
+    let id = &made["workflow"]["id"];
+    let failure = host.refused("startWorkflowRun", json!({"id":id,"requestId":"before"})).await;
+    assert!(failure.contains("starter"), "{failure}");
+    let binding = json!({"id":id,"starter":starter,"baseRevision":made["workflow"]["revision"]});
+    host.call("setWorkflowStarter", binding).await;
+    host.restart(|_| {}).await;
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"after"})).await;
+    let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["output"], "single answered", "{done}");
+    let log = host.log(starter, "single.jsonl");
+    let prompt = log.iter().find(|e| e["method"] == "session/prompt").expect("a prompt").to_string();
+    assert!(prompt.contains("Read this step"), "{prompt}");
+    assert!(!prompt.contains("bot_profile") && !prompt.contains("bot_memory"), "{prompt}");
+}
+
+#[tokio::test]
+async fn removing_the_starter_while_a_one_off_waits_never_picks_another_bot() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    let bot=host.call("createBot",json!({"name":"Starter","backend":"custom","command":common::fixture_command("relay_agent.py","gone"),"connectors":[],"notify":false})).await;
+    let starter = &bot["bot"]["id"];
+    let script = r#"export const meta = {name:"Held"}
+await approval("Continue?");
+const answer = await agent("Read", {label:"review"});
+return answer === null ? "unavailable" : "unexpected";"#;
+    let made = host.call("createWorkflow", json!({"title":"Held","script":script})).await;
+    let id = &made["workflow"]["id"];
+    let binding = json!({"id":id,"starter":starter,"baseRevision":made["workflow"]["revision"],"overrides":{"steps":{"review":{"id":"custom"}}}});
+    host.call("setWorkflowStarter", binding).await;
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"held"})).await;
+    let run_id = run["run"]["id"].as_str().unwrap();
+    let waiting = wait_status(&host, run_id, "approval").await;
+    host.restart(|_| {}).await;
+    host.call("deleteBot", json!({"botId":starter})).await;
+    host.call("decideWorkflowStep", json!({"stepId":waiting["run"]["steps"][0]["id"],"approved":true})).await;
+    let done = wait_done(&host, run_id).await;
+    assert_eq!(done["run"]["output"], "unavailable", "{done}");
+    assert_eq!(done["run"]["steps"][1]["status"], "failed");
+    let failure = host.refused("startWorkflowRun", json!({"id":id,"requestId":"new"})).await;
+    assert!(failure.contains("starter") || failure.contains("Choose a bot"), "{failure}");
+}

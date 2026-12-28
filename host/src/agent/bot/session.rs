@@ -179,7 +179,7 @@ impl Actor {
         let (cfg, source) = self.home();
         let cfg = &cfg;
         // An agent on its own (`BotConfig::plain`) has its own tools only, and a thread building a workflow its tools.
-        if cfg.plain && cfg.workflow.is_none() {
+        if cfg.plain && cfg.workflow.is_none() && !crate::workflows::worker::private(&cfg.id) {
             return Ok(json!([]));
         }
         let Ok(exe) = std::env::current_exe() else {
@@ -187,7 +187,7 @@ impl Actor {
             return Ok(json!([]));
         };
         let port = self.hub.port;
-        if cfg.plain {
+        if cfg.plain && !crate::workflows::worker::private(&cfg.id) {
             return Ok(json!([crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &cfg.id], port)]));
         }
         // A plan thread and an outside app's thread list these too, as their chat does: in the sandbox they answer with
@@ -200,6 +200,9 @@ impl Actor {
             .filter(|c| !crate::market::unavailable::left_out(&self.hub, &cfg.id, c))
             .filter_map(|c| c.acp(&exe, port, &cfg.id))
             .collect();
+        if cfg.plain {
+            return Ok(Value::Array(servers));
+        }
         let composio = crate::market::composio::enabled_for(&self.hub.store, &cfg.connectors)?;
         // A thread on the bot's own work or the user's gets `team`, to ask another bot (`work::asks`), but not
         // `routines`; a routine's run keeps both (it saves its progress and sets follow-ups). The bot's chat in a group
@@ -229,7 +232,7 @@ impl Actor {
     /// answer with their listing alone (`sandbox::listed_only`).
     pub(super) fn connectors_enabled(&self) -> Vec<String> {
         let (cfg, _) = self.home();
-        if cfg.plain { Vec::new() } else { cfg.connectors }
+        if cfg.plain && !crate::workflows::worker::private(&cfg.id) { Vec::new() } else { cfg.connectors }
     }
 
     /// Makes `servers` ready for a session under `sandbox`: Codync's run inside the agent's sandbox, where the data
@@ -463,7 +466,13 @@ impl Actor {
                 let msg = msg.to_owned();
                 hub.set_runtime(&id, |r| r.activity = msg);
             };
-            let candidates = launch_commands(&self.cfg).await?;
+            let mut candidates = launch_commands(&self.cfg).await?;
+            // A workflow can choose another harness, including on fallback. Never
+            // let an unattended script install it on this computer.
+            if crate::workflows::worker::private(&self.cfg.id) {
+                candidates.candidates = crate::agent::auth::on_computer(candidates.candidates).await;
+                anyhow::ensure!(!candidates.candidates.is_empty(), "workflow agent is not installed");
+            }
             // Keys saved from an "environment variable" sign-in, and what the harness needs to start.
             let profile = self.cfg.login_profile.as_deref();
             let on_profile = crate::agent::login_profiles::prepare(&self.hub, &self.cfg.backend, profile).await?;

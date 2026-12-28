@@ -99,11 +99,7 @@ pub(super) fn requests(script: &str) -> Result<Vec<super::executor::Request>> {
 }
 
 pub fn agent_ids(script: &str) -> Result<Vec<String>> {
-    parse::check(script, &|_| BotState::Ok)?
-        .agents
-        .into_iter()
-        .map(|request| request.bot.ok_or_else(|| anyhow::anyhow!("name this bot in every agent() call")))
-        .collect()
+    Ok(requests(script)?.into_iter().filter_map(|r| r.bot).collect())
 }
 
 pub fn prepare(

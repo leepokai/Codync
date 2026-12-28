@@ -24,6 +24,7 @@ mod store;
 mod tools;
 mod upgrade;
 mod walk;
+pub(crate) mod worker;
 pub(crate) use upgrade::migrate_scripts;
 
 pub use agent::{begin as agent_begin, mark_started as agent_mark_started, session_slot};

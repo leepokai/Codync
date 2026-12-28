@@ -23,6 +23,9 @@ pub enum Saved {
 }
 
 pub fn bot_state(store: &Store, id: &str) -> BotState {
+    if super::worker::private(id) {
+        return BotState::Missing;
+    }
     match store.bot(id) {
         Ok(Some(row)) if !row.deleted && row.config.is_group() => BotState::Group,
         Ok(Some(row)) if !row.deleted => BotState::Ok,
@@ -312,6 +315,7 @@ pub fn remove(store: &Store, id: &str) -> Result<()> {
         tx.execute("DELETE FROM workflow_nodes WHERE workflow_id = ?1", [id])?;
         tx.execute("DELETE FROM workflow_upgrades WHERE workflow_id=?1", [id])?;
         definitions::retire(tx, id)?;
+        tx.execute("DELETE FROM kv WHERE k = ?1", [super::worker::key(id)])?;
         tx.execute("DELETE FROM workflows WHERE id = ?1", [id])?;
         Ok(())
     })

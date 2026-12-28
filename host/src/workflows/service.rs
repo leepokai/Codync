@@ -18,6 +18,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 pub struct Workflows {
+    pub(super) hub: std::sync::OnceLock<std::sync::Weak<Hub>>,
     pub(super) children: super::script_live::Pool,
     pub(super) slots: Mutex<super::slots::Queue>,
     gate: Mutex<()>,
@@ -32,6 +33,7 @@ pub struct Workflows {
 impl Default for Workflows {
     fn default() -> Self {
         Self {
+            hub: std::sync::OnceLock::new(),
             children: super::script_live::Pool::default(),
             slots: Mutex::default(),
             gate: Mutex::new(()),
@@ -352,6 +354,7 @@ fn stop_locked(hub: &Hub, run_id: &str) -> Result<()> {
 }
 
 pub fn start(hub: &Arc<Hub>) {
+    hub.workflows.hub.get_or_init(|| Arc::downgrade(hub));
     let running = hub.clone();
     let task = tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(1));
@@ -364,6 +367,9 @@ pub fn start(hub: &Arc<Hub>) {
             running.workflows.children.expire();
             {
                 let _gate = running.workflows.enter();
+                if let Err(error) = super::worker::reap(&running) {
+                    tracing::warn!(error = format!("{error:#}"), "could not close a workflow worker");
+                }
                 if let Err(error) = super::slots::dispatch(&running) {
                     tracing::warn!(error = format!("{error:#}"), "couldn't dispatch workflow steps");
                 }

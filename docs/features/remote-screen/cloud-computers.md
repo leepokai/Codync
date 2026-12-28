@@ -21,8 +21,12 @@ user, which has passwordless sudo, so Codync never shows them or hands them to t
   (`codync-desktop-guard`, iptables). An agent that runs a VNC server of its own picks another port.
 - **InstaBox's X server starts with a key**: `dpkg-divert` puts a small script in its place, which adds the key and lets in
   its user and root by name. The agents' user starts the same program without it.
-- **A desktop that can't be kept so doesn't start**: without the firewall rule boxd's is masked, and InstaBox's script
-  refuses until the guard is up.
+- **A desktop that can't be kept so doesn't start** until the guard is up: boxd's has an `ExecCondition`, and InstaBox's
+  script refuses. On an image without iptables the guard comes up once the desktop's packages are in; a boxd desktop
+  closed for that opens again then.
+- **An open InstaBox desktop is closed** when it runs without the key, which the setup log says: a server takes a key only
+  when it starts. This matters for a machine the user adds, so the manual tells them to save their work first. A second
+  setup leaves it open.
 
-Checked on 2026-12-29 in a Debian 13 VM with Debian's TigerVNC, over a package reinstall and a reboot. Not yet run on
-InstaBox itself.
+Checked on 2026-12-29 in a Debian 13 VM with Debian's TigerVNC, over a package reinstall and a reboot, and boxd's part there
+with a stand-in service. Not yet run on InstaBox or boxd itself.

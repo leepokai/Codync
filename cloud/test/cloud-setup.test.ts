@@ -95,9 +95,39 @@ describe("cloud computer setup", () => {
     }
     expect(guard).toBeGreaterThan(at("useradd --create-home"));
     expect(lines[guard]).toContain("'Description=Keeps the desktop of the provider for its own user' 'Before=boxd-desktop.service'");
-    // Without the rule, boxd's desktop is turned off instead.
-    expect(lines[at("systemctl restart codync-desktop-guard")]).toContain("sudo -n systemctl mask --now boxd-desktop.service");
     expect(at("systemctl restart codync-desktop-guard")).toBeLessThan(at('"$AH/.local/bin/codync-host" install'));
+  });
+
+  it("closes boxd's desktop only until the guard is up", () => {
+    const lines = setupScript(env({})).trimEnd().split("\n");
+    const at = (needle: string) => lines.findIndex((l) => l.includes(needle));
+    const restart = at("systemctl restart codync-desktop-guard");
+    // Its console starts it whenever the guard is up, so nothing turns it off for good.
+    const condition = at("'ExecCondition=/usr/bin/systemctl -q is-active codync-desktop-guard'");
+    expect(lines[condition]).toContain("/etc/systemd/system/boxd-desktop.service.d/codync.conf");
+    expect(condition).toBeLessThan(at("systemctl restart codync-desktop-guard"));
+    expect(lines.join("\n")).not.toContain("systemctl mask");
+    // An open one is closed when the firewall isn't there yet, and opened again once its packages brought the guard up.
+    expect(lines[restart]).toContain("BOXD_OPEN=1; sudo -n systemctl stop boxd-desktop.service");
+    const start = at("systemctl start codync-desktop-guard");
+    expect(start).toBeGreaterThan(at("--no-install-recommends"));
+    expect(lines[start]).toBe('if sudo -n systemctl start codync-desktop-guard && [ -n "$BOXD_OPEN" ]; then sudo -n systemctl start boxd-desktop.service || true; fi');
+  });
+
+  it("closes only a VNC desktop that runs without the key, and says so", () => {
+    const lines = setupScript(env({})).trimEnd().split("\n");
+    const kill = lines.find((l) => l.includes("pkill"));
+    // Exact names: a server with the key runs under its diverted one.
+    expect(kill).toContain('if sudo -n pkill -x "Xvnc|Xtigervnc"; then echo "Codync: closed the provider\'s desktop');
+    // Nor does the wrapper leave a child by the script's name behind, which would look like one.
+    expect(lines.find((l) => l.includes("'#!/bin/sh'"))).toContain("done </dev/null >/dev/null 2>&1 &)'");
+  });
+
+  it("moves the VNC server aside before it writes in its place, also where dpkg refuses to", () => {
+    const lines = setupScript(env({})).trimEnd().split("\n");
+    const divert = lines.findIndex((l) => l.includes("dpkg-divert --local --rename"));
+    expect(lines[divert]).toContain('|| ! [ -e "$X" ] || [ -e "$X.codync-real" ] || sudo -n mv "$X" "$X.codync-real"');
+    expect(divert).toBeLessThan(lines.findIndex((l) => l.includes("'#!/bin/sh'")));
   });
 
   it("starts the provider's VNC desktop only with a key, and only while the guard is up", () => {

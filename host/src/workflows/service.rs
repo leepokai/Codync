@@ -72,8 +72,17 @@ impl Workflows {
         if let Some(triggers) = triggers {
             graph.set_triggers(triggers.nodes);
         }
-        let id = store::create(&hub.store, title, Some(graph), script, owner)
-            .inspect_err(|error| count_refusal(hub, script, error))?;
+        let created = store::create(&hub.store, title, Some(graph), script, owner);
+        {
+            let outcome = match &created {
+                Ok(_) => "saved",
+                Err(error) if error.is::<std::io::Error>() => "io",
+                Err(_) => "refused",
+            };
+            let props = serde_json::Map::from_iter([("outcome".to_owned(), outcome.into())]);
+            crate::analytics::capture(hub, crate::analytics::Event::WorkflowFileCreated, props);
+        }
+        let id = created.inspect_err(|error| count_refusal(hub, script, error))?;
         self.changed();
         emit(hub, "graph", &id, &json!({}));
         detail(hub, &id, false)
@@ -124,6 +133,16 @@ impl Workflows {
                 Ok(json!({"ok": true, "revision": revision, "workflow": detail(hub, id, false)?["workflow"]}))
             }
         }
+    }
+
+    pub fn review_file(&self, hub: &Hub, id: &str, approval: Option<(&str, i64)>) -> Result<Value> {
+        let _gate = self.gate.locked();
+        let answer = store::review_file(&hub.store, id, approval)?;
+        if approval.is_some() {
+            self.changed();
+            emit(hub, "graph", id, &json!({}));
+        }
+        Ok(answer)
     }
 
     pub fn set_enabled(&self, hub: &Hub, id: &str, enabled: bool) -> Result<Value> {
@@ -505,10 +524,13 @@ pub fn start_run(hub: &Hub, id: &str, request: &str, from: Option<&str>, input: 
 }
 
 pub fn clear_bot(hub: &Hub, bot: &str) {
-    if let Ok(ids) = store::clear_bot(&hub.store, bot) {
-        for id in ids {
-            emit(hub, "graph", &id, &json!({}));
+    match store::clear_bot(&hub.store, bot) {
+        Ok(ids) => {
+            for id in ids {
+                emit(hub, "graph", &id, &json!({}));
+            }
         }
+        Err(error) => tracing::warn!(error = format!("{error:#}"), "could not clear workflow steps for a deleted bot"),
     }
 }
 
@@ -620,8 +642,15 @@ mod tests {
         let made = hub.workflows.create(hub, "N", Some(graph.clone()), None, None, None).unwrap();
         let id = made["workflow"]["id"].as_str().unwrap().to_owned();
         let script = body(statements);
-        let update = "UPDATE workflows SET script_text = ?2 WHERE id = ?1";
-        hub.store.with_immediate(|tx| Ok(tx.execute(update, [&id, &script])?)).unwrap();
+        hub.store
+            .with_immediate(|tx| {
+                super::super::definitions::write(
+                    tx,
+                    &id,
+                    &super::super::definitions::Definition { graph: graph.clone(), script, source: "graph".into() },
+                )
+            })
+            .unwrap();
         id
     }
 

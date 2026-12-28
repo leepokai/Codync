@@ -98,6 +98,8 @@ pub enum Event {
     ConversationUnfolded,
     /// A routine's line in the chat was opened, standing for one run or several in a row.
     RoutineNoticeOpened,
+    /// A chat's `Created bot …` notice opened the new bot's chat.
+    CreatedBotOpened,
     /// A chat's `Planning · …` notice opened its plan thread (in the panel beside the chat, or on Threads).
     PlanNoticeOpened,
     /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
@@ -881,6 +883,8 @@ pub enum Event {
     RemoteGrantChanged,
     /// An allowed grant request gave nothing (`remote_work::requests`): `reason`.
     RemoteGrantRefused,
+    /// A group another of the user's computers owns asked for a turn of a bot here (`chat::group::across`): `outcome`.
+    GroupRemoteTurnServed,
     /// The user turned the sandbox of a bot's commands here off or back on (`remote_work`): `sandbox`, `allBots`.
     RemoteSandboxChanged,
     /// A `remote` tool call mixed up the two computers (`remote_work::home`): `kind`.
@@ -897,6 +901,10 @@ pub enum Event {
     RemoteFolderUsed,
     /// A bot's mode didn't reach one of its sessions (`ApprovalsStage`): a thread, or a running turn's mode.
     ApprovalsSyncFailed,
+    /// The user picked another mode while a turn ran (`outcome`: whether the turn took it, `analytics::MidTurn`).
+    ModeSwitchedInTurn,
+    /// *Stop and apply now*: a turn stopped to go on in the mode picked (`outcome`, `analytics::ModeApplied`).
+    ModeAppliedNow,
     /// A session opened on its agent's default model, the bot's stored one being refused and no longer listed; the
     /// stored model was cleared.
     BotModelDropped,
@@ -981,6 +989,7 @@ impl Event {
             Self::RequestsOpened => "requests_opened",
             Self::ConversationUnfolded => "conversation_unfolded",
             Self::RoutineNoticeOpened => "routine_notice_opened",
+            Self::CreatedBotOpened => "created_bot_opened",
             Self::PlanNoticeOpened => "plan_notice_opened",
             Self::NeedsYouOpened => "needs_you_opened",
             Self::BotCreated => "bot_created",
@@ -1339,6 +1348,7 @@ impl Event {
             Self::RemoteCallServed => "remote_call_served",
             Self::RemoteGrantChanged => "remote_grant_changed",
             Self::RemoteGrantRefused => "remote_grant_refused",
+            Self::GroupRemoteTurnServed => "group_remote_turn_served",
             Self::RemoteSandboxChanged => "remote_sandbox_changed",
             Self::RemotePathMixed => "remote_path_mixed",
             Self::RemoteCopyHeld => "remote_copy_held",
@@ -1346,6 +1356,8 @@ impl Event {
             Self::BotComputerChanged => "bot_computer_changed",
             Self::RemoteFolderUsed => "remote_folder_used",
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
+            Self::ModeSwitchedInTurn => "mode_switched_in_turn",
+            Self::ModeAppliedNow => "mode_applied_now",
             Self::BotModelDropped => "bot_model_dropped",
             Self::QueuedMessageRestored => "queued_message_restored",
             Self::CardKept => "card_kept",

@@ -4420,6 +4420,12 @@
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "這個對話每次壓縮後馬上又滿了：「壓縮對話」裡設定的 {chosen} 對它來說太小。請選擇更大的大小，或「自動」。",
   "Pair with {name}?": "與 {name} 配對？",
   "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "在 App 外開啟的連結或配對碼，要讓這支手機與這臺電腦（{address}）配對。只有來自你自己的電腦時才配對。",
+  "Let {bot} take part in the group {group} on {computer}?": "讓 {bot} 加入 {computer} 上的群聊 {group}？",
+  "{bot} gets the group's messages and answers them, working on this computer.": "{bot} 會收到群聊的訊息並回覆，工作在這臺電腦上進行。",
+  "Its answers go to {computer}, which keeps the group. Its own chat stays here.": "它的回覆會傳到保存這個群聊的 {computer}。它自己的對話留在這裡。",
+  "What it may do for them is up to this computer's access rules for {computer}.": "它能為群聊做什麼，由這臺電腦給 {computer} 的存取規則決定。",
+  "The bot was deleted before this was allowed.": "允許之前，這個 Bot 已經被刪除。",
+  "{computer} left your account or the network before this was allowed.": "允許之前，{computer} 已經離開你的賬戶或網路。",
   "A browser of its own for this bot, with its own sign-ins. Yours is never touched.": "給這個 bot 一個自己的瀏覽器，登入狀態也是它自己的，不會動到你的瀏覽器。",
   "The first time, this computer downloads it (about 230 MB).": "第一次開啟時，這臺電腦會下載它（約 230 MB）。",
   "Downloading the browser: {percent}%": "正在下載瀏覽器：{percent}%",
@@ -4435,5 +4441,10 @@
   "Chrome needs system libraries this computer doesn't have. Codync's guide lists them.": "這臺電腦缺少 Chrome 需要的系統程式庫。Codync 的說明文件列出了需要哪些。",
   "Chrome's own protection can't run on this computer. Codync's guide says how to allow it.": "Chrome 自己的保護機制無法在這臺電腦上執行。Codync 的說明文件有開啟的方法。",
   "The browser didn't start.": "瀏覽器沒有啟動。",
-  "Look at the page": "看網頁"
+  "Look at the page": "看網頁",
+  "Stopping to apply the new permissions…": "正在停下來套用新的許可權…",
+  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "agent 沒辦法接回原本的會話，用新的許可權繼續，所以停在這裡。傳一則訊息就能繼續。",
+  "{mode} applies from the next turn": "{mode} 從下一輪開始生效",
+  "Stop and apply now": "停下並立即套用",
+  "Apply permissions now": "立即套用許可權"
 }

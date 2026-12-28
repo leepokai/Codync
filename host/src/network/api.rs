@@ -218,6 +218,7 @@ pub async fn leave(hub: &Arc<Hub>, network: Option<&str>) -> Result<Value> {
     saved::save(&hub.store, &all)?;
     crate::access::drop_network(&hub.store, &slot.id)?;
     crate::remote_work::prune(hub, &slot.id, None);
+    crate::chat::group::across::prune(hub);
     tokio::task::spawn_blocking(move || std::fs::remove_dir_all(saved::dir(&slot.id)))
         .await?
         .context("couldn't delete the network's folder")?;
@@ -237,6 +238,15 @@ fn joined(hub: &Hub, network: Option<&str>) -> Result<Slot> {
 /// Whether this computer is in the network with id `key`.
 pub fn is_in(hub: &Hub, key: &str) -> bool {
     hub.network.slots().iter().any(|s| s.node.network_id().as_deref() == Some(key))
+}
+
+/// Whether the computer with key `id` is in this one's network `network` (its id here). While that network still starts,
+/// or can't, whoever was in it counts as in it.
+pub fn has(hub: &Hub, network: &str, id: &str) -> bool {
+    match hub.network.slots().iter().find(|slot| slot.id == network) {
+        Some(slot) => slot.node.directory().iter().any(|peer| !peer.me && peer.id.to_string() == id),
+        None => saved::load(&hub.store).iter().any(|saved| saved.id == network),
+    }
 }
 
 /// A one-time invite into a network for a cloud computer (`remote::network_invites`).

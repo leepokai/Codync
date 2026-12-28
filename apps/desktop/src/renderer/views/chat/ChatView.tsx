@@ -26,6 +26,7 @@ import { ChatRow, StepsLine, TimeSeparator } from './ChatRows'
 import { RequestRun } from './PermissionCard'
 import { DevServerTitle } from './DevServersSection'
 import { WorkingTransition } from './WorkingTransition'
+import { CreatedBotNotice } from './CreatedBotNotice'
 import { RoutineNotice } from './RoutineNotice'
 import { Composer } from './Composer'
 import { QueuedMessages } from './QueuedMessages'
@@ -368,6 +369,7 @@ function Row({ item, chat, onReply, onRewind, openRoutine, openAgent, openArtifa
   if (item.kind === 'talks') return <div className="chat-row step"><MoreTalks owner={item.entry.botId} entries={item.entries} /></div>
   const e = item.entry
   if (e.kind === 'notice' && e.data.routineId) return <RoutineNotice entry={e} count={item.kind === 'routineRuns' ? item.entries.length : 1} open={() => openRoutine(e.data.routineId!)} />
+  if (e.kind === 'notice' && e.data.createdBotId) return <div className="chat-row notice"><CreatedBotNotice entry={e} botId={e.data.createdBotId} /></div>
   if (e.kind === 'notice' && e.data.call) return <div className="chat-row notice"><CallLineRow entry={e} open={() => openCall(e.id)} /></div>
 
   return <ChatRow entry={e} groupStart={item.kind === 'entry' && item.groupStart} chat={chat} onReply={onReply} onRewind={onRewind} openAgent={openAgent} openArtifact={openArtifact} />

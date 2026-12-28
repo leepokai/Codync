@@ -4420,6 +4420,12 @@
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "Этот разговор снова заполнялся сразу после каждого сжатия: {chosen}, заданных в «Сжатие длинных чатов», для него мало. Выберите размер побольше или «Авто».",
   "Pair with {name}?": "Подключить {name}?",
   "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "Ссылка или код, открытые вне приложения, просят подключить этот телефон к этому компьютеру ({address}). Подключайте, только если они с вашего компьютера.",
+  "Let {bot} take part in the group {group} on {computer}?": "Разрешить {bot} участвовать в группе {group} на {computer}?",
+  "{bot} gets the group's messages and answers them, working on this computer.": "{bot} получает сообщения группы и отвечает на них, работая на этом компьютере.",
+  "Its answers go to {computer}, which keeps the group. Its own chat stays here.": "Ответы отправляются на {computer}, где хранится группа. Собственный чат бота остаётся здесь.",
+  "What it may do for them is up to this computer's access rules for {computer}.": "Что бот может делать для группы, определяют правила доступа этого компьютера для {computer}.",
+  "The bot was deleted before this was allowed.": "Бот был удалён до того, как это разрешили.",
+  "{computer} left your account or the network before this was allowed.": "{computer} покинул ваш аккаунт или сеть до того, как это разрешили.",
   "A browser of its own for this bot, with its own sign-ins. Yours is never touched.": "Собственный браузер этого бота со своими входами на сайты. Ваш браузер не затрагивается.",
   "The first time, this computer downloads it (about 230 MB).": "В первый раз этот компьютер скачает его (около 230 МБ).",
   "Downloading the browser: {percent}%": "Скачивание браузера: {percent}%",
@@ -4435,5 +4441,10 @@
   "Chrome needs system libraries this computer doesn't have. Codync's guide lists them.": "На этом компьютере нет системных библиотек, нужных Chrome. Их список есть в руководстве Codync.",
   "Chrome's own protection can't run on this computer. Codync's guide says how to allow it.": "Собственная защита Chrome не может работать на этом компьютере. Как её разрешить, описано в руководстве Codync.",
   "The browser didn't start.": "Браузер не запустился.",
-  "Look at the page": "Посмотреть на страницу"
+  "Look at the page": "Посмотреть на страницу",
+  "Stopping to apply the new permissions…": "Останавливаем, чтобы применить новые разрешения…",
+  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "Агент не смог возобновить свой сеанс, чтобы продолжить с новыми разрешениями, поэтому остановился здесь. Отправьте сообщение, чтобы продолжить.",
+  "{mode} applies from the next turn": "{mode} начнёт действовать со следующего хода",
+  "Stop and apply now": "Остановить и применить",
+  "Apply permissions now": "Применить права сейчас"
 }

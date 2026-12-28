@@ -332,6 +332,12 @@ impl App {
                 }
             }
             KeyCode::Char('b') => self.compact = !self.compact,
+            // The mode that waits for the next turn, now (the key hint says so).
+            KeyCode::Char('V') if !roster_page && self.bot().is_some_and(|b| b.mode_waits.is_some()) => {
+                if let Some(id) = self.selected.clone() {
+                    self.apply_mode_now(&id, None);
+                }
+            }
             KeyCode::Char('U') => self.overlays.push(Overlay::Usage(Scroll::default())),
             KeyCode::Char('M') => self.open_memory(),
             // `B` is the same page from the chat, where the line over the composer names it.

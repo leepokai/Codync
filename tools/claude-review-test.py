@@ -194,8 +194,8 @@ with tempfile.TemporaryDirectory() as tmp:
 turn, diff = step("See whether this pull request had its review"), step("Write the diff to review")
 with tempfile.TemporaryDirectory() as tmp:
     tmp = pathlib.Path(tmp)
-    repo, bin_dir, runner = tmp / "repo", tmp / "bin", tmp / "runner"
-    for folder in (repo, bin_dir, runner):
+    repo, bin_dir = tmp / "repo", tmp / "bin"
+    for folder in (repo, bin_dir):
         folder.mkdir()
     (bin_dir / "gh").write_text('#!/bin/bash\ncase "$2" in */reviews) jq -r "${@: -1}" <<< "$REVIEWS";; *) echo "a description";; esac\n')
     (bin_dir / "gh").chmod(0o755)
@@ -204,7 +204,8 @@ with tempfile.TemporaryDirectory() as tmp:
            **{f"GIT_{who}_{what}": "t@example.com" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}}
 
     def ran(script, **extra):
-        """The outputs of one of the workflow's steps."""
+        """The outputs of one of the workflow's steps, on a runner of its own."""
+        runner = pathlib.Path(tempfile.mkdtemp(dir=tmp))
         out = runner / "out"
         out.write_text("")
         subprocess.run(["bash", "-c", script], cwd=repo, check=True, capture_output=True, env={
@@ -236,7 +237,9 @@ with tempfile.TemporaryDirectory() as tmp:
         return git("rev-parse", "HEAD")
 
     git("init", "-qb", "dev")
-    commit("tools/after-code-change/plan.mjs", "console.log(JSON.stringify({ tier: process.env.TIER }))\n")
+    # It imports another script of tools/, as the real one does: a copy of it alone can't start.
+    commit("tools/tier.mjs", "export const tier = process.env.TIER\n")
+    commit("tools/after-code-change/plan.mjs", "import { tier } from '../tier.mjs'\nconsole.log(JSON.stringify({ tier }))\n")
     git("update-ref", "refs/remotes/origin/dev", commit("a.txt", "base\n"))
     git("checkout", "-qb", "work")
     commit("one.rs", "first\n")
@@ -256,7 +259,7 @@ posting = " ".join(workflow.split("  post:\n", 1)[1].split("runs-on:", 1)[0].spl
 assert posting.endswith("always() && needs.review.result != 'skipped' && needs.review.outputs.had != 'true' && (needs.review.outputs.due || needs.review.result != 'success')")
 assert "statuses:" not in workflow
 # The tier comes from the base branch's plan, read before the checkout is changed.
-plan = workflow.index('git show "$BASE:tools/after-code-change/plan.mjs"')
+plan = workflow.index('git archive "$BASE" tools')
 assert plan < workflow.index("find . -type l") < workflow.index("rm -rf .claude-review")
 # The account probe, run with a stand-in `claude`: the first usable account wins; a refused token or an exhausted plan on
 # all skips the review with a green job and says why; any other failure (an outage, no answer) with none usable is red.

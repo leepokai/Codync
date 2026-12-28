@@ -30,7 +30,12 @@ pub struct Listed {
 /// Whether the computer with key `id` in one of this one's networks is in the same account. Never while this computer is
 /// in none.
 pub fn is_own(hub: &Hub, id: &str) -> bool {
-    owner::owner(&hub.store).is_some() && kept(hub).iter().any(|own| own == id)
+    owner::owner(&hub.store).is_some() && is_listed(hub, id)
+}
+
+/// Whether the account's list has the key `id`, also while the cloud is off, when none is [`is_own`].
+pub fn is_listed(hub: &Hub, id: &str) -> bool {
+    kept(hub).iter().any(|own| own == id)
 }
 
 fn kept(hub: &Hub) -> Vec<String> {
@@ -51,6 +56,8 @@ pub async fn take(hub: &Hub, base: &str, listed: Listed) -> Result<()> {
 fn keep(hub: &Hub, keys: &[String]) -> Result<()> {
     if kept(hub) != keys {
         hub.store.kv_set_json(KV, &keys)?;
+        // What only the user's own computers may have here goes with the key.
+        crate::chat::group::across::prune(hub);
         crate::network::emit(hub);
     }
     Ok(())
@@ -59,6 +66,16 @@ fn keep(hub: &Hub, keys: &[String]) -> Result<()> {
 /// The account's list goes with it (`owner::remember`).
 pub fn forget(hub: &Hub) -> Result<()> {
     keep(hub, &[])
+}
+
+/// Puts this computer in an account whose other computers have `keys`.
+#[cfg(test)]
+pub fn have_for_test(hub: &Hub, keys: &[&str]) {
+    // Nothing listens there; with the cloud off a computer is in no account.
+    hub.store.kv_set("test_cloud_url", "http://127.0.0.1:9").expect("saved");
+    let user = cloud::Owner { user_id: "user_1".into(), email: None };
+    owner::remember(hub, Some(&user)).expect("signed in");
+    keep(hub, &keys.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>()).expect("kept");
 }
 
 /// This computer's keys, once each of its networks is up: while one still starts, or can't, the cloud keeps what it has.

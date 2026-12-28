@@ -38,7 +38,8 @@ enum Needs {
 
 fn needs(op: Op) -> Needs {
     match op {
-        Op::Grants | Op::Revoke | Op::Request | Op::Granted | Op::ScreenRelease => Needs::Nothing,
+        // A group's never get here: `network::calls` hands them to `chat::group::across`.
+        Op::Grants | Op::Revoke | Op::Request | Op::Granted | Op::ScreenRelease | Op::Group(_) => Needs::Nothing,
         Op::ScreenTools | Op::Screen => Needs::Screen,
         Op::Jobs => Needs::Some,
         Op::Read
@@ -216,6 +217,8 @@ async fn run(hub: &Arc<Hub>, op: Op, network: &str, owner: &Owner, grant: Grant,
                 Err(error) => Outcome::Failed(format!("{error:#}")),
             }
         }
+        // interface-text-ok: nobody reads it, as no such call gets here
+        Op::Group(_) => Outcome::Failed("a group's call isn't answered here".to_owned()),
         Op::ScreenRelease => answered(super::screen::release(hub, owner, &args).map(|()| json!({}))),
         Op::Worktree => {
             let inside = if args["action"] == "add" {

@@ -7,11 +7,11 @@
 // known not to pass it says so in accepted.json (`known`). They run in SCENARIOS' order.
 
 import { createServer } from "node:http";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, openCodeConfig, put, SKILL, SKILL_WORD } from "./agents.mjs";
 import { completed, sleep } from "./driver.mjs";
-import { markOf, mcpCall, namedBridge, readCall, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
+import { markOf, mcpCall, namedBridge, readCall, shellCall, textOf, toolCall, toolResult, writeCall } from "./model.mjs";
 import { processTable } from "./processes.mjs";
 
 // A long answer streamed slowly (about 40 s), which only a Stop ends sooner.
@@ -528,6 +528,119 @@ const mode = {
     if (entries.some((e) => e.kind === "permission")) throw new Error("the command still asked after the mode changed");
     if (readFileSync(path.join(bot.cwd, "notes.txt"), "utf8").trim() !== "beta") throw new Error("the command didn't run");
     return "ran without asking";
+  },
+};
+
+// The agents whose modes differ on writing a file, not on a shell command.
+const WRITES = ["antigravity", "goose", "hermes", "omp", "opencode"];
+// Modes in which the agent has a model judge each call, which the scripted one can't.
+const JUDGED = { claude: ["auto"], codex: ["auto"] };
+
+/** A mode picked while a turn runs: what the host says of it (in effect, or waiting for the next turn) is what the turn
+ * does with its next command, and *Stop and apply now* has the same work go on in a mode that waits. Between the
+ * agent's asking mode (or one that runs everything, where none asks) and each that does something else, both ways. */
+const modeSwitch = {
+  name: "mode-switch",
+  model: (request, { mark, prompt, after }) => {
+    const held = mark.endsWith("-HELD");
+    const n = calls(after);
+    // Held until the file `go` is there; `started` says it runs.
+    if (held && n === 0) return shellCall(request, `perl -e "open F, '>started'; close F; select(undef, undef, undef, 0.2) until -e 'go'; print 'went'"`);
+    if (n > (held ? 1 : 0)) return { content: "finished" };
+    const file = prompt.match(/WRITES (\S+)/u)?.[1];
+    return file ? writeCall(request, file, "beta") : shellCall(request, "printf beta > second.txt");
+  },
+  async run(t, mark) {
+    const listed = (await t.api("agentModels", { backend: t.backend, refresh: true })).modes ?? [];
+    const modes = listed.map((m) => m.id).filter((id) => !JUDGED[t.backend]?.includes(id));
+    const words = (bot, kind) => `${mark}${kind}: run what you are told${WRITES.includes(t.backend) ? ` WRITES ${path.join(bot.cwd, "second.txt")}` : ""}`;
+    const cards = async (bot) => (await t.history(bot.id)).filter((e) => e.kind === "permission").map((e) => ({ id: e.id, title: e.data.title ?? "" }));
+    // What the turn `sent` does with its last command: asks, runs it, or neither, and what the agent said of it (`why`).
+    // `first`: the cards of the first command, which an agent may run again once it goes on.
+    const does = async (bot, sent, first = []) => {
+      const card = async () => (await cards(bot)).find((c) => !first.some((f) => f.id === c.id || f.title === c.title));
+      const did = async () => ((await card()) ? "asked" : existsSync(path.join(bot.cwd, "second.txt")) ? "ran" : null);
+      let over = false;
+      sent.done.then(() => (over = true));
+      const approving = t.answerCards(bot.id, "allow_once");
+      let outcome = null;
+      await t.until(async () => (outcome = await did()) || over, "the last command", 200, 90);
+      outcome ??= (await did()) ?? "refused";
+      await sent.done;
+      approving.stop();
+      const entries = await t.history(bot.id);
+      const last = entries.findLast((e) => e.kind === "tool")?.data ?? entries.at(-1)?.data ?? {};
+      const said = { asked: (await card())?.title, ran: "", refused: `${last.title ?? ""} ${last.status ?? ""}: ${last.output ?? last.text ?? ""}` }[outcome];
+      return { outcome, why: said ? ` (${said.replaceAll(/\s+/gu, " ").slice(0, 160)})` : "" };
+    };
+    // A turn in `from` with its first command running, and `to` picked then: what the host says of it. Null where
+    // `from` doesn't run that command.
+    const switched = async (from, to) => {
+      const bot = await t.bot({ mode: from });
+      const sent = t.send(bot.id, words(bot, "-HELD"));
+      const approving = t.answerCards(bot.id, "allow_once");
+      let over = false;
+      sent.done.then(() => (over = true));
+      const started = () => existsSync(path.join(bot.cwd, "started"));
+      await t.until(() => started() || over, `the first command in ${from}`, 200);
+      approving.stop();
+      if (!started()) return null;
+      const first = await cards(bot);
+      await t.api("updateBot", { id: bot.id, mode: to });
+      let says;
+      await t.until(async () => {
+        const state = await t.state(bot.id);
+        if (state?.modeWaits) says = "waits";
+        else if (state?.runningMode === to) says = "in effect";
+        return says;
+      }, `the host to say how ${to} goes`);
+      return { bot, sent, says, first };
+    };
+    const base = {};
+    const lines = [];
+    for (const id of modes) {
+      const bot = await t.bot({ mode: id });
+      const { outcome, why } = await does(bot, t.send(bot.id, words(bot, "")));
+      base[id] = outcome;
+      lines.push(`${id} ${outcome}${why}`);
+    }
+    // From the most careful mode that runs the first command to every one that does something else, and back.
+    const home = modes.find((id) => base[id] === "asked") ?? modes.find((id) => base[id] === "ran");
+    const others = modes.filter((id) => home && base[id] !== base[home]);
+    const pairs = others.flatMap((id) => [[home, id], [id, home]]);
+    const wrong = [];
+    for (const [from, to] of pairs) {
+      const turn = await switched(from, to);
+      if (!turn) {
+        lines.push(`${from} -> ${to} not tried: ${from} doesn't run the first command`);
+        continue;
+      }
+      const { bot, sent, says, first } = turn;
+      writeFileSync(path.join(bot.cwd, "go"), "");
+      const { outcome, why } = await does(bot, sent, first);
+      lines.push(`${from} -> ${to} ${says}: ${outcome}${why}`);
+      if (outcome !== base[says === "waits" ? from : to]) wrong.push(lines.at(-1));
+      if (says !== "waits") continue;
+      // What later work in `to` does, and whether the model still hears of the held turn in it.
+      const goesOn = async (how, bot, sent, first, since) => {
+        const { outcome: then, why: reason } = await does(bot, sent, first);
+        const knows = t.everyRequest().slice(since).some((r) => r.raw.includes(`${mark}-HELD`));
+        lines.push(`${from} -> ${to} ${how}: ${then}${reason}${knows ? "" : ", with the work so far forgotten"}`);
+        if (then !== base[to] || !knows) wrong.push(lines.at(-1));
+      };
+      rmSync(path.join(bot.cwd, "second.txt"), { force: true });
+      const cardsBefore = await cards(bot);
+      const before = t.everyRequest().length;
+      await goesOn("next turn", bot, t.send(bot.id, words(bot, "")), cardsBefore.map(({ id }) => ({ id })), before);
+      const next = await switched(from, to);
+      const stopped = t.everyRequest().length;
+      await t.api("applyModeNow", { botId: next.bot.id });
+      // A first command it runs again ends at once.
+      writeFileSync(path.join(next.bot.cwd, "go"), "");
+      await goesOn("applied now", next.bot, next.sent, next.first, stopped);
+    }
+    if (wrong.length) throw new Error(`the turn didn't do what the host said of its mode: ${wrong.join("; ")} (all: ${lines.join("; ")})`);
+    return lines.join("; ");
   },
 };
 
@@ -1476,6 +1589,7 @@ export const SCENARIOS = [
   providers,
   providerAuth,
   mode,
+  modeSwitch,
   thinkingModes,
   toolsMissing,
   npmBuild,

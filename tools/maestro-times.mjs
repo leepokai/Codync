@@ -39,17 +39,24 @@ export function withRun(runs, run, results) {
 }
 
 /**
- * `flows` ([{file, setup}]) in `count` shards, each a list of files: the longest first, each to the shard with the least
- * so far. A flow no run has timed counts as a middling one; with no times at all, the flows are dealt out in turn.
+ * What each of `flows` ([{file, setup}]) takes, in seconds: [{file, seconds}]. One no run has timed counts as a middling
+ * one; with no times at all each counts as 1.
  */
-export function split(flows, count, runs) {
+export function weighed(flows, runs) {
   const timed = new Map(flows.map(({ file }) => [file, runs.map((r) => r.seconds[file]).filter(Boolean)]))
   const known = [...timed.values()].filter((s) => s.length).map(median)
   const unknown = known.length ? median(known) : 1
-  const weigh = ({ file, setup }) => (timed.get(file).length ? median(timed.get(file)) : unknown) + (known.length && setup ? OWN_START : 0)
+  return flows.map(({ file, setup }) => ({ file, seconds: (timed.get(file).length ? median(timed.get(file)) : unknown) + (known.length && setup ? OWN_START : 0) }))
+}
+
+/**
+ * `flows` in `count` shards, each a list of files: the longest first, each to the shard with the least so far; with no
+ * times at all, they are dealt out in turn.
+ */
+export function split(flows, count, runs) {
   const byName = (a, b) => (a < b ? -1 : 1)
   const shards = Array.from({ length: count }, () => ({ files: [], seconds: 0 }))
-  for (const { file, seconds } of flows.map((flow) => ({ file: flow.file, seconds: weigh(flow) })).toSorted((a, b) => b.seconds - a.seconds || byName(a.file, b.file))) {
+  for (const { file, seconds } of weighed(flows, runs).toSorted((a, b) => b.seconds - a.seconds || byName(a.file, b.file))) {
     const least = shards.reduce((a, b) => (b.seconds < a.seconds ? b : a))
     least.files.push(file)
     least.seconds += seconds

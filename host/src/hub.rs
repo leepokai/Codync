@@ -85,14 +85,6 @@ pub struct TurnMode {
     pub name: String,
 }
 
-impl TurnMode {
-    /// As the clients get it beside `runningMode` / `permissions.mode`, which is its id, with the mode that waits
-    /// (`next`, a catalog id; none: the agent's default): `null` when nothing waits.
-    pub fn wire(waits: Option<&Self>, next: impl FnOnce() -> Option<String>) -> Value {
-        waits.map(|mode| json!({"name": mode.name, "next": next()})).into()
-    }
-}
-
 impl Runtime {
     /// Whether the turn the status still shows has ended: what it came to goes out before the status changes, so who
     /// reads it may look meanwhile.

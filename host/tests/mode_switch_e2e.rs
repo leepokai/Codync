@@ -9,16 +9,11 @@ use std::time::Duration;
 
 const SOON: Duration = Duration::from_secs(30);
 
-async fn bot_json(host: &Host, bot: &str) -> Value {
-    let snapshot = host.snapshot().await;
-    let bots = snapshot["bots"].as_array().expect("bots is a list");
-    bots.iter().find(|b| b["id"] == bot).expect("the bot is in the snapshot").clone()
-}
-
 /// The bot says its turn works in `mode`, and whether the picked one `waits`.
 async fn shows(host: &Host, bot: &str, mode: &str, waits: bool) {
     eventually(&format!("the bot shows {mode}, waiting: {waits}"), SOON, async || {
-        let row = bot_json(host, bot).await;
+        let sync = host.snapshot().await;
+        let row = common::bot(&sync, bot);
         row["runningMode"] == mode && row["modeWaits"].is_object() == waits
     })
     .await;
@@ -57,10 +52,6 @@ async fn replies(host: &Host, bot: &str) -> Vec<String> {
     finals.map(|e| e["data"]["text"].as_str().expect("text is a string").to_owned()).collect()
 }
 
-fn prompt_text(host: &Host, bot: &str, at: usize) -> String {
-    host.requests(bot, "session/prompt")[at]["params"]["prompt"][0]["text"].as_str().expect("a string").to_owned()
-}
-
 async fn notices(host: &Host, bot: &str) -> Vec<Value> {
     entries(host, bot).await.into_iter().filter(|e| e["kind"] == "notice").collect()
 }
@@ -90,7 +81,8 @@ async fn a_mode_the_running_turn_cant_take_shows_as_waiting_until_the_next_turn(
     let host = Host::start().await;
     let bot = picked_mid_turn(&host, "keeps", "WORK").await;
     shows(&host, &bot, "default", true).await;
-    let row = bot_json(&host, &bot).await;
+    let sync = host.snapshot().await;
+    let row = common::bot(&sync, &bot);
     assert_eq!(row["mode"], "acceptEdits", "the user's pick is kept");
     assert_eq!(row["modeWaits"], json!({"name": "Manual", "next": "acceptEdits"}), "by the agent's name of it");
 
@@ -177,14 +169,14 @@ async fn an_agent_that_fixes_the_mode_at_the_first_turn_goes_on_in_a_new_session
     eventually("the new session is asked", SOON, asked).await;
     release(&host, &bot);
     assert_eq!(replies(&host, &bot).await, ["finished in acceptEdits"]);
-    let told = prompt_text(&host, &bot, 1);
+    let told = &host.prompts(&bot)[1];
     assert!(told.contains("WORK") && told.contains("- make"), "asked again, with what was done: {told}");
 
     host.call("updateBot", json!({"id": bot, "mode": "default"})).await;
     host.reply(&bot, "next").await;
     host.reply(&bot, "last").await;
     assert_eq!(replies(&host, &bot).await, ["finished in acceptEdits", "finished in default", "finished in default"]);
-    let told = prompt_text(&host, &bot, 2);
+    let told = &host.prompts(&bot)[2];
     assert!(told.contains("another permission mode") && told.contains("WORK"), "told the chat so far: {told}");
     assert_eq!(host.requests(&bot, "session/new").len(), 3, "a new session for each change, none without one");
     let switches = host.requests(&bot, "session/set_mode");
@@ -202,7 +194,7 @@ async fn stop_and_apply_now_goes_on_with_the_same_work_in_the_new_mode() {
     host.call("applyModeNow", json!({"botId": bot})).await;
     assert_eq!(replies(&host, &bot).await, ["finished in acceptEdits"]);
 
-    let told = prompt_text(&host, &bot, 1);
+    let told = &host.prompts(&bot)[1];
     assert!(told.contains("kind=\"new_mode\"") && !told.contains("WORK"), "told to go on, not asked again: {told}");
     assert_eq!(host.requests(&bot, "session/new").len(), 1, "in the same session");
     assert!(notices(&host, &bot).await.is_empty(), "nothing reads as stopped");
@@ -223,7 +215,7 @@ async fn a_message_the_agent_did_nothing_with_yet_goes_out_again_in_the_new_mode
     shows(&host, &bot, "default", true).await;
     host.call("applyModeNow", json!({"botId": bot})).await;
     eventually("it was asked again", SOON, async || host.requests(&bot, "session/prompt").len() == 2).await;
-    assert!(prompt_text(&host, &bot, 1).contains("THINK first"));
+    assert!(host.prompts(&bot)[1].contains("THINK first"));
     release(&host, &bot);
     assert_eq!(replies(&host, &bot).await, ["finished in acceptEdits"]);
     assert_eq!(notices(&host, &bot).await, Vec::<Value>::new());

@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http::StatusCode;
@@ -90,6 +90,17 @@ struct Client {
     sends: mpsc::Sender<String>,
 }
 
+/// What Chrome told the host: about the browser itself, or on a session the host attached.
+#[derive(Clone, Debug)]
+pub struct Event {
+    pub method: String,
+    pub session: Option<String>,
+    pub params: Value,
+}
+
+/// Events the host may be behind before it misses the oldest.
+const EVENTS: usize = 256;
+
 #[derive(Default)]
 struct State {
     asked: HashMap<u64, Asked>,
@@ -108,6 +119,7 @@ pub struct Switchboard {
     held: AtomicBool,
     writes: mpsc::UnboundedSender<String>,
     state: Mutex<State>,
+    events: broadcast::Sender<Event>,
     /// Turns true when Chrome is gone.
     gone: watch::Sender<bool>,
 }
@@ -123,6 +135,7 @@ impl Switchboard {
             held: AtomicBool::new(false),
             writes,
             state: Mutex::default(),
+            events: broadcast::channel(EVENTS).0,
             gone: watch::channel(false).0,
         });
         std::thread::Builder::new().name("browser-write".into()).spawn(move || write_all(pipe.writes, to_write))?;
@@ -191,6 +204,11 @@ impl Switchboard {
                 Err(anyhow!("{method}: the browser didn't answer"))
             }
         }
+    }
+
+    /// What Chrome tells the host from now on.
+    pub fn events(&self) -> broadcast::Receiver<Event> {
+        self.events.subscribe()
     }
 
     /// Resolves when Chrome is gone.
@@ -270,9 +288,16 @@ impl Switchboard {
     }
 
     fn happened(&self, event: &str, heard: &Envelope<'_>) {
-        let Some(session) = heard.session_id.as_deref() else { return };
         let mut state = self.state();
-        let Some(&client) = state.sessions.get(session) else { return };
+        let owned = heard.session_id.as_deref().and_then(|s| Some((s, *state.sessions.get(s)?)));
+        let Some((session, client)) = owned else {
+            drop(state);
+            let params = heard.params.and_then(|p| serde_json::from_str(p.get()).ok()).unwrap_or_default();
+            let session = heard.session_id.as_deref().map(str::to_owned);
+            // Nobody listening is no loss.
+            let _ = self.events.send(Event { method: event.to_owned(), session, params });
+            return;
+        };
         // A session under a client's session is the client's too.
         if let ("Target.attachedToTarget" | "Target.detachedFromTarget", Some(params)) = (event, heard.params)
             && let Some(child) = field(params, "sessionId")

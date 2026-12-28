@@ -130,7 +130,8 @@ pub(in crate::chat) fn look(hub: &Hub) {
     let old = now_ms() - AWAY_MS;
     for question in rounds::open_questions(hub) {
         if !question.waits() {
-            if matches!(question.back, Back::Computer { .. }) && question.ended_at.is_some_and(|at| at <= old) {
+            let there = matches!(question.back, Back::Computer { .. } | Back::Group { .. });
+            if there && question.ended_at.is_some_and(|at| at <= old) {
                 rounds::heard(hub, &question.id);
             }
         } else if leaves(&question) && question.asked_at <= old {

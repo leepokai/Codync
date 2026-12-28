@@ -104,6 +104,12 @@ func aPlanItsHostDoesntSayTheSandboxHoldsNeverClaimsIt(hold: String?) throws {
     #expect(started.planWork == ["w1"])
 }
 
+@Test func aCreatedBotsLineNamesTheBotAndAnOlderComputersNamesNone() throws {
+    let decode = { (json: String) in try JSONDecoder().decode(EntryData.self, from: Data(json.utf8)) }
+    #expect(try decode(#"{"text":"Created bot Scout","createdBotId":"b1"}"#).createdBotId == "b1")
+    #expect(try decode(#"{"text":"Created bot Scout"}"#).createdBotId == nil)
+}
+
 @Test func aPlanLinksToItsWorkAndWorkToItsPlan() {
     let plan = WorkTask(id: "p", title: "Auth", status: .done, kind: .plan, started: ["w1", "gone", "w2"])
     let one = WorkTask(id: "w1", title: "Server", status: .working, fromPlan: .init(task: "p", version: 3))

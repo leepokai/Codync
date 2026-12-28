@@ -5,6 +5,7 @@
 
 use codync_browser::chrome::Chrome;
 use codync_browser::command::Session;
+use codync_browser::downloads::State;
 use codync_browser::install;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -15,7 +16,8 @@ use tokio_tungstenite::tungstenite::Message;
 
 const LIMIT: Duration = Duration::from_secs(60);
 const PAGE: &str = "<title>Shop</title><h1>Sign in</h1><form action=/in><label>Name<input id=name name=n></label>\
-                    <input type=file id=file><button>Go</button></form><a href=/who target=_blank>Who</a>";
+                    <input type=file id=file><button>Go</button></form><a href=/who target=_blank>Who</a>\
+                    <a id=get href=/file download=menu.txt>Get</a>";
 
 /// Serves a sign-in page, `/in` which sets a cookie that ends with the browser; its address.
 async fn site() -> String {
@@ -79,7 +81,7 @@ async fn a_bot_signs_in_and_stays_signed_in_after_the_browser_closes() {
     let (Place { root, uploads }, site) = (place(), site().await);
     let profile = root.join("profile");
 
-    let chrome = Chrome::start(&browser.chrome, &profile).await.unwrap();
+    let chrome = Chrome::start(&browser.chrome, &profile, &root.join("down")).await.unwrap();
     let address = chrome.board().address(uploads.clone()).unwrap();
     let session = Session::open(&browser.agent_browser, &root.join("s"), "a", &address).await.unwrap();
     let typed = "--json \"a b\"";
@@ -100,7 +102,7 @@ async fn a_bot_signs_in_and_stays_signed_in_after_the_browser_closes() {
     session.close().await;
     chrome.close().await;
 
-    let chrome = Chrome::start(&browser.chrome, &profile).await.unwrap();
+    let chrome = Chrome::start(&browser.chrome, &profile, &root.join("down")).await.unwrap();
     let address = chrome.board().address(uploads.clone()).unwrap();
     let session = Session::open(&browser.agent_browser, &root.join("s"), "a", &address).await.unwrap();
     all_ok(&run(&session, &[&["open", &format!("{site}/who")], &["wait", "--text", "Signed in"]]).await);
@@ -110,13 +112,31 @@ async fn a_bot_signs_in_and_stays_signed_in_after_the_browser_closes() {
 }
 
 #[tokio::test]
+async fn a_page_opened_as_the_browser_starts_loads() {
+    let Some(browser) = browser().await else { return };
+    // Several, since a start that drops its pages doesn't drop every one.
+    for _ in 0..5 {
+        let (Place { root, .. }, site) = (place(), site().await);
+        let chrome = Chrome::start(&browser.chrome, &root.join("profile"), &root.join("down")).await.unwrap();
+        let board = chrome.board();
+        let tab = board.call(None, "Target.createTarget", json!({"url": "about:blank"})).await.unwrap();
+        let attach = json!({"targetId": tab["targetId"], "flatten": true});
+        let session = board.call(None, "Target.attachToTarget", attach).await.unwrap();
+        let opened = board.call(session["sessionId"].as_str(), "Page.navigate", json!({"url": site})).await.unwrap();
+        assert_eq!(opened["errorText"], Value::Null, "{opened:#?}");
+        chrome.close().await;
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[tokio::test]
 async fn files_outside_the_browsers_folders_stay_out_of_reach() {
     let Some(browser) = browser().await else { return };
     let (Place { root, uploads }, site) = (place(), site().await);
     let secret = root.join("secret.txt");
     std::fs::write(&secret, "secret").unwrap();
 
-    let chrome = Chrome::start(&browser.chrome, &root.join("profile")).await.unwrap();
+    let chrome = Chrome::start(&browser.chrome, &root.join("profile"), &root.join("down")).await.unwrap();
     let address = chrome.board().address(uploads.clone()).unwrap();
     let session = Session::open(&browser.agent_browser, &root.join("s"), "a", &address).await.unwrap();
     let file = format!("file://{}", secret.display());
@@ -138,7 +158,7 @@ async fn files_outside_the_browsers_folders_stay_out_of_reach() {
 async fn a_conversation_waits_while_the_user_has_the_browser() {
     let Some(browser) = browser().await else { return };
     let (Place { root, uploads }, site) = (place(), site().await);
-    let chrome = Chrome::start(&browser.chrome, &root.join("profile")).await.unwrap();
+    let chrome = Chrome::start(&browser.chrome, &root.join("profile"), &root.join("down")).await.unwrap();
     let address = chrome.board().address(uploads.clone()).unwrap();
     let session = Session::open(&browser.agent_browser, &root.join("s"), "a", &address).await.unwrap();
     all_ok(&run(&session, &[&["open", &site]]).await);
@@ -156,7 +176,7 @@ async fn a_conversation_waits_while_the_user_has_the_browser() {
 async fn two_conversations_keep_to_their_own_tabs() {
     let Some(browser) = browser().await else { return };
     let (Place { root, uploads }, site) = (place(), site().await);
-    let chrome = Chrome::start(&browser.chrome, &root.join("profile")).await.unwrap();
+    let chrome = Chrome::start(&browser.chrome, &root.join("profile"), &root.join("down")).await.unwrap();
     let mut open = Vec::new();
     for name in ["a", "b"] {
         let address = chrome.board().address(uploads.clone()).unwrap();
@@ -165,7 +185,7 @@ async fn two_conversations_keep_to_their_own_tabs() {
         open.push((session, address));
     }
     // A link that opens a tab: it belongs to the conversation that followed it.
-    all_ok(&run(&open[0].0, &[&["click", "a"]]).await);
+    all_ok(&run(&open[0].0, &[&["click", "a[target]"]]).await);
     for ((session, _), theirs) in open.iter().zip([vec!["/?a", "/who"], vec!["/?b"]]) {
         let theirs: Vec<_> = theirs.iter().map(|path| format!("{site}{path}")).collect();
         let seen = async {
@@ -199,7 +219,7 @@ async fn two_conversations_keep_to_their_own_tabs() {
 async fn a_conversation_still_open_ends_with_its_address() {
     let Some(browser) = browser().await else { return };
     let (Place { root, uploads }, site) = (place(), site().await);
-    let chrome = Chrome::start(&browser.chrome, &root.join("profile")).await.unwrap();
+    let chrome = Chrome::start(&browser.chrome, &root.join("profile"), &root.join("down")).await.unwrap();
     let mut open = Vec::new();
     for name in ["a", "b"] {
         let address = chrome.board().address(uploads.clone()).unwrap();
@@ -233,7 +253,7 @@ async fn a_conversation_still_open_ends_with_its_address() {
 async fn what_the_user_answers_a_page_stays_with_them() {
     let Some(browser) = browser().await else { return };
     let (Place { root, uploads }, site) = (place(), site().await);
-    let chrome = Chrome::start(&browser.chrome, &root.join("profile")).await.unwrap();
+    let chrome = Chrome::start(&browser.chrome, &root.join("profile"), &root.join("down")).await.unwrap();
     let board = chrome.board();
     let mut client = tokio_tungstenite::connect_async(board.address(uploads).unwrap()).await.unwrap().0;
     let mut heard = Vec::new();
@@ -274,8 +294,16 @@ async fn what_the_user_answers_a_page_stays_with_them() {
     let answered =
         async { while board.call(Some(&users), "Page.handleJavaScriptDialog", answer.clone()).await.is_err() {} };
     tokio::time::timeout(LIMIT, answered).await.expect("the page asks");
-    let events = ask(None, "Browser.getVersion", json!({})).await.1;
-    let dialogs: Vec<_> = events.iter().filter(|e| e["method"].as_str().unwrap().contains("Dialog")).collect();
+    // Chrome answers the user's side before it tells the others that the dialog closed.
+    let is_dialog = |event: &Value| event["method"].as_str().unwrap().contains("Dialog");
+    let mut events = Vec::new();
+    let told = async {
+        while events.iter().filter(|e| is_dialog(e)).count() < 2 {
+            events.extend(ask(None, "Browser.getVersion", json!({})).await.1);
+        }
+    };
+    tokio::time::timeout(LIMIT, told).await.expect("the bot's side hears of the dialog's start and end");
+    let dialogs: Vec<_> = events.iter().filter(|e| is_dialog(e)).collect();
     assert_eq!(dialogs.len(), 2, "{events:#?}");
     assert_eq!(dialogs[1]["params"]["result"], true, "{events:#?}");
     let told = json!(events).to_string();
@@ -283,6 +311,28 @@ async fn what_the_user_answers_a_page_stays_with_them() {
     board.hold(false);
     let said = ask(Some(&theirs), "Runtime.evaluate", json!({"expression": "window.said"})).await.0;
     assert_eq!(said["result"]["value"], "hunter2", "the page has the answer");
+    chrome.close().await;
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn a_file_a_page_hands_out_is_kept_for_the_bot() {
+    let Some(browser) = browser().await else { return };
+    let (Place { root, uploads }, site) = (place(), site().await);
+    let chrome = Chrome::start(&browser.chrome, &root.join("profile"), &root.join("down")).await.unwrap();
+    let address = chrome.board().address(uploads.clone()).unwrap();
+    let session = Session::open(&browser.agent_browser, &root.join("s"), "a", &address).await.unwrap();
+    all_ok(&run(&session, &[&["open", &site], &["click", "#get"]]).await);
+    let started = async {
+        while chrome.downloads().all().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(LIMIT, started).await.expect("a download");
+    let download = chrome.downloads().ended(0, LIMIT).await.unwrap();
+    assert_eq!((download.name.as_str(), download.state), ("menu.txt", State::Done));
+    assert_eq!(std::fs::read_to_string(chrome.downloads().file(&download)).unwrap(), PAGE);
+    session.close().await;
     chrome.close().await;
     std::fs::remove_dir_all(root).unwrap();
 }

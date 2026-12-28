@@ -1,11 +1,19 @@
 ---
-description: Read to find a plan, by whether it is open, partly built or kept as the record of what was built.
+description: Read to find a plan by how far it is, proposed, approved or being built.
 ---
 # Plans
 
+What is proposed, approved or being built. Built and dropped plans stand in the [archive](../archive/README.md). How to write one: [writing plans](../guides/writing-docs/plans.md).
+
+<!-- plans: written by node tools/docs-plans.mjs --index -->
+
+<!-- /plans -->
+
+## Not in the new format yet
+
 The status a page gives itself counts over this list.
 
-## Open
+### Open
 
 - [Unified conversations](unified-conversations.md): built, what its use after the release has to show is left
 - [Host handoff state](host-handoff-state.md): approved, phases 0 to 3 built
@@ -27,7 +35,7 @@ The status a page gives itself counts over this list.
 - [Windows remote screen](windows-remote-screen.md): planned
 - [A bot's own browser](bot-browser.md): being built
 
-## Records of what was built
+### Records of what was built
 
 - [Bots, projects and threads](bots-projects-threads.md), [event box](event-box.md), [plan threads](plan-threads.md)
 - [Warm patch and rebase](cold-rebase.md), [computer use split](computer-use-split.md)
@@ -36,7 +44,7 @@ The status a page gives itself counts over this list.
 - [Roster sections](roster-sections.md), [harness memory](harness-memory.md)
 - [Learning from DeepSeek's Super-agent](superagent-lessons.md)
 
-## Kept, not built or taken out
+### Kept, not built or taken out
 
 - [CallKit](callkit.md), [reply threads](threads-for-teams.md): built, then removed
 - [Codync Cloud updates](codync-cloud-updates.md): not adopted; [Boat trial log](codync-cloud-boat-trial.md)

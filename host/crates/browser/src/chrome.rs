@@ -1,6 +1,7 @@
 //! One Chrome: started on a pipe only this process holds, asked through its [`Switchboard`], and closed so its
 //! sign-ins are kept.
 
+use crate::downloads::Downloads;
 use crate::install::{Failure, fail};
 use crate::switchboard::{Pipe, Switchboard};
 use anyhow::{Context, Result, anyhow};
@@ -40,12 +41,14 @@ const ARGS: [&str; 13] = [
 pub struct Chrome {
     child: Child,
     board: Arc<Switchboard>,
+    downloads: Arc<Downloads>,
     profile: PathBuf,
 }
 
 impl Chrome {
-    /// Starts `program` on the profile at `profile`, which no other Chrome may have open.
-    pub async fn start(program: &Path, profile: &Path) -> Result<Self> {
+    /// Starts `program` on the profile at `profile`, which no other Chrome may have open. What it downloads goes to the
+    /// folder `downloads`.
+    pub async fn start(program: &Path, profile: &Path, downloads: &Path) -> Result<Self> {
         private_folder(profile).await?;
         let (mut child, pipe) = spawn(program, profile).map_err(|e| fail(Failure::WontStart, e))?;
         let mut stderr = child.stderr.take().context("no stderr")?;
@@ -64,7 +67,8 @@ impl Chrome {
             let said = said.ok().and_then(Result::ok).unwrap_or_default();
             return Err(fail(why(&said), anyhow!("Chrome didn't answer")));
         }
-        let chrome = Self { child, board, profile: profile.to_owned() };
+        let downloads = Downloads::follow(&board, downloads).await?;
+        let chrome = Self { child, board, downloads, profile: profile.to_owned() };
         if let Err(e) = chrome.restore_session_cookies().await {
             tracing::warn!("browser: couldn't bring back session cookies: {e:#}");
         }
@@ -73,6 +77,10 @@ impl Chrome {
 
     pub fn board(&self) -> &Arc<Switchboard> {
         &self.board
+    }
+
+    pub fn downloads(&self) -> &Arc<Downloads> {
+        &self.downloads
     }
 
     /// Whether it still runs.

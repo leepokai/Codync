@@ -360,6 +360,16 @@ try {
     write('apps/maestro/a.yaml', flow)
     check(names().includes('maestro-rating-window') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
   }
+  // Centering a row of a bot's details can leave it behind the iPhone's pinned tabs, so a flow brings it up with
+  // show-rows.yaml; a scroll back up, another page and one after the details are closed or left pass.
+  const details = '- tapOn: "${output.bot.name}, view details"\n- tapOn: "Settings"\n'
+  const centered = (more = '') => `- scrollUntilVisible:\n    element: "Shared folders"\n${more}    centerElement: true\n- tapOn: "Shared folders"\n`
+  for (const [flow, flagged] of [[details + centered(), true], [`${details}- runFlow:\n    commands:\n${centered().replace(/^(?=.)/gm, '      ')}`, true],
+    [details + centered('    direction: UP\n'), false], [`${details}- tapOn: "Close details"\n${centered()}`, false], [`${details}- runFlow: subflows/bot-list.yaml\n${centered()}`, false],
+    [`- tapOn: "Settings"\n${centered()}`, false], [`${details}- scrollUntilVisible:\n    element: "A"\n${centered('    direction: UP\n')}`, false]]) {
+    write('apps/maestro/a.yaml', flow)
+    check(names().includes('maestro-centered-row') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
+  }
   write('apps/maestro/a.yaml', [
     '- extendedWaitUntil:\n    visible: "Enjoying .*"\n    timeout: 4000\n    optional: true',
     '# wait-ok: the toast must still be up\n- extendedWaitUntil:\n    visible: "Saved"\n    timeout: 3000',

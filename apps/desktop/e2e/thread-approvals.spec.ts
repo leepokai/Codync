@@ -7,8 +7,9 @@ import { api, attach, jsonLines, sandbox, workAgent } from './sandbox.ts'
 // A task's thread works in its bot's Approvals as they are now, not as they were when it started
 // (docs/features/work.md, Approvals). The scripted agent host/tests/fixtures/work_agent.py, started with `modes`,
 // lists Claude's modes, logs each switch to `modes.jsonl` and, in `bypassPermissions`, runs a `PERMISSION` brief's
-// command without asking (its report says `bypassed`). A custom agent's modes aren't in the model panel's permission control, so
-// the spec sets the mode with `updateBot`, the call the control makes.
+// command without asking (its report says `bypassed`). It stands in for Claude Code, one whose running turn takes another
+// mode (docs/features/mode-switch.md): a custom agent's would wait for the next turn. The spec sets the mode with
+// `updateBot`, the call the model panel's permission control makes.
 
 interface Task { title: string; status: string; result?: string | null }
 const workspace = (botId: string) => join(sandbox().home, 'bots', botId, 'workspace')
@@ -33,7 +34,7 @@ test("a bot's Permissions reach its task threads, also while they work", async (
   let botId: string | undefined
   try {
     const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-      name, backend: 'custom', command: `${fixtureCommand(workAgent)} modes`, connectors: [], skills: [], notify: false,
+      name, backend: 'claude', command: `${fixtureCommand(workAgent)} modes`, connectors: [], skills: [], notify: false,
     })
     botId = bot.id
     await api(page, 'updateBot', { id: botId, maxThreads: 2, mode: 'bypassPermissions' })

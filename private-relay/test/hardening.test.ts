@@ -6,7 +6,7 @@ import test from 'node:test'
 import type { WebSocket } from 'ws'
 import { b64url } from '../src/codec.ts'
 import type { RelayServer } from '../src/http.ts'
-import { PING } from '../src/room.ts'
+import { PING, RATE_MAX_MESSAGES } from '../src/room.ts'
 import {
   TOKEN,
   authorityOf,
@@ -143,13 +143,59 @@ test('pairing sockets are capped, short-lived, limited in messages and kept off 
   }
 })
 
-test('a device sending more than 200 messages in 10 seconds is closed', async () => {
+test('a device can send a 20 MB file at once', async () => {
+  const { server } = await relay()
+  try {
+    const host = await readyHost(server)
+    const device = await deviceSocket(server)
+    // Each 384 KiB piece, sealed, goes out as three messages.
+    const messages = Math.ceil((20 * 1024 * 1024) / (384 * 1024)) * 3
+    let forwarded = 0
+    const all = new Promise<void>((resolve, reject) => {
+      device.once('close', (code) => reject(new Error(`the device was closed with ${code} after ${forwarded} messages`)))
+      host.on('message', (raw) => {
+        if (JSON.parse(raw.toString()).t === 'data' && ++forwarded === messages) resolve()
+      })
+    })
+    for (let i = 0; i < messages; i++) device.send(JSON.stringify({ t: 'f', d: 'A'.repeat(233_172) }))
+    await all
+    host.close()
+  } finally {
+    await server.close()
+  }
+})
+
+test('a link the host closed itself comes back without the relay\'s code', async () => {
+  const { server } = await relay()
+  try {
+    const host = await readyHost(server)
+    const seen: { t: string; link?: string; code?: number }[] = []
+    const closeSeen = new Promise<void>((resolve) => {
+      host.on('message', (raw) => {
+        const msg = JSON.parse(raw.toString())
+        seen.push(msg)
+        if (msg.t === 'open') host.send(JSON.stringify({ t: 'close', link: msg.link, code: 4008, reason: 'rateLimited' }))
+        if (msg.t === 'close') resolve()
+      })
+    })
+    const device = await deviceSocket(server)
+    assert.equal(await nextClose(device), 4008)
+    await closeSeen
+    const link = seen.find((m) => m.t === 'open')?.link
+    assert.deepEqual(seen.find((m) => m.t === 'close'), { t: 'close', link })
+    host.close()
+  } finally {
+    await server.close()
+  }
+})
+
+test('a device sending past its messages for 10 seconds is closed', async () => {
   const { server } = await relay()
   try {
     const host = await readyHost(server)
     const device = await deviceSocket(server)
     const closed = nextClose(device)
-    for (let i = 0; i < 201; i++) device.send(PING)
+    for (let i = 0; i <= RATE_MAX_MESSAGES; i++) device.send(PING)
     assert.equal(await closed, 4008)
     host.close()
   } finally {

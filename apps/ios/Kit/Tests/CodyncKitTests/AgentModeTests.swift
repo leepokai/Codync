@@ -67,6 +67,14 @@ private let modeless = #"{"models":[],"modes":[{"id":"ask","name":"Ask me","desc
     #expect(plan.selected.icon == "list.bullet.clipboard")
 }
 
+@Test func aModeTheListLacksGoesByTheAgentsNameOfItWhileAnotherWaits() throws {
+    let custom = ModeChoice.choices(mode: "custom", catalog: try catalog(codex), name: "Custom")
+    #expect((custom.selected.label, custom.selected.codync, custom.selected.listed) == ("Custom", false, false))
+    #expect(ModeChoice.choices(mode: "auto", catalog: try catalog(codex), name: "x").selected.listed, "the list's own word")
+    #expect(ModeChoice.choices(mode: "custom", catalog: nil, name: "Custom").selected.label == "Custom")
+    #expect(ModeChoice.choices(mode: nil, catalog: nil, name: "x").selected.label == "Ask me")
+}
+
 @Test func anotherAgentKeepsThePickedMode() {
     // One that lacks it runs its stand-in, never Auto for it.
     var draft = BotDraft(name: "Bot")

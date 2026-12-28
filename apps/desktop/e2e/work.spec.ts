@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isCut } from '../src/renderer/lib/cut-text.ts'
+import { expectCenteredRecords } from './centered-records.ts'
 import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, claudeStatusline, jsonLines, keepPrefs, NO_STAND_INS, openDetails, openPage, sandbox, shoot, shownTalks, taskRow, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
 
@@ -312,6 +313,8 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     expect((await api<{ bot: { model?: string | null } }>(page, 'updateBot', { id: botId })).bot.model ?? null).not.toBe('e2e-thread-model-2')
     await page.keyboard.press('Escape')
     await expect(thread.locator('.conversation-capsule')).toHaveText(name)
+    await expectCenteredRecords(thread.locator('.conversation-capsule'))
+    await shoot(thread.locator('.transcript-content'), test.info().outputPath('single-records.png'))
     await expect(thread.locator('.work-thread-told')).toHaveCount(0)
     await expect(thread.locator('.transcript')).not.toContainText(HOLD)
     await expect(thread.getByRole('textbox', { name: 'Message this thread' })).toBeVisible()
@@ -1396,6 +1399,8 @@ test('the bot passes words on to a working task: its thread shows them as told, 
     const details = await openDetailsFromCapsule(page)
     const thread = await openThread(details, row(details, 'Threads', 'Audit the repo'))
     await expect(thread.locator('.conversation-capsule')).toHaveText([name, name])
+    await expectCenteredRecords(thread.locator('.conversation-capsule'))
+    await shoot(thread.locator('.transcript-content'), test.info().outputPath('consecutive-records.png'))
     await expect(thread.locator('.work-thread-quote', { hasText: 'and the tests' })).toHaveCount(0)
     await expect(thread.locator('.work-thread-mine', { hasText: 'and the tests' })).toHaveCount(0)
     await closeThread(details)

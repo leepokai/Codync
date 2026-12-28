@@ -217,7 +217,7 @@ actions(id TEXT PRIMARY KEY, bot TEXT, call TEXT UNIQUE, kind TEXT, version INTE
     running (`DevServers::same`), the new bot present, the run with that key. Anything else ends `failed` with
     "interrupted by a host restart; check before retrying" ([decision 3](#decisions)).
   - **Stale approvals** reuse the checks each kind already has, kept in the payload: the team's `Seen` and roster
-    (`chat/manage/writes.rs`), a workflow's `baseRevision`. A changed target ends `failed` saying what changed
+    (`chat/manage/writes.rs`), what a new bot takes over from its manager (`handedOn`), a workflow's `baseRevision`. A changed target ends `failed` saying what changed
     ([decision 2](#decisions)). This replaces the `hash`/`data_rev` columns.
 - **Deadline.** The row's `deadline` is wall-clock time, 270 s (`APPROVAL_TIMEOUT`, under Codex's 300 s call limit)
   from the call's start, and stays that across a restart. When it passes with the row `pending`, the row and its card

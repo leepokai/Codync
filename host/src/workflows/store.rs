@@ -319,6 +319,8 @@ pub fn clear_bot(store: &Store, bot: &str) -> Result<Vec<String>> {
             )?
             .query_map([bot], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
+        // Stop routing to the deleted executor. The original ID stays in the file for repair.
+        tx.execute("UPDATE workflow_nodes SET bot_id=NULL WHERE bot_id=?1", [bot])?;
         let now = now_ms();
         for id in &ids {
             tx.execute(

@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(q.take(1, |_| false)[0].1, "1");
         q.add("b", "b1", "4");
         q.add("b", "b2", "5");
-        assert!(q.take(1, |_| false).is_empty());
+        assert_eq!(q.take(1, |_| false), []);
         assert_eq!(q.take(1, |bot| bot == "a1")[0].1, "4");
         q.remove("1");
         q.remove("4");
@@ -199,6 +199,6 @@ mod tests {
         assert_eq!(q.take(3, |_| false), [("bot".into(), "first".into()), ("other".into(), "third".into())]);
         q.remove("second");
         q.remove("first");
-        assert!(q.take(3, |_| false).is_empty());
+        assert_eq!(q.take(3, |_| false), []);
     }
 }

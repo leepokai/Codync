@@ -69,7 +69,9 @@ pub(super) async fn piece(hub: &Hub, caller: &Caller, args: &Value) -> Result<(V
     let gone = || anyhow!("no such file");
     let place = match shared(hub, caller, &asked.group) {
         Some(group) => in_group(hub, caller, &group, asked.file),
-        None => on_its_way(&hub.store, &row_of(&hub.store, caller, &asked.group)?.ok_or_else(gone)?, asked.file)?,
+        None => {
+            on_its_way(&hub.store, &row_of(&hub.store, &caller.owner(&asked.group))?.ok_or_else(gone)?, asked.file)?
+        }
     };
     let (place, offset) = (place.ok_or_else(gone)?, asked.offset);
     let (data, size) = tokio::task::spawn_blocking(move || place.read(offset)).await??;

@@ -278,8 +278,9 @@ jobs:
             adb logcat > "$RUNNER_TEMP/logcat.txt" 2>&1 &
             tools/ci-android-no-error-dialog.sh
             tools/ci-android-instrumented.sh "$APKS/debug/app-debug.apk" "$APKS/androidTest/debug/app-debug-androidTest.apk" "$RUNNER_TEMP/instrumented.txt" "$TESTS"
+      # Also from a run of chosen tests that passed: android-cloud.mjs brings it back.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: ${{ failure() || (!cancelled() && needs.plan.outputs.whole != 'true') }}
         with:
           name: android-e2e-instrumented
           path: |

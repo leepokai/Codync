@@ -37,6 +37,7 @@ python3 tools/run-long.py -- 'node tools/android-cloud.mjs --tags smoke,tasks --
 `build/android-cloud/<run>/` holds one folder per artifact: Maestro's folder of every flow (its report, each `takeScreenshot`, the screen at a failure), logcat, the host's log, the instrumentation output.
 
 - **To see a screen**, add `- takeScreenshot: <name>` to the flow that reaches it. The app's screens in both themes and every language are also [drawn without an emulator](../ui-screenshots.md#in-ci) on each pull request into `dev`.
+- **Drawing speed can't be measured there**: `gfxinfo.txt` counts the app's frames, but two runs of the same app and flows gave 833 frames with a median of 89 ms and 695 with 150 ms (2026-12-28). The emulator draws in software, on a runner of varying speed.
 - **An APK** is in the artifact `android-e2e-apks` of a run with flows: `gh run download <run> -n android-e2e-apks`.
 - **A fault before and after its fix** takes two runs: push the test alone, run it, push the fix, run it again. Both links are the evidence.
 

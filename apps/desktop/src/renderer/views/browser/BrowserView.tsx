@@ -53,7 +53,7 @@ export function BrowserView({ id, name }: { id: string; name: string }) {
       <div ref={stage} className="browser-view-stage">
         {open && picture ? <img className="browser-view-picture" src={`data:image/jpeg;base64,${picture.jpeg}`} alt={tr('The page in the browser')} draggable={false} /> : null}
         <TextArea ref={keys} className="browser-view-keys" aria-label={tr('Keyboard for the browser')} autoComplete="off" autoCorrect="off" spellCheck={false} tabIndex={-1} data-captures-keys={mine ? '' : undefined} />
-        {!frame || (open && !picture) ? <Spinner size={18} /> : null}
+        {!frame || (open && !picture && !open.dialog) ? <Spinner size={18} /> : null}
         {frame && !open ? <Text size="body" tone="secondary">{tr('The browser is closed.')}</Text> : null}
         {open?.dialog ? <PageQuestion key={open.dialog.text} dialog={open.dialog} mine={mine} send={send} /> : null}
       </div>

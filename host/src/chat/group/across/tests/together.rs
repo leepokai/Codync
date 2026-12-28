@@ -185,7 +185,7 @@ async fn it_reads_what_it_is_asked_however_much_was_said_since() {
     let (question, newer) = (prompt.find("is it safe?").expect(&prompt), prompt.find("line 1.").expect(&prompt));
     assert!(question < newer && prompt.contains("for_you"), "in its place: {prompt}");
     assert!(prompt.contains("line 23.") && !prompt.contains("line 0."), "the oldest gives way: {prompt}");
-    assert!(prompt.contains("2 earlier ones aren't shown."), "{prompt}");
+    assert!(prompt.contains("2 earlier ones aren't shown: search_history"), "{prompt}");
     assert_eq!(turn.level(), Access::Ask, "held by what the question quotes");
     two.ends().await;
 }

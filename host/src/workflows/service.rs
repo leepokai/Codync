@@ -359,14 +359,8 @@ pub fn start(hub: &Arc<Hub>) {
         loop {
             tick.tick().await;
             running.workflows.children.expire();
-            let failed = std::mem::take(&mut *running.workflows.dispatch_failures.locked());
-            for run in failed {
-                if let Err(error) = super::script_run::replay(&running, &run) {
-                    tracing::warn!(run, error = format!("{error:#}"), "couldn't resume after workflow dispatch failed");
-                }
-            }
-            if let Err(error) = super::script_journal::wake_timers(&running) {
-                tracing::warn!(error = format!("{error:#}"), "workflow timer");
+            if let Err(error) = super::script_journal::wake_runs(&running) {
+                tracing::warn!(error = format!("{error:#}"), "workflow recovery");
             }
             if let Err(error) = schedule::tick(&running) {
                 tracing::warn!(error = format!("{error:#}"), "workflow schedule");

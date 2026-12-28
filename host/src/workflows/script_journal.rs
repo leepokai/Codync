@@ -1,6 +1,7 @@
 //! Journal only what the step row does not know: the exact call and the order
 //! its result became available. The result stays in the step's transaction.
 use super::script_child::{WorkerCall, WorkerFresh};
+use crate::LockExt;
 use crate::store::Store;
 use anyhow::Result;
 use rusqlite::{Transaction, params};
@@ -90,9 +91,9 @@ pub(super) fn history(store: &Store, run: &str) -> Result<Vec<Recorded>> {
 }
 
 /// Use the original creation time even after a restart. Settle due timers in deadline order.
-pub(super) fn wake_timers(hub: &crate::hub::Hub) -> Result<()> {
+pub(super) fn wake_runs(hub: &crate::hub::Hub) -> Result<()> {
     let now = crate::store::now_ms();
-    let runs = {
+    let mut runs = {
         let _gate = hub.workflows.enter();
         hub.store.with_immediate(|tx| {
             let mut due = tx.prepare(
@@ -112,9 +113,10 @@ pub(super) fn wake_timers(hub: &crate::hub::Hub) -> Result<()> {
             Ok(runs)
         })?
     };
+    runs.extend(std::mem::take(&mut *hub.workflows.dispatch_failures.locked()));
     for run in runs {
         if let Err(error) = super::script_run::replay(hub, &run) {
-            tracing::warn!(error = format!("{error:#}"), "workflow timer replay");
+            tracing::warn!(error = format!("{error:#}"), "workflow replay");
         }
     }
     Ok(())

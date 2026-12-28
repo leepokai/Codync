@@ -4427,7 +4427,6 @@
   "{name} on {computer} takes part now.": "{name} auf {computer} ist jetzt dabei.",
   "{name} isn't allowed into this group on {computer}, so it was taken out.": "{name} wurde auf {computer} nicht für diese Gruppe zugelassen und deshalb entfernt.",
   "{name} on {computer} couldn't join: {error}": "{name} auf {computer} konnte nicht beitreten: {error}",
-  "{name} on {computer} left the network, so it was taken out.": "{name} auf {computer} ist nicht mehr im Netzwerk und wurde deshalb entfernt.",
   "{name} got no turn: {computer} is away.": "{name} kam nicht an die Reihe: {computer} ist nicht erreichbar.",
   "Waiting for your approval on {computer}": "Wartet auf deine Freigabe auf {computer}",
   "{computer} is away": "{computer} ist nicht erreichbar",
@@ -4441,5 +4440,7 @@
   "Allow it on {computer}": "Erlaube es auf {computer}",
   "{computer} has this group and is away. Its messages show again once it's back, and what you write goes then.": "{computer} hat diese Gruppe und ist nicht erreichbar. Sobald er wieder da ist, erscheinen ihre Nachrichten, und was du schreibst, wird dann gesendet.",
   "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.": "{computer} hat diese Gruppe und teilt sie gerade nicht. Aktualisiere Codync dort und melde dich auf beiden beim selben Konto an.",
-  "This group is on {computer}: change it there.": "Diese Gruppe ist auf {computer}: Ändere sie dort."
+  "This group is on {computer}: change it there.": "Diese Gruppe ist auf {computer}: Ändere sie dort.",
+  "{name} was taken out: {computer} left your account or the network.": "{name} wurde entfernt: {computer} hat dein Konto oder das Netzwerk verlassen.",
+  "{computer} left your account or the network before this was allowed.": "{computer} hat dein Konto oder das Netzwerk verlassen, bevor dies erlaubt wurde."
 }

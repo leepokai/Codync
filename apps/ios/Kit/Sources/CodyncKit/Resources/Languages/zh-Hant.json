@@ -4427,7 +4427,6 @@
   "{name} on {computer} takes part now.": "{computer} 上的 {name} 已加入。",
   "{name} isn't allowed into this group on {computer}, so it was taken out.": "{computer} 沒有允許 {name} 加入這個群聊，因此已移出。",
   "{name} on {computer} couldn't join: {error}": "{computer} 上的 {name} 無法加入：{error}",
-  "{name} on {computer} left the network, so it was taken out.": "{computer} 上的 {name} 已離開網路，因此已移出。",
   "{name} got no turn: {computer} is away.": "{computer} 不在線上，這次跳過了 {name}。",
   "Waiting for your approval on {computer}": "正在 {computer} 上等你核准",
   "{computer} is away": "{computer} 不在線上",
@@ -4441,5 +4440,7 @@
   "Allow it on {computer}": "請在 {computer} 上允許",
   "{computer} has this group and is away. Its messages show again once it's back, and what you write goes then.": "這個群聊保存在 {computer} 上，它現在不在線上。它上線後會再次顯示訊息，你寫的內容也會在那時送出。",
   "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.": "這個群聊保存在 {computer} 上，它現在沒有共用。請更新那臺電腦上的 Codync，並在兩臺電腦上登入同一個帳號。",
-  "This group is on {computer}: change it there.": "這個群聊在 {computer} 上，請在那裡更改。"
+  "This group is on {computer}: change it there.": "這個群聊在 {computer} 上，請在那裡更改。",
+  "{name} was taken out: {computer} left your account or the network.": "{name} 已移出：{computer} 已離開你的賬戶或網路。",
+  "{computer} left your account or the network before this was allowed.": "允許之前，{computer} 已經離開你的賬戶或網路。"
 }

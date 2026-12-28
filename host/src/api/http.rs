@@ -407,7 +407,7 @@ mod tests {
     }
 
     #[test]
-    fn phone_streams_hold_pushes_until_the_last_one_closes() {
+    fn phone_streams_keep_the_host_in_use_until_the_last_one_closes() {
         let (hub, dir) = temp_hub();
         let desktop = events_stream(&hub, 0, Some("macos"), &Caller::Local).expect("desktop events");
         assert!(!hub.phone_connected());
@@ -417,7 +417,7 @@ mod tests {
         drop(android);
         assert!(hub.phone_connected(), "the iPhone remains connected");
         drop(ios);
-        assert!(!hub.phone_connected(), "desktop streams do not hold phone alerts");
+        assert!(!hub.phone_connected(), "desktop streams are not phones");
         drop(desktop);
         let _ = std::fs::remove_dir_all(dir);
     }

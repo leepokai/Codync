@@ -17,6 +17,17 @@ class ConnectionPresentationTest {
     private fun statusText(state: AppState) = statusText(state) { "Yesterday" }
     private fun computerStatusText(state: AppState, stale: Boolean) = computerStatusText(state, stale) { "Yesterday" }
 
+    @Test fun onlyANewOrRecoveredDefaultNetworkRedials() {
+        val path = DefaultNetwork(1)
+        assertFalse(path.changedTo(1))
+        assertTrue(path.changedTo(2))
+        path.lost(1)
+        assertFalse(path.changedTo(2))
+        path.lost(2)
+        assertTrue(path.changedTo(2))
+        assertTrue(DefaultNetwork(null).changedTo(1))
+    }
+
     @Test fun eachConnectionReadsAsOnIPhone() {
         val revoked = LinkState.Failed("This device isn't allowed on Studio anymore.", 403)
         val cases = listOf(

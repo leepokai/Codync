@@ -261,7 +261,7 @@ extension ChannelTransport {
                 do { try await socket.send(text) } catch { socket.close(code: 1011); return }
             }
         }
-        let heartbeat = Task { await self.heartbeat(generation, route: route) }
+        let heartbeat = Task { await self.heartbeat(generation) }
         if let keys { install(keys, route: route) }
         if closed || restartRequested { socket.close(code: 1000) }
 
@@ -334,27 +334,31 @@ extension ChannelTransport {
         return .wait(.refused(mismatch))
     }
 
-    private func heartbeat(_ generation: Int, route: HostRoute) async {
-        // Direct: the host pings every 15 s; relay: we ping the DO every 30 s.
-        let interval: Duration = route == .direct ? .seconds(15) : .seconds(30)
-        let limit: Duration = route == .direct ? .seconds(45) : .seconds(75)
+    private func heartbeat(_ generation: Int) async {
         while !Task.isCancelled {
-            try? await Task.sleep(for: interval)
-            guard !Task.isCancelled, let link, link.generation == generation else { return }
-            if ContinuousClock.now - link.lastReceived > limit {
-                log.info("channel silent, closing")
-                link.socket.close(code: 1011)
-                return
-            }
-            let socket = link.socket
-            Task {
-                try? await socket.ping()
-                if route == .direct { self.touch(generation) }
-            }
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled, link?.generation == generation else { return }
+            probe()
         }
     }
 
-    private func touch(_ generation: Int) {
-        if link?.generation == generation { link?.lastReceived = .now }
+    /// Check a socket retained across a trip to the background without interrupting a call.
+    public func probe() {
+        guard let link, !closed else { return }
+        if ContinuousClock.now - link.lastReceived > .seconds(25) {
+            log.info("channel silent, closing")
+            link.socket.close(code: 1011)
+            return
+        }
+        let (socket, route, generation) = (link.socket, link.route, link.generation)
+        Task {
+            do {
+                try await socket.ping()
+                // Relay ping only writes; its pong arrives through the normal reader.
+                if route == .direct, self.link?.generation == generation { self.link?.lastReceived = .now }
+            } catch {
+                if self.link?.generation == generation { socket.close(code: 1011) }
+            }
+        }
     }
 }

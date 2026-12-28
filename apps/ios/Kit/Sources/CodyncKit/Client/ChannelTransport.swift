@@ -44,7 +44,7 @@ public actor ChannelTransport: RemoteTransport {
     var restartRequested = false
     private var supervisor: Task<Void, Never>?
     private var monitor: NWPathMonitor?
-    private var lastInterfaces: [String]?
+    private var lastPath: (interfaces: Set<String>, gateways: Set<NWEndpoint>)?
     /// Relay upgrades refused with 403 since the last handshake. Right after a pairing or an
     /// approval the device can reach the relay before the host's new ACL does, so a few are retried.
     var refusals = 0
@@ -113,8 +113,9 @@ public actor ChannelTransport: RemoteTransport {
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
             guard path.status == .satisfied else { return }
-            let interfaces = path.availableInterfaces.map(\.name)
-            Task { await self?.networkChanged(interfaces) }
+            let interfaces = Set(path.availableInterfaces.map(\.name))
+            let gateways = Set(path.gateways)
+            Task { await self?.networkChanged(interfaces, gateways: gateways) }
         }
         monitor.start(queue: .global(qos: .utility))
         self.monitor = monitor
@@ -146,11 +147,10 @@ public actor ChannelTransport: RemoteTransport {
         wake()
     }
 
-    private func networkChanged(_ interfaces: [String]) {
-        // The monitor reports the current path right away, then every small path change
-        // (DNS, expensive/constrained flags); only a different set of interfaces is a new network.
-        defer { lastInterfaces = interfaces }
-        guard let lastInterfaces, lastInterfaces != interfaces else { return }
+    func networkChanged(_ interfaces: Set<String>, gateways: Set<NWEndpoint>) {
+        // A roam can keep the same interface. Ignore the initial report and changes in list order.
+        defer { lastPath = (interfaces, gateways) }
+        guard let lastPath, lastPath.interfaces != interfaces || lastPath.gateways != gateways else { return }
         reconnect()
     }
 

@@ -2,6 +2,7 @@
 
 use super::devices::Caller;
 use super::str_arg;
+use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::chat::work::{self, Steer};
 use crate::hub::Hub;
@@ -454,7 +455,11 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             json!({"removed": crate::chat::lead::remove(hub, str_arg(&b, "botId")?)?})
         }
         "markRead" => {
-            hub.mark_read(str_arg(&b, "botId")?)?;
+            let id = str_arg(&b, "botId")?;
+            hub.mark_read(id)?;
+            if let Some(phone) = hub.phone_clients.locked().get_mut(caller.device_key()) {
+                phone.read = Some((id.to_owned(), tokio::time::Instant::now()));
+            }
             json!({})
         }
         // One chunk of a file for a later `send` (`attachments`); base64 `data` at `offset`.

@@ -158,7 +158,7 @@ pub(in crate::chat) fn members(hub: &Hub, group: &BotConfig) -> Vec<BotConfig> {
         .filter_map(|id| hub.store.bot(id).ok().flatten())
         .filter(|r| !r.deleted)
         .map(|r| r.config)
-        .chain(group.sides().filter_map(|id| group.remote(id)).map(RemoteMember::as_side))
+        .chain(group.others().map(RemoteMember::as_side))
         .collect()
 }
 

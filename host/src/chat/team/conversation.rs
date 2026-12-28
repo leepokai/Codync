@@ -54,7 +54,7 @@ pub(super) fn rules(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Ho
 /// What this computer's rules let the other computers whose bots are in `group` do with `bot`, which reads what those
 /// say: the strictest. One of theirs goes by the rows for every bot here.
 fn others_let(hub: &Hub, group: &BotConfig, bot: &str) -> Access {
-    let others = group.sides().filter(|side| *side != bot).filter_map(|side| group.remote(side));
+    let others = group.others().filter(|member| member.id != bot);
     let here = hub.store.bot(bot).ok().flatten().is_some();
     let level = |member: &RemoteMember| {
         let rule = members::rule(member);

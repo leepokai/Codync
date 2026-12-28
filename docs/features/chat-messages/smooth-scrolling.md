@@ -33,6 +33,12 @@ On the iPhone `.textSelection` roughly doubled what a long row cost as it scroll
 - Such plain text gives up a whole line when its row is a rounding error too low, which selectable text didn't. So
   `ConversationCell` keeps every row as high as its words.
 
+## Direction only where it turns
+
+On the iPhone a reply's blocks get a direction of their own only when one of them reads from the right
+([reading direction](reading-direction.md)). Any other reply is built without it: a wrapper on each block adds to what
+every row costs as it scrolls into view.
+
 ## Only its own rows are drawn again
 
 On the phones an open chat is drawn again only for its own rows: another bot's reply, or a step under the working line,

@@ -16,6 +16,7 @@ export * from "./routes/cloud-keeper";
 export * from "./routes/cloud-credentials";
 export * from "./routes/cloud-host";
 export * from "./routes/host";
+export { hostNetworkKeys } from "./routes/network-keys";
 export { hostNetworkInviteDone, hostSendNetworkInvite } from "./routes/network-invites";
 export * from "./routes/pairing-codes";
 export * from "./routes/relay";

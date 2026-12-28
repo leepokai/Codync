@@ -47,7 +47,7 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
   const own = useAgentModels(bot.backend, bot.loginProfile, bot.id)
   const running = useAgentModels(run.login.backend, run.login.loginProfile ?? null)
   const save = (change: Partial<ReturnType<typeof draftOf>>) => void store.save(normalized({ ...draftOf(bot), ...change }, bot)).catch((e: unknown) => store.setError(String(e)))
-  const ways = useModeMenu(bot.runningMode ?? bot.mode, run.fallback ? running : own, (mode) => save({ mode }))
+  const ways = useModeMenu(bot.runningMode ?? bot.mode, run.fallback ? running : own, (mode) => save({ mode }), { waits: bot.modeWaits, apply: () => store.applyModeNow(bot.id) })
   const choose = (login: Login, model: ModelPick) => {
     if (picks) void store.setChatModel(bot.id, login, model)
     else save({ ...withBackend(draftOf(bot), login), model: model.id, modelOptions: model.options })
@@ -142,7 +142,7 @@ function ThreadModelPicker({ botId, task, model, agent }: { botId: string; task:
 function useThreadFooter(botId: string, task: WorkTask, models: AgentModelsState, bot: Bot | undefined) {
   const store = useStore()
   const change = (options: ThreadOptions) => void store.setThreadOptions(botId, task.id, options)
-  const modes = useModeMenu(task.permissions?.mode ?? null, models, (mode) => change({ mode }))
+  const modes = useModeMenu(task.permissions?.mode ?? null, models, (mode) => change({ mode }), { waits: task.permissions?.waits, apply: () => store.applyModeNow(botId, task.id) })
   if (!store.changesThreadOptions || isPlan(task) || !task.permissions) return null
   const fastOn = task.fastMode ?? false
   return {

@@ -234,10 +234,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "removeConnector" => {
             let id = str_arg(&b, "id")?;
-            match id.strip_prefix(market::composio::PREFIX) {
-                Some(toolkit) => market::composio::disconnect(&hub.store, toolkit).await?,
+            let registry = match id.strip_prefix(market::composio::PREFIX) {
+                Some(toolkit) => {
+                    market::composio::disconnect(&hub.store, toolkit).await?;
+                    None
+                }
                 None => market::remove_connector(&hub.store, id)?,
-            }
+            };
+            market::requests::connector_removed(hub, id, registry.as_deref())?;
             json!({})
         }
         "skills" => market::list_skills(&hub.store),

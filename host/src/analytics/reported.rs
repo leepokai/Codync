@@ -199,6 +199,8 @@ pub enum Reported {
         /// How many runs the line stands for.
         count: u32,
     },
+    /// A chat's `Created bot …` notice opened the new bot's chat (desktop click, terminal Return).
+    CreatedBotOpened,
     /// A chat's `Planning · …` notice opened its plan thread (desktop click).
     PlanNoticeOpened {
         /// Whether it opened as a tab of the panel beside the chat (else on Threads: it had left the bot's work).
@@ -514,6 +516,10 @@ pub enum Reported {
     },
     /// Settings → Chat → Show routine runs was switched on this device: off hides routines' run lines in the chats.
     RoutineRunsShown {
+        on: bool,
+    },
+    /// Settings → General → System → Show in menu bar was switched on a Mac: off hides the desktop app's icon there.
+    MenuBarIconShown {
         on: bool,
     },
     /// A bot's fallbacks (or its threads') were put in another order in its settings form: how.
@@ -1845,6 +1851,7 @@ mod tests {
                 Event::ConversationUnfolded,
             ),
             (json!({"event": "routine_notice_opened", "app": "desktop", "count": 13}), Event::RoutineNoticeOpened),
+            (json!({"event": "created_bot_opened", "app": "desktop"}), Event::CreatedBotOpened),
             (json!({"event": "plan_notice_opened", "app": "desktop", "panel": false}), Event::PlanNoticeOpened),
             (json!({"event": "needs_you_opened", "app": "desktop", "target": "no_card"}), Event::NeedsYouOpened),
             (json!({"event": "voice_call_started", "app": "desktop", "engine": "on_device"}), Event::VoiceCallStarted),
@@ -2005,6 +2012,7 @@ mod tests {
                 Event::NotificationsBlocked,
             ),
             (json!({"event": "routine_runs_shown", "app": "tui", "on": false}), Event::RoutineRunsShown),
+            (json!({"event": "menu_bar_icon_shown", "app": "desktop", "on": false}), Event::MenuBarIconShown),
             (json!({"event": "fallback_reordered", "app": "desktop", "via": "keyboard"}), Event::FallbackReordered),
             (
                 json!({"event": "join_offer_answered", "app": "desktop", "outcome": "kept_out"}),

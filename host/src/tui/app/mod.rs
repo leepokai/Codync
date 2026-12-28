@@ -1,6 +1,7 @@
 //! TUI state and everything that changes it: host events, keys, mouse, replies.
 
 mod analytics;
+mod apply_mode;
 mod auto_order;
 mod auto_resend;
 mod bot;
@@ -138,6 +139,8 @@ pub struct App {
     pub entries: HashMap<String, BTreeMap<i64, Entry>>,
     pub usage: Value,
     pub screen: Value,
+    /// The browser its bots can get; null from an older host.
+    pub browser: Value,
     /// This computer's network (`networkView`'s shape); null on hosts without one.
     pub network: Value,
     /// The computer's installs, running on their own or just ended (`agentSetups`).
@@ -317,6 +320,7 @@ impl App {
             entries: HashMap::new(),
             usage: Value::Null,
             screen: Value::Null,
+            browser: Value::Null,
             network: Value::Null,
             agent_setups: vec![],
             cloud: Value::Null,

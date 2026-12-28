@@ -77,6 +77,7 @@ fn check(server: Server, name: &str, bot: &str) -> &'static str {
         (Server::Manage, _) => "list_team shows whether it was done.",
         (Server::Memory, _) => "read_memory shows whether it was done.",
         (Server::Computer, _) => "Look at the screen before doing it again.",
+        (Server::Browser, _) => "Look at the page (snapshot) before doing it again.",
         (Server::Composio, _) => "Check in the app itself before running it again.",
         (Server::RemoteWork, _) => "Look on that computer (remote_read, remote_job) before doing it again.",
         _ => "Check whether it took effect before calling it again; a call that only reads is safe to repeat.",

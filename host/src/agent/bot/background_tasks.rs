@@ -245,7 +245,7 @@ impl Actor {
         let left = inflight::background_hold(&self.hub.store, &self.cfg.id);
         self.turn_carried = Some(left.joined(self.hub.ceilings.held(&self.cfg.id)));
         self.hold_turn();
-        self.own_turn_unheld = self.hub.ceilings.holds(&self.cfg.id);
+        self.own_turn_unsynced = self.hub.ceilings.holds(&self.cfg.id) || !self.mode_is_set(session);
         self.side_turn_began("self");
         if in_chat {
             self.lane = Lane::main(&self.cfg.id);
@@ -366,10 +366,15 @@ impl Actor {
 
     /// The agent's own turn on a held side session: its live session takes the hold now, as a queued turn's does before
     /// it starts, since the mode it was left in may approve tools by itself. A Turbo process can't be lowered: it is
-    /// retired, which ends the turn; a session that doesn't switch in time is stopped.
+    /// retired, which ends the turn; a session that doesn't switch in time is stopped. Unheld, one still in the mode
+    /// from before the user's last pick switches as a running turn does ([`Self::mode_changed`]).
     pub(super) async fn hold_own_turn(&mut self) {
-        if !std::mem::take(&mut self.own_turn_unheld) || !matches!(self.agent_turn, Some(AgentTurn::Own(_))) {
+        if !std::mem::take(&mut self.own_turn_unsynced) || !matches!(self.agent_turn, Some(AgentTurn::Own(_))) {
             return;
+        }
+        if !self.hub.ceilings.holds(&self.cfg.id) {
+            // The user picked another mode while the session was at rest: no turn of the bot's has switched it yet.
+            return self.mode_changed().await;
         }
         self.enforce_turn_turbo_boundary().await;
         let Some(sid) = self.turn_session.clone().filter(|_| self.conn.is_some()) else { return };

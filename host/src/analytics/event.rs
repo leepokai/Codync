@@ -374,6 +374,7 @@ pub enum Event {
     /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
     /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
     WorkflowScriptSaveFailed,
+    WorkflowScriptSubmitted,
     /// Creation of a workflow file (outcome only).
     WorkflowFileCreated,
     /// A script step's reply didn't match its schema (`asked`: `once`, so its bot is asked again, or `again`, so the
@@ -1116,6 +1117,7 @@ impl Event {
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::WorkflowFileCreated => "workflow_file_created",
+            Self::WorkflowScriptSubmitted => "workflow_script_submitted",
             Self::WorkflowScriptSaveFailed => "workflow_script_save_failed",
             Self::WorkflowStepMismatched => "workflow_step_mismatched",
             Self::WorkflowRunEmpty => "workflow_run_empty",

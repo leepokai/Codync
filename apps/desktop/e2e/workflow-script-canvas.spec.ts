@@ -29,13 +29,11 @@ async function withBot(check: (page: Page, botId: string, name: string) => Promi
 /** A script of these statements, as a person or a bot writes one. */
 const scriptOf = (name: string, statements: string) => `export const meta = { name: ${JSON.stringify(name)}, description: "" }
 
-export default async function ({ agent, output, args }) {
 ${statements}
-}
 `
 
 /** Asks the bot for the news and shows its answer. Neither step reads `args.input`. */
-const newsScript = (name: string, botId: string) => scriptOf(name, `  const news = await agent(${JSON.stringify(botId)}, "What is new?")
+const newsScript = (name: string, botId: string) => scriptOf(name, `  const news = await agent("What is new?", { bot: ${JSON.stringify(botId)}, required: true })
   await output({ target: "notify", text: news })`)
 const NEWS_LINES = ['What is new? > output', 'trigger > What is new? (only waits)']
 
@@ -88,12 +86,12 @@ test('a script with two steps on each side of a condition is drawn, and a run ma
   await withBot(async (page, botId, name) => {
     const id = await openWorkflow(page, name, [trigger('manual')])
     const bot = JSON.stringify(botId)
-    await editScript(page, () => scriptOf(name, `  const seen = await agent(${bot}, "Look.\\n\\n" + args.input)
+    await editScript(page, () => scriptOf(name, `  const seen = await agent("Look.\\n\\n" + args.input, { bot: ${bot}, required: true })
   if (seen.includes("ship it")) {
-    const reply = await agent(${bot}, "Fix it.\\n\\n" + seen)
+    const reply = await agent("Fix it.\\n\\n" + seen, { bot: ${bot}, required: true })
     await output({ target: "notify", text: reply })
   } else {
-    const reply = await agent(${bot}, "Say no.")
+    const reply = await agent("Say no.", { bot: ${bot}, required: true })
     await output({ target: "notify", text: reply })
   }`))
     await expect.poll(() => linesShown(page)).toEqual([

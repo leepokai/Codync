@@ -122,7 +122,7 @@ fn replay_child(hub: &Hub, run_id: &str) -> Result<ReplayBody> {
         return Ok(ReplayBody::Idle);
     }
     let calls = load_calls(&hub.store, run_id)?;
-    let script = rewrite(&row.script);
+    let script = rewrite(&row.script)?;
     match interpret(script, row.payload, calls) {
         Ok(host) => Ok(ReplayBody::Ready(host)),
         Err(error) => {
@@ -446,10 +446,10 @@ fn register(context: &mut Context) -> Result<()> {
 }
 
 fn js_agent(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
-    let bot = arg_string(args, 0);
-    let prompt = arg_string(args, 1);
-    let label = object_string(args.get(2), "label", context);
-    let schema = object_json(args.get(2), "schema", context);
+    let bot = object_string(args.get(1), "bot", context);
+    let prompt = arg_string(args, 0);
+    let label = object_string(args.get(1), "label", context);
+    let schema = object_json(args.get(1), "schema", context);
     let phase = HOST.with(|host| host.borrow().phase.clone().unwrap_or_default());
     host_call(
         context,
@@ -487,7 +487,7 @@ fn js_approval(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsRe
 fn js_output(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
     let target = object_string(args.first(), "target", context);
     let text = object_string(args.first(), "text", context);
-    let bot = object_string(args.first(), "botId", context);
+    let bot = object_string(args.first(), "bot", context);
     let phase = HOST.with(|host| host.borrow().phase.clone().unwrap_or_default());
     host_call(
         context,
@@ -589,6 +589,7 @@ fn js_pipeline(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsRe
     for index in 0..count {
         current.push(items.get(index, context)?);
     }
+    let original = current.clone();
     for stage in &stages {
         let Some(func) = stage.as_object() else {
             note_fatal("Too many stages");
@@ -600,7 +601,11 @@ fn js_pipeline(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsRe
         let mut called = Vec::new();
         let defer = DeferFatal::start();
         for (index, value) in current.iter().enumerate() {
-            called.push(func.call(&JsValue::undefined(), &[value.clone(), JsValue::from(index)], context)?);
+            called.push(func.call(
+                &JsValue::undefined(),
+                &[value.clone(), original[index].clone(), JsValue::from(index)],
+                context,
+            )?);
             context.run_jobs()?;
         }
         drop(defer);
@@ -976,41 +981,9 @@ fn bounded_json(value: &JsValue, context: &mut Context) -> Option<Value> {
     walked.to_json(context).ok().flatten()
 }
 
-fn rewrite(src: &str) -> String {
-    let body = strip_export(src, "export const meta", "const meta");
-    let body = strip_export(&body, "export default async function", "const __codync_main = async function");
-    format!("{body}\n__codync_main({{ agent, parallel, pipeline, phase, log, args, approval, output }})\n")
-}
-
-fn strip_export(src: &str, from: &str, to: &str) -> String {
-    let mut i = 0;
-    let mut quote: Option<char> = None;
-    let mut escaped = false;
-    while i < src.len() {
-        let Some(ch) = src[i..].chars().next() else { break };
-        let width = ch.len_utf8();
-        if let Some(open) = quote {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == open {
-                quote = None;
-            }
-            i += width;
-            continue;
-        }
-        if ch == '"' || ch == '\'' || ch == '`' {
-            quote = Some(ch);
-            i += width;
-            continue;
-        }
-        if src[i..].starts_with(from) {
-            return format!("{}{}{}", &src[..i], to, &src[i + from.len()..]);
-        }
-        i += width;
-    }
-    src.to_owned()
+fn rewrite(src: &str) -> Result<String> {
+    let (_, body) = super::script::format::parts(src)?;
+    Ok(format!("(async function () {{\n{body}\n}})()\n"))
 }
 
 fn arg_string(args: &[JsValue], index: usize) -> String {
@@ -1178,7 +1151,7 @@ mod tests {
                 schema: None,
             };
             let done = replies.iter().map(|(index, output)| (*index, call(output))).collect();
-            let host = interpret(rewrite(script), "go".into(), done).unwrap();
+            let host = interpret(rewrite(script).unwrap(), "go".into(), done).unwrap();
             assert_eq!(host.fatal, None, "{script}");
             if host.fresh.is_empty() {
                 return made;
@@ -1201,43 +1174,43 @@ mod tests {
     fn a_script_the_canvas_draws_makes_the_same_calls_there() {
         for statements in [
             r#"
-  const s = await agent("s", "Sum up.");
-  const a = await agent("a", args.input);
+  const s = await agent("Sum up.", { bot: "s", required: true });
+  const a = await agent(args.input, { bot: "a", required: true });
   if (a.includes("ship")) {
-    const b = await agent("b", "Fix it.\n\nInput 1:\n" + a + "\n\nInput 2:\n" + s);
+    const b = await agent("Fix it.\n\nInput 1:\n" + a + "\n\nInput 2:\n" + s, { bot: "b", required: true });
     await output({ target: "notify", text: b });
   } else {
     await approval("Drop it?");
     await output({ target: "notify", text: s });
   }"#,
             r#"
-  const a = await agent("a", args.input);
+  const a = await agent(args.input, { bot: "a", required: true });
   let r;
   if (a === "ship") {
-    const b = await agent("b", a);
+    const b = await agent(a, { bot: "b", required: true });
     r = b;
   } else if (a.trim() === "") {
-    const n = await agent("n", "Ask again.");
+    const n = await agent("Ask again.", { bot: "n", required: true });
     await output({ target: "notify", text: n });
     r = n;
   } else {
     r = a;
   }
-  const x = await agent("x", "Wrap up.\n\n" + r);
+  const x = await agent("Wrap up.\n\n" + r, { bot: "x", required: true });
   if (match(x, "from x")) { await output({ target: "notify", text: x }); }"#,
             r#"
   const tone = "Be brief.";
   let r;
   if (args.input.includes("go")) {
-    const a = await agent("a", "Input 1:\n" + args.input + "\n\nInput 2:\n" + tone);
+    const a = await agent("Input 1:\n" + args.input + "\n\nInput 2:\n" + tone, { bot: "a", required: true });
     r = a;
   } else {
     r = args.input;
   }
   if (r.includes("ship")) {
-    const b = await agent("b", r);
+    const b = await agent(r, { bot: "b", required: true });
     await approval("Send it?");
-    await output({ target: "chat", botId: "b", text: b });
+    await output({ target: "chat", bot: "b", text: b });
     r = b;
   }
   await output({ target: "notify", text: r });"#,
@@ -1253,11 +1226,13 @@ mod tests {
     #[test]
     fn a_script_that_returns_a_call_it_does_not_await_still_makes_it() {
         for (returned, made) in [
-            (r#"agent("b", a)"#, "b: ship"),
+            (r#"agent(a, { bot: "b", required: true })"#, "b: ship"),
             (r#"approval("Send it?")"#, "approval: Send it?"),
             (r#"output({ target: "notify", text: a })"#, "notify: ship"),
         ] {
-            let applied = saved(&format!(r#"const a = await agent("a", args.input); return {returned};"#));
+            let applied = saved(&format!(
+                r#"const a = await agent(args.input, {{ bot: "a", required: true }}); return {returned};"#
+            ));
             assert_eq!(applied.source, "script", "{returned}");
             assert_eq!(scripted(&applied.script, "ship"), ["a: go", made], "{returned}");
         }
@@ -1268,8 +1243,8 @@ mod tests {
         let applied = saved(
             r#"
   const replies = [];
-  for (const word of ["x", "y"]) { replies.push(await agent("b", word)); }
-  for (let i = 0; i < replies.length; i++) { await agent("c", i + " " + replies[i]); }
+  for (const word of ["x", "y"]) { replies.push(await agent(word, { bot: "b", required: true })); }
+  for (let i = 0; i < replies.length; i++) { await agent(i + " " + replies[i], { bot: "c", required: true }); }
   try { JSON.parse("{"); } catch (e) { await output({ target: "notify", text: e.name }); }"#,
         );
         assert_eq!(

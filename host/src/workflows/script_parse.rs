@@ -80,8 +80,9 @@ const FORBIDDEN: [&str; 19] = [
 ];
 
 pub fn meta_name(script: &str) -> Option<String> {
+    let (meta, _) = super::format::parts(script).ok()?;
     let mut interner = Interner::default();
-    let mut parser = Parser::new(Source::from_bytes(script.as_bytes()));
+    let mut parser = Parser::new(Source::from_bytes(meta.as_bytes()));
     let module = parser.parse_module(&boa_ast::scope::Scope::new_global(), &mut interner).ok()?;
     meta_of(&module, &interner).ok().map(|meta| meta.name)
 }
@@ -116,11 +117,17 @@ pub fn check(script: &str, bots: &impl Fn(&str) -> BotState) -> Result<Checked> 
 }
 
 fn parse_checked(script: &str) -> Result<Checked> {
+    let (meta, body) = super::format::parts(script)?;
+    let wrapped = format!("{meta};\nexport default async function ({{ {} }}) {{\n{body}\n}}", PARAMS.join(", "));
+    let script = wrapped.as_str();
     let mut interner = Interner::default();
     let mut parser = Parser::new(Source::from_bytes(script.as_bytes()));
     let module = parser
         .parse_module(&boa_ast::scope::Scope::new_global(), &mut interner)
         .map_err(|_| anyhow::anyhow!("This script couldn't be read"))?;
+    if module.items().items().len() != 2 {
+        bail!("This script couldn't be read");
+    }
     let mut forbidden = Forbid { interner: &interner, declared: HashSet::new(), agents: Vec::new(), calls: 0 };
     forbidden.module(&module)?;
     for (_, schema) in &forbidden.agents {
@@ -502,8 +509,9 @@ impl Forbid<'_> {
                 self.calls += 1;
             }
             if name == "agent" {
-                let bot = call.args().first().and_then(|arg| string_lit(arg, self.interner)).unwrap_or_default();
-                let schema = call.args().get(2).and_then(|arg| object_schema(arg, self.interner));
+                let [_, options] = call.args() else { bail!("use agent(prompt, {{ bot, required: true }})") };
+                let bot = agent_bot(options, self.interner)?;
+                let schema = object_schema(options, self.interner);
                 self.agents.push((bot, schema));
             }
             if name == "workflow" || name == "budget" {
@@ -568,6 +576,9 @@ fn read_meta(object: &ObjectLiteral, interner: &Interner) -> Result<Meta> {
         match key {
             "name" => name = Some(expect_string(expr, interner)?),
             "description" => description = expect_string(expr, interner)?,
+            "whenToUse" | "model" => {
+                expect_string(expr, interner)?;
+            }
             "phases" => phases = expect_phases(expr, interner)?,
             _ => bail!("the workflow meta must be a literal"),
         }
@@ -591,6 +602,10 @@ fn expect_phases(expr: &Expression, interner: &Interner) -> Result<Vec<String>> 
             let PropertyDefinition::Property(key, value) = prop else {
                 bail!("the workflow meta must be a literal");
             };
+            if matches!(key_text(key, interner), Some("detail" | "model")) {
+                expect_string(value, interner)?;
+                continue;
+            }
             if key_text(key, interner) != Some("title") {
                 bail!("the workflow meta must be a literal");
             }
@@ -674,6 +689,21 @@ fn node_comments(src: &str) -> Vec<String> {
         i += 1;
     }
     out
+}
+
+pub(super) fn agent_bot(options: &Expression, interner: &Interner) -> Result<String> {
+    let Expression::ObjectLiteral(object) = options else { bail!("use agent(prompt, {{ bot, required: true }})") };
+    let mut bot = None;
+    for property in object.properties() {
+        let PropertyDefinition::Property(key, value) = property else { bail!("use literal workflow options") };
+        match key_text(key, interner) {
+            Some("bot") if bot.is_none() => bot = Some(expect_string(value, interner)?),
+            Some("required") if literal_json(value, interner) == Some(json!(true)) => {}
+            Some("label" | "schema" | "phase") => {}
+            _ => bail!("unsupported workflow option"),
+        }
+    }
+    bot.ok_or_else(|| anyhow::anyhow!("use agent(prompt, {{ bot, required: true }})"))
 }
 
 fn object_schema(expr: &Expression, interner: &Interner) -> Option<Value> {

@@ -263,3 +263,57 @@ fn fractional_canvas_positions_round_trip_exactly() {
     let id = store::create(&db, "Test", Some(graph.clone()), None, None).unwrap();
     assert_eq!(store::load(&db, &id).unwrap().unwrap().1, graph);
 }
+
+#[test]
+fn takeover_converts_approved_files_once_and_pauses_ambiguous_scripts() {
+    let home = Home::new();
+    let db = home.open();
+    let mut ids = Vec::new();
+    for call in ["agent('dev','read')", "agent(args.input,'read')"] {
+        let id = store::create(&db, "T", None, None, None).unwrap();
+        let script = format!(
+            "export const meta = {{name:'T'}}\nexport default async function ({{agent,args}}) {{\nreturn {call};\n}}"
+        );
+        db.with_immediate(|tx| {
+            tx.execute("UPDATE workflows SET source='script' WHERE id=?1", [&id])?;
+            super::write(
+                tx,
+                &id,
+                &super::Definition { graph: default_graph(), script: script.clone(), source: "script".into() },
+            )
+        })
+        .unwrap();
+        super::cleanup(&db);
+        ids.push((id, script));
+    }
+    db.with_immediate(|tx| {
+        tx.execute("INSERT INTO workflow_runs(id,workflow_id,number,source,idempotency_key,revision,graph_json,status,started_at,updated_at,exec,script_text)
+            VALUES('old-run',?1,1,'manual','key',1,'{}','running',1,1,'script',?2)", rusqlite::params![ids[0].0,ids[0].1])?;
+        Ok(())
+    }).unwrap();
+    db.kv_set("schema", "27").unwrap();
+    db.take_over().unwrap();
+    let first = store::load(&db, &ids[0].0).unwrap().unwrap().0;
+    assert!(first["script"].as_str().unwrap().contains("bot: 'dev', required: true"));
+    assert_eq!(first["enabled"], true);
+    let (status, snapshot): (String, String) = db
+        .with_immediate(|tx| {
+            Ok(tx.query_row("SELECT status,script_text FROM workflow_runs WHERE id='old-run'", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?)
+        })
+        .unwrap();
+    assert_eq!(status, "failed");
+    assert_eq!(first["script"], snapshot);
+    let second = store::load(&db, &ids[1].0).unwrap().unwrap().0;
+    assert_eq!(second["script"], ids[1].1);
+    assert_eq!(second["enabled"], false);
+    assert_eq!(second["fileProblem"], "line 3: computed bot id");
+    assert!(
+        store::save_script(&db, &ids[1].0, second["revision"].as_i64().unwrap(), None, Some(&default_graph())).is_err()
+    );
+    assert!(store::set_enabled(&db, &ids[1].0, true).is_err());
+    db.take_over().unwrap();
+    assert_eq!(store::load(&db, &ids[0].0).unwrap().unwrap().0, first);
+    assert_eq!(store::load(&db, &ids[1].0).unwrap().unwrap().0, second);
+}

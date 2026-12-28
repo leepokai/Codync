@@ -33,6 +33,8 @@ overwriting a different one, reads the file back and compares both graph and scr
 Unresolved exports stay paused with their original data and retry at takeover. Move a conflicting file aside first.
 A missing creator keeps its original tool restrictions. An already migrated file that disappears is never regenerated.
 
+Schema 28 converts the [script format](../design/workflow-script-format.md) at takeover. Older open runs are marked failed and need a manual retry. A script that can't be converted stays intact and paused, with the reason in `fileProblem`. Review and save a valid script before enabling it.
+
 SQLite keeps the file digest, permissions, revision, trigger state, bot references, secrets, versions and execution
 snapshots. During a save, a pending marker and the prior file cover the gap between publishing the new bytes and committing
 their digest. A restart or read settles an interrupted write. Keep the data directory together when backing it up.

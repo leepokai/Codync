@@ -183,7 +183,7 @@ impl Actor {
 
     /// Re-select the session on a warm switch too. Late updates from a parked session
     /// stay in its own entry until it runs again.
-    fn publish_modes(&self, sid: &str) {
+    pub(super) fn publish_modes(&self, sid: &str) {
         let Some(modes) = self.conn.as_ref().and_then(|c| c.modes.get(sid)) else { return };
         let before = self.hub.ceilings.current_mode(&self.cfg);
         // Not yet switched to the bot's mode, it says nothing of how the bot works at its next turn.

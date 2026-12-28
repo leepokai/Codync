@@ -56,7 +56,9 @@ impl Actor {
             && self.tools.is_empty()
             && self.last_text.is_none()
             && self.sent.is_empty()
-            && !self.joined;
+            && !self.joined
+            // Stopped for a mode before, the turn worked on its message then.
+            && !self.relay.goes_on;
         // What joined the turn and the agent never got to waits as its own message again.
         self.requeue_unheard();
         if untouched && self.resend_attempt(done_tx).await {
@@ -79,6 +81,7 @@ impl Actor {
         let turn_call = self.turn_call.take();
         let was = self.hub.runtime(&self.cfg.id);
         let cut_off = self.kept_turn();
+        let before = self.stopped_for_new_mode();
         self.close_attempt(true);
         self.goes_on = self.turn;
         let started =
@@ -88,6 +91,8 @@ impl Actor {
         }
         self.relay_restored(&lane, cut_off);
         self.relay.goes_on = true;
+        // For an agent that takes the turn over later: this one's session has it.
+        self.relay.note_stopped(before);
         self.turn_text = turn_text;
         self.turn_all_entries = turn_all_entries;
         self.turn_call = turn_call;

@@ -1,8 +1,9 @@
 """ACP agent whose turns work in one of Claude's modes. A prompt with `WORK` runs a command until it is cancelled or
 `release` is in its folder, one with `THINK` waits the same way without a word; any other answers at once. Every reply
 ends with the mode the turn worked in. `keeps`: it refuses another mode while a turn runs. `ends`: a cancelled turn ends
-as if it had finished. `builds`: as Cline does, a session works for good in the mode its first turn began in. Every
-request is logged to `requests.jsonl`."""
+as if it had finished. `builds`: as Cline does, a session works for good in the mode its first turn began in. `leaves`: a
+turn that works goes over to Auto by itself. A turn told to go on in a new mode waits without a word with `holds`, and
+fails on a usage limit with `limits`. Every request is logged to `requests.jsonl`."""
 
 import json
 import pathlib
@@ -15,6 +16,7 @@ mode = {}
 built = {}
 cancelled = threading.Event()
 running = threading.Event()
+LIMIT = {"code": -32603, "message": "Internal error: You've hit your limit", "data": {"errorKind": "rate_limit"}}
 lock = threading.Lock()
 
 
@@ -29,10 +31,19 @@ def update(session, value):
 
 
 def turn(request, session, text):
+    goes_on = 'kind="new_mode"' in text
+    if goes_on and "limits" in FLAGS:
+        running.clear()
+        send({"id": request, "error": LIMIT})
+        return
     worked = "WORK" in text
+    waits = worked or "THINK" in text or (goes_on and "holds" in FLAGS)
     if worked:
         update(session, {"sessionUpdate": "tool_call", "toolCallId": f"c{request}", "title": "make", "status": "in_progress"})
-    while (worked or "THINK" in text) and not cancelled.wait(0.01) and not pathlib.Path("release").exists():
+        if "leaves" in FLAGS:
+            mode[session] = "auto"
+            update(session, {"sessionUpdate": "current_mode_update", "currentModeId": "auto"})
+    while waits and not cancelled.wait(0.01) and not pathlib.Path("release").exists():
         pass
     running.clear()
     if cancelled.is_set() and "ends" not in FLAGS:

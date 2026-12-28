@@ -26,6 +26,13 @@ async fn picked_mid_turn(host: &Host, flags: &str, text: &str) -> String {
 }
 
 async fn picked_mid_turn_of(backend: &str, host: &Host, flags: &str, text: &str) -> String {
+    let bot = turn_in_manual(backend, host, flags, text).await;
+    host.call("updateBot", json!({"id": bot, "mode": "acceptEdits"})).await;
+    bot
+}
+
+/// A bot on an agent with `flags`, in Manual, whose turn on `text` runs.
+async fn turn_in_manual(backend: &str, host: &Host, flags: &str, text: &str) -> String {
     let command = common::fixture_command("mode_switch_agent.py", flags);
     let bot = json!({"name": "Mika", "backend": backend, "command": command, "connectors": [], "notify": false});
     let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
@@ -36,7 +43,6 @@ async fn picked_mid_turn_of(backend: &str, host: &Host, flags: &str, text: &str)
         host.requests(&bot, "session/prompt").len() == 1 && (working || !text.contains("WORK"))
     })
     .await;
-    host.call("updateBot", json!({"id": bot, "mode": "acceptEdits"})).await;
     bot
 }
 
@@ -165,6 +171,46 @@ async fn stop_and_apply_now_goes_on_with_the_same_work_in_the_new_mode() {
     shows(&host, &bot, "acceptEdits", false).await;
 }
 
+/// The agent goes on in silence: its message was worked on before the first stop, so it isn't asked again.
+#[tokio::test]
+async fn a_mode_applied_twice_in_a_turn_goes_on_with_the_work_both_times() {
+    if python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = picked_mid_turn(&host, "keeps holds", "WORK").await;
+    shows(&host, &bot, "default", true).await;
+    host.call("applyModeNow", json!({"botId": bot})).await;
+    eventually("it goes on", SOON, async || host.requests(&bot, "session/prompt").len() == 2).await;
+    host.call("updateBot", json!({"id": bot, "mode": "auto"})).await;
+    shows(&host, &bot, "acceptEdits", true).await;
+    host.call("applyModeNow", json!({"botId": bot})).await;
+    eventually("it goes on again", SOON, async || host.requests(&bot, "session/prompt").len() == 3).await;
+    let told = &host.prompts(&bot)[2];
+    assert!(told.contains("kind=\"new_mode\"") && !told.contains("WORK"), "told to go on, not asked again: {told}");
+    release(&host, &bot);
+    assert_eq!(replies(&host, &bot).await, ["finished in auto"]);
+}
+
+#[tokio::test]
+async fn an_agent_that_takes_over_after_a_mode_was_applied_hears_what_was_done_before() {
+    if python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = picked_mid_turn(&host, "keeps limits", "WORK").await;
+    shows(&host, &bot, "default", true).await;
+    let next = json!([{"backend": "custom", "command": common::fixture_command("mode_switch_agent.py", "")}]);
+    host.call("updateBot", json!({"id": bot, "fallbacks": next})).await;
+    host.call("applyModeNow", json!({"botId": bot})).await;
+    eventually("the next agent is asked", SOON, async || host.requests(&bot, "session/prompt").len() == 3).await;
+    let told = &host.prompts(&bot)[2];
+    assert!(told.contains("WORK") && told.contains("<done_so_far>"), "asked with what was done: {told}");
+    assert!(told.contains("- make"), "the command from before the mode was applied: {told}");
+    release(&host, &bot);
+    assert_eq!(replies(&host, &bot).await, ["finished in acceptEdits"]);
+}
+
 #[tokio::test]
 async fn a_message_the_agent_did_nothing_with_yet_goes_out_again_in_the_new_mode() {
     if python_missing() {
@@ -210,4 +256,20 @@ async fn a_mode_that_waits_still_shows_as_waiting_after_a_host_restart() {
     host.call("applyModeNow", json!({"botId": bot})).await;
     assert_eq!(replies(&host, &bot).await, ["finished in acceptEdits"]);
     shows(&host, &bot, "acceptEdits", false).await;
+}
+
+/// The agent left the bot's mode by itself, which stands: no turn is going to switch it back, so nothing waits.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_mode_the_agent_moved_to_by_itself_doesnt_show_as_waiting_after_a_host_restart() {
+    if python_missing() {
+        return;
+    }
+    let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", std::ffi::OsStr::new("on"))]).await;
+    let bot = turn_in_manual("claude", &host, "leaves", "WORK").await;
+    shows(&host, &bot, "auto", false).await;
+    host.restart(|_| {}).await;
+    shows(&host, &bot, "auto", false).await;
+    release(&host, &bot);
+    assert_eq!(replies(&host, &bot).await, ["finished in auto"]);
 }

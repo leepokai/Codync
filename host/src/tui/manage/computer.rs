@@ -1,7 +1,8 @@
 //! A bot's Computer page: the computer it lives on (the host this terminal is attached to) and whether it may use it,
 //! then the user's other computers it may work on (`botComputers`). The cursor picks a line; the keys act on the
 //! computer it belongs to: Space its switch, `f` / `s` / `u` Files, Shell, Use the computer, `a` adds a folder, `x`
-//! removes a folder or stops a job. The apps' live picture of the screen isn't here: a terminal can't draw it.
+//! removes a folder or stops a job. On this computer `b` / `t` / `d` are the bot's own browser: its switch, trying a
+//! failed download again, deleting its data. The apps' live picture of the screen isn't here: a terminal can't draw it.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
@@ -10,7 +11,7 @@ use super::super::app::{After, App, Confirm, ConfirmAct, Editor, Overlay};
 use super::super::l10n::{fill, tr};
 use super::other_computers::{self, AddFolder, ComputerPage, Grant, Line};
 use super::{Page, Reply, Scroll};
-use crate::tui::view::computer_access;
+use crate::tui::view::{browser, computer_access};
 
 /// The first host that lists other computers.
 const OTHERS_SINCE: &str = "2.66.0";
@@ -88,6 +89,13 @@ impl App {
                 return Some(Overlay::Computer(page));
             }
             KeyCode::Char(' ' | 'u') if line == Line::Own => self.switch_own(&page.bot),
+            KeyCode::Char(c @ ('b' | 't' | 'd')) if line == Line::Own => {
+                if let Some(confirm) = self.browser_key(&page.bot, c) {
+                    self.overlays.push(Overlay::Computer(page));
+                    self.overlays.push(Overlay::Confirm(confirm));
+                    return None;
+                }
+            }
             _ => {
                 if let Some(i) = line.computer() {
                     self.other_key(&mut page, i, line, k);
@@ -107,6 +115,32 @@ impl App {
         if on || !computer_access::impossible(&self.screen) {
             self.call("updateBot", json!({"id": bot, "computer": !on}), After::Nothing);
         }
+    }
+
+    /// The bot's own browser: `b` turns it on or off, `t` tries its download again, `d` asks to delete what it keeps.
+    fn browser_key(&self, id: &str, key: char) -> Option<Confirm> {
+        let on = self.bots.get(id).is_some_and(|b| b.browser);
+        match key {
+            'b' if on || browser::supported(&self.browser) => {
+                self.call("updateBot", json!({"id": id, "browser": !on}), After::Nothing);
+            }
+            't' if on && browser::failed(&self.browser) => self.call("browserInstall", json!({}), After::Nothing),
+            'd' if on && !self.browser.is_null() => {
+                let gone = tr(
+                    "{name} is signed out of every site, and its cookies and downloads are deleted. This can't be undone.",
+                );
+                return Some(Confirm {
+                    title: tr("Delete browser data?").into_owned(),
+                    detail: fill(&gone, &[("name", &self.bots.get(id)?.name)]),
+                    note: String::new(),
+                    button: "Delete",
+                    act: ConfirmAct::DeleteBrowserData(id.to_owned()),
+                    scroll: Scroll::default(),
+                });
+            }
+            _ => {}
+        }
+        None
     }
 
     /// A key on another computer's lines: what it changes there, unless that computer can't be changed now.
@@ -534,6 +568,21 @@ mod tests {
         press(&mut app, ' ');
         let sent = next_request(&mut requests).await;
         assert!(sent.contains("updateBot") && sent.contains(r#""computer":false"#), "only off is sent: {sent}");
+    }
+
+    #[tokio::test]
+    async fn b_switches_the_bots_browser_and_d_asks_before_its_data_goes() {
+        let (mut app, mut requests) = listed(json!([])).await;
+        press(&mut app, 'b');
+        app.browser = json!({"supported": true, "setup": {"state": "ready"}});
+        app.bots.insert("b".into(), Bot::parse(&json!({"id": "b", "name": "B", "browser": true})).expect("a bot"));
+        press(&mut app, 't');
+        press(&mut app, 'd');
+        assert!(matches!(app.overlays.last(), Some(Overlay::Confirm(c)) if c.detail.starts_with("B is signed out")));
+        app.overlays.pop();
+        press(&mut app, 'b');
+        let sent = next_request(&mut requests).await;
+        assert!(sent.contains("updateBot") && sent.contains(r#""browser":false"#), "the first thing sent: {sent}");
     }
 
     #[tokio::test]

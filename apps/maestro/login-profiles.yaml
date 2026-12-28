@@ -79,9 +79,11 @@ onFlowComplete:
           element: "Add login profile"
           timeout: 60000
       - tapOn: "Add login profile"
-      - scrollUntilVisible:
-          element: "Not signed in"
-          centerElement: true
+      - runFlow:
+          file: subflows/show-rows.yaml
+          env:
+            FIRST: "Not signed in"
+            LAST: "Not signed in"
       - assertVisible: "Login profiles"
       - assertVisible: ${output.profiles.work}
       - assertVisible: ${output.profiles.home}
@@ -118,13 +120,17 @@ onFlowComplete:
           env:
             STEP: removed
       # An API key login profile: its key form takes a made-up variable, and its row shows the name, never the value.
-      - scrollUntilVisible:
-          element: "Add API key"
-          centerElement: true
+      - runFlow:
+          file: subflows/show-rows.yaml
+          env:
+            FIRST: "Add API key"
+            LAST: "Add API key"
       - tapOn: "Add API key"
-      - scrollUntilVisible:
-          element: "Add variable"
-          centerElement: true
+      - runFlow:
+          file: subflows/show-rows.yaml
+          env:
+            FIRST: "Add variable"
+            LAST: "Import from login shell"
       - tapOn: "Add variable"
       # The new row is the last one: an agent's usual variables come before it, and `above` would take the first.
       - tapOn:
@@ -136,9 +142,11 @@ onFlowComplete:
           index: ${output.profiles.valueIndex}
       - inputText: "made-up-maestro-value"
       - tapOn: "Save"
-      - scrollUntilVisible:
-          element: ".*${output.profiles.keyName}.*"
-          centerElement: true
+      - runFlow:
+          file: subflows/show-rows.yaml
+          env:
+            FIRST: ".*${output.profiles.keyName}.*"
+            LAST: ".*${output.profiles.keyName}.*"
       - assertNotVisible: ".*made-up-maestro-value.*"
       - runScript:
           file: login-profiles.js

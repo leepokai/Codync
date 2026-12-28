@@ -51,6 +51,7 @@ const LOCAL_ONLY: &[&str] = &[
     "pairing",
     "computerCall",
     "computerTools",
+    "browserCall",
     "chatCall",
     "teamCall",
     "agentCall",

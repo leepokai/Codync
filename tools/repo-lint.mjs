@@ -119,6 +119,11 @@ export const CHECKS = [
     message: 'A Maestro flow that sends from the message box starts the iPhone app with the argument `"-reviewInvitationOff": true`: the App Store\'s rating window comes up after a few messages on that phone, whichever flow sent them, and covers what the flow taps next. `runFlow: subflows/bot-list.yaml` starts it so (docs/features/review-invitation.md#testing).',
   },
   {
+    name: 'maestro-centered-row',
+    run: (src) => maestroCenteredRows(src),
+    message: 'A Maestro flow scrolls down to a row of a bot\'s details with `runFlow: subflows/show-rows.yaml` (FIRST and LAST), not with `centerElement: true`: on the iPhone centering swipes on by 60% of the screen and can leave the row behind the page\'s pinned tabs, where the tap hits the tabs. Which rows it hits changes with the page\'s length (docs/guides/test-stack/maestro.md#writing-maestro-flows).',
+  },
+  {
     name: 'package-checks-off',
     pattern: PACKAGE_CHECKS_OFF,
     // Where the names are listed and tried.
@@ -546,6 +551,22 @@ const maestroRatingWindow = (src) => src.list(['apps/maestro/**/*.yaml']).flatMa
     if (!start) return []
     const command = [line, ...under(lines, i, start[1].length)]
     return command.some((l) => /"-reviewInvitation|\.android\./.test(l)) ? [] : [`${file}:${i + 1}:${line.trim()}`]
+  })
+})
+
+/** A centered scroll down in a bot's details, from the tap that opens them until they are closed or the flow goes back
+ * to the bots. */
+const maestroCenteredRows = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap((file) => {
+  const lines = src.read(file).split('\n')
+  let inDetails = false
+  return lines.flatMap((line, i) => {
+    if (/^\s*(-\s+tapOn|text):.*, view details/.test(line)) inDetails = true
+    else if (/^\s*(-\s+tapOn|text):.*Close details|^\s*(-\s+runFlow|file):.*bot-list\.yaml|^\s*-\s+launchApp\b/.test(line)) inDetails = false
+    const start = line.match(/^(\s*-\s+)scrollUntilVisible:/)
+    if (!inDetails || !start) return []
+    const block = under(lines, i, start[1].length)
+    const centered = block.some((b) => /^\s*centerElement:\s*true\b/.test(b)) && !block.some((b) => /^\s*direction:\s*["']?UP\b/.test(b))
+    return centered ? [`${file}:${i + 1}:${(block.find((b) => /^\s*element:/.test(b)) ?? line).trim()}`] : []
   })
 })
 

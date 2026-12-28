@@ -170,6 +170,8 @@ export type AnalyticsEvent =
   /** A routine's line in the chat was opened; `count`: how many runs it stands for. */
   | { event: 'routine_notice_opened'; count: number }
   | { event: 'routine_runs_shown'; on: boolean }
+  /** The Mac's menu bar icon was shown or hidden (Settings › General › System). */
+  | { event: 'menu_bar_icon_shown'; on: boolean }
   /** A bot's fallbacks (or its threads') were put in another order in its settings form. */
   | { event: 'fallback_reordered'; via: 'drag' | 'keyboard' }
   /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat. */

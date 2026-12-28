@@ -32,6 +32,7 @@ data class BotDraft(
     /** Unset on a new bot, like [connectors]: the host turns on every installed one. */
     val skills: List<String>? = null,
     val computer: Boolean = false,
+    val browser: Boolean = false,
     val manageTeam: Boolean = false,
     /** Null where the host has none (an older one), so it isn't sent. */
     val fallbacks: List<Fallback>? = null,
@@ -195,7 +196,7 @@ data class BotDraft(
 
         fun from(bot: Bot): BotDraft = BotDraft(bot.id, bot.name, bot.description, bot.avatarColor, bot.avatarShape,
             bot.backend, bot.command, if (bot.managedWorkspace) "" else bot.cwd, bot.model,
-            bot.modelOptions, bot.fastMode, bot.pinned, bot.hidden, bot.notify, bot.notificationLevel, bot.connectors, bot.skills, bot.computer, bot.manageTeam ?: false, bot.fallbacks, bot.selfFallbacks,
+            bot.modelOptions, bot.fastMode, bot.pinned, bot.hidden, bot.notify, bot.notificationLevel, bot.connectors, bot.skills, bot.computer, bot.browser, bot.manageTeam ?: false, bot.fallbacks, bot.selfFallbacks,
             bot.offeredToNetwork, bot.reachableByAssistants, bot.mode, bot.compaction, bot.loginProfile, bot.maxThreads, bot.threadWorktrees,
             slowNearLimit = bot.slowNearLimit, slowNearLimitPercent = bot.slowNearLimitPercent,
             pauseNearLimit = bot.pauseNearLimit, pauseNearLimitPercent = bot.pauseNearLimitPercent,

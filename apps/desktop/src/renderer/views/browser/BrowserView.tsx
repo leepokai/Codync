@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { BrowserFrame, BrowserInput } from '@shared/models'
+import type { BrowserDialog, BrowserInput } from '@shared/models'
 import { fill } from '@shared/fill'
 import { Button, IconButton, Spinner } from '../../components/Controls'
 import { ModalHeader, SheetPage } from '../../components/Overlay'
@@ -23,9 +23,10 @@ export function BrowserView({ id, name }: { id: string; name: string }) {
   useScreenViewed('own_browser')
   const { frame, picture, lost } = useBrowserFrames(store, id)
   const { send, error } = useBrowserSend(store, id)
+  const open = frame?.open ? frame : null
   // The event tells of a change before the next picture does.
-  const control = store.openBrowser(id)?.control ?? (frame?.open ? frame.control : 'bot')
-  const mine = control === 'user' && frame?.open === true
+  const control = store.openBrowser(id)?.control ?? open?.control ?? 'bot'
+  const mine = control === 'user' && open !== null
   const stage = useRef<HTMLDivElement>(null)
   const keys = useRef<HTMLTextAreaElement>(null)
   useBrowserInput({ stage, keys, picture, enabled: mine, send })
@@ -34,7 +35,6 @@ export function BrowserView({ id, name }: { id: string; name: string }) {
   useEffect(() => () => {
     if (has.current) void store.controlBrowser(id, false)
   }, [store, id])
-  const open = frame?.open ? frame : null
   const note = error ?? (lost ? 'The connection to the browser was lost. Trying again…' : null)
   return (
     <SheetPage className="browser-view">
@@ -84,7 +84,7 @@ function BrowserBar({ url, mine, send }: { url: string; mine: boolean; send: (in
 }
 
 /** A question the page put over itself (`confirm`, `prompt`…), which its picture doesn't show. */
-function PageQuestion({ dialog, mine, send }: { dialog: NonNullable<Extract<BrowserFrame, { open: true }>['dialog']>; mine: boolean; send: (input: BrowserInput) => void }) {
+function PageQuestion({ dialog, mine, send }: { dialog: BrowserDialog; mine: boolean; send: (input: BrowserInput) => void }) {
   const tr = useTr()
   const [answer, setAnswer] = useState('')
   const reply = (accept: boolean) => send({ type: 'dialog', accept, ...(dialog.kind === 'prompt' ? { text: answer } : {}) })

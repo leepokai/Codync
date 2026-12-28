@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { BrowserInput, BrowserPicture } from '@shared/models'
 import { errorText } from '../../lib/error-text'
-import { placeIn, pressed, queued } from '../../lib/browser-input'
-import { buttonName, wheelPixels, type ButtonName } from '../../lib/screen-input'
+import { pressed, queued } from '../../lib/browser-input'
+import { buttonName, displayPoint, wheelPixels, type ButtonName } from '../../lib/screen-input'
 import type { BotStore } from '../../store/bot-store'
 
 /** Sends what the user does to `id`'s tab, one call after another, and says what went wrong with the last one. */
@@ -31,6 +31,9 @@ export function useBrowserSend(store: BotStore, id: string) {
   return { send, error }
 }
 
+/** Places in the page go out as parts of its picture, from 0 to 1. */
+const WHOLE = { width: 1, height: 1 }
+
 /** The mouse over the picture and the keyboard in the hidden field `keys`, while `enabled`. */
 export function useBrowserInput({ stage, keys, picture, enabled, send }: {
   stage: RefObject<HTMLDivElement | null>
@@ -51,7 +54,7 @@ export function useBrowserInput({ stage, keys, picture, enabled, send }: {
     let held: ButtonName | null = null
     let last = { x: 0, y: 0 }
     const place = (e: MouseEvent) => {
-      const at = shown.current && placeIn(e.clientX, e.clientY, area.getBoundingClientRect(), shown.current)
+      const at = shown.current && displayPoint(e.clientX, e.clientY, area.getBoundingClientRect(), shown.current, WHOLE)
       if (at) last = at
       return at
     }

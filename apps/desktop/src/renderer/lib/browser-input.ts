@@ -21,17 +21,6 @@ export function pressed(e: KeyPress): BrowserInput | null {
   return e.shiftKey ? { type: 'key', key: e.key, shift: true } : { type: 'key', key: e.key }
 }
 
-interface Box { left: number; top: number; width: number; height: number }
-
-/** Where in a picture shown whole in the middle of `box` a point of the window is, from 0 to 1; null beside it. */
-export function placeIn(x: number, y: number, box: Box, picture: { width: number; height: number }): { x: number; y: number } | null {
-  const scale = Math.min(box.width / picture.width, box.height / picture.height)
-  const width = picture.width * scale
-  const height = picture.height * scale
-  const at = { x: (x - box.left - (box.width - width) / 2) / width, y: (y - box.top - (box.height - height) / 2) / height }
-  return at.x >= 0 && at.x <= 1 && at.y >= 0 && at.y <= 1 ? at : null
-}
-
 const moves = (input: BrowserInput) => input.type === 'pointer' && (input.phase === 'move' || input.phase === 'drag')
 
 /** `queue` with `next` behind it. Only the last of several moves counts, and wheel travel adds up, so a slow connection

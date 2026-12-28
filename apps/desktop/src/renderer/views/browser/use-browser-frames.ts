@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { BrowserFrame, BrowserPicture } from '@shared/models'
 import type { BotStore } from '../../store/bot-store'
+import { sleep } from '../../store/bot-sync'
 
 /** How long after an answer that didn't come the next one is asked for. */
 const RETRY_MS = 1500
@@ -22,15 +23,15 @@ export function useBrowserFrames(store: BotStore, id: string) {
           if (!shown) return
           setLost(false)
           setFrame(next)
-          if (!next.open) await rest(RETRY_MS)
+          if (!next.open) await sleep(RETRY_MS)
           else {
             if (next.picture) setPicture(next.picture)
-            if (next.number === after) await rest(SAME_MS)
+            if (next.number === after) await sleep(SAME_MS)
             after = next.number
           }
         } catch {
           if (shown) setLost(true)
-          await rest(RETRY_MS)
+          await sleep(RETRY_MS)
         }
       }
     })()
@@ -38,5 +39,3 @@ export function useBrowserFrames(store: BotStore, id: string) {
   }, [store, id])
   return { frame, picture, lost }
 }
-
-const rest = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))

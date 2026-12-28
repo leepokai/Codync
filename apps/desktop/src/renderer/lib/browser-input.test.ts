@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { BrowserInput } from '@shared/models'
-import { placeIn, pressed, queued } from './browser-input.ts'
+import { pressed, queued } from './browser-input.ts'
 
 const key = (key: string, held: object = {}) => pressed({ key, shiftKey: false, metaKey: false, ctrlKey: false, ...held })
 
@@ -10,12 +10,6 @@ test('a key that types is left to its text, and shortcuts of the app stay with i
   assert.deepEqual(key('Tab', { shiftKey: true }), { type: 'key', key: 'Tab', shift: true })
   assert.deepEqual(key('a', { metaKey: true }), { type: 'selectAll' })
   for (const none of [key('a'), key('v', { metaKey: true }), key('Enter', { isComposing: true }), key('Shift')]) assert.equal(none, null)
-})
-
-test('a point is a place in the picture, not in the bars beside it', () => {
-  const box = { left: 100, top: 0, width: 400, height: 200 }
-  assert.deepEqual(placeIn(300, 100, box, { width: 1000, height: 1000 }), { x: 0.5, y: 0.5 })
-  assert.equal(placeIn(150, 100, box, { width: 1000, height: 1000 }), null)
 })
 
 test('what waits to be sent keeps its order, with the moves between left out', () => {

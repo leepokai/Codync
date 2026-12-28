@@ -1191,9 +1191,12 @@ export type BrowserFrame =
       number: number
       control: BrowserControl
       url: string | null
-      dialog: { kind: string; text: string } | null
+      dialog: BrowserDialog | null
       picture?: BrowserPicture
     }
+
+/** A question the page asks (`alert`, `confirm`, `prompt`…). */
+export interface BrowserDialog { kind: string; text: string }
 
 export interface BrowserPicture { jpeg: string; width: number; height: number }
 

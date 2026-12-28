@@ -452,10 +452,9 @@ def stop(procs):
     """Asks each to end, then kills what is left after 5 s. An app's helpers end with it: asked by themselves, they go
     first, and an app whose files are gone crashes (a macOS crash report) as it starts them again."""
     by_pid = {p["pid"]: p for p in procs}
-    procs = sorted(procs, key=lambda p: app_helper(p, by_pid))
-    for proc in procs:
-        if app_helper(proc, by_pid):
-            continue
+    helpers = [p for p in procs if app_helper(p, by_pid)]
+    asked = [p for p in procs if p not in helpers]
+    for proc in asked:
         try:
             os.kill(proc["pid"], signal.SIGTERM)
         except ProcessLookupError:
@@ -463,7 +462,7 @@ def stop(procs):
     deadline = time.time() + 5
     while time.time() < deadline and any(alive(p["pid"]) for p in procs):
         time.sleep(0.2)
-    for proc in procs:
+    for proc in asked + helpers:
         if alive(proc["pid"]):
             os.kill(proc["pid"], signal.SIGKILL)
 

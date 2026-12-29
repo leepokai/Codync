@@ -3599,6 +3599,7 @@
   "This workflow decides its steps when it runs.": "이 워크플로는 실행할 때 단계를 결정합니다.",
   "This workflow already has a condition": "이 워크플로에는 이미 조건이 있습니다",
   "Update Codync on this computer to edit this workflow.": "이 워크플로를 편집하려면 이 컴퓨터의 Codync를 업데이트하세요.",
+  "Choose a workflow starter that is still available": "워크플로를 시작할 수 있는 봇을 선택하세요",
   "Choose a bot for this step": "이 단계를 맡을 봇을 선택하세요",
   "A run is already in progress": "이미 실행 중입니다",
   "This step repeated too many times": "이 단계가 너무 많이 반복되었습니다",

@@ -254,11 +254,12 @@ pub fn approves_requests(mode: Option<&str>) -> bool {
 
 /// The agents whose running turn was seen to work in the mode its session is switched to
 /// (docs/features/mode-switch.md#agents; the `mode-switch` check runs each).
-const TAKE_MODE_MID_TURN: [&str; 8] = ["claude", "copilot", "gemini", "qwen", "kimi", "opencode", "omp", "antigravity"];
+const TAKE_MODE_MID_TURN: [&str; 9] =
+    ["claude", "codex", "copilot", "gemini", "qwen", "kimi", "opencode", "omp", "antigravity"];
 
 /// Whether a switch of session mode reaches the turn agent `backend` runs, rather than only its next one. An agent may
-/// answer the switch and keep the running turn as it began (Codex, Kilo, Cline), so one nobody checked, a custom command
-/// too, counts as such.
+/// answer the switch and keep the running turn as it began (Kilo, Cline), so one nobody checked, a custom command too,
+/// counts as such. Codex takes some, and refuses the rest as [`crate::acp::takes_mode_next_turn`] says.
 pub fn reaches_running_turn(backend: &str) -> bool {
     TAKE_MODE_MID_TURN.contains(&backend)
 }
@@ -294,7 +295,7 @@ pub fn switch<'a>(modes: Option<&'a Modes>, wanted: Option<&str>) -> Switch<'a> 
 /// catalog never lists ([`crate::turbo`]), not a mode it lacks.
 pub fn in_effect(catalog: &Value, backend: &str, wanted: Option<&str>) -> Option<String> {
     if crate::turbo::is_mode(backend, wanted) {
-        return wanted.map(str::to_owned);
+        return Some(BYPASS.to_owned());
     }
     let modes = Modes::from_session(&json!({"modes": {"availableModes": catalog}}), backend);
     match (modes.as_ref(), switch(modes.as_ref(), wanted)) {
@@ -485,6 +486,7 @@ mod tests {
         // A ceiling still lowers full access to what it allows.
         assert_eq!(agy.under(Some(BYPASS), Ceiling::Ask).map(|m| m.id.as_str()), Some("default"));
         // A thread in Turbo shows as Turbo, not as the Auto its shared list would stand in.
+        assert_eq!(in_effect(&agy.catalog(), "antigravity", Some("agent-full-access")).as_deref(), Some(BYPASS));
         assert_eq!(in_effect(&agy.catalog(), "antigravity", Some(BYPASS)).as_deref(), Some(BYPASS));
     }
 

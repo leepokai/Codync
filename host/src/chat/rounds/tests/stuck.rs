@@ -203,7 +203,7 @@ async fn what_a_look_came_to_is_told_while_the_stuck_turn_runs_on() {
 async fn an_answer_to_something_else_takes_nothing_of_what_a_look_found() {
     let talk = Talk::stuck();
     let user = conversation::get(&talk.hub.store, &talk.page).unwrap();
-    user_says(&talk.hub, &user, &json!({"text": "@Bo ask Cy"})).unwrap();
+    user_says(&talk.hub, &user, &json!({"text": "@Bo ask Cy"}), None).unwrap();
     let (side, turn) = talk.begins(&talk.page);
     let page = talk.asks("q", "b", "c", &With::from(&talk.page, None)).page;
     talk.ends(&side, &turn, Ok(Some("I asked Cy.")), false);

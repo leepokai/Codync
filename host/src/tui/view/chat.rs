@@ -91,6 +91,12 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         hline(buf, r.x, top, r.width, t.line);
         top += 1;
     }
+    if top + 6 < r.bottom()
+        && let Some(site) = super::browser::site(&app.browser, &b.id)
+    {
+        put(buf, r.x + 1, top, r.width.saturating_sub(2), &site, t.secondary);
+        top += 1;
+    }
     if !app.online {
         let bar = Rect::new(r.x, top, r.width, 1);
         let s = if t.color { Style::default().fg(t.on_color).bg(rgb(0xF0A030)) } else { t.sel };

@@ -1,3 +1,4 @@
+import { BrowserStrip } from './BrowserStrip'
 import { Action } from '../../components/Primitives'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -241,6 +242,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
         </>}
         composer={artifactId ? null : (
           <>
+            <BrowserStrip botId={threadId} />
             <BackgroundCapsule task={task} />
             {task.talk ? (
               <Composer

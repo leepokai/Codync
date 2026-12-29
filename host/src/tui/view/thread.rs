@@ -336,7 +336,10 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
     // A plan's read-only line, and the links between a plan and its working threads; at most a few, so the
     // transcript keeps its room.
     let links = app.thread_links(s);
-    let extra = task.map(|task| plan_heading(task, &links, s.link, usize::from(inner.width))).unwrap_or_default();
+    let mut extra = task.map(|task| plan_heading(task, &links, s.link, usize::from(inner.width))).unwrap_or_default();
+    if let Some(site) = super::browser::site(&app.browser, &s.thread) {
+        extra.push(Line::styled(site, t.secondary.patch(t.panel)));
+    }
     let shown = extra.len().min(usize::from((inner.bottom() - top).saturating_sub(6)));
     for (y, line) in (top..).zip(extra.iter().take(shown)) {
         put_line(buf, inner.x, y, inner.width, line);

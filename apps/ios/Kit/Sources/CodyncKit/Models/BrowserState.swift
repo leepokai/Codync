@@ -9,6 +9,13 @@ public struct BrowserState: Codable, Sendable, Equatable {
         public var text: String?
     }
 
+    public struct Tab: Codable, Sendable, Equatable {
+        public var botId: String
+        public var site: String?
+        public var control: String
+        public var asks: Bool
+    }
+    public var open: [Tab]?
     public var supported: Bool
     public var setup: Setup
 

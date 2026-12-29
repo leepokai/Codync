@@ -413,6 +413,7 @@ struct ThreadChatView: View {
                 BackgroundCapsule(label: label)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            if let id = task.thread { BrowserStrip(botId: id) }
             composer(task, queued: queued)
         }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: task.background.isEmpty)

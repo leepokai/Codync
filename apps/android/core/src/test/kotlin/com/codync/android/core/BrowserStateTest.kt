@@ -11,6 +11,12 @@ class BrowserStateTest {
     private fun browser(json: String) = BrowserState.decode(WireJson.parseToJsonElement(json))
     private val same = { text: String -> text }
 
+    @Test fun `a takeover request belongs to its thread even on a blank page`() {
+        val state = browser("""{"supported":true,"setup":{"state":"ready"},"open":[{"botId":"thread","site":null,"control":"bot","asks":true}]}""")!!
+        assertEquals("thread", state.open.single().botId)
+        assertTrue(state.open.single().asks)
+    }
+
     @Test fun `the switch says what turning it on brings, and why it can't be`() {
         assertTrue("230 MB" in browser("""{"supported":true,"setup":{"state":"missing"}}""")!!.note(same))
         assertFalse("230 MB" in browser("""{"supported":true,"setup":{"state":"ready"}}""")!!.note(same))

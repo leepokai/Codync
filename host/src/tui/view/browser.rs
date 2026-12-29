@@ -37,3 +37,24 @@ pub(in crate::tui) fn note(browser: &Value) -> String {
     }
     gives.into_owned()
 }
+
+/// The terminal can show where a bot is, but only the graphical apps can take over its tab.
+pub(super) fn site(browser: &Value, id: &str) -> Option<String> {
+    let tab = browser["open"].as_array()?.iter().find(|tab| tab["botId"] == id)?;
+    let mut label = tr("Browser").into_owned();
+    if let Some(site) = tab["site"].as_str() {
+        label.push_str(&format!(" · {site}"));
+    }
+    if tab["asks"] == true {
+        label.push_str(&format!(" · {}", tr("Needs you")));
+    }
+    Some(label)
+}
+
+#[test]
+fn a_browser_is_only_shown_on_the_chat_that_has_its_tab() {
+    let browser = serde_json::json!({"open": [{"botId": "thread", "site": "example.org", "asks": true}]});
+    assert!(site(&browser, "thread").unwrap().contains("example.org"));
+    assert!(site(&browser, "main").is_none());
+    assert!(site(&Value::Null, "thread").is_none());
+}

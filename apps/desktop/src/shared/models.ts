@@ -1162,6 +1162,7 @@ export interface ScreenDisplay {
 /** The browser bots of a computer get (`hello.browser`, then the `browser` event): whether it can have one there, and how
  * its download goes, once for all of them. */
 export interface BrowserState {
+  open?: { botId: string; site: string | null; control: 'user' | 'bot' | 'elsewhere'; asks: boolean }[]
   supported: boolean
   /** `text`: why it failed, in the computer's words (English, a phrase of the catalogs). */
   setup: { state: 'missing' | 'downloading' | 'ready' | 'failed'; percent?: number; text?: string }

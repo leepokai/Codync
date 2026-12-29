@@ -81,6 +81,7 @@ public struct ChatView: View {
                         WorkCapsule(botId: botId, work: work) { details = DetailsRequest() }
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
+                    BrowserStrip(botId: botId)
                     Composer(botId: botId, replyingTo: $replyingTo,
                              queued: model.messages(botId).hidingCalls().queue(working: busy),
                              onCall: !calling && bot != nil ? { calling = true } : nil,

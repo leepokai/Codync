@@ -1,3 +1,4 @@
+import { BrowserStrip } from './BrowserStrip'
 import { Action } from '../../components/Primitives'
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -183,6 +184,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
           <>
             <WorkCapsule botId={botId} open={openWork} />
             <QueuedMessages botId={botId} restoreReply={setReplyTo} />
+            <BrowserStrip botId={botId} />
             <Composer
               botId={botId}
               reply={replyTo}
@@ -285,6 +287,7 @@ export function SideChat({ botId, openArtifact, home }: { botId: string; openArt
         ) : artifactId ? null : (
           <>
             <QueuedMessages botId={botId} restoreReply={setReplyTo} />
+            <BrowserStrip botId={botId} />
             <Composer botId={botId} reply={replyTo} cancelReply={() => setReplyTo(null)} />
             {talk ? <HeldCaption conversation={talk} home={home} /> : null}
           </>

@@ -82,10 +82,10 @@ Known limits: a bot that may run scripts on a page can leave one there that watc
 | 2 | The host: the bot's setting, the `browser` tools, closing, analytics | **Built** |
 | 3 | The switch in every app, the manual | **Built** |
 | 4 | The host: the view, input, control, `ask_user` | **Built** |
-| 5 | The view on desktop, the terminal UI's line | |
-| 6 | The view on iPhone and Android, the manual | |
+| 5 | The view on desktop, the terminal UI's line | In verification |
+| 6 | The view on iPhone and Android, the manual | In verification |
 
-Until part 6 the strip is shown by no app that can't open the view. An `ask_user` card shows in every app all the same, as any choice card does: where there is no view, the user can only answer it.
+The desktop and phone apps open the live view from the site in the chat or thread. The terminal shows the site and whether the bot needs the user. Take over in a graphical app.
 
 ## Limits of the crate
 

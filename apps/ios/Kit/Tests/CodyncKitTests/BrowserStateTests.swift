@@ -5,6 +5,12 @@ import Testing
 struct BrowserStateTests {
     private func browser(_ json: String) throws -> BrowserState { try JSONDecoder().decode(BrowserState.self, from: Data(json.utf8)) }
 
+    @Test func `a takeover request belongs to its thread even on a blank page`() throws {
+        let state = try browser(#"{"supported":true,"setup":{"state":"ready"},"open":[{"botId":"thread","site":null,"control":"bot","asks":true}]}"#)
+        #expect(state.open?.first?.botId == "thread")
+        #expect(state.open?.first?.asks == true)
+    }
+
     @Test func `the switch says what turning it on brings, and why it can't be`() throws {
         let missing = try browser(#"{"supported":true,"setup":{"state":"missing"}}"#)
         #expect(missing.note.contains(L10n.tr("The first time, this computer downloads it (about 230 MB).")))

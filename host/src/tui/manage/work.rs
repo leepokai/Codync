@@ -1,5 +1,5 @@
 //! The Details page's rows (what the bot does: its threads, its event box, what it does later, its routines, what
-//! ended) and what the keys do to a task of the box (`docs/plans/event-box.md`).
+//! ended) and what the keys do to a task of the box (`docs/features/work/in-the-apps.md`).
 
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};

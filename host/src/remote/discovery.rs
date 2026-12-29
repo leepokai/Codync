@@ -1,6 +1,6 @@
 //! Lets phones find a computer in no account on the local network. Such a computer has no relay to tell its phones a
-//! new address (docs/plans/optional-sign-in.md), so it advertises its addresses over mDNS. A phone trusts nothing it
-//! finds this way: it dials the address and the handshake checks the computer's pinned key.
+//! new address (docs/architecture/connections/sign-in-and-pairing.md), so it advertises its addresses over mDNS. A
+//! phone trusts nothing it finds this way: it dials the address and the handshake checks the computer's pinned key.
 //!
 //! A computer in an account advertises nothing: the relay carries its address, and multicast needs a permission on
 //! some systems that it shouldn't have to ask for.

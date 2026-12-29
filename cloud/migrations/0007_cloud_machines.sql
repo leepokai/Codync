@@ -1,4 +1,4 @@
--- Cloud computers Codync runs for signed-in users (docs/plans/codync-cloud.md). The machine claims
+-- Cloud computers Codync runs for signed-in users (docs/features/codync-cloud.md). The machine claims
 -- itself to the account with claim_id on its first boot; claims rows are swept a day after they expire,
 -- so claim_id is not a foreign key.
 CREATE TABLE cloud_machines (

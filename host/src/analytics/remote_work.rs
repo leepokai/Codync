@@ -67,7 +67,7 @@ pub fn remote_grant_refused(hub: &Hub, why: GrantRefused) {
     capture(hub, Event::RemoteGrantRefused, p.as_object().cloned().unwrap_or_default());
 }
 
-/// A group another of the user's computers owns asked for a turn of a bot here.
+/// A group another of the user's computers owns asked for a turn of a bot here, or one it has came without all its files.
 pub fn group_remote_turn_served(hub: &Hub, outcome: crate::chat::group::across::Served) {
     let p = json!({"outcome": outcome.as_str()});
     capture(hub, Event::GroupRemoteTurnServed, p.as_object().cloned().unwrap_or_default());

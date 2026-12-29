@@ -1,7 +1,7 @@
 import { Check, Cloud } from "@phosphor-icons/react/ssr";
 import { BotRow, ComputerLabel } from "./sidebar-rows";
 
-// Codync Cloud: a cloud computer on the user's own provider account (docs/plans/codync-cloud.md), drawn like the app's
+// Codync Cloud: a cloud computer on the user's own provider account (docs/features/codync-cloud.md), drawn like the app's
 // cloud computer card and its provider picker.
 const providers = [
   { name: "Boat", detail: "EU · boat_…9abc", picked: true },

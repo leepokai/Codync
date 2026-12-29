@@ -1,10 +1,10 @@
 import { test, expect, type Page } from '@playwright/test'
 import { attach, openPage } from './sandbox.ts'
 
-// Computers → Codync Cloud → "+": each provider's key, reached only through that provider (docs/plans/codync-cloud.md,
-// "Bring your own cloud"). Needs the sandbox on a cloud that offers Codync Cloud: dev-api offers it to every account
-// (this then removes the account's keys and sends test keys to the real providers), or, to stay off the shared dev or
-// when the branch changes cloud/, `npm run cloud:stack` in cloud/ with a provider key, then
+// Computers → Codync Cloud → "+": each provider's key, reached only through that provider
+// (docs/features/codync-cloud/provider-keys.md). Needs the sandbox on a cloud that offers Codync Cloud: dev-api offers it
+// to every account (this then removes the account's keys and sends test keys to the real providers), or, to stay
+// off the shared dev or when the branch changes cloud/, `npm run cloud:stack` in cloud/ with a provider key, then
 // `CODYNC_CLOUD_URL=<its url> npm run dev -- --cdp --cloud` (docs/guides/cloud-computer-testing.md).
 // CODYNC_E2E_BOAT_KEY, a key that cloud's Boat takes (the one in BOAT_API_KEY_FILE), adds saving,
 // replacing and removing it; CODYNC_E2E_INSTABOX_KEY (the one in INSTABOX_API_KEY_FILE) does the same for InstaBox.

@@ -51,11 +51,17 @@ This extends [A bot's own browser](bot-browser.md), which covers installation, t
 
 Sources: `host/crates/browser/src/{pins.json,install.rs,command.rs}`, `host/src/browser/{mod.rs,setup.rs,tools.rs,user.rs}`, `apps/desktop/src/renderer/views/{NavRail.tsx,chat/BrowserTab.tsx}`.
 
+## Management inside the app
+
+Click Browser in the far-left global rail to open a dedicated management page. Show the computers and their sessions even when no viewer is open. Selecting a session opens its details in the manager. Keep the right panel for the live page. Returning to the list or looking at details alone does not take control.
+
+Show the owning bot, chat or thread, open tabs, current page, controller, last activity, scoped settings and an entry to watch or take over. A tab selection in the inspector previews its metadata without changing the agent's active tab. Let the host authorize and provide these additional fields on demand. The current open list alone cannot supply them. On a narrow screen use the same path as a stack, with a way back to the list. Keep the docs outside this flow.
+
 ## From the list to the page
 
 1. Clients consume each authorized host's `hello.browser` and browser events. Group by stable computer ID, then owning bot. Show site, conversation and status. Never key by a display name or URL. Keep full addresses out of the list.
 2. A session row identifies the computer, owning bot and conversation (chat or thread). The host resolves the conversation's wire `botId`. Threads share the bot profile but see their own tab sets. Tab IDs are local to a live conversation. Scope them to the browser instance and discard them on restart.
-3. Selecting an open row subscribes to `browserFrame` for that conversation only. Stop watching the old row and discard late frames. Selection never calls `browserOpen`, which would take control. The chat strip and Browser page lead to the same viewer.
+3. Selecting Watch in the details subscribes to `browserFrame` for that conversation only. Stop watching the old row and discard late frames. Selection never calls `browserOpen`, which would take control. The chat strip and Browser page lead to the same viewer.
 4. Take over via `browserControl`. Wait for host confirmation before sending `browserInput`. Show the owner and warn that **all browser calls for this bot** pause. Other bots continue. Show page dialogs before accepting other input.
 5. Hand back in the owning conversation. The agent resumes on its original tab even if the user inspected another. Only that conversation's pending browser request is answered. Switching rows alone neither transfers control nor answers a request.
 
@@ -78,7 +84,7 @@ Keep passwords and codes out of chat, logs and analytics. Use a simulated sign-i
 
 Each part above should ship with the corresponding client states, localized accessible labels, manual, analytics and tests. Desktop uses the left rail and right viewer. iOS and Android use a list and detail screen together. Terminal offers the list, status and supported actions without a bitmap viewer. Show unsupported actions explicitly. Update site illustrations where applicable.
 
-- **List:** two identically named bots on different hosts and two threads on one bot resolve correctly. A late frame after a switch never replaces the current picture. Missing capability, empty and offline look different.
+- **List:** open Browser from the rail, drill down to a thread, inspect its tabs and open the right viewer without taking control. Two identically named bots on different hosts and two threads on one bot resolve correctly. A late frame after a switch never replaces the current picture. Missing capability, empty and offline look different.
 - **Control:** race two clients, allow one writer, reject stale input after expiry, restart, revocation or reconnect. Verify the sibling waits, another bot continues and only the correct request resolves. Test a dialog and a changed tab.
 - **Sharing:** cancel sends nothing. Confirm sends only the displayed URL to the selected conversation. Verify cookies, private notes and stripped tokens stay behind. Test blocked embeds, restricted destinations and an offline recipient.
 - **Settings:** verify first-use download, failure and retry, per-host idle timing, per-bot reminders and explicit destructive confirmation. Closing retains login, clearing removes it. Reopen in a fresh instance.

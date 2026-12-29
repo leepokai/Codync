@@ -35,6 +35,8 @@ async fn site() -> String {
                     ("set-cookie: sid=42\r\n", "<h1>Welcome</h1>".to_owned())
                 } else if request.starts_with("GET /who") {
                     ("", format!("<h1>{}</h1>", if request.contains("sid=42") { "Signed in" } else { "Nobody" }))
+                } else if request.starts_with("GET /asks") {
+                    ("", "<script>document.title = 'Said ' + confirm('First?')</script>".to_owned())
                 } else {
                     ("", PAGE.to_owned())
                 };
@@ -391,6 +393,38 @@ async fn the_user_answers_what_a_page_asked_before_they_looked_and_sees_a_crashe
     board.hold(true);
     act(json!({"type": "reload"})).await.unwrap();
     picture(&view, "").await;
+    session.close().await;
+    chrome.close().await;
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn the_user_answers_what_a_new_tab_asks_as_it_opens() {
+    let Some(browser) = browser().await else { return };
+    let (Place { root, uploads }, site) = (place(), site().await);
+    let chrome = Chrome::start(&browser.chrome, &root.join("profile"), &root.join("down")).await.unwrap();
+    let board = chrome.board();
+    let address = board.address(uploads).unwrap();
+    let session = Session::open(&browser.agent_browser, &root.join("s"), "a", &address).await.unwrap();
+    let ready =
+        "Object.assign(document.querySelector('a[target]'), {href: '/asks', style: 'position:fixed;inset:0'}); 1";
+    all_ok(&run(&session, &[&["open", &site], &["eval", ready]]).await);
+    board.hold(true);
+    let view = View::new(board.clone(), address.clone());
+    let act = async |input: Value| view.act(serde_json::from_value(input).unwrap()).await;
+    picture(&view, "").await;
+    for phase in ["down", "up"] {
+        act(json!({"type": "pointer", "phase": phase, "x": 0.5, "y": 0.5})).await.unwrap();
+    }
+    let asked = async { while view.next(0).await.dialog.is_none_or(|dialog| dialog.text != "First?") {} };
+    tokio::time::timeout(LIMIT, asked).await.expect("the question");
+    act(json!({"type": "dialog", "accept": true})).await.unwrap();
+    picture(&view, "").await;
+    let on = board.front(&address).unwrap();
+    assert!(on.1.ends_with("/asks"), "{on:?}");
+    let tabs = board.call(None, "Target.getTargets", json!({})).await.unwrap();
+    let tab = tabs["targetInfos"].as_array().unwrap().iter().find(|tab| tab["targetId"] == on.0.as_str()).unwrap();
+    assert_eq!(tab["title"], "Said true");
     session.close().await;
     chrome.close().await;
     std::fs::remove_dir_all(root).unwrap();

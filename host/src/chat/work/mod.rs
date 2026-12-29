@@ -568,6 +568,12 @@ pub fn owner(store: &Store, id: &str) -> String {
 /// The actor that waits on an approval card's answer: the thread that raised it, else in a group the member's group
 /// chat there (`chat::group::chats`), as a side's on its page, else the chat's own.
 pub fn card_actor(card: &Entry) -> String {
+    if let Some(actor) = card.data["workflowActor"].as_str()
+        && card.kind == "permission"
+        && card.data["workflowStepId"].is_string()
+    {
+        return actor.to_owned();
+    }
     if let Some((page, side)) = rounds::card_place(&card.data) {
         return chats::id(page, side);
     }

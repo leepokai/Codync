@@ -1,7 +1,7 @@
 ---
 description: Read before designing shared projects, human membership or approvals across Codync accounts.
 status: proposed
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Codync Team
@@ -29,14 +29,16 @@ from an already connected phone. Neither person grants access to their personal 
 
 ## Decided
 
-None yet.
+- 2026-12-30: Limit the first release to project permissions and tenant isolation on
+  customer-provided sandboxes (BYOS). Why: the customer controls compute, model access and
+  provider spending. Codync checks access without operating a compute fleet.
 
 ## Parts
 
 | Part | State | Pull request |
 |---|---|---|
 | Account membership, invitations and a team switcher with no execution rights | open | |
-| Bind an isolated project runner, issue restricted grants and prove revocation | open | |
+| Bind a customer sandbox, issue restricted grants and prove revocation | open | |
 | Shared timeline, task attribution, progress and cancellation across clients | open | |
 | Owner review, one-use publication and recovery after interrupted requests | open | |
 | Owner transfer, retention controls and release checks with two accounts | open | |
@@ -45,11 +47,12 @@ None yet.
 
 - What is shared? Start with one project per team. Every accepted member can read its full shared history, disclosed before inviting. Separate sensitive work into another project boundary.
 - Who can approve? Start with one owner. Add delegated reviewers only if waiting for that person becomes a recurring problem.
-- Who pays? Propose a project budget with an explicit payer and cap before execution. Confirm provider terms and pricing first. Never charge a member's personal subscription implicitly.
+- How should team seats be counted? Keep service billing separate from provider invoices. Never borrow personal subscriptions.
 - How long should records last? Try 30 days for security events in a pilot. Decide shared content retention, export and deletion rules before inviting real users.
 
 ## Not doing
 
+- Managed compute, pooled model credits or provider billing. Defer SSO, directory sync and custom policies until a pilot shows a need.
 - Sharing an account, a personal bot or a raw host pairing. Each would expose unrelated resources.
 - Human direct messages, public invite links, nested replies, multiple projects per team or custom roles. Existing quote replies suffice for the pilot.
 - Arbitrary terminal, browser takeover, desktop control, deployments, merges or recurring jobs. A bounded pull request is the only publication in the pilot.
@@ -67,8 +70,8 @@ Everything below is proposed.
 
 ## Walkthrough
 
-1. Lin switches from Personal to Studio, selects Store and provisions a clean project runner.
-   Show the repository, branch, team bot, payer, history visibility and disabled capabilities.
+1. Lin switches from Personal to Studio, selects Store and connects a customer sandbox.
+   Show the repository, branch, team bot, provider account label, history visibility and disabled capabilities.
    The project owns its bot, work and integration grants. Account-owned devices stay personal.
 2. Lin invites Jo by verified account. Cloud records a single-use, revocable invitation bound to
    recipient, project and role, expiring after 24 hours. Store a digest of the random token.
@@ -110,6 +113,22 @@ history pages, attachment fetches, streams, notifications and worker callbacks. 
 the intersection of membership, runner policy and task scope. Default deny unknown methods.
 Use opaque notification references and reauthorize on open.
 
+### Customer sandbox contract
+
+Start with one supported adapter. An owner registers a customer-operated runner outside the
+task VM with a single-use challenge scoped to the team and project. Store an opaque binding ID
+and generation. Keep provider administration keys on the customer side. Reject a runner bound
+to another tenant. Require a fresh isolated VM, restricted egress and teardown before enabling
+execution. A heartbeat proves liveness only. The customer must trust its infrastructure
+administrators, who may see workloads. Never use a shared personal host as a fallback.
+
+Issue a short lease for one task and generation. Validate the authenticated tenant on every
+lookup, including object keys and callback deduplication. Rotate the generation on replacement.
+Reject old callbacks and stop the runner on lease expiry. On provider quota exhaustion, pause
+and show the owner how to restore capacity. Never charge a different account. Track seats by
+accepted account, with invitations excluded and multiple devices counted once. Report runtime
+as an estimate only. The provider's invoice is authoritative.
+
 Use a dedicated disposable VM with an isolated checkout per task. A worktree alone cannot
 isolate people. Mount no personal home, host sockets, parent checkout, browser profile,
 memory, account instructions, personal MCP servers or credentials. Scope caches, search,
@@ -135,7 +154,7 @@ shared fallback chain. Stop if the next agent cannot honor them.
 - Fail closed when current membership cannot be checked. Stop streaming and pause execution
   on disconnect. Hide shared content offline, clear caches on revocation and refresh membership
   before fetching history again. No replay of approvals. No revocation can recall a saved copy.
-- Transfer only to an active member after both confirm with fresh authentication. Confirm billing
+- Transfer only to an active member after both confirm with fresh authentication. Confirm sandbox ownership
   and replace personal integration grants before switching. Atomically swap roles and invalidate
   outstanding decisions. The sole owner cannot leave. Pause if the runner loses authorization.
 
@@ -154,6 +173,8 @@ categories only. Update the manual and site examples when the feature ships.
 
 | Exercise | Required evidence |
 |---|---|
+| Bind the same runner to two teams with identical project names | Refuse the second binding. Reject foreign object IDs, cache reads and callbacks without disclosing existence. |
+| Disconnect, exhaust quota or replace the sandbox during execution | No personal fallback or publication. Lease expires, stale results fail and teardown is recorded or flagged for the owner. |
 | Invite two accounts with the same display name | Wrong account, expired link and repeat acceptance fail. Only the intended account joins. |
 | Switch spaces and inspect search, files, notifications and fallback | Seeded personal markers never appear in the runner, team responses or logs. |
 | Send twice and race two owner devices | One task, one decision and at most one PR, including provider timeout and host restart. |

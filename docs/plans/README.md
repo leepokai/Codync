@@ -12,7 +12,12 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 | Plan | Updated | When to read it |
 |---|---|---|
 | [Browser sessions across computers](browser-sessions.md) | 2026-12-29 | Read before adding a Browser page that manages bot sessions across computers or sharing a private preview address with a bot. |
-| [Codync Team](codync-team.md) | 2026-12-29 | Read before designing shared projects, human membership or approvals across Codync accounts. |
+
+### Proposed
+
+| Plan | Updated | When to read it |
+|---|---|---|
+| [Codync Team](codync-team.md) | 2026-12-30 | Read before designing shared projects, human membership or approvals across Codync accounts. |
 
 <!-- /plans -->
 

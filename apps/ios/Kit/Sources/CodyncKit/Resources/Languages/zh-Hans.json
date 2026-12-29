@@ -3859,6 +3859,8 @@
   "On a fallback": "备用中",
   "Recovered": "已恢复",
   "Provider refused": "提供商拒绝请求",
+  "Model option unavailable": "模型选项不可用",
+  "Codex couldn't confirm the saved reasoning effort. This session keeps its default. Your saved setting hasn't changed.": "Codex 无法确认已保存的推理强度。本次对话使用默认值，原设置保持不变。",
   "Model unavailable": "模型不可用",
   "Mode unavailable": "模式不可用",
   "Switched back": "已切回",

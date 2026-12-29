@@ -13,8 +13,8 @@ pub enum StartKind {
     NotRunning,
     /// No way to start the agent was left to try (`none_started`).
     NoneStarted,
-    /// The agent refused an option of the bot's model (an effort level it doesn't have) (`option_refused`). Like a
-    /// refused model, it moves the turn on to the next agent.
+    /// The agent refused an option of the bot's model (an effort level it doesn't have) (`option_refused`).
+    /// The chain skips this step without marking the model missing or resting the login.
     OptionRefused,
     /// The folder the agent was to start in does not exist (`missing_folder`).
     MissingFolder,

@@ -29,6 +29,7 @@ tags:
 - runFlow:
     file: subflows/open-link.yaml
     env:
+      FROM: ".*Filter conversations.*"
       LINK: codync-dev://plugins
       EXPECT: "Extensions"
 # The tab, not the "Connectors & skills" row above the search that shows once anything is installed.

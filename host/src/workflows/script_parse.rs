@@ -98,7 +98,7 @@ pub fn check(script: &str, bots: &impl Fn(&str) -> BotState) -> Result<Checked> 
     let checked = inspect(script)?;
     for request in &checked.agents {
         let Some(bot) = request.bot.as_deref() else { continue };
-        if !matches!(bots(bot), BotState::Ok) {
+        if !bot.is_empty() && !matches!(bots(bot), BotState::Ok) {
             bail!("Choose a bot for this step");
         }
     }
@@ -729,7 +729,7 @@ fn agent_request(options: &Expression, interner: &Interner) -> Result<Request> {
             _ => bail!("unsupported workflow option"),
         }
     }
-    request.check()?;
+    request.check_draft()?;
     Ok(request)
 }
 

@@ -75,3 +75,16 @@ export const previewWorkflowRun = (client: HostClient, body: ReviewChoice) =>
   client.call<Reviewed>('previewWorkflowRun', body)
 export const startReviewedWorkflowRun = (client: HostClient, body: ReviewChoice, digest: string, args: unknown, remember: boolean) =>
   client.call<{ run: RunDetail }>('startReviewedWorkflowRun', { ...body, digest, args, remember, requestId: crypto.randomUUID() })
+
+export type WorkflowModels = Record<string, { id: string; model?: string | null; effort?: string | null }>
+export const workflowDefaults = async (client: HostClient) => {
+  const [{ modelNames }, { stepsAtOnce }] = await Promise.all([
+    client.call<{ modelNames: WorkflowModels }>('workflowModelNames', {}),
+    client.call<{ stepsAtOnce: number }>('workflowSettings', {}),
+  ])
+  return { modelNames, stepsAtOnce }
+}
+export const saveWorkflowDefaults = async (client: HostClient, modelNames: WorkflowModels, stepsAtOnce: number) => {
+  await client.call('setWorkflowModelNames', { modelNames })
+  await client.call('setWorkflowStepsAtOnce', { stepsAtOnce })
+}

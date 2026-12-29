@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { WorkflowDefaults } from './WorkflowDefaults'
 import { Button, ChoicePicker } from '../../components/Controls'
 import { Dialog } from '../../components/Overlay'
 import { TextArea, TextInput } from '../../components/Primitives'
@@ -27,6 +28,7 @@ export function WorkflowReview({ workflow, roster, close, started }: {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [input, setInput] = useState('{}')
+  const [settings, setSettings] = useState(false)
   const [script, setScript] = useState(false)
   useEffect(() => {
     if (!body.starter) return
@@ -81,13 +83,15 @@ export function WorkflowReview({ workflow, roster, close, started }: {
               ? <ChoicePicker selection={body.overrides.steps[label]?.id ?? ''} options={choices} onChange={id => override(label, id)} /> : null}
           </HStack>
         ))}
+        {settings ? <WorkflowDefaults choices={choices.slice(1)} done={() => { setSettings(false); change({ ...body }) }} />
+          : <Button kind="secondary" disabled={busy} onClick={() => setSettings(true)}>Settings</Button>}
         <Text>{tr('Input')}</Text>
         <TextInput aria-label={tr('Input')} className="workflow-input" value={input} onChange={e => setInput(e.target.value)} />
         {error ? <Text tone="danger">{tr(error)}</Text> : null}
         <HStack gap={8}>
           <Button kind="secondary" disabled={busy} onClick={close}>Cancel</Button>
-          <Button kind="secondary" disabled={!review || busy} onClick={() => void start(false)}>Allow once</Button>
-          <Button disabled={!review || busy} onClick={() => void start(true)}>Always allow this version</Button>
+          <Button kind="secondary" disabled={!review || busy || settings} onClick={() => void start(false)}>Allow once</Button>
+          <Button disabled={!review || busy || settings} onClick={() => void start(true)}>Always allow this version</Button>
         </HStack>
       </VStack>
     </Dialog>

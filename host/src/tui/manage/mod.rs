@@ -205,6 +205,7 @@ pub enum Reply {
 #[derive(Clone)]
 pub enum WorkflowReply {
     Review(String),
+    ReviewSettings(String),
     List,
     /// `id` empty: the workflow just created.
     Open {

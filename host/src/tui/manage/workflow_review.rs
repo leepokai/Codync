@@ -10,6 +10,7 @@ pub struct Review {
     pub selected: usize,
     pub args: Editor,
     pub editing: bool,
+    pub setting: Option<(&'static str, Editor)>,
     pub script: bool,
     pub offset: usize,
     pub body: Value,
@@ -20,8 +21,12 @@ pub struct Review {
 
 impl App {
     pub(super) fn review_script(&mut self, sheet: &mut WorkflowSheet, item: &Value) {
-        let mut bots: Vec<_> =
-            self.bots.values().filter(|b| !b.group && !b.plain).map(|b| (b.name.clone(), b.id.clone())).collect();
+        let mut bots: Vec<_> = self
+            .bots
+            .values()
+            .filter(|b| !b.group && !b.plain && !b.hidden)
+            .map(|b| (b.name.clone(), b.id.clone()))
+            .collect();
         bots.sort();
         let Some((_, starter)) = bots.first() else {
             sheet.error = Some("Choose a bot for this step".into());
@@ -33,6 +38,7 @@ impl App {
             selected: 0,
             args: Editor::with("{}"),
             editing: false,
+            setting: None,
             script: false,
             offset: 0,
             body,
@@ -44,7 +50,7 @@ impl App {
         sheet.review = Some(review);
     }
 
-    fn preview_review(&mut self, r: &mut Review) {
+    pub(super) fn preview_review(&mut self, r: &mut Review) {
         r.token = uuid::Uuid::new_v4().to_string();
         r.reply = None;
         r.offset = 0;
@@ -54,6 +60,41 @@ impl App {
     pub(super) fn review_key(&mut self, sheet: &mut WorkflowSheet, k: KeyEvent) {
         let Some(r) = &mut sheet.review else { return };
         if r.sending {
+            return;
+        }
+        if let Some((field, editor)) = &mut r.setting {
+            match k.code {
+                KeyCode::Esc => {
+                    r.setting = None;
+                    sheet.error = None;
+                }
+                KeyCode::Enter => {
+                    let value = match serde_json::from_str::<Value>(&editor.text) {
+                        Ok(value) => value,
+                        Err(e) => {
+                            sheet.error = Some(fill("That isn't valid JSON: {error}", &[("error", &e.to_string())]));
+                            return;
+                        }
+                    };
+                    if *field == "overrides" {
+                        r.body["overrides"] = value;
+                        r.setting = None;
+                        self.preview_review(r);
+                    } else {
+                        let method =
+                            if *field == "modelNames" { "setWorkflowModelNames" } else { "setWorkflowStepsAtOnce" };
+                        r.sending = true;
+                        self.sheet(
+                            method,
+                            json!({(*field):value}),
+                            Reply::Workflow(WorkflowReply::ReviewSettings(r.token.clone())),
+                        );
+                    }
+                }
+                _ => {
+                    editor.key(k);
+                }
+            }
             return;
         }
         if r.editing {
@@ -71,6 +112,12 @@ impl App {
                 sheet.error = None;
             }
             KeyCode::Char('i') => r.editing = true,
+            KeyCode::Char('o') => r.setting = Some(("overrides", Editor::with(&r.body["overrides"].to_string()))),
+            KeyCode::Char('m' | 'c') => {
+                let method = if k.code == KeyCode::Char('m') { "workflowModelNames" } else { "workflowSettings" };
+                r.sending = true;
+                self.sheet(method, json!({}), Reply::Workflow(WorkflowReply::ReviewSettings(r.token.clone())));
+            }
             KeyCode::Char('v') => {
                 r.script = !r.script;
                 r.offset = 0;

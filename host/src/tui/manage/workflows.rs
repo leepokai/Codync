@@ -93,6 +93,9 @@ pub struct WorkflowSheet {
 impl WorkflowSheet {
     pub(in crate::tui) fn text_editor(&mut self) -> Option<&mut Editor> {
         if let Some(r) = &mut self.review {
+            if let Some((_, editor)) = &mut r.setting {
+                return Some(editor);
+            }
             return r.editing.then_some(&mut r.args);
         }
         let edit = match &mut self.page {
@@ -190,6 +193,30 @@ impl App {
             WorkflowReply::Refresh(id) => self.workflow_refreshed(&id, v),
             WorkflowReply::Runs(id) => self.workflow_runs_loaded(&id, v),
             WorkflowReply::Saved(id) => self.workflow_saved(&id, v),
+            WorkflowReply::ReviewSettings(token) => {
+                let mut refresh = None;
+                for overlay in &mut self.overlays {
+                    if let Overlay::Workflows(sheet) = overlay
+                        && let Some(r) = &mut sheet.review
+                        && r.token == token
+                    {
+                        r.sending = false;
+                        sheet.error = None;
+                        if r.setting.take().is_some() {
+                            r.reply = None;
+                            r.token = uuid::Uuid::new_v4().to_string();
+                            refresh = Some((r.body.clone(), r.token.clone()));
+                        } else {
+                            let field = if v.get("modelNames").is_some() { "modelNames" } else { "stepsAtOnce" };
+                            r.setting = Some((field, Editor::with(&v[field].to_string())));
+                        }
+                        break;
+                    }
+                }
+                if let Some((body, token)) = refresh {
+                    self.sheet("previewWorkflowRun", body, Reply::Workflow(WorkflowReply::Review(token)));
+                }
+            }
             WorkflowReply::Review(token) => {
                 for overlay in &mut self.overlays {
                     if let Overlay::Workflows(sheet) = overlay
@@ -271,13 +298,13 @@ impl App {
                 if let Some(edit) = sheet.edit_mut() {
                     edit.saving = false;
                 }
-                if let WorkflowReply::Review(token) = reply
-                    && !sheet.review.as_ref().is_some_and(|r| r.token == *token)
+                if let WorkflowReply::Review(token) | WorkflowReply::ReviewSettings(token) = reply
+                    && sheet.review.as_ref().is_none_or(|r| r.token != *token)
                 {
                     continue;
                 }
                 if let Some(r) = &mut sheet.review
-                    && matches!(reply, WorkflowReply::Started)
+                    && matches!(reply, WorkflowReply::Started | WorkflowReply::ReviewSettings(_))
                 {
                     r.sending = false;
                 }

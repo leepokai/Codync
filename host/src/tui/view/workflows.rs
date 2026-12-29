@@ -23,13 +23,32 @@ const NAME: u16 = 24;
 pub(in crate::tui::view) fn workflows(buf: &mut Buffer, area: Rect, app: &App, sheet: &WorkflowSheet) {
     if let Some(r) = &sheet.review {
         let t = theme();
+        if let Some((field, editor)) = &r.setting {
+            let label = match *field {
+                "modelNames" => "Model",
+                "stepsAtOnce" => "Steps at once",
+                _ => "Workflow",
+            };
+            let inner = frame(buf, area, &tr(label));
+            let inner = foot(buf, inner, sheet, None, "↵ save · esc back");
+            if inner.height > 0 {
+                input_line(buf, inner, inner.y, editor, "", true, false);
+            }
+            return;
+        }
         let inner = frame(buf, area, &tr("Review"));
-        let inner =
-            foot(buf, inner, sheet, None, "←→ bot · i input · v script · ↑↓ scroll · 1 once · a always · esc back");
+        let inner = foot(
+            buf,
+            inner,
+            sheet,
+            None,
+            "←→ bot · i input · v script · o workflow · m model · c steps at once · ↑↓ scroll · 1 once · a always · esc back",
+        );
         let mut lines =
             vec![format!("{} · {}", tr("Bot"), r.bots[r.selected].0), format!("{} · {}", tr("Input"), r.args.text)];
         if let Some(v) = &r.reply {
             lines.push(v["file"].as_str().unwrap_or_default().to_owned());
+            lines.extend(v["children"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)));
             if r.script {
                 lines.extend(v["script"].as_str().unwrap_or_default().lines().map(str::to_owned));
             } else if let Some(steps) = v["steps"].as_array() {

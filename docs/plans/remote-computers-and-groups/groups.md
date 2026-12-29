@@ -67,7 +67,7 @@ Each turn starts from the newest messages, as a local member's first turn in a r
 
 The member's host keeps one call open to the owner for each group (`group_follow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row, keeps the newest 200 in memory for an app that comes back, and drops them once the owner is away. `history` for that row, and a bot's `search_history` there, are calls too (`group_history`). Nothing is written to the database, and the apps keep these messages out of their own saved copy.
 
-Only what a chat shows travels: a message's words, who said it, what it quotes, its reactions and the level it is held to. Cards that wait on the user, `/side` questions, file paths and links into chats stay on the owner. So does what a bot there does or asks, which names files and commands: the row says only who works, and who waits for an approval and where. The bots go by the names the member's computer knows: its own by itself, the others by their address. Between the owner's messages that computer shows a line for each turn its own bot took, right after what it answered, which opens that bot's work. Reading the group marks it read on the owner (`group_seen`), where that is kept.
+Only what a chat shows travels: a message's words, the ids and names of its files, who said it, what it quotes, its reactions and the level it is held to. Cards that wait on the user, `/side` questions, file paths and links into chats stay on the owner. So does what a bot there does or asks, which names files and commands: the row says only who works, and who waits for an approval and where. The bots go by the names the member's computer knows: its own by itself, the others by their address. Between the owner's messages that computer shows a line for each turn its own bot took, right after what it answered, which opens that bot's work. Reading the group marks it read on the owner (`group_seen`), where that is kept.
 
 ### Writing from a member's computer
 
@@ -79,9 +79,9 @@ The result of work a member handed out, and an answer the owner stopped waiting 
 
 ### Files and pictures
 
-A file stays where it was sent or shared, and its message names it by an id and a name, never a path. Whoever needs it asks for it in pieces (`group_file`): an app on a member's computer through its host as the user opens it, the owner when a message with files comes from a member's computer, and a member's computer before a turn whose messages have files from the user, up to 100 MB of them. The bot reads those in its own uploads folder, where they stay until it is out of the group; one that couldn't be fetched is named to it as missing.
+A file stays where it was sent or shared, and its message names it by an id and a name, never a path. Whoever needs it asks for it in pieces (`group_file`): an app on a member's computer through its host as the user opens it, the owner when a message with files comes from a member's computer, and a member's computer before a turn whose messages have files from the user, up to 100 MB. The bot reads those in its own uploads folder, where they stay until it is out of the group; one that couldn't be fetched is named to it as missing.
 
-A file a bot shares with `send_file` in its turn goes to the group as a message of its own, before its answer. A computer hands out only what is in the group, or what waits there to be sent. An artifact's card shows as its text: the page itself opens on the owner.
+A file a bot shares with `send_file` in its turn goes to the group as a message of its own, before its answer. A computer hands out only what a message in the group names that the other one reads, or what waits there to be sent. The owner fetches nothing for a message it refuses. [Where files are kept, and their limits](group-files.md).
 
 ## Safety
 
@@ -100,7 +100,7 @@ A file a bot shares with `send_file` in its turn goes to the group as a message 
 | A member's computer is away at its turn | It is passed over, with a line "Reviewer got no turn: desk is away.". Its next turn shows the newest messages anyway |
 | It goes away during its turn | The owner asks again for 2 minutes, then the turn failed and the group says so. If it answers later, that comes as a late message |
 | A turn takes over 10 minutes | The next side speaks meanwhile, as for a local member |
-| Either host restarts | The turn has an id made of its round and message: the owner asks for it again, and the member's computer goes on with it or says how it ended |
+| Either host restarts | The turn has an id made of its round and message: the owner asks for it again, and the member's computer goes on with it or says how it ended. One whose files were still coming starts over |
 | Over 60 turns an hour for the group | That computer refuses, and the group says so |
 | An older Codync on the other computer | Its bot is taken out again, and the group says why: Codync there is too old, or has to be updated |
 

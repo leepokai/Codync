@@ -88,6 +88,7 @@ impl Op {
 }
 
 /// The computer that calls: its key, and what its network calls it now.
+#[derive(Clone)]
 struct Caller {
     network: String,
     key: String,

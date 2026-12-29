@@ -493,16 +493,16 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let root = uploads_root(hub, str_arg(&b, "botId")?, b["taskId"].as_str())?;
             let id = str_arg(&b, "uploadId")?.to_owned();
             let offset = b["offset"].as_u64().unwrap_or(0);
-            let (upload, piece) = (id.clone(), crate::chat::files::CHUNK_SIZE);
-            let here = move || crate::chat::uploads::read(&root, &upload, offset, piece);
-            let here = tokio::task::spawn_blocking(here).await?;
-            // One of another computer's group is there, unless it waits here to be sent.
-            let (data, size) = match (here, across::reading::row(hub, str_arg(&b, "botId")?)) {
-                (Err(_), Some((_, owner))) => {
+            let upload = id.clone();
+            let here = move || crate::chat::uploads::read(&root, &upload, offset, crate::chat::files::CHUNK_SIZE);
+            let (data, size) = match tokio::task::spawn_blocking(here).await? {
+                Ok(here) => here,
+                // One of another computer's group is there, unless it waits here to be sent.
+                Err(error) => {
+                    let Some((_, owner)) = across::reading::row(hub, str_arg(&b, "botId")?) else { return Err(error) };
                     let which = across::files::Which::Upload(&id);
-                    across::files::get(hub, &owner, &owner.group, which, offset).await.map_err(|e| anyhow!("{e}"))?
+                    across::files::get(hub, &owner, &owner.group, which, offset).await?
                 }
-                (here, _) => here?,
             };
             json!({"data": base64::engine::general_purpose::STANDARD.encode(data), "size": size})
         }

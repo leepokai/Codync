@@ -50,6 +50,7 @@ import { FindBar } from './FindBar'
 import { useFindBar } from './use-conversation-find'
 import { SearchPalette } from './SearchPalette'
 import { WorkflowsView, type WorkflowFocus } from './workflows/WorkflowsView'
+import { BrowserManager } from './browser/BrowserManager'
 import { WorkflowList, type WorkflowPlace } from './workflows/WorkflowList'
 import { computerSymbol } from './ComputerBadge'
 import { canOpenWorkflows } from './workflows/pins'
@@ -697,6 +698,8 @@ function ChatSplitView() {
             <ThreadDetail roster={threadRoster} picked={picked} pick={setPicked} starting={starting} start={setStarting} openChat={(ref) => { app.select(ref); setPage('bots') }} />
           </WindowBarSlots.Provider>
         </main>
+      ) : page === 'browser' ? (
+        <main className="detail"><BrowserManager stores={stores} /></main>
       ) : page === 'workflows' && workflowStore ? (
         <main className="detail">
           <StoreContext.Provider value={workflowStore}>

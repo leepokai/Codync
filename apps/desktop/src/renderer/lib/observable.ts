@@ -1,4 +1,4 @@
-import { useCallback, useRef, useSyncExternalStore } from 'react'
+import { useCallback, useMemo, useRef, useSyncExternalStore } from 'react'
 
 /** A model object views follow: `changed()` re-renders every view that uses it. */
 export class Observable {
@@ -53,6 +53,39 @@ export function useModel<T extends Observable | null | undefined>(model: T): T {
 
 const noopSubscribe = () => () => {}
 const zero = () => 0
+
+/**
+ * What a window shows of `model`: its version, held while the window is hidden (the screen is off or locked) and
+ * read again once it shows.
+ */
+export function shownVersion(model: Observable) {
+  let shown = model.getVersion()
+  return {
+    subscribe: (listener: () => void) => {
+      const stop = model.subscribe(listener)
+      document.addEventListener('visibilitychange', listener)
+      return () => {
+        stop()
+        document.removeEventListener('visibilitychange', listener)
+      }
+    },
+    getVersion: () => {
+      if (!document.hidden) shown = model.getVersion()
+      return shown
+    },
+  }
+}
+
+/**
+ * `useModel` for a view that swaps animated elements by itself, with nobody there: it draws nothing while the window is
+ * hidden and catches up once it shows. A hidden page has no frames, and Chromium keeps an element removed with a CSS
+ * animation until the next one, so a night of swaps ran the notch island out of memory.
+ */
+export function useShownModel<T extends Observable>(model: T): T {
+  const shown = useMemo(() => shownVersion(model), [model])
+  useSyncExternalStore(shown.subscribe, shown.getVersion)
+  return model
+}
 
 /** Re-renders on a change to any of `models` (a list whose length may change). */
 export function useModels(models: Observable[]) {

@@ -11,10 +11,12 @@ import com.codync.android.design.*
 
 /**
  * Whether a bot has a browser of its own, and while it is on how the browser's download goes (iOS `BrowserSwitch`). With [bot]
- * (a saved one) it also offers to delete what the bot keeps in it.
+ * (a saved one) it also offers to open it, to sign in before the bot needs it, and to delete what the bot keeps in it.
  */
 @Composable internal fun BrowserSwitch(browser: BrowserState, bot: Bot?, store: AppStore, online: Boolean, on: Boolean, change: (Boolean) -> Unit) {
     var confirming by remember { mutableStateOf(false) }
+    var opening by remember { mutableStateOf(false) }
+    var viewing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         SwitchRow("Browser", browser.note(translator()), on, change, enabled = online && (on || browser.supported))
         Unfolding(on && (bot != null || browser.downloading != null || browser.failure != null)) {
@@ -28,11 +30,17 @@ import com.codync.android.design.*
                     IconButton("Try again", "arrow.clockwise", enabled = online) { store.installBrowser() }
                 }
                 else -> StateLine(tr("Browser data")) {
+                    if (opening) Box(Modifier.size(36.dp), Alignment.Center) { Spinner(12.dp) }
+                    else IconButton("Open the browser", "globe", enabled = online && bot != null) {
+                        opening = true
+                        if (!store.startBrowser(bot?.id.orEmpty()) { opening = false; viewing = it }) opening = false
+                    }
                     IconButton("Delete browser data", "trash", enabled = online) { confirming = true }
                 }
             }
         }
     }
+    if (bot != null) BrowserSheet(bot.id, bot.name, viewing, store) { viewing = false }
     if (bot != null) ConfirmationDialog("Delete browser data?", confirming, { confirming = false },
         fill(tr("{name} is signed out of every site, and its cookies and downloads are deleted. This can't be undone."), "name" to bot.name)) {
         listOf(DialogAction("Delete", destructive = true) { store.deleteBrowserData(bot) })

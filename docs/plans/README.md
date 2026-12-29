@@ -7,7 +7,7 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 
 <!-- plans: written by node tools/docs-plans.mjs --index -->
 
-### Proposed
+### Building
 
 | Plan | Updated | When to read it |
 |---|---|---|
@@ -39,7 +39,6 @@ The status a page gives itself counts over this list.
 - [Codync Cloud](codync-cloud.md): released, some parts open; [providers](codync-cloud-providers.md)
 - [Cloud agent infra](cloud-agent-infra.md), [web client](web-client.md): proposed
 - [Windows remote screen](windows-remote-screen.md): planned
-- [A bot's own browser](bot-browser.md): being built
 
 ### Records of what was built
 

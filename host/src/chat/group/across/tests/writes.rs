@@ -190,6 +190,8 @@ async fn what_has_yet_to_reach_the_laptop_keeps_its_place_among_the_messages() {
     let refused = json!({"text": "refused", "status": "failed", "waitsFor": "laptop", "after": old.seq});
     two.desk.add_entry(&Lane::main(&row), EntryKind::User, 1, &refused).unwrap();
     says("new");
+    // The desk hands on what waits whenever it reads news: it reads none any more.
+    reading::forget(&two.desk, &row);
     let waits = json!({"text": "waits", "status": "queued", "waitsFor": "laptop"});
     two.desk.add_entry(&Lane::main(&row), EntryKind::User, 1, &waits).unwrap();
     let page = reading::history(&two.desk, &cfg, i64::MAX, 2).await.unwrap();

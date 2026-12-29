@@ -60,10 +60,8 @@ among the user's computers), and the product stages keep their order.
 4. **Agents in the cloud.** Installing and updating agents in the agent user's home, signing in headless (device codes,
    pasted codes), sign-ins that survive sleep, snapshot and restore, and agent updates the image doesn't bring.
 5. **Secrets and the vault.** Close the keeper's open follow-ups: a host compromised by its own agents, a disk copy that
-   can still fetch the vault key; the provider's desktop as a path to root (InstaBox's Xvnc `:1` and VNC on
-   `127.0.0.1:5901` without auth, run by a passwordless-sudo user: deny `codync-agent` that display and port, or stop
-   the provider's desktop; check Boat's Xorg `:0`; [follow-up 4](codync-cloud.md#follow-ups-found-while-testing)); MFA
-   for accounts with a cloud computer; encryption at rest where the provider has none.
+   can still fetch the vault key; what is left of keeping the provider's desktop for its own user
+   ([follow-up 4](codync-cloud.md#follow-ups-found-while-testing)); MFA for accounts with a cloud computer; encryption at rest where the provider has none.
 6. **Network and reachability.** Wake on every path that should reach it (devices, mailbox, webhooks, cloud
    assistants, codync-network peers), reconnect quickly after a wake (built for a pause Codync didn't ask for, once
    [102 s on InstaBox](codync-cloud.md#verified-on-a-real-instabox-machine-2026-10-24-host-2240) and not measured there

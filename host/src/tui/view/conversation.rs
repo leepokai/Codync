@@ -139,7 +139,7 @@ pub(super) fn capsule(out: &mut Built, app: &App, owner: &str, e: &Entry, width:
     let page = e.conversation().and_then(|id| app.bots.get(id));
     let words = link["words"].as_str().filter(|_| page.is_none());
     let shown = app.opened.contains(&e.id);
-    let waiting = link["state"] == "waiting" && page.is_some_and(|page| page.waiting > 0);
+    let waiting = (link["state"] == "waiting" || link["work"] == true) && page.is_some_and(|page| page.waiting > 0);
     let failed = link["state"] == "failed";
     let t = theme();
     gap(out);
@@ -414,6 +414,8 @@ mod tests {
     fn a_capsule_waits_for_the_user_while_a_card_on_its_page_does() {
         let mut app = app_with_bots();
         with_conversation(&mut app, 1);
+        let task = link_entry(&json!({"state": "done", "work": true}));
+        assert!(drawn(&app, &task, 80)[0].contains("Waiting for you"));
         assert_eq!(drawn(&app, &link_entry(&json!({"state": "waiting"})), 80), ["◆ O Owen · Waiting for you ›"]);
         assert_eq!(drawn(&app, &link_entry(&json!({"state": "answered"})), 80), ["· O Owen · Answered ›"]);
         assert!(app.roster().iter().all(|b| b.id != "c"), "a conversation isn't listed");

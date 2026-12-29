@@ -82,10 +82,10 @@ Known limits: a bot that may run scripts on a page can leave one there that watc
 | 2 | The host: the bot's setting, the `browser` tools, closing, analytics | **Built** |
 | 3 | The switch in every app, the manual | **Built** |
 | 4 | The host: the view, input, control, `ask_user` | **Built** |
-| 5 | The view on desktop, the terminal UI's line | |
+| 5 | The view on desktop, the terminal UI's line | **Built**, only in Codync Dev until part 6 |
 | 6 | The view on iPhone and Android, the manual | |
 
-Until part 6 the strip is shown by no app that can't open the view. An `ask_user` card shows in every app all the same, as any choice card does: where there is no view, the user can only answer it.
+Until part 6 only Codync Dev shows the strip and the view, the terminal UI included: a released host leaves `open` out of `hello.browser` (`Browsers::state_in`), and no app offers them without it. Part 6 takes that check out. An `ask_user` card shows in every app all the same, as any choice card does: where there is no view, the user can only answer it.
 
 ## Limits of the crate
 
@@ -125,7 +125,8 @@ Each takes a `botId`, a bot's or a thread's: `browserFrame {after}` (the next pi
 
 - **Control is the whole browser's**: while the user has it in one conversation, the bot's calls wait in all of them. Handing back answers only the card of the conversation they took over in; one in another stays for the user to answer.
 - **The bot goes on in its own tab**: when the user ends in another one, the bot's current tab stays the one it was on. Its `tabs` tool lists both.
-- **While a page asks something** (an alert, a confirm), any input but the answer to it is dropped without an error, so an app has to show the question. A question the page asked before anyone looked is shown too, without a picture, and answered on the session of the bot's that heard it.
+- **While a page asks something** (an alert, a confirm), any input but the answer to it is dropped without an error, so an app has to show the question. A question the page asked before anyone looked is shown too, without a picture, and answered on the session that heard it, the host's own where there is one: the host is on every new tab before its page runs, so a question asked as the tab opens is heard too.
+- **Only the user can answer a question a new tab asks as it opens.** The bot's own tools can't: `tabs` opening such a page fails with a time-out after about 40 seconds, a click that opens one returns after about 15, and `dialog` then finds no question to answer.
 - **A page that crashed** loses its picture until the user loads it again. On Linux Chrome doesn't always tell of a crash (`Page.crash` leaves the process hanging there), and then the last picture stays.
 - **Times are looked at every 30 seconds**: control goes back up to that much later than 5 minutes after the last look, and `asks` can stay true that long after the card was answered.
 
@@ -136,4 +137,4 @@ Each takes a `botId`, a bot's or a thread's: `browserFrame {after}` (the next pi
 - **A switchboard instead of the ports it comes with.** They have no password; closing them is what lets the bot stay signed in to anything.
 - **Off keeps the sign-ins**, so turning it on again goes on where it was. *Delete browser data* in the same place removes them.
 - **No new notification.** A bot that needs the user in the browser asks with a choice card, which notifies as any does.
-- **The terminal UI doesn't draw the page**: it shows the site and who is in control, and hands back or closes.
+- **The terminal UI doesn't draw the page**, which its Computer page says: it shows the site and who is in control, and hands back or closes. Its line over the message box is about the bot's own chat, since threads have no chat page there.

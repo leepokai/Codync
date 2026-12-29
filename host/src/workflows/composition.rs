@@ -128,11 +128,12 @@ pub(super) fn wrap(parent: &str, children: &Children) -> Result<String> {
     if children.is_empty() {
         return Ok(format!("(async function () {{\n{parent}\n}})()\n"));
     }
+    use std::fmt::Write as _;
     let mut cases = String::new();
     for (name, child) in children {
         let (_, body) = script::format::parts(&child.script)?;
         let literal = serde_json::to_string(name)?;
-        cases.push_str(&format!("case {literal}:return (async function(args){{\n{body}\n}})(input);\n"));
+        writeln!(cases, "case {literal}:return (async function(args){{\n{body}\n}})(input);")?;
     }
     Ok(format!(
         r#"(async function(workflow){{

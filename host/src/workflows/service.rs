@@ -402,7 +402,7 @@ fn stop_locked(hub: &Hub, run_id: &str) -> Result<()> {
 
 pub fn start(hub: &Arc<Hub>) {
     if let Err(e) = super::native::recover(&hub.store) {
-        tracing::warn!(error=%e,"could not close interrupted native runs");
+        tracing::warn!(error = format!("{e:#}"), "could not close interrupted native runs");
     }
     hub.workflows.hub.get_or_init(|| Arc::downgrade(hub));
     let running = hub.clone();

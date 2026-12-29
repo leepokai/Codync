@@ -38,7 +38,10 @@ pub struct Checked {
 }
 
 const PARAMS: [&str; 9] = ["budget", "agent", "parallel", "pipeline", "phase", "log", "args", "approval", "output"];
-const ALLOWED: [&str; 23] = [
+const ALLOWED: [&str; 26] = [
+    "encodeURIComponent",
+    "unescape",
+    "undefined",
     "setTimeout",
     "clearTimeout",
     "Set",
@@ -303,6 +306,17 @@ impl Forbid<'_> {
     }
 
     fn items(&mut self, items: &[StatementListItem]) -> Result<()> {
+        // A closure may read a lexical binding declared later in this block.
+        // Boa still enforces the temporal dead zone when the script runs.
+        for item in items {
+            if let StatementListItem::Declaration(decl) = item
+                && let Declaration::Lexical(lex) = decl.as_ref()
+            {
+                for variable in lex.variable_list().as_ref() {
+                    self.declare(bound_names(variable));
+                }
+            }
+        }
         for item in items {
             match item {
                 StatementListItem::Statement(statement) => self.stmt(statement)?,
@@ -334,7 +348,7 @@ impl Forbid<'_> {
         Ok(())
     }
 
-    /// The code after a declaration can use the names it makes.
+    /// Register names visible to the expression visitor.
     fn declare(&mut self, names: Vec<Sym>) {
         for name in names {
             self.declared.insert(self.text(name));
@@ -833,7 +847,7 @@ fn child(args: &[Expression], interner: &Interner) -> Result<String> {
         && let Some(file) = string_lit(path, interner)
         && let Some(base) = file.strip_prefix(".claude/workflows/")
         && !base.contains(['/', '\\'])
-        && base.ends_with(".js")
+        && std::path::Path::new(base).extension().is_some_and(|ext| ext == "js")
     {
         return Ok(file);
     }
@@ -905,25 +919,63 @@ fn variants(
 mod project_scripts {
     #[test]
     fn the_project_workflows_declare_their_agents_and_children() {
+        let mut errors = Vec::new();
         for (name, script, nested) in [
             ("after-code-change", include_str!("../../../.claude/workflows/after-code-change.js"), false),
             ("release-pr", include_str!("../../../.claude/workflows/release-pr.js"), true),
             ("review-issue-pr", include_str!("../../../.claude/workflows/review-issue-pr.js"), true),
         ] {
-            let checked = super::inspect(script).unwrap_or_else(|e| panic!("{name}: {e}"));
-            assert!(!checked.agents.is_empty());
+            let checked = match super::inspect(script) {
+                Ok(checked) => checked,
+                Err(e) => {
+                    errors.push(format!("{name}: {e}"));
+                    continue;
+                }
+            };
+            assert_ne!(checked.agents.len(), 0, "{name}");
             assert_eq!(checked.children.contains("after-code-change"), nested, "{name}");
             let body = super::super::format::parts(script).unwrap().1;
             let source = crate::workflows::composition::wrap(body, &std::collections::BTreeMap::new()).unwrap();
             let mut engine = crate::workflows::script_run::Engine::start(
                 &source,
-                r#"{"items":[{"kind":"issue","number":42}],"change":"fixture"}"#,
+                r#"{"items":[{"kind":"issue","number":42}],"change":"fixture","ship":false}"#,
                 None,
             )
             .unwrap();
             let opening = engine.slice(vec![]).unwrap();
-            assert_eq!(opening.fatal, None, "{name}");
-            assert!(opening.fresh.iter().any(|x| x.kind == "agent"), "{name}: {:?}", opening.output);
+            if let Some(error) = opening.fatal {
+                errors.push(format!("{name}: {error:?}"));
+                continue;
+            }
+            let step = opening
+                .fresh
+                .iter()
+                .find(|x| x.kind == "agent")
+                .unwrap_or_else(|| panic!("{name}: {:?}", opening.output));
+            let (answer, expected) = match name {
+                "after-code-change" => (
+                    serde_json::json!({"tier":"light","reasons":[],"code":false,"subagents":0,"e2e":{"walk":false}}),
+                    "no code changed",
+                ),
+                "release-pr" => (serde_json::json!({"open_prs":[],"nothing_to_release":true}), "nothing"),
+                _ => (
+                    serde_json::json!({"items":[{"kind":"issue","number":42,"skip":"already handled"}]}),
+                    "already handled",
+                ),
+            };
+            let end = engine
+                .slice(vec![crate::workflows::script_child::WorkerCall {
+                    tokens: 12,
+                    index: step.index,
+                    status: "done".into(),
+                    output: Some(answer.to_string()),
+                    error: None,
+                    schema: step.schema.clone(),
+                }])
+                .unwrap();
+            assert_eq!(end.fatal, None, "{name}");
+            assert!(end.output.as_deref().is_some_and(|o| o.contains(expected)), "{name}: {:?}", end.output);
         }
+        assert_eq!(errors, Vec::<String>::new());
     }
 }

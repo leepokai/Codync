@@ -828,12 +828,16 @@ pub fn talks(hub: &Hub, me: &BotConfig) -> Vec<Talk> {
     rounds.iter().filter_map(talk).collect()
 }
 
+/// The group `id` that bot `me` is in, another computer's too.
+pub fn group_of(store: &Store, me: &str, id: &str) -> Option<BotConfig> {
+    let group = store.bot(id).ok().flatten().filter(|row| !row.deleted)?.config;
+    (group.is_group() && is_group(&group) && group.members.iter().any(|member| member == me)).then_some(group)
+}
+
 /// The conversations of `me` that `at` is the [`address`] of, whatever order it names several sides in.
 pub fn at_address(hub: &Hub, me: &BotConfig, at: &str) -> Vec<BotConfig> {
     if let Some(group) = at.strip_prefix("group:") {
-        // Another computer's group too, which that one looks up.
-        let row = hub.store.bot(group).ok().flatten().filter(|row| !row.deleted).map(|row| row.config);
-        return row.into_iter().filter(|group| is_group(group) && group.members.contains(&me.id)).collect();
+        return group_of(&hub.store, &me.id, group).into_iter().collect();
     }
     let mut named: Vec<&str> = at.split(',').map(str::trim).collect();
     named.sort_unstable();

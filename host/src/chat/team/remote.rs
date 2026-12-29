@@ -12,6 +12,7 @@ use super::{MAX_MESSAGE_BYTES, RequestStatus, Side, visible_bot};
 use crate::LockExt;
 use crate::access::stricter;
 use crate::analytics::{NetworkStage, SessionAction};
+use crate::chat::group::across;
 use crate::chat::rounds::{self, Ask, End};
 use crate::chat::work::asks;
 use crate::chat::work::names;
@@ -130,10 +131,10 @@ pub(in crate::chat) fn look(hub: &Hub) {
     let old = now_ms() - AWAY_MS;
     for question in rounds::open_questions(hub) {
         if !question.waits() {
-            let there = matches!(question.back, Back::Computer { .. } | Back::Group { .. });
-            if there && question.ended_at.is_some_and(|at| at <= old) {
+            if matches!(question.back, Back::Computer { .. }) && question.ended_at.is_some_and(|at| at <= old) {
                 rounds::heard(hub, &question.id);
             }
+            across::ended(hub, &question, now_ms());
         } else if leaves(&question) && question.asked_at <= old {
             if question.begun {
                 rounds::takes_long(hub, &question);

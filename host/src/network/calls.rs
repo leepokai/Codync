@@ -55,7 +55,7 @@ pub enum Op {
 }
 
 impl Op {
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 31] = [
         Self::Grants,
         Self::Revoke,
         Self::Read,
@@ -85,6 +85,8 @@ impl Op {
         Self::Group(across::Op::Follow),
         Self::Group(across::Op::History),
         Self::Group(across::Op::Seen),
+        Self::Group(across::Op::Post),
+        Self::Group(across::Op::Act),
     ];
 
     pub fn as_str(self) -> &'static str {

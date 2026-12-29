@@ -108,7 +108,7 @@ async fn whatever_else_holds_a_fork_stays_with_it() {
     let cases: [(&str, bool, Brings); 5] = [
         ("the user's words", true, |talk, page| {
             let row = conversation::get(&talk.hub.store, page).unwrap();
-            user_says(&talk.hub, &row, &json!({"text": "Go on."})).unwrap();
+            user_says(&talk.hub, &row, &json!({"text": "Go on."}), None).unwrap();
         }),
         ("a bot's answer to what the agent said", true, |talk, page| {
             talk.asks("size", "a", "b", &With { level: Some(Access::Auto), ..With::from(page, None) });
@@ -221,7 +221,7 @@ async fn others_words_of_an_earlier_round_stop_only_a_turn_that_reads_them() {
         assert!(talk.settles(&page));
 
         let row = conversation::get(&talk.hub.store, &page).unwrap();
-        let user_asks = || user_says(&talk.hub, &row, &json!({"text": "What did Rev say?"})).unwrap();
+        let user_asks = || user_says(&talk.hub, &row, &json!({"text": "What did Rev say?"}), None).unwrap();
         if for_user {
             user_asks();
         } else {
@@ -267,7 +267,7 @@ async fn an_agent_that_stands_in_handles_all_it_reads() {
     })
     .unwrap();
     let row = conversation::get(&talk.hub.store, ab).unwrap();
-    user_says(&talk.hub, &row, &json!({"text": "@Bo is it fixed?"})).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "@Bo is it fixed?"}), None).unwrap();
     let (side, turn) = talk.begins(ab);
     let asked = talk.fork_sends(ab, &side, &to, "Is it fixed?").await.unwrap();
     talk.ends(&side, &turn, Ok(Some("I asked.")), false);
@@ -350,7 +350,7 @@ async fn an_agent_goes_by_the_name_its_own_questions_have_there() {
     let rule = PeerRule::Sender { from: "session:codex-1".into() };
     let theirs = Side::Peer { id: &holder, name: "codex-1", rule: &rule };
     let page = conversation::between(hub, &setup(hub, "a"), theirs).unwrap();
-    user_says(hub, &page, &json!({"text": "Ask it about the tests."})).unwrap();
+    user_says(hub, &page, &json!({"text": "Ask it about the tests."}), None).unwrap();
     let (side, turn) = talk.begins(&page.id);
     assert!(turn.prompt.contains(&format!("bot:{holder}")), "{}", turn.prompt);
     let asked = talk.fork_sends(&page.id, &side, &holder, "Do they pass?").await.unwrap();
@@ -430,7 +430,7 @@ async fn a_chat_hears_what_its_fork_asked_on_about_once_all_of_it_is_there() {
         assert_eq!(heard[0].contains("One is missing."), told.contains(&"One is missing."), "{case}: {heard:?}");
         // The page goes on, and says none of it again.
         let row = conversation::get(&talk.hub.store, &page).unwrap();
-        user_says(&talk.hub, &row, &json!({"text": "Thanks."})).unwrap();
+        user_says(&talk.hub, &row, &json!({"text": "Thanks."}), None).unwrap();
         talk.runs(&page, Ok(None));
         assert!(talk.settles(&page), "{case}");
         assert_eq!(talk.homes_hear().len(), 1, "{case}: once");
@@ -530,7 +530,7 @@ async fn a_report_waits_for_nothing_its_fork_asks() {
     talk.reports("a", ab, "task");
     talk.runs(ab, Ok(None));
     let row = conversation::get(&talk.hub.store, ab).unwrap();
-    user_says(&talk.hub, &row, &json!({"text": "@Ada is it fixed?"})).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "@Ada is it fixed?"}), None).unwrap();
     let (side, turn) = talk.begins(ab);
     let asked = talk.fork_sends(ab, &side, &to, "Is it fixed?").await.unwrap();
     talk.ends(&side, &turn, Ok(None), false);

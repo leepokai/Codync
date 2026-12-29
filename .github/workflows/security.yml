@@ -45,7 +45,7 @@ jobs:
           tar -xzf gitleaks_8.30.1_linux_x64.tar.gz -C "$bin" gitleaks
           tar -xzf actionlint_1.7.12_linux_amd64.tar.gz -C "$bin" actionlint
           install -m 755 osv-scanner_linux_amd64 "$bin/osv-scanner"
-          pipx install semgrep==1.188.0
+          pipx install semgrep==1.190.0
           pipx install zizmor==1.33.1
           echo "$bin" >> "$GITHUB_PATH"
       # Our own rules against their fixtures (tools/semgrep/capabilities.*): each must match its `ruleid:` lines and

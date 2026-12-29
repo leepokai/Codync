@@ -1,5 +1,5 @@
 //! Work a bot does away from its chat, so the chat keeps answering
-//! ([the box](../../../../docs/plans/event-box.md), [threads](../../../../docs/features/work.md)).
+//! ([work](../../../../docs/features/work.md)).
 //!
 //! What the bot should work on is a **task** in its box ([`tasks`]). A **thread** works tasks, one at a time: a
 //! **thread bot**, a `bots` row of its own (`BotConfig::thread_of`) copied from its bot, with its own actor, agent
@@ -140,7 +140,8 @@ pub struct Report {
     /// What the user wrote to its thread since its last report, word for word: not the thread's words.
     #[serde(default)]
     pub told: Vec<String>,
-    /// The carried level of the turn that wrote this report (`docs/plans/trust-domains.md`): none for this computer's.
+    /// The carried level of the turn that wrote this report (`docs/architecture/permissions.md#message-levels`): none
+    /// for this computer's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level: Option<crate::access::Level>,
     /// True when a finished task was reopened, failed to start, and therefore stayed done with its earlier result:

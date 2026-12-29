@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { api, attach, keepPrefs, openDetails, openPage, sandbox, setPref, workBot } from './sandbox.ts'
 
-// Stage 7 of docs/plans/bots-projects-threads.md: a git project's Shared folders, a new thread's place, and a thread
+// docs/features/work/filling-worktrees.md: a git project's Shared folders, a new thread's place, and a thread
 // without a bot in a folder of its own.
 
 const row = (page: Page, name: string) => page.locator('[data-roster-row]').filter({ has: page.getByText(name, { exact: true }) })

@@ -2,6 +2,19 @@ import { test, expect } from '@playwright/test'
 import type { BrowserState } from '../src/shared/models.ts'
 import { api, attach, openDetails, openPage, rosterRow, workBot } from './sandbox.ts'
 
+test('the Browser page lists the connected computer before any browser opens', async () => {
+  const { browser, page } = await attach()
+  try {
+    await page.locator('[data-page="browser"]').click()
+    const manager = page.locator('.browser-manager')
+    await expect(manager.getByText('No open browsers')).toBeVisible()
+    await expect(manager.locator('.browser-view')).toHaveCount(0)
+  } finally {
+    await openPage(page, 'Bots')
+    await browser.close()
+  }
+})
+
 // docs/features/bot-browser.md: a bot's Browser switch is off until the user turns it on; the first one on has the
 // computer download the browser. A test's host doesn't (`test_host::downloads_the_browser`): it says the download failed.
 test('the Browser switch turns on, says why the download failed and offers to try again', async () => {

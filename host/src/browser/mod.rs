@@ -287,7 +287,7 @@ async fn sweep(hub: Weak<Hub>, bot: String, mut changes: tokio::sync::watch::Rec
         due = tokio::time::Instant::now() + SWEEP;
         let unseen = |c: &Conversation, long| c.looked.locked().is_none_or(|last| last.elapsed() > long);
         if let Some(control) = &now.control
-            && now.conversations.get(&control.conversation).is_none_or(|c| unseen(c, user::AWAY))
+            && (control.expired() || !now.conversations.contains_key(&control.conversation))
         {
             // Tried again at the next look; the tabs close when they rest too long.
             let _ = user::hand_back(&hub, &bot, now, user::HandedBack::Away).await;

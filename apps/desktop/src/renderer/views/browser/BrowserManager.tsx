@@ -94,7 +94,7 @@ function Inspector({ store, row, back }: { store: BotStore; row: OpenBrowser; ba
       </div>
       {watch ? <BrowserView id={id} name={name} watching /> : (
         <div className="browser-tabs">
-          <Text role="status">{tr(row.control === 'user' ? 'You have it' : row.control === 'elsewhere' ? 'In another conversation' : row.asks ? 'Needs you' : 'Bot')}</Text>
+          <Text role="status">{tr(row.control === 'user' ? 'Taken over' : row.control === 'elsewhere' ? 'In another conversation' : row.asks ? 'Needs you' : 'Bot')}</Text>
           {details === undefined ? <Spinner size={18} /> : !details?.open ? <Text>{tr(details ? 'The browser is closed.' : 'Unavailable')}</Text> : (
             <>
               <Text tone="secondary">{tr('Idle')} · {details.inactiveSeconds}s</Text>

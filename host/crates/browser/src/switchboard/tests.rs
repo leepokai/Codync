@@ -34,6 +34,16 @@ fn chrome() -> Pipe {
                     json!({"success": true})
                 }
                 "Test.closed" => json!(closed),
+                // Its own tabs' news comes to the host first, then to each client.
+                "Test.close" => {
+                    let params = json!({"targetId": asked["params"]["targetId"]});
+                    say(json!({"method": "Target.targetDestroyed", "params": params}));
+                    for root in 1..=sessions {
+                        let session = format!("root-{root}");
+                        say(json!({"method": "Target.targetDestroyed", "sessionId": session, "params": params}));
+                    }
+                    json!({})
+                }
                 "Target.getTargets" => {
                     json!({"targetInfos": [{"targetId": "tab-a"}, {"targetId": "tab-b"}, {"targetId": "x"}]})
                 }
@@ -189,6 +199,20 @@ async fn a_client_knows_only_the_tabs_it_opened() {
     assert_eq!(tabs["result"]["targetInfos"], json!([{"targetId": "tab-a"}]), "it finds them again");
     board.retire(&address).await;
     assert!(connect_async(&address).await.is_err(), "a retired address is nobody's");
+}
+
+#[tokio::test]
+async fn a_client_hears_that_its_tab_closed_and_no_other_does() {
+    let board = Switchboard::start(chrome()).await.unwrap();
+    let (mut a, mut b) = (client(&board).await, client(&board).await);
+    for (socket, url) in [(&mut a, "https://a"), (&mut b, "https://b")] {
+        ask(socket, json!({"id": 1, "method": "Target.createTarget", "params": {"url": url}})).await;
+    }
+    board.call(None, "Test.close", json!({"targetId": "tab-a"})).await.unwrap();
+    let told = ask(&mut a, json!({"id": 2, "method": "Browser.getVersion"})).await;
+    assert_eq!((&told["method"], &told["params"]["targetId"]), (&json!("Target.targetDestroyed"), &json!("tab-a")));
+    let other = ask(&mut b, json!({"id": 2, "method": "Browser.getVersion"})).await;
+    assert_eq!(other["id"], 2, "another client's tab: {other}");
 }
 
 #[tokio::test]

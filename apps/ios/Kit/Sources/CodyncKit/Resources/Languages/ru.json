@@ -1494,6 +1494,7 @@
   "This run was deleted": "Этот запуск удалён",
   "This step can't run on its own": "Этот шаг нельзя запустить отдельно",
   "This step was deleted": "Этот шаг удалён",
+  "Start a new run to retry an optional step": "Чтобы повторить необязательный шаг, запустите процесс заново",
   "This step is still running": "Этот шаг ещё выполняется",
   "This script is too long": "Этот скрипт слишком длинный",
   "This script is nested too deeply": "В этом скрипте слишком глубокая вложенность",

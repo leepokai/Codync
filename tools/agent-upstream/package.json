@@ -7,6 +7,6 @@
     "check": "node check.mjs"
   },
   "dependencies": {
-    "@copilotkit/aimock": "1.58.0"
+    "@copilotkit/aimock": "1.60.0"
   }
 }

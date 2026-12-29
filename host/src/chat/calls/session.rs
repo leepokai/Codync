@@ -15,6 +15,7 @@ pub async fn start(hub: &Arc<Hub>, b: &Value, owner: &str) -> Result<Value> {
     let call = checked(b["callId"].as_str().unwrap_or_default())?;
     let mode = if b["mode"].is_null() { CallMode::Realtime } else { CallMode::deserialize(&b["mode"])? };
     let cfg = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
+    crate::chat::group::across::check_here(&cfg)?;
     let so_far = {
         let _one = STATE.locked();
         match begun(&hub.store, bot, call)? {

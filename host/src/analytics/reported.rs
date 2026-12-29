@@ -954,6 +954,8 @@ pub enum Screen {
     BotComputer,
     /// The details panel's Browser tab (desktop).
     BotBrowser,
+    /// The live view of a bot's own browser.
+    OwnBrowser,
     Memory,
     Routines,
     Marketplace,

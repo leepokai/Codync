@@ -124,6 +124,12 @@ impl Overrides {
     }
 }
 
+/// The script editor can only run named agents without a local starter picker.
+pub(crate) fn check_editor_script(script: &str) -> Result<()> {
+    ensure!(super::script::requests(script)?.iter().all(|r| r.bot.is_some()), "Name your own bot in agent()");
+    Ok(())
+}
+
 pub(crate) fn bind(hub: &Hub, id: &str, revision: i64, bot: &str, picks: Option<&Value>) -> Result<Value> {
     let _gate = hub.workflows.enter();
     let (summary, _) = super::store::load(&hub.store, id)?.context("This workflow was deleted")?;
@@ -189,7 +195,7 @@ fn project<'a>(cfg: &'a BotConfig, file: &str) -> Result<&'a str> {
     root.context("choose a project for the workflow starter")
 }
 
-fn config(store: &Store, step: &str) -> Result<(BotConfig, Option<String>)> {
+fn checked_starter(store: &Store, step: &str) -> Result<(BotConfig, Plan, Request)> {
     let (raw, request, owner) = store.with_immediate(|tx| {
         Ok(tx.query_row(
             "SELECT p.plan,x.request,w.owner_bot_id FROM workflow_steps s
@@ -208,6 +214,11 @@ fn config(store: &Store, step: &str) -> Result<(BotConfig, Option<String>)> {
             && fingerprint(&starter)? == plan.binding.settings,
         "review this workflow's starter again"
     );
+    Ok((starter, plan, request))
+}
+
+fn config(store: &Store, step: &str) -> Result<(BotConfig, Option<String>)> {
+    let (starter, plan, request) = checked_starter(store, step)?;
     let (base, _, _) =
         executor::resolve(store, &plan.binding.overrides.apply(&request).0, Some(&starter), &plan.names)?;
     let mut cfg = crate::chat::work::as_side(&starter, base, actor(step), now_ms());
@@ -271,12 +282,21 @@ pub(super) fn begin(hub: &Hub, bot: &str, step: &str) -> Result<bool> {
 pub(super) fn reap(hub: &Hub) -> Result<()> {
     let ids = hub.store.with_immediate(|tx| {
         let mut st = tx.prepare(
-            "SELECT id FROM bots WHERE id GLOB 'thread-workflow-*' AND NOT EXISTS
-            (SELECT 1 FROM workflow_steps WHERE id=substr(bots.id,length('thread-workflow-')+1) AND status='running')",
+            "SELECT b.id,s.id FROM bots b LEFT JOIN workflow_steps s
+             ON s.id=substr(b.id,length('thread-workflow-')+1) AND s.status='running'
+             WHERE b.id GLOB 'thread-workflow-*'",
         )?;
-        Ok(st.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?)
+        Ok(st
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?)
     })?;
-    for id in ids {
+    for (id, step) in ids {
+        if let Some(step) = step {
+            match checked_starter(&hub.store, &step) {
+                Ok(_) => continue,
+                Err(error) => super::run::fail_step(hub, &step, &error.to_string())?,
+            }
+        }
         hub.stop_actor(&id);
         hub.forget_runtime(&id);
         hub.store.delete_bot(&id)?;

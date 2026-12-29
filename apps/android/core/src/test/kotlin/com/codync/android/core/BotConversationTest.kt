@@ -10,6 +10,12 @@ class BotConversationTest {
     private fun link(state: RoundState? = null, bot: String? = null, name: String = "Dex", work: Boolean = false, brought: Boolean = false) =
         ConversationLink("c", name, bot, state = state, work = work, brought = brought)
 
+    @Test fun `a finished task still points to approval on its report page until answered`() {
+        val task = link(RoundState.Done, work = true)
+        assertTrue(task.capsuleState(Bot("c", "Dex", waiting = 1)).attention)
+        assertEquals("Done", task.capsuleState(Bot("c", "Dex", waiting = 0)).label)
+    }
+
     @Test fun `a capsule says how its round stands in one word, waiting for the user where a card there does`() {
         fun words(state: RoundState?, waiting: Int = 0) = link(state).capsuleState(Bot("c", "Miles \u21c4 Dex", kind = "group", waiting = waiting)).label
         assertEquals(listOf("Waiting", "Answered", "Nothing to add", "Failed", "Done", "Stopped"),

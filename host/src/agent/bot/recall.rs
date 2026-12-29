@@ -26,7 +26,7 @@ pub struct Recalled {
 impl Recalled {
     /// Several messages back in one box, oldest first: their words one after another, every file and pasted text,
     /// and the first one's quote.
-    pub(super) fn merged<'a>(messages: impl IntoIterator<Item = &'a Value>) -> Self {
+    pub fn merged<'a>(messages: impl IntoIterator<Item = &'a Value>) -> Self {
         let mut all = messages.into_iter().map(Self::of);
         let mut first = all.next().unwrap_or_else(|| Self::of(&Value::Null));
         for next in all {
@@ -70,6 +70,15 @@ pub enum RecallRefused {
     Gone,
 }
 
+impl From<RecallRefused> for Recall {
+    fn from(refused: RecallRefused) -> Self {
+        match refused {
+            RecallRefused::Sent | RecallRefused::Sending => Self::TooLate,
+            RecallRefused::Gone => Self::Failed,
+        }
+    }
+}
+
 /// What the user pressed, for analytics: the row's Edit, a menu, or a key (the TUI's `Y`/`E`, ↑ in an empty box).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -96,8 +105,7 @@ impl Actor {
         let answer = self.recall_now(entry_id);
         let (outcome, files) = match &answer {
             Ok(r) => (Recall::Recalled, r.attachments.as_array().map_or(0, Vec::len)),
-            Err(RecallRefused::Sent | RecallRefused::Sending) => (Recall::TooLate, 0),
-            Err(RecallRefused::Gone) => (Recall::Failed, 0),
+            Err(refused) => (Recall::from(*refused), 0),
         };
         analytics::queued_message_recalled(&self.hub, outcome, files, self.cfg.is_thread(), ask);
         answer

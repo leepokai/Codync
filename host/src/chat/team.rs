@@ -7,6 +7,7 @@
 use crate::access;
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
+use crate::chat::group::across::writing;
 use crate::chat::rounds::{self, Ask};
 use crate::chat::work::asks;
 use crate::chat::work::external::{self, StartedBy};
@@ -496,7 +497,7 @@ pub async fn send(hub: &Arc<Hub>, from: &str, turn: &str, message: ToBots<'_>) -
     // The one its turn is on goes without saying.
     let here_in = page.as_ref().filter(|page| group == Some(page.id.as_str()));
     if let Some(group) = group.filter(|_| here_in.is_none()) {
-        return send_in_group(hub, from, turn, group, to, text);
+        return send_in_group(hub, from, turn, group, to, text).await;
     }
     let source =
         hub.store.bot(from)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown or hidden bot"))?.config;
@@ -596,12 +597,19 @@ fn app_of(hub: &Hub, turn: &str) -> Option<StartedBy> {
 }
 
 /// `text` goes to the group `id`, of which bot `from` is a member: it asks those `to` names, or nobody.
-fn send_in_group(hub: &Arc<Hub>, from: &str, turn: &str, id: &str, to: &[&str], text: &str) -> Result<Vec<Sent>> {
+async fn send_in_group(hub: &Arc<Hub>, from: &str, turn: &str, id: &str, to: &[&str], text: &str) -> Result<Vec<Sent>> {
     ensure!(app_of(hub, turn).is_none(), "a thread an outside app started reaches no groups");
-    let group = conversation::get(&hub.store, id).filter(conversation::is_group);
-    let group = group.filter(|group| group.members.iter().any(|m| m == from));
+    let group = conversation::group_of(&hub.store, from, id);
     let group = group.ok_or_else(|| anyhow!("no group of yours goes by {id}: list_bots lists the ones you are in"))?;
     let source = visible_there(hub, from, Some(&group))?;
+    if let Some(owner) = &group.owned_by {
+        ensure!(
+            to.is_empty(),
+            "that group is on {}: say it there alone, or ask one of its bots by itself (bot:<id>)",
+            owner.computer
+        );
+        return Ok(vec![(id.to_owned(), post_elsewhere(hub, &source, turn, (&group, &owner.computer), text).await)]);
+    }
     if to.is_empty() {
         return Ok(vec![(id.to_owned(), post(hub, &source, turn, &group, text))]);
     }
@@ -623,6 +631,29 @@ fn send_in_group(hub: &Arc<Hub>, from: &str, turn: &str, id: &str, to: &[&str], 
     Ok(sent)
 }
 
+/// [`post`], where `computer` has `group`: it goes there now, or once that one is back.
+async fn post_elsewhere(
+    hub: &Arc<Hub>,
+    source: &BotConfig,
+    turn: &str,
+    (group, computer): (&BotConfig, &str),
+    text: &str,
+) -> Result<Value> {
+    let held = conversation::carries(hub, turn).strictest();
+    let sent = writing::says(hub, group, &source.id, text, held).await?;
+    // interface-text-ok: the bot that wrote reads it
+    let note = match sent {
+        writing::Sent::There(_) => SAID.to_owned(),
+        writing::Sent::Waits(_) => {
+            format!("{computer} is away: it goes there once that computer is back. It asks nobody.")
+        }
+    };
+    Ok(json!({"sent": true, "name": group.name, "note": note}))
+}
+
+// interface-text-ok: the bot that wrote reads it
+const SAID: &str = "Said there. It asks nobody: name members with it (bot:<id>) to have them answer.";
+
 /// Puts `text` in `group`, whose member `source` is, from `turn`'s running turn.
 fn post(hub: &Hub, source: &BotConfig, turn: &str, group: &BotConfig, text: &str) -> Result<Value> {
     ensure!(
@@ -638,13 +669,12 @@ fn post(hub: &Hub, source: &BotConfig, turn: &str, group: &BotConfig, text: &str
         from: &source.id,
         text,
         signed: signed.as_ref(),
-        home: thread.as_ref().unwrap_or(source),
+        home: Some(thread.as_ref().unwrap_or(source)),
         levels: &levels,
+        nonce: None,
     };
     rounds::post(hub, &post)?;
-    // interface-text-ok: the bot that wrote reads it
-    let note = "Said there. It asks nobody: name members with it (bot:<id>) to have them answer.";
-    Ok(json!({"sent": true, "name": group.name, "note": note}))
+    Ok(json!({"sent": true, "name": group.name, "note": SAID}))
 }
 
 /// Whether `to` names one of this computer's bots (its id or address name).

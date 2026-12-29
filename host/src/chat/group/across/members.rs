@@ -2,7 +2,7 @@
 //! ([`invited`]), and what goes there when one is taken out ([`changed`], [`disbanded`]). Every call goes to the key the
 //! member was added with, and only while that computer is one of the user's own.
 
-use super::{NOT_OWN, Op, ask, is_gone};
+use super::{Caller, NOT_OWN, Op, ask, is_gone};
 use crate::LockExt;
 use crate::analytics::{self, GroupMember};
 use crate::hub::Hub;
@@ -71,6 +71,16 @@ fn found(hub: &Hub, address: &str) -> Result<RemoteMember> {
 fn shown(words: &str) -> String {
     const MAX_CHARS: usize = 300;
     visible(words).split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_CHARS).collect()
+}
+
+/// Whether `member`'s computer is `caller`'s.
+pub(super) fn is_of(member: &RemoteMember, caller: &Caller) -> bool {
+    member.key == caller.key && member.network == caller.network
+}
+
+/// The members of `group` that are `caller`'s bots.
+pub(super) fn of<'a>(group: &'a BotConfig, caller: &'a Caller) -> impl Iterator<Item = &'a RemoteMember> {
+    group.remote_members.iter().filter(move |member| is_of(member, caller))
 }
 
 /// Who a remote member is to this computer's access rules, for what the words it says hold here.

@@ -246,12 +246,16 @@ impl Asked<'_> {
         // Denied is no level words can have.
         let level = level.min(Access::Ask);
         let held = stricter(level, Heard::on(self.hub, self.page, side).level());
-        let mut data = json!({"text": text, "final": true, "author": side});
+        // By its turn's id, so what comes of it late and again isn't said twice (`across::writing::late`).
+        let mut data = json!({"text": text, "final": true, "author": side, "clientNonce": self.id});
         if held.is_ceiling() {
             level::stamp(&mut data, held);
         }
         if let Some(call) = crate::chat::calls::of_turn(&self.hub.store, &turn.answers) {
             data["call"] = call.into();
+        }
+        if self.hub.store.with_nonce(self.page, &self.id)?.is_some() {
+            return Ok(());
         }
         let _pages = self.hub.rounds.locked();
         self.hub.change_rounds(|c| {

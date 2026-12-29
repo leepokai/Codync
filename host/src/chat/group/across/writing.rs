@@ -152,7 +152,7 @@ async fn hand_on(hub: &Hub, id: &str) -> Result<()> {
             }
             going.insert(waiting.id.clone());
         }
-        let kind = if waiting.kind == EntryKind::User.as_str() { EntryKind::User } else { EntryKind::Agent };
+        let kind = kind_of(&waiting);
         let went = post(hub, &row, &owner, kind, &waiting.data).await;
         let outcome = match went {
             // The next time its owner answers ([`reading`]).
@@ -175,6 +175,11 @@ async fn hand_on(hub: &Hub, id: &str) -> Result<()> {
         hub.emit_bot(id);
     }
     Ok(())
+}
+
+/// Whose words `entry` is, a message that waits: the user's or a bot's.
+fn kind_of(entry: &Entry) -> EntryKind {
+    if entry.kind == EntryKind::User.as_str() { EntryKind::User } else { EntryKind::Agent }
 }
 
 /// Whether `entry` waits still.
@@ -237,8 +242,7 @@ pub fn take_back(hub: &Hub, row: &str, id: &str, recalled: Option<RecallAsk>) ->
             analytics::queued_message_recalled(hub, Recall::Recalled, files, false, ask);
         }
         (Ok(taken), None) => {
-            let kind = if taken.kind == EntryKind::User.as_str() { EntryKind::User } else { EntryKind::Agent };
-            analytics::group_remote_post(hub, kind, GroupPost::Deleted);
+            analytics::group_remote_post(hub, kind_of(taken), GroupPost::Deleted);
         }
         (Err(_), Some(ask)) => analytics::queued_message_recalled(hub, Recall::TooLate, 0, false, ask),
         (Err(_), None) => {}
@@ -279,7 +283,7 @@ pub enum Act<'a> {
 /// changed.
 pub async fn act(hub: &Hub, row: &BotConfig, act: Act<'_>) -> Result<Option<Entry>> {
     let owner = row.owned_by.as_ref().ok_or_else(|| anyhow!("that group is this computer's own"))?;
-    let args = match act {
+    let mut args = match act {
         Act::Stop => json!({"act": "stop"}),
         Act::Left => json!({"act": "left"}),
         Act::React { message, emoji } => {
@@ -287,7 +291,6 @@ pub async fn act(hub: &Hub, row: &BotConfig, act: Act<'_>) -> Result<Option<Entr
             json!({"act": "react", "message": id, "emoji": emoji})
         }
     };
-    let mut args = args;
     args["group"] = owner.group.as_str().into();
     let answer = ask(hub, owner, Op::Act, args).await.map_err(|error| anyhow!("{error}"))?;
     Ok(reading::has(hub, row, owner, &answer["message"]))

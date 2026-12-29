@@ -608,7 +608,7 @@ async fn send_in_group(hub: &Arc<Hub>, from: &str, turn: &str, id: &str, to: &[&
             "that group is on {}: say it there alone, or ask one of its bots by itself (bot:<id>)",
             owner.computer
         );
-        return Ok(vec![(id.to_owned(), post_elsewhere(hub, &source, turn, &group, text).await)]);
+        return Ok(vec![(id.to_owned(), post_elsewhere(hub, &source, turn, (&group, &owner.computer), text).await)]);
     }
     if to.is_empty() {
         return Ok(vec![(id.to_owned(), post(hub, &source, turn, &group, text))]);
@@ -631,12 +631,12 @@ async fn send_in_group(hub: &Arc<Hub>, from: &str, turn: &str, id: &str, to: &[&
     Ok(sent)
 }
 
-/// [`post`], where another computer has `group`: it goes there now, or once that one is back.
+/// [`post`], where `computer` has `group`: it goes there now, or once that one is back.
 async fn post_elsewhere(
     hub: &Arc<Hub>,
     source: &BotConfig,
     turn: &str,
-    group: &BotConfig,
+    (group, computer): (&BotConfig, &str),
     text: &str,
 ) -> Result<Value> {
     let held = conversation::carries(hub, turn).strictest();
@@ -645,7 +645,6 @@ async fn post_elsewhere(
     let note = match sent {
         writing::Sent::There(_) => SAID.to_owned(),
         writing::Sent::Waits(_) => {
-            let computer = group.owned_by.as_ref().map_or("", |owner| &owner.computer);
             format!("{computer} is away: it goes there once that computer is back. It asks nobody.")
         }
     };

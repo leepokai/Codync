@@ -88,6 +88,18 @@ test('the user signs in on the page a bot asks them to, and the bot goes on', as
     await card.getByRole('button', { name: 'Open the browser' }).click()
     await expect.poll(async () => (await state()).open?.find((open) => open.botId === bot.id)?.control).toBe('bot')
     await expect(page.locator('.browser-view')).toHaveCount(0)
+
+    // Taken over and closed at once, before the app hears that it has it: the bot's again.
+    await page.keyboard.press('Escape')
+    await capsule.click()
+    await expect(view.getByRole('button', { name: 'Take over' })).toBeVisible()
+    await page.evaluate(() => {
+      const buttons = [...document.querySelectorAll<HTMLElement>('.browser-view button')]
+      buttons.find((button) => button.textContent === 'Take over')!.click()
+      buttons.find((button) => button.getAttribute('aria-label') === 'Close')!.click()
+    })
+    await expect(page.locator('.browser-view')).toHaveCount(0)
+    await expect.poll(async () => (await state()).open?.find((open) => open.botId === bot.id)?.control).toBe('bot')
   } finally {
     site.close()
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})

@@ -35,12 +35,17 @@ export function BrowserView({ id, name }: { id: string; name: string }) {
   useEffect(() => {
     if (mine && !asked) keys.current?.focus({ preventScroll: true })
   }, [mine, asked])
-  // Also before the first picture: opening the browser takes it over.
-  const has = useRef(false)
-  has.current = control === 'user'
+  // Closing gives the browser back: the user has it (also before the first picture: opening the browser takes it over),
+  // or asked for it and the computer hasn't answered yet.
+  const givesBack = useRef(false)
+  useEffect(() => { givesBack.current = control === 'user' }, [control])
   useEffect(() => () => {
-    if (has.current) void store.controlBrowser(id, false)
+    if (givesBack.current) void store.controlBrowser(id, false)
   }, [store, id])
+  const takeOrGive = () => {
+    if (!mine) givesBack.current = true
+    void store.controlBrowser(id, !mine)
+  }
   const note = error ?? (lost ? 'The connection to the browser was lost. Trying again…' : null)
   return (
     <SheetPage className="browser-view">
@@ -50,7 +55,7 @@ export function BrowserView({ id, name }: { id: string; name: string }) {
         subtitle={frame?.open === false ? undefined : browserControlNote(control, name, tr)}
         trailing={open ? (
           <>
-            <Button kind={mine ? 'primary' : 'secondary'} onClick={() => void store.controlBrowser(id, !mine)}>{mine ? 'Hand back' : 'Take over'}</Button>
+            <Button kind={mine ? 'primary' : 'secondary'} onClick={takeOrGive}>{mine ? 'Hand back' : 'Take over'}</Button>
             <IconButton title="Close the browser" icon="power" onClick={() => store.stopBrowser(id)} />
           </>
         ) : null}

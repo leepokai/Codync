@@ -12,6 +12,8 @@ struct BrowserView: View {
     @State private var session: BrowserSession?
     @State private var keyboard = false
     @State private var zoomed = false
+    /// Closing gives the browser back: the user has it, or asked for it and the computer hasn't answered yet.
+    @State private var givesBack = false
 
     private var frame: BrowserFrame? { session?.frame }
     private var isOpen: Bool { frame?.open == true }
@@ -43,7 +45,8 @@ struct BrowserView: View {
         }
         .onChange(of: mine) { if !mine { keyboard = false } }
         // Also before the first picture: opening the browser takes it over.
-        .onDisappear { if control == .user { model.controlBrowser(id, take: false) } }
+        .onChange(of: control, initial: true) { givesBack = control == .user }
+        .onDisappear { if givesBack { model.controlBrowser(id, take: false) } }
     }
 
     private var stage: some View {
@@ -86,7 +89,10 @@ struct BrowserView: View {
                     IconButton("Next field", systemImage: "arrow.right.to.line") { session?.send([.key("Tab", shift: false)]) }
                 }
                 Spacer(minLength: Space.s8)
-                Button(L10n.tr(mine ? "Hand back" : "Take over")) { model.controlBrowser(id, take: !mine) }
+                Button(L10n.tr(mine ? "Hand back" : "Take over")) {
+                    if !mine { givesBack = true }
+                    model.controlBrowser(id, take: !mine)
+                }
                     .buttonStyle(.primary)
                     .disabled(!isOpen)
             }

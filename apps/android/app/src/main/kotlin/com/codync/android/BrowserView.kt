@@ -59,9 +59,11 @@ import com.kyant.shapes.RoundedRectangle
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(session) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { session.watch() } }
     LaunchedEffect(mine) { if (!mine) keyboard = false }
-    // Also before the first picture: opening the browser takes it over.
-    val had by rememberUpdatedState(control == "user")
-    DisposableEffect(id) { onDispose { if (had) store.controlBrowser(id, take = false) } }
+    // Closing gives the browser back: the user has it (also before the first picture: opening the browser takes it over),
+    // or asked for it and the computer hasn't answered yet.
+    var givesBack by remember(id, control) { mutableStateOf(control == "user") }
+    val givesBackNow by rememberUpdatedState(givesBack)
+    DisposableEffect(id) { onDispose { if (givesBackNow) store.controlBrowser(id, take = false) } }
     Column(Modifier.fillMaxSize()) {
         ModalHeader("Browser") { if (open) IconButton("Close the browser", "power") { store.stopBrowser(id) } }
         BrowserBar(frame?.url.orEmpty(), mine, { keyboard = false }) { session.send(listOf(it)) }
@@ -74,7 +76,10 @@ import com.kyant.shapes.RoundedRectangle
             }
             PageQuestion(frame?.dialog.takeIf { open }, mine) { session.send(listOf(it)) }
         }
-        if (frame?.open != false) BrowserFooter(session, BrowserState.controlNote(control, name, translator()), open, mine, keyboard, { keyboard = !keyboard }) { store.controlBrowser(id, take = !mine) }
+        if (frame?.open != false) BrowserFooter(session, BrowserState.controlNote(control, name, translator()), open, mine, keyboard, { keyboard = !keyboard }) {
+            if (!mine) givesBack = true
+            store.controlBrowser(id, take = !mine)
+        }
     }
 }
 

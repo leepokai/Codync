@@ -8,11 +8,17 @@ import { join, resolve } from 'node:path'
 import { until } from '../../tools/until.mjs'
 import { api, leavingNothing } from './setup-host.mjs'
 
-// The button fills the page below the field, so that a touch in the middle of the picture presses it.
+// The button fills the page below the fields, so that a touch in the middle of the picture presses it. It asks each kind of
+// question a page can.
 const PAGE = `<title>Shop</title><body style="font:48px sans-serif;margin:0">
-  <input id=n autofocus placeholder=Name style="font:inherit;padding:24px;width:80%;margin:24px">
-  <button style="font:inherit;position:fixed;inset:140px 24px 24px"
-  onclick="if (confirm('Sign in as ' + n.value + '?')) document.body.textContent = 'Welcome ' + n.value">Sign in</button>`
+  <input id=n autofocus placeholder=Name style="font:inherit;padding:24px;width:35%;margin:24px"><input id=t placeholder=Town style="font:inherit;padding:24px;width:35%">
+  <button style="font:inherit;position:fixed;inset:140px 24px 24px" onclick="enter()">Sign in</button>
+  <script>function enter() {
+    if (!confirm('Sign in as ' + n.value + ' from ' + t.value + '?')) return
+    const size = prompt('Which size?')
+    alert('Size ' + size + ' it is')
+    document.body.textContent = 'Welcome ' + n.value
+  }</script>`
 
 const agent = resolve(import.meta.dirname, '../../host/tests/fixtures/team_agent.py')
 const site = createServer((_, answer) => answer.setHeader('content-type', 'text/html').end(PAGE)).listen(0, '127.0.0.1')

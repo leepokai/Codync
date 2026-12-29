@@ -1,5 +1,5 @@
 # A bot asked the user to sign in on the page in its own browser: they open it from the chat, take over, type, press the
-# page's button, answer its question and hand back, and the bot goes on. Then they close the browser. The phone must be
+# page's button, answer its questions and hand back, and the bot goes on. Then they close the browser. The phone must be
 # paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`:
 #   node tools/maestro-run.mjs --flows bot-browser.yaml
 # maestro-run: setup bot-browser-setup.mjs
@@ -28,20 +28,50 @@ tags:
 - tapOn: "Keyboard"
 - assertVisible: "Hide keyboard"
 - inputText: "Ann"
+- tapOn: "Next field"
+- inputText: "Bath"
 - takeScreenshot: bot-browser-typing
+# The address takes the keyboard over from the page; the computer opens web pages only.
+- tapOn:
+    id: "browser-address"
+- eraseText: 40
+- inputText: "ftp://shop"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "Only http and https addresses can be opened.*"
+    timeout: 10000
+- takeScreenshot: bot-browser-address
+- tapOn: "Keyboard"
+- extendedWaitUntil:
+    visible: "Hide keyboard"
+    timeout: 10000
 - tapOn: "Hide keyboard"
 - waitForAnimationToEnd:
     timeout: 3000
 - tapOn: "The page in the browser"
 - extendedWaitUntil:
-    visible: "Sign in as Ann?"
+    visible: "Sign in as Ann from Bath?"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 1500
 - takeScreenshot: bot-browser-question
 - tapOn: "OK"
 - extendedWaitUntil:
-    notVisible: "Sign in as Ann?"
+    visible: "Which size?"
+    timeout: 10000
+- tapOn: "Answer"
+- inputText: "Large"
+- waitForAnimationToEnd:
+    timeout: 1500
+- takeScreenshot: bot-browser-prompt
+- tapOn: "OK"
+- extendedWaitUntil:
+    visible: "Size Large it is"
+    timeout: 10000
+- assertNotVisible: "Cancel"
+- tapOn: "OK"
+- extendedWaitUntil:
+    notVisible: "Size Large it is"
     timeout: 10000
 - tapOn: "Hand back"
 - extendedWaitUntil:

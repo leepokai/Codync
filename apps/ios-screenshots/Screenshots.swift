@@ -87,6 +87,7 @@ final class Screenshots: XCTestCase {
         .page("thread-told", "Threads", "Add a weekly pace chart*", "What it was told", shows: "Add a small chart *"),
         .page("task-words", "Threads", "Draft the 1.4 release notes*", "thread-title", shows: "Added later"),
         .page("thread-working", "Threads", "Fix the flaky sync test", shows: "Editing sync/queue.js"),
+        .page("browser", .then, "browser-capsule", shows: "browser-page"),
         .page("thread-needs-you", "Threads", "Deploy the staging build*", shows: "Needs you, *"),
         .page("thread-plan", "Threads", "Plan, Offline sync", shows: "plan-read-only"),
         .page("plan", .then, "thread-plan", shows: "plan-text"),

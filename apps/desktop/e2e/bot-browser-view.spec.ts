@@ -41,6 +41,18 @@ test('the user signs in on the page a bot asks them to, and the bot goes on', as
     const capsule = page.locator('[data-browser-capsule]')
     await expect(capsule).toContainText('127.0.0.1 · Needs you')
 
+    await page.locator('[data-page="browser"]').click()
+    const manager = page.locator('.browser-manager')
+    await manager.getByRole('button', { name: new RegExp(name) }).click()
+    await expect(manager.getByText('1 · 127.0.0.1 · Current')).toBeVisible()
+    await manager.getByRole('button', { name: 'Watch', exact: true }).click()
+    await expect(manager.getByRole('img', { name: 'The page in the browser' })).toBeVisible()
+    await expect(manager.getByRole('textbox', { name: 'Web address' })).not.toBeEditable()
+    await expect(manager.getByRole('button', { name: 'Take over' })).toHaveCount(0)
+    await page.screenshot({ path: '../../host/target/manager.png' })
+    await openPage(page, 'Bots')
+    expect((await state()).open?.find((item) => item.botId === bot.id)).toMatchObject({ control: 'bot', asks: true })
+
     await capsule.click()
     const view = page.getByRole('dialog')
     const picture = view.getByRole('img', { name: 'The page in the browser' })

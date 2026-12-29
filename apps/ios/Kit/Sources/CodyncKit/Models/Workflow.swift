@@ -297,6 +297,7 @@ public struct WorkflowRunPage: Decodable, Sendable {
 public struct WorkflowStep: Decodable, Identifiable, Hashable, Sendable {
     public var phase: String?
     public var agents: [String]?
+    public var canRetry: Bool?
     public var foldedUnder: String?
     public var moreStates: [String: Int]?
     public var id: String

@@ -18,7 +18,6 @@ The implementation spec is [the design](../design/workflows.md). A script the ca
 - [Saving](#saving)
 - [Events](#events)
 - [Webhooks](#webhooks)
-- [Next](#next)
 
 ## What a run does
 
@@ -29,7 +28,7 @@ A failed optional call resolves to `null`. Start a new run to try that call agai
 
 A manual run is allowed while the workflow is paused. A schedule or webhook does not start a paused workflow. Pausing does not cancel the run that is already going, and it does not bump the graph revision.
 
-After step 50 in a named phase the host folds finished rows by status, keeping failures and approvals visible. Clients show duration when both timestamps are known.
+After step 50 in a named phase the host folds finished rows by status, keeping failures and approvals visible. The host marks retryable failures with `canRetry`.
 
 The four clients show a phase heading when the phase changes and an arrow between successive agent names. Run and step details use the script label as the title when supplied. They include the phase and an ordered list of up to 64 executor display names (`agents`). The host appends a name after dispatch, skipping consecutive duplicates. Older runs have an empty list when no such record exists.
 
@@ -169,7 +168,3 @@ Changes go out as a live `workflow` event (`graph`, `enabled`, `run`, `step`, `d
 A workflow webhook is one more row in the hook list the computer already publishes to the cloud (`{"t":"hooks"}`). The public URL stays `POST /v1/hooks/{computerId}/{hookId}`. On the computer the path is `POST /hooks/workflows/{hookId}`. A private relay does not serve public webhooks. No new cloud route.
 
 The signature is checked before the workflow gate, and before a paused workflow is distinguished from an unknown one. An unknown hook and a bad signature are both unauthorized. A GitHub `ping` does not start a run. The run stores the parsed event, and the agent sees it as untrusted trigger data. A delivery id is remembered. A body with no delivery id is not stored as a permanent receipt, so the same body can run again.
-
-## Next
-
-Still to walk on the real apps: desktop create, connect, run and history; on the iPhone simulator and, where the SDK is installed, the Android emulator, the list, a workflow, a run and an approval. Still out of this version: a phone canvas, a model node, image nodes, message triggers, output beyond a notification or a chat, a condition that asks a bot, and a script that calls another workflow. Details are in the design.

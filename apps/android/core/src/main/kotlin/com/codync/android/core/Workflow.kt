@@ -136,6 +136,7 @@ data class WorkflowStep(
     val id: String,
     val phase: String? = null,
     val agents: List<String> = emptyList(),
+    val canRetry: Boolean = false,
     val foldedUnder: String? = null,
     val moreStates: Map<String, Int> = emptyMap(),
     val nodeId: String = "",

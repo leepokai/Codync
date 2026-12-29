@@ -467,6 +467,7 @@ return answer === null ? "no answer" : "unexpected";"#;
     assert_eq!(done["run"]["output"], "no answer", "{done}");
     assert_eq!(done["run"]["steps"][0]["status"], "failed");
     assert_eq!(done["run"]["steps"][0]["error"], "The agent declined to continue.");
+    assert_ne!(done["run"]["steps"][0]["canRetry"], true);
     let error = host.refused("retryWorkflowStep", json!({"stepId":done["run"]["steps"][0]["id"]})).await;
     assert!(error.contains("optional step"), "{error}");
     assert_eq!(wait_done(&host, run["run"]["id"].as_str().unwrap()).await["run"]["output"], "no answer");
@@ -635,6 +636,14 @@ return "complete";"#;
     }
     let failed = wait_status(&host, id, "failed").await;
     assert_eq!(failed["run"]["error"], "Choose a bot for this step");
+    let actions: Vec<_> = failed["run"]["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s["canRetry"] == true)
+        .map(|s| s["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(actions, ["output"]);
 }
 
 #[tokio::test]

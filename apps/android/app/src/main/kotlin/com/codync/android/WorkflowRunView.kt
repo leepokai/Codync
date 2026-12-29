@@ -147,8 +147,7 @@ import kotlinx.coroutines.launch
                         }
                     }
                     if (shown.source != "claude" && step.kind == "agent") StepActivity(store, step.id, step.status)
-                    if (shown.source != "claude" && shown.status in setOf("failed", "stopped") && step.status == "failed" &&
-                        '#' !in step.nodeId && shown.steps.lastOrNull { it.nodeId == step.nodeId }?.id == step.id) {
+                    if (step.canRetry) {
                         PrimaryButton("Retry", enabled = !busy) { control(step.id) }
                     }
                 }

@@ -291,7 +291,7 @@ pub(super) struct RunSnap {
     pub run_id: Option<String>,
     pub step_id: Option<String>,
     pub approval: Option<String>,
-    pub failed: bool,
+    pub can_retry: bool,
     pub question: String,
 }
 
@@ -309,7 +309,7 @@ pub(super) fn run_snapshot(sheet: &WorkflowSheet) -> Option<RunSnap> {
         run_id: page.run.as_ref().and_then(id),
         step_id: current.and_then(id),
         approval: approval.and_then(id),
-        failed: current.is_some_and(|s| s["status"] == "failed"),
+        can_retry: current.is_some_and(|s| s["canRetry"] == true),
         question: approval.and_then(|s| s["title"].as_str()).unwrap_or("Approve this step?").to_owned(),
     })
 }

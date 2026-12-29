@@ -778,11 +778,49 @@ fn next_attempt(store: &Store, run: &str, node: &str) -> Result<i64> {
     Ok(count + 1)
 }
 
+// An optional failure already returned null to the script, and earlier
+// attempts are history. Keep those rows readable without offering a retry.
+fn retry_actions(store: &Store, run: &RunRow, steps: &mut [Value]) -> Result<()> {
+    if !matches!(run.status.as_str(), "failed" | "stopped") {
+        return Ok(());
+    }
+    let script = run.exec == "script";
+    if !script && open_run(store, &run.workflow)?.is_some() {
+        return Ok(());
+    }
+    let (spent, optional) = if script {
+        store.with_immediate(|tx| {
+            let mut query = tx.prepare(
+                "SELECT step_id FROM workflow_optional_calls JOIN workflow_steps ON id=step_id WHERE run_id=?1",
+            )?;
+            let ids = query.query_map([&run.id], |r| r.get::<_, String>(0))?.collect::<Result<HashSet<_>, _>>()?;
+            Ok((super::budget::exhausted(tx, &run.id)?, ids))
+        })?
+    } else {
+        (false, HashSet::new())
+    };
+    let mut seen = HashSet::new();
+    for step in steps.iter_mut().rev() {
+        let Some(node) = step["nodeId"].as_str() else { continue };
+        if seen.insert(node.to_owned())
+            && step["status"] == "failed"
+            && !(spent && step["kind"] == "agent")
+            && !(script && node.contains('#'))
+            && !step["id"].as_str().is_some_and(|id| optional.contains(id))
+        {
+            step["canRetry"] = json!(true);
+        }
+    }
+    Ok(())
+}
+
 pub fn run_detail(hub: &Hub, run_id: &str) -> Result<Value> {
     let Some(run) = load_run(&hub.store, run_id)? else { bail!("This run was deleted") };
     let steps = load_steps(&hub.store, run_id)?;
     let graph: Graph =
         serde_json::from_str(&run.graph).unwrap_or(Graph { nodes: vec![], edges: vec![], strokes: vec![] });
+    let mut rows: Vec<_> = steps.iter().map(|s| step_json(s, &graph)).collect();
+    retry_actions(&hub.store, &run, &mut rows)?;
     Ok(json!({
         "run": {
             "id": run.id,
@@ -797,7 +835,7 @@ pub fn run_detail(hub: &Hub, run_id: &str) -> Result<Value> {
             "endedAt": run.ended,
             "error": run.error,
             "graph": graph,
-            "steps": steps.into_iter().map(|s| step_json(&s, &graph)).collect::<Vec<_>>(),
+            "steps": rows,
         }
     }))
 }

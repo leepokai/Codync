@@ -9,8 +9,8 @@ import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { BrowserSheet } from '../browser/BrowserCapsule'
 
-/** Under a bot's *Browser* switch while it is on: how the browser's download goes, or opening it (`opens`), to sign in
- * before the bot needs it, and deleting what the bot keeps in it. */
+/** Under a bot's *Browser* switch while it is on: how the browser's download goes, or opening it (`opens`, where the
+ * computer offers the live view), to sign in before the bot needs it, and deleting what the bot keeps in it. */
 export function BrowserLine({ bot, browser, opens = false, className }: { bot: Bot; browser: BrowserState; opens?: boolean; className?: string }) {
   const tr = useTr()
   const store = useStore()
@@ -42,7 +42,7 @@ export function BrowserLine({ bot, browser, opens = false, className }: { bot: B
   return (
     <HStack gap={8} className={className}>
       <Text size="caption" tone="secondary" grow>{tr('Browser data')}</Text>
-      {opens ? (opening ? <Spinner size={12} /> : <IconButton title="Open the browser" icon="globe" size={22} disabled={store.isOffline} onClick={() => void open()} />) : null}
+      {opens && browser.open ? (opening ? <Spinner size={12} /> : <IconButton title="Open the browser" icon="globe" size={22} disabled={store.isOffline} onClick={() => void open()} />) : null}
       <IconButton title="Delete browser data" icon="trash" size={22} disabled={store.isOffline} onClick={() => setConfirming(true)} />
       <Dialog
         open={confirming}

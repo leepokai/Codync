@@ -1165,7 +1165,7 @@ export interface BrowserState {
   supported: boolean
   /** `text`: why it failed, in the computer's words (English, a phrase of the catalogs). */
   setup: { state: 'missing' | 'downloading' | 'ready' | 'failed'; percent?: number; text?: string }
-  /** The conversations whose browser is open. Absent from hosts that show none. */
+  /** The conversations whose browser is open. Absent from hosts that offer no live view. */
   open?: OpenBrowser[]
 }
 

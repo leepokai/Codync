@@ -202,6 +202,10 @@ pub struct Hub {
     pub rounds: crate::chat::rounds::Rounds,
     /// How many turns other computers' groups had here lately (`chat::group::across`).
     pub group_turns: crate::chat::group::across::Turns,
+    /// What is said in the groups other computers own (`chat::group::across::reading`).
+    pub groups_elsewhere: crate::chat::group::across::reading::Groups,
+    /// What is on its way there (`chat::group::across::writing`).
+    pub group_posts: crate::chat::group::across::writing::Posts,
     /// What the prompt of a home's turn has of its records until its agent has that, by home. Held while a thread is
     /// handed the rest, before a box's lock (`chat::team::conclusion`).
     pub(crate) taken_home: Mutex<HashMap<String, Vec<String>>>,
@@ -311,6 +315,8 @@ impl Hub {
             conversations: Mutex::new(()),
             rounds: crate::chat::rounds::Rounds::default(),
             group_turns: crate::chat::group::across::Turns::default(),
+            groups_elsewhere: crate::chat::group::across::reading::Groups::default(),
+            group_posts: crate::chat::group::across::writing::Posts::default(),
             taken_home: Mutex::new(HashMap::new()),
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),
@@ -391,6 +397,7 @@ impl Hub {
         crate::agent::fallback::watch_rests(self);
         crate::market::requests::watch_age(self);
         crate::chat::group::across::members::restore(self);
+        crate::chat::group::across::reading::restore(self);
         let hub = self.clone();
         tokio::spawn(async move { crate::chat::rounds::restore(&hub).await });
         crate::chat::team::conclusion::restore(self);

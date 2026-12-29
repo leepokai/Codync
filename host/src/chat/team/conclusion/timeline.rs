@@ -1,6 +1,7 @@
 //! An entry as the clients and history hand it out: what its data leaves for the host to say as it is read (names as they
 //! are now, what a client folds).
 use super::{conversation, work};
+use crate::chat::group::across::{reading, writing};
 use crate::store::{Entry, EntryKind, Store};
 use serde_json::{Value, json};
 use std::cell::OnceCell;
@@ -17,6 +18,12 @@ fn long(text: &str) -> bool {
 /// The same for history, a reconnect and live updates.
 pub fn wire(store: &Store, e: &Entry) -> Value {
     let mut v = json!(e);
+    if let Some(after) = e.data["conversation"]["after"].as_i64() {
+        v["seq"] = reading::place(after, e.seq).into();
+    }
+    if e.data[writing::WAITS_FOR].is_string() {
+        v["seq"] = reading::place(e.data[writing::AFTER].as_i64().unwrap_or(reading::LAST), e.seq).into();
+    }
     let read = OnceCell::new();
     let page = || read.get_or_init(|| conversation::get(store, &e.bot_id)).as_ref();
     if e.kind == EntryKind::Notice.as_str() && e.data["exchange"].is_string() {

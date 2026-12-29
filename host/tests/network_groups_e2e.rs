@@ -120,9 +120,10 @@ impl Two {
         });
         assert!(
             heard.await.is_ok(),
-            "{who} never said {text:?}: {:#?} {:#?}",
+            "{who} never said {text:?}: {:#?} {:#?} {:#?}",
             self.entries().await,
-            prompts(&self.desk, &self.reviewer)
+            prompts(&self.desk, &self.reviewer),
+            self.desk.log(&self.reviewer, "calls.jsonl")
         );
     }
 
@@ -137,6 +138,24 @@ impl Two {
         common::eventually(what, FLOW, async || {
             let sync = self.laptop.snapshot().await;
             common::bot(&sync, &self.group)["answering"].as_array().is_some_and(|sides| sides.iter().any(&is))
+        })
+        .await;
+    }
+
+    /// The desk's row of the group.
+    async fn row(&self) -> String {
+        self.reach("here").await;
+        let sync = self.desk.snapshot().await;
+        let bots = sync["bots"].as_array().expect("bots is a list");
+        let row = bots.iter().find(|bot| bot["ownedBy"].is_object()).expect("the group's row");
+        row["id"].as_str().expect("an id").to_owned()
+    }
+
+    /// Waits until the desk's row says the laptop is as `reach` says.
+    async fn reach(&self, reach: &str) {
+        common::eventually(reach, FLOW, async || {
+            let sync = self.desk.snapshot().await;
+            sync["bots"].as_array().is_some_and(|bots| bots.iter().any(|bot| bot["ownedBy"]["reach"] == reach))
         })
         .await;
     }
@@ -196,9 +215,20 @@ async fn a_bot_of_another_computer_answers_in_the_group() {
     two.desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
     two.hears(REVIEWER, "reply: group").await;
     two.settles().await;
-    // The desk keeps none of what was said there, and the bot's own chat never went along.
-    let desk = two.desk.snapshot().await["entries"].to_string();
-    assert!(!desk.contains("Say hi") && !desk.contains("look at it"), "{desk}");
+    // The desk shows the group as the laptop has it, from the laptop alone: its database has nothing said there.
+    let sync = two.desk.snapshot().await;
+    let bots = sync["bots"].as_array().expect("bots is a list");
+    let row = bots.iter().find(|bot| bot["ownedBy"]["computer"] == "laptop").expect("the group's row");
+    assert_eq!((&row["name"], &row["ownedBy"]["reach"]), (&json!("Crew"), &json!("here")));
+    let history = two.desk.call("history", json!({"botId": row["id"]})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    let said: Vec<&str> =
+        entries.iter().filter(|e| e["kind"] != "notice").filter_map(|e| e["data"]["text"].as_str()).collect();
+    let all = ["@Reviewer Say hi", "Hi from the desk.", "@reviewer@desk PERMISSION look at it", "reply: group"];
+    assert_eq!(said, all);
+    let db = rusqlite::Connection::open(two.desk.home.join("codync.db")).expect("open the desk's database");
+    let kept = "SELECT COUNT(*) FROM entries WHERE data LIKE '%Say hi%' OR data LIKE '%look at it%'";
+    assert_eq!(db.query_row(kept, [], |row| row.get::<_, i64>(0)).expect("read it"), 0);
 }
 
 /// A member asks the one on the other computer, whose answer it reads before it answers the user.
@@ -305,4 +335,78 @@ async fn a_bot_whose_user_declines_is_taken_out() {
     let members = &common::bot(&sync, &two.group)["remoteMembers"];
     assert!(members.as_array().is_none_or(Vec::is_empty), "{members}");
     assert_eq!(prompts(&two.desk, &two.reviewer), [""; 0]);
+}
+
+/// What is written on the desk while the laptop is off waits there, also when the desk restarts, and goes to the group in
+/// order once the laptop is back: the user's words as theirs, the bot's as its own.
+#[tokio::test]
+async fn what_is_written_on_another_computer_waits_for_the_group_and_is_answered_there() {
+    let mut two = Two::new().await;
+    script(&two.laptop, &two.ada, &json!([{"when": "Anyone home?", "say": "Back again."}]));
+    let row = two.row().await;
+    let tells = json!(["chat", "send_message", {"to": format!("group:{row}"), "text": "The build is green."}]);
+    let rules = json!([
+        {"when": "Is the login safe?", "say": "It is."},
+        {"when": "Tell the group", "calls": [tells], "say": "Told them."},
+    ]);
+    script(&two.desk, &two.reviewer, &rules);
+    two.desk.call("send", json!({"botId": row, "text": "@Reviewer Is the login safe?"})).await;
+    two.hears(REVIEWER, "It is.").await;
+    two.settles().await;
+
+    two.laptop.crash();
+    two.reach("away").await;
+    two.desk.call("send", json!({"botId": row, "text": "First of all"})).await;
+    two.desk.reply(&two.reviewer, "Tell the group").await;
+    let calls = two.desk.log(&two.reviewer, "calls.jsonl");
+    assert!(calls[0].to_string().contains("laptop is away"), "it knows that this waits: {calls:?}");
+    two.desk.call("send", json!({"botId": row, "text": "@Ada Anyone home?"})).await;
+    two.desk.restart(|_| {}).await;
+    two.reach("away").await;
+    let waits = two.desk.call("history", json!({"botId": row})).await["entries"].clone();
+    let texts = |entries: &Value| -> Vec<String> {
+        let all = entries.as_array().expect("entries is a list").iter();
+        all.filter(|e| e["kind"] != "notice").map(|e| e["data"]["text"].as_str().expect("words").to_owned()).collect()
+    };
+    let written = ["First of all", "The build is green.", "@Ada Anyone home?"];
+    assert_eq!(texts(&waits), written);
+
+    two.laptop.restart(|_| {}).await;
+    two.hears("Ada", "Back again.").await;
+    let all = texts(&json!(two.entries().await));
+    let places: Vec<_> = written.iter().map(|text| all.iter().position(|said| said == text)).collect();
+    assert!(places.iter().all(Option::is_some) && places.is_sorted(), "{all:?}");
+    assert!(two.said().await.contains(&(REVIEWER.to_owned(), "The build is green.".to_owned())));
+    two.reach("here").await;
+    let kept = rusqlite::Connection::open(two.desk.home.join("codync.db")).expect("open the desk's database");
+    let left = "SELECT COUNT(*) FROM entries WHERE json_extract(data, '$.waitsFor') IS NOT NULL
+        AND json_extract(data, '$.removed') IS NULL";
+    assert_eq!(kept.query_row(left, [], |row| row.get::<_, i64>(0)).expect("read it"), 0);
+}
+
+/// Work the bot hands out goes on after its turn: the group goes on meanwhile, and hears what came of it.
+#[tokio::test]
+async fn work_it_hands_out_is_told_in_the_group_once_it_is_done() {
+    let two = Two::new().await;
+    // Under a stricter rule a turn for another computer hands out no work.
+    let free = json!({"fromComputer": "laptop", "fromAgent": "*", "toAgent": "*", "access": "allow"});
+    two.desk.call("setNetworkRules", json!({"rules": [free]})).await;
+    let task = json!(["chat", "add_task", {"title": "Dig", "brief": "with a spade"}]);
+    script(
+        &two.desk,
+        &two.reviewer,
+        &json!([
+            {"when": "DIG for gold", "calls": [task], "say": "On it"},
+            {"when": "<task_brief", "hold": true, "say": "three nuggets"},
+            {"when": "three nuggets", "say": "Dug three nuggets"},
+        ]),
+    );
+    two.say("@Reviewer DIG for gold").await;
+    two.hears(REVIEWER, "On it").await;
+    two.settles().await;
+    std::fs::write(two.desk.workspace(&two.reviewer).join("release"), "").expect("let it go on");
+    two.hears(REVIEWER, "Dug three nuggets").await;
+    two.settles().await;
+    let texts: Vec<String> = two.said().await.into_iter().map(|(_, text)| text).collect();
+    assert_eq!(texts, ["On it", "Dug three nuggets"], "each once");
 }

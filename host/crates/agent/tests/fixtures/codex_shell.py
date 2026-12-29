@@ -6,7 +6,8 @@ A turn does what the lines of its text say, passing over any other line (the hos
 that command line, in a session of its own where there are any; `until <port>` waits until something listens there;
 `finish <name>` ends a command by itself; `silent <name>` starts one of a subagent's, in a thread it answers nothing
 about; `hang` keeps the turn going until it is interrupted; `forget` makes it one from before 0.140.0, which lists
-nothing; `quit` exits. A turn that isn't held up says "ok" and ends.
+nothing; `quit` exits. A turn that isn't held up says "ok" and ends. What is said into a running turn is done the same
+way, and its reviewer changes (`reviewers.jsonl`) for a client that takes experimental methods.
 What runs is listed and ended (`thread/backgroundTerminals/…`) for a client that takes experimental methods only. All
 of it ends with this process, whose pid is in `agent.pid` in its folder.
 """
@@ -124,6 +125,9 @@ for raw in sys.stdin:
     elif method in ("thread/start", "thread/resume", "thread/fork"):
         result = {"thread": {"id": "t1", "turns": []}, "model": "gpt", "approvalPolicy": "on-request"}
     elif method == "model/list":
+        if os.path.exists("catalog-offline"):
+            write({"id": rid, "error": {"code": -32000, "message": "model list timed out"}})
+            continue
         result = {"data": [{"id": "gpt", "model": "gpt", "displayName": "GPT",
                             "serviceTiers": [{"id": "priority", "name": "Fast"}]}]}
     elif method == "skills/list":
@@ -137,11 +141,23 @@ for raw in sys.stdin:
             continue
         result = terminals(method.removeprefix(TERMINALS), params)
     elif method == "turn/start":
+        if params["input"][0].get("text") == "record effort":
+            with open("effort.jsonl", "a", encoding="utf-8") as log:
+                print(json.dumps(params.get("effort")), file=log)
         if params["input"][0].get("text") == "record speed":
             with open("speed.json", "w", encoding="utf-8") as speed:
                 json.dump(params.get("serviceTierForTurn"), speed)
         result = {"turn": {"id": "turn-1", "status": "inProgress"}}
+    elif method == "turn/settings/update":
+        if not lists:
+            write({"id": rid, "error": {"code": -32600, "message": f"{method} requires experimentalApi capability"}})
+            continue
+        result = {"status": "applied"}
+        with open("reviewers.jsonl", "a", encoding="utf-8") as log:
+            log.write(json.dumps(params) + "\n")
     write({"id": rid, "result": result})
+    if method == "turn/steer":
+        turn(params["input"][0].get("text", ""))
     if method == "turn/start":
         notify("turn/started", turn=result["turn"])
         if not turn(params["input"][0].get("text", "")):

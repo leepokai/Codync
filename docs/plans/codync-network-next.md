@@ -273,10 +273,10 @@ needing a design decision first:
 - A reply matched to its waiting request only from the computer the request went to (`chat/team/remote.rs`).
 - An `asked` entry expiring, so meta-less answers stop passing the rules after a while.
 - A smaller first frame for computers that aren't members (only `Join` is theirs to send).
-- Locations accepted only with this computer's own relay URLs; custom connectors https only.
+- Custom connectors https only.
 
-Built since (#1783): the daemon's control socket in a private folder, and the recovery code
-[asked for or piped in](../features/codync-network/command-line.md).
+Built since: with the user's own relay set, no other is used (#1779, `node/relay.rs`); and (#1783) the daemon's control
+socket in a private folder, and the recovery code [asked for or piped in](../features/codync-network/command-line.md).
 
 ## 12. Cloud assistants with their own address and mailbox (proposed)
 

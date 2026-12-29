@@ -257,7 +257,7 @@ pub fn take_back(hub: &Hub, row: &str, id: &str, recalled: Option<RecallAsk>) ->
         (Ok(taken), None) => {
             analytics::group_remote_post(hub, kind_of(taken), GroupPost::Deleted);
         }
-        (Err(_), Some(ask)) => analytics::queued_message_recalled(hub, Recall::TooLate, 0, false, ask),
+        (Err(refused), Some(ask)) => analytics::queued_message_recalled(hub, Recall::from(*refused), 0, false, ask),
         (Err(_), None) => {}
     }
     took.map(|taken| Recalled::merged([&taken.data]))

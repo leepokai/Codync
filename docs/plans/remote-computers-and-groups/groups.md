@@ -157,6 +157,16 @@ The code is `host/src/chat/group/across/telling.rs` (what the owner tells) and `
 - **No app knows such a row yet** ([parts 7 and 8](#the-parts)). They save its messages in their own copy like any chat's, and go on showing them while the owner is away.
 - **Files and pictures don't come along** before part 6: a message with some has its words alone, and one of the user's without words is empty there. The row's last message still names the files of that one.
 
+### Limits of part 5
+
+The code is `host/src/chat/group/across/writing.rs` (the member's computer) and `posting.rs` (the owner).
+
+- **A message waits after 5 seconds without an answer.** It goes with the next answer to `group_follow`, so after `refused` that can take 5 minutes more.
+- **A reaction and a Stop are never kept for later**: while the owner is away they fail, which can take 30 seconds to show. The owner takes them from a computer that has a bot in the group, whatever its access rules say.
+- **A group or bot deleted while the owner is away isn't told again.** The owner learns it when that computer refuses the bot's next turn.
+- **From its own chat a bot only posts there**: naming a member beside the group's address is refused.
+- **Text alone goes**, at most 100,000 bytes, until part 6 brings files.
+
 ## What changed since the first plan
 
 | First plan | Now | Why |

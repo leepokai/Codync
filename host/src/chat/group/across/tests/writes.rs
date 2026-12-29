@@ -41,11 +41,18 @@ impl Two {
         waits.iter().map(|e| e.data["text"].as_str().unwrap().to_owned()).collect()
     }
 
-    /// What the desk reported of the messages written there so far, and whose they were.
+    /// What the desk reported of the messages written there so far and whose they were, and of the user's Edits.
     fn reported(&self) -> Vec<String> {
         let events = self.desk.analytics.take_events().into_iter();
-        let posts = events.filter(|e| e["event"] == "group_remote_post").map(|e| e["properties"].clone());
-        posts.map(|p| format!("{} {}", p["from"].as_str().unwrap(), p["outcome"].as_str().unwrap())).collect()
+        let posts = events.filter_map(|e| {
+            let from = match e["event"].as_str()? {
+                "group_remote_post" => e["properties"]["from"].as_str()?,
+                "queued_message_recalled" => "edit",
+                _ => return None,
+            };
+            Some(format!("{from} {}", e["properties"]["outcome"].as_str()?))
+        });
+        posts.collect()
     }
 }
 
@@ -131,7 +138,10 @@ async fn while_the_laptop_is_away_it_waits_on_the_desk_and_can_be_taken_back() {
     let shown = two.app("history", json!({"botId": row})).await.unwrap();
     assert_eq!(shown["entries"].as_array().unwrap().len(), 1);
     assert!(crate::chat::messages::left_queued(&two.desk).is_empty());
-    assert_eq!(two.reported(), ["user queued", "user queued", "user queued", "user deleted"]);
+    assert_eq!(
+        two.reported(),
+        ["user queued", "user queued", "user queued", "user deleted", "edit recalled", "edit failed"]
+    );
     two.ends().await;
 }
 

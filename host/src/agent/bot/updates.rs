@@ -503,7 +503,7 @@ impl Actor {
         if let Some(step) = &self.active_workflow {
             // A card still has to reach the actor which holds its answer.
             data["workflowStepId"] = step.as_str().into();
-            match crate::workflows::cards::destination(&self.hub, step) {
+            match crate::workflows::cards::destination(&self.hub, step, kind) {
                 Ok(Some(home)) => {
                     data["workflowActor"] = self.cfg.id.as_str().into();
                     data["author"] = home.as_str().into();

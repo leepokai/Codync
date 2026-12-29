@@ -1119,6 +1119,15 @@ return "finished";"#;
 
 #[tokio::test]
 async fn an_executors_permission_returns_from_the_originating_chat() {
+    route_permission(false).await;
+}
+
+#[tokio::test]
+async fn an_executors_permission_stays_with_the_executor_after_the_origin_is_deleted() {
+    route_permission(true).await;
+}
+
+async fn route_permission(delete_origin: bool) {
     if common::python_missing() {
         return;
     }
@@ -1148,14 +1157,26 @@ return answer;"#
         db.execute("INSERT INTO workflow_returns(run_id,home,title) VALUES(?1,?2,'Check')", [run, &home]).unwrap();
     })
     .await;
+    let destination = if delete_origin {
+        host.call("deleteBot", json!({"botId":home})).await;
+        actor
+    } else {
+        &home
+    };
     host.call("decideWorkflowStep", json!({"stepId":waiting["run"]["steps"][0]["id"],"approved":true})).await;
     let mut card = None;
-    common::eventually("the requesting agent gets a card in the starting chat", Duration::from_secs(15), async || {
-        card = common::steer::entries(&host, &home).await.into_iter().find(|e| e["data"]["workflowActor"] == actor);
+    common::eventually("the permission reaches the live chat", Duration::from_secs(15), async || {
+        card = common::steer::entries(&host, destination)
+            .await
+            .into_iter()
+            .find(|e| e["kind"] == "permission" && e["data"]["workflowStepId"].is_string());
         card.is_some()
     })
     .await;
-    assert!(!common::steer::entries(&host, actor).await.iter().any(|e| e["kind"] == "permission"));
+    if !delete_origin {
+        assert_eq!(card.as_ref().unwrap()["data"]["workflowActor"], actor);
+        assert!(!common::steer::entries(&host, actor).await.iter().any(|e| e["kind"] == "permission"));
+    }
     host.call("respondPermission", json!({"entryId":card.unwrap()["id"],"optionId":"allow"})).await;
     let done = wait_done(&host, run).await;
     assert_eq!(done["run"]["output"], "turbo: False, asked: allow");

@@ -300,6 +300,8 @@ Other agents get the setting after their first reply, once they tell Codync how 
 
 **Use the agent's MCP servers** starts on. Turn it off for a bot that should skip tools from the agent's own account, plugins and settings. The current turn finishes as usual. The change applies from the next turn, including in the bot's threads. Your other bots, the agent's files, Codync connectors and linked project tools stay as they were.
 
+A new bot created by a manager inherits this setting. Changing it stops active private workflow steps that use this bot as their starter. Review the workflow again before restarting it.
+
 Support depends on the agent, including any fallback. Claude Code can skip account connectors. Codex also disables plugins, which can affect their other features. Copilot can still load plugin servers. OpenCode and Kilo can skip servers found in configuration files. Grok skips imports from Claude Code and Cursor, and Vibe skips account connectors. Other agents may keep all their servers. Don't rely on this switch to prevent access to an account.
 
 What the agent already has — its own skills, connectors, rules and plugins — is on that agent's page: **Extensions → Agents**, under **Sign in**. Each list opens to show its name and a short description. Those lists are read only, and they come from the agent's files in your home folder, not from a project. Codync does not add rules or plugins of its own. See [Connectors and skills](/docs/connectors-and-skills).

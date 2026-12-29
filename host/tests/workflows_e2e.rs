@@ -942,10 +942,20 @@ return await agent("Check the file", {bot:"BOT",required:true});"#
     let db =
         rusqlite::Connection::open_with_flags(host.home.join("codync.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
             .unwrap();
-    let leaked:i64=db.query_row("SELECT count(*) FROM entries WHERE bot_id=?1 AND (data LIKE '%separate answered%' OR data LIKE '%Independent%')",[owner],|r|r.get(0)).unwrap();
+    let leaked:i64=db.query_row("SELECT count(*) FROM entries WHERE bot_id=?1 AND (data LIKE '%separate answered%' OR data LIKE '%Check the file%')",[owner],|r|r.get(0)).unwrap();
     assert_eq!(leaked, 0);
+    assert!(
+        !common::steer::entries(&host, owner)
+            .await
+            .iter()
+            .any(|e| e["data"]["stepId"] == *step && e["data"]["notice"] == "workflow")
+    );
     host.call("deleteWorkflow", json!({"id":id})).await;
     host.refused("workflowStepEntries", json!({"stepId":step})).await;
+    // Simulate a final message racing the asynchronous stop, in this test host only.
+    let writer = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
+    let lane = format!("thread-workflow-log-{}", step.as_str().unwrap());
+    assert_eq!(writer.execute("INSERT INTO entries(id,bot_id,rev,kind,turn,data,created_at,updated_at) VALUES('late',?1,42,'notice',1,'{}',1,1)",[lane]).unwrap(),0);
     let remaining: i64 = db
         .query_row("SELECT count(*) FROM entries WHERE bot_id GLOB 'thread-workflow-log-*'", [], |r| r.get(0))
         .unwrap();

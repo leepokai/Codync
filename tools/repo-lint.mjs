@@ -115,8 +115,13 @@ export const CHECKS = [
     message: `A Maestro \`extendedWaitUntil\` for something to show gives it at least ${MAESTRO_MIN_WAIT_MS} ms of its own: it returns as soon as it shows, and a CI phone takes several times longer than this Mac. Right after another wait its timeout is that one's plus its own time: Maestro counts both from the last action before them. A probe that may find nothing is \`optional: true\`; a shorter wait the flow needs says why on a \`wait-ok: <reason>\` comment in its block or the line above (docs/guides/test-stack/flaky.md).`,
   },
   {
+    name: 'maestro-first-link',
+    run: (src) => maestroFirstAfterStart(src, /^\s*-\s+openLink\b/),
+    message: 'A Maestro flow that has just started the app opens a link with `runFlow: subflows/open-link.yaml`, whose FROM waits until the app shows its page: iOS gives an app 10 seconds to take a link, a CI phone may need longer to start it, and `optional: true` doesn\'t cover the error that follows (docs/guides/test-stack/maestro.md#writing-maestro-flows).',
+  },
+  {
     name: 'maestro-first-tap',
-    run: (src) => maestroFirstTaps(src),
+    run: (src) => maestroFirstAfterStart(src, /^\s*-\s+tapOn:.*\$\{/),
     message: 'A Maestro flow that has just started the app waits for the bot or group it made before tapping it: `runFlow: subflows/bot-list.yaml` starts the app and waits for the bot in `output.bot`, or give the tap an `extendedWaitUntil` with a timeout of 60000. The list comes once the app has reached its computer, and a tap alone looks for 17 seconds (docs/guides/test-stack/flaky.md).',
   },
   {
@@ -534,8 +539,8 @@ const maestroShortWaits = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap(
   })
 })
 
-/** A tap on something the flow made (`${…}`) as the first thing after the app was started, with no wait before it. */
-const maestroFirstTaps = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap((file) => {
+/** A command like `wrong` as the first thing after the app was started, with no wait before it. */
+const maestroFirstAfterStart = (src, wrong) => src.list(['apps/maestro/**/*.yaml']).flatMap((file) => {
   let started = false
   return src.read(file).split('\n').flatMap((line, i) => {
     // Another subflow looks at the screen itself; a `runFlow` with its own commands, or a script, doesn't.
@@ -544,7 +549,7 @@ const maestroFirstTaps = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap((
     if (command === 'launchApp') started = true
     if (!started || !command || ['launchApp', 'runFlow', 'runScript', 'evalScript'].includes(command)) return []
     started = false
-    return /^\s*-\s+tapOn:.*\$\{/.test(line) ? [`${file}:${i + 1}:${line.trim()}`] : []
+    return wrong.test(line) ? [`${file}:${i + 1}:${line.trim()}`] : []
   })
 })
 

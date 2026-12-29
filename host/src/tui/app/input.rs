@@ -324,6 +324,7 @@ impl App {
             KeyCode::Char('g') | KeyCode::Home => self.chat_scroll = usize::MAX / 2,
             KeyCode::Char('G') | KeyCode::End => self.chat_scroll = 0,
             KeyCode::Char('>') => self.toggle_steps(),
+            KeyCode::Char('Z') => self.overlays.push(Overlay::Browsers { row: 0, details: None }),
             KeyCode::Char('f') => self.open_workflows(),
             // On a fallback, the chat's own agent again (the key hint says so); else the compact roster.
             KeyCode::Char('b') if !roster_page && self.bot().is_some_and(super::Bot::on_fallback) => {

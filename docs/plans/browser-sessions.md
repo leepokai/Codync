@@ -41,7 +41,7 @@ Find the conversation waiting for a sign-in on another computer, take over its p
 
 ## Boundary today
 
-This extends [A bot's own browser](bot-browser.md), which covers installation, tools and live viewing. The baseline below is dev commit `33b9f4c5f8`. The proposed page doesn't require an upstream feature just because the CLI offers it.
+This extends [A bot's own browser](../features/bot-browser.md), which covers installation, tools and live viewing. The baseline below is dev commit `33b9f4c5f8`. The proposed page doesn't require an upstream feature just because the CLI offers it.
 
 | Capability | In Codync at the baseline | Proposed here |
 |---|---|---|

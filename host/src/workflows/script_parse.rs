@@ -716,6 +716,14 @@ fn agent_request(options: &Expression, interner: &Interner) -> Result<Request> {
         match key {
             "bot" => request.bot = Some(text()?),
             "model" => request.model = Some(text()?),
+            "agentType" => request.agent_type = Some(text()?),
+            "disallowedTools" => {
+                request.disallowed_tools = serde_json::from_value(
+                    literal_json(value, interner)
+                        .ok_or_else(|| anyhow::anyhow!("use literal workflow tool restrictions"))?,
+                )?
+            }
+            "bashCommandClamp" => bail!("this harness cannot enforce bashCommandClamp"),
             "isolation" => request.isolation = Some(text()?),
             "effort" => request.effort = Some(text()?),
             "harness" => {

@@ -331,9 +331,16 @@ fn one_off(options: Option<&JsValue>, context: &mut Context) -> JsResult<super::
             );
         }
         let mut field = |key| Some(object_string(options, key, context)).filter(|s| !s.is_empty());
+        request.agent_type = field("agentType");
         request.isolation = field("isolation");
         request.model = field("model");
         request.effort = field("effort");
+        let denied = object.get(js_string!("disallowedTools"), context)?;
+        if !denied.is_undefined() {
+            request.disallowed_tools = bounded_json(&denied, context)
+                .and_then(|v| serde_json::from_value(v).ok())
+                .ok_or_else(|| JsError::from_opaque(js_string!("invalid workflow tool restrictions").into()))?;
+        }
     }
     Ok(request)
 }

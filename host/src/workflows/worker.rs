@@ -25,6 +25,8 @@ pub(super) fn declared(requests: &[Request], call: &WorkerFresh) -> bool {
             && requests.iter().any(|r| {
                 r.bot.is_none()
                     && r.label.as_ref().is_none_or(|label| label == &call.label)
+                    && r.agent_type == worker.agent_type
+                    && r.disallowed_tools == worker.disallowed_tools
                     && r.isolation == worker.isolation
                     && r.model == worker.model
                     && r.harness == worker.harness
@@ -36,6 +38,8 @@ pub(super) fn declared(requests: &[Request], call: &WorkerFresh) -> bool {
 
 #[derive(Serialize, Deserialize)]
 struct Binding {
+    #[serde(default)]
+    types: String,
     revision: i64,
     file: String,
     starter: String,
@@ -113,6 +117,8 @@ impl Overrides {
             return (
                 Request {
                     isolation: request.isolation.clone(),
+                    agent_type: request.agent_type.clone(),
+                    disallowed_tools: request.disallowed_tools.clone(),
                     harness: Some(harness.clone()),
                     label: request.label.clone(),
                     ..Request::default()
@@ -133,10 +139,13 @@ pub(crate) fn bind(hub: &Hub, id: &str, revision: i64, bot: &str, picks: Option<
     let cfg = executor::starter(&hub.store, bot)?;
     let requests = super::script::requests(summary["script"].as_str().context("missing script")?)?;
     let overrides = Overrides::checked(picks, &requests)?;
+    let file = file(&hub.store, id)?;
+    let types = super::agent_type::read(&cfg, &file, &requests)?;
     let binding = Binding {
+        types: super::agent_type::digest(&types)?,
         overrides,
         revision,
-        file: file(&hub.store, id)?,
+        file,
         starter: bot.to_owned(),
         settings: fingerprint(&cfg)?,
     };
@@ -147,6 +156,8 @@ pub(crate) fn bind(hub: &Hub, id: &str, revision: i64, bot: &str, picks: Option<
 
 #[derive(Serialize, Deserialize)]
 struct Plan {
+    #[serde(default)]
+    types: super::agent_type::Types,
     binding: Binding,
     names: Names,
 }
@@ -166,17 +177,20 @@ pub(super) fn preflight(hub: &Hub, id: &str, summary: &Value) -> Result<Option<S
     let cfg = executor::starter(store, &binding.starter)?;
     ensure!(fingerprint(&cfg)? == binding.settings, "review this workflow's starter again");
     let names = executor::names(store)?;
+    let types = super::agent_type::read(&cfg, &binding.file, &requests)?;
+    ensure!(binding.types == super::agent_type::digest(&types)?, "review changed workflow agent definitions");
     for request in requests.iter().filter(|r| r.bot.is_none()) {
         if request.isolation.is_some() {
             let project = project(&cfg, &binding.file)?;
             ensure!(crate::chat::work::in_repo(project), "choose a git project for the workflow starter");
         }
-        executor::resolve(store, &binding.overrides.apply(request).0, Some(&cfg), &names)?;
+        let chosen = super::agent_type::model(&types, binding.overrides.apply(request).0)?;
+        executor::resolve(store, &chosen, Some(&cfg), &names)?;
     }
-    Ok(Some(serde_json::to_string(&Plan { binding, names })?))
+    Ok(Some(serde_json::to_string(&Plan { binding, names, types })?))
 }
 
-fn project<'a>(cfg: &'a BotConfig, file: &str) -> Result<&'a str> {
+pub(super) fn project<'a>(cfg: &'a BotConfig, file: &str) -> Result<&'a str> {
     let file = std::path::Path::new(file);
     let root = if file.is_absolute() {
         cfg.projects
@@ -208,8 +222,8 @@ fn config(store: &Store, step: &str) -> Result<(BotConfig, Option<String>)> {
             && fingerprint(&starter)? == plan.binding.settings,
         "review this workflow's starter again"
     );
-    let (base, _, _) =
-        executor::resolve(store, &plan.binding.overrides.apply(&request).0, Some(&starter), &plan.names)?;
+    let chosen = super::agent_type::model(&plan.types, plan.binding.overrides.apply(&request).0)?;
+    let (base, _, _) = executor::resolve(store, &chosen, Some(&starter), &plan.names)?;
     let mut cfg = crate::chat::work::as_side(&starter, base, actor(step), now_ms());
     // interface-text-ok: internal name of the hidden actor, never shown in the roster.
     cfg.name = "Workflow".into();
@@ -229,6 +243,24 @@ fn config(store: &Store, step: &str) -> Result<(BotConfig, Option<String>)> {
     let source =
         request.isolation.as_ref().map(|_| project(&starter, &plan.binding.file).map(str::to_owned)).transpose()?;
     Ok((cfg, source))
+}
+
+pub(crate) fn profile(store: &Store, step: &str, bot: &str) -> Result<Option<super::agent_type::Profile>> {
+    if !private(bot) {
+        return Ok(None);
+    }
+    ensure!(actor(step) == bot, "wrong workflow worker");
+    let (plan, request) = store.with_immediate(|tx| {
+        Ok(tx.query_row(
+            "SELECT p.plan,x.request FROM workflow_steps s
+         JOIN workflow_workers x ON x.step_id=s.id JOIN workflow_run_workers p ON p.run_id=s.run_id
+         WHERE s.id=?1 AND s.status='running'",
+            [step],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )?)
+    })?;
+    let plan: Plan = serde_json::from_str(&plan)?;
+    super::agent_type::for_step(&plan.types, serde_json::from_str(&request)?)
 }
 
 pub(super) fn source(store: &Store, step: &str) -> Result<String> {

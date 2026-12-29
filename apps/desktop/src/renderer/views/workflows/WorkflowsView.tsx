@@ -453,6 +453,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
         <div className="workflow-calls">
           {calls.map((step, index) => (
             <VStack key={step.id} gap={4}>
+              {/* eslint-disable-next-line interface/text -- the workflow author's own phase title */}
               {step.phase && step.phase !== calls[index - 1]?.phase ? <Text weight="semibold">{step.phase}</Text> : null}
               <Text>{stepTitle(step, tr)}</Text>
               {step.agents?.length ? <Text tone="secondary">{step.agents.join(' → ')}</Text> : null}

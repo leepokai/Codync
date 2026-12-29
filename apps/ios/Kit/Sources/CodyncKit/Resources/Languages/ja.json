@@ -1494,6 +1494,7 @@
   "This run was deleted": "この実行は削除されました",
   "This step can't run on its own": "このステップは単独では実行できません",
   "This step was deleted": "このステップは削除されました",
+  "Start a new run to retry an optional step": "任意のステップを再試行するには、ワークフローを最初から実行してください",
   "This step is still running": "このステップはまだ実行中です",
   "This script is too long": "このスクリプトは長すぎます",
   "This script is nested too deeply": "このスクリプトはネストが深すぎます",

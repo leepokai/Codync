@@ -8,7 +8,8 @@ struct RootView: View {
     @Environment(AccountStore.self) private var accounts
     @Environment(AccountSession.self) private var account
     @AppStorage("onboardingCompleted") private var onboardingCompleted = false
-    /// Chose to go on without signing in (docs/plans/optional-sign-in.md); signing in or starting over ends it.
+    /// Chose to go on without signing in (docs/architecture/connections/sign-in-and-pairing.md); signing in or starting
+    /// over ends it.
     @AppStorage("withoutAccount") private var withoutAccount = false
     /// The Bots tab's computers left out, its section order and layout, which the Threads tab follows.
     @AppStorage("hiddenComputers") private var hiddenComputers = ""

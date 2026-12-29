@@ -24,15 +24,11 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
 const DATED_RECORD = /-\d{4}-\d{2}-\d{2}\.md$/
 /** The plans still in their old shape: the pull requests that convert them empty this, and the last one deletes it. */
 const NOT_CONVERTED = new Set([
-  '2026-10-22-ui-and-device-access', 'agent-auto-routing', 'agent-sessions', 'android-app', 'bot-browser',
-  'bot-messaging-limits', 'bots-projects-threads', 'callkit', 'cloud-agent-infra', 'cloud-assistant-addresses',
-  'codync-cloud', 'codync-cloud-boat-trial', 'codync-cloud-providers', 'codync-cloud-updates',
-  'codync-network-next', 'codync-sandbox', 'codync-sandbox-upstream', 'cold-rebase', 'computer-use-split',
-  'error-tracking-detail', 'event-box', 'external-sandbox', 'harness-memory', 'host-handoff-state',
-  'idle-and-prompt-cache', 'network-request-trust', 'optional-sign-in', 'personal-agent-experience', 'plan-threads',
-  'remote-computers-and-groups', 'require-sign-in', 'review-and-ci-flow', 'review-retro-2026-12-27',
-  'roster-sections', 'superagent-lessons', 'thread-lifecycle-and-mailbox', 'threads-for-teams', 'trust-domains',
-  'unified-conversations', 'voice-architecture', 'voice-call-transcripts', 'web-client', 'windows-remote-screen',
+  'agent-sessions', 'bot-browser', 'bots-projects-threads', 'callkit', 'codync-cloud-boat-trial',
+  'codync-cloud-providers', 'codync-cloud-updates', 'cold-rebase', 'error-tracking-detail', 'event-box',
+  'harness-memory', 'plan-threads', 'remote-computers-and-groups', 'require-sign-in', 'roster-sections',
+  'superagent-lessons', 'thread-lifecycle-and-mailbox', 'threads-for-teams', 'trust-domains', 'voice-architecture',
+  'voice-call-transcripts',
 ])
 const [INDEX_START, INDEX_END] = ['<!-- plans: written by node tools/docs-plans.mjs --index -->', '<!-- /plans -->']
 

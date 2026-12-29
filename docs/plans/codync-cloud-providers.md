@@ -121,7 +121,7 @@ number to beat: measure our own image before choosing it.
 
 ## InstaBox as the second BYOC provider (built 2026-11-08)
 
-Built on `feat/cloud-boat` ([plan](codync-cloud.md#more-than-one-provider)), checked against the live API with the
+Built on `feat/cloud-boat` ([plan](../features/codync-cloud/providers.md)), checked against the live API with the
 owner's free personal workspace: REST with `X-API-Key: ibk_…` or `Authorization: Bearer ibk_…`, create/get/suspend/
 start/stop/delete, named snapshots (never needed: a stopped or paused machine keeps its disks until deleted), exec,
 and a per-machine cost endpoint (`GET /v1/machines/{id}/usage`). What it took:

@@ -53,8 +53,7 @@ pub async fn on_start(hub: Arc<Hub>) {
 /// Keeps this process's memory from its agents, which run as the same user: not dumpable, a process of the same user
 /// can't attach to it or read `/proc/<pid>/mem`, whatever the kernel's Yama setting (some providers' kernels have none).
 /// It holds a secret only on its way to the keeper. This guards the running process only: an agent can still change
-/// what runs as the host next (docs/plans/codync-cloud.md, "Agents and the host's secrets"). Agents start dumpable again
-/// (`exec`).
+/// what runs as the host next. Agents start dumpable again (`exec`).
 fn shield() {
     #[cfg(target_os = "linux")]
     {

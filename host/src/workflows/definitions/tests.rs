@@ -561,3 +561,29 @@ fn project_sources_cannot_follow_a_link_or_escape_a_registered_project() {
     }
     assert_eq!(super::project::list(&db).unwrap()["files"], serde_json::json!([]));
 }
+
+#[test]
+fn a_branch_switch_revokes_project_approval_even_with_identical_javascript() {
+    if crate::git::blocking_program().is_none() {
+        return;
+    }
+    let home = Home::new();
+    let db = home.open();
+    let project = Home::new();
+    let root = register_project(&db, &project);
+    let dir = project.0.join(".claude/workflows");
+    fs::create_dir_all(&dir).unwrap();
+    assert!(crate::git::blocking_command(&project.0).args(["init", "-q", "-b", "first"]).status().unwrap().success());
+    fs::write(dir.join("task.js"), "export const meta = {name:'Test'}\nreturn 1").unwrap();
+    let preview = super::project::review(&db, &root, "task.js", None).unwrap();
+    let row = super::project::review(&db, &root, "task.js", Some(preview["digest"].as_str().unwrap())).unwrap();
+    let id = row["id"].as_str().unwrap();
+    assert!(
+        crate::git::blocking_command(&project.0)
+            .args(["symbolic-ref", "HEAD", "refs/heads/other"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(store::load(&db, id).is_err());
+}

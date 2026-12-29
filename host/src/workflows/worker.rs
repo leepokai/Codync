@@ -1,5 +1,6 @@
 //! A local starter grants one script the use of a configured agent. A run
 //! pins the choice, not a second copy of its credentials or executable.
+use super::composition;
 use super::executor::{self, Harness, Names, Request};
 use super::script_child::WorkerFresh;
 use crate::hub::Hub;
@@ -38,6 +39,10 @@ pub(super) fn declared(requests: &[Request], call: &WorkerFresh) -> bool {
 
 #[derive(Serialize, Deserialize)]
 struct Binding {
+    #[serde(default)]
+    branch: String,
+    #[serde(default)]
+    children: String,
     #[serde(default)]
     types: String,
     revision: i64,
@@ -137,11 +142,15 @@ pub(crate) fn bind(hub: &Hub, id: &str, revision: i64, bot: &str, picks: Option<
     let owner = super::store::owner(&hub.store, id)?;
     ensure!(owner.as_deref().is_none_or(|s| s == bot), "Name your own bot in agent()");
     let cfg = executor::starter(&hub.store, bot)?;
-    let requests = super::script::requests(summary["script"].as_str().context("missing script")?)?;
-    let overrides = Overrides::checked(picks, &requests)?;
+    let src = summary["script"].as_str().context("missing script")?;
     let file = file(&hub.store, id)?;
+    let children = composition::resolve(&hub.store, id, &cfg, &file, src)?;
+    let requests = composition::requests(src, &children)?;
+    let overrides = Overrides::checked(picks, &requests)?;
     let types = super::agent_type::read(&cfg, &file, &requests)?;
     let binding = Binding {
+        branch: composition::branch(&file)?,
+        children: composition::fingerprint(&children)?,
         types: super::agent_type::digest(&types)?,
         overrides,
         revision,
@@ -157,14 +166,16 @@ pub(crate) fn bind(hub: &Hub, id: &str, revision: i64, bot: &str, picks: Option<
 #[derive(Serialize, Deserialize)]
 struct Plan {
     #[serde(default)]
+    children: composition::Children,
+    #[serde(default)]
     types: super::agent_type::Types,
     binding: Binding,
     names: Names,
 }
 
 pub(super) fn preflight(hub: &Hub, id: &str, summary: &Value) -> Result<Option<String>> {
-    let requests = super::script::requests(summary["script"].as_str().context("missing script")?)?;
-    if requests.iter().all(|r| r.bot.is_some()) {
+    let src = summary["script"].as_str().context("missing script")?;
+    if super::script::children(src)?.is_empty() && super::script::requests(src)?.iter().all(|r| r.bot.is_some()) {
         return Ok(None);
     }
     let store = &hub.store;
@@ -176,6 +187,21 @@ pub(super) fn preflight(hub: &Hub, id: &str, summary: &Value) -> Result<Option<S
     );
     let cfg = executor::starter(store, &binding.starter)?;
     ensure!(fingerprint(&cfg)? == binding.settings, "review this workflow's starter again");
+    ensure!(binding.branch == composition::branch(&binding.file)?, "review the workflow branch again");
+    let children = composition::resolve(store, id, &cfg, &binding.file, src).and_then(|children| {
+        ensure!(binding.children == composition::fingerprint(&children)?, "review changed nested workflows");
+        Ok(children)
+    });
+    if !binding.children.is_empty() {
+        let outcome = if children.is_ok() { "ready" } else { "refused" };
+        crate::analytics::capture(
+            hub,
+            crate::analytics::Event::WorkflowComposition,
+            serde_json::Map::from_iter([("outcome".to_owned(), outcome.into())]),
+        );
+    }
+    let children = children?;
+    let requests = composition::requests(src, &children)?;
     let names = executor::names(store)?;
     let types = super::agent_type::read(&cfg, &binding.file, &requests)?;
     ensure!(binding.types == super::agent_type::digest(&types)?, "review changed workflow agent definitions");
@@ -187,7 +213,18 @@ pub(super) fn preflight(hub: &Hub, id: &str, summary: &Value) -> Result<Option<S
         let chosen = super::agent_type::model(&types, binding.overrides.apply(request).0)?;
         executor::resolve(store, &chosen, Some(&cfg), &names)?;
     }
-    Ok(Some(serde_json::to_string(&Plan { types, binding, names })?))
+    Ok(Some(serde_json::to_string(&Plan { children, types, binding, names })?))
+}
+
+pub(super) fn children(store: &Store, run: &str) -> Result<composition::Children> {
+    use rusqlite::OptionalExtension as _;
+    let raw: Option<String> = store.with_immediate(|tx| {
+        Ok(tx.query_row("SELECT plan FROM workflow_run_workers WHERE run_id=?1", [run], |r| r.get(0)).optional()?)
+    })?;
+    Ok(match raw {
+        Some(raw) => serde_json::from_str::<Plan>(&raw)?.children,
+        None => composition::Children::new(),
+    })
 }
 
 pub(super) fn project<'a>(cfg: &'a BotConfig, file: &str) -> Result<&'a str> {

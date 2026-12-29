@@ -18,7 +18,7 @@ use boa_ast::{ModuleItem, StatementListItem};
 use boa_interner::{Interner, Sym};
 use boa_parser::{Parser, Source};
 use serde_json::{Map, Value, json};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub struct Meta {
     pub name: String,
@@ -34,6 +34,7 @@ pub struct Checked {
     pub meta: Meta,
     pub kind: Kind,
     pub agents: Vec<Request>,
+    pub children: BTreeSet<String>,
 }
 
 const PARAMS: [&str; 9] = ["budget", "agent", "parallel", "pipeline", "phase", "log", "args", "approval", "output"];
@@ -133,7 +134,14 @@ fn parse_checked(script: &str) -> Result<Checked> {
     if module.items().items().len() != 2 {
         bail!("This script couldn't be read");
     }
-    let mut forbidden = Forbid { interner: &interner, declared: HashSet::new(), agents: Vec::new(), calls: 0 };
+    let mut forbidden = Forbid {
+        interner: &interner,
+        declared: HashSet::new(),
+        agents: Vec::new(),
+        calls: 0,
+        children: BTreeSet::new(),
+        constants: HashMap::new(),
+    };
     forbidden.module(&module)?;
     for (_, schema) in &forbidden.agents {
         if let Some(schema) = schema {
@@ -145,9 +153,9 @@ fn parse_checked(script: &str) -> Result<Checked> {
     let drawn = draw::steps(body, &interner, &node_comments(script));
     // A call it leaves out, such as one in what the script returns, keeps the script as it is written.
     let whole = drawn.filter(|steps| draw::calls(steps) == forbidden.calls);
-    let kind = whole.map_or(Kind::Dynamic, Kind::Static);
+    let kind = whole.filter(|_| forbidden.children.is_empty()).map_or(Kind::Dynamic, Kind::Static);
     let agents = forbidden.agents.into_iter().map(|(bot, _)| bot).collect();
-    Ok(Checked { meta, kind, agents })
+    Ok(Checked { meta, kind, agents, children: forbidden.children })
 }
 
 /// Bracket depth outside strings and comments. The recursive parser never sees a deeper tree.
@@ -233,6 +241,8 @@ struct Forbid<'a> {
     interner: &'a Interner,
     declared: HashSet<String>,
     agents: Vec<(Request, Option<Value>)>,
+    children: BTreeSet<String>,
+    constants: HashMap<Sym, Expression>,
     /// How many calls it makes of what the host provides.
     calls: usize,
 }
@@ -298,6 +308,15 @@ impl Forbid<'_> {
                 StatementListItem::Statement(statement) => self.stmt(statement)?,
                 StatementListItem::Declaration(declaration) => {
                     let Declaration::Lexical(lex) = declaration.as_ref() else { return Err(unavailable("Function")) };
+                    if let LexicalDeclaration::Const(vars) = lex {
+                        for v in vars.as_ref() {
+                            if let (Binding::Identifier(name), Some(init)) = (v.binding(), v.init())
+                                && matches!(init, Expression::Literal(_) | Expression::ObjectLiteral(_))
+                            {
+                                self.constants.insert(name.sym(), init.clone());
+                            }
+                        }
+                    }
                     self.variables(lex.variable_list())?;
                 }
             }
@@ -514,18 +533,28 @@ impl Forbid<'_> {
                 self.calls += 1;
             }
             if name == "agent" {
-                let agent = match call.args() {
-                    [_] => (Request::default(), None),
-                    [_, options] => (agent_request(options, self.interner)?, object_schema(options, self.interner)),
+                match call.args() {
+                    [_] => self.agents.push((Request::default(), None)),
+                    [_, options] => {
+                        let variants = variants(options, &self.constants, self.interner)?;
+                        for variant in variants {
+                            let request = agent_request(&variant, self.interner)?;
+                            self.agents.push((request, object_schema(&variant, self.interner)));
+                        }
+                    }
                     _ => bail!("use agent(prompt, options)"),
-                };
-                self.agents.push(agent);
+                }
             }
             if name == "workflow" {
-                return Err(unavailable(&name));
+                self.children.insert(child(call.args(), self.interner)?);
+                self.calls += 1;
+                if self.children.len() > 16 {
+                    bail!("too many nested workflows")
+                }
             }
         }
-        if !matches!(call.function(), Expression::Identifier(id) if self.text(id.sym()) == "agent") {
+        if !matches!(call.function(),Expression::Identifier(id) if matches!(self.text(id.sym()).as_str(),"agent"|"workflow"))
+        {
             self.expr(call.function())?;
         }
         for arg in call.args() {
@@ -784,4 +813,117 @@ pub(super) fn literal_json(expr: &Expression, interner: &Interner) -> Option<Val
 
 fn validate_schema(value: &Value) -> Result<()> {
     crate::workflows::script_run::validator(value).map(drop)
+}
+
+fn child(args: &[Expression], interner: &Interner) -> Result<String> {
+    let [first, ..] = args else { bail!("use workflow(name, args)") };
+    if args.len() > 2 {
+        bail!("use workflow(name, args)")
+    }
+    if let Some(name) = string_lit(first, interner)
+        && !name.trim().is_empty()
+        && !name.contains(['/', '\\'])
+        && name.len() <= 160
+    {
+        return Ok(name);
+    }
+    if let Expression::ObjectLiteral(obj) = first
+        && let [PropertyDefinition::Property(key, path)] = obj.properties()
+        && key_text(key, interner) == Some("scriptPath")
+        && let Some(file) = string_lit(path, interner)
+        && let Some(base) = file.strip_prefix(".claude/workflows/")
+        && !base.contains(['/', '\\'])
+        && base.ends_with(".js")
+    {
+        return Ok(file);
+    }
+    bail!("use a literal workflow name or project scriptPath")
+}
+
+/// Resolve only known argument shapes. The runtime checks each actual call against
+/// the declared choices before asking a worker to open a session.
+fn variants(
+    options: &Expression,
+    constants: &HashMap<Sym, Expression>,
+    interner: &Interner,
+) -> Result<Vec<Expression>> {
+    use boa_ast::Spanned as _;
+    let Expression::ObjectLiteral(object) = options else { bail!("use literal workflow options") };
+    let mut choices = vec![Vec::new()];
+    let mut spread = false;
+    for property in object.properties() {
+        if let PropertyDefinition::SpreadObject(value) = property {
+            if spread {
+                bail!("use a single workflow options spread")
+            }
+            spread = true;
+            let value = if let Expression::Parenthesized(p) = value { p.expression() } else { value };
+            let branches = match value {
+                Expression::Conditional(c) => vec![c.if_true(), c.if_false()],
+                Expression::Identifier(id) => {
+                    vec![constants.get(&id.sym()).ok_or_else(|| anyhow::anyhow!("use literal workflow options"))?]
+                }
+                _ => bail!("use literal workflow options"),
+            };
+            let base = choices.pop().unwrap_or_default();
+            for branch in branches {
+                let Expression::ObjectLiteral(obj) = branch else { bail!("use literal workflow options") };
+                let mut fields = base.clone();
+                for field in obj.properties() {
+                    let PropertyDefinition::Property(k, _) = field else { bail!("use literal workflow options") };
+                    if !matches!(key_text(k, interner), Some("model" | "effort" | "phase" | "schema" | "label")) {
+                        bail!("declare workflow permissions directly");
+                    }
+                    fields.push(field.clone());
+                }
+                choices.push(fields);
+            }
+        } else {
+            for choice in &mut choices {
+                choice.push(property.clone());
+            }
+        }
+    }
+    Ok(choices
+        .into_iter()
+        .map(|mut props| {
+            for p in &mut props {
+                if let PropertyDefinition::Property(key, value) = p
+                    && key_text(key, interner) == Some("model")
+                    && let Expression::Identifier(id) = value
+                    && let Some(Expression::Literal(lit)) = constants.get(&id.sym())
+                {
+                    *value = Expression::Literal(lit.clone());
+                }
+            }
+            Expression::ObjectLiteral(ObjectLiteral::new(props, object.span()))
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod project_scripts {
+    #[test]
+    fn the_project_workflows_declare_their_agents_and_children() {
+        for (name, script, nested) in [
+            ("after-code-change", include_str!("../../../.claude/workflows/after-code-change.js"), false),
+            ("release-pr", include_str!("../../../.claude/workflows/release-pr.js"), true),
+            ("review-issue-pr", include_str!("../../../.claude/workflows/review-issue-pr.js"), true),
+        ] {
+            let checked = super::inspect(script).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(!checked.agents.is_empty());
+            assert_eq!(checked.children.contains("after-code-change"), nested, "{name}");
+            let body = super::super::format::parts(script).unwrap().1;
+            let source = crate::workflows::composition::wrap(body, &std::collections::BTreeMap::new()).unwrap();
+            let mut engine = crate::workflows::script_run::Engine::start(
+                &source,
+                r#"{"items":[{"kind":"issue","number":42}],"change":"fixture"}"#,
+                None,
+            )
+            .unwrap();
+            let opening = engine.slice(vec![]).unwrap();
+            assert_eq!(opening.fatal, None, "{name}");
+            assert!(opening.fresh.iter().any(|x| x.kind == "agent"), "{name}: {:?}", opening.output);
+        }
+    }
 }

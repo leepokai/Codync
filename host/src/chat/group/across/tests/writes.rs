@@ -126,6 +126,29 @@ async fn while_the_laptop_is_away_it_waits_on_the_desk_and_can_be_taken_back() {
     two.ends().await;
 }
 
+/// Also on a page the laptop answers: one that waits is the newest, one it refused stands where it was.
+#[tokio::test]
+async fn what_has_yet_to_reach_the_laptop_keeps_its_place_among_the_messages() {
+    let two = Two::allowed().await;
+    let row = two.reading().await;
+    let cfg = reading::row(&two.desk, &row).unwrap().0;
+    let says = |text: &str| {
+        two.laptop
+            .add_entry(&Lane::main(&two.group), EntryKind::User, 1, &json!({"text": text, "final": true}))
+            .unwrap()
+    };
+    let old = says("old");
+    let refused = json!({"text": "refused", "status": "failed", "waitsFor": "laptop", "after": old.seq});
+    two.desk.add_entry(&Lane::main(&row), EntryKind::User, 1, &refused).unwrap();
+    says("new");
+    let waits = json!({"text": "waits", "status": "queued", "waitsFor": "laptop"});
+    two.desk.add_entry(&Lane::main(&row), EntryKind::User, 1, &waits).unwrap();
+    let page = reading::history(&two.desk, &cfg, i64::MAX, 2).await.unwrap();
+    let texts: Vec<&Value> = page.iter().map(|e| &e["data"]["text"]).collect();
+    assert_eq!(texts, ["old", "refused", "new", "waits"]);
+    two.ends().await;
+}
+
 #[tokio::test]
 async fn a_bot_of_the_desk_writes_only_as_itself_and_where_it_was_let_in() {
     let two = Two::allowed().await;

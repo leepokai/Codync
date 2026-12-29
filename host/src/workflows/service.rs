@@ -18,9 +18,12 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 pub struct Workflows {
+    pub(super) children: super::script_live::Pool,
     gate: Mutex<()>,
     /// Runs whose script replay is in progress. A second replay waits, then runs.
     replaying: Mutex<HashSet<String>>,
+    // Dispatch can fail while the run holds both its replay claim and the service gate.
+    pub(super) dispatch_failures: Mutex<HashSet<String>>,
     hooks: watch::Sender<u64>,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
@@ -28,8 +31,10 @@ pub struct Workflows {
 impl Default for Workflows {
     fn default() -> Self {
         Self {
+            children: super::script_live::Pool::default(),
             gate: Mutex::new(()),
             replaying: Mutex::new(HashSet::new()),
+            dispatch_failures: Mutex::new(HashSet::new()),
             hooks: watch::channel(0).0,
             task: Mutex::new(None),
         }
@@ -82,6 +87,9 @@ impl Workflows {
             let props = serde_json::Map::from_iter([("outcome".to_owned(), outcome.into())]);
             crate::analytics::capture(hub, crate::analytics::Event::WorkflowFileCreated, props);
         }
+        if script.is_some() {
+            count_script(hub, created.as_ref().map(|_| "created"));
+        }
         let id = created.inspect_err(|error| count_refusal(hub, script, error))?;
         self.changed();
         emit(hub, "graph", &id, &json!({}));
@@ -117,6 +125,16 @@ impl Workflows {
     ) -> Result<Value> {
         let _gate = self.gate.locked();
         let saved = store::save_script(&hub.store, id, base, script, triggers);
+        if script.is_some() {
+            count_script(
+                hub,
+                saved.as_ref().map(|saved| match saved {
+                    Saved::Ok { .. } => "saved",
+                    Saved::Conflict => "conflict",
+                    Saved::Unchanged { .. } => "unchanged",
+                }),
+            );
+        }
         match saved.inspect_err(|error| count_refusal(hub, script, error))? {
             Saved::Conflict => {
                 Ok(json!({"ok": false, "conflict": true, "workflow": detail(hub, id, false)?["workflow"]}))
@@ -181,8 +199,8 @@ impl Workflows {
 
     pub fn remove(&self, hub: &Hub, id: &str) -> Result<Value> {
         let _gate = self.gate.locked();
-        if let Some(run_id) = run::open_run(&hub.store, id)? {
-            let _ = stop_locked(hub, &run_id);
+        while let Some(run_id) = run::open_run(&hub.store, id)? {
+            stop_locked(hub, &run_id)?;
         }
         store::remove(&hub.store, id)?;
         self.changed();
@@ -309,6 +327,7 @@ impl Workflows {
 }
 
 fn stop_locked(hub: &Hub, run_id: &str) -> Result<()> {
+    hub.workflows.children.forget(run_id);
     let workflow: Option<String> = hub.store.with_immediate(|tx| {
         tx.execute("UPDATE workflow_runs SET status = 'stopping', updated_at = ?2 WHERE id = ?1 AND status IN ('running','approval')", params![run_id, now_ms()])?;
         tx.query_row("SELECT workflow_id FROM workflow_runs WHERE id = ?1", [run_id], |r| r.get(0)).optional().map_err(anyhow::Error::from)
@@ -339,6 +358,10 @@ pub fn start(hub: &Arc<Hub>) {
         }
         loop {
             tick.tick().await;
+            running.workflows.children.expire();
+            if let Err(error) = super::script_journal::wake_runs(&running) {
+                tracing::warn!(error = format!("{error:#}"), "workflow recovery");
+            }
             if let Err(error) = schedule::tick(&running) {
                 tracing::warn!(error = format!("{error:#}"), "workflow schedule");
             }
@@ -490,6 +513,16 @@ fn summary(hub: &Hub, id: &str) -> Result<Value> {
     })
 }
 
+fn count_script(hub: &Hub, result: Result<&'static str, &anyhow::Error>) {
+    let outcome = match result {
+        Ok(outcome) => outcome,
+        Err(error) if error.is::<std::io::Error>() => "io",
+        Err(_) => "refused",
+    };
+    let props = serde_json::Map::from_iter([("outcome".to_owned(), outcome.into())]);
+    crate::analytics::capture(hub, crate::analytics::Event::WorkflowScriptSubmitted, props);
+}
+
 /// Counts a script the host didn't take, by the kind of its problem only.
 pub(super) fn count_refusal(hub: &Hub, script: Option<&str>, error: &anyhow::Error) {
     if script.is_some() {
@@ -546,6 +579,18 @@ pub fn restore(workflows: &Workflows, hub: &Hub, id: &str, version: &str) -> Res
 
 /// Starts a run by hand (the app, a tool, a team).
 pub fn start_run(hub: &Hub, id: &str, request: &str, from: Option<&str>, input: &str) -> Result<Value> {
+    start_with(hub, id, request, from, run::Input::Text(input))
+}
+
+pub fn start_request(hub: &Hub, id: &str, request: &str, from: Option<&str>, params: &Value) -> Result<Value> {
+    let input = match params.get("args") {
+        Some(value) => run::Input::Args(value),
+        None => run::Input::Text(params["input"].as_str().unwrap_or("")),
+    };
+    start_with(hub, id, request, from, input)
+}
+
+fn start_with(hub: &Hub, id: &str, request: &str, from: Option<&str>, input: run::Input<'_>) -> Result<Value> {
     // `run::start` takes the gate itself and drops it before a script replay.
     let detail = run::start(hub, id, request, from, super::model::RunSource::Manual, input, None)?;
     emit_run(hub, id, detail["run"]["id"].as_str().unwrap_or(""));
@@ -590,6 +635,12 @@ mod tests {
             save(3, &without).unwrap();
             save(4, &dynamic).unwrap();
         });
+        let outcomes: Vec<_> = sent
+            .iter()
+            .filter(|e| e["event"] == "workflow_script_submitted")
+            .map(|e| e["properties"]["outcome"].as_str().unwrap())
+            .collect();
+        assert_eq!(outcomes, ["created", "refused", "refused", "refused", "saved", "saved", "saved", "saved"]);
         let failed = sent.iter().filter(|e| e["event"] == "workflow_script_save_failed");
         let problems: Vec<_> = failed.map(|e| e["properties"]["problem"].as_str().unwrap_or("")).collect();
         assert_eq!(problems, ["limit", "other", "unavailable", "condition_left_canvas", "left_canvas"]);
@@ -625,7 +676,7 @@ mod tests {
                     r#"  // @node m
   const step1 = "Be brief."
   // @node a
-  const step2 = await agent("a", "Input 1:\n" + args.input + "\n\n" + "Input 2:\n" + step1, { label: "Do it." })
+  const step2 = await agent("Input 1:\n" + args.input + "\n\n" + "Input 2:\n" + step1, { bot: "a", required: true, label: "Do it." })
   // @node p
   await approval("Ship?")
   // @node o
@@ -652,7 +703,10 @@ mod tests {
                     r#"const p = "Be brief."; if (match(p, "ship")) { await output({ target: "notify", text: p }); }"#,
                 ),
                 // 2.64 left the returned call off the canvas.
-                ("m>o", r#"const p = "Be brief."; await output({ target: "notify", text: p }); return agent("a", p);"#),
+                (
+                    "m>o",
+                    r#"const p = "Be brief."; await output({ target: "notify", text: p }); return agent(p, { bot: "a", required: true });"#,
+                ),
             ] {
                 let id = stored_with(hub, &canvas(written), own);
                 assert_eq!(shown(hub, &id), body(own));

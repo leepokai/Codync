@@ -18,6 +18,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import com.codync.android.design.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +36,10 @@ import kotlinx.serialization.json.*
             Modifier.plainButton { watching = true }.padding(Space.s8), style = Type.caption, maxLines = 1)
     }
     if (watching) Dialog({ watching = false }, DialogProperties(usePlatformDefaultWidth = false)) {
-        BrowserView(botId, store) { watching = false }
+        val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+        if (lifecycle.isAtLeast(Lifecycle.State.RESUMED)) {
+            key(botId) { BrowserView(botId, store) { watching = false } }
+        }
     }
 }
 
@@ -41,18 +47,18 @@ private fun JsonObject.word(name: String) = get(name)?.jsonPrimitive?.contentOrN
 
 @Composable private fun BrowserView(botId: String, store: AppStore, close: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val channel = store.channel ?: return
     var image by remember { mutableStateOf<ImageBitmap?>(null) }
     var frame by remember { mutableStateOf<JsonObject?>(null) }
     var failed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     val mine = frame?.word("control") == "user" && !failed && !busy
-    LaunchedEffect(botId, attempt) {
+    LaunchedEffect(botId, channel, attempt) {
         try {
-            val link = store.ready()
             var after = 0L
             while (true) {
-                val next = link.call("browserFrame", buildJsonObject { put("botId", botId); put("after", after) }).jsonObject
+                val next = channel.call("browserFrame", buildJsonObject { put("botId", botId); put("after", after) }).jsonObject
                 if (next.word("open") != "true") { close(); break }
                 after = next.getValue("number").jsonPrimitive.long
                 next["picture"]?.jsonObject?.word("jpeg")?.let { jpeg ->
@@ -70,7 +76,7 @@ private fun JsonObject.word(name: String) = get(name)?.jsonPrimitive?.contentOrN
         busy = inputs.isEmpty()
         scope.launch {
             try {
-                store.ready().call(method, buildJsonObject {
+                channel.call(method, buildJsonObject {
                     put("botId", botId)
                     if (inputs.isNotEmpty()) put("inputs", JsonArray(inputs))
                     if (method == "browserControl") put("take", !mine)

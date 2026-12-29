@@ -52,9 +52,10 @@ pub use mode_switch::{MidTurn, ModeApplied, mode_applied_now, mode_switched_in_t
 pub use observe::{answered, failed, observe_call};
 pub use refused::{Refused, category};
 pub use remote_work::{
-    GrantRefused, GroupMember, GroupRead, GroupTurned, group_remote_member, group_remote_read, group_remote_turn,
-    group_remote_turn_served, remote_call, remote_call_served, remote_copy_held, remote_folder_used,
-    remote_folders_dropped, remote_grant_changed, remote_grant_refused, remote_path_mixed, remote_sandbox_changed,
+    GrantRefused, GroupMember, GroupPost, GroupRead, GroupTurned, group_remote_member, group_remote_post,
+    group_remote_read, group_remote_turn, group_remote_turn_served, remote_call, remote_call_served, remote_copy_held,
+    remote_folder_used, remote_folders_dropped, remote_grant_changed, remote_grant_refused, remote_path_mixed,
+    remote_sandbox_changed,
 };
 pub use reported::track;
 pub use sandbox::{

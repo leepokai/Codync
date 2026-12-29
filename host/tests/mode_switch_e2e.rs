@@ -121,6 +121,100 @@ async fn an_agent_nobody_checked_isnt_asked_to_switch_until_the_next_turn() {
     assert!(host.requests(&bot, "session/set_mode").iter().all(|r| r["inTurn"] == false));
 }
 
+/// A Codex bot on Codync's own adapter, whose `app-server` is `script`.
+async fn codex_bot(host: &Host, script: &str) -> String {
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(script);
+    let codex = codync_agent::shell::python_bin(&script, &host.home);
+    let words = [common::host_binary(), "agent-native".into(), "codex".into(), codex.into()];
+    let command = words.map(|word| codync_agent::shell::quote(&word.to_string_lossy())).join(" ");
+    let bot = json!({"name": "Mika", "backend": "codex", "command": command, "connectors": [], "notify": false});
+    host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned()
+}
+
+/// Codex takes Auto review at once. Default waits until the turn ended, however far that goes on: Codex never says that
+/// nothing of it is reviewed for the user any more, so the bot shows the freer one.
+#[tokio::test]
+async fn codexs_running_turn_takes_auto_review_at_once_and_default_waits_for_its_end() {
+    if python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = codex_bot(&host, "crates/agent/tests/fixtures/codex_shell.py").await;
+    let pick = async |mode| host.call("updateBot", json!({"id": bot, "mode": mode})).await;
+    let tools = async || entries(&host, &bot).await.iter().filter(|e| e["kind"] == "tool").count();
+    let say = async |text| {
+        let sent = host.call("send", json!({"botId": bot, "text": text})).await;
+        host.call("steer", json!({"botId": bot, "entryId": sent["entry"]["id"]})).await;
+    };
+    pick("workspace").await;
+    host.call("send", json!({"botId": bot, "text": "start build\nhang"})).await;
+    eventually("the turn runs", SOON, async || tools().await == 1).await;
+
+    pick("auto").await;
+    shows(&host, &bot, "auto", false).await;
+    pick("workspace").await;
+    shows(&host, &bot, "auto", true).await;
+    say("start test").await;
+    eventually("the turn went on", SOON, async || tools().await == 2).await;
+    shows(&host, &bot, "auto", true).await;
+    // Another sandbox: only a new turn takes it.
+    pick("agent-full-access").await;
+    shows(&host, &bot, "auto", true).await;
+    host.call("applyModeNow", json!({"botId": bot})).await;
+    // What joined the turn without a word from Codex may go out again: only how the last turn ends is certain.
+    assert_eq!(replies(&host, &bot).await.last().map(String::as_str), Some("ok"));
+    shows(&host, &bot, "agent-full-access", false).await;
+}
+
+/// Auto review picked back while Default waited: Codex, whose next step takes Default, hears of it.
+#[tokio::test]
+async fn auto_review_picked_back_while_default_waits_is_told_to_codex() {
+    if python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = codex_bot(&host, "crates/agent/tests/fixtures/codex_shell.py").await;
+    let pick = async |mode| host.call("updateBot", json!({"id": bot, "mode": mode})).await;
+    pick("workspace").await;
+    host.call("send", json!({"botId": bot, "text": "start build\nhang"})).await;
+    eventually("the turn runs", SOON, async || entries(&host, &bot).await.iter().any(|e| e["kind"] == "tool")).await;
+
+    pick("auto").await;
+    pick("workspace").await;
+    shows(&host, &bot, "auto", true).await;
+    pick("auto").await;
+    shows(&host, &bot, "auto", false).await;
+    let reviewers = host.log(&bot, "reviewers.jsonl");
+    let reviewers: Vec<_> = reviewers.iter().map(|r| &r["approvalsReviewer"]).collect();
+    assert_eq!(reviewers, ["auto_review", "user", "auto_review"], "Codex reviews for the user again");
+}
+
+/// A card Codex opened in Default is the user's to answer, also once the turn is in Auto review.
+#[tokio::test]
+async fn a_card_codex_opened_stays_when_its_running_turn_takes_auto_review() {
+    if python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = codex_bot(&host, "tests/fixtures/fake_codex.py").await;
+    host.call("updateBot", json!({"id": bot, "mode": "workspace"})).await;
+    host.call("send", json!({"botId": bot, "text": "approve two"})).await;
+    let card = async || entries(&host, &bot).await.into_iter().find(|e| e["kind"] == "permission").unwrap_or_default();
+    eventually("Codex asks", SOON, async || card().await["data"]["status"] == "pending").await;
+
+    host.call("updateBot", json!({"id": bot, "mode": "auto"})).await;
+    shows(&host, &bot, "auto", false).await;
+    let open = card().await;
+    assert_eq!(open["data"]["status"], "pending");
+    let answers =
+        || host.log(&bot, "requests.jsonl").into_iter().filter(|r| !r["answer"].is_null()).collect::<Vec<_>>();
+    assert_eq!(answers(), Vec::<Value>::new(), "nothing answered Codex for the user");
+
+    host.call("respondPermission", json!({"entryId": open["id"], "optionId": "allow-once"})).await;
+    eventually("the turn ended", SOON, async || idle(&host, &bot).await).await;
+    assert_eq!(answers().iter().map(|r| &r["answer"]["action"]).collect::<Vec<_>>(), ["accept"]);
+}
+
 /// Cline answers a switch and goes on as its session began, in later turns too: only a new session works in another.
 #[tokio::test]
 async fn an_agent_that_fixes_the_mode_at_the_first_turn_goes_on_in_a_new_session() {

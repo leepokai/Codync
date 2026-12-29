@@ -30,6 +30,7 @@ import { OpenBeside, panelOpener } from './panel-opener'
 import { panelKind } from './panel-views'
 import { ChatLog } from './ChatLog'
 import { BackgroundCapsule } from './BackgroundCapsule'
+import { BrowserCapsule } from '../browser/BrowserCapsule'
 import { AgentBubble, ChatRow, TimeSeparator } from './ChatRows'
 import { Composer } from './Composer'
 import { PanelBarButtons } from './PanelBarButtons'
@@ -242,6 +243,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
         composer={artifactId ? null : (
           <>
             <BackgroundCapsule task={task} />
+            <BrowserCapsule id={threadId} name={bot.name} />
             {task.talk ? (
               <Composer
                 botId={bot.id}

@@ -90,6 +90,7 @@ import androidx.compose.ui.semantics.semantics
             notifyRow(state, draft, change)
             if (!inDetails) { computerUseRow(state, draft, change); browserRow(state, store, draft, change) }
             manageTeamRow(state, draft, change); reachRows(state, draft, change)
+            agentMcpRow(draft, change)
         }
         Plugins(state, draft, change) { viewingSkill = it }
         // A save that didn't take, under the form (iOS `error`).
@@ -250,6 +251,15 @@ private fun CardRows.reachRows(state: AppState, draft: BotDraft, change: (BotDra
         row {
             SwitchRow("Reachable by cloud assistants", "ChatGPT or Claude in your Codync account can see and message this bot.", on,
                 { change(draft.copy(reachableByAssistants = it)) })
+        }
+    }
+}
+
+private fun CardRows.agentMcpRow(draft: BotDraft, change: (BotDraft) -> Unit) {
+    draft.harnessMcp?.let { on ->
+        row {
+            SwitchRow("Use the agent's MCP servers", "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.", on,
+                { change(draft.copy(harnessMcp = it)) })
         }
     }
 }

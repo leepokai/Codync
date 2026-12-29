@@ -117,8 +117,8 @@ async fn stop_ends_the_turns_the_agent_goes_on_with() {
     }
 }
 
-/// DeepSeek Harness thinks for as long as it takes before its next round says a word: it works by then already, and Stop
-/// reaches it there.
+/// `DeepSeek` Harness thinks for as long as it takes before its next round says a word: it works by then already, and
+/// Stop reaches it there.
 #[tokio::test]
 async fn an_agent_that_goes_on_with_a_goal_works_before_it_says_a_word() {
     let host = Host::start().await;

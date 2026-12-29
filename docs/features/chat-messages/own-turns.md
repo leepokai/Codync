@@ -19,7 +19,8 @@ is over goes on as part of that turn, its words a paragraph of their own. In a t
 
 ## How each agent tells of one, and stops
 
-Whatever tells of one becomes the same `Event::Task` of kind `Turn`.
+Whatever tells of one becomes the same `Event::Task`, of kind `Goal` when the agent goes on towards a goal and `Turn` when it
+answers something.
 
 | Agent | When | How the host knows | Stop |
 | --- | --- | --- | --- |
@@ -30,9 +31,9 @@ Whatever tells of one becomes the same `Event::Task` of kind `Turn`.
 | Kilo, DeepSeek Harness | the same | nothing tells it: a message, a thought or a tool call with no turn running begins one, and quiet ends it (`agent/bot/untold_turns.rs`) | `session/cancel`; nothing answers it, so the turn ends at once |
 | GitHub Copilot, Antigravity, Claude Code's own goal | the same | the goal runs inside the prompt, so it is an ordinary turn | `session/cancel` |
 
-- **Rounds.** An agent that works in rounds ends one turn and begins the next milliseconds later. The turn's end
+- **Rounds.** An agent that works towards a goal in rounds ends one turn and begins the next milliseconds later. The turn's end
   waits a second (`OWN_TURN_REST`), and the next round goes on in the same turn, so the bot doesn't flicker between idle and
-  working. A message of the user's that waits goes out between two rounds; OpenCode has none, so there it waits for
+  working. Turns of kind `Turn` don't wait: two pieces of background work that end together get a reply each. A message of the user's that waits goes out between two rounds; OpenCode has none, so there it waits for
   the goal's end.
 - **Quiet.** Kilo pauses some five seconds between rounds, so its turn ends 15 s after its last message (`QUIET`).
   DeepSeek Harness says in its goal tools' answers whether it goes on: while it does, only ten silent minutes end the

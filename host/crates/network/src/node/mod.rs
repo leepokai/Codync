@@ -125,12 +125,19 @@ impl Node {
     pub async fn start(dir: &Path, connector: &Connector) -> Result<(Self, mpsc::Receiver<Message>)> {
         std::fs::create_dir_all(dir)?;
         let key = endpoint::load_key(dir)?;
+        let mut roster = Roster::load(dir)?;
+        // Removals from before the owner settled them.
+        if let Some(roster) = roster.as_mut()
+            && roster.settle_removed(&key)
+        {
+            roster.save(dir)?;
+        }
         let endpoint = endpoint::bind(dir, key, connector).await?;
         let (tx, rx) = mpsc::channel(INBOX_SIZE);
         let inner = Arc::new(Inner {
             endpoint: endpoint.clone(),
             dir: dir.to_path_buf(),
-            roster: Mutex::new(Roster::load(dir)?),
+            roster: Mutex::new(roster),
             agents: Mutex::default(),
             run: wire::random_hex(8),
             offers: AtomicU64::new(0),
@@ -642,6 +649,9 @@ fn remember<T>(list: &mut VecDeque<T>, item: T, max: usize) {
     }
     list.push_back(item);
 }
+
+#[cfg(test)]
+mod start_tests;
 
 #[cfg(test)]
 mod name_tests {

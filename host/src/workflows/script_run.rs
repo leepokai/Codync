@@ -1,5 +1,4 @@
-//! Replay a frozen script. Each replay is a new realm. A finished call is not sent again.
-
+//! One isolated script realm for a run. The host checks its calls before dispatch.
 use super::graph::BotState;
 use super::limits::{
     MAX_ERROR_CHARS, MAX_INPUT, MAX_PARALLEL, MAX_SCRIPT_CALLS, MAX_STAGES, MAX_TEXT, SCRIPT_JSON_DEPTH,
@@ -7,12 +6,14 @@ use super::limits::{
 };
 use super::model::{OutputTarget, new_id};
 use super::run::{self, Effects, Push};
-use super::script_child::{self, ChildEnd, WorkerCall, WorkerFresh, WorkerNote, WorkerReply, WorkerRequest};
+use super::script_child::{ChildEnd, WorkerCall, WorkerFresh as Fresh, WorkerNote as Note, WorkerReply, WorkerRequest};
 use super::store;
+use super::{script_journal, script_live};
 use crate::hub::Hub;
 use crate::remote::push::AlertKind;
 use crate::store::{EntryKind, Lane, now_ms};
 use anyhow::{Result, bail};
+use boa_engine::builtins::promise::PromiseState;
 use boa_engine::object::builtins::JsPromise;
 use boa_engine::property::Attribute;
 use boa_engine::vm::RuntimeLimits;
@@ -22,54 +23,18 @@ use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-struct Call {
-    status: String,
-    output: Option<String>,
-    error: Option<String>,
-    schema: Option<String>,
-}
-
-struct Note {
-    kind: String,
-    text: String,
-}
-
-struct Fresh {
-    index: i64,
-    kind: String,
-    bot: String,
-    prompt: String,
-    label: String,
-    phase: String,
-    schema: Option<String>,
-    target: String,
-    text: String,
-    fail: Option<String>,
-}
-
+#[derive(Default)]
 struct Host {
     index: i64,
-    calls: HashMap<i64, Call>,
+    pending: HashMap<i64, boa_engine::builtins::promise::ResolvingFunctions>,
     fresh: Vec<Fresh>,
     notes: Vec<Note>,
     fatal: Option<String>,
     phase: Option<String>,
-    output: Option<String>,
-    /// While a parallel or pipeline stage is starting, a cached failure must not stop the other calls.
-    defer_fatal: bool,
 }
 
 thread_local! {
-    static HOST: RefCell<Host> = RefCell::new(Host {
-        index: 0,
-        calls: HashMap::new(),
-        fresh: Vec::new(),
-        notes: Vec::new(),
-        fatal: None,
-        phase: None,
-        output: None,
-        defer_fatal: false,
-    });
+    static HOST: RefCell<Host> = RefCell::new(Host::default());
 }
 
 pub fn replay(hub: &Hub, run_id: &str) -> Result<()> {
@@ -79,8 +44,11 @@ pub fn replay(hub: &Hub, run_id: &str) -> Result<()> {
         let _gate = hub.workflows.enter();
         replay_commit(hub, run_id, outcome)
     };
+    if !matches!(committed, Ok(Lifetime::Keep)) {
+        hub.workflows.children.forget(run_id);
+    }
     drop(claim);
-    committed
+    committed.map(|_| ())
 }
 
 /// One replay at a time. Dropping this releases the run so the next replay can start.
@@ -113,7 +81,7 @@ fn run_open(status: &str) -> bool {
 enum ReplayBody {
     Idle,
     Failed(String),
-    Ready(Host),
+    Ready(WorkerReply),
 }
 
 fn replay_child(hub: &Hub, run_id: &str) -> Result<ReplayBody> {
@@ -121,9 +89,9 @@ fn replay_child(hub: &Hub, run_id: &str) -> Result<ReplayBody> {
     if !run_open(&row.status) {
         return Ok(ReplayBody::Idle);
     }
-    let calls = load_calls(&hub.store, run_id)?;
+    let history = script_journal::history(&hub.store, run_id)?;
     let script = rewrite(&row.script)?;
-    let interpreted = interpret(script, row.payload, calls).and_then(|host| {
+    let interpreted = script_live::advance(hub, run_id, script, row.payload, history).and_then(|host| {
         if host.fresh.iter().any(|f| f.kind == "agent") {
             let declared = super::script::agent_ids(&row.script)?;
             if host.fresh.iter().any(|f| f.kind == "agent" && !declared.contains(&f.bot)) {
@@ -143,20 +111,25 @@ fn replay_child(hub: &Hub, run_id: &str) -> Result<ReplayBody> {
     }
 }
 
-fn replay_commit(hub: &Hub, run_id: &str, outcome: Result<ReplayBody>) -> Result<()> {
+enum Lifetime {
+    Keep,
+    Release,
+}
+
+fn replay_commit(hub: &Hub, run_id: &str, outcome: Result<ReplayBody>) -> Result<Lifetime> {
     let body = outcome?;
-    let Some(row) = load_run(&hub.store, run_id)? else { return Ok(()) };
+    let Some(row) = load_run(&hub.store, run_id)? else { return Ok(Lifetime::Release) };
     if !run_open(&row.status) {
-        return Ok(());
+        return Ok(Lifetime::Release);
     }
     match body {
-        ReplayBody::Idle => Ok(()),
+        ReplayBody::Idle => Ok(Lifetime::Release),
         ReplayBody::Failed(error) => {
             finish(hub, &row, "failed", Some(&error), None)?;
             hub.emit_workflow(
                 json!({"type": "workflow", "change": "run", "workflowId": row.workflow, "runId": run_id}),
             );
-            Ok(())
+            Ok(Lifetime::Release)
         }
         ReplayBody::Ready(host) => apply(hub, &row, &host),
     }
@@ -190,45 +163,21 @@ fn load_run(store: &crate::store::Store, id: &str) -> Result<Option<RunInfo>> {
     })
 }
 
-fn load_calls(store: &crate::store::Store, run_id: &str) -> Result<HashMap<i64, Call>> {
-    store.with_immediate(|tx| {
-        let mut st = tx.prepare(
-            "SELECT node_id, status, output, error, schema_json, attempt FROM workflow_steps WHERE run_id = ?1 ORDER BY attempt",
-        )?;
-        let rows = st.query_map([run_id], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, Option<String>>(2)?,
-                r.get::<_, Option<String>>(3)?,
-                r.get::<_, Option<String>>(4)?,
-                r.get::<_, i64>(5)?,
-            ))
-        })?;
-        let mut calls = HashMap::new();
-        for row in rows {
-            let (node, status, output, error, schema, _) = row?;
-            let Some(index) = node.strip_prefix("call-").and_then(|n| n.parse().ok()) else { continue };
-            calls.insert(index, Call { status, output, error, schema });
-        }
-        Ok(calls)
-    })
+pub(super) struct Engine {
+    context: Context,
+    result: Option<JsPromise>,
 }
 
-fn interpret_local(script: &str, payload: String, calls: HashMap<i64, Call>) -> Result<Host> {
-    let run = || {
-        HOST.with(|host| {
-            *host.borrow_mut() = Host {
-                index: 0,
-                calls,
-                fresh: Vec::new(),
-                notes: Vec::new(),
-                fatal: None,
-                phase: None,
-                output: None,
-                defer_fatal: false,
-            };
-        });
+impl Drop for Engine {
+    fn drop(&mut self) {
+        // Promise resolvers are Boa GC roots. Release them before the realm
+        // and its thread-local collector, including on replay drift.
+        HOST.with(|host| *host.borrow_mut() = Host::default());
+    }
+}
+
+impl Engine {
+    pub(super) fn start(script: &str, payload: String) -> Result<Self> {
         let mut context = Context::builder().build().map_err(|e| anyhow::anyhow!("{e}"))?;
         let mut limits = RuntimeLimits::default();
         limits.set_loop_iteration_limit(SCRIPT_LOOP_LIMIT);
@@ -242,157 +191,66 @@ fn interpret_local(script: &str, payload: String, calls: HashMap<i64, Call>) -> 
         context
             .register_global_property(js_string!("args"), args, Attribute::all())
             .map_err(|e| anyhow::anyhow!("{e}"))?;
-        let value = context.eval(Source::from_bytes(script.as_bytes())).map_err(|e| message_of(&e))?;
-        context.run_jobs().map_err(|e| message_of(&e))?;
-        if let Some(object) = value.as_object()
-            && let Ok(promise) = JsPromise::from_object(object.clone())
-        {
-            match promise.state() {
-                boa_engine::builtins::promise::PromiseState::Rejected(error) => {
-                    note_fatal(&error.to_string(&mut context).map(|s| s.to_std_string_lossy()).unwrap_or_default());
-                }
-                boa_engine::builtins::promise::PromiseState::Fulfilled(value) => {
-                    let text = returned(&value, &mut context);
-                    HOST.with(|host| host.borrow_mut().output = Some(text));
-                }
-                boa_engine::builtins::promise::PromiseState::Pending => {}
+        let mut engine = Self { context, result: None };
+        let value = engine.context.eval(Source::from_bytes(script.as_bytes())).map_err(|e| message_of(&e))?;
+
+        engine.result = value.as_object().and_then(|object| JsPromise::from_object(object.clone()).ok());
+        Ok(engine)
+    }
+
+    fn settle(&mut self, call: WorkerCall) -> Result<()> {
+        let Some(pair) = HOST.with(|host| host.borrow_mut().pending.remove(&call.index)) else {
+            bail!(script_live::DRIFT);
+        };
+        let context = &mut self.context;
+        let (function, value) = if call.status == "done" {
+            (pair.resolve, typed_value(context, &call.output.unwrap_or_default(), call.schema.as_deref()))
+        } else {
+            let message = call.error.unwrap_or_else(|| "This workflow's script didn't finish".into());
+            note_fatal(&message);
+            (pair.reject, js_string!(message).into())
+        };
+        function.call(&JsValue::undefined(), &[value], context).map_err(|e| message_of(&e))?;
+        Ok(())
+    }
+
+    pub(super) fn slice(&mut self, calls: Vec<WorkerCall>) -> Result<WorkerReply> {
+        self.context.run_jobs().map_err(|e| message_of(&e))?;
+        for call in calls {
+            self.settle(call)?;
+            self.context.run_jobs().map_err(|e| message_of(&e))?;
+        }
+        let output = match self.result.as_ref().map(JsPromise::state) {
+            Some(PromiseState::Rejected(error)) => {
+                note_fatal(&error.to_string(&mut self.context).map(|s| s.to_std_string_lossy()).unwrap_or_default());
+                None
             }
-        }
-        Ok::<_, anyhow::Error>(HOST.with(|host| host.borrow().snapshot()))
-    };
-    run()
-}
-
-/// One replay, in this process. The host command runs this in a child so a script cannot hold the
-/// async runtime or the workflow gate. Tests call it directly.
-fn interpret_here(script: &str, payload: String, calls: HashMap<i64, Call>) -> Result<Host> {
-    interpret_local(script, payload, calls)
-}
-
-fn interpret(script: String, payload: String, calls: HashMap<i64, Call>) -> Result<Host> {
-    if cfg!(test) {
-        return interpret_here(&script, payload, calls);
-    }
-    let request = WorkerRequest {
-        script,
-        payload,
-        calls: calls
-            .into_iter()
-            .map(|(index, call)| WorkerCall {
-                index,
-                status: call.status,
-                output: call.output,
-                error: call.error,
-                schema: call.schema,
-            })
-            .collect(),
-    };
-    let reply = script_child::run(&request)?;
-    if let Some(error) = reply.error {
-        bail!(error);
-    }
-    Ok(Host {
-        index: 0,
-        calls: HashMap::new(),
-        fresh: reply.fresh.into_iter().map(WorkerFresh::into_fresh).collect(),
-        notes: reply.notes.into_iter().map(|note| Note { kind: note.kind, text: note.text }).collect(),
-        fatal: reply.fatal,
-        phase: reply.phase,
-        output: reply.output,
-        defer_fatal: false,
-    })
-}
-
-/// The `workflow-script` child's side of `interpret`: one replay of `request`, as its reply.
-pub(super) fn answer(request: WorkerRequest) -> WorkerReply {
-    let calls = request
-        .calls
-        .into_iter()
-        .map(|call| {
-            (call.index, Call { status: call.status, output: call.output, error: call.error, schema: call.schema })
-        })
-        .collect();
-    match interpret_here(&request.script, request.payload, calls) {
-        Ok(host) => WorkerReply {
-            fresh: host.fresh.into_iter().map(WorkerFresh::from_fresh).collect(),
-            notes: host.notes.into_iter().map(|note| WorkerNote { kind: note.kind, text: note.text }).collect(),
-            fatal: host.fatal,
-            phase: host.phase,
-            output: host.output,
-            error: None,
-        },
-        Err(error) => WorkerReply {
-            fresh: Vec::new(),
-            notes: Vec::new(),
-            fatal: None,
-            phase: None,
-            output: None,
-            error: Some(error.to_string()),
-        },
+            Some(PromiseState::Fulfilled(value)) => Some(returned(&value, &mut self.context)),
+            _ => None,
+        };
+        Ok(HOST.with(|host| {
+            let mut host = host.borrow_mut();
+            WorkerReply {
+                fresh: std::mem::take(&mut host.fresh),
+                notes: host.notes.clone(),
+                pending: !host.pending.is_empty(),
+                phase: host.phase.clone(),
+                fatal: host.fatal.clone(),
+                output,
+                error: None,
+            }
+        }))
     }
 }
 
-impl WorkerFresh {
-    fn from_fresh(fresh: Fresh) -> Self {
-        Self {
-            index: fresh.index,
-            kind: fresh.kind,
-            bot: fresh.bot,
-            prompt: fresh.prompt,
-            label: fresh.label,
-            phase: fresh.phase,
-            schema: fresh.schema,
-            target: fresh.target,
-            text: fresh.text,
-            fail: fresh.fail,
-        }
-    }
-
-    fn into_fresh(self) -> Fresh {
-        Fresh {
-            index: self.index,
-            kind: self.kind,
-            bot: self.bot,
-            prompt: self.prompt,
-            label: self.label,
-            phase: self.phase,
-            schema: self.schema,
-            target: self.target,
-            text: self.text,
-            fail: self.fail,
-        }
-    }
-}
-
-impl Host {
-    fn snapshot(&self) -> Host {
-        Host {
-            index: self.index,
-            calls: HashMap::new(),
-            fresh: self.fresh.iter().map(Fresh::copy).collect(),
-            notes: self.notes.iter().map(|n| Note { kind: n.kind.clone(), text: n.text.clone() }).collect(),
-            fatal: self.fatal.clone(),
-            phase: self.phase.clone(),
-            output: self.output.clone(),
-            defer_fatal: false,
-        }
-    }
-}
-
-impl Fresh {
-    fn copy(&self) -> Fresh {
-        Fresh {
-            index: self.index,
-            kind: self.kind.clone(),
-            bot: self.bot.clone(),
-            prompt: self.prompt.clone(),
-            label: self.label.clone(),
-            phase: self.phase.clone(),
-            schema: self.schema.clone(),
-            target: self.target.clone(),
-            text: self.text.clone(),
-            fail: self.fail.clone(),
-        }
+pub(super) fn answer(engine: &mut Option<Engine>, request: WorkerRequest) -> Result<WorkerReply> {
+    if let Some(engine) = engine {
+        engine.slice(request.calls)
+    } else {
+        let mut start = Engine::start(&request.script, request.payload)?;
+        let reply = start.slice(request.calls)?;
+        *engine = Some(start);
+        Ok(reply)
     }
 }
 
@@ -441,12 +299,15 @@ fn register(context: &mut Context) -> Result<()> {
         ("output", 1, NativeFunction::from_fn_ptr(js_output)),
         ("phase", 1, NativeFunction::from_fn_ptr(js_phase)),
         ("log", 1, NativeFunction::from_fn_ptr(js_log)),
-        ("parallel", 1, NativeFunction::from_fn_ptr(js_parallel)),
-        ("pipeline", 2, NativeFunction::from_fn_ptr(js_pipeline)),
         ("match", 2, NativeFunction::from_fn_ptr(js_match)),
     ] {
         context.register_global_callable(js_string!(name), length, function).map_err(|e| anyhow::anyhow!("{e}"))?;
     }
+    // Preserve stage barriers here. Promise continuations stay alive across slices.
+    let helpers = include_str!("script_helpers.js")
+        .replace("MAX_PARALLEL", &MAX_PARALLEL.to_string())
+        .replace("MAX_STAGES", &MAX_STAGES.to_string());
+    context.eval(Source::from_bytes(helpers.as_bytes())).map_err(|e| anyhow::anyhow!("{e}"))?;
     let bound = format!(
         "function __codync_json(value, depth) {{ if (depth > {SCRIPT_JSON_DEPTH}) {{ throw new RangeError('too deep'); }} if (value === null || typeof value !== 'object') {{ return value; }} if (Array.isArray(value)) {{ var out = []; for (var i = 0; i < value.length; i++) {{ out.push(__codync_json(value[i], depth + 1)); }} return out; }} var out = {{}}; var keys = Object.keys(value); for (var i = 0; i < keys.length; i++) {{ out[keys[i]] = __codync_json(value[keys[i]], depth + 1); }} return out; }}"
     );
@@ -539,102 +400,6 @@ fn js_match(_this: &JsValue, args: &[JsValue], _context: &mut Context) -> JsResu
     Ok(JsValue::from(matched))
 }
 
-fn js_parallel(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
-    let Some(object) = args.first().and_then(JsValue::as_object) else {
-        note_fatal("This parallel didn't get a list of steps");
-        return Err(JsNativeError::typ().with_message("This parallel didn't get a list of steps").into());
-    };
-    let length = js_len(object.get(js_string!("length"), context)?.as_number().unwrap_or(0.0));
-    if length > MAX_PARALLEL {
-        note_fatal("Too many steps at once");
-        return Err(JsNativeError::typ().with_message("Too many steps at once").into());
-    }
-    if HOST.with(|host| host.borrow().fatal.is_some()) {
-        return Ok(pending_promise(context));
-    }
-    let mut called = Vec::new();
-    let defer = DeferFatal::start();
-    for index in 0..length {
-        let item = object.get(index, context)?;
-        let Some(func) = item.as_object() else {
-            note_fatal("This parallel didn't get a list of steps");
-            break;
-        };
-        called.push(func.call(&JsValue::undefined(), &[], context)?);
-        context.run_jobs()?;
-    }
-    drop(defer);
-    let mut values = Vec::new();
-    let mut pending = false;
-    for value in called {
-        let Some(value) = await_settled(value, context) else {
-            pending = true;
-            continue;
-        };
-        values.push(value);
-    }
-    if pending {
-        return Ok(pending_promise(context));
-    }
-    Ok(boa_engine::object::builtins::JsArray::from_iter(values, context).into())
-}
-
-fn js_pipeline(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
-    let Some(items) = args.first().and_then(JsValue::as_object) else {
-        note_fatal("The pipeline didn't get a list");
-        return Err(JsNativeError::typ().with_message("The pipeline didn't get a list").into());
-    };
-    let stages: Vec<JsValue> = args.iter().skip(1).cloned().collect();
-    if stages.is_empty() || stages.len() > MAX_STAGES {
-        note_fatal("Too many stages");
-        return Err(JsNativeError::typ().with_message("Too many stages").into());
-    }
-    let count = js_len(items.get(js_string!("length"), context)?.as_number().unwrap_or(0.0));
-    if count > MAX_PARALLEL {
-        note_fatal("Too many steps at once");
-        return Err(JsNativeError::typ().with_message("Too many steps at once").into());
-    }
-    let mut current = Vec::new();
-    for index in 0..count {
-        current.push(items.get(index, context)?);
-    }
-    let original = current.clone();
-    for stage in &stages {
-        let Some(func) = stage.as_object() else {
-            note_fatal("Too many stages");
-            break;
-        };
-        if HOST.with(|host| host.borrow().fatal.is_some()) {
-            break;
-        }
-        let mut called = Vec::new();
-        let defer = DeferFatal::start();
-        for (index, value) in current.iter().enumerate() {
-            called.push(func.call(
-                &JsValue::undefined(),
-                &[value.clone(), original[index].clone(), JsValue::from(index)],
-                context,
-            )?);
-            context.run_jobs()?;
-        }
-        drop(defer);
-        let mut next = Vec::new();
-        let mut pending = false;
-        for value in called {
-            let Some(settled) = await_settled(value, context) else {
-                pending = true;
-                continue;
-            };
-            next.push(settled);
-        }
-        if pending {
-            return Ok(pending_promise(context));
-        }
-        current = next;
-    }
-    Ok(boa_engine::object::builtins::JsArray::from_iter(current, context).into())
-}
-
 struct HostRequest {
     kind: String,
     bot: String,
@@ -650,7 +415,7 @@ fn host_call(context: &mut Context, request: HostRequest) -> JsResult<JsValue> {
     let (promise, resolvers) = JsPromise::new_pending(context);
     let index = HOST.with(|host| {
         let mut host = host.borrow_mut();
-        if host.fatal.is_some() && !host.defer_fatal {
+        if host.fatal.is_some() {
             return Err("stop");
         }
         host.index += 1;
@@ -658,16 +423,9 @@ fn host_call(context: &mut Context, request: HostRequest) -> JsResult<JsValue> {
             host.fatal = Some("This run called for too many steps".into());
             return Err("cap");
         }
-        let index = host.index;
-        if let Some(call) = host.calls.get(&index) {
-            return Ok((
-                index,
-                Some((call.status.clone(), call.output.clone(), call.error.clone(), call.schema.clone())),
-            ));
-        }
-        Ok((index, None))
+        Ok(host.index)
     });
-    let Ok((index, cached)) = index else {
+    let Ok(index) = index else {
         resolvers.reject.call(
             &JsValue::undefined(),
             &[js_string!("This workflow's script didn't finish").into()],
@@ -675,20 +433,6 @@ fn host_call(context: &mut Context, request: HostRequest) -> JsResult<JsValue> {
         )?;
         return Ok(promise.into());
     };
-    if let Some((status, output, error, schema)) = cached {
-        if status == "done" {
-            let value = typed_value(context, &output.unwrap_or_default(), schema.as_deref());
-            resolvers.resolve.call(&JsValue::undefined(), &[value], context)?;
-        } else if status == "failed" || status == "stopped" {
-            let message = error.unwrap_or_else(|| "This workflow's script didn't finish".into());
-            let defer = HOST.with(|host| host.borrow().defer_fatal);
-            if !defer {
-                note_fatal(&message);
-            }
-            resolvers.reject.call(&JsValue::undefined(), &[js_string!(message).into()], context)?;
-        }
-        return Ok(promise.into());
-    }
     let mut fail = None;
     if request.kind == "agent" && request.prompt.trim().is_empty() {
         fail = Some("The step didn't include a prompt".into());
@@ -713,6 +457,9 @@ fn host_call(context: &mut Context, request: HostRequest) -> JsResult<JsValue> {
     if kind == "output" {
         resolvers.resolve.call(&JsValue::undefined(), &[js_string!(text).into()], context)?;
     }
+    if kind != "output" {
+        HOST.with(|host| host.borrow_mut().pending.insert(index, resolvers));
+    }
     Ok(promise.into())
 }
 
@@ -726,59 +473,13 @@ fn typed_value(context: &mut Context, output: &str, schema: Option<&str>) -> JsV
     js_string!(output).into()
 }
 
-/// Keeps a cached failure from stopping the other calls in the same parallel or pipeline stage.
-struct DeferFatal;
-
-impl DeferFatal {
-    fn start() -> Self {
-        HOST.with(|host| host.borrow_mut().defer_fatal = true);
-        Self
-    }
-}
-
-impl Drop for DeferFatal {
-    fn drop(&mut self) {
-        HOST.with(|host| host.borrow_mut().defer_fatal = false);
-    }
-}
-
-fn await_settled(value: JsValue, context: &mut Context) -> Option<JsValue> {
-    let Some(object) = value.as_object() else { return Some(value) };
-    let Ok(promise) = JsPromise::from_object(object.clone()) else { return Some(value) };
-    match promise.state() {
-        boa_engine::builtins::promise::PromiseState::Fulfilled(value) => Some(value),
-        boa_engine::builtins::promise::PromiseState::Rejected(error) => {
-            let message = error.to_string(context).map(|text| text.to_std_string_lossy()).unwrap_or_default();
-            note_fatal(&message);
-            None
-        }
-        boa_engine::builtins::promise::PromiseState::Pending => None,
-    }
-}
-
-fn pending_promise(context: &mut Context) -> JsValue {
-    JsPromise::new_pending(context).0.into()
-}
-
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "float to integer, which std can't check: `value` is clamped to 0..=u32::MAX first"
-)]
-fn js_len(value: f64) -> usize {
-    if !value.is_finite() || value <= 0.0 {
-        return 0;
-    }
-    value.min(f64::from(u32::MAX)) as usize
-}
-
 /// The first attempt uses `script:{run}:{index}`. A retry leaves that row in place, so it
 /// takes a new id and the failed attempt stays findable.
 fn script_request(canonical: &str, step: &str, taken: bool) -> String {
     if taken { format!("{canonical}:{step}") } else { canonical.to_owned() }
 }
 
-fn apply(hub: &Hub, run: &RunInfo, host: &Host) -> Result<()> {
+fn apply(hub: &Hub, run: &RunInfo, host: &WorkerReply) -> Result<Lifetime> {
     let mut effects = Effects { agents: Vec::new(), pushes: Vec::new() };
     let now = now_ms();
     let mut output_error: Option<String> = None;
@@ -820,7 +521,7 @@ fn apply(hub: &Hub, run: &RunInfo, host: &Host) -> Result<()> {
                     fresh.bot.trim(), truncated, clip(&fresh.label, 80), clip(&fresh.phase, 80), fresh.schema, now
                 ],
             )?;
-            Ok(())
+            script_journal::record(tx, &step, fresh, status)
         })?;
         if fresh.kind == "agent" && status == "running" {
             effects.agents.push((fresh.bot.clone(), step.clone()));
@@ -850,36 +551,33 @@ fn apply(hub: &Hub, run: &RunInfo, host: &Host) -> Result<()> {
         );
     }
     let failed = host.fatal.clone().or(output_error);
-    let busy =
-        host.fresh.iter().any(|fresh| fresh.fail.is_none() && (fresh.kind == "agent" || fresh.kind == "approval"))
-            || waiting(&hub.store, &run.id)?;
-    if let Some(message) = failed {
-        if busy {
-            set_status(hub, &run.id, "running")?;
-        } else {
-            finish(hub, run, "failed", Some(&message), None)?;
-        }
-    } else if host.fresh.iter().any(|f| f.kind == "approval" && f.fail.is_none()) {
-        set_status(hub, &run.id, "approval")?;
-    } else if host.fresh.iter().any(|f| f.kind == "agent" && f.fail.is_none()) || waiting(&hub.store, &run.id)? {
+    let lifetime = if let Some(status) = waiting(&hub.store, &run.id)? {
+        set_status(hub, &run.id, &status)?;
+        Lifetime::Keep
+    } else if let Some(message) = failed {
+        finish(hub, run, "failed", Some(&message), None)?;
+        Lifetime::Release
+    } else if host.pending {
+        // Another step settled while the child ran. Its replay owns the next slice.
         set_status(hub, &run.id, "running")?;
+        Lifetime::Keep
     } else {
         finish(hub, run, "done", None, host.output.as_deref())?;
-    }
+        Lifetime::Release
+    };
     run::dispatch_agents(hub, &effects);
     run::dispatch_pushes(hub, &effects);
     hub.emit_workflow(json!({"type": "workflow", "change": "run", "workflowId": run.workflow, "runId": run.id}));
-    Ok(())
+    Ok(lifetime)
 }
 
-fn waiting(store: &crate::store::Store, run_id: &str) -> Result<bool> {
+fn waiting(store: &crate::store::Store, run_id: &str) -> Result<Option<String>> {
     store.with_immediate(|tx| {
-        let count: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM workflow_steps WHERE run_id = ?1 AND status IN ('running','approval')",
+        Ok(tx.query_row(
+            "SELECT MIN(status) FROM workflow_steps WHERE run_id = ?1 AND status IN ('running','approval')",
             [run_id],
             |r| r.get(0),
-        )?;
-        Ok(count > 0)
+        )?)
     })
 }
 
@@ -1132,12 +830,11 @@ pub fn start_script(
 
 #[cfg(test)]
 mod tests {
-    use super::{Call, interpret, rewrite, run_open, script_request};
+    use super::{Engine, WorkerCall, rewrite, run_open, script_request};
     use crate::workflows::model::NodeKind;
     use crate::workflows::script::generate;
     use crate::workflows::script::tests::{DRAWN, NOT_DRAWN, canvas, saved, saved_over};
     use crate::workflows::walk::tests::calls;
-    use std::collections::HashMap;
 
     #[test]
     fn the_lead_gets_notifications_even_without_a_current_definition() {
@@ -1151,16 +848,10 @@ mod tests {
     /// The calls `script` makes when it runs as a script, as `walk::tests::calls` writes them.
     fn scripted(script: &str, said: &str) -> Vec<String> {
         let mut made = Vec::new();
-        let mut replies: Vec<(i64, String)> = Vec::new();
+        let mut engine = Engine::start(&rewrite(script).unwrap(), "go".into()).unwrap();
+        let mut replies = Vec::new();
         for _ in 0..20 {
-            let call = |output: &String| Call {
-                status: "done".into(),
-                output: Some(output.clone()),
-                error: None,
-                schema: None,
-            };
-            let done = replies.iter().map(|(index, output)| (*index, call(output))).collect();
-            let host = interpret(rewrite(script).unwrap(), "go".into(), done).unwrap();
+            let host = engine.slice(std::mem::take(&mut replies)).unwrap();
             assert_eq!(host.fatal, None, "{script}");
             if host.fresh.is_empty() {
                 return made;
@@ -1173,7 +864,15 @@ mod tests {
                     _ => (fresh.target.as_str(), fresh.text, String::new()),
                 };
                 made.push(format!("{whose}: {given}"));
-                replies.push((fresh.index, reply));
+                if fresh.kind != "output" {
+                    replies.push(WorkerCall {
+                        index: fresh.index,
+                        status: "done".into(),
+                        output: Some(reply),
+                        error: None,
+                        schema: None,
+                    });
+                }
             }
         }
         panic!("the script doesn't end: {script}");
@@ -1279,13 +978,35 @@ mod tests {
     }
 
     #[test]
+    fn unfinished_promises_are_released_before_the_engine_goes_away() {
+        let engine = Engine::start("approval('wait')", String::new()).unwrap();
+        assert_eq!(super::HOST.with(|host| host.borrow().pending.len()), 1);
+        drop(engine);
+        assert_eq!(super::HOST.with(|host| host.borrow().pending.len()), 0);
+        assert!(Engine::start("approval('wait'); throw 'failed'", String::new()).is_err());
+        assert_eq!(super::HOST.with(|host| host.borrow().pending.len()), 0);
+    }
+
+    #[test]
     fn a_tight_loop_stops() {
         let started = std::time::Instant::now();
-        let Err(error) = interpret("while (true) {}".into(), String::new(), HashMap::new()) else {
+        let Err(error) = Engine::start("while (true) {}", String::new()) else {
             panic!("a tight loop should fail");
         };
         assert!(started.elapsed() < std::time::Duration::from_secs(2), "{error}");
         assert!(error.to_string().contains("didn't finish"), "{error}");
+    }
+
+    #[test]
+    fn orchestration_errors_keep_the_translation_key() {
+        for (call, expected) in [
+            ("await parallel(null)", "This parallel didn't get a list of steps"),
+            ("await pipeline(null)", "The pipeline didn't get a list"),
+        ] {
+            let script = format!("export const meta = {{ name: 'Check' }}\n{call}");
+            let mut engine = Engine::start(&rewrite(&script).unwrap(), String::new()).unwrap();
+            assert_eq!(engine.slice(Vec::new()).unwrap().fatal.as_deref(), Some(expected));
+        }
     }
 
     #[test]
@@ -1319,7 +1040,7 @@ mod tests {
     #[test]
     fn a_catastrophic_match_is_rejected() {
         let started = std::time::Instant::now();
-        let Err(error) = interpret("\"aaaaaaaa\".match(/(a+)+$/)".into(), String::new(), HashMap::new()) else {
+        let Err(error) = Engine::start("\"aaaaaaaa\".match(/(a+)+$/)", String::new()) else {
             panic!("a catastrophic match should fail");
         };
         assert!(started.elapsed() < std::time::Duration::from_secs(2), "{error}");

@@ -18,6 +18,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 pub struct Workflows {
+    pub(super) children: super::script_live::Pool,
     gate: Mutex<()>,
     /// Runs whose script replay is in progress. A second replay waits, then runs.
     replaying: Mutex<HashSet<String>>,
@@ -28,6 +29,7 @@ pub struct Workflows {
 impl Default for Workflows {
     fn default() -> Self {
         Self {
+            children: super::script_live::Pool::default(),
             gate: Mutex::new(()),
             replaying: Mutex::new(HashSet::new()),
             hooks: watch::channel(0).0,
@@ -322,6 +324,7 @@ impl Workflows {
 }
 
 fn stop_locked(hub: &Hub, run_id: &str) -> Result<()> {
+    hub.workflows.children.forget(run_id);
     let workflow: Option<String> = hub.store.with_immediate(|tx| {
         tx.execute("UPDATE workflow_runs SET status = 'stopping', updated_at = ?2 WHERE id = ?1 AND status IN ('running','approval')", params![run_id, now_ms()])?;
         tx.query_row("SELECT workflow_id FROM workflow_runs WHERE id = ?1", [run_id], |r| r.get(0)).optional().map_err(anyhow::Error::from)
@@ -352,6 +355,7 @@ pub fn start(hub: &Arc<Hub>) {
         }
         loop {
             tick.tick().await;
+            running.workflows.children.expire();
             if let Err(error) = schedule::tick(&running) {
                 tracing::warn!(error = format!("{error:#}"), "workflow schedule");
             }

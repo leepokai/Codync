@@ -55,6 +55,8 @@ You can also ask any bot in its own chat to make a workflow or run one. The bot 
 
 On the desktop, choose Run to start the whole workflow, or run one trigger or one assistant from its card. A workflow only runs one at a time. While one is going, the button stops it.
 
+If the computer restarts while a script waits for approval, the same request is still there. Codync remembers completed steps in the order they finished. If the script asks for a different step during recovery, the run stops with “This script didn't repeat itself”. Check the run history before trying again.
+
 Pause keeps schedules and webhooks from starting a new run. You can still run it yourself. Pausing does not stop the run that is already going.
 
 An assistant step shows up in that bot's chat as its own turn. If its agent can't start, the step fails with the reason, and the bot goes on with your next message. An approval waits until you accept or reject it. Rejecting stops the run. On iPhone and Android, open the run (a notification for it opens it too) and tap **Approve** or **Reject** on the step; that is the one thing a phone does in a run. A step you ran on its own from the desktop has no run: its notification opens the step by itself, with the same two buttons. On the desktop, clicking a workflow's system notification opens that workflow. An output either posts into a bot's chat or sends you a notification.

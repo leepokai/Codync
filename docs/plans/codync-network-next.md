@@ -264,9 +264,6 @@ offer this. Until then, document the full-cloud path in `cloud/README.md` if any
 2.29.0 bounds roster entries, letters' ids and addresses, and what another computer offers. Left for later, each
 needing a design decision first:
 
-- A plain (non-cascade) removal of an admin or owner should void what that computer signs afterwards, whatever time
-  it claims: carry the removed signer's counted entries in the Remove, so no trusted clock is needed. Log format
-  change, so before 0.2.0 spreads.
 - Rules naming a computer by its key, not its name, which can be taken again after a removal.
 - Letters knocked into Claude Code and Codex sessions: the daemon offering those sessions only to computers an
   allow rule names. (Built: each letter's body inside a random boundary, a `<codync_network_message>` closed only by

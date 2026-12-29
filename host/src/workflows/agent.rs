@@ -200,25 +200,43 @@ pub fn settle(hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str
         "done"
     };
     let now = now_ms();
-    let placed: Option<(Option<String>, String)> = hub.store.with_immediate(|tx| {
-        tx.execute(
-            "UPDATE workflow_steps SET status = ?2, output = ?3, error = ?4, ended_at = ?5, updated_at = ?5 WHERE id = ?1 AND status = 'running'",
-            params![step_id, status, output, error, now],
-        )?;
-        Ok(tx
-            .query_row("SELECT run_id, workflow_id FROM workflow_steps WHERE id = ?1", [step_id], |r| {
+    let placed = hub.store.with_immediate(|tx| {
+        let Some((run, workflow)) = tx
+            .query_row("SELECT run_id, workflow_id FROM workflow_steps WHERE id = ?1 AND status = 'running'", [step_id], |r| {
                 Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?))
             })
-            .optional()?)
+            .optional()? else { return Ok(None) };
+        // A rejected draft is not a settlement. Never publish it to a concurrent replay.
+        let review = if status == "done" { check_reply(tx, step_id, output)? } else { Review::Accept };
+        if let Review::Retry { why, .. } = &review {
+            tx.execute(
+                "UPDATE workflow_steps SET passes = 2, output = ?2, error = ?3, updated_at = ?4 WHERE id = ?1",
+                params![step_id, output, why, now],
+            )?;
+        } else {
+            let (status, error) = if matches!(review, Review::Reject) {
+                ("failed", Some("The step didn't match the expected shape"))
+            } else {
+                (status, error)
+            };
+            tx.execute(
+                "UPDATE workflow_steps SET status = ?2, output = ?3, error = ?4, ended_at = ?5, updated_at = ?5 WHERE id = ?1",
+                params![step_id, status, output, error, now],
+            )?;
+        }
+        Ok(Some((run, workflow, review)))
     })?;
-    let Some((run, workflow)) = placed else { return Ok(Settled { keep: false, replay: None }) };
+    let Some((run, workflow, review)) = placed else { return Ok(Settled { keep: false, replay: None }) };
+    if !matches!(review, Review::Accept) {
+        let asked = if matches!(review, Review::Reject) { "again" } else { "once" };
+        let properties = serde_json::Map::from_iter([("asked".into(), asked.into())]);
+        crate::analytics::capture(hub, crate::analytics::Event::WorkflowStepMismatched, properties);
+    }
     let mut keep = false;
     let mut replay = None;
     if let Some(run_id) = run.as_deref() {
         if super::script_run::is_script_run(&hub.store, run_id) {
-            if status == "done"
-                && let Some(retry) = schema_followup(hub, step_id, output)?
-            {
+            if let Review::Retry { bot: retry, .. } = review {
                 let _ = hub.send_cmd(&retry, crate::agent::bot::Cmd::WorkflowStep { step_id: step_id.to_owned() });
                 keep = true;
             } else {
@@ -234,45 +252,21 @@ pub fn settle(hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str
     Ok(Settled { keep, replay })
 }
 
-fn schema_followup(hub: &Hub, step_id: &str, output: Option<&str>) -> Result<Option<String>> {
-    let Some((schema, passes, bot)) = hub.store.with_immediate(|tx| {
-        tx.query_row(
-            "SELECT COALESCE(schema_json, ''), COALESCE(passes, 1), COALESCE(bot_id, '') FROM workflow_steps WHERE id = ?1",
-            [step_id],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?)),
-        )
-        .optional()
-        .map_err(anyhow::Error::from)
-    })?
-    else {
-        return Ok(None);
-    };
-    if schema.is_empty() {
-        return Ok(None);
-    }
-    let Some(why) = super::script_run::schema_miss(&schema, output.unwrap_or("")) else { return Ok(None) };
-    let asked = if passes >= 2 { "again" } else { "once" };
-    let properties = serde_json::Map::from_iter([("asked".into(), asked.into())]);
-    crate::analytics::capture(hub, crate::analytics::Event::WorkflowStepMismatched, properties);
-    let now = now_ms();
-    if passes >= 2 {
-        hub.store.with_immediate(|tx| {
-            tx.execute(
-                "UPDATE workflow_steps SET status = 'failed', error = ?2, ended_at = ?3, updated_at = ?3 WHERE id = ?1",
-                params![step_id, "The step didn't match the expected shape", now],
-            )?;
-            Ok(())
-        })?;
-        return Ok(None);
-    }
-    hub.store.with_immediate(|tx| {
-        tx.execute(
-            "UPDATE workflow_steps SET status = 'running', passes = 2, error = ?2, ended_at = NULL, updated_at = ?3 WHERE id = ?1",
-            params![step_id, why, now],
-        )?;
-        Ok(())
-    })?;
-    Ok(Some(bot))
+enum Review {
+    Accept,
+    Retry { bot: String, why: String },
+    Reject,
+}
+
+fn check_reply(tx: &rusqlite::Transaction<'_>, step: &str, output: Option<&str>) -> Result<Review> {
+    let Some((schema, passes, bot)) = tx.query_row(
+        "SELECT schema_json, COALESCE(passes, 1), COALESCE(bot_id, '') FROM workflow_steps s
+         WHERE s.id = ?1 AND schema_json <> '' AND EXISTS(SELECT 1 FROM workflow_runs WHERE id = s.run_id AND exec = 'script')",
+        [step],
+        |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?)),
+    ).optional()? else { return Ok(Review::Accept) };
+    let Some(why) = super::script_run::schema_miss(&schema, output.unwrap_or("")) else { return Ok(Review::Accept) };
+    Ok(if passes >= 2 { Review::Reject } else { Review::Retry { bot, why } })
 }
 
 pub fn session_slot(step_id: &str) -> String {

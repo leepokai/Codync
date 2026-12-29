@@ -927,6 +927,7 @@
   "This run was deleted": "Questa esecuzione è stata eliminata",
   "This step can't run on its own": "Questo passaggio non può essere eseguito da solo",
   "This step was deleted": "Questo passaggio è stato eliminato",
+  "Start a new run to retry an optional step": "Avvia una nuova esecuzione per riprovare un passaggio facoltativo",
   "This step is still running": "Questo passaggio è ancora in esecuzione",
   "This script is too long": "Questo script è troppo lungo",
   "This script is nested too deeply": "Questo script ha troppi livelli annidati",

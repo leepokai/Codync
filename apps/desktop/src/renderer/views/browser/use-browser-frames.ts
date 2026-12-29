@@ -8,7 +8,7 @@ const RETRY_MS = 1500
 /** And after one that says nothing changed. */
 const SAME_MS = 250
 
-/** The tab of chat or thread `id` as it is now, while this shows: its last picture stays until the next comes. */
+/** The tab of chat or thread `id` as it is now, while this shows: its last picture stays until the tab has another, or none. */
 export function useBrowserFrames(store: BotStore, id: string) {
   const [frame, setFrame] = useState<BrowserFrame | null>(null)
   const [picture, setPicture] = useState<BrowserPicture | null>(null)
@@ -25,7 +25,7 @@ export function useBrowserFrames(store: BotStore, id: string) {
           setFrame(next)
           if (!next.open) await sleep(RETRY_MS)
           else {
-            if (next.picture) setPicture(next.picture)
+            if (next.number !== after) setPicture(next.picture ?? null)
             if (next.number === after) await sleep(SAME_MS)
             after = next.number
           }

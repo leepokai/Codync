@@ -27,7 +27,7 @@ mod walk;
 pub(crate) mod worker;
 pub(crate) use upgrade::migrate_scripts;
 
-pub use agent::{begin as agent_begin, mark_started as agent_mark_started, session_slot};
+pub use agent::{begin as agent_begin, mark_started as agent_mark_started, output_schema, session_slot};
 pub use graph::{BotState, validate};
 pub use hooks::receive as receive_hook;
 pub use model::{Graph, Node, NodeKind, Point, TriggerKind, default_graph, field_str, new_id};

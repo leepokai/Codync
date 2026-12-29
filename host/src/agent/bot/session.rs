@@ -796,7 +796,14 @@ impl Actor {
 
     /// A session request the agent doesn't answer in time stops the agent: a hung one
     /// would otherwise hold the bot, and its Stop, forever.
-    pub(super) async fn session_request(&mut self, method: &str, params: Value) -> Result<Value> {
+    pub(super) async fn session_request(&mut self, method: &str, mut params: Value) -> Result<Value> {
+        if let Some(step) = &self.active_workflow
+            && self.conn.as_ref().is_some_and(|c| c.adapter() == Adapter::Claude)
+            && acp::opens_session(method)
+            && let Some(schema) = crate::workflows::output_schema(&self.hub, step)?
+        {
+            params["_meta"]["claudeCode"]["options"]["outputSchema"] = schema;
+        }
         let conn = self.conn.as_mut().ok_or_else(super::StartFailure::not_running)?;
         conn.opening = acp::opens_session(method);
         let answered = tokio::time::timeout(SESSION_TIMEOUT, conn.acp.request(method, params)).await;

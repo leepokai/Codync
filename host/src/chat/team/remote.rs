@@ -562,7 +562,7 @@ pub(super) async fn message(
     // interface-text-ok: the bot that asked reads it
     let said = match hand_over(hub, &to.network, &node, carries(letter, &question)).await {
         Ok(Sent::Delivered) => format!("Queued on {computer}."),
-        Ok(Sent::Queued) => format!("{computer} is away; it gets this when it's back (within a day)."),
+        Ok(Sent::Queued) => waits_here(&computer, node.puts_off(&computer)),
         Err(error) => {
             if !a_bot && level.is_ceiling() && error.is::<Refused>() {
                 count_held(hub, source, "elsewhere", "refused");
@@ -582,6 +582,15 @@ pub(super) async fn message(
             "{said} The reply comes back to you by itself: don't wait or poll for it.{waits}"
         ),
     }))
+}
+
+/// Why a letter waits on this computer: `computer` is away, or answers and puts it off for the reason it gave.
+// interface-text-ok: the bot that asked reads it
+fn waits_here(computer: &str, put_off: Option<String>) -> String {
+    match put_off {
+        Some(why) => format!("{computer} puts it off: {why}. It waits here and goes by itself (within a day)."),
+        None => format!("{computer} is away; it gets this when it's back (within a day)."),
+    }
 }
 
 /// A question whose letter may still wait for a computer that is away was stopped: it never goes, so no work starts
@@ -1029,6 +1038,13 @@ mod tests {
     fn state(hub: &Hub, id: &str) -> (State, Option<Reason>) {
         let question = hub.store.question(id).expect("read").expect("kept");
         (question.state, question.reason)
+    }
+
+    #[test]
+    fn a_letter_that_waits_says_whether_its_computer_is_away_or_puts_it_off() {
+        assert!(waits_here("desk", None).starts_with("desk is away;"));
+        let put_off = waits_here("desk", Some("too many messages from your computer; slow down".into()));
+        assert!(put_off.contains("slow down") && !put_off.contains("away"), "{put_off}");
     }
 
     #[tokio::test]

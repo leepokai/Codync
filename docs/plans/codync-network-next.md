@@ -264,19 +264,17 @@ offer this. Until then, document the full-cloud path in `cloud/README.md` if any
 2.29.0 bounds roster entries, letters' ids and addresses, and what another computer offers. Left for later, each
 needing a design decision first:
 
-- Budgets per sending computer as well as per pair of agents (the sending agent's name is the sender's word), and a
-  cap on the pairs the guard remembers.
 - Rules naming a computer by its key, not its name, which can be taken again after a removal.
 - Letters knocked into Claude Code and Codex sessions: the daemon offering those sessions only to computers an
   allow rule names. (Built: each letter's body inside a random boundary, a `<codync_network_message>` closed only by
   its delivery's nonce, and the reply command's sender-chosen values shell-quoted, `reach::as_text`.)
 - A reply matched to its waiting request only from the computer the request went to (`chat/team/remote.rs`).
-- An `asked` entry expiring, so meta-less answers stop passing the rules after a while.
-- A smaller first frame for computers that aren't members (only `Join` is theirs to send).
 - Custom connectors https only.
 
-Built since: with the user's own relay set, no other is used (#1779, `node/relay.rs`); and (#1783) the daemon's control
-socket in a private folder, and the recovery code [asked for or piped in](../features/codync-network/command-line.md).
+Built since: with the user's own relay set, no other is used (#1779, `node/relay.rs`); (#1783) the daemon's control
+socket in a private folder, and the recovery code [asked for or piped in](../features/codync-network/command-line.md);
+and (#1782) a letter budget per computer over all its agents, `asked` entries that expire, and a smaller first frame for
+computers that aren't members.
 
 ## 12. Cloud assistants with their own address and mailbox (proposed)
 

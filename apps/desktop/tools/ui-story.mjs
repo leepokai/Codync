@@ -10,7 +10,7 @@ const file = resolve(root, '../../docs/reference/fixtures/ui-story.json')
 const load = async (path) => (await runnerImport(join(root, path), { root, configFile: false, logLevel: 'error', resolve: { alias: { '@shared': join(root, 'src/shared') } } })).module
 
 /** Every method a phone reads with, once per thing it can ask it about. */
-const questions = ({ bots, threads, tasks, plans, files, notes, hooks, connectors, skills, offered, workflows, runs }) => [
+const questions = ({ bots, browsers, threads, tasks, plans, files, notes, hooks, connectors, skills, offered, workflows, runs }) => [
   ...['accessRequests', 'agentGear', 'botComputers', 'cloudStatus', 'composioStatus', 'composioToolkits', 'connectors', 'credentialLogins', 'credentialStatus', 'devices', 'lastPlainThread', 'listDirs', 'marketConnectors', 'marketSkills', 'mcpClients', 'memoryImportSources', 'networkView', 'olderThreads', 'pairingRequests', 'rewindPoint', 'routineSchedule', 'screenStatus', 'skills', 'startCall', 'usage', 'voiceStatus', 'workflows'].map((method) => [method, {}]),
   ...['claude', 'codex'].flatMap((backend) => ['agentInstall', 'agentMcp', 'agentModels'].map((method) => [method, { backend }])),
   ...bots.filter((bot) => bot.kind !== 'group').flatMap(({ id }) => [['botSandbox', { botId: id }], ['library', { botId: id }], ['memory', { botId: id }], ['routines', { botId: id }]]),
@@ -18,6 +18,8 @@ const questions = ({ bots, threads, tasks, plans, files, notes, hooks, connector
   ...['MEMORY.md', ...notes].map((file) => ['memoryFile', { file }]),
   ...threads.flatMap((threadId) => [['threadEntries', { threadId }], ['refreshThreadPr', { threadId }]]),
   ...tasks.map((taskId) => ['taskWords', { taskId }]),
+  // The picture to who hasn't seen it, then that nothing changed.
+  ...browsers.flatMap((botId) => [['browserFrame', { botId, after: 0 }], ['browserFrame', { botId }]]),
   ...plans.map((taskId) => ['readPlan', { taskId }]),
   ...hooks.map(({ botId, id }) => ['routineWebhook', { botId, id }]),
   ...connectors.map((id) => ['connectorDetails', { id }]),
@@ -62,6 +64,7 @@ async function story() {
       const workflows = await ids('workflows', 'workflows')
       const asked = questions({
         bots,
+        browsers: tasks.flatMap(({ thread }) => (screens.hello.browser.open.some(({ botId }) => botId === thread) ? [thread] : [])),
         threads: tasks.flatMap((task) => task.thread ?? []),
         tasks: tasks.map((task) => task.id),
         plans: tasks.filter((task) => task.planDoc).map((task) => task.id),

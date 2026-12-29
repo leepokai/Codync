@@ -106,6 +106,53 @@ mod unix {
             _ => bail!("the node gave an unreadable answer"),
         }
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::os::unix::fs::PermissionsExt;
+
+        /// A folder of this test's own, short enough for a socket, and the user it is made as.
+        fn scratch(name: &str) -> (std::path::PathBuf, u32) {
+            let dir = Path::new("/tmp").join(format!("cn-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("a temp folder");
+            let me = owner(&dir).expect("its owner");
+            (dir, me)
+        }
+
+        #[tokio::test]
+        async fn only_the_same_user_or_root_is_the_same_user() {
+            let (dir, me) = scratch("peer");
+            let listener = tokio::net::UnixListener::bind(dir.join(SOCKET)).expect("a socket");
+            let conn = UnixStream::connect(dir.join(SOCKET)).await.expect("connected");
+            let (accepted, _) = listener.accept().await.expect("accepted");
+            assert!(same_user(&conn, me) && same_user(&accepted, me));
+            // Root passes for anyone, so a test run as root can't tell the two apart.
+            assert_eq!(same_user(&conn, me + 1), me == 0);
+            assert_eq!(same_user(&accepted, me + 1), me == 0);
+            let _ = std::fs::remove_dir_all(dir);
+        }
+
+        #[test]
+        fn the_sockets_folder_is_made_private_and_one_others_can_open_is_refused() {
+            let (dir, me) = scratch("folder");
+            let fresh = dir.join("fresh");
+            make_own_folder(&fresh, me).expect("made");
+            assert_eq!(std::fs::metadata(&fresh).expect("there").mode() & 0o777, 0o700);
+            make_own_folder(&fresh, me).expect("its own folder again, after a restart");
+
+            let open = dir.join("open");
+            std::fs::create_dir(&open).expect("made");
+            std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).expect("opened to others");
+            assert!(make_own_folder(&open, me).is_err(), "others can open it");
+            let link = dir.join("link");
+            std::os::unix::fs::symlink(&fresh, &link).expect("linked");
+            assert!(make_own_folder(&link, me).is_err(), "a link, not a folder");
+            assert!(make_own_folder(&fresh, me + 1).is_err(), "another user's");
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
 }
 
 // ponytail: Windows gets the control door (a named pipe) with Windows support; until then its node

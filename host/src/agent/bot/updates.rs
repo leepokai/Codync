@@ -220,6 +220,13 @@ impl Actor {
                     self.on_context(&sid, event);
                 }
             }
+            Event::Other(data) if data["sessionUpdate"] == "_claude_checklist_unreadable" => {
+                crate::analytics::capture(
+                    &self.hub,
+                    crate::analytics::Event::ClaudeChecklistUnreadable,
+                    Default::default(),
+                );
+            }
             Event::Plan { entries } => {
                 let data = json!({"entries": entries, "author": self.author()});
                 match &self.plan_entry {

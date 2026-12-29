@@ -44,6 +44,16 @@ With a JSON Schema, the first prompt and every retry describe the required JSON.
 
 Each script run keeps one `codync-host workflow-script` child. The parent allows two seconds per slice of JavaScript. Time waiting for people and agents is separate. After ten idle minutes the host releases the child. On the next answer, or on restart, it reconstructs the script from recorded calls and results in settlement order. A mismatch stops the run. The child caps its address space, and Boa limits recursion and stack depth. Each pipeline item advances independently. Results retain input order. An agent failure gives `null` unless the call specifies `required: true`. The slice deadline applies to loops and regular expressions too. The host's `match()` is the linear matcher. The replay does not hold the workflow gate.
 
+### Claude Code native runs
+
+Claude Code keeps control of its own Workflow tool. For native Claude sessions the host records observed
+background workflow starts, phase and agent updates, and ends separately from runnable definitions.
+`workflowNativeRuns` pages 50 summaries using the previous page’s last sequence as `before`.
+`workflowNativeRun` takes a run id. These records have no run, retry, permission or stop operation.
+Only reported properties are shown. The adapter discards prompt and output previews. Each update retains
+up to 256 phase and agent changes, with up to 2,048 entries per run. A missing end after restart is marked lost.
+Deleting the bot removes its observations.
+
 ### Nested workflows
 
 Use `workflow("review", args)` or a literal `workflow({scriptPath: ".claude/workflows/review.js"}, args)`.

@@ -10,6 +10,12 @@ Use the Codync editor for changes. The apps cannot yet approve outside edits. If
 new runs stop, including schedules and webhooks. Save any outside edits separately and restore the original file
 from your backup. Back up the Codync data folder and any linked files together.
 
+## Runs started by Claude Code
+
+Claude Code controls runs it starts with its own Workflow tool. Codync can record the steps and models
+Claude Code reports while connected. These records are read-only. A missing update doesn’t mean a step failed.
+If Codync loses contact before it sees the result, the final status is unknown.
+
 ## Call another workflow
 
 Use `await workflow("review", { change: "Check these edits" })` to call one approved workflow from another.

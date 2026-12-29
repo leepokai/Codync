@@ -63,6 +63,9 @@ impl OwnTurn {
 impl Actor {
     /// A report about the agent's background work, from session `session`.
     pub(super) async fn on_task(&mut self, task: Task, session: Option<&str>) {
+        if self.conn.as_ref().is_some_and(|c| c.adapter() == codync_agent::acp::Adapter::Claude) {
+            crate::workflows::native::record(&self.hub, &self.cfg.id, &task.id, &task.change);
+        }
         let failure = task.failure();
         let Task { id, change, .. } = task;
         match change {
@@ -74,7 +77,8 @@ impl Actor {
                 self.capture(kind, "started");
                 self.hub.set_runtime(&self.cfg.id, |r| r.background.push(task));
             }
-            TaskChange::Progress { activity: Some(activity) } => self.hub.set_runtime(&self.cfg.id, |r| {
+            TaskChange::Workflow { activity: Some(activity), .. }
+            | TaskChange::Progress { activity: Some(activity) } => self.hub.set_runtime(&self.cfg.id, |r| {
                 if let Some(task) = r.background.iter_mut().find(|t| t.id == id) {
                     task.activity = Some(activity);
                 }
@@ -348,6 +352,9 @@ impl Actor {
         self.end_agent_turn(Err(anyhow::anyhow!("its agent stopped")));
         let lost = self.hub.runtime(&self.cfg.id).background;
         for task in &lost {
+            if task.kind == BackgroundKind::Workflow {
+                crate::workflows::native::record(&self.hub, &self.cfg.id, &task.id, &TaskChange::Ended(TaskEnd::Lost));
+            }
             self.capture(task.kind, TaskEnd::Lost.as_str());
         }
         if let Some(in_place) = &mut self.in_place {

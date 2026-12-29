@@ -865,7 +865,7 @@ async fn changing_or_deleting_the_starter_ends_an_active_private_step() {
         return;
     }
     let host = common::host::Host::start().await;
-    for remove in [false, true] {
+    for change in ["computer", "delete", "harnessMcp"] {
         let bot=host.call("createBot",json!({"name":"Starter","backend":"custom","command":common::fixture_command("relay_agent.py","held"),"connectors":[],"notify":false})).await;
         let starter = bot["bot"]["id"].as_str().unwrap();
         std::fs::create_dir_all(host.workspace(starter)).unwrap();
@@ -876,20 +876,24 @@ return await agent("Wait here", {required:true})"#;
         let id = &made["workflow"]["id"];
         host.call("setWorkflowStarter", json!({"id":id,"starter":starter,"baseRevision":made["workflow"]["revision"]}))
             .await;
-        let run = host.call("startWorkflowRun", json!({"id":id,"requestId":format!("held-{remove}")})).await;
+        let run = host.call("startWorkflowRun", json!({"id":id,"requestId":format!("held-{change}")})).await;
         let deadline = Instant::now() + Duration::from_secs(10);
         while !host.log(starter, "held.jsonl").iter().any(|e| e["method"] == "session/prompt") {
             assert!(Instant::now() < deadline, "step never reached the worker");
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        if remove {
+        if change == "delete" {
             host.call("deleteBot", json!({"botId":starter})).await;
         } else {
-            host.call("updateBot", json!({"id":starter,"computer":!bot["bot"]["computer"].as_bool().unwrap_or(false)}))
-                .await;
+            let before = bot["bot"][change].as_bool().expect("starter setting");
+            host.call("updateBot", json!({"id":starter, change: !before})).await;
         }
         let done = wait_status(&host, run["run"]["id"].as_str().unwrap(), "failed").await;
         assert!(done["run"]["steps"][0]["error"].as_str().unwrap().contains("starter"), "{done}");
+        if change == "harnessMcp" {
+            let failure = host.refused("startWorkflowRun", json!({"id":id,"requestId":"changed"})).await;
+            assert!(failure.contains("starter"), "{failure}");
+        }
     }
 }
 

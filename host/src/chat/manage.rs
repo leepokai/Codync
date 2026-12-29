@@ -152,7 +152,7 @@ fn check_manages(caller: &BotConfig, bot: &BotConfig) -> Result<()> {
 
 /// What a new bot takes over from `manager`, as its approval card was built on it.
 fn handed_on(manager: &BotConfig) -> Value {
-    json!({"mode": manager.mode, "connectors": manager.connectors, "skills": manager.skills})
+    json!({"mode": manager.mode, "connectors": manager.connectors, "skills": manager.skills, "harnessMcp": manager.harness_mcp})
 }
 
 /// Refuses another bot of `manager`'s once it, or a bot up its `createdBy` line, has as many bots under it (the bots it
@@ -222,6 +222,7 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     let mut body = Value::Object(fields.clone());
     body["connectors"] = json!(source.connectors);
     body["skills"] = json!(source.skills);
+    body["harnessMcp"] = source.harness_mcp.into();
     body["createdBy"] = source.id.clone().into();
     let mut cfg = crate::agent::new_bot::with_defaults(hub, body).await?;
     // Its id before its card: a host cut off while making it finds the bot by it (`check_create`).
@@ -310,7 +311,7 @@ pub(crate) async fn execute_create(hub: &Arc<Hub>, payload: &Value) -> Result<Va
                 let bot = still_manages(&hub, &asked)?;
                 if handed_on(&bot) != asked["handedOn"] {
                     return Err(writes::stale(
-                        "The user changed your mode, connectors or skills",
+                        "The user changed your mode, connectors, agent MCP setting or skills",
                         "this bot wasn't created",
                         "create it, if it's still needed,",
                     ));

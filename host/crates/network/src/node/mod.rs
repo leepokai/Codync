@@ -7,6 +7,7 @@ mod endpoint;
 mod hello;
 mod inbound;
 mod outbox;
+mod relay;
 
 use crate::guard::Guard;
 use crate::reach::{Held, Reach};
@@ -130,7 +131,7 @@ impl Node {
         let (tx, rx) = mpsc::channel(INBOX_SIZE);
         let inner = Arc::new(Inner {
             endpoint: endpoint.clone(),
-            relay: endpoint::own_relay(connector)?,
+            relay: relay::own_relay(connector)?,
             dir: dir.to_path_buf(),
             roster: Mutex::new(Roster::load(dir)?),
             agents: Mutex::default(),
@@ -231,9 +232,16 @@ impl Node {
         }
         let ticket = Ticket::decode(ticket)?;
         let request = Request::Join { network: ticket.network, secret: ticket.secret, name: check_name(name)? };
-        let conn = conns::dial(&self.inner.endpoint, self.inner.by_own_relay(ticket.addr))
-            .await
-            .context("the inviting computer didn't answer; is it on?")?;
+        let at_a_relay = ticket.addr.relay_urls().next().is_some();
+        let addr = self.inner.by_own_relay(ticket.addr);
+        // It can't connect here itself, as a member would: it doesn't know this computer yet.
+        let no_answer = if at_a_relay && addr.relay_urls().next().is_none() {
+            "the inviting computer uses another relay and didn't answer directly; join with the relay it uses, \
+             or from the same network or VPN"
+        } else {
+            "the inviting computer didn't answer; is it on?"
+        };
+        let conn = conns::dial(&self.inner.endpoint, addr).await.context(no_answer)?;
         let answer = conns::ask(&conn, &request).await;
         conn.close(0u32.into(), b"done");
         match answer? {

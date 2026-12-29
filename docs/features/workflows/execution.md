@@ -46,7 +46,10 @@ For externally edited files they show the script and graph before approving the 
 
 
 The local client lists plain JavaScript files in registered projects with `workflowProjectFiles`.
-A file at `.claude/workflows/<name>.js` stays read-only. The name accepts ASCII letters, digits, dashes,
+Existing files in `.claude/workflows/` and `.codync/workflows/` open as read-only references.
+The chooser returns a bare filename for Claude or `.codync/workflows/<name>.js` for Codync.
+Pass that identifier unchanged to preview and approval. A workflow linked on this computer keeps its existing id and editing rights.
+A checkout cannot enable a schedule on another computer. Only the script runs with separately approved local settings. The name accepts ASCII letters, digits, dashes,
 underscores and internal dots. A link cannot supply the directory or the script.
 `previewProjectWorkflow` takes a project root and filename. Pass both and the returned digest to
 `approveProjectWorkflow` to pin that file in the computer list. Discovery never runs or approves a script.

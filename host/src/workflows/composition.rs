@@ -88,11 +88,13 @@ pub(super) fn resolve(db: &Store, id: &str, cfg: &BotConfig, file: &str, src: &s
         }
         if matching.is_empty() && !path {
             if let Some(root) = project {
-                let folder = crate::opened::inside(Path::new(root), Path::new(".claude/workflows"), false);
-                match folder {
-                    Ok(dir) => ensure!(!dir.try_exists(format!("{call}.js"))?, "review the project workflow first"),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(e) => return Err(e.into()),
+                for directory in [".claude/workflows", ".codync/workflows"] {
+                    let folder = crate::opened::inside(Path::new(root), Path::new(directory), false);
+                    match folder {
+                        Ok(dir) => ensure!(!dir.try_exists(format!("{call}.js"))?, "review the project workflow first"),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(e) => return Err(e.into()),
+                    }
                 }
             }
             matching = local;

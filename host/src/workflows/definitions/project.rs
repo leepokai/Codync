@@ -1,4 +1,4 @@
-//! A Claude project owns its source. Codync stores only a reference,
+//! A project owns its source. Codync stores only a reference,
 //! an approved digest, and this computer's trigger and layout choices.
 use super::{Definition, approved, bytes, digest_of, location};
 use crate::store::{Store, now_ms};
@@ -9,7 +9,14 @@ use rusqlite::{OptionalExtension as _, Transaction, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
-const DIR: &str = ".claude/workflows";
+const CLAUDE: &str = ".claude/workflows";
+const CODYNC: &str = ".codync/workflows";
+
+// The identifier travels unchanged through preview, approval and storage.
+// Bare names identify Claude sources. Only a fixed prefix can select Codync.
+fn source(file: &str) -> (&'static str, &str) {
+    file.strip_prefix(".codync/workflows/").map_or((CLAUDE, file), |name| (CODYNC, name))
+}
 
 pub(crate) struct Project {
     root: String,
@@ -33,9 +40,9 @@ fn valid(file: &str) -> bool {
     })
 }
 
-fn open(tx: &Transaction<'_>, root: &str) -> Result<Dir> {
+fn open(tx: &Transaction<'_>, root: &str, directory: &str) -> Result<Dir> {
     let root = location::checked_root(tx, root)?;
-    Ok(crate::opened::inside(root, Path::new(DIR), false)?)
+    Ok(crate::opened::inside(root, Path::new(directory), false)?)
 }
 
 fn layout(tx: &Transaction<'_>, id: &str) -> Result<super::Graph> {
@@ -66,17 +73,18 @@ fn stamp(root: &str, file: &str, data: &[u8]) -> Result<String> {
 impl Project {
     pub(super) fn location(&self) -> Value {
         let root = Path::new(&self.root);
-        json!({"project":root.file_name().and_then(|s|s.to_str()),"file":root.join(DIR).join(&self.file),"readOnly":true})
+        json!({"project":root.file_name().and_then(|s|s.to_str()),"file":root.join(source(&self.file).0).join(source(&self.file).1),"readOnly":true})
     }
 
-    fn folder(&self, tx: &Transaction<'_>) -> Result<Dir> {
-        ensure!(valid(&self.file), "invalid workflow name");
-        open(tx, &self.root)
+    fn data(&self, tx: &Transaction<'_>) -> Result<Vec<u8>> {
+        let (directory, name) = source(&self.file);
+        ensure!(valid(name), "invalid workflow name");
+        bytes(&open(tx, &self.root, directory)?, name)
     }
 
     pub(super) fn read(&self, tx: &Transaction<'_>, id: &str) -> Result<Definition> {
         let digest = approved(tx, id)?.context("review this project's workflow first")?;
-        let data = bytes(&self.folder(tx)?, &self.file)?;
+        let data = self.data(tx)?;
         ensure!(stamp(&self.root, &self.file, &data)? == digest, "This workflow was edited somewhere else");
         Ok(Definition { script: String::from_utf8(data)?, graph: layout(tx, id)?, source: "script".into() })
     }
@@ -94,7 +102,7 @@ impl Project {
     }
 
     pub(super) fn candidate(&self, tx: &Transaction<'_>, id: &str) -> Result<(String, super::Graph, String)> {
-        let data = bytes(&self.folder(tx)?, &self.file)?;
+        let data = self.data(tx)?;
         Ok((stamp(&self.root, &self.file, &data)?, layout(tx, id)?, String::from_utf8(data)?))
     }
 }
@@ -104,33 +112,42 @@ pub(crate) fn list(db: &Store) -> Result<Value> {
     let mut unavailable = Vec::new();
     let choices = location::choices(db)?;
     for root in choices["projects"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-        let dir = match db.with_immediate(|tx| open(tx, root)) {
-            Ok(dir) => dir,
-            Err(error)
-                if error.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
-            {
-                continue;
-            }
-            Err(_) => {
-                unavailable.push(root);
-                continue;
-            }
-        };
         let ids = db.with_immediate(|tx| {
-            let mut query = tx.prepare("SELECT file,workflow_id FROM workflow_references WHERE root=?1")?;
+            let mut query = tx.prepare(
+                "SELECT file,workflow_id FROM workflow_references WHERE root=?1
+                UNION ALL SELECT '.codync/workflows/' || workflow_id || '.js', workflow_id FROM workflow_projects WHERE root=?1",
+            )?;
             Ok(query
                 .query_map([root], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
                 .collect::<rusqlite::Result<std::collections::HashMap<_, _>>>()?)
         })?;
-        for entry in dir.entries()? {
-            let entry = entry?;
-            let Some(file) = entry.file_name().to_str().filter(|s| valid(s)).map(str::to_owned) else { continue };
-            if !entry.file_type()?.is_file() {
-                continue;
+        for directory in [CLAUDE, CODYNC] {
+            let dir = match db.with_immediate(|tx| open(tx, root, directory)) {
+                Ok(dir) => dir,
+                Err(error)
+                    if error
+                        .downcast_ref::<std::io::Error>()
+                        .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+                {
+                    continue;
+                }
+                Err(_) => {
+                    unavailable.push(root);
+                    continue;
+                }
+            };
+            for entry in dir.entries()? {
+                let entry = entry?;
+                let Some(file) = entry.file_name().to_str().filter(|s| valid(s)).map(str::to_owned) else { continue };
+                if !entry.file_type()?.is_file() {
+                    continue;
+                }
+                let path = Path::new(root).join(directory).join(&file);
+                let file = if directory == CLAUDE { file } else { format!("{directory}/{file}") };
+                let id = ids.get(&file);
+                rows.push(json!({"root":root,"file":file,"path":path,"workflowId":id}));
+                ensure!(rows.len() <= 1024, "too many project workflows");
             }
-            let id = ids.get(&file);
-            rows.push(json!({"root":root,"file":file,"path":Path::new(root).join(DIR).join(&file),"workflowId":id}));
-            ensure!(rows.len() <= 1024, "too many project workflows");
         }
     }
     rows.sort_by(|a, b| (a["root"].as_str(), a["file"].as_str()).cmp(&(b["root"].as_str(), b["file"].as_str())));
@@ -138,21 +155,35 @@ pub(crate) fn list(db: &Store) -> Result<Value> {
 }
 
 pub(crate) fn review(db: &Store, root: &str, file: &str, approval: Option<&str>) -> Result<Value> {
-    ensure!(valid(file), "invalid workflow name");
+    let (directory, name) = source(file);
+    ensure!(valid(name), "invalid workflow name");
+    let read = |tx: &Transaction<'_>| {
+        if directory != CLAUDE {
+            ensure!(
+                !tx.prepare(
+                    // interface-text-ok: SQL checks the existing link
+                    "SELECT 1 FROM workflow_projects WHERE root=?1 AND workflow_id || '.js' = ?2 COLLATE NOCASE"
+                )?
+                .exists(params![root, name])?,
+                "workflow already linked"
+            );
+        }
+        bytes(&open(tx, root, directory)?, name)
+    };
     let choices = location::choices(db)?;
     ensure!(choices["projects"].as_array().is_some_and(|a| a.iter().any(|v| v == root)), "unknown project");
-    let data = db.with_immediate(|tx| bytes(&open(tx, root)?, file))?;
+    let data = db.with_immediate(read)?;
     let digest = stamp(root, file, &data)?;
     let script = String::from_utf8(data)?;
     let graph = default_graph();
     let applied = script::prepare(&script, &graph, "", &|id| store::bot_state(db, id))?;
-    let title = store::title_of(applied.title.as_deref().unwrap_or(file));
+    let title = store::title_of(applied.title.as_deref().unwrap_or(name));
     let Some(expected) = approval else { return Ok(json!({"script":script,"digest":digest,"title":title})) };
     ensure!(digest == expected, "This workflow was edited somewhere else");
     let id = new_id();
     let now = now_ms();
     db.with_immediate(|tx|{
-        ensure!(stamp(root,file,&bytes(&open(tx,root)?,file)?)?==digest,"This workflow was edited somewhere else");
+        ensure!(stamp(root,file,&read(tx)?)?==digest,"This workflow was edited somewhere else");
         tx.execute("INSERT INTO workflows(id,title,revision,enabled,strokes_json,next_run_number,created_at,updated_at,source,script_text)
             VALUES(?1,?2,1,1,'[]',1,?3,?3,'script','')",params![id,title,now])?;
         tx.execute("INSERT INTO workflow_references(workflow_id,root,file,layout) VALUES(?1,?2,?3,?4)",

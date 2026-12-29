@@ -261,6 +261,9 @@ fn linking_moves_one_script_and_keeps_access_and_history_across_restart() {
     let file = project.0.join(".codync/workflows").join(format!("{id}.js"));
     let data = fs::read(&local).unwrap();
     super::location::transfer(&db, &id, 2, Some(&root)).unwrap();
+    let found = super::project::list(&db).unwrap();
+    assert_eq!(found["files"][0]["workflowId"], id);
+    assert!(super::project::review(&db, &root, &format!(".codync/workflows/{id}.js"), None).is_err());
     assert_eq!(store::load(&db, &id).unwrap().unwrap().0["enabled"], false);
     assert_eq!(fs::read(&file).unwrap(), data);
     assert!(!local.exists());
@@ -586,4 +589,31 @@ fn a_branch_switch_revokes_project_approval_even_with_identical_javascript() {
             .success()
     );
     assert!(store::load(&db, id).is_err());
+}
+
+#[test]
+fn a_checkout_needs_its_own_review_even_when_both_sources_have_the_same_name() {
+    let home = Home::new();
+    let project = Home::new();
+    let db = home.open();
+    let root = register_project(&db, &project);
+    let script = "export const meta = {name:'Verify'}\nreturn 'first'";
+    for dir in [".codync/workflows", ".claude/workflows"] {
+        fs::create_dir_all(project.0.join(dir)).unwrap();
+        fs::write(project.0.join(dir).join("verify.js"), script).unwrap();
+    }
+    let file = ".codync/workflows/verify.js";
+    let rows = super::project::list(&db).unwrap();
+    assert_eq!(rows["files"].as_array().unwrap().len(), 2);
+    assert_eq!(rows["files"][0]["file"], file);
+    let preview = super::project::review(&db, &root, file, None).unwrap();
+    let digest = preview["digest"].as_str().unwrap();
+    assert!(super::project::review(&db, &root, ".codync/workflows/../verify.js", None).is_err());
+    assert!(super::project::review(&db, &root, "verify.js", Some(digest)).is_err());
+    let approved = super::project::review(&db, &root, file, Some(digest)).unwrap();
+    let id = approved["id"].as_str().unwrap();
+    assert_eq!(store::load(&db, id).unwrap().unwrap().0["script"], script);
+    fs::write(project.0.join(file), "return 2").unwrap();
+    assert!(store::load(&db, id).is_err());
+    assert!(store::list_owned(&db, "dev").unwrap().is_empty());
 }

@@ -12,7 +12,7 @@ use crate::analytics::Event;
 use crate::environment::Environment;
 use crate::hub::Hub;
 use crate::store::BotConfig;
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use codync_browser::chrome::Chrome;
 use codync_browser::command::Session;
 use codync_browser::install::{Failure, Installed};
@@ -85,6 +85,8 @@ struct Counts {
 
 /// One chat's or thread's tabs.
 struct Conversation {
+    /// Public lifetime of this tab set. The switchboard address must stay private.
+    instance: uuid::Uuid,
     session: Session,
     /// Its address on the browser's switchboard.
     address: String,
@@ -157,12 +159,16 @@ impl Browsers {
     }
 }
 
+fn site_of(url: &str) -> Option<String> {
+    reqwest::Url::parse(url).ok()?.host_str().map(str::to_owned)
+}
+
 /// Tells apps what bot `bot`'s browser shows now; none when it is closed.
 fn show(hub: &Hub, bot: &str, open: Option<&Open>) {
     let tabs_of = |open: &Open| -> Vec<Value> {
         let tab = |(id, on): (&String, &Arc<Conversation>)| {
             let (_, url) = open.chrome.board().front(&on.address)?;
-            let site = reqwest::Url::parse(&url).ok().and_then(|url| url.host_str().map(str::to_owned));
+            let site = site_of(&url);
             let asks = user::asks(hub, on);
             Some(json!({"botId": id, "site": site, "control": user::holder(open, id), "asks": asks}))
         };
@@ -202,6 +208,7 @@ async fn conversation(hub: &Arc<Hub>, caller: &BotConfig, program: &Installed) -
     let address = open.chrome.board().address(files::uploads(bot))?;
     let session = Session::open(&program.agent_browser, &root().join("s"), &session_name(&caller.id), &address).await?;
     let conversation = Arc::new(Conversation {
+        instance: uuid::Uuid::new_v4(),
         session,
         view: View::new(open.chrome.board().clone(), address.clone()),
         address,
@@ -312,21 +319,36 @@ async fn sweep(hub: Weak<Hub>, bot: String, mut changes: tokio::sync::watch::Rec
 
 /// `caller`'s config when it may use its bot's browser now.
 fn allowed(hub: &Hub, caller: &str) -> Result<BotConfig> {
+    access(hub, caller, |reason, message| {
+        refused(hub, reason);
+        bail!(message)
+    })?
+    .context("unknown bot")
+}
+
+/// Inspection can lose access without a tool call being refused.
+fn access(
+    hub: &Hub,
+    caller: &str,
+    denied: impl FnOnce(&'static str, &'static str) -> Result<Option<BotConfig>>,
+) -> Result<Option<BotConfig>> {
     let live = |id: &str| anyhow::Ok(hub.store.bot(id)?.filter(|row| !row.deleted).map(|row| row.config));
-    let Some(cfg) = live(caller)? else { bail!("unknown bot") };
+    let Some(cfg) = live(caller)? else { return Ok(None) };
     let owner = live(cfg.owner())?;
     let Some(owner) = owner.filter(|owner| owner.browser && cfg.browser) else {
-        refused(hub, "bot_off");
-        bail!("The browser is turned off for this bot. The user turns it on in the bot's settings.");
+        return denied(
+            "bot_off",
+            "The browser is turned off for this bot. The user turns it on in the bot's settings.",
+        );
     };
     // The browser isn't in the bot's sandbox, so it would be a way around what holds the bot's network.
     if crate::sandbox::setting::limited_servers(&hub.store, &owner).is_some() {
-        refused(hub, "limited_network");
-        bail!(
-            "This bot's sandbox limits which places it may connect to, and the browser can't be held to that, so it has none. The user can change either in the bot's settings."
+        return denied(
+            "limited_network",
+            "This bot's sandbox limits which places it may connect to, and the browser can't be held to that, so it has none. The user can change either in the bot's settings.",
         );
     }
-    Ok(cfg)
+    Ok(Some(cfg))
 }
 
 /// `browser_refused`: a call refused before it ran.

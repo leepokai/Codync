@@ -7,7 +7,7 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 
 <!-- plans: written by node tools/docs-plans.mjs --index -->
 
-### Proposed
+### Building
 
 | Plan | Updated | When to read it |
 |---|---|---|

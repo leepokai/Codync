@@ -16,6 +16,7 @@ export type Screen =
   | 'bot_computer'
   | 'bot_browser'
   | 'own_browser'
+  | 'browser_sessions'
   | 'side_chat'
   | 'memory'
   | 'routines'

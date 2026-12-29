@@ -29,8 +29,7 @@ export function useBrowserFrames(store: BotStore, id: string) {
             after = 0
             instance = undefined
             await sleep(RETRY_MS)
-          }
-          else {
+          } else {
             if (next.instance !== instance || next.number !== after) setPicture(next.picture ?? null)
             instance = next.instance
             if (next.number === after) await sleep(SAME_MS)

@@ -46,7 +46,10 @@ internal class BrowserSession(private val id: String, private val store: AppStor
                     grant?.takeIf { it.isNotEmpty() }?.let { put("lease", it) }
                 }, 20_000))
                 check(active === store.channel && active.state.value is LinkState.Ready)
-                if (grant != store.browserGrants[id]) continue
+                if (grant != store.browserGrants[id]) {
+                    after = 0L
+                    continue
+                }
                 if (next.control != "user") {
                     queue = emptyList()
                     store.browserGrants.remove(id)
@@ -55,7 +58,8 @@ internal class BrowserSession(private val id: String, private val store: AppStor
                 lost = false
                 frame = next
                 val new = next.picture
-                if (new != null) decode(new.jpeg)?.let { picture = it to ScreenSize(new.width, new.height) } else if (!unchanged) picture = null
+                if (new != null) picture = decode(new.jpeg)?.let { it to ScreenSize(new.width, new.height) }
+                else if (!unchanged) picture = null
                 after = next.number
                 if (next.open) {
                     if (unchanged) delay(SAME_MILLIS)

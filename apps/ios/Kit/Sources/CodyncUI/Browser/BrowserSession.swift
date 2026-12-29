@@ -37,7 +37,7 @@ import UIKit
                 let next = try await link.browserFrame(botId: id, after: after, instance: frame?.instance, lease: grant?.lease)
                 try Task.checkCancellation()
                 guard stream == model.eventsTask, model.live != nil else { throw CancellationError() }
-                if grant?.lease != model.browserGrants[id]?.lease { continue }
+                if grant?.lease != model.browserGrants[id]?.lease { after = 0; continue }
                 if next.control != .user {
                     queue = []
                     model.browserGrants[id] = nil
@@ -46,7 +46,9 @@ import UIKit
                 lost = false
                 frame = next
                 if let new = next.picture {
-                    if let image = await UIImage(data: new.jpeg)?.byPreparingForDisplay() { picture = (image, new.size) }
+                    let image = await UIImage(data: new.jpeg)?.byPreparingForDisplay()
+                    try Task.checkCancellation()
+                    picture = image.map { ($0, new.size) }
                 } else if !unchanged {
                     picture = nil
                 }

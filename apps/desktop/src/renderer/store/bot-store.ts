@@ -832,12 +832,14 @@ export class BotStore extends BotSync {
 
   async browserFrame(id: string, after: number, instance?: string): Promise<BrowserFrame> {
     const grant = this.browserGrants.get(id)
-    const lease = await grant
-    const client = await this.ready()
     try {
+      const lease = await grant
+      const client = this.live
+      if (!client) throw new Error('The connection to the browser was lost. Trying again…')
       const frame = await client.call<BrowserFrame>('browserFrame', { botId: id, after, instance, lease })
       if (this.live !== client) throw new Error('The connection to the browser was lost. Trying again…')
-      if (grant && grant === this.browserGrants.get(id) && (!frame.open || frame.control !== 'user')) this.browserGrants.delete(id)
+      if (grant !== this.browserGrants.get(id)) return this.browserFrame(id, 0)
+      if (!frame.open || frame.control !== 'user') this.browserGrants.delete(id)
       return frame
     } catch (failure) {
       if (grant === this.browserGrants.get(id)) this.browserGrants.delete(id)

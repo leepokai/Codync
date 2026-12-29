@@ -1,4 +1,5 @@
-// The relay and public webhooks are only for computers in an account (docs/plans/optional-sign-in.md).
+// The relay and public webhooks are only for computers in an account
+// (docs/architecture/connections/sign-in-and-pairing.md).
 
 import { describe, expect, it } from "vitest";
 import { mayUseRelay, relayNeedsAccount, routineHook } from "../src/routes/relay";

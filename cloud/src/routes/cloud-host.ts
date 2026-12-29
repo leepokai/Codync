@@ -1,5 +1,5 @@
-// Codync Cloud, the host's side (docs/plans/codync-cloud.md): an idle cloud computer asks to sleep, and is
-// offered a newer release to install instead (the cloud soft update); a host still running after its request
+// Codync Cloud, the host's side (docs/features/codync-cloud/sleep-and-wake.md): an idle cloud computer asks to sleep, and
+// is offered a newer release to install instead (the cloud soft update); a host still running after its request
 // asks whether it was woken; its owner's analytics switch decides whether the cloud reports its wakes. Urgent
 // updates reach it in `/v1/host/state` (`urgentUpdate`).
 

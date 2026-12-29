@@ -8,7 +8,7 @@ A pass over production errors and failed agent turns in PostHog (project "Codync
 2026-10-12 to 2026-10-19, `env = main`. Each finding names the evidence, the root cause as far as
 it could be established, the fix and what is still open. Version numbers are the first release
 with the fix. Error tracking itself is described in [usage analytics](../features/analytics.md);
-richer error detail is proposed in [error tracking detail](../plans/error-tracking-detail.md).
+richer error detail is proposed in [error tracking detail](../archive/error-tracking-detail.md).
 
 ## Method
 
@@ -59,6 +59,6 @@ frames from `localhost:5173`) reports into the project with `env = main`. Its `d
 
 ## Open
 
-- 10 and 11 need more detail than the reports carry; see [error tracking detail](../plans/error-tracking-detail.md).
+- 10 and 11 need more detail than the reports carry; see [error tracking detail](../archive/error-tracking-detail.md).
   From 2.19.2 PostHog symbolicates iPhone crashes itself and every error carries its session.
 - 7: watch `agent_reason` and `rpc_code` on failed Claude turns after 2.19.1; bursts that remain with `rate_limit` or `overloaded` are the provider, not Codync.

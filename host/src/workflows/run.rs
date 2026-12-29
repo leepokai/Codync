@@ -165,6 +165,8 @@ pub(super) struct NewRun<'a> {
 fn start_graph(hub: &Hub, new: &NewRun<'_>, summary: &Value, snapshot: &Graph) -> Result<Value> {
     let NewRun { workflow: id, from, source, payload, scheduled_for, key, home } = *new;
     let scope = scope_of(snapshot, from)?;
+    let mut frozen = serde_json::to_value(snapshot)?;
+    frozen["returnNodes"] = json!(super::script::returned_agents(summary["script"].as_str().unwrap_or(""), snapshot));
     check_ready(snapshot, &scope)?;
     let run_id = new_id();
     let now = now_ms();
@@ -184,7 +186,7 @@ fn start_graph(hub: &Hub, new: &NewRun<'_>, summary: &Value, snapshot: &Graph) -
                 scheduled_for,
                 key,
                 summary["revision"].as_i64().unwrap_or(0),
-                serde_json::to_string(snapshot)?,
+                serde_json::to_string(&frozen)?,
                 payload,
                 now,
             ],
@@ -607,11 +609,24 @@ fn settle_run(hub: &Hub, run: &RunRow, steps: &[StepRow], effects: &mut Effects)
     }
     let steps = load_steps(&hub.store, &run.id)?;
     let (status, error) = outcome(stopping, &steps);
+    let frozen: Value = serde_json::from_str(&run.graph)?;
+    let output = frozen["returnNodes"].as_array().and_then(|ids| {
+        steps
+            .iter()
+            .filter(|step| {
+                status == RunStatus::Done
+                    && step.kind == "agent"
+                    && step.status == StepStatus::Done
+                    && ids.iter().any(|id| id == &step.node_id)
+            })
+            .max_by_key(|step| step.attempt)
+            .and_then(|step| step.output.as_deref())
+    });
     let now = now_ms();
     hub.store.with_immediate(|tx| {
         tx.execute(
-            "UPDATE workflow_runs SET status = ?2, error = ?3, ended_at = ?4, updated_at = ?4 WHERE id = ?1",
-            params![run.id, status.as_str(), error, now],
+            "UPDATE workflow_runs SET status = ?2, error = ?3, ended_at = ?4, updated_at = ?4, output = ?5 WHERE id = ?1",
+            params![run.id, status.as_str(), error, now, output],
         )?;
         Ok(())
     })?;

@@ -66,7 +66,7 @@ export interface Env {
   CLOUD_MACHINE_PREFIX?: string;
   /** Seconds after which the provider stops a cloud computer on its own; needed on Boat's trial (≤ 7200). */
   CLOUD_AUTO_STOP_SECONDS?: string;
-  /** Emergency floors (docs/plans/codync-cloud.md, cloud hard update): cloud hosts below `HOST_FLOOR` update at
+  /** Emergency floors (docs/features/codync-cloud/updates.md): cloud hosts below `HOST_FLOOR` update at
    * once and self-hosted ones may not register; apps below their platform's floor get `426`. */
   HOST_FLOOR?: string;
   HOST_FLOOR_REASON?: string;

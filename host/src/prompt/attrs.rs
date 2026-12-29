@@ -71,7 +71,7 @@ values! {
 
 values! {
     /// What a `<warm_patch>` is about: one kind of what a session opened with, changed since and not yet folded back
-    /// into its instructions (docs/plans/cold-rebase.md#warm-patch).
+    /// into its instructions (docs/architecture/agent-prompt-and-cache.md#5-warm-patch).
     PatchKind {
         /// The bot's memory files changed, or a change of its own was put back (`chat::memory::change_notice`).
         Memory => "memory",
@@ -86,7 +86,7 @@ values! {
         /// The bot's connectors: turned on, paused or back, with tools that arrive later (`market::told`).
         Connectors => "connectors",
         /// A setting the agent reads when it starts, which waits for the rebase: a reason of `rebase`, nothing told
-        /// (docs/plans/cold-rebase.md#every-scenario, rows 15, 16 and 18).
+        /// (docs/features/context-and-memory/changes-in-a-session.md).
         Settings => "settings",
     }
 }

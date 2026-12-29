@@ -145,7 +145,7 @@ The code is `host/src/chat/group/across.rs` and `across/`; the calls are `group_
 
 ### Limits of part 3
 
-The code is `host/src/chat/group/across/members.rs` (who they are, joining, leaving), `host/src/chat/rounds/away.rs` (their turns) and `host/src/chat/rounds/opening/elsewhere.rs` (what goes there). A group's bots of other computers are its `remoteMembers`, beside `members`: `createBot` and `updateBot` take each by its address (`{id: "reviewer@desk"}`), at most 20, and the host fills in the rest. No app sends them yet, and no switch stands in front of them. The user tags one by its name, or by its address where a bot here has the same name.
+The code is `host/src/chat/group/across/members.rs` (who they are, joining, leaving), `host/src/chat/rounds/away.rs` (their turns) and `host/src/chat/rounds/opening/elsewhere.rs` (what goes there). A group's bots of other computers are its `remoteMembers`, beside `members`: `createBot` and `updateBot` take each by its address (`{id: "reviewer@desk"}`), at most 20, and the host fills in the rest. The apps send them once the host offers other computers' bots ([in the apps](#in-the-apps)); no switch stands in front of the two methods. The user tags one by its name, or by its address where a bot here has the same name.
 
 - **With *Reach from anywhere* off on the group's computer**, or its own relay in use, the bots of other computers stay in the group but get no turn, and the group says why at each.
 - **With it off on the member's computer**, the same: its bot stays in the group, let in or still asked for, and gets no turn until that switch is on again.

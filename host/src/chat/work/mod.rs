@@ -633,9 +633,9 @@ pub fn side_name(store: &Store, cfg: &BotConfig) -> String {
 pub fn task_remote(
     store: &Store,
     cfg: &BotConfig,
-) -> Option<(String, String, crate::remote_work::folder::RemoteFolder)> {
+) -> Option<(String, String, Option<String>, crate::remote_work::folder::RemoteFolder)> {
     let task = task_of(store, cfg)?;
-    Some((task.id, task.title, task.setup.remote?))
+    Some((task.id, task.title, task.setup.worktree_name, task.setup.remote?))
 }
 
 /// Keeps what became of thread `cfg`'s folder on another computer (the worktree made there).

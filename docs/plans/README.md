@@ -7,6 +7,12 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 
 <!-- plans: written by node tools/docs-plans.mjs --index -->
 
+### Building
+
+| Plan | Updated | When to read it |
+|---|---|---|
+| [Browser sessions across computers](browser-sessions.md) | 2026-12-30 | Read before adding a Browser page that manages bot sessions across computers or sharing a private preview address with a bot. |
+
 <!-- /plans -->
 
 ## Not in the new format yet
@@ -33,7 +39,6 @@ The status a page gives itself counts over this list.
 - [Codync Cloud](codync-cloud.md): released, some parts open; [providers](codync-cloud-providers.md)
 - [Cloud agent infra](cloud-agent-infra.md), [web client](web-client.md): proposed
 - [Windows remote screen](windows-remote-screen.md): planned
-- [A bot's own browser](bot-browser.md): being built
 
 ### Records of what was built
 

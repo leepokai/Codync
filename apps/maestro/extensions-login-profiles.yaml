@@ -30,6 +30,7 @@ tags:
       - runFlow:
           file: subflows/open-link.yaml
           env:
+            FROM: ".*Filter conversations.*"
             LINK: codync-dev://plugins
             EXPECT: "Extensions"
       - tapOn: "Login profiles"

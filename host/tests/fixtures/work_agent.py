@@ -720,6 +720,8 @@ def answer(text, session):
         # What the user chose on a card it put up for what it was asked.
         return "The user chose " + words_of(text)[-1]
     if note(text, "task_reports") is not None:
+        if any(r.attrs.get("title", "").startswith("Review approval ") for r in find(text, "task_report")):
+            ask_permission(session, "PERMISSION", [])
         return relayed(text)
     if has(text, "thread_message"):
         return heard_sibling(text)
@@ -773,6 +775,8 @@ def answer(text, session):
                 arguments["after"] = task_id(flag.removeprefix("after="))
             if flag.startswith("folder="):
                 arguments["folder"] = flag.removeprefix("folder=")
+            if flag.startswith("worktreeName="):
+                arguments["worktreeName"] = flag.removeprefix("worktreeName=")
             if flag.startswith("place="):
                 arguments["place"] = flag.removeprefix("place=")
         added = said(chat_tool("add_task", arguments), "Added: ")

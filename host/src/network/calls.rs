@@ -55,7 +55,7 @@ pub enum Op {
 }
 
 impl Op {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 31] = [
         Self::Grants,
         Self::Revoke,
         Self::Read,
@@ -82,6 +82,11 @@ impl Op {
         Self::Group(across::Op::Wait),
         Self::Group(across::Op::Stop),
         Self::Group(across::Op::Left),
+        Self::Group(across::Op::Follow),
+        Self::Group(across::Op::History),
+        Self::Group(across::Op::Seen),
+        Self::Group(across::Op::Post),
+        Self::Group(across::Op::Act),
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -109,6 +114,11 @@ impl Op {
             Self::ScreenRelease => "screen_release",
             Self::Group(op) => op.as_str(),
         }
+    }
+
+    /// Whether it waits for news and is asked again on end: such calls say nothing of how the feature is used.
+    const fn polls(self) -> bool {
+        matches!(self, Self::Group(across::Op::Wait | across::Op::Follow))
     }
 
     pub(crate) fn parse(op: &str) -> Option<Self> {
@@ -296,7 +306,9 @@ pub async fn ask(hub: &Hub, computer: &str, ask: Ask) -> Result<(Value, Vec<u8>)
         (Err(lost), Err(CallOutcome::Timeout))
     };
     let size = answer.as_ref().map_or(0, |(_, data)| data.len());
-    crate::analytics::remote_call(hub, op, outcome, started.elapsed(), size);
+    if !op.polls() {
+        crate::analytics::remote_call(hub, op, outcome, started.elapsed(), size);
+    }
     answer
 }
 

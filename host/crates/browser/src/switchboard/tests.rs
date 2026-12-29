@@ -1,4 +1,5 @@
 //! A stand-in for Chrome on the other end of the pipe: it hands out browser sessions, and says back what it was asked.
+//! Its pages ask a question as they start, which only the sessions that listen by then hear.
 
 use super::*;
 use tokio_tungstenite::connect_async;
@@ -11,6 +12,7 @@ fn chrome() -> Pipe {
     let (reads, mut answers) = std::io::pipe().unwrap();
     std::thread::spawn(move || {
         let (mut sessions, mut closed) = (0, Vec::new());
+        let (mut holds_new_tabs, mut listening) = (false, Vec::new());
         let mut say = |message: Value| answers.write_all(format!("{message}\0").as_bytes()).is_ok();
         for message in BufReader::new(asked).split(0).map_while(Result::ok) {
             let asked: Value = serde_json::from_slice(&message).unwrap();
@@ -21,13 +23,35 @@ fn chrome() -> Pipe {
                     sessions += 1;
                     json!({"sessionId": format!("root-{sessions}")})
                 }
+                "Target.setAutoAttach" if session.is_null() => {
+                    holds_new_tabs = asked["params"]["waitForDebuggerOnStart"] == true;
+                    json!({})
+                }
+                "Page.enable" => {
+                    listening.push(session.clone());
+                    json!({})
+                }
+                "Runtime.runIfWaitingForDebugger" | "Test.ask" => {
+                    let params = json!({"type": "confirm", "message": "First?"});
+                    for session in &listening {
+                        say(json!({"method": "Page.javascriptDialogOpening", "sessionId": session, "params": params}));
+                    }
+                    json!({})
+                }
                 "Target.createTarget" => {
                     if asked["params"]["url"] == "https://slow" {
                         std::thread::sleep(Duration::from_millis(300));
                     }
                     say(json!({"method": "Target.targetCreated", "sessionId": session,
                         "params": {"targetInfo": {"targetId": "popup", "openerId": asked["params"]["url"]}}}));
-                    json!({"targetId": asked["params"]["url"].as_str().unwrap().replace("https://", "tab-")})
+                    let tab = asked["params"]["url"].as_str().unwrap().replace("https://", "tab-");
+                    if holds_new_tabs {
+                        say(
+                            json!({"method": "Target.attachedToTarget", "params": {"sessionId": format!("host-on-{tab}"),
+                            "targetInfo": {"targetId": tab}, "waitingForDebugger": true}}),
+                        );
+                    }
+                    json!({"targetId": tab})
                 }
                 "Target.closeTarget" => {
                     closed.push(asked["params"]["targetId"].clone());
@@ -49,9 +73,8 @@ fn chrome() -> Pipe {
                 }
                 "Target.attachToTarget" => {
                     let child = format!("page-of-{}", session.as_str().unwrap());
-                    say(
-                        json!({"method": "Target.attachedToTarget", "sessionId": session, "params": {"sessionId": child}}),
-                    );
+                    say(json!({"method": "Target.attachedToTarget", "sessionId": session, "params": {
+                        "sessionId": child, "targetInfo": {"targetId": asked["params"]["targetId"]}}}));
                     json!({"sessionId": child})
                 }
                 // Says what a page would while it loads, then answers.
@@ -216,6 +239,42 @@ async fn a_client_hears_that_its_tab_closed_and_no_other_does() {
 }
 
 #[tokio::test]
+async fn what_a_new_tab_asks_as_it_opens_is_heard_and_answered() {
+    let board = Switchboard::start(chrome()).await.unwrap();
+    board.follow_tabs().await.unwrap();
+    board.call(None, "Target.createTarget", json!({"url": "https://a"})).await.unwrap();
+    // Answered after what the host asked of the new tab.
+    board.call(None, "Browser.getVersion", json!({})).await.unwrap();
+    let asked = board.question("tab-a").expect("the question");
+    assert_eq!(asked.params["message"], "First?");
+    board.call(Some(&asked.session), "Page.handleJavaScriptDialog", json!({"accept": true})).await.unwrap();
+    assert!(board.question("tab-a").is_none(), "it is answered");
+}
+
+#[tokio::test]
+async fn a_question_outlives_the_client_that_heard_it_too() {
+    let board = Switchboard::start(chrome()).await.unwrap();
+    board.follow_tabs().await.unwrap();
+    let mut a = client(&board).await;
+    ask(&mut a, json!({"id": 1, "method": "Target.createTarget", "params": {"url": "https://a"}})).await;
+    ask(&mut a, json!({"id": 2, "method": "Target.attachToTarget", "params": {"targetId": "tab-a"}})).await;
+    let page = hear(&mut a).await["result"]["sessionId"].clone();
+    ask(&mut a, json!({"id": 3, "method": "Page.enable", "sessionId": page})).await;
+    let first = board.question("tab-a").expect("the question");
+    board.call(Some(&first.session), "Page.handleJavaScriptDialog", json!({})).await.unwrap();
+    board.call(None, "Test.ask", json!({})).await.unwrap();
+    assert_eq!(hear(&mut a).await["method"], "Page.javascriptDialogOpening", "the client hears it last");
+    drop(a);
+    let gone = async {
+        while !board.state().clients.is_empty() {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), gone).await.expect("the client is gone");
+    assert!(board.question("tab-a").is_some(), "the host can still answer it");
+}
+
+#[tokio::test]
 async fn retiring_an_address_ends_its_client_and_the_tab_it_was_opening() {
     let board = Switchboard::start(chrome()).await.unwrap();
     let address = board.address("/nowhere".into()).unwrap();
@@ -231,4 +290,23 @@ async fn retiring_an_address_ends_its_client_and_the_tab_it_was_opening() {
     assert!(!matches!(end, Some(Ok(Message::Text(_)))), "{end:?}");
     board.call(None, "Browser.getVersion", json!({})).await.unwrap();
     assert_eq!(board.call(None, "Test.closed", json!({})).await.unwrap(), json!(["tab-slow"]));
+}
+
+#[tokio::test]
+async fn inspecting_tabs_keeps_the_active_tab_and_excludes_sibling_conversations() {
+    let board = Switchboard::start(chrome()).await.unwrap();
+    {
+        let mut state = board.state();
+        for (id, path) in [("a", "/chat"), ("b", "/thread"), ("c", "/chat")] {
+            state.tabs.insert(id.into(), Tab { path: path.into(), url: format!("https://{id}.test") });
+        }
+        state.fronts.insert("/chat".into(), vec!["c".into(), "closed".into()]);
+    }
+    assert_eq!(
+        board.pages_of("ws://local/chat"),
+        vec![("c".to_owned(), "https://c.test".to_owned()), ("a".to_owned(), "https://a.test".to_owned()),]
+    );
+    assert_eq!(board.front("ws://local/chat").unwrap().0, "c");
+    assert_eq!(board.pages_of("ws://local/thread").len(), 1);
+    assert_eq!(board.pages_of("ws://local/unknown"), Vec::<(String, String)>::new());
 }

@@ -1,4 +1,7 @@
 import {
+  type BrowserDetails,
+  type BrowserFrame,
+  type BrowserInput,
   isGroup,
   isWorking,
   needsYou,
@@ -812,6 +815,42 @@ export class BotStore extends BotSync {
   /** The browser a bot of this computer can get; undefined before hello or on older hosts. */
   get browser() {
     return this.hello?.browser
+  }
+
+  /** The tabs chat or thread `id` has open in its bot's browser. */
+  openBrowser(id: string) {
+    return this.browser?.open?.find((open) => open.botId === id) ?? null
+  }
+
+  async inspectBrowser(id: string) {
+    const client = await this.ready()
+    return client.call<BrowserDetails>('browserSession', { botId: id })
+  }
+
+  /** The next picture of `id`'s tab after picture `after`: the computer answers once there is one, or after a while. */
+  async browserFrame(id: string, after: number): Promise<BrowserFrame> {
+    const client = await this.ready()
+    return client.call<BrowserFrame>('browserFrame', { botId: id, after })
+  }
+
+  /** Never through `perform`: what the user types is in no notice. */
+  async browserInput(id: string, inputs: BrowserInput[]) {
+    const client = await this.ready()
+    await client.call('browserInput', { botId: id, inputs })
+  }
+
+  /** Takes a bot's browser over from it, or gives it back. */
+  controlBrowser(id: string, take: boolean) {
+    return this.perform((c) => c.call('browserControl', { botId: id, take }))
+  }
+
+  /** Opens a bot's browser for the user, who has it from the start. */
+  startBrowser(id: string) {
+    return this.perform((c) => c.call('browserOpen', { botId: id }, 60_000))
+  }
+
+  stopBrowser(id: string) {
+    void this.perform((c) => c.call('browserStop', { botId: id }))
   }
 
   /** Tries the browser's download again. */

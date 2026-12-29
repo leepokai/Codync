@@ -114,7 +114,10 @@ struct State {
     ended: HashMap<String, String>,
     /// The tabs the client of each path used, the last one last: when that closes, the one before it is in front again.
     fronts: HashMap<String, Vec<String>>,
-    /// The question each tab asks now, as a client's session on it was told.
+    /// The host's own session on each tab, by its id. It is there before the page runs, so it hears a question the page
+    /// asks at once, which no session that comes later is told of.
+    listening: HashMap<String, String>,
+    /// The question each tab asks now, as a session on it was told.
     questions: HashMap<String, Question>,
 }
 
@@ -130,6 +133,14 @@ struct Tab {
     /// The path whose client opened it, or a tab it was opened from.
     path: String,
     url: String,
+}
+
+impl State {
+    fn front(&self, path: &str) -> Option<(&String, &Tab)> {
+        let mut used = self.fronts.get(path).into_iter().flatten().rev();
+        used.find_map(|id| self.tabs.get_key_value(id).filter(|(_, tab)| tab.path == path))
+            .or_else(|| self.tabs.iter().find(|(_, tab)| tab.path == path))
+    }
 }
 
 pub struct Switchboard {
@@ -219,11 +230,17 @@ impl Switchboard {
     /// The tab the client of `address` is on, and the page it shows.
     pub fn front(&self, address: &str) -> Option<(String, String)> {
         let (state, path) = (self.state(), path_of(address));
-        let mut used = state.fronts.get(path).into_iter().flatten().rev();
-        let front = used.find_map(|id| state.tabs.get_key_value(id));
-        // One that nobody used yet.
-        let (id, tab) = front.or_else(|| state.tabs.iter().find(|(_, tab)| tab.path == path))?;
-        Some((id.clone(), tab.url.clone()))
+        state.front(path).map(|(id, tab)| (id.clone(), tab.url.clone()))
+    }
+
+    /// Snapshot a single conversation without activating a tab or waking Chrome.
+    /// The current tab comes first, then the others in stable target order.
+    pub fn pages_of(&self, address: &str) -> Vec<(String, String)> {
+        let (state, path) = (self.state(), path_of(address));
+        let Some((front, _)) = state.front(path) else { return Vec::new() };
+        let mut pages: Vec<_> = state.tabs.iter().filter(|(_, tab)| tab.path == path).collect();
+        pages.sort_unstable_by_key(|(id, _)| (*id != front, *id));
+        pages.into_iter().map(|(id, tab)| (id.clone(), tab.url.clone())).collect()
     }
 
     /// How many tabs the client of `address` has.
@@ -231,11 +248,11 @@ impl Switchboard {
         self.state().tabs.values().filter(|tab| tab.path == path_of(address)).count()
     }
 
-    /// The clients' sessions on pages, where the host may answer what a page asks.
+    /// The sessions on pages, where the host may answer what a page asks.
     pub(crate) fn sessions(&self) -> Vec<String> {
         let state = self.state();
-        let on_pages = state.sessions.iter().filter(|(_, (_, tab))| tab.is_some());
-        on_pages.map(|(session, _)| session.clone()).collect()
+        let on_pages = state.sessions.iter().filter(|(_, (_, tab))| tab.is_some()).map(|(session, _)| session);
+        on_pages.chain(state.listening.keys()).cloned().collect()
     }
 
     /// What `tab` asks now.
@@ -252,9 +269,20 @@ impl Switchboard {
         Ok(())
     }
 
-    /// Has Chrome tell of every tab, which is how it is known where each is.
+    /// Has Chrome tell of every tab, which is how it is known where each is, and hold a new one until it is
+    /// [listened to](Self::listen_to).
     pub(crate) async fn follow_tabs(&self) -> Result<()> {
-        self.call(None, "Target.setDiscoverTargets", json!({"discover": true})).await.map(|_| ())
+        self.call(None, "Target.setDiscoverTargets", json!({"discover": true})).await?;
+        let pages =
+            json!({"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true, "filter": [{"type": "page"}]});
+        self.call(None, "Target.setAutoAttach", pages).await.map(|_| ())
+    }
+
+    /// Hears what the page of the host's own `session` asks, and lets the page run.
+    fn listen_to(&self, session: &str) {
+        for method in ["Page.enable", "Runtime.runIfWaitingForDebugger"] {
+            self.tell_chrome(Some(session), method, &json!({}));
+        }
     }
 
     fn changed(&self) {
@@ -297,11 +325,15 @@ impl Switchboard {
         ended(&mut self.gone.subscribe()).await;
     }
 
-    /// Without waiting for the answer.
     fn close_tab(&self, tab: &str) {
-        let params = serde_json::value::to_raw_value(&json!({"targetId": tab})).ok();
-        let (id, method) = (Some(self.next.fetch_add(1, Ordering::Relaxed)), Some("Target.closeTarget"));
-        self.send(&Sent { id, method, params: params.as_deref(), ..Sent::default() });
+        self.tell_chrome(None, "Target.closeTarget", &json!({"targetId": tab}));
+    }
+
+    /// Asks Chrome as the host without waiting for the answer.
+    fn tell_chrome(&self, session_id: Option<&str>, method: &str, params: &Value) {
+        let params = serde_json::value::to_raw_value(params).ok();
+        let id = Some(self.next.fetch_add(1, Ordering::Relaxed));
+        self.send(&Sent { id, method: Some(method), session_id, params: params.as_deref(), ..Sent::default() });
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -374,6 +406,18 @@ impl Switchboard {
         let mut state = self.state();
         let owned = heard.session_id.as_deref().and_then(|s| Some((s, state.sessions.get(s)?.0)));
         let Some((session, client)) = owned else {
+            if let Some(session) = heard.session_id.as_deref().filter(|s| state.listening.contains_key(*s)) {
+                if state.asked_on(event, session, heard.params) {
+                    self.changed();
+                }
+                return;
+            }
+            if heard.session_id.is_none()
+                && let Some(params) = heard.params
+                && let Some(session) = state.listens(event, params)
+            {
+                self.listen_to(&session);
+            }
             if heard.session_id.is_none()
                 && let Some(params) = heard.params
                 && state.followed(event, params, self.held())
@@ -579,10 +623,17 @@ impl State {
         used.push(tab);
     }
 
-    /// Keeps up with what the page of a client's `session` asks; whether that changed.
+    /// Keeps up with what the page of `session` asks, a client's or the host's own; whether that changed.
     fn asked_on(&mut self, event: &str, session: &str, params: Option<&RawValue>) -> bool {
-        let Some(tab) = self.sessions.get(session).and_then(|(_, tab)| tab.clone()) else { return false };
+        let of_client = self.sessions.get(session).and_then(|(_, tab)| tab.as_ref());
+        let Some(tab) = of_client.or_else(|| self.listening.get(session)).cloned() else { return false };
         match event {
+            // The host's own session stays when a client goes, so what it heard is kept over what a client's did.
+            "Page.javascriptDialogOpening"
+                if self.questions.get(&tab).is_some_and(|now| self.listening.contains_key(&now.session)) =>
+            {
+                false
+            }
             "Page.javascriptDialogOpening" => {
                 let params = params.and_then(|p| serde_json::from_str(p.get()).ok()).unwrap_or_default();
                 self.questions.insert(tab, Question { session: session.to_owned(), params });
@@ -590,6 +641,23 @@ impl State {
             }
             "Page.javascriptDialogClosed" => self.questions.remove(&tab).is_some(),
             _ => false,
+        }
+    }
+
+    /// Keeps up with the host's own sessions on tabs; the one that came with a new tab.
+    fn listens(&mut self, event: &str, params: &RawValue) -> Option<String> {
+        let session = field(params, "sessionId")?;
+        match event {
+            "Target.attachedToTarget" => {
+                let on = serde_json::from_str::<Attached>(params.get()).ok().filter(|on| on.waiting_for_debugger)?;
+                self.listening.insert(session.clone(), on.target_info.target_id);
+                Some(session)
+            }
+            "Target.detachedFromTarget" => {
+                self.listening.remove(&session);
+                None
+            }
+            _ => None,
         }
     }
 
@@ -653,8 +721,9 @@ impl State {
     fn forget(&mut self, client: u64) {
         self.clients.remove(&client);
         self.sessions.retain(|_, (owner, _)| *owner != client);
-        let sessions = &self.sessions;
-        self.questions.retain(|_, question| sessions.contains_key(&question.session));
+        let (sessions, listening) = (&self.sessions, &self.listening);
+        self.questions
+            .retain(|_, asked| sessions.contains_key(&asked.session) || listening.contains_key(&asked.session));
         // A tab it asked for still opens, and is its address's or nobody's.
         self.asked.retain(|_, asked| match asked {
             Asked::Client { client: of, about, .. } => *of != client || matches!(about, About::NewTab(_)),
@@ -676,6 +745,9 @@ struct TargetInfo {
 #[serde(rename_all = "camelCase")]
 struct Attached {
     target_info: TargetInfo,
+    /// Only on a tab Chrome holds for the host: not on one the host attached to itself.
+    #[serde(default)]
+    waiting_for_debugger: bool,
 }
 
 /// What an event says of a tab.

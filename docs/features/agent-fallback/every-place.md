@@ -13,12 +13,13 @@ There is one chain and two ways down it; nothing else starts an agent (`tools/re
 | A turn cut off by a host restart | the same | the same turn, past the agents it already failed on |
 | A thread, a plan thread, an outside app's thread, a routine's run | the bot's, or Thread settings' ([threads](../agent-fallback.md#threads)) | the task, the thread's own work and what the failed agents did |
 | A side session: a conversation with another bot or thread, a member in a group chat; also its turn on a report, an answer or the watchdog's look | the bot's | a fork on the same agent, else [the handover](session-that-cant-fork.md) |
-| A workflow's step | the bot's | the step; asked again for a schema it missed, also the reply and what was wrong |
+| A one-off workflow agent | the chosen harness followed by the starter's chain | the same folder, the step and the work already attempted, in a private session |
+| A workflow's named bot | the bot's | the step; asked again for a schema it missed, also the reply and what was wrong |
 | Naming a bot, titling a call | the bot's, each agent on its cheapest model | the whole request |
 | Dreaming | the agent picked for it first, then the bot's, each on the model its rule picks | the whole request |
 | `/side` | the bot's | the whole question with the chat's snapshot |
 
-The first six run through the bot's actor (`agent/bot/fallback.rs`), the last three through `fallback::jobs`
+The first seven run through the bot's actor (`agent/bot/fallback.rs`), the last three through `fallback::jobs`
 (`chat::oneshot`): a job is one prompt that already holds all there is to know, so another agent starts it from the
 beginning. Both skip an agent that rests, move on for the same reasons, and leave the others alone while the computer
 is offline. What is a job's own:
@@ -49,3 +50,19 @@ Each has a reason; a new one needs its own here:
 - **A live voice call's voice** is a provider's realtime model on a key of its own, not a bot's agent. What it hands
   to the bot is a turn like any other.
 - **Reading an agent's usage, sign-in and models** asks about that one agent; another's answer would be wrong.
+
+## Saved model and permissions
+
+Codex can open a thread even when its model list times out. The open model remains usable.
+Without a usable list, another selection is unanswered (`notStarting`). Only a confirmed
+model refusal can clear a saved model. Codex skips an unavailable saved reasoning effort
+before the first prompt, keeps the session default and says so in chat. No prompt is resent.
+Other refused options report `option_refused` and move to the next step with reason
+`optionRefused`. The login stays available. Sign-in, quota and transport errors keep
+their own categories.
+
+On handoff, Codex Full access, Gemini YOLO and Claude Code Bypass permissions can use Antigravity Turbo
+on the official CLI. The launch still requires an unrestricted turn, a non-plan bot and
+no custom command. A permission ceiling only limits the selected mode. Codync's own
+Approve automatically does not opt into the CLI flag. An agent request still goes to the user
+if Turbo asks for permission.

@@ -333,6 +333,7 @@ impl Hub {
             crate::chat::rounds::forget(self, id);
             across::members::disbanded(self, &row.config);
             across::over(self, id);
+            across::writing::left(self, &row.config);
         }
         // A group chat's member lists it in `groupChats` while it works: the member goes out without it.
         let member = if row.config.is_group_chat() { row.config.thread_of.clone() } else { None };

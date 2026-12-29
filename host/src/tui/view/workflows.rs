@@ -21,6 +21,46 @@ use ratatui::layout::Rect;
 const NAME: u16 = 24;
 
 pub(in crate::tui::view) fn workflows(buf: &mut Buffer, area: Rect, app: &App, sheet: &WorkflowSheet) {
+    if let Some(r) = &sheet.review {
+        let t = theme();
+        let inner = frame(buf, area, &tr("Review"));
+        let inner =
+            foot(buf, inner, sheet, None, "←→ bot · i input · v script · ↑↓ scroll · 1 once · a always · esc back");
+        let mut lines =
+            vec![format!("{} · {}", tr("Bot"), r.bots[r.selected].0), format!("{} · {}", tr("Input"), r.args.text)];
+        if let Some(v) = &r.reply {
+            lines.push(v["file"].as_str().unwrap_or_default().to_owned());
+            if r.script {
+                lines.extend(v["script"].as_str().unwrap_or_default().lines().map(str::to_owned));
+            } else if let Some(steps) = v["steps"].as_array() {
+                for s in steps {
+                    let chain = s["chain"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|c| {
+                            format!(
+                                "{} {}",
+                                c["harness"].as_str().unwrap_or_default(),
+                                c["model"].as_str().unwrap_or_default()
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" → ");
+                    lines.push(format!("{} · {chain}", s["label"].as_str().or(s["bot"].as_str()).unwrap_or_default()));
+                }
+            }
+        }
+        let rows: Vec<_> = lines.iter().flat_map(|s| text_lines(s, inner.width, 256)).collect();
+        let skip = r.offset.min(rows.len().saturating_sub(usize::from(inner.height)));
+        for (y, row) in (inner.y..inner.bottom()).zip(rows.iter().skip(skip)) {
+            put(buf, inner.x, y, inner.width, row, t.panel);
+        }
+        if r.editing && inner.height > 0 {
+            input_line(buf, inner, inner.y, &r.args, "", true, false);
+        }
+        return;
+    }
     if sheet.versions.is_some() {
         versions(buf, area, sheet);
         return;

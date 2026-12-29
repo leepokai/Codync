@@ -79,6 +79,7 @@ pub enum WorkflowPage {
 
 #[derive(Default)]
 pub struct WorkflowSheet {
+    pub review: Option<super::workflow_review::Review>,
     pub list: WorkflowList,
     pub page: WorkflowPage,
     pub notice: Option<String>,
@@ -91,6 +92,9 @@ pub struct WorkflowSheet {
 
 impl WorkflowSheet {
     pub(in crate::tui) fn text_editor(&mut self) -> Option<&mut Editor> {
+        if let Some(r) = &mut self.review {
+            return r.editing.then_some(&mut r.args);
+        }
         let edit = match &mut self.page {
             WorkflowPage::Edit(edit) => edit.as_mut(),
             WorkflowPage::Add(add) => &mut add.edit,
@@ -162,7 +166,11 @@ impl App {
         }
     }
 
-    pub(in crate::tui) fn workflows_key(&mut self, sheet: WorkflowSheet, k: KeyEvent) -> Option<Overlay> {
+    pub(in crate::tui) fn workflows_key(&mut self, mut sheet: WorkflowSheet, k: KeyEvent) -> Option<Overlay> {
+        if sheet.review.is_some() {
+            self.review_key(&mut sheet, k);
+            return Some(Overlay::Workflows(Box::new(sheet)));
+        }
         if sheet.versions.is_some() {
             return self.workflow_versions_key(sheet, k);
         }
@@ -182,6 +190,18 @@ impl App {
             WorkflowReply::Refresh(id) => self.workflow_refreshed(&id, v),
             WorkflowReply::Runs(id) => self.workflow_runs_loaded(&id, v),
             WorkflowReply::Saved(id) => self.workflow_saved(&id, v),
+            WorkflowReply::Review(token) => {
+                for overlay in &mut self.overlays {
+                    if let Overlay::Workflows(sheet) = overlay
+                        && let Some(r) = &mut sheet.review
+                        && r.token == token
+                    {
+                        r.reply = Some(v.clone());
+                        sheet.error = None;
+                        break;
+                    }
+                }
+            }
             WorkflowReply::Started => self.workflow_started(v),
             WorkflowReply::Run(id) => self.workflow_run_loaded(&id, v),
             WorkflowReply::Activity(step) => {
@@ -251,6 +271,16 @@ impl App {
                 if let Some(edit) = sheet.edit_mut() {
                     edit.saving = false;
                 }
+                if let WorkflowReply::Review(token) = reply
+                    && !sheet.review.as_ref().is_some_and(|r| r.token == *token)
+                {
+                    continue;
+                }
+                if let Some(r) = &mut sheet.review
+                    && matches!(reply, WorkflowReply::Started)
+                {
+                    r.sending = false;
+                }
                 sheet.error = Some(error.to_owned());
                 if let WorkflowReply::List = reply
                     && sheet.list.items.is_none()
@@ -295,7 +325,7 @@ impl App {
             }
             KeyCode::Char('r') => {
                 if let Some(id) = selected_id(&sheet) {
-                    self.run_workflow(&sheet, &id);
+                    self.run_workflow(&mut sheet, &id);
                 }
             }
             KeyCode::Char('p') => {
@@ -337,7 +367,7 @@ impl App {
                     sheet.page = WorkflowPage::Edit(Box::new(edit));
                 }
             }
-            KeyCode::Char('r') => self.run_workflow(&sheet, &snapshot.id),
+            KeyCode::Char('r') => self.run_workflow(&mut sheet, &snapshot.id),
             KeyCode::Char('s') if snapshot.running => self.stop_open(&sheet),
             KeyCode::Char('p') => {
                 let id = snapshot.id.clone();
@@ -496,7 +526,16 @@ impl App {
         }
     }
 
-    fn run_workflow(&mut self, sheet: &WorkflowSheet, id: &str) {
+    fn run_workflow(&mut self, sheet: &mut WorkflowSheet, id: &str) {
+        let item = match &sheet.page {
+            WorkflowPage::Detail(d) => d.body.as_ref(),
+            WorkflowPage::List => selected(sheet),
+            _ => None,
+        };
+        if let Some(item) = item.filter(|v| v["source"] == "script").cloned() {
+            self.review_script(sheet, &item);
+            return;
+        }
         let running = match &sheet.page {
             WorkflowPage::Detail(d) => d.body.as_ref().is_some_and(|b| open_status(b["running"].as_str())),
             WorkflowPage::List => selected(sheet).is_some_and(|item| open_status(item["running"].as_str())),

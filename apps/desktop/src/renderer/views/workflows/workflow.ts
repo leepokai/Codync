@@ -125,6 +125,7 @@ export interface WorkflowStep {
 }
 
 export interface RunDetail extends RunSummary {
+  workflowId?: string
   graph: Graph
   steps: WorkflowStep[]
 }

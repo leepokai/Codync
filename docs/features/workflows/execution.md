@@ -6,6 +6,8 @@ description: Read when reviewing execution settings, project dependencies, Claud
 
 ## Reviewing a run
 
+Desktop and terminal show a review before starting a script locally. Changing the starter clears the previous preview immediately. Only the response for the current selection can enable the two approval actions.
+
 The local clients call `previewWorkflowRun` with the workflow ID, base revision, starter and optional overrides.
 The host reads the approved files. The preview includes the script, branch, called workflow names and actual agent chains.
 The client sends the digest to `startReviewedWorkflowRun` with a unique request ID and the arguments.

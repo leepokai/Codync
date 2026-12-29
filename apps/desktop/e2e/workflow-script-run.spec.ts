@@ -47,3 +47,36 @@ test('a script workflow calls a bot, posts a notice and ends done with its retur
     await browser.close()
   }
 })
+
+test('review a local workflow and grant the selected starter one run only', async () => {
+  const { browser, page } = await attach()
+  const name = 'Review starter ' + Date.now()
+  const title = 'Review run ' + Date.now()
+  let workflowId = ''
+  let botId = ''
+  try {
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name, backend: 'custom', command: fixtureCommand(echoAgent), connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    const script = 'export const meta = {name:"Review run"}\nreturn await agent(args.input, {label:"Inspect changes",required:true})'
+    const { workflow } = await api<{ workflow: { id: string } }>(page, 'createWorkflow', { title, script })
+    workflowId = workflow.id
+    await page.locator('.nav-rail [data-page="workflows"]').click()
+    await page.locator('aside.sidebar button.thread-row', { hasText: title }).click()
+    await page.locator('.workflow-run-now').click()
+    const dialog = page.locator('.workflow-review')
+    await dialog.locator('.choice-picker').first().click()
+    await page.getByText(name, { exact: true }).last().click()
+    await expect(dialog.getByText(/Inspect changes/)).toBeVisible()
+    await dialog.getByLabel('Input').fill('{"input":"Check files"}')
+    await dialog.getByRole('button', { name: 'Allow once' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect.poll(async () => (await api<{runs: {status:string}[]}>(page, 'workflowRuns', { id:workflowId })).runs[0]?.status, {timeout:30_000}).toBe('done')
+    await expect(api(page, 'startWorkflowRun', { id:workflowId,requestId:crypto.randomUUID() })).rejects.toThrow(/starter/)
+  } finally {
+    if (workflowId) await api(page, 'deleteWorkflow', { id: workflowId }).catch(() => {})
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})

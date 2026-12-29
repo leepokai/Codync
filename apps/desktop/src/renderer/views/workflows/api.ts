@@ -65,3 +65,13 @@ export const moveWorkflowFile = (client: HostClient, id: string, baseRevision: n
 
 export const workflowActivity = (client: HostClient, stepId: string, before?: number) =>
   client.call<{ text: string; before: number | null }>('workflowStepEntries', { stepId, before })
+
+export type ReviewChoice = { id: string; baseRevision: number; starter: string; overrides: { workflow?: { id: string }; steps: Record<string, { id: string }> } }
+export type Reviewed = {
+  file: string; branch: string; script: string; digest: string; children: string[]
+  steps: { label?: string; bot?: string; chain: { harness: string; model?: string }[] }[]
+}
+export const previewWorkflowRun = (client: HostClient, body: ReviewChoice) =>
+  client.call<Reviewed>('previewWorkflowRun', body)
+export const startReviewedWorkflowRun = (client: HostClient, body: ReviewChoice, digest: string, args: unknown, remember: boolean) =>
+  client.call<{ run: RunDetail }>('startReviewedWorkflowRun', { ...body, digest, args, remember, requestId: crypto.randomUUID() })

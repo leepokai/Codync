@@ -35,6 +35,11 @@ test('a script workflow calls a bot, posts a notice and ends done with its retur
     await expect(calls.getByText('Ask', { exact: true })).toHaveCount(1, { timeout: 20_000 })
     await expect(calls.getByText('Read question')).toBeVisible()
     await expect(calls.getByText('Custom command')).toBeVisible()
+    await calls.getByRole('button', { name: 'Activity', exact: true }).click()
+    await expect(calls.locator('.workflow-activity')).toContainText('hello')
+    if (process.env.WORKFLOW_LOG_SHOT) await calls.screenshot({ path: process.env.WORKFLOW_LOG_SHOT })
+    await calls.getByRole('button', { name: 'Show less', exact: true }).click()
+    await expect(calls.locator('.workflow-activity')).toHaveCount(0)
     await calls.getByRole('button', { name: 'Approve', exact: true }).click()
     const read = async () => (await api<Run>(page, 'workflowRun', { runId: started.run.id })).run
     await expect.poll(async () => (await read()).status, { timeout: 30_000 }).not.toMatch(/running|approval/)

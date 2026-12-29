@@ -1170,7 +1170,7 @@ async fn approving_a_project_file_runs_in_place_and_removing_it_leaves_the_check
     host.call("updateBot", json!({"id":starter,"projects":[root]})).await;
     let list = host.call("workflowProjectFiles", json!({})).await;
     assert_eq!(list["files"][0]["file"], "sample.js", "{list}");
-    assert_eq!(list["files"][0]["path"], json!(path));
+    assert_eq!(list["files"][0]["path"], json!(dunce::canonicalize(&path).unwrap()));
     let mut file = json!({"root":root,"file":"sample.js"});
     let preview = host.call("previewProjectWorkflow", file.clone()).await;
     file["digest"] = preview["digest"].clone();

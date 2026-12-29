@@ -4,7 +4,7 @@ import { ModalHeader, Sheet, SheetPage } from '../../components/Overlay'
 import { HStack } from '../../components/Stack'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
-import { useModel } from '../../lib/observable'
+import './browser-strip.css'
 
 interface Frame {
   open: boolean
@@ -17,7 +17,6 @@ interface Frame {
 
 export function BrowserStrip({ botId }: { botId: string }) {
   const store = useStore()
-  useModel(store)
   const tr = useTr()
   const [watching, watch] = useState<string>()
   const tab = store.browser?.open?.find(t => t.botId === botId)
@@ -34,6 +33,7 @@ export function BrowserStrip({ botId }: { botId: string }) {
 function BrowserView({ botId }: { botId: string }) {
   const store = useStore()
   const tr = useTr()
+  const client = store.client
   const [frame, show] = useState<Frame>()
   const [failed, fail] = useState(false)
   const [busy, changing] = useState(false)
@@ -42,7 +42,7 @@ function BrowserView({ botId }: { botId: string }) {
   useEffect(() => {
     let stopped = false
     async function watch() {
-      const client = await store.ready()
+      if (!client) { fail(true); return }
       let after = 0
       let picture: Frame['picture']
       while (!stopped) {
@@ -56,17 +56,18 @@ function BrowserView({ botId }: { botId: string }) {
     }
     void watch().catch(() => { if (!stopped) fail(true) })
     return () => { stopped = true }
-  }, [store, botId, attempt])
+  }, [client, botId, attempt])
   async function change(method: 'browserControl' | 'browserStop') {
     changing(true)
     try {
-      await (await store.ready()).call(method, { botId, take: !mine })
+      if (!client) { fail(true); return }
+      await client.call(method, { botId, take: !mine })
       show(undefined)
       retry(n => n + 1)
     } catch { fail(true) } finally { changing(false) }
   }
   function input(...inputs: object[]) {
-    if (mine) void store.ready().then(c => c.call('browserInput', { botId, inputs })).catch(() => fail(true))
+    if (mine && client) void client.call('browserInput', { botId, inputs }).catch(() => fail(true))
   }
   return <SheetPage>
     <ModalHeader title={tr('Browser')} subtitle={frame?.url} trailing={<HStack gap={12}>
@@ -77,7 +78,7 @@ function BrowserView({ botId }: { botId: string }) {
       <Action disabled={busy} onClick={() => void change('browserStop')}>{tr('Stop')}</Action>
     </HStack>} />
     {frame?.picture && <img alt={tr('Browser')} draggable={false} src={'data:image/jpeg;base64,' + frame.picture.jpeg}
-      style={{ display: 'block', maxWidth: '100%', maxHeight: '62vh', margin: 'auto', cursor: mine ? 'crosshair' : 'default' }}
+      className="browser-picture" data-control={mine}
       onClick={e => {
         const r = e.currentTarget.getBoundingClientRect()
         const at = { type: 'pointer', x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }
@@ -87,9 +88,9 @@ function BrowserView({ botId }: { botId: string }) {
         const r = e.currentTarget.getBoundingClientRect()
         input({ type: 'scroll', x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, dx: e.deltaX, dy: e.deltaY })
       }} />}
-    {mine && <HStack gap={10}>
+    {mine && <HStack gap={12} className="browser-entry" wrap>
       {frame?.dialog && <span>{frame.dialog.text}</span>}
-      <TextInput type="password" autoComplete="off" placeholder={tr('Text')} onKeyDown={e => {
+      <TextInput aria-label={tr('Text')} type="password" autoComplete="off" placeholder={tr('Text')} onKeyDown={e => {
         if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
         const text = e.currentTarget.value
         e.currentTarget.value = ''

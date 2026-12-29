@@ -1,0 +1,22 @@
+.browser-picture {
+  display: block;
+  max-width: 100%;
+  max-height: 62vh;
+  margin: auto;
+}
+
+.browser-picture[data-control='true'] {
+  cursor: crosshair;
+}
+
+.browser-entry {
+  padding: var(--space-12) var(--space-20);
+}
+
+.browser-entry input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+}

@@ -278,6 +278,18 @@ fn linking_moves_one_script_and_keeps_access_and_history_across_restart() {
     assert_eq!(store::load(&db, &id).unwrap().unwrap().0["revision"], 5);
 }
 
+#[cfg(windows)]
+#[test]
+fn a_linked_workflows_path_is_shown_with_backslashes_only() {
+    let home = Home::new();
+    let project = Home::new();
+    let db = home.open();
+    let root = register_project(&db, &project);
+    let id = store::create(&db, "Test", None, None, None).unwrap();
+    let moved = super::location::transfer(&db, &id, 1, Some(&root)).unwrap();
+    assert_eq!(moved["location"]["file"], format!(r"{root}\.codync\workflows\{id}.js"));
+}
+
 #[test]
 fn a_move_never_replaces_an_existing_file_or_ignores_edits() {
     let home = Home::new();

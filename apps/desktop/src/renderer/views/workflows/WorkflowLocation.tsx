@@ -28,8 +28,10 @@ export function WorkflowLocation({ location, move, fail }: {
     setBusy(true)
     try { await move(root) } catch (error) { fail(error) } finally { setBusy(false) }
   }
+  // The path as its system writes it: one that doesn't start with a slash is a Windows path.
+  const separator = target?.startsWith('/') ? '/' : '\\'
   // eslint-disable-next-line interface/text -- literal destination path on disk, including the workflows directory name.
-  const destination = target ? target + '/.codync/' + location.file : 'workflows/' + location.file.split(/[\\/]/).pop()
+  const destination = target ? [target, '.codync', ...location.file.split('/')].join(separator) : 'workflows/' + location.file.split(/[\\/]/).pop()
   return <>
     <Action type="button" className="workflow-location" title={location.file} disabled={busy} onClick={() => void choose()}>
       <Text size="caption" tone="secondary" truncate>{location.project ?? tr('Link to project…')}</Text>

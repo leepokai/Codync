@@ -308,5 +308,5 @@ async fn inspecting_tabs_keeps_the_active_tab_and_excludes_sibling_conversations
     );
     assert_eq!(board.front("ws://local/chat").unwrap().0, "c");
     assert_eq!(board.pages_of("ws://local/thread").len(), 1);
-    assert!(board.pages_of("ws://local/unknown").is_empty());
+    assert_eq!(board.pages_of("ws://local/unknown"), Vec::<(String, String)>::new());
 }

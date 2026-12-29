@@ -120,6 +120,9 @@ async fn a_side_question_is_not_the_groups_last_message_there() {
     two.adds(EntryKind::Notice, &json!({"text": "a line"}));
     two.reads("a line").await;
     assert_eq!(two.shown()["lastMessage"], "You: hello");
+    let older = reading::history(&two.desk, &two.row(), i64::MAX, 50).await.unwrap();
+    let all = json!([reading::since(&two.desk, 0), older]).to_string();
+    assert!(all.contains("hello") && !all.contains("the key"), "{all}");
     two.ends().await;
 }
 

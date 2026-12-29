@@ -249,6 +249,8 @@ pub(super) struct WorkerCall {
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct WorkerFresh {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) optional: bool,
     pub(super) index: i64,
     pub(super) kind: String,
     pub(super) bot: String,

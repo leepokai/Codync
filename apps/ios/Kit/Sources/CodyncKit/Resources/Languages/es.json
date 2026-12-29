@@ -1494,6 +1494,7 @@
   "This run was deleted": "Esta ejecución se eliminó",
   "This step can't run on its own": "Este paso no se puede ejecutar por sí solo",
   "This step was deleted": "Este paso se eliminó",
+  "Start a new run to retry an optional step": "Inicia una nueva ejecución para reintentar un paso opcional",
   "This step is still running": "Este paso aún se está ejecutando",
   "This script is too long": "Este script es demasiado largo",
   "This script is nested too deeply": "Este script tiene demasiados niveles anidados",

@@ -1,6 +1,6 @@
 ---
 description: Read before adding a Browser page that manages bot sessions across computers or sharing a private preview address with a bot.
-status: proposed
+status: building
 updated: 2026-12-29
 ---
 
@@ -12,12 +12,14 @@ Find the conversation waiting for a sign-in on another computer, take over its p
 
 ## Decided
 
-None yet.
+- 2026-12-29: Inspect a conversation without watching it. Why: browsing a list must not wake Chrome, keep a session alive or take control.
+- 2026-12-29: Keep credentials and full addresses out of tab metadata. Why: links may contain private tokens and the hostname identifies the site.
 
 ## Parts
 
 | Part | State | Pull request |
 |---|---|---|
+| Read-only host inspection of a conversation’s tabs and activity | built | #1823 |
 | Read-only list grouped by computer, with a route to the existing viewer where available | open | |
 | Host control ownership, reconnect checks and client controls | open | |
 | Private preview address handoff to a chosen conversation | open | |
@@ -39,7 +41,7 @@ None yet.
 
 ## Boundary today
 
-This extends [A bot's own browser](bot-browser.md), which covers installation, tools and live viewing. The baseline below is dev commit `33b9f4c5f8`. The proposed page doesn't require an upstream feature just because the CLI offers it.
+This extends [A bot's own browser](../features/bot-browser.md), which covers installation, tools and live viewing. The baseline below is dev commit `33b9f4c5f8`. The proposed page doesn't require an upstream feature just because the CLI offers it.
 
 | Capability | In Codync at the baseline | Proposed here |
 |---|---|---|
@@ -50,6 +52,12 @@ This extends [A bot's own browser](bot-browser.md), which covers installation, t
 | Upstream only | The pinned CLI has its own stream. Codync disables it, including after daemon restart. | Keep it disabled. Use host frames and input. |
 
 Sources: `host/crates/browser/src/{pins.json,install.rs,command.rs}`, `host/src/browser/{mod.rs,setup.rs,tools.rs,user.rs}`, `apps/desktop/src/renderer/views/{NavRail.tsx,chat/BrowserTab.tsx}`.
+
+## Inspecting one session
+
+An authorized client with control scope calls `browserSession {botId}` with the conversation ID from the selected computer. A missing or busy session returns `open: false`. Discard stale results when switching computers or conversations. An older host that does not know this method can still offer the existing viewer.
+
+For an open session the reply carries `ownerId` (the profile owner), `botId` (the conversation), `instance` (fresh for each tab set), `control`, `asks`, `inactiveSeconds` and `tabs`. Each tab has an opaque `id` and a `site` (hostname or null). The first is current. Activity includes browser calls and viewing. A call in progress counts as active. Inspecting the session leaves the idle clock alone.
 
 ## Management inside the app
 

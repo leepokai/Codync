@@ -23,6 +23,10 @@ CREATE TRIGGER IF NOT EXISTS workflow_return_cleanup AFTER DELETE ON workflow_ru
 BEGIN DELETE FROM workflow_returns WHERE run_id=OLD.id; END;
 CREATE TABLE IF NOT EXISTS workflow_run_workers(run_id TEXT PRIMARY KEY,plan TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS workflow_workers(step_id TEXT PRIMARY KEY,request TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS workflow_transcript_live BEFORE INSERT ON entries
+WHEN NEW.bot_id GLOB 'thread-workflow-log-*' AND NOT EXISTS
+ (SELECT 1 FROM workflow_steps WHERE id=substr(NEW.bot_id,length('thread-workflow-log-')+1))
+BEGIN SELECT RAISE(IGNORE); END;
 CREATE TRIGGER IF NOT EXISTS workflow_transcript_cleanup AFTER DELETE ON workflow_steps
 BEGIN DELETE FROM entries WHERE bot_id='thread-workflow-log-' || OLD.id; END;
 CREATE TRIGGER IF NOT EXISTS workflow_worker_cleanup AFTER DELETE ON workflow_steps

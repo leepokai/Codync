@@ -5,7 +5,7 @@ use crate::store::{BotConfig, Store};
 use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
-use std::{collections::BTreeMap, path::Path};
+use std::{collections::BTreeMap, fmt::Write as _, path::Path};
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Child {
@@ -128,7 +128,6 @@ pub(super) fn wrap(parent: &str, children: &Children) -> Result<String> {
     if children.is_empty() {
         return Ok(format!("(async function () {{\n{parent}\n}})()\n"));
     }
-    use std::fmt::Write as _;
     let mut cases = String::new();
     for (name, child) in children {
         let (_, body) = script::format::parts(&child.script)?;

@@ -132,7 +132,37 @@ pub fn output_schema(hub: &Hub, step: &str) -> Result<Option<serde_json::Value>>
     })?;
     let Some(raw) = raw.filter(|s| s.len() <= 8192) else { return Ok(None) };
     let schema: serde_json::Value = serde_json::from_str(&raw)?;
-    Ok((schema["type"] == "object").then_some(schema))
+    Ok((schema["type"] == "object" && native_shape(&schema, 0, &mut 100)).then_some(schema))
+}
+
+// Use only a conservative subset shared by strict providers. Never close a loose object or
+// turn an optional field into a required one. The full schema still goes through check_reply.
+fn native_shape(schema: &serde_json::Value, depth: usize, left: &mut usize) -> bool {
+    let Some(fields) = schema.as_object() else { return false };
+    if depth > 5 {
+        return false;
+    }
+    match schema["type"].as_str() {
+        Some("object") => {
+            let (Some(properties), Some(required)) = (schema["properties"].as_object(), schema["required"].as_array())
+            else {
+                return false;
+            };
+            if fields.len() != 4
+                || schema["additionalProperties"] != false
+                || properties.len() > *left
+                || required.len() != properties.len()
+                || !properties.keys().all(|key| required.iter().any(|item| item == key))
+            {
+                return false;
+            }
+            *left -= properties.len();
+            properties.values().all(|value| native_shape(value, depth + 1, left))
+        }
+        Some("array") => fields.len() == 2 && native_shape(&schema["items"], depth + 1, left),
+        Some("string" | "integer" | "number" | "boolean") => fields.len() == 1,
+        _ => false,
+    }
 }
 
 // interface-text-ok: the agent reads it
@@ -328,6 +358,23 @@ mod tests {
     use super::{frame_prompt, refuses_other_bot};
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::prompt::{Element, Tag};
+
+    #[test]
+    fn loose_optional_or_constrained_fields_stay_with_the_host_validator() {
+        use serde_json::json;
+        let mut schema = json!({"type":"object","properties":{"tag":{"type":"string"}}});
+        assert!(!super::native_shape(&schema, 0, &mut 100));
+        schema["additionalProperties"] = false.into();
+        schema["required"] = json!([]);
+        assert!(!super::native_shape(&schema, 0, &mut 100));
+        schema["required"] = json!(["tag"]);
+        assert!(super::native_shape(&schema, 0, &mut 100));
+        assert!(!super::native_shape(&schema, 0, &mut 0));
+        schema["properties"]["tag"] = json!({"type":"array","items":{"type":"string","pattern":"x"}});
+        assert!(!super::native_shape(&schema, 0, &mut 100));
+        schema["properties"]["tag"]["items"] = json!({"type":"object","properties":{}});
+        assert!(!super::native_shape(&schema, 0, &mut 100));
+    }
 
     #[test]
     fn a_fallback_receives_the_schema_even_on_the_first_attempt() {

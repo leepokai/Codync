@@ -88,6 +88,88 @@ pub(in crate::tui) fn note(browser: &Value) -> String {
     gives.into_owned()
 }
 
+/// The terminal follows the connected host. A row never requests a frame.
+pub(super) fn sessions(
+    buf: &mut Buffer,
+    area: Rect,
+    app: &crate::tui::app::App,
+    row: usize,
+    details: Option<&(String, Value)>,
+) {
+    use super::buffer::{centered, frame_box, window};
+    let t = theme();
+    let title = format!("{} · {}", tr("Browser"), app.host);
+    let inner = frame_box(buf, centered(area, 80, 22), t.text, t.panel, Some((&title, t.text)));
+    if inner.height < 3 || inner.width == 0 {
+        return;
+    }
+    let rows = app.browser["open"].as_array();
+    let empty = if !app.online {
+        tr("Offline")
+    } else if !supported(&app.browser) || rows.is_none() {
+        tr("Unavailable")
+    } else {
+        tr("No open browsers")
+    };
+    let Some(rows) = rows.filter(|rows| app.online && !rows.is_empty()) else {
+        put(buf, inner.x, inner.y, inner.width, &empty, t.dim);
+        return;
+    };
+    let row = row.min(rows.len() - 1);
+    let mut y = inner.y;
+    let height = usize::from(inner.height.saturating_sub(2));
+    let detail = details.filter(|(id, _)| rows[row]["botId"] == *id);
+    let count = if detail.is_some() { 1 } else { height };
+    for (i, session) in rows.iter().enumerate().skip(window(row, count)).take(count) {
+        let id = session["botId"].as_str().unwrap_or_default();
+        let name = app
+            .bots
+            .get(id)
+            .map(|b| b.name.clone())
+            .or_else(|| {
+                app.bots.values().find_map(|b| {
+                    let task = b.work.iter().find(|w| w.thread.as_deref() == Some(id))?;
+                    Some(format!("{} · {}", b.name, task.title))
+                })
+            })
+            .unwrap_or_else(|| tr("Thread").into_owned());
+        put(
+            buf,
+            inner.x,
+            y,
+            inner.width,
+            &format!("{name} · {}", place(session)),
+            if i == row { t.sel } else { t.text },
+        );
+        y += 1;
+    }
+    if let Some((_, data)) = detail {
+        let note = if data.is_null() {
+            tr("Loading").into_owned()
+        } else if data["open"] != true {
+            tr("Unavailable").into_owned()
+        } else {
+            format!("{} · {}s", tr("Idle"), data["inactiveSeconds"])
+        };
+        put(buf, inner.x, y, inner.width, &note, t.dim);
+        for (i, tab) in data["tabs"].as_array().into_iter().flatten().take(height.saturating_sub(2)).enumerate() {
+            y += 1;
+            let site = tab["site"].as_str().map_or_else(|| tr("Blank page"), Into::into);
+            put(buf, inner.x, y, inner.width, &format!("{} {site}", i + 1), t.text);
+        }
+    }
+    if inner.height > 1 {
+        put(
+            buf,
+            inner.x,
+            inner.bottom() - 1,
+            inner.width,
+            &format!("{} · {}", keys("↵ open · esc close"), tr("Watch on a phone or desktop")),
+            t.dim,
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

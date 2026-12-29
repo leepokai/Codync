@@ -6,6 +6,7 @@ import SwiftUI
 struct BrowserView: View {
     let id: String
     let name: String
+    var watching = false
     @Environment(BotStore.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -19,16 +20,16 @@ struct BrowserView: View {
     private var isOpen: Bool { frame?.open == true }
     /// The event tells of a change before the next picture does.
     private var control: BrowserState.Control { model.openBrowser(id)?.control ?? frame?.control ?? .bot }
-    private var mine: Bool { isOpen && control == .user }
+    private var mine: Bool { !watching && isOpen && control == .user }
 
     var body: some View {
         VStack(spacing: 0) {
             ModalHeader("Browser") {
-                if isOpen { IconButton("Close the browser", systemImage: "power") { model.stopBrowser(id) } }
+                if isOpen && !watching { IconButton("Close the browser", systemImage: "power") { model.stopBrowser(id) } }
             }
             BrowserBar(url: frame?.url ?? "", mine: mine, focused: { keyboard = false }) { session?.send([$0]) }
             stage
-            if frame?.open != false { footer }
+            if !watching && frame?.open != false { footer }
         }
         .background(Palette.background)
         .interactiveDismissDisabled(mine || zoomed)
@@ -45,7 +46,7 @@ struct BrowserView: View {
         }
         .onChange(of: mine) { if !mine { keyboard = false } }
         // Also before the first picture: opening the browser takes it over.
-        .onChange(of: control, initial: true) { givesBack = control == .user }
+        .onChange(of: control, initial: true) { givesBack = !watching && control == .user }
         .onDisappear { if givesBack { model.controlBrowser(id, take: false) } }
     }
 

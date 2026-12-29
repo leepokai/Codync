@@ -475,21 +475,19 @@ struct Tally<'a> {
 impl Tally<'_> {
     /// What the owner signs so that nothing rests on `gone`, a removed computer that decided who is in: the entries that
     /// count of it, at their own time, and its removal with all it signed. What a former owner started (an admin's
-    /// entries, say) counts from the owner's own time then, under the names the computers have now.
+    /// entries, say) counts from the owner's own time then, under the names the computers have now: the admissions just
+    /// after the removals, so a name used again stays with the computer that has it.
     fn take_over(&self, gone: &EndpointId) -> Vec<(u64, Change)> {
         let owned = self.owners.contains(gone);
         let again = self.decisions.iter().filter(|s| s.by == *gone || (owned && s.at < self.owner_from));
-        let entries = again.map(|s| {
-            let change = match &s.change {
-                Change::Admit { id, .. } if s.at < self.owner_from => {
-                    Change::Admit { id: *id, name: self.names[id].clone() }
-                }
-                change => change.clone(),
-            };
-            (s.at, change)
+        let entries = again.map(|s| match &s.change {
+            Change::Admit { id, .. } if s.at < self.owner_from => {
+                (self.owner_from + 1, Change::Admit { id: *id, name: self.names[id].clone() })
+            }
+            change => (s.at.max(self.owner_from), change.clone()),
         });
-        let removal = (self.removed[gone].0, Change::Remove { id: *gone, cascade: true });
-        entries.chain([removal]).map(|(at, change)| (at.max(self.owner_from), change)).collect()
+        let removal = (self.removed[gone].0.max(self.owner_from), Change::Remove { id: *gone, cascade: true });
+        entries.chain([removal]).collect()
     }
 }
 

@@ -139,6 +139,39 @@ fn a_former_owner_changes_nothing_more_once_removed() {
     r.sign(&server, 11, Change::Admit { id: late.public(), name: "late".into() }).unwrap();
 }
 
+/// Two computers called `laptop`, the first removed before the second got in, all before a handover; then the new
+/// owner removes who decided it: the former owner, or the admin.
+#[test]
+fn a_name_used_again_before_a_handover_stays_with_who_has_it() {
+    let mut ids = [key(), key()];
+    ids.sort_by_key(SecretKey::public);
+    let [low, high] = ids;
+    // Entries of one time go by id, so either computer comes first once.
+    for (old, new) in [(&low, &high), (&high, &low)] {
+        for (by_admin, new_owner_is_new) in [(false, false), (false, true), (true, false)] {
+            let (desk, server, phone, late) = (key(), key(), key(), key());
+            let (mut r, root) = Roster::create(&desk, "desk".into(), addr(&desk), 1);
+            r.sign(&desk, 2, Change::Admit { id: server.public(), name: "server".into() }).unwrap();
+            r.sign(&desk, 3, Change::Promote { id: server.public() }).unwrap();
+            r.sign(&desk, 3, Change::Admit { id: phone.public(), name: "phone".into() }).unwrap();
+            let gone = if by_admin { &server } else { &desk };
+            r.sign(gone, 4, Change::Admit { id: old.public(), name: "laptop".into() }).unwrap();
+            r.sign(gone, 5, Change::Remove { id: old.public(), cascade: false }).unwrap();
+            r.sign(gone, 6, Change::Admit { id: new.public(), name: "laptop".into() }).unwrap();
+            let (owner, name) = if new_owner_is_new { (new, "laptop") } else { (&phone, "phone") };
+            r.sign(&root, 8, Change::Owner { id: owner.public(), name: name.into() }).unwrap();
+
+            let mut before = who(&r);
+            assert_eq!(before[&new.public()].0, "laptop");
+            r.sign(owner, 12, Change::Remove { id: gone.public(), cascade: false }).unwrap();
+            before.remove(&gone.public());
+            assert_eq!(who(&r), before, "everyone keeps their name");
+            r.merge(&with(&r, gone, 7, Change::Admit { id: late.public(), name: "late".into() }));
+            assert_eq!(who(&r), before, "what it signs later doesn't count");
+        }
+    }
+}
+
 #[test]
 fn an_owner_settles_the_admins_it_removed_before() {
     let (desk, server, laptop, late) = (key(), key(), key(), key());

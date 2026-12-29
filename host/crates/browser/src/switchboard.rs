@@ -609,7 +609,7 @@ impl State {
         used.push(tab);
     }
 
-    /// Keeps up with what the page of a client's `session` asks; whether that changed.
+    /// Keeps up with what the page of `session` asks, a client's or the host's own; whether that changed.
     fn asked_on(&mut self, event: &str, session: &str, params: Option<&RawValue>) -> bool {
         let of_client = self.sessions.get(session).and_then(|(_, tab)| tab.as_ref());
         let Some(tab) = of_client.or_else(|| self.listening.get(session)).cloned() else { return false };

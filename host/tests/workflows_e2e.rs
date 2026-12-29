@@ -1098,3 +1098,39 @@ async fn a_changed_agent_definition_needs_fresh_approval_before_a_prompt() {
     let prompt = log.iter().find(|e| e["method"] == "session/prompt").unwrap().to_string();
     assert!(prompt.contains("Check for missing chapters.") && prompt.contains("Read the docs"), "{prompt}");
 }
+
+#[tokio::test]
+async fn approving_a_project_file_runs_in_place_and_removing_it_leaves_the_checkout_alone() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    let starter = host.fixture_bot("Project", "instructions_agent.py", "standard").await;
+    let repo = std::env::temp_dir().join(format!("codync-source-{}", uuid::Uuid::new_v4()));
+    let dir = repo.join(".claude/workflows");
+    std::fs::create_dir_all(&dir).unwrap();
+    let root = dunce::canonicalize(&repo).unwrap();
+    let path = dir.join("sample.js");
+    let original = "export const meta = {name:'Sample'}\nreturn args.value";
+    std::fs::write(&path, original).unwrap();
+    host.call("updateBot", json!({"id":starter,"projects":[root]})).await;
+    let list = host.call("workflowProjectFiles", json!({})).await;
+    assert_eq!(list["files"][0]["file"], "sample.js", "{list}");
+    let mut file = json!({"root":root,"file":"sample.js"});
+    let preview = host.call("previewProjectWorkflow", file.clone()).await;
+    file["digest"] = preview["digest"].clone();
+    let made = host.call("approveProjectWorkflow", file).await;
+    let id = &made["id"];
+    host.restart(|_| {}).await;
+    let info = host.call("workflow", json!({"id":id})).await;
+    assert_eq!(info["workflow"]["location"]["readOnly"], true, "{info}");
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"first","args":{"value":"expected"}})).await;
+    let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["output"], "expected", "{done}");
+    let changed = original.replace("args.value", "'updated'");
+    std::fs::write(&path, &changed).unwrap();
+    host.refused("startWorkflowRun", json!({"id":id,"requestId":"second"})).await;
+    host.call("deleteWorkflow", json!({"id":id})).await;
+    assert_eq!(std::fs::read_to_string(path).unwrap(), changed);
+    std::fs::remove_dir_all(repo).unwrap();
+}

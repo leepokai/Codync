@@ -195,7 +195,11 @@ pub(super) fn project<'a>(cfg: &'a BotConfig, file: &str) -> Result<&'a str> {
     let root = if file.is_absolute() {
         cfg.projects
             .iter()
-            .find(|folder| file.parent().is_some_and(|p| p == std::path::Path::new(folder).join(".codync/workflows")))
+            .find(|folder| {
+                file.parent().is_some_and(|p| {
+                    [".codync/workflows", ".claude/workflows"].iter().any(|d| p == std::path::Path::new(folder).join(d))
+                })
+            })
             .map(String::as_str)
     } else {
         crate::agent::workspace::default_project(cfg)

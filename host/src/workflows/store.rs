@@ -220,7 +220,11 @@ pub fn save_script(
 pub(super) fn review_file(store: &Store, id: &str, approval: Option<(&str, i64)>) -> Result<Value> {
     let (digest, canvas, script) = store.with_immediate(|tx| definitions::candidate(tx, id))?;
     let bots = |bot: &str| bot_state(store, bot);
-    let applied = super::script::prepare(&script, &canvas, "", &bots)?;
+    let mut applied = super::script::prepare(&script, &canvas, "", &bots)?;
+    if store.with_immediate(|tx| Ok(definitions::project::find(tx, id)?.is_some()))? {
+        applied.source = "script";
+        applied.graph = canvas;
+    }
     graph::validate(&applied.graph, &bots)?;
     let Some((expected, base)) = approval else {
         let summary = store.with_immediate(|tx| metadata(tx, id))?.context("Workflow not found")?;
@@ -579,7 +583,7 @@ fn due_dates(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<HashSet<(String
     Ok(kept)
 }
 
-fn write_graph(
+pub(super) fn write_graph(
     tx: &rusqlite::Transaction<'_>,
     id: &str,
     graph: &Graph,

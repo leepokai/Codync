@@ -42,6 +42,13 @@ fn dispatch(hub: &Arc<Hub>, method: &str, b: Value) -> Result<ControlFlow<Value,
         "previewWorkflowExecution" => crate::workflows::executor::plan(hub, &b)?,
         "workflowSettings" => crate::workflows::slots::settings(hub, None)?,
         "setWorkflowStepsAtOnce" => crate::workflows::slots::settings(hub, Some(&b["stepsAtOnce"]))?,
+        "workflowProjectFiles" => crate::workflows::definitions::project::list(&hub.store)?,
+        "previewProjectWorkflow" | "approveProjectWorkflow" => hub.workflows.project_file(
+            hub,
+            str_arg(&b, "root")?,
+            str_arg(&b, "file")?,
+            if method == "approveProjectWorkflow" { Some(str_arg(&b, "digest")?) } else { None },
+        )?,
         "workflowProjects" => crate::workflows::definitions::location::choices(&hub.store)?,
         "moveWorkflowFile" => hub.workflows.move_file(
             hub,

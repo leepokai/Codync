@@ -44,6 +44,17 @@ With a JSON Schema, the first prompt and every retry describe the required JSON.
 
 Each script run keeps one `codync-host workflow-script` child. The parent allows two seconds per slice of JavaScript. Time waiting for people and agents is separate. After ten idle minutes the host releases the child. On the next answer, or on restart, it reconstructs the script from recorded calls and results in settlement order. A mismatch stops the run. The child caps its address space, and Boa limits recursion and stack depth. Each pipeline item advances independently. Results retain input order. An agent failure gives `null` unless the call specifies `required: true`. The slice deadline applies to loops and regular expressions too. The host's `match()` is the linear matcher. The replay does not hold the workflow gate.
 
+### Project scripts
+
+The local client lists plain JavaScript files in registered projects with `workflowProjectFiles`.
+A file at `.claude/workflows/<name>.js` stays read-only. The name accepts ASCII letters, digits, dashes,
+underscores and internal dots. A link cannot supply the directory or the script.
+`previewProjectWorkflow` takes a project root and filename. Pass both and the returned digest to
+`approveProjectWorkflow` to pin that file in the computer list. Discovery never runs or approves a script.
+An approved reference has its own id, history, starter and local triggers. Removing it leaves the checkout alone.
+External edits block all new runs until the usual file review approves the new bytes.
+The host reports only the outcome of project reviews in `workflow_project_reviewed`.
+
 ### Agent definitions and tool restrictions
 
 One-off steps can choose a literal `agentType`. Read the linked or default project's

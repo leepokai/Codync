@@ -496,3 +496,68 @@ fn upgrade_changes_only_approved_project_files_in_place() {
         assert!(!home.folder().join(format!("{id}.js")).exists());
     }
 }
+
+#[test]
+fn a_project_source_never_moves_or_changes_and_edits_require_another_review() {
+    let home = Home::new();
+    let project = Home::new();
+    let db = home.open();
+    let root = register_project(&db, &project);
+    let dir = project.0.join(".claude/workflows");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("verify.js");
+    let first = "export const meta = {name:'Verify'}\nreturn 'first'";
+    let next = first.replace("first", "second");
+    fs::write(&file, first).unwrap();
+    let rows = super::project::list(&db).unwrap();
+    assert_eq!(rows["files"][0]["file"], "verify.js");
+    assert!(store::list(&db).unwrap().is_empty());
+    let preview = super::project::review(&db, &root, "verify.js", None).unwrap();
+    let digest = preview["digest"].as_str().unwrap();
+    fs::write(&file, &next).unwrap();
+    assert!(super::project::review(&db, &root, "verify.js", Some(digest)).is_err());
+    fs::write(&file, first).unwrap();
+    let approved = super::project::review(&db, &root, "verify.js", Some(digest)).unwrap();
+    let id = approved["id"].as_str().unwrap();
+    assert!(super::project::review(&db, &root, "verify.js", Some(digest)).is_err());
+    assert!(store::list_owned(&db, "dev").unwrap().is_empty());
+    assert!(super::location::transfer(&db, id, 1, None).is_err());
+    assert!(super::location::transfer(&db, id, 1, Some(&root)).is_err());
+    assert!(store::save_script(&db, id, 1, Some(&next), None).is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), first);
+    assert!(!home.folder().join(format!("{id}.js")).exists());
+    drop(db);
+    let db = home.open();
+    let (wf, mut graph) = store::load(&db, id).unwrap().unwrap();
+    assert_eq!(wf["script"], first);
+    graph.nodes[0].at.x += 1.;
+    store::save(&db, id, 1, &graph).unwrap();
+    fs::write(&file, &next).unwrap();
+    assert!(store::load(&db, id).is_err());
+    let fresh = store::review_file(&db, id, None).unwrap();
+    store::review_file(&db, id, Some((fresh["digest"].as_str().unwrap(), 2))).unwrap();
+    let (wf, kept) = store::load(&db, id).unwrap().unwrap();
+    assert_eq!(wf["revision"], 3);
+    assert_eq!(wf["script"], next);
+    assert_eq!(kept, graph);
+    store::remove(&db, id).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), next);
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn project_sources_cannot_follow_a_link_or_escape_a_registered_project() {
+    let home = Home::new();
+    let db = home.open();
+    let project = Home::new();
+    let root = register_project(&db, &project);
+    let dir = project.0.join(".claude/workflows");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(project.0.join("outside.js"), "export const meta = {name:'Test'}\nreturn 1").unwrap();
+    std::os::unix::fs::symlink(project.0.join("outside.js"), dir.join("unsafe.js")).unwrap();
+    for file in ["unsafe.js", "../../outside.js", "..\\..\\outside.js"] {
+        assert!(super::project::review(&db, &root, file, None).is_err());
+    }
+    assert_eq!(super::project::list(&db).unwrap()["files"], serde_json::json!([]));
+}

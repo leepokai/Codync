@@ -384,7 +384,19 @@ const warmPatch = {
   model: (request, { mark }) => {
     if (mark === `${markOf("warm-patch")}-BEFORE`) openings.set("warm-patch", opening(request));
     if (mark !== `${markOf("warm-patch")}-AFTER`) return { content: "ok" };
-    if (opening(request) !== openings.get("warm-patch")) return { content: "the opening changed" };
+    if (opening(request) !== openings.get("warm-patch")) {
+      const [first, tools] = JSON.parse(openings.get("warm-patch"));
+      const [last, now] = JSON.parse(opening(request));
+      const a = JSON.stringify(first), b = JSON.stringify(last);
+      let start = 0, end = 0;
+      while (start < a.length && a[start] === b[start]) start++;
+      while (end < Math.min(a.length, b.length) - start && a.at(-end-1) === b.at(-end-1)) end++;
+      const shape = (s) => s.slice(start, s.length - end).replace(/[A-Za-z]/g, "x").replace(/[0-9]/g,"0").slice(0,100);
+      const categories = ["system", "date", "time", "mode", "agent", "tools", "mcp", "skills", "instructions", "environment", "cwd", "catalog", "session", "cache", "current", "day", "today", "memory", "directory", "model"];
+      const near = categories.filter(k => a.slice(Math.max(0,start-150),start+60).toLowerCase().includes(k));
+      const result = {patch:PROFILE_PATCH.test(JSON.stringify(request.messages)), word:says(request, PROFILE_WORD), profileInSystem:b.includes(PROFILE_WORD), system:[a.length,b.length], start, end, near, before:shape(a), after:shape(b), toolCount:[tools.length,now.length], sameOrder:JSON.stringify(tools)===JSON.stringify(now), sameSet:JSON.stringify(tools.sort())===JSON.stringify(now.sort())};
+      return { content: "the opening changed " + JSON.stringify(result) };
+    }
     return { content: PROFILE_PATCH.test(JSON.stringify(request.messages)) && says(request, PROFILE_WORD) ? "patched" : "unpatched" };
   },
   async run(t, mark) {

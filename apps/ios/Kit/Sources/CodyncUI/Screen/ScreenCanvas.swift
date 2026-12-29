@@ -322,13 +322,14 @@ private final class KeyProxyField: UITextField, UITextFieldDelegate {
         didSet { alpha = isComposing ? 1 : 0.02 }
     }
 
-    /// With the soft keyboard hidden the field stays first responder, so hardware keys still arrive.
+    /// With the soft keyboard hidden the field stays first responder, so hardware keys still arrive; it takes the keys only
+    /// to show the keyboard, so hiding it leaves them with a field that got them meanwhile (a browser's address).
     var showsSoftKeyboard = false {
         didSet {
             guard showsSoftKeyboard != oldValue else { return }
             inputView = showsSoftKeyboard ? nil : UIView()
             reloadInputViews()
-            if !isFirstResponder { becomeFirstResponder() }
+            if showsSoftKeyboard, !isFirstResponder { becomeFirstResponder() }
         }
     }
 

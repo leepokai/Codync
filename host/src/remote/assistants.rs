@@ -1,7 +1,7 @@
 //! The account's cloud assistant apps (ChatGPT, Claude, …), each with its address on the account, the same on every
-//! computer (docs/plans/cloud-assistant-addresses.md §1). The cloud names them; this computer keeps the list it last
-//! pulled (`/v1/host/state`) for the Network page, and renames or forgets one through the cloud for any paired device:
-//! a name is the account's, not access, so a rename changes no permission.
+//! computer (docs/features/cloud-assistants.md#one-address-per-assistant-app). The cloud names them; this computer
+//! keeps the list it last pulled (`/v1/host/state`) for the Network page, and renames or forgets one through the cloud
+//! for any paired device: a name is the account's, not access, so a rename changes no permission.
 
 use super::cloud;
 use crate::hub::Hub;

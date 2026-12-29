@@ -1,19 +1,42 @@
 ---
 description: Read before you build viewing and controlling a Windows computer from the phone. Not built.
+status: proposed
+updated: 2026-12-28
 ---
 
 # Windows remote screen
 
-Planned 2026-11-06, not built. Phones can view and control macOS and Linux computers; a Windows computer has no screen helper, so its phones have no remote screen. Bots can already operate Windows through the computer-use driver ([computer use](../features/computer-use.md)). This plan comes after [optional sign-in](optional-sign-in.md), which it shares no code with.
+## Goal
 
-## Decisions so far
+Phones and the desktop app can view and control macOS and Linux computers; a Windows computer has no screen helper, so its owner has no remote screen. Bots can already operate Windows through the computer-use driver ([computer use](../features/computer-use.md)). Reached when a phone shows a Windows computer's desktop and controls it, directly and through TURN, and the clients no longer say *Not on Windows yet*.
 
-- **A helper, like the other two.** `codync-screen` on Windows speaks the same [helper protocol](../features/remote-screen.md#boundaries), so the host and both phone viewers stay as they are, apart from the "not yet supported" text.
-- **Both routes come with it.** The helper takes `iceServers` and encoding limits from the host, so direct (no STUN or TURN) and relayed sessions need no Windows-specific work.
+## Decided
+
+- 2026-11-06: A helper, like the other two: `codync-screen` on Windows speaks the same [helper protocol](../features/remote-screen/helper-protocol.md). Why: the host and the viewers then stay as they are, apart from the "not yet" texts.
+- 2026-11-06: Direct sessions (no STUN or TURN) and relayed ones both come with it. Why: the helper takes `iceServers` and its encoding limits from the host, so neither needs Windows-specific work.
+- 2026-11-06: It comes after [optional sign-in](optional-sign-in.md), with which it shares no code. Why: not recorded. The apps' part of that was built on 2026-11-07, so it holds nothing up any more.
+
+## Parts
+
+| Part | State | Pull request |
+|---|---|---|
+| Spike in the Windows VM: the [risks to check first](#risks-to-check-first) | open | |
+| Host: accept the helper on a named pipe and start it | open | |
+| Helper: capture, encoding and input on Windows | open | |
+| Packaging: the GStreamer plugins in both installers, signed | open | |
+| Clients, analytics and the user manual | open | |
+
+## Open decisions
+
+- Whether to build it, and when: planned on 2026-11-06 with no yes on record. Recommended: the spike first, because ARM64 coverage, the installer's size and antivirus could each change the design.
+
+## Not doing
+
+- The UAC prompt, the lock screen and windows running as administrator, in the first version: a helper running as the user can't reach them, and a service running as SYSTEM could, at a much higher security cost ([limits](#limits-to-accept)).
 
 ## What's there to build on
 
-`apps/screen-linux` is 2,423 lines of Rust on GStreamer `webrtcbin`. By file, about 600 lines are tied to Linux: `portal.rs`, `input.rs`, `a11y.rs`. The sessions, trickle ICE, negotiation and H.264 code (`sessions.rs`, `candidates.rs`, `negotiation.rs`, `connection.rs`, `video.rs`, most of `stream.rs`) should carry over. This comes from reading the file layout; nothing has been ported yet.
+`apps/screen-linux` is about 4,000 lines of Rust on GStreamer `webrtcbin` (2026-12-28). Tied to Linux: `control/portal_session.rs`, `x11/`, `peer.rs` and the PipeWire source in `source.rs`. The sessions, trickle ICE, negotiation and H.264 code (`viewer/`) should carry over. This comes from reading the file layout; nothing has been ported yet.
 
 ## Work
 
@@ -22,9 +45,9 @@ Planned 2026-11-06, not built. Phones can view and control macOS and Linux compu
 | Capture | `d3d12screencapturesrc` (or `d3d11screencapturesrc`) in place of `pipewiresrc` |
 | Encoding | A Windows encoder list ahead of the software ones: `mfh264enc`, then the vendor encoders, then `openh264enc` or `x264enc` |
 | Input | `SendInput`, through a maintained crate such as `enigo`, since the helper forbids `unsafe`. The helper applies its viewers' input itself, as on Linux |
-| Host | `serve_helpers` is empty on Windows: accept the helper on a named pipe (`screen/cua.rs` already uses one; the [split](computer-use-split.md#phases) moves that into `codync-computer`), start the helper beside the host as on Linux, and make `graphical_session` true |
+| Host | `serve_helpers` is empty on Windows: accept the helper on a named pipe (`codync_computer::cua` already uses one), with each side checking the other as on [screen.sock](../features/remote-screen.md#who-is-on-screensock), start the helper beside the host as on Linux, and make `graphical_session` true |
 | Packaging | Bundle the needed GStreamer plugins in both installers |
-| Clients | Remove "phone screen viewing is not yet supported" from setup; update [desktop app](../architecture/desktop-app.md) and the user manual |
+| Clients | Remove the `notOnWindows` [reason](../features/computer-use/capabilities.md) and "Remote screen: Not on Windows yet" from setup; update [desktop app](../architecture/desktop-app.md) and the user manual |
 | Analytics | `screen_*` events gain nothing new, but failures need a Windows `stage` |
 
 ## Risks to check first

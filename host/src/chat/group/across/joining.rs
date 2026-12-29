@@ -237,6 +237,7 @@ pub fn left(hub: &Hub, caller: &Caller, args: &Value) -> Result<Value> {
     let pages = conversation::with_peer(&hub.store, &side_id(&row.id));
     for page in pages.iter().filter(|page| page.members.contains(&bot.id)) {
         remove(hub, &page.id);
+        super::files::forget(&bot, &row.id);
     }
     Ok(done())
 }

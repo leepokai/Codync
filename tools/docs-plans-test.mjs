@@ -103,6 +103,15 @@ try {
   check(found().includes('there is no docs/plans/gone.md'), `flags a detail page without its plan: ${found()}`)
   rmSync(join(repo, 'docs/plans/gone'), { recursive: true })
 
+  // A plan in a merge conflict, which git lists once for each side, gets one line.
+  write(PAGE, plan())
+  const blob = git('hash-object', '-w', PAGE).trim()
+  git('rm', '-q', '--cached', '--ignore-unmatch', PAGE)
+  execFileSync('git', ['update-index', '--index-info'], { cwd: repo, input: [1, 2, 3].map((side) => `100644 ${blob} ${side}\t${PAGE}\n`).join('') })
+  run('--index')
+  check(read('docs/plans/README.md').split('](voice.md)').length === 2, `one line for a plan in conflict: ${read('docs/plans/README.md')}`)
+  git('add', PAGE)
+
   // A plan nothing names by its path is archived as well.
   write('docs/plans/quiet.md', plan({ status: 'building' }))
   const quiet = run('--archive', 'quiet', 'dropped')

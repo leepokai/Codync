@@ -2,11 +2,13 @@
 //! chat. It goes to the owner, which has the group ([`super::posting`]). While that one is away it waits in the group's
 //! row, in order, where the user can take it back. Each has an id, so one whose answer got lost adds nothing twice.
 
+use super::files::{self, Named};
 use super::{Op, ask, reading};
 use crate::LockExt;
 use crate::agent::bot::{RecallAsk, RecallRefused, Recalled};
 use crate::analytics::{self, GroupPost, Recall};
 use crate::chat::replies;
+use crate::chat::uploads;
 use crate::chat::work::level;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, EntryKind, GroupOwner, Lane};
@@ -107,12 +109,13 @@ async fn write(hub: &Arc<Hub>, row: &BotConfig, kind: EntryKind, mut data: Value
         Some(_) => {}
         None => data["clientNonce"] = uuid::Uuid::new_v4().to_string().into(),
     }
-    // Behind what waits.
-    if let Ok(_carries) = lines.carried.try_lock()
+    // Behind what waits. Files are fetched from here, which takes a while.
+    if files_in(&data).is_empty()
+        && let Ok(_carries) = lines.carried.try_lock()
         && reading::is_here(hub, &row.id)
         && hub.store.unsent(&row.id)?.is_empty()
     {
-        match tokio::time::timeout(SOON, post(hub, row, owner, kind, &data)).await {
+        match tokio::time::timeout(SOON, post(hub, row, owner, kind, &data, None)).await {
             Ok(Ok(there)) => {
                 analytics::group_remote_post(hub, kind, GroupPost::Delivered);
                 return Ok(Sent::There(there));
@@ -166,7 +169,7 @@ async fn hand_on(hub: &Hub, id: &str) -> Result<()> {
             going.insert(waiting.id.clone());
         }
         let kind = kind_of(&waiting);
-        let went = post(hub, &row, &owner, kind, &waiting.data).await;
+        let went = post(hub, &row, &owner, kind, &waiting.data, Some(&waiting.id)).await;
         let outcome = match went {
             // The next time its owner answers ([`reading`]).
             Err(CallError::Away(_) | CallError::Lost(_)) => None,
@@ -178,7 +181,7 @@ async fn hand_on(hub: &Hub, id: &str) -> Result<()> {
                 Some(GroupPost::Refused)
             }
             Ok(_) => {
-                take_out(hub, &waiting);
+                take_out(hub, &waiting, false);
                 Some(GroupPost::Delivered)
             }
         };
@@ -200,20 +203,61 @@ fn waits(hub: &Hub, entry: &Entry) -> bool {
     hub.store.entry(&entry.id).is_some_and(|now| now.data["status"] == "queued" && now.data["removed"] != true)
 }
 
-/// `entry` isn't the row's any more.
-fn take_out(hub: &Hub, entry: &Entry) {
+/// `entry` isn't the row's any more, nor are the user's files in it, unless they come back `to_edit`.
+fn take_out(hub: &Hub, entry: &Entry, to_edit: bool) {
     let mut data = entry.data.clone();
     (data["status"], data["removed"]) = ("cancelled".into(), true.into());
+    if to_edit {
+        // When its files may go, unless a message sent again names them (`agent::bot::recall::sweep`).
+        data["recalled"] = crate::store::now_ms().into();
+    }
     hub.set_entry(&entry.id, &data);
+    if to_edit {
+        return;
+    }
+    let root = uploads::data_root(&entry.bot_id);
+    for file in Named::of(&entry.data["attachments"]) {
+        if let Err(error) = uploads::remove(&root, &file.id) {
+            tracing::warn!(error = format!("{error:#}"), "couldn't delete a file that went to a group elsewhere");
+        }
+    }
 }
 
-/// Gives the owner of `row` the message `data`, and shows what became of it there.
+/// The files of the message `data`: the user's, or a bot's.
+fn files_in(data: &Value) -> Vec<Named> {
+    let mut all = Named::of(&data["attachments"]);
+    all.extend(Named::of(&data["files"]));
+    all
+}
+
+/// The bot of the chat `turn` shared a file in `entry` on a page of its here. Where that page is with a group of another
+/// computer, the file is for that group, as one shared in a group here is.
+pub fn shares(hub: &Arc<Hub>, turn: &str, entry: &Entry) {
+    let Some(row) = files::row_on(&hub.store, &entry.bot_id) else { return };
+    let (Some(owner), Some(bot)) = (&row.owned_by, entry.data["author"].as_str()) else { return };
+    let held = crate::chat::team::conversation::carries(hub, turn).strictest();
+    let mut data = of_bot(bot, entry.data["text"].as_str().unwrap_or_default(), held, &entry.id);
+    (data["files"], data["voiceNote"]) = (entry.data["files"].clone(), entry.data["voiceNote"].clone());
+    match wait(hub, &row, owner, EntryKind::Agent, data) {
+        Ok(_) => deliver(hub, &row.id),
+        Err(error) => crate::analytics::errors::host_error!(hub, "couldn't share a file with a group", error: &error),
+    }
+}
+
+/// Whether a file `bot` shared with the group `row` is still on its way there: its answer comes after it.
+pub fn is_sharing(hub: &Hub, row: &str, bot: &str) -> bool {
+    let waits = hub.store.unsent(row).unwrap_or_default();
+    waits.iter().any(|entry| entry.data["author"] == bot && entry.data["files"].is_array())
+}
+
+/// Gives the owner of `row` the message `data`, which waits here as `waits`, and shows what became of it there.
 async fn post(
     hub: &Hub,
     row: &BotConfig,
     owner: &GroupOwner,
     kind: EntryKind,
     data: &Value,
+    waits: Option<&str>,
 ) -> Result<Entry, CallError> {
     let quoted = &data["replyTo"];
     let args = json!({
@@ -227,6 +271,9 @@ async fn post(
         "level": level::of(data),
         "late": data["late"] == true,
         "failed": data["failed"] == true,
+        "files": files_in(data),
+        "waits": waits,
+        "voice": data["voiceNote"] == true,
     });
     let answer = ask(hub, owner, Op::Post, args).await?;
     reading::has(hub, row, owner, &answer["message"]).ok_or_else(|| CallError::Failed(UNREADABLE.to_owned()))
@@ -275,7 +322,7 @@ fn take(hub: &Hub, row: &str, id: &str, to_edit: bool) -> Result<Entry, RecallRe
     if !matches!(entry.data["status"].as_str(), Some("queued" | "failed")) {
         return Err(RecallRefused::Gone);
     }
-    take_out(hub, &entry);
+    take_out(hub, &entry, to_edit);
     drop(going);
     hub.emit_bot(row);
     Ok(entry)

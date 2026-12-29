@@ -1,5 +1,5 @@
 //! Reading a mailbox without losing mail: a read returns its letters with a `cursor`, and they stay until a later read
-//! acknowledges it (docs/plans/cloud-assistant-addresses.md §2). A letter returned but never acknowledged (the answer
+//! acknowledges it (docs/features/cloud-assistants.md#mailboxes). A letter returned but never acknowledged (the answer
 //! never reached its reader: a dropped cloud call, an MCP server that died) comes back once more, marked `again`, and
 //! goes a day after that. A session's own MCP server acknowledges each read as soon as it wrote the result; a cloud
 //! assistant passes the cursor back with its next read, and a read it made without one is acknowledged by its next.

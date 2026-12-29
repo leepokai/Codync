@@ -460,6 +460,7 @@ mod tests {
             browser: false,
             manage_team: false,
             agent_messaging: false,
+            harness_mcp: true,
             offered_to_network: true,
             reachable_by_assistants: true,
             created_by: None,

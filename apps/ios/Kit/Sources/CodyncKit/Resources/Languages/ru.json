@@ -1,4 +1,6 @@
 {
+  "Use the agent's MCP servers": "Использовать MCP-серверы агента",
+  "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.": "Если выключить, агент по возможности пропустит серверы из аккаунта, плагинов и настроек. Коннекторы Codync останутся доступны.",
   "Link to project…": "Связать с проектом…",
   "Move back to this computer": "Вернуть на этот компьютер",
   "No projects": "Нет проектов",

@@ -179,6 +179,7 @@ export interface Bot {
   /** The agent's own messaging between sessions of the computer, allowed in Limits (off by default); null for an agent
    * with none Codync can close, or a host before it (docs/features/bot-collaboration.md#the-agents-own-session-messaging). */
   agentMessaging: boolean | null
+  harnessMcp: boolean | null
   /** The bot's limits (a group's on its room turns), each off by default, by key (`shared/limits.ts`); null from a host
    * before them. */
   limits: Record<string, Limit> | null
@@ -317,6 +318,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     pauseNearLimit: raw.pauseNearLimit ?? null,
     pauseNearLimitPercent: raw.pauseNearLimitPercent ?? null,
     agentMessaging: raw.agentMessaging ?? null,
+    harnessMcp: raw.harnessMcp ?? null,
     limits: normalizeLimits(raw.limits),
     gitRepo: raw.gitRepo ?? false,
     projects: raw.projects ?? [],
@@ -1544,6 +1546,7 @@ export interface BotDraft {
   pauseNearLimitPercent?: number
   /** Left out where the bot has no such switch. */
   agentMessaging?: boolean
+  harnessMcp?: boolean
   /** Only the limits changed here: the host merges them into the saved ones, so another device's change to another
    * limit stays. */
   limits?: Record<string, Limit>
@@ -1597,6 +1600,7 @@ export function draftOf(bot: Bot): BotDraft {
     pauseNearLimit: bot.pauseNearLimit ?? undefined,
     pauseNearLimitPercent: bot.pauseNearLimitPercent ?? undefined,
     agentMessaging: bot.agentMessaging ?? undefined,
+    harnessMcp: bot.harnessMcp ?? undefined,
     ...(bot.worktreeMode === null
       ? { threadWorktrees: bot.threadWorktrees ?? undefined }
       : { projects: bot.projects, worktreeMode: bot.worktreeMode }),

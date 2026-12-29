@@ -1,4 +1,6 @@
 {
+  "Use the agent's MCP servers": "使用 Agent 的 MCP 服务器",
+  "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.": "关闭后，Agent 会在支持的范围内跳过账号、插件和设置中的服务器。Codync 连接器仍可使用。",
   "Link to project…": "关联到项目…",
   "Move back to this computer": "移回这台电脑",
   "No projects": "没有项目",

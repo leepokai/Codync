@@ -1,4 +1,6 @@
 {
+  "Use the agent's MCP servers": "Usa i server MCP dell’agente",
+  "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.": "Se disattivi questa opzione, l’agente ignora dove possibile i server dell’account, dei plugin e delle impostazioni. I connettori Codync restano disponibili.",
   "Link to project…": "Collega al progetto…",
   "Move back to this computer": "Riporta su questo computer",
   "No projects": "Nessun progetto",

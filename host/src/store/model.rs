@@ -322,6 +322,9 @@ pub struct BotConfig {
     /// without a bot keeps it, as the agent has it on its own.
     #[serde(default, deserialize_with = "null_as_false")]
     pub agent_messaging: bool,
+    /// Keep MCP servers the agent loads itself. Off uses its per-launch switches where available.
+    #[serde(default = "yes")]
+    pub harness_mcp: bool,
     /// Other computers in the user's network list this bot and may message it (`network::publish`).
     #[serde(default = "yes")]
     pub offered_to_network: bool,

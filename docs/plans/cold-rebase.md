@@ -370,7 +370,7 @@ prefix. Each signal, best first:
    minutes as soon as it arrives, before the turn's usage confirms it (unverified: that `isUsingOverage` lines up
    exactly with the five-minute TTL). No other agent's account state was found to say this.
 3. **The agent's setting**, read from what Codync starts it with (its environment), where the agent lets the TTL be
-   set and it doesn't depend on the model (Claude Code's, above). Codync sets none of them ([idle and prompt cache, open question 7](idle-and-prompt-cache.md#open-questions)).
+   set and it doesn't depend on the model (Claude Code's, above). Codync sets none of them ([idle and prompt cache, open question 7](idle-and-prompt-cache.md#open-decisions)).
 4. **Observed**: for agents that report cache reads, where nothing above applies (Amp, Droid, Mistral Vibe, Qoder,
    MiniMax, Cortex, Poolside, Devin). The gap is the pause before the turn (the last turn's end to this one's start);
    a session's first turn has none and teaches only what its usage says, and neither has the first after a compaction,

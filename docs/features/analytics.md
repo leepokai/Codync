@@ -234,7 +234,7 @@ older hosts still report it as `failed` with `error` `sign_in`/`not_installed`. 
 tracking's own issue alerts (new, reopened, spiking) need a Slack or Discord destination.
 
 Errors traced to a root cause are written up in [investigations](../investigations/README.md);
-ways to record more detail are proposed in [error tracking detail](../plans/error-tracking-detail.md).
+other ways to record more detail, and why not, are in [error tracking detail](../plans/error-tracking-detail.md).
 
 ## Metrics
 

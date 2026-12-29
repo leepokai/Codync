@@ -16,7 +16,7 @@ task's report comes back as the bot's own message. A run of one of the bot's rou
 | Who talks to it | The user | It gets tasks, one at a time; the user may write to the [thread](#talking-to-a-thread) of the bot's own task |
 | Its result | A message | Its task's report, which the coordinator turns into a message |
 
-How this fits with the chat, groups, locks and the rest: [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). Design: [the event box](../plans/event-box.md), [bots, projects and threads](../plans/bots-projects-threads.md); why a thread is a bot of its own:
+How this fits with the chat, groups, locks and the rest: [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). Why it is so: [the event box](../plans/event-box.md), [bots, projects and threads](../plans/bots-projects-threads.md); why a thread is a bot of its own:
 [the first design](../archive/background-tasks-plan-2026-11-15.md). Code: `host/src/chat/work/` (`tasks.rs`: the box, its wire shape and what the bot reads of it;
 `dispatch.rs`: which task a thread takes next; `steer.rs`: first, cut in, stop, drop, retry, start anyway; `update.rs`: new words for a task; `mod.rs`: a
 thread's turn end, the report, host start; `sources.rs`: routine runs as tasks; `thread.rs`: the user's messages to a task's thread;
@@ -134,12 +134,12 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   `add_task` is.
 - `steer_task {task, how, insteadOf?}` → `{taskId, status}`: `first` (a waiting task moves to the front), `start` (it
   begins now), `stop`. It takes no words. Refused under a ceiling, as `add_task` is. A
-  [plan thread](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads)
+  [plan thread](plan-threads.md#the-bots-chat-and-its-plan-threads)
   can only be stopped (an open one too); any other `how` is refused.
 - `send_message({to:"thread:<taskId>", text})` asks the thread's fork, which answers while the work goes on; the task and
   its result stay as they are. It takes no seat, and works once the task ended too. One that has no thread yet has
   nothing to ask: `update_task` gives it words. A thread that is gone is refused (`gone`), and so is one the user
-  started (`users`; a [plan thread](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads) opened from the chat
+  started (`users`; a [plan thread](plan-threads.md#the-bots-chat-and-its-plan-threads) opened from the chat
   aside). The answer comes back by itself, to the bot's fork on their page
   ([asking a thread](conversations.md#task-delivery-and-scheduling)): the bot never waits on a thread. What a thread
   is doing now, `work_status` and `recall_task` show ([phase](#phases-and-whose-move-it-is)).
@@ -165,7 +165,7 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
 - `work_status {}` → `{tasks: […], talks}`: every task that is working or waiting, and those ended in the last day: status, what its thread
   does now, why it waits, its [phase](#phases-and-whose-move-it-is) (`phase`, `awaiting`, `next`), seconds, result.
   A plan thread's row adds `kind: "plan"` (an open one reads `status: "open"`), `planVersion` (its latest saved plan) and `workStarted` (the tasks started
-  from it) ([plan threads](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads)).
+  from it) ([plan threads](plan-threads.md#the-bots-chat-and-its-plan-threads)).
 - `recall_task {task?, query?, before?}` (`work/recall.rs`): the bot looks back at its tasks, ended ones too, from
   its box and the [archive](#older-threads) (tasks that ended in the last 30 days, the newest 200). With `task`: its brief, `usersWords`, `saidSince` (what was said since, by whom and when), whole result,
   `after`, `followedBy`, local times, while it works its [phase](#phases-and-whose-move-it-is) as `work_status` gives it, and a page of 30 of its thread's steps (user, agent, notice, tool and card lines,
@@ -938,7 +938,7 @@ answer it, and its note says so.
 may get a worktree like the bot's own work. It is the user's, not the bot's queue: it takes no seat under
 `maxThreads` and doesn't wait for the bot's own turn (only near the usage limit, on a bot that slows down there, does it wait, one thread at a time),
 and the bot doesn't see it (its box summary, `work_status` and `recall_task` leave it out) or steer it (`update_task`, `steer_task`
-and `send_message` to `thread:<taskId>` refuse it, `users`). A [plan thread](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads) is
+and `send_message` to `thread:<taskId>` refuse it, `users`). A [plan thread](plan-threads.md#the-bots-chat-and-its-plan-threads) is
 the exception: it is the user's too, but it opens from the bot's chat, so the bot sees and talks to it
 (`Task::seen_by_bot`). Its thread opens with that message as the
 user's own (no `from: "host"`), in a session that [begins as any thread's does](#how-a-threads-session-begins) and is
@@ -951,9 +951,9 @@ group, not a thread), with at most 32,000 bytes. `hello` says `startThread: true
 lead bot's `open_plan` card) is a thread the user starts that only reads and plans: no seat (on Details it lists under Threads, apart from the seated ones), its
 a place in its group of the threads list before the group's other threads, under a small Plans label that folds (a chevron; kept per group on the device),
 a plan kept in the host, and work that starts from it only on the user's yes, as the bot's work
-([plan threads](../plans/plan-threads.md)). Rows carry `kind`, `planDoc`, `started`, `fromPlan`, `hold`, `startCard`, `planOpen` (a plan not started yet stays
+([plan threads](plan-threads.md)). Rows carry `kind`, `planDoc`, `started`, `fromPlan`, `hold`, `startCard`, `planOpen` (a plan not started yet stays
 open, in Threads, never done)
-([wire](../plans/plan-threads.md#wire)); `hello.planThreads: true` on a host that has them.
+([wire](plan-threads/host.md#wire)); `hello.planThreads: true` on a host that has them.
 
 **Its files** (`attachments`: upload ids, `hello.threadFiles`): the app uploads them to the bot first (`upload` without
 `taskId`; without a bot, without `botId`, which puts them in the computer's box of threads without a bot), and the
@@ -1468,8 +1468,8 @@ aliases: the host sends and takes only the new names. What it had stored is read
 
 ## In the apps
 
-The capsule, the bot's Details (Threads, Event box, Later, Routines, Dev servers, Recent), `Threads at once` in its
-Settings and cutting in are specified in [the event box](../plans/event-box.md#in-the-apps) (stage 2). The sheet of every bot's work, the rows' source marks, the `Work · <title>` line on what a thread posts, the worktree setting (now **Worktree mode**, [where a thread works](#where-a-thread-works)) and what follows `bot.outside` are in [as built, clients](../plans/event-box.md#as-built-clients-stages-3-to-8). A task's thread view, the where line on a row and in the thread's header, and the git state in Settings are in [stage 11, as built on the terminal](../plans/event-box.md#as-built-host-and-terminal-stage-11) and [on iPhone, Android and desktop](../plans/event-box.md#as-built-iphone-android-and-desktop-stage-11). A client reads `bot.work` and `bot.maxThreads`; both are
+The capsule, the bot's Details, cutting in, a roster row's line, every bot's work, a thread's page and its keys in the
+terminal: [a bot's work in the apps](work/in-the-apps.md). A client reads `bot.work` and `bot.maxThreads`; both are
 absent on an older host, where the feature doesn't show.
 
 **Outside the limit.** The Details' **Threads** card lists first the live tasks that take a seat (`work[].seat`, the
@@ -1488,7 +1488,7 @@ thread of either kind or a free seat). An older host (before 2.55.0) lends the s
 asks the user (`seat: false` while it asks), so on it that thread moves to the second group while its card waits. The
 split is each client's work sections (`workSections` on the desktop, `WorkSections` in CodyncKit and Android's core,
 `Sections` in the terminal); Return on a group chat's row in the terminal opens the group. Plan threads
-([plan threads](../plans/plan-threads.md)) take no seat (`seat: false`), so they land here with no change in the
+([plan threads](plan-threads.md)) take no seat (`seat: false`), so they land here with no change in the
 apps. A thread opens over or beside where the user is, never on the Threads page
 ([threads open beside the user](../design/ui-conventions.md#threads-open-beside-the-user)). Opening such a row counts `outside_thread_opened` (`kind`: `thread` or `reply`;
 [analytics events](../reference/analytics-events.md)).

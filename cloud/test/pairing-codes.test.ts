@@ -1,4 +1,4 @@
-// Short pairing codes (docs/plans/require-sign-in.md, phase 3).
+// Short pairing codes (docs/architecture/connections/sign-in-and-pairing.md).
 
 import { describe, expect, it } from "vitest";
 import { normalizeCode } from "../src/routes/pairing-codes";

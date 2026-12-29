@@ -64,8 +64,7 @@ pub(super) async fn piece(hub: &Hub, caller: &Caller, args: &Value) -> Result<(V
         file: Which<'a>,
         offset: u64,
     }
-    let args = args.to_string();
-    let asked: Asked = serde_json::from_str(&args).context("this computer can't read that call")?;
+    let asked = Asked::deserialize(args).context("this computer can't read that call")?;
     let gone = || anyhow!("no such file");
     let place = match shared(hub, caller, &asked.group) {
         Some(group) => in_group(hub, caller, &group, asked.file),
@@ -169,7 +168,7 @@ pub(super) async fn fetch(
     let _ = tokio::task::spawn_blocking(move || uploads::remove(&under, &id)).await?;
     let mut offset = 0;
     loop {
-        let (data, size) = get(hub, there, group, which, offset).await.map_err(|error| anyhow!("{error}"))?;
+        let (data, size) = get(hub, there, group, which, offset).await?;
         let end = offset + data.len() as u64;
         ensure!(size == file.size && (end == size || !data.is_empty()), "{} came damaged", file.name);
         let (root, id, name) = (root.to_owned(), file.id.clone(), file.name.clone());

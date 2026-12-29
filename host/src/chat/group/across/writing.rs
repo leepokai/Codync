@@ -212,8 +212,11 @@ fn take_out(hub: &Hub, entry: &Entry, to_edit: bool) {
         data["recalled"] = crate::store::now_ms().into();
     }
     hub.set_entry(&entry.id, &data);
+    if to_edit {
+        return;
+    }
     let root = uploads::data_root(&entry.bot_id);
-    for file in Named::of(&entry.data["attachments"]).into_iter().filter(|_| !to_edit) {
+    for file in Named::of(&entry.data["attachments"]) {
         if let Err(error) = uploads::remove(&root, &file.id) {
             tracing::warn!(error = format!("{error:#}"), "couldn't delete a file that went to a group elsewhere");
         }

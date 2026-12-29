@@ -203,7 +203,7 @@ pub(super) fn project<'a>(cfg: &'a BotConfig, file: &str) -> Result<&'a str> {
     root.context("choose a project for the workflow starter")
 }
 
-fn config(store: &Store, step: &str) -> Result<(BotConfig, Option<String>)> {
+fn pinned(store: &Store, step: &str) -> Result<(Plan, Request, Option<String>)> {
     let (raw, request, owner) = store.with_immediate(|tx| {
         Ok(tx.query_row(
             "SELECT p.plan,x.request,w.owner_bot_id FROM workflow_steps s
@@ -215,6 +215,11 @@ fn config(store: &Store, step: &str) -> Result<(BotConfig, Option<String>)> {
     })?;
     let plan: Plan = serde_json::from_str(&raw)?;
     let request: Request = serde_json::from_str(&request)?;
+    Ok((plan, request, owner))
+}
+
+fn config(store: &Store, step: &str) -> Result<(BotConfig, Option<String>)> {
+    let (plan, request, owner) = pinned(store, step)?;
     let starter = executor::starter(store, &plan.binding.starter)?;
     ensure!(
         owner.as_ref().is_none_or(|id| id == &starter.id)
@@ -250,17 +255,8 @@ pub(crate) fn profile(store: &Store, step: &str, bot: &str) -> Result<Option<sup
         return Ok(None);
     }
     ensure!(actor(step) == bot, "wrong workflow worker");
-    let (plan, request) = store.with_immediate(|tx| {
-        Ok(tx.query_row(
-            "SELECT p.plan,x.request FROM workflow_steps s
-         JOIN workflow_workers x ON x.step_id=s.id JOIN workflow_run_workers p ON p.run_id=s.run_id
-         WHERE s.id=?1 AND s.status='running'",
-            [step],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-        )?)
-    })?;
-    let plan: Plan = serde_json::from_str(&plan)?;
-    super::agent_type::for_step(&plan.types, serde_json::from_str(&request)?)
+    let (plan, request, _) = pinned(store, step)?;
+    super::agent_type::for_step(&plan.types, request)
 }
 
 pub(super) fn source(store: &Store, step: &str) -> Result<String> {

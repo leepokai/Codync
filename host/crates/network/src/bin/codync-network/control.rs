@@ -12,7 +12,7 @@ mod unix {
     use anyhow::{Context, Result, bail};
     use serde_json::{Value, json};
     use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::sync::Arc;
     use tokio::net::UnixStream;
 
@@ -21,26 +21,40 @@ mod unix {
     const MAX_SOCKET_PATH: usize = 100;
 
     /// In the state folder, or, when that path is too long for a socket, in a folder of its own in the temporary
-    /// folder. That one may be everyone's, so both sides check who the other is ([`same_user`]).
-    fn socket_path(dir: &Path) -> std::path::PathBuf {
+    /// folder. That one may be everyone's, so both sides check who the other is ([`runs_as`]).
+    fn socket_path(dir: &Path) -> PathBuf {
+        socket_path_in(dir, &std::env::temp_dir())
+    }
+
+    /// [`socket_path`] with `temp` as the temporary folder; `/tmp` when that one's path is too long as well.
+    fn socket_path_in(dir: &Path, temp: &Path) -> PathBuf {
         use std::hash::{DefaultHasher, Hash, Hasher};
-        let path = dir.join(SOCKET);
-        if path.as_os_str().len() <= MAX_SOCKET_PATH {
-            return path;
-        }
+        let fits = |path: &PathBuf| path.as_os_str().len() <= MAX_SOCKET_PATH;
         let mut hasher = DefaultHasher::new();
         dir.hash(&mut hasher);
-        std::env::temp_dir().join(format!("codync-network-{:016x}", hasher.finish())).join(SOCKET)
+        let own = Path::new(&format!("codync-network-{:016x}", hasher.finish())).join(SOCKET);
+        Some(dir.join(SOCKET))
+            .filter(fits)
+            .or_else(|| Some(temp.join(&own)).filter(fits))
+            .unwrap_or_else(|| Path::new("/tmp").join(&own))
     }
 
-    /// Whether the other end of `conn` runs as `user`, or as root, which reaches this user's files anyway.
-    fn same_user(conn: &UnixStream, user: u32) -> bool {
-        conn.peer_cred().is_ok_and(|peer| [user, 0].contains(&peer.uid()))
+    /// Whether the other end of `conn` runs as one of `users`, or as root, which reaches this user's files anyway.
+    fn runs_as(conn: &UnixStream, users: &[u32]) -> bool {
+        conn.peer_cred().is_ok_and(|peer| peer.uid() == 0 || users.contains(&peer.uid()))
     }
 
-    /// The user whose state folder `dir` is.
-    fn owner(dir: &Path) -> Result<u32> {
-        Ok(std::fs::metadata(dir).context("codync-network has no state folder here yet")?.uid())
+    /// The user this process runs as: what the other end of a socket sees.
+    fn own_user() -> Result<u32> {
+        let (end, _other) = UnixStream::pair()?;
+        Ok(end.peer_cred()?.uid())
+    }
+
+    /// Whose program may answer for the node of `dir`: this user's, or the folder's owner's, which holds the
+    /// node's key (root asking a user's node).
+    fn answerers(dir: &Path) -> Result<[u32; 2]> {
+        let folder = std::fs::metadata(dir).context("codync-network has no state folder here yet")?;
+        Ok([own_user()?, folder.uid()])
     }
 
     /// Makes `folder` for `user` alone; one that is there already must be so too.
@@ -58,7 +72,7 @@ mod unix {
         use std::os::unix::fs::PermissionsExt;
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         let path = socket_path(dir);
-        let user = owner(dir)?;
+        let user = own_user()?;
         if let Some(folder) = path.parent().filter(|folder| *folder != dir) {
             make_own_folder(folder, user)?;
         }
@@ -68,7 +82,7 @@ mod unix {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
         tokio::spawn(async move {
             while let Ok((conn, _)) = listener.accept().await {
-                if !same_user(&conn, user) {
+                if !runs_as(&conn, &[user]) {
                     continue;
                 }
                 let daemon = daemon.clone();
@@ -93,7 +107,7 @@ mod unix {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         const OFF: &str = "codync-network isn't running on this computer; start it with `codync-network up`";
         let conn = UnixStream::connect(socket_path(dir)).await.context(OFF)?;
-        if !same_user(&conn, owner(dir)?) {
+        if !runs_as(&conn, &answerers(dir)?) {
             bail!("another user's program answers there: {OFF}");
         }
         let (read, mut write) = conn.into_split();
@@ -113,25 +127,45 @@ mod unix {
         use std::os::unix::fs::PermissionsExt;
 
         /// A folder of this test's own, short enough for a socket, and the user it is made as.
-        fn scratch(name: &str) -> (std::path::PathBuf, u32) {
+        fn scratch(name: &str) -> (PathBuf, u32) {
             let dir = Path::new("/tmp").join(format!("cn-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).expect("a temp folder");
-            let me = owner(&dir).expect("its owner");
+            let me = std::fs::metadata(&dir).expect("made").uid();
             (dir, me)
         }
 
         #[tokio::test]
-        async fn only_the_same_user_or_root_is_the_same_user() {
+        async fn only_a_named_user_or_root_passes_on_either_end() {
             let (dir, me) = scratch("peer");
             let listener = tokio::net::UnixListener::bind(dir.join(SOCKET)).expect("a socket");
             let conn = UnixStream::connect(dir.join(SOCKET)).await.expect("connected");
             let (accepted, _) = listener.accept().await.expect("accepted");
-            assert!(same_user(&conn, me) && same_user(&accepted, me));
+            assert!(runs_as(&conn, &[me]) && runs_as(&accepted, &[me]));
             // Root passes for anyone, so a test run as root can't tell the two apart.
-            assert_eq!(same_user(&conn, me + 1), me == 0);
-            assert_eq!(same_user(&accepted, me + 1), me == 0);
+            assert_eq!(runs_as(&conn, &[me + 1]), me == 0);
+            assert_eq!(runs_as(&accepted, &[me + 1]), me == 0);
             let _ = std::fs::remove_dir_all(dir);
+        }
+
+        #[tokio::test]
+        async fn a_state_folder_of_another_user_still_takes_this_users_node() {
+            let (dir, me) = scratch("owner");
+            assert_eq!(own_user().expect("known"), me);
+            let _ = std::fs::remove_dir_all(dir);
+            // `/` is root's, whoever runs this.
+            assert_eq!(answerers(Path::new("/")).expect("there"), [me, 0]);
+        }
+
+        #[test]
+        fn the_socket_path_fits_a_socket_however_long_the_folders_are() {
+            let (short, long) = (Path::new("/state"), PathBuf::from("/").join("x".repeat(100)));
+            assert_eq!(socket_path_in(short, &long), short.join(SOCKET));
+            assert!(socket_path_in(&long, Path::new("/var/temp")).starts_with("/var/temp"));
+            for temp in [70, 200].map(|length| PathBuf::from("/").join("t".repeat(length - 1))) {
+                let path = socket_path_in(&long, &temp);
+                assert!(path.starts_with("/tmp") && path.as_os_str().len() <= MAX_SOCKET_PATH, "{}", path.display());
+            }
         }
 
         #[test]

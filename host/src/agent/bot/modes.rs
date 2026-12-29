@@ -148,6 +148,16 @@ use crate::chat::team::ceiling_of as ceiling;
 impl Actor {
     /// Records the session's modes from an agent answer or a `config_option_update`; the one it opened in stays.
     pub(super) fn note_modes(&mut self, sid: &str, options: &Value, listing: Listing) {
+        let skipped = self.cfg.backend == "codex" && options["codyncEffortSkipped"] == true;
+        if skipped
+            && listing == Listing::Session
+            && self.conn.as_ref().is_some_and(|conn| !conn.modes.contains_key(sid))
+        {
+            self.notice(
+                "Codex couldn't confirm the saved reasoning effort. This session keeps its default. Your saved setting hasn't changed.",
+                super::NoticeStyle::Info,
+            );
+        }
         let Some(conn) = self.conn.as_mut() else { return };
         if let Some(mut modes) = Modes::from_session(options, &self.cfg.backend) {
             if let Some(known) = conn.modes.get(sid) {
@@ -155,7 +165,9 @@ impl Actor {
                 modes.lowered_from.clone_from(&known.lowered_from);
             } else if self.cfg.backend == "codex" {
                 // Codex's own ids (Codync's adapter): `read-only`, `workspace`, `agent`, `agent-full-access`, `custom`.
-                let properties = json!({"mode": modes.opening, "plan": self.cfg.plan});
+                let properties = json!({
+                    "mode": modes.opening, "plan": self.cfg.plan, "effort_skipped": skipped,
+                });
                 let properties = properties.as_object().cloned().unwrap_or_default();
                 crate::analytics::capture(&self.hub, crate::analytics::Event::CodexSessionOpened, properties);
             }
@@ -478,6 +490,32 @@ mod tests {
         assert_eq!(ceiling(Access::Auto), Some(Ceiling::Auto));
         assert_eq!(ceiling(Access::Allow), None);
         assert_eq!(ceiling(Access::Deny), None);
+    }
+
+    #[test]
+    fn only_unrestricted_native_fallback_uses_the_official_turbo_flag() {
+        let bot: BotConfig = serde_json::from_value(json!({
+            "id": "review", "name": "Review", "cwd": "/tmp", "backend": "codex", "mode": "agent-full-access",
+            "fallbacks": [{"backend": "antigravity"}]
+        }))
+        .unwrap();
+        let mut step = crate::agent::fallback::effective(&bot, 1);
+        let launch = |cfg: &BotConfig, access, server| {
+            let mut cmd = Cmd { program: "agy".into(), args: "acp".into() };
+            add_turbo_flag(cfg, access, server, &mut cmd);
+            cmd.acp()
+        };
+        assert_eq!(launch(&step, Access::Allow, Server::Cli), "agy acp --dangerously-skip-permissions");
+        for access in [Access::Ask, Access::Auto, Access::Deny] {
+            assert_eq!(launch(&step, access, Server::Cli), "agy acp");
+        }
+        for server in [Server::Registry, Server::Custom] {
+            assert_eq!(launch(&step, Access::Allow, server), "agy acp");
+        }
+        for mode in ["auto", "ask", "plan", "approveAll", "unknown", "read-only"] {
+            step.mode = Some(mode.into());
+            assert_eq!(launch(&step, Access::Allow, Server::Cli), "agy acp");
+        }
     }
 
     #[test]

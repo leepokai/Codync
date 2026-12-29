@@ -680,7 +680,7 @@ impl Actor {
             // rest.
             let on = Failing { hub: &self.hub, chain: &self.base, on: &self.cfg };
             let (passed, rest) = on.rest(reason, failed, now, |key| self.passed(key));
-            if matches!(reason, Reason::ModelMissing | Reason::ModeMissing) {
+            if matches!(reason, Reason::ModelMissing | Reason::OptionRefused | Reason::ModeMissing) {
                 self.relay.skipped.push(passed.clone());
             }
             self.relay.tried.push(passed);

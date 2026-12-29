@@ -559,6 +559,9 @@ const modeSwitch = {
     const listed = (await t.api("agentModels", { backend: t.backend, refresh: true })).modes ?? [];
     const modes = listed.map((m) => m.id).filter((id) => !JUDGED[t.backend]?.includes(id));
     const words = (bot, kind) => `${mark}${kind}: run what you are told${WRITES.includes(t.backend) ? ` WRITES ${path.join(bot.cwd, "second.txt")}` : ""}`;
+    // A bot is deleted once it's done with: its agent would run until the host stops, and with one for each mode and
+    // pair of Kilo's five modes, 25 agents took all the CI runner's memory, which ended the runner.
+    const spent = (bot) => t.api("deleteBot", { botId: bot.id });
     const cards = async (bot) => (await t.history(bot.id)).filter((e) => e.kind === "permission").map((e) => ({ id: e.id, title: e.data.title ?? "" }));
     // What the turn `sent` does with its last command: asks, runs it, or neither, and what the agent said of it (`why`).
     // `first`: the cards of the first command, which an agent may run again once it goes on.
@@ -591,7 +594,10 @@ const modeSwitch = {
       const started = () => existsSync(path.join(bot.cwd, "started"));
       await t.until(() => started() || over, `the first command in ${from}`, 200);
       approving.stop();
-      if (!started()) return null;
+      if (!started()) {
+        await spent(bot);
+        return null;
+      }
       const first = await cards(bot);
       await t.api("updateBot", { id: bot.id, mode: to });
       let says;
@@ -609,6 +615,7 @@ const modeSwitch = {
       const bot = await t.bot({ mode: id });
       const { outcome, why } = await does(bot, t.send(bot.id, words(bot, "")));
       base[id] = outcome;
+      await spent(bot);
       lines.push(`${id} ${outcome}${why}`);
     }
     // From the most careful mode that runs the first command to every one that does something else, and back.
@@ -628,7 +635,10 @@ const modeSwitch = {
       lines.push(`${from} -> ${to} ${says}: ${outcome}${why}`);
       const soon = NEXT_STEP[t.backend]?.includes(`${from} -> ${to}`);
       if (outcome !== base[says === "waits" && !soon ? from : to]) wrong.push(lines.at(-1));
-      if (says !== "waits") continue;
+      if (says !== "waits") {
+        await spent(bot);
+        continue;
+      }
       // What later work in `to` does, and whether the model still hears of the held turn in it.
       const goesOn = async (how, bot, sent, first, since) => {
         const { outcome: then, why: reason } = await does(bot, sent, first);
@@ -640,12 +650,14 @@ const modeSwitch = {
       const cardsBefore = await cards(bot);
       const before = t.everyRequest().length;
       await goesOn("next turn", bot, t.send(bot.id, words(bot, "")), cardsBefore.map(({ id }) => ({ id })), before);
+      await spent(bot);
       const next = await switched(from, to);
       const stopped = t.everyRequest().length;
       await t.api("applyModeNow", { botId: next.bot.id });
       // A first command it runs again ends at once.
       writeFileSync(path.join(next.bot.cwd, "go"), "");
       await goesOn("applied now", next.bot, next.sent, next.first, stopped);
+      await spent(next.bot);
     }
     if (wrong.length) throw new Error(`the turn didn't do what the host said of its mode: ${wrong.join("; ")} (all: ${lines.join("; ")})`);
     return lines.join("; ");

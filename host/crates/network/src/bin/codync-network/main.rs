@@ -163,7 +163,10 @@ impl Daemon {
                 }
                 Ok(match self.node.send(letter).await? {
                     Sent::Delivered => format!("delivered to {to}"),
-                    Sent::Queued => format!("{} is away; it gets this when it's back", to.computer),
+                    Sent::Queued => match self.node.puts_off(&to.computer) {
+                        Some(why) => format!("{} puts it off: {why}. It waits here and goes by itself", to.computer),
+                        None => format!("{} is away; it gets this when it's back", to.computer),
+                    },
                 })
             }
             ["agent", id] if remove => self.forget(id),

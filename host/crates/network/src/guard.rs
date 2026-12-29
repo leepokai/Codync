@@ -65,7 +65,9 @@ impl Guard {
     pub fn room(&mut self, computer: EndpointId, now: Instant) -> Result<(), String> {
         let bucket = self.computers.entry(computer);
         let bucket = bucket.or_insert_with(|| Bucket::new(COMPUTER_BURST, COMPUTER_REFILL, now));
-        bucket.ready(now).map_err(|wait| format!("too many messages from this computer; the next one in {wait}s"))
+        bucket
+            .ready(now)
+            .map_err(|wait| format!("too many messages from your computer; slow down (next one in {wait}s)"))
     }
 
     /// Counts a message of `computer` that got in. One its pair's budget refused costs it nothing, so two agents that go

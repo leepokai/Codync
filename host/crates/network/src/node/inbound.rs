@@ -188,7 +188,7 @@ impl Inner {
         // Two answers to two different letters may well say the same thing ("Done.").
         let said = digest(&[&envelope.body, &meta, envelope.reply_to.as_deref().unwrap_or_default()]);
         // An answer that says how the request ended (`meta`) is the last one past the rules.
-        let ended = envelope.reply_to.clone().filter(|_| answers && envelope.meta.is_some());
+        let ended = envelope.reply_to.clone().filter(|_| answers && envelope.ends_request());
         // One such answer comes for each request sent, so it isn't held to its computer's budget: the first, not those
         // that come while it is handed over.
         let ending = |now: bool| ended.as_deref().is_some_and(|request| locked(&self.asked).ending(request, peer, now));
@@ -285,6 +285,7 @@ mod tests {
     use super::*;
     use crate::node::Node;
     use crate::types::{Connector, Letter, Sent};
+    use serde_json::json;
     use std::sync::Mutex;
     use std::task::{Wake, Waker};
     use tokio::sync::mpsc::Receiver;
@@ -452,10 +453,14 @@ mod tests {
         let names: Vec<String> = (0..130).map(|n| format!("bot-{n}")).collect();
         let (desk, mut inbox, laptop) = desk_and_laptop(&root, &names).await;
         let lead = || "lead@desk".parse().expect("an address");
-        let question = Letter::new("lead", "bot-0@laptop".parse().expect("an address"), "ready?");
-        let id = question.id.clone();
-        // No one reads the laptop's inbox here; the letter is asked all the same.
-        let _ = desk.send(question).await;
+        // No one reads the laptop's inbox here; the letters are asked all the same.
+        let mut asked = Vec::new();
+        for text in ["ready?", "and now?"] {
+            let question = Letter::new("lead", "bot-0@laptop".parse().expect("an address"), text);
+            asked.push(question.id.clone());
+            let _ = desk.send(question).await;
+        }
+        let [first, second] = asked.try_into().expect("two questions");
         let mut taken = 0;
         for name in &names {
             let sent = laptop.send(Letter::new(name.as_str(), lead(), "hi")).await.expect("taken, or waits");
@@ -464,10 +469,16 @@ mod tests {
         }
         // A slow run earns a few more; never one for every name. The others wait there.
         assert!((100..125).contains(&taken), "{taken} taken");
-        let answer = Letter::new("bot-0", lead(), "Yes.").reply_to(id).meta(serde_json::json!({"status": "done"}));
-        let request = Request::deliver(answer.seal(wire::now_ms()));
-        let answered = laptop.inner.call(desk.id(), &request).await.expect("an answer it was asked for");
-        assert!(matches!(answered, Response::Stored));
+        assert!(laptop.puts_off("desk").is_some_and(|why| why.contains("slow down")), "the sender hears why it waits");
+        // Past those that wait, also when no more fit.
+        let ends = |id: String| Letter::new("bot-0", lead(), "Yes.").reply_to(id).meta(json!({"status": "done"}));
+        assert_eq!(laptop.send(ends(first)).await.expect("an answer it was asked for"), Sent::Delivered);
+        assert!(laptop.inner.waits_for(desk.id()), "the others still wait");
+        while !laptop.inner.full() {
+            let another = Letter::new("bot-1", lead(), "hi").seal(wire::now_ms());
+            laptop.inner.queue(desk.id(), another).expect("room");
+        }
+        assert_eq!(laptop.send(ends(second)).await.expect("the other answer"), Sent::Delivered);
         for node in [&desk, &laptop] {
             node.shutdown().await;
         }

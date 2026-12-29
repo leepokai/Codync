@@ -42,7 +42,9 @@ standalone crate, and it reaches [coding agents' sessions](#coding-agents) too.
   it or someone asks who is around: no presence heartbeats, no status pushes. The receiving computer enforces budgets
   whatever the sender's agents were told: each pair of agents gets a burst of 5 messages and then one every 2
   minutes, and the same words twice within 10 minutes are refused. Each other computer gets a burst of 100 over all
-  its agents and then one every 15 seconds; what comes past it waits in its outbox. A chain's handoffs (A asks B, B's answer makes A
+  its agents and then one every 15 seconds; what comes past it waits in its outbox
+  (`Node::puts_off` says why), but for an answer that says how a request ended, which isn't counted and goes past the
+  waiting ones. A chain's handoffs (A asks B, B's answer makes A
   ask C, …) are counted (`Letter::hops`), never capped: the receiving app holds its own brake on them. A sender's retry of a letter already taken is acknowledged, not delivered again.
 - **Letters wait.** A letter for a computer that is asleep waits in the sender's outbox for up to a day and goes
   out when that computer answers again, in the order they were sent; `Node::forget` takes one back before it goes, and

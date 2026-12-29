@@ -134,6 +134,13 @@ pub struct Envelope {
     pub level: Access,
 }
 
+impl Envelope {
+    /// Whether it says how a request ended: its last answer, which the computer that asked takes past the sender's budget.
+    pub(crate) fn ends_request(&self) -> bool {
+        self.reply_to.is_some() && self.meta.is_some()
+    }
+}
+
 fn yes() -> bool {
     true
 }

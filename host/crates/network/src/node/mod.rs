@@ -88,6 +88,8 @@ struct Inner {
     /// Requests this computer sent. That computer's answer to the agent that asked passes the rules.
     asked: Mutex<asked::Requests>,
     outbox: Mutex<Vec<outbox::Queued>>,
+    /// Why a computer that answers put off the last letter it was sent ([`Node::puts_off`]).
+    put_off: Mutex<HashMap<EndpointId, String>>,
     /// How the letters that waited went, newest kept ([`outbox`]).
     went: Mutex<VecDeque<(String, Went)>>,
     inbox: mpsc::Sender<Message>,
@@ -147,6 +149,7 @@ impl Node {
             default_access: Mutex::new(rules::Access::Allow),
             asked: Mutex::default(),
             outbox: Mutex::default(),
+            put_off: Mutex::default(),
             went: Mutex::default(),
             inbox: tx,
             conns: Mutex::default(),
@@ -447,24 +450,27 @@ impl Node {
             } else {
                 None
             };
-            self.inner.queue(id, envelope)?;
-            let _in_order = match early {
-                Some(turn) => turn,
-                None => lane.lock_owned().await,
-            };
-            self.inner.drain(id).await;
-            return match self.inner.went(&letter) {
-                Some(Went::Taken) => Ok(Sent::Delivered),
-                Some(Went::Refused(reason)) => refused(reason),
-                // Still waiting (that computer is away again, or still starting), or taken back.
-                Some(Went::Expired) | None => Ok(Sent::Queued),
-            };
+            // Still full: an answer that ends a request needs no room where only the others have to wait.
+            if early.is_none() || !envelope.ends_request() || !self.inner.full() {
+                self.inner.queue(id, envelope)?;
+                let _in_order = match early {
+                    Some(turn) => turn,
+                    None => lane.lock_owned().await,
+                };
+                self.inner.drain(id).await;
+                return match self.inner.went(&letter) {
+                    Some(Went::Taken) => Ok(Sent::Delivered),
+                    Some(Went::Refused(reason)) => refused(reason),
+                    // Still waiting (that computer is away again, or puts it off), or taken back.
+                    Some(Went::Expired) | None => Ok(Sent::Queued),
+                };
+            }
         }
-        match self.inner.call(id, &Request::deliver(envelope.clone())).await {
+        match self.inner.deliver(id, envelope.clone()).await {
             Ok(Response::Stored) => Ok(Sent::Delivered),
             Ok(Response::Refused { reason }) => refused(reason),
             Ok(Response::Later { reason }) => {
-                tracing::debug!(to = %name(&id), reason, "queued for a computer that is starting");
+                tracing::debug!(to = %name(&id), reason, "queued for a computer that puts it off");
                 self.inner.queue(id, envelope)?;
                 Ok(Sent::Queued)
             }
@@ -510,6 +516,13 @@ impl Node {
     /// still waits, or once it was taken back ([`Node::forget`]).
     pub fn went(&self, id: &str) -> Option<Went> {
         self.inner.went(id)
+    }
+
+    /// Why the computer called `computer` put off the last letter it was sent, though it answers: too many came from here,
+    /// or it is still starting. None when it is away. Says why a letter waits right after it was [`Sent::Queued`].
+    pub fn puts_off(&self, computer: &str) -> Option<String> {
+        let id = self.inner.member(computer).ok()?;
+        locked(&self.inner.put_off).get(&id).cloned()
     }
 
     /// Stops answering and closes the endpoint (leaving a network, or quitting).

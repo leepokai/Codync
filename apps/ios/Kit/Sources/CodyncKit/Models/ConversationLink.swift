@@ -134,7 +134,7 @@ public struct ConversationCapsule: Equatable, Sendable {
         place = peer?.place
         app = link.app?.label
         topic = link.topic
-        attention = round == .waiting && (page?.waiting ?? 0) > 0
+        attention = (round == .waiting || link.work == true) && (page?.waiting ?? 0) > 0
         let with = link.with ?? []
         several = Array(with.prefix(Self.names))
         more = max(0, with.count - Self.names)
@@ -143,7 +143,7 @@ public struct ConversationCapsule: Equatable, Sendable {
         // Each of several says how it stands, so of all of them only what none of them says.
         let said = !with.isEmpty && round != .stopped
         waiting = round == .waiting && !attention && !said
-        failed = round == .failed
+        failed = !attention && round == .failed
         state = attention ? "Waiting for you" : said ? nil : round?.label
         level = link.level.flatMap(HeldLevel.init)
     }

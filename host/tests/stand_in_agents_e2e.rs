@@ -90,6 +90,45 @@ async fn antigravity_bot(host: &Host) -> String {
     id
 }
 
+/// Each message would cause a separate allow-once request without the launch flag.
+#[tokio::test]
+async fn full_access_survives_a_signed_out_handoff_for_seven_commands() {
+    if common::python_missing() {
+        return;
+    }
+    let computer = Computer::new();
+    let host = computer.host(&[]).await;
+    let made = host
+        .call(
+            "createBot",
+            json!({
+                "name": "Review", "backend":"codex", "command":common::fixture_command("relay_agent.py", "primary"),
+                "connectors":[], "skills":[], "notify":false
+            }),
+        )
+        .await;
+    let bot = made["bot"]["id"].as_str().unwrap();
+    host.call("updateBot", json!({"id":bot, "mode":"agent-full-access", "fallbacks":[{"backend":"antigravity"}]}))
+        .await;
+    std::fs::write(host.workspace(bot).join("primary.signedout"), "").unwrap();
+    for i in 1..=7 {
+        host.reply(bot, &format!("Check {i}")).await;
+    }
+    let history = host.call("history", json!({"botId": bot})).await;
+    let answers = history["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["kind"] == "agent" && entry["data"]["text"] == "turbo: True, asked: never")
+        .count();
+    assert_eq!(answers, 7);
+    let starts = std::fs::read_to_string(computer.installed.join("starts.log")).unwrap();
+    assert!(
+        starts.lines().any(|line| line.starts_with("acp ")
+            && line.split_whitespace().any(|arg| arg == "--dangerously-skip-permissions"))
+    );
+}
+
 /// The host checks `agy`'s version once, as here for its model list, and keeps the answer. An `agy` put ahead of it
 /// since is the one the agent list shows, and must be the one a bot talks to.
 #[tokio::test]

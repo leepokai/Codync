@@ -246,11 +246,11 @@ async fn nothing_can_be_read_while_the_owner_is_away_and_all_of_it_once_it_is_ba
     two.adds(EntryKind::User, &json!({"text": "meanwhile"}));
     two.reach("refused").await;
     assert_eq!(reading::since(&two.desk, 0).len(), 0);
-    assert!(reading::history(&two.desk, &two.row(), i64::MAX, 5).await.is_err());
+    assert_eq!(reading::history(&two.desk, &two.row(), i64::MAX, 5).await.unwrap(), [] as [Value; 0]);
     two.desk.store.kv_set("cloud_enabled", "true").unwrap();
     assert_eq!(reading::history(&two.desk, &two.row(), i64::MAX, 5).await.unwrap().len(), 3);
     two.laptop.network.slots()[0].node.shutdown().await;
-    assert!(reading::history(&two.desk, &two.row(), i64::MAX, 5).await.is_err());
+    assert_eq!(reading::history(&two.desk, &two.row(), i64::MAX, 5).await.unwrap(), [] as [Value; 0]);
     two.ends().await;
 }
 

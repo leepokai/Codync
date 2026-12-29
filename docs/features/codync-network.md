@@ -154,7 +154,7 @@ it, removed admins and recovery: [who may do what](codync-network/who-may-do-wha
   ones within seconds, so letters don't wait on a dead one.
 - A letter to a computer that is away waits in the sender's outbox for up to a day, and so does one for a computer
   that has started but not offered its bots yet (it answers *later*; offering them calls everyone back). Letters
-  reach a computer in the order they were sent: a new one goes after those still waiting for it. One from a held turn waits only behind others from held turns and
+  reach a computer in the order sent, an answer that ends a request first. One from a held turn waits only behind others from held turns and
   holds up no free one, since a computer on an older version takes none of them until it updates. Stop on a request
   whose letter still waits takes the letter back, so the other computer never starts work nobody waits for; only a
   letter already on its way at that moment, as that computer answers again, may still arrive, and its answer then
@@ -163,8 +163,8 @@ it, removed admins and recovery: [who may do what](codync-network/who-may-do-wha
   across computers (replies carry it back, one more handoff each), never capped by the network: the bot a chain
   reaches holds its own **Limit conversation rounds** (off by default, `team::limit::rounds` in `remote::requested`,
   [usage brakes](usage-limits.md#usage-brakes)), and refuses a letter past it with the reason. The receiving computer
-  enforces its own budgets: a burst of 5 messages per pair of agents then one every 2 minutes, the same words twice in
-  10 minutes refused. (Before 2.65.0 the network also stopped a chain after 8 handoffs, `guard::MAX_HOPS`; an older
+  enforces its own budgets: a burst of 5 messages per pair of agents then one every 2 minutes, and
+  [per computer](../design/codync-network.md#how-two-computers-reach-each-other) 100 then one every 15 s, the same words twice in 10 minutes refused. (Before 2.65.0 the network also stopped a chain after 8 handoffs, `guard::MAX_HOPS`; an older
   computer keeps doing so until it updates.) A letter's id is at most 64 bytes, its addresses 256 (40 characters of any script), its body 64 KiB; what another computer
   offers is kept to its first 200 agents, names cut to 80 bytes and descriptions to 1 KiB. A letter that isn't a
   request (a notice, or a reply nobody waits for after a restart) shows as a "Note from …" notice in the bot's chat.

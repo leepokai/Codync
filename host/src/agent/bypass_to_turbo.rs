@@ -131,7 +131,7 @@ fn migrate(hub: &Hub, usable: impl Fn(Option<&str>) -> bool) -> anyhow::Result<M
 }
 
 fn is_bypass(backend: &str, mode: Option<&str>) -> bool {
-    codync_agent::turbo::is_mode(backend, mode)
+    backend == codync_agent::turbo::BACKEND && mode == Some(codync_agent::modes::BYPASS)
 }
 
 fn turbo_blocked(command: Option<&str>, login: Option<&str>, usable: impl Fn(Option<&str>) -> bool) -> Option<Blocked> {

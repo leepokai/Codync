@@ -355,3 +355,5 @@ pub(super) fn candidate(tx: &Transaction<'_>, id: &str) -> Result<(String, Graph
 
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, windows))]
+mod windows_tests;

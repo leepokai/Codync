@@ -4,6 +4,7 @@ use super::devices::Caller;
 use super::str_arg;
 use crate::agent::bot::Cmd;
 use crate::chat::group::across;
+use crate::chat::team::conclusion::timeline;
 use crate::chat::work::{self, Steer};
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
@@ -323,8 +324,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 return Ok(ControlFlow::Break(json!({"entries": entries})));
             }
             let entries = hub.store.history(bot, before, limit)?;
-            let shown: Vec<_> =
-                entries.iter().map(|e| crate::chat::team::conclusion::timeline::wire(&hub.store, e)).collect();
+            let shown: Vec<_> = entries.iter().map(|e| timeline::wire(&hub.store, e)).collect();
             json!({"entries":shown})
         }
         // Notices between a bot and one peer (the newest 200), for the read-only bot conversation sheet.
@@ -529,7 +529,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             if !nonce.is_empty()
                 && let Some(e) = hub.store.find_by_nonce(bot, nonce)
             {
-                return Ok(ControlFlow::Break(json!({"entry": e})));
+                return Ok(ControlFlow::Break(json!({"entry": timeline::wire(&hub.store, &e)})));
             }
             // A thread is written to through its bot and task (`taskId`), never by its own id: what a thread's card's
             // own words did in older apps, counted so a later version shows whether any client still does.
@@ -539,7 +539,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 bail!("unknown bot");
             }
             if row.config.owned_by.is_some() {
-                return Ok(ControlFlow::Break(json!({"entry": send_elsewhere(hub, &row.config, &b).await?})));
+                let entry = send_elsewhere(hub, &row.config, &b).await?;
+                return Ok(ControlFlow::Break(json!({"entry": timeline::wire(&hub.store, &entry)})));
             }
             // `replyTo`: the message of this chat it answers, and `replyPart` the text selected in it (`chat::replies`).
             let reply = match b["replyTo"].as_str().filter(|id| !id.is_empty()) {
@@ -802,7 +803,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 return Ok(ControlFlow::Break(json!({"entry": across::writing::act(hub, &row, act).await?})));
             }
             let e = hub.react(id, emoji)?;
-            json!({"entry": crate::chat::team::conclusion::timeline::wire(&hub.store, &e)})
+            json!({"entry": timeline::wire(&hub.store, &e)})
         }
         // A press on a decision card (`request_decision`): the choice is the bot's answer and the user's message.
         "respondDecision" => {

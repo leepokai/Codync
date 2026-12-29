@@ -12,7 +12,10 @@ The implementation spec is [the design](../design/workflows.md). A script the ca
 
 ## What a run does
 
-One workflow has at most one open run. Starting another returns `A run is already in progress`. A manual run of a graph that has steps and no trigger starts from the steps with no incoming line. A blank canvas, a script, or a schedule or webhook without a trigger returns `Add a trigger first`.
+Manual and bot-initiated dynamic script runs may overlap. Schedules skip and webhooks return busy while any run is open. Each uses its own snapshot, arguments, approvals and timers. A graph has at most one open run. Starting another returns `A run is already in progress`. A manual run of a graph that has steps and no trigger starts from the steps with no incoming line. A blank canvas, a script, or a schedule or webhook without a trigger returns `Add a trigger first`.
+
+A timer callback that throws or rejects fails its run. When the script returns, its remaining timers are skipped.
+A failed optional call resolves to `null`. Start a new run to try that call again, because later steps may have used that value.
 
 A manual run is allowed while the workflow is paused. A schedule or webhook does not start a paused workflow. Pausing does not cancel the run that is already going, and it does not bump the graph revision.
 
@@ -20,7 +23,7 @@ An agent step is a turn on that bot, in its own session slot `workflow-{stepId}`
 
 An approval step waits until someone accepts or rejects it. Rejecting stops the run. An output step either posts a notice into a bot's chat or sends a done notification. The notification's `userInfo` carries the workflow, run and step ids.
 
-Each script run keeps one `codync-host workflow-script` child. The parent allows two seconds per slice of JavaScript. Time waiting for people and agents is separate. After ten idle minutes the host releases the child. On the next answer, or on restart, it reconstructs the script from recorded calls and results in settlement order. A mismatch stops the run. The child caps its address space, and boa stops a loop, a deep call, or a deep stack. `RegExp` and the string methods that take one are not available. The host's `match()` is the linear matcher. The replay does not hold the workflow gate.
+Each script run keeps one `codync-host workflow-script` child. The parent allows two seconds per slice of JavaScript. Time waiting for people and agents is separate. After ten idle minutes the host releases the child. On the next answer, or on restart, it reconstructs the script from recorded calls and results in settlement order. A mismatch stops the run. The child caps its address space, and Boa limits recursion and stack depth. Each pipeline item advances independently. Results retain input order. An agent failure gives `null` unless the call specifies `required: true`. The slice deadline applies to loops and regular expressions too. The host's `match()` is the linear matcher. The replay does not hold the workflow gate.
 
 ## Where a definition lives
 

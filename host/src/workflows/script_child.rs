@@ -249,6 +249,8 @@ pub(super) struct WorkerCall {
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct WorkerFresh {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) optional: bool,
     pub(super) index: i64,
     pub(super) kind: String,
     pub(super) bot: String,
@@ -269,6 +271,7 @@ pub(super) struct WorkerNote {
 
 #[derive(Default, Serialize, Deserialize)]
 pub(super) struct WorkerReply {
+    pub(super) cancelled: Vec<i64>,
     pub(super) pending: bool,
     pub(super) fresh: Vec<WorkerFresh>,
     pub(super) notes: Vec<WorkerNote>,

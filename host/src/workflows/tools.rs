@@ -19,7 +19,7 @@ pub fn tools() -> Value {
         {"name":"list_workflows","description":"List this bot's workflows.","inputSchema":{"type":"object","properties":{}}},
         {"name":"read_workflow","description":"Read one of this bot's workflows, including its script and revision.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}},
         {"name":"save_workflow","description":"Replace one of this bot's scripts, after the user allows it. Send baseRevision from read_workflow. Omit id to create one.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"baseRevision":{"type":"integer"},"script":{"type":"string"},"title":{"type":"string"},"triggers":{"type":"array","items":{"type":"object"},"description":"The workflow's triggers, each {\"id\":\"t1\",\"kind\":\"trigger\",\"at\":{\"x\":80,\"y\":80},\"fields\":{\"trigger\":\"manual\"}} (\"webhook\" in the place of \"manual\"). A schedule has a time as well, in the user's IANA zone: \"fields\":{\"trigger\":\"schedule\",\"timezone\":\"Europe/Rome\"},\"schedule\":{\"type\":\"cron\",\"expression\":\"0 9 * * *\",\"timeZone\":\"Europe/Rome\"}. Left out, they stay as they are, and a new workflow only starts by hand"}},"required":["script"]}},
-        {"name":"run_workflow","description":"Start one of this bot's workflows, after the user allows it. Fails when one run is already open.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"input":{"type":"string"}},"required":["id"]}}
+        {"name":"run_workflow","description":"Start one of this bot's workflows, after the user allows it. A graph waits for its previous run to end. Script runs are independent.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"input":{"type":"string"},"args":{"description":"JSON value for script args. When present, takes precedence over input."}},"required":["id"]}}
     ])
 }
 
@@ -233,7 +233,11 @@ fn script_detail(does: &str, then: &str, triggers: Option<String>, script: &str)
 
 /// A run's payload, its request key made before the card: a run started again with it is the same run.
 fn run_payload(workflow: &str, args: &Value) -> Value {
-    json!({"workflow": workflow, "request": Uuid::new_v4().to_string(), "input": args["input"].as_str().unwrap_or("")})
+    let mut payload = json!({"workflow": workflow, "request": Uuid::new_v4().to_string(), "input": args["input"].as_str().unwrap_or("")});
+    if let Some(value) = args.get("args") {
+        payload["args"] = value.clone();
+    }
+    payload
 }
 
 /// Asks the user on a card, whatever the bot's mode, then does `kind` with `payload` ([`execute`]).
@@ -265,7 +269,7 @@ pub(crate) fn execute(hub: &Hub, kind: Kind, payload: &Value) -> Result<Value> {
             let owner = text("owner")?;
             workflows.create(hub, text("title")?, None, Some(text("script")?), triggers_of(payload)?, Some(owner))
         }
-        Kind::RunWorkflow => super::start_run(hub, text("workflow")?, text("request")?, None, text("input")?),
+        Kind::RunWorkflow => super::start_request(hub, text("workflow")?, text("request")?, None, payload),
         _ => bail!("not a workflow's action"),
     }
 }

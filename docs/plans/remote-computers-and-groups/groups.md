@@ -161,7 +161,6 @@ The code is `host/src/chat/group/across/telling.rs` (what the owner tells) and `
 
 - **After `refused`, new messages can take 5 minutes to come**, also once the switch is on again or the owner was updated. Older pages and a bot's search ask the owner at once.
 - **No app knows such a row yet** ([parts 7 and 8](#the-parts)). They save its messages in their own copy like any chat's, and go on showing them while the owner is away.
-- **Files and pictures don't come along** before part 6: a message with some has its words alone, and one of the user's without words is empty there. The row's last message still names the files of that one.
 
 ## What changed since the first plan
 

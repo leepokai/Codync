@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import type { BrowserState } from '../src/shared/models.ts'
 import { api, attach, openDetails, openPage, rosterRow, workBot } from './sandbox.ts'
 
-// docs/plans/bot-browser.md: a bot's Browser switch is off until the user turns it on; the first one on has the
+// docs/features/bot-browser.md: a bot's Browser switch is off until the user turns it on; the first one on has the
 // computer download the browser. A test's host doesn't (`test_host::downloads_the_browser`): it says the download failed.
 test('the Browser switch turns on, says why the download failed and offers to try again', async () => {
   const { browser, page } = await attach()

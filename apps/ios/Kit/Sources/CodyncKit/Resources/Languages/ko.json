@@ -4491,5 +4491,6 @@
   "Blank page": "빈 페이지",
   "You have it": "직접 조작 중",
   "The browser isn't open.": "브라우저가 열려 있지 않아요.",
-  "Only http and https addresses can be opened": "http와 https 주소만 열 수 있어요"
+  "Only http and https addresses can be opened": "http와 https 주소만 열 수 있어요",
+  "Next field": "다음 입력란"
 }

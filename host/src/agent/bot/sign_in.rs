@@ -84,7 +84,7 @@ impl Actor {
         let (bot, lane) = match &mark {
             Some(mark) => (mark.bot.as_str(), Lane::main(&mark.bot)),
             // A group chat asks in its room, as its bot.
-            None => (self.author(), self.lane.clone()),
+            None => (self.author(), self.lane.for_user(&self.cfg.id)),
         };
         if let Err(error) = agent_sign_in::invite(&self.hub, bot, &lane, login, entries, mark.as_ref()) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't ask to sign in");

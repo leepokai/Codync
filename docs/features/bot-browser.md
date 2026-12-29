@@ -21,7 +21,7 @@ Decided 2026-12-27. A bot can have a browser of its own, on Vercel Labs' [agent-
 
 ## What a user gets
 
-The desktop rail and phone Browser tab group open conversations by computer. The terminal lists the connected computer with `Z`. The manager requests `browserSession` for the selected chat or thread. It reports hostnames in tab order with the current one first, idle seconds and an instance ID. Inspection does not start a frame subscription. Watch opens the existing viewer read-only, without taking or returning control. Host inspection outcomes use `browser_inspected`, and the manager screen is `browser_sessions` in analytics.
+The desktop rail and phone Browser tab group open conversations by computer. The terminal lists the connected computer with `Z`. The manager requests `browserSession` for the selected chat or thread. It reports hostnames in tab order with the current one first, idle seconds and an instance ID. Inspection does not start a frame subscription. Watch starts without requesting control. Take over is explicit. Leaving the manager does not answer a request. Host inspection outcomes use `browser_inspected`, and the manager screen is `browser_sessions` in analytics.
 
 1. **Browser**, a switch in a bot's settings beside *Use the computer*, off by default. Turning the first one on downloads the browser, with progress; a failure says why and offers to try again. Every agent Codync runs gets the same tools. The bot's sign-ins stay between restarts, are its own, and never touch the user's Chrome. Deleting the bot deletes them.
 2. **In the conversation**, while the bot's browser is open: a strip with the site it is on. It opens the live view, where the user watches, takes over (a sign-in, a captcha), hands back, or closes the browser.
@@ -86,7 +86,7 @@ Known limits: a bot that may run scripts on a page can leave one there that watc
 | Android | `BrowserCapsule.kt`, `BrowserView.kt`, `BrowserSession.kt`, `core/BrowserInput.kt`: the same, on `ScreenControl` |
 | Terminal UI | `view/browser.rs`: the line over the message box; the bot's Computer page hands back (`h`) and closes (`c`) |
 
-Closing the view gives the browser back. A phone that goes to the background keeps it for 5 minutes, since signing in often needs another app for a code. The terminal UI has no picture, so an `ask_user` card can only be answered there.
+Closing the chat viewer gives the browser back. A phone that goes to the background keeps it for 5 minutes, since signing in often needs another app for a code. The terminal UI has no picture, so an `ask_user` card can only be answered there.
 
 ## Limits of the crate
 
@@ -124,6 +124,7 @@ Closing the view gives the browser back. A phone that goes to the background kee
 
 Each takes a `botId`, a bot's or a thread's: `browserFrame {after}` (the next picture, who has control, the page's address and the question it asks), `browserInput {inputs}`, `browserControl {take}`, `browserOpen` (opens it and takes over) and `browserStop`. `hello.browser.open` lists each conversation with a tab: `{botId, site, control, asks}`, `control` being `bot`, `user` or `elsewhere` (the user has it in another conversation of the bot).
 
+- **One writer**. Send frame `instance` on takeover or `leased: true` on open. Keep the returned `lease` in memory for frames, input and handback. Only owner frames show `user` and renew control. Older clients are device-bound and cannot use a leased browser.
 - **Control is the whole browser's**: while the user has it in one conversation, the bot's calls wait in all of them. Handing back answers only the card of the conversation they took over in; one in another stays for the user to answer.
 - **The bot goes on in its own tab**: when the user ends in another one, the bot's current tab stays the one it was on. Its `tabs` tool lists both.
 - **While a page asks something** (an alert, a confirm), any input but the answer to it is dropped without an error, so an app has to show the question. A question the page asked before anyone looked is shown too, without a picture, and answered on the session that heard it, the host's own where there is one: the host is on every new tab before its page runs, so a question asked as the tab opens is heard too.

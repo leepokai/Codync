@@ -1,34 +1,70 @@
 ---
-description: Read before you change when an idle agent stops, or when you ask what a stop or a rebase costs in prompt cache.
+description: Read before you change when an idle agent stops, or when you ask what a stop costs in prompt cache.
+status: building
+updated: 2026-12-28
 ---
 
 # Idle stop and the prompt cache
 
-**Status: partly built** (2026-12-03): a bot's own agent stops by its prompt cache, counted from the last turn's end,
-and the rebase runs before the cache expires, starting a stopped agent for it ([recommendation](#recommendation) 1,
-2 and 4, below).
-Threads' grace, a field for whether the first turn after a reopen read the cache, and the other agents'
-measurements are still proposed. The owner
-asked (2026-12-03) to redesign the fixed 30-minute idle stop around how long each model provider keeps a prompt
-cached. The TTL read per turn and per session, which this stop keys off, and the rebase that replaced idle
-compaction (run at rest, before the cache expires), are in [warm patch and rebase](cold-rebase.md).
-
 ## Contents
 
+- [Goal](#goal)
+- [Decided](#decided)
+- [Parts](#parts)
+- [Open decisions](#open-decisions)
+- [Not doing](#not-doing)
 - [What ran before](#what-ran-before)
 - [The problem](#the-problem)
 - [Two costs, kept apart](#two-costs-kept-apart)
-- [Provider cache lifetimes](#provider-cache-lifetimes)
 - [Options](#options)
 - [Measured: does a reopened session read the cache?](#measured-does-a-reopened-session-read-the-cache)
 - [Built](#built)
 - [Recommendation](#recommendation)
 - [Interactions](#interactions)
-- [Open questions](#open-questions)
+
+## Goal
+
+An idle agent gives its memory and its MCP servers back as soon as keeping it saves nothing, and the user's next message still finds the prompt cache where it can. Before 2026-12-03 every agent stopped after a fixed 30 minutes, whatever its provider's cache. Reached when each agent's stop follows what a reopened session of it was measured to read from the cache.
+
+How it works now: *Agent processes* in [conversation runtime](../architecture/conversation-runtime.md), and [how long a cache lasts](../features/context-and-memory/cache-lifetime.md).
+
+## Decided
+
+- 2026-12-03: A bot's own agent stops by its prompt cache, counted from the end of its last turn: five minutes after the cache's surely warm time. Why: past it the process saves nothing, and before it a stop may waste a warm cache.
+- 2026-12-03: Claude's agent stops after 10 minutes. Why: 12 of 12 reopened sessions [read the cache](#measured-does-a-reopened-session-read-the-cache), so the cache carries the next message, not the process. The known risk: a Claude Code release that changes the resumed prefix makes each of those messages cold.
+- 2026-12-03: No keep-warm pings. Why: each is a call on the user's usage that reads the whole prefix again, the user didn't ask for it, it doesn't guarantee a warm cache on Gemini, and it keeps the process up too ([option 5](#options)).
+- 2026-12-03: A chat isn't compacted at the 10-minute stop. Why: its cache still has 50 minutes and a reopen reads it, so a lossy summary would save nothing.
+- 2026-12-03: An agent with an idle compaction coming inside its cache's life stays up for it. Why: it would be started again just to compact. Replaced on 2026-12-20: the [rebase](../archive/cold-rebase.md) starts a stopped agent for itself, since it stops the agent anyway.
+- 2026-12-19: The stop reads the lower of two bounds of the cache's time, where that is exact or learned, and at most an hour. Why: a provider's longest life, up to a day, would hold a process for a cache the host can't see, and one value of five minutes or an hour didn't describe the other providers' caches.
+- 2026-12-20: Codync doesn't set Claude Code's cache time itself. Why: an hour's write costs 2× instead of 1.25× on every turn, to save one only after gaps the rebase handles.
+
+## Parts
+
+| Part | State | Pull request |
+|---|---|---|
+| Claude and Codex measured | built | `04e9e4adef` |
+| A bot's own agent stops by its cache, with `timer` and `idle_minutes` on `agent_retired` | built | `04e9e4adef` |
+| The stop reads the live cache time | built | #1331 |
+| The rebase in place of compacting before the stop | built | #1343 |
+| The 10-minute stop for Codex (`resume_reads_cache`), once more and larger sessions show that a reopen reads the cache | open | |
+| The same measured for OpenCode, Gemini CLI, Copilot, Cursor and Claude with an API key, and again for Claude now that sessions reopen with `session/resume` first | open | |
+| A thread's agent stays a few minutes after its task ended (option 6) | open | |
+| A field on the first turn after a reopen that says whether it read the cache, so that a chart shows cold ones per agent | open | |
+
+## Open decisions
+
+- Whether a thread's agent stays up for a while after its task ended, and how long. Recommended: yes, for the cache's life but 10 minutes at most, and not after a routine run, because a follow-up often comes right after the user read the result and nobody follows up a routine run. How soon follow-ups come has not been measured.
+- Whether the stop should differ by computer (a laptop, a cloud computer), as the memory it frees may not be worth a cold message on one with plenty. No recommendation yet.
+
+## Not doing
+
+- A setting for each bot (stop after: auto, some minutes, never): only if users ask for it.
+- Pings: see *Decided*. An agent's own are [a switch of the user's](../features/context-and-memory/agents-own-settings.md#keep-warm-pings), off by default.
+- A longer stop for OpenCode than an hour: it drops Codync's MCP servers after an idle hour.
 
 ## What ran before
 
-This section describes the design before 2026-12-03; what changed is under [Built](#built).
+The design before 2026-12-03; what changed is under [Built](#built).
 
 - **Bots** (`host/src/agent/bot/lifecycle.rs`): a session unused for `IDLE` (30 minutes, every agent) is closed, and
   once every session is idle the agent stops with everything it started (`Retired::Idle`). The check runs at most
@@ -84,7 +120,7 @@ design turns on:
   breaking regularly: 2.1.90, 2.1.97, 2.1.248, 2.1.267, 2.1.277, 2.1.281 and 2.1.334 each fixed a resume that missed
   the cache. Not documented: whether the git-status snapshot is reused on resume, and whether the SDK's `resume`
   behaves exactly like the CLI's. So for Claude the intent is "stopping doesn't cost the cache", to be confirmed on
-  the adapter Codync runs (open question 1).
+  the adapter Codync runs ([measured](#measured-does-a-reopened-session-read-the-cache)).
 - **Codync's own part** is built to hold: the opening is frozen per session and memory changes arrive as a
   `<warm_patch kind="memory">` on the next message ([context and memory](../features/context-and-memory.md)), so a resume
   doesn't change what Codync put in the prefix.
@@ -94,25 +130,6 @@ design turns on:
 
 If resume keeps the prefix, the idle stop is a pure resource decision and can be much shorter than the cache life.
 If it doesn't, stopping inside the TTL throws the cache away and the timer should outlast it.
-
-## Provider cache lifetimes
-
-What each provider says of its cache (how long it keeps one, whether a read starts the time again, what a read and a
-write cost) and what each agent asks for are kept in one file the host reads too, each with its source, the words
-quoted from it and the day they were read: [prompt caches](../reference/prompt-caches.md). What it means for the idle
-stop:
-
-- **Five minutes, started again by a read**: Claude with an API key, on usage credits, on another cloud, and through
-  most other agents; Kimi's API; Qwen's explicit cache. That's where the timer matters most.
-- **An hour**: Claude Code on a Claude plan, within its included usage. Its life depends on the sign-in *and* on
-  whether that usage is used up, which the host learns from turns better than it can guess.
-- **At least 30 minutes**: OpenAI's current models, 24 hours at most. Codex on a ChatGPT sign-in has no stated time;
-  its own logs show the same.
-- **Up to a day, best effort**: Gemini, and OpenAI's older models.
-- **Not stated**: the rest. The host learns the life from turns, or doesn't know it.
-
-`CacheTtl`'s two bounds (surely there until, surely gone after) describe all of these; `CacheLife`'s two values, five
-minutes and an hour, didn't.
 
 ## Options
 
@@ -126,7 +143,7 @@ minutes and an hour, didn't.
 3. **Stop early when resume keeps the prefix.** If measurement shows an agent's resume sends the same prefix, its
    idle stop needs no cache margin at all: stop after a short idle (say 5–10 minutes) for every cache life, and let
    the cache carry the next message. This is the best outcome for resources and costs nothing in tokens; it depends
-   entirely on open question 1 and must be re-checked when an agent's prompt changes (an upstream bug row when it
+   entirely on the measurement below and must be re-checked when an agent's prompt changes (an upstream bug row when it
    breaks).
 4. **Per-bot override.** A setting on the bot (stop after: auto / N minutes / never), for a bot the user talks to in
    bursts or one on a tight machine. Cheap to add on top of any option; *auto* is the default and the only one most
@@ -145,7 +162,7 @@ minutes and an hour, didn't.
      agent doesn't have);
    - it keeps the process up too, defeating the resource half.
    OpenCode now ships such pings; a bot running OpenCode with them on would spend the user's tokens while idle, so
-   the host leaves them off (open question 6).
+   the host leaves them off.
 6. **Threads: a short grace period instead of stopping at done.** Keep a thread's agent for a few minutes after its
    task ends, so the follow-up the user often sends right after reading the result lands on a live agent. The grace
    is capped by the cache life (no point holding past it) and skipped for routine runs on a schedule (nobody follows
@@ -175,12 +192,12 @@ a warm one as a write the size of the new message.
   unused, from its last turn's end, for: 10 minutes when its reopened session reads the cache
   (`codync_agent::acp::Adapter::resume_reads_cache`, Claude only so far; `IdleTimer::ResumeWarm`); else its cache
   TTL's lower bound plus 5 minutes, that bound capped at an hour (the live TTL, `codync_mem::cache_ttl::CacheTtl`,
-  when it is exact or learned: [live TTL](cold-rebase.md#live-ttl); `IdleTimer::CacheLife`); else 30 minutes (`IdleTimer::Fixed`, also every thread's agent). Every hold stays: nothing
+  when it is exact or learned: [live TTL](../features/context-and-memory/cache-lifetime.md); `IdleTimer::CacheLife`); else 30 minutes (`IdleTimer::Fixed`, also every thread's agent). Every hold stays: nothing
   runs, waits or is queued, sessions that can't reopen, background work, detached or reported. Reported work that ends
   restarts the count, and a thread whose task still works at its stop, in no phase, is asked for its report instead
   ([phases](../features/work.md#phases-and-whose-move-it-is)). `CODYNC_IDLE_STOP_SECS` shortens the fixed 30
   minutes (and checks every second) for tests.
-- **The rebase instead of compacting before stopping** (`agent/bot/rebase.rs`, [warm patch and rebase](cold-rebase.md#the-rule)):
+- **The rebase instead of compacting before stopping** (`agent/bot/rebase.rs`, [warm patch and rebase](../archive/cold-rebase.md)):
   the idle tick checks the rebase condition before the stop (the cache five minutes from its lower bound's end, at
   most an hour, or past its upper bound, or the bot's own idle time come; something to fold). The agent no longer waits past its stop for it: one
   already stopped is started for the rebase, which stops it again itself, and the next message reopens the session
@@ -194,23 +211,9 @@ a warm one as a write the size of the new message.
 
 ## Recommendation
 
-1. **Measured** for Claude and Codex ([measured](#measured-does-a-reopened-session-read-the-cache)), written into
-   [Claude Code](../upstream-agents/claude-code.md) and [Codex](../upstream-agents/codex.md).
-   Left: OpenCode, Gemini, Copilot, Cursor, and Claude on an API key.
-2. **Built** for bots' own agents ([built](#built)): `cache_life + 5 minutes` from the last turn's end (options 1 + 2),
-   and 10 minutes for Claude, whose resume keeps the prefix (option 3). Left: turning `resume_reads_cache` on for
-   Codex once more and larger sessions show the same.
-3. **Threads** get a grace of `min(cache_life, 10 minutes)` after done (option 6); routine runs keep stopping at done. Now part of
-   [thread lifecycle and mailbox](thread-lifecycle-and-mailbox.md#idle-stop-detach-and-kill), which also limits the
-   30-minute idle stop for working threads to those waiting on an answer (`awaiting`).
-4. **Built**, then replaced by the rebase ([built](#built)): it first kept an agent with an idle compaction coming
-   inside the cache life; the rebase now starts a stopped agent for itself, since it stops the agent anyway.
-5. **No keep-warm pings.** A per-bot override (option 4) only if users ask for it.
-6. Analytics: `agent_retired` carries the `timer` and `idle_minutes` it stopped under (built). Still proposed: a
-   field on the first turn after a reopen saying whether it read the cache, so a PostHog chart shows cold resumes per
-   agent. Until then the 10-minute stop for Claude is a known risk: a Claude Code release that changes the resumed
-   prefix makes every next message after it cold, and only `turn usage` in `host.log` shows it
-   ([Claude Code](../upstream-agents/claude-code.md#prompt-cache-across-a-reopen)).
+As given on 2026-12-03: options 1, 2 and 3 for a bot's own agent (built), option 6 for threads (open, [above](#open-decisions)), option 4 only if users ask for it, and option 5 not at all.
+
+Until a field says whether the first turn after a reopen read the cache, only `turn usage` in `host.log` shows a Claude Code release that breaks it ([Claude Code](../upstream-agents/claude-code.md#prompt-cache-across-a-reopen)).
 
 ## Interactions
 
@@ -222,19 +225,3 @@ a warm one as a write the size of the new message.
   OpenCode would meet that first.
 - **Codex** keeps a closed session's MCP servers until the agent stops, so on Codex only the agent stop gives
   resources back; a longer timer costs more there than elsewhere.
-
-## Open questions
-
-1. Does each agent's resume (`session/load` / `session/resume` in a new process) send the same prefix? Claude Code
-   (subscription and API key), Codex, OpenCode, Gemini, Copilot. Measure with `turn usage` within the TTL.
-2. *Answered* for every agent with a route in [prompt caches](../reference/prompt-caches.md) (its `agents`); the
-   others don't document theirs.
-3. *Answered*: `CacheTtl` keeps two bounds in place of `CacheLife`'s two values.
-4. How long should a thread's grace be? Needs data on how soon follow-ups come after a thread's done.
-5. Is the memory a stopped agent frees worth a cold message on machines with plenty of RAM? A per-computer default
-   (laptop vs. cloud computer) may beat one rule.
-6. *Answered*: OpenCode's cache warming is off by default, and Codync turns it on only for a bot whose *Keep the cache
-   warm* is on. An agent whose pings are on counts as having no longest life.
-7. Should Codync set Claude Code's TTL itself (`CLAUDE_CODE_PROMPT_CACHE_TTL=1h`) for API-key bots that are used in
-   bursts, so the timer and the cache agree? 2× writes instead of 1.25×: worth it only when a bot's gaps are mostly
-   5–60 minutes.

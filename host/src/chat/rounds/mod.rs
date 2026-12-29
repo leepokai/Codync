@@ -415,6 +415,10 @@ impl Rounds {
         self.locked().held = true;
     }
 
+    pub fn is_held(&self) -> bool {
+        self.locked().held
+    }
+
     fn wait(&self) -> Duration {
         *self.wait.locked()
     }

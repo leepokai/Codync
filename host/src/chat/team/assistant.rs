@@ -162,8 +162,9 @@ pub async fn answer(hub: &Arc<Hub>, call: &Value) -> Value {
     }
 }
 
-/// Which assistant app a cloud call came from, as the cloud names it (docs/plans/cloud-assistant-addresses.md §1);
-/// `None`s from a cloud older than per-app addresses, which this computer no longer answers.
+/// Which assistant app a cloud call came from, as the cloud names it
+/// (docs/features/cloud-assistants.md#one-address-per-assistant-app); `None`s from a cloud older than per-app
+/// addresses, which this computer no longer answers.
 pub(super) struct App<'a> {
     /// Its OAuth client (a Client ID Metadata Document's URL).
     client: Option<&'a str>,

@@ -455,8 +455,11 @@ async fn retry_after_failed_first_prompt(restart: bool) {
     let bot = host.fixture_bot("Flaky", "instructions_agent.py", "flaky").await;
     host.call("send", json!({"botId": bot, "text": "first"})).await;
     let deadline = Instant::now() + Duration::from_secs(30);
-    while !host.call("history", json!({"botId": bot})).await.to_string().contains("The agent failed") {
-        assert!(Instant::now() < deadline, "the first prompt never failed");
+    // The failure notice precedes the saved turn end. Restarting between them resumes the first prompt.
+    while !host.call("history", json!({"botId": bot})).await.to_string().contains("The agent failed")
+        || common::bot(&host.snapshot().await, &bot)["status"] != "failed"
+    {
+        assert!(Instant::now() < deadline, "the first prompt did not finish failing");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     if restart {

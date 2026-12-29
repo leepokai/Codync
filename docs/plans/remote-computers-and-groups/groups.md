@@ -65,7 +65,7 @@ Each turn starts from the newest messages, as a local member's first turn in a r
 
 ### Reading on a member's computer
 
-The member's host keeps one call open to the owner for each group (`group_follow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row, keeps the newest 200 in memory for an app that comes back, and drops them once the owner is away. `history` for that row, and a bot's `search_history` there, are calls too (`group_history`). Nothing is written to the database, and the apps keep these messages out of their own saved copy ([the phones not yet](#limits-of-part-4)).
+The member's host keeps one call open to the owner for each group (`group_follow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row, keeps the newest 200 in memory for an app that comes back, and drops them once the owner is away. `history` for that row, and a bot's `search_history` there, are calls too (`group_history`). Nothing is written to the database, and the apps keep these messages out of their own saved copy.
 
 Only what a chat shows travels: a message's words, who said it, what it quotes, its reactions and the level it is held to. Cards that wait on the user, `/side` questions, file paths and links into chats stay on the owner. So does what a bot there does or asks, which names files and commands: the row says only who works, and who waits for an approval and where. The bots go by the names the member's computer knows: its own by itself, the others by their address. Between the owner's messages that computer shows a line for each turn its own bot took, right after what it answered, which opens that bot's work. Reading the group marks it read on the owner (`group_seen`), where that is kept.
 
@@ -161,7 +161,6 @@ The code is `host/src/chat/group/across/members.rs` (who they are, joining, leav
 The code is `host/src/chat/group/across/telling.rs` (what the owner tells) and `reading.rs` (what the member's computer keeps and shows). The group's row there has `ownedBy`: `computer`, and `reach`: `connecting`, `here`, `away` (the owner doesn't answer; asked again every 10 seconds) or `refused` (it answers no or can't be understood, or *Reach from anywhere* is off on either; asked again every 5 minutes).
 
 - **After `refused`, new messages can take 5 minutes to come**, also once the switch is on again or the owner was updated. Older pages and a bot's search ask the owner at once.
-- **The phones don't know such a row yet** ([part 8](#the-parts)). They save its messages in their own copy like any chat's, and go on showing them while the owner is away.
 
 ## What changed since the first plan
 

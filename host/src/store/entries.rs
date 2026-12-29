@@ -365,6 +365,17 @@ impl Store {
         logged("upload in use", row.optional()).is_none_or(|found| found.is_some())
     }
 
+    /// The user's messages in `bot_id` that name upload `upload`, without those taken back.
+    pub fn with_upload(&self, bot_id: &str, upload: &str) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare_cached(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'user' AND {NOT_REMOVED}
+             AND EXISTS(SELECT 1 FROM json_each(entries.data, '$.attachments') AS a
+                        WHERE lower(json_extract(a.value, '$.id')) = lower(?2))"
+        ))?;
+        Ok(st.query_map(params![bot_id, upload], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// What a voice call carried in `bot_id`'s chat (`chat::calls`), oldest first: its messages and final replies.
     /// The newest `limit` of them.
     pub fn call_entries(&self, bot_id: &str, call: &str, limit: i64) -> Result<Vec<Entry>> {

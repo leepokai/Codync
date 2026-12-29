@@ -4,7 +4,7 @@
 
 use super::telling::{shared, told};
 use super::{Caller, Op, There, row_of, rows, side_id};
-use crate::chat::files::{self, CHUNK_SIZE, SharedFile};
+use crate::chat::files::{self, CHUNK_SIZE, SharedFile, Snapshot};
 use crate::chat::team::conversation;
 use crate::chat::uploads;
 use crate::hub::Hub;
@@ -21,7 +21,7 @@ use tokio::sync::Mutex;
 pub const MOST: usize = 50;
 
 /// One at a time comes here, so none is written twice at once.
-static FETCHING: Mutex<()> = Mutex::const_new(());
+pub(super) static FETCHING: Mutex<()> = Mutex::const_new(());
 
 /// A file of a message, as the chat names it.
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -67,7 +67,7 @@ pub(super) async fn piece(hub: &Hub, caller: &Caller, args: &Value) -> Result<(V
     let asked = Asked::deserialize(args).context("this computer can't read that call")?;
     let gone = || anyhow!("no such file");
     let place = match shared(hub, caller, &asked.group) {
-        Some(group) => in_group(hub, caller, &group, asked.file),
+        Some(group) => in_group(hub, caller, &group, asked.file)?,
         None => {
             on_its_way(&hub.store, &row_of(&hub.store, &caller.owner(&asked.group))?.ok_or_else(gone)?, asked.file)?
         }
@@ -92,16 +92,20 @@ impl Place {
     }
 }
 
-/// A file of this computer's `group`, in a message `caller` reads.
-fn in_group(hub: &Hub, caller: &Caller, group: &BotConfig, which: Which<'_>) -> Option<Place> {
-    match which {
-        Which::Upload(id) => Some(Place::Upload(uploads::root(group), id.to_owned())),
-        Which::Shared { message, file } => {
-            let entry = hub.store.entry(message).filter(|entry| entry.bot_id == group.id)?;
-            told(hub, group, caller, &entry)?;
-            Some(Place::Shared(root_of(&hub.store, &entry)?, file_of(&entry, file)?))
+/// A file of this computer's `group`, in a message `caller` reads: none that waits in a message box here, or was taken
+/// back.
+fn in_group(hub: &Hub, caller: &Caller, group: &BotConfig, which: Which<'_>) -> Result<Option<Place>> {
+    let reads = |entry: &Entry| told(hub, group, caller, entry).is_some_and(|told| told["gone"] != true);
+    Ok(match which {
+        Which::Upload(id) => {
+            let named = hub.store.with_upload(&group.id, id)?;
+            named.iter().any(reads).then(|| Place::Upload(uploads::root(group), id.to_owned()))
         }
-    }
+        Which::Shared { message, file } => {
+            let entry = hub.store.entry(message).filter(|entry| entry.bot_id == group.id && reads(entry));
+            entry.and_then(|entry| Some(Place::Shared(root_of(&hub.store, &entry)?, file_of(&entry, file)?)))
+        }
+    })
 }
 
 /// One that the user or a bot here sends to the group of `row`, whose owner calls.
@@ -181,28 +185,71 @@ pub(super) async fn fetch(
     }
 }
 
-/// Brings the files a bot of the computer `there` shared in `message`, and keeps them with `group`, which has no bot here
-/// to keep them with.
+/// A file that came from another computer for a message of a group here, as an upload of the group's. It goes again
+/// unless that message is there.
+pub(super) struct Arrived {
+    root: PathBuf,
+    id: String,
+    kept: bool,
+}
+
+impl Arrived {
+    pub fn commit(&mut self) {
+        self.kept = true;
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+}
+
+impl Drop for Arrived {
+    fn drop(&mut self) {
+        if !self.kept
+            && let Err(error) = uploads::remove(&self.root, &self.id)
+            // Nothing of it came.
+            && self.root.join(&self.id).exists()
+        {
+            tracing::warn!(error = format!("{error:#}"), "couldn't delete a file that came for a group");
+        }
+    }
+}
+
+/// Brings `file` from the computer `there` for a message of `group`, called `name`. Its id here is new: the one it has
+/// there says nothing of what is here.
+pub(super) async fn arrive(
+    hub: &Hub,
+    there: There<'_>,
+    group: &BotConfig,
+    file: &Named,
+    which: Which<'_>,
+    name: &str,
+) -> Result<Arrived> {
+    let own = Named { id: uuid::Uuid::new_v4().to_string(), name: name.to_owned(), size: file.size };
+    let came = Arrived { root: uploads::root(group), id: own.id.clone(), kept: false };
+    fetch(hub, there, &group.id, &own, which, &came.root).await?;
+    Ok(came)
+}
+
+/// Brings the files a bot of the computer `there` shared in `message`, for `group` to keep, which has no bot here to keep
+/// them with.
 pub(super) async fn keep(
     hub: &Hub,
     there: There<'_>,
     group: &BotConfig,
     message: &str,
     sent: &[Named],
-) -> Result<Vec<SharedFile>> {
+) -> Result<Vec<Snapshot>> {
+    // On its way: what it is called may be no name of an upload.
+    const COMES_AS: &str = "file";
     let mut kept = Vec::new();
     for file in sent {
-        let came = uploads::root(group);
-        fetch(hub, there, &group.id, file, Which::Shared { message, file: &file.id }, &came).await?;
-        let (root, id, name) = (files::root(&group.id), file.id.clone(), file.name.clone());
+        let (root, name) = (files::root(&group.id), files::name(&file.name)?);
+        let which = Which::Shared { message, file: &file.id };
+        let came = arrive(hub, there, group, file, which, COMES_AS).await?;
         let keeps = move || {
-            let (path, _) = uploads::resolve(&came, &id)?;
-            let (folder, own) = (path.parent().context("a folder")?, path.file_name().context("a name")?);
-            let own = own.to_str().context("a name in UTF-8")?;
-            let mut snapshot = files::snapshot(&root, folder, own, Some(&name), &AtomicBool::new(false), None)?;
-            snapshot.commit();
-            uploads::remove(&came, &id)?;
-            anyhow::Ok(snapshot.meta.clone())
+            let folder = came.root.join(came.id());
+            files::snapshot(&root, &folder, COMES_AS, Some(&name), &AtomicBool::new(false), None)
         };
         kept.push(tokio::task::spawn_blocking(keeps).await??);
     }

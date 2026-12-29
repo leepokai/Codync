@@ -50,6 +50,8 @@ enum Stands {
         unsaid: Option<String>,
         level: Access,
     },
+    /// That computer has no such turn: it started again before the turn began, or couldn't begin it.
+    Unknown,
 }
 
 /// What a turn came to.
@@ -202,9 +204,10 @@ impl Asked<'_> {
         }
     }
 
-    /// Waits for what the turn comes to, and shows on the way what the bot does.
-    async fn waits(&self) -> Result<Came, Nothing> {
+    /// Waits for what `turn` comes to, and shows on the way what the bot does.
+    async fn waits(&self, turn: &GroupTurn) -> Result<Came, Nothing> {
         let mut seen = Value::Null;
+        let mut lost = false;
         loop {
             let now = self.call(Op::Wait, json!({"seen": seen}), true).await?;
             let stands = Stands::deserialize(&now).map_err(|error| Nothing::Failed(error.to_string()))?;
@@ -223,6 +226,11 @@ impl Asked<'_> {
                 Stands::Ended { how, text, unsaid, level } => {
                     return Ok(Came { how, text: text.unwrap_or_default(), unsaid, level });
                 }
+                Stands::Unknown if lost => return Err(Nothing::Lost(self.member.computer.clone())),
+                Stands::Unknown => {
+                    lost = true;
+                    self.starts(turn, true).await?;
+                }
             }
             if now == seen {
                 // It waits by itself before it says the same again; one that doesn't isn't asked on end.
@@ -234,7 +242,7 @@ impl Asked<'_> {
 
     /// The end of `turn`: what the bot said, written on the page.
     async fn comes_to(&self, turn: &mut GroupTurn) -> Result<Option<String>, Nothing> {
-        let Came { how, text, unsaid, level } = self.waits().await?;
+        let Came { how, text, unsaid, level } = self.waits(turn).await?;
         match how {
             How::Failed => Err(Nothing::Failed(cut(&text))),
             How::Stopped => Err(Nothing::Stopped),

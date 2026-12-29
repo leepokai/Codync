@@ -79,9 +79,9 @@ The result of work a member handed out, and an answer the owner stopped waiting 
 
 ### Files and pictures
 
-A file stays where it was sent or shared, and its message names it by an id and a name, never a path. Whoever needs it asks for it in pieces (`group_file`): an app on a member's computer through its host as the user opens it, the owner when a message with files comes from a member's computer, and a member's computer before a turn whose messages have files from the user, up to 100 MB of them. The bot reads those in its own uploads folder, where they stay until it is out of the group; one that couldn't be fetched is named to it as missing.
+A file stays where it was sent or shared, and its message names it by an id and a name, never a path. Whoever needs it asks for it in pieces (`group_file`): an app on a member's computer through its host as the user opens it, the owner when a message with files comes from a member's computer, and a member's computer before a turn whose messages have files from the user, up to 100 MB. The bot reads those in its own uploads folder, where they stay until it is out of the group; one that couldn't be fetched is named to it as missing.
 
-A file a bot shares with `send_file` in its turn goes to the group as a message of its own, before its answer. Where a file or a voice note is all the turn had to say, it is in the group once. A computer hands out only what is in the group, or what waits there to be sent. An artifact's card shows as its text: the page itself opens on the owner.
+A file a bot shares with `send_file` in its turn goes to the group as a message of its own, before its answer. Where a file or a voice note is all the turn had to say, it is in the group once. A computer hands out only what a message in the group names that the other one reads, or what waits there to be sent. The owner fetches nothing for a message it refuses. An artifact's card shows as its text: its page opens on the owner.
 
 ## Safety
 
@@ -100,7 +100,7 @@ A file a bot shares with `send_file` in its turn goes to the group as a message 
 | A member's computer is away at its turn | It is passed over, with a line "Reviewer got no turn: desk is away.". Its next turn shows the newest messages anyway |
 | It goes away during its turn | The owner asks again for 2 minutes, then the turn failed and the group says so. If it answers later, that comes as a late message |
 | A turn takes over 10 minutes | The next side speaks meanwhile, as for a local member |
-| Either host restarts | The turn has an id made of its round and message: the owner asks for it again, and the member's computer goes on with it or says how it ended |
+| Either host restarts | The turn has an id made of its round and message: the owner asks for it again, and the member's computer goes on with it or says how it ended. One whose files were still coming starts over |
 | Over 60 turns an hour for the group | That computer refuses, and the group says so |
 | An older Codync on the other computer | Its bot is taken out again, and the group says why: Codync there is too old, or has to be updated |
 

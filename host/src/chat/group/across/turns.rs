@@ -16,7 +16,7 @@ use crate::chat::team::{limit, runs};
 use crate::hub::{BotStatus, Hub};
 use crate::store::rounds::{Back, Lead, Levels, Question, Reason, State, Via};
 use crate::store::{BotConfig, GroupOwner};
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{Result, anyhow, bail, ensure};
 use codync_network::Access;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -46,7 +46,7 @@ pub struct Turns {
     /// Those whose owner was told how they ended.
     told: Mutex<HashSet<String>>,
     /// Those whose files are on their way here, before they begin.
-    fetching: Mutex<HashSet<String>>,
+    pub(super) fetching: Mutex<HashSet<String>>,
 }
 
 impl Turns {
@@ -72,6 +72,8 @@ pub enum Served {
     Taken,
     Limited,
     Refused,
+    /// One that was taken began without a file of the group's: it couldn't be fetched.
+    Incomplete,
 }
 
 impl Served {
@@ -80,6 +82,7 @@ impl Served {
             Self::Taken => "taken",
             Self::Limited => "limited",
             Self::Refused => "refused",
+            Self::Incomplete => "incomplete",
         }
     }
 }
@@ -134,64 +137,106 @@ fn take(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Served> {
     if hub.group_turns.fetching.locked().contains(&id) {
         return Ok(Served::Taken);
     }
-    // What the network calls that computer now, by which the rules name it.
-    let owner = caller.owner(&about.group);
-    let held = stricter(level, joining::level(hub, &owner, &bot)?.ceiling());
+    let turn = Turn { caller: caller.clone(), about, id, level, hops, at, wanted };
+    let place = turn.place(hub)?;
     limit::rounds(hub, &bot, hops).map_err(|why| anyhow!(why))?;
     runs(hub, &bot)?;
     if !hub.group_turns.takes(&row.id, Instant::now()) {
         return Ok(Served::Limited);
     }
-    let root = files::for_bot(&bot, &row.id);
-    let missing = wanted.missing(&root);
-    let turn = Turn { row, bot, owner, id, level, held, hops, at, wanted, root };
+    let missing = turn.wanted.missing(&place.root);
     if missing.is_empty() {
-        turn.begins(hub)?;
+        turn.begins(hub, &place)?;
         return Ok(Served::Taken);
     }
     // Its owner waits for a turn, not for this call.
     hub.group_turns.fetching.locked().insert(turn.id.clone());
     let hub = hub.clone();
     tokio::spawn(async move {
-        for file in missing {
-            let which = Which::Upload(&file.id);
-            let came = files::fetch(&hub, (&turn.owner).into(), &turn.owner.group, &file, which, &turn.root).await;
-            if let Err(error) = came {
-                // The prompt says that it isn't here.
-                tracing::warn!(error = format!("{error:#}"), "couldn't fetch a file of a group elsewhere");
-            }
-        }
-        // Stopped meanwhile.
-        if !hub.group_turns.fetching.locked().contains(&turn.id) {
-            return;
-        }
-        let begun = turn.begins(&hub);
-        hub.group_turns.fetching.locked().remove(&turn.id);
-        if let Err(error) = begun {
-            crate::analytics::errors::host_error!(&hub, "couldn't begin a turn of a group elsewhere", error: &error);
+        turn.fetches(&hub, &missing).await;
+        turn.files_came(&hub);
+        if allowed(&hub, &turn.caller, &turn.about).is_err() {
+            // What came after it was out of the group.
+            files::forget(&place.bot, &place.row.id);
         }
     });
     Ok(Served::Taken)
 }
 
-/// A turn this computer took, once its files are here.
+/// A turn this computer took, which begins once its files are here.
 struct Turn {
-    row: BotConfig,
-    bot: BotConfig,
-    owner: GroupOwner,
+    caller: Caller,
+    about: About,
     id: String,
-    /// What the owner's round is held to, and what the turn is, with the rules here.
+    /// What the owner's round is held to.
     level: Access,
-    held: Access,
     hops: u8,
     at: i64,
     wanted: Wanted,
+}
+
+/// Where a turn runs, as this computer has it now.
+struct Place {
+    row: BotConfig,
+    bot: BotConfig,
+    owner: GroupOwner,
+    /// What the turn is held to, with the rules here.
+    held: Access,
+    /// Where the group's files are for the bot.
     root: PathBuf,
 }
 
 impl Turn {
-    fn begins(&self, hub: &Hub) -> Result<()> {
-        let Self { row, bot, owner, id, level, held, hops, at, wanted, root } = self;
+    /// Refused where the bot isn't in the group, or the rules here don't let its owner write to it.
+    fn place(&self, hub: &Hub) -> Result<Place> {
+        let (row, bot) = allowed(hub, &self.caller, &self.about)?;
+        // What the network calls that computer now, by which the rules name it.
+        let owner = self.caller.owner(&self.about.group);
+        let held = stricter(self.level, joining::level(hub, &owner, &bot)?.ceiling());
+        let root = files::for_bot(&bot, &row.id);
+        Ok(Place { row, bot, owner, held, root })
+    }
+
+    /// Brings the files that are `missing` here, for as long as the bot may take the turn.
+    async fn fetches(&self, hub: &Hub, missing: &[files::Named]) {
+        let mut all = true;
+        for file in missing {
+            let Ok(Place { owner, root, .. }) = self.place(hub) else { return };
+            let which = Which::Upload(&file.id);
+            if let Err(error) = files::fetch(hub, (&owner).into(), &owner.group, file, which, &root).await {
+                // The prompt says that it isn't here.
+                tracing::warn!(error = format!("{error:#}"), "couldn't fetch a file of a group elsewhere");
+                all = false;
+            }
+        }
+        if !all {
+            analytics::group_remote_turn_served(hub, Served::Incomplete);
+        }
+    }
+
+    /// Its files are here: it begins, unless it was stopped or its bot is out of the group by now.
+    fn files_came(&self, hub: &Hub) {
+        // Held until it began: whoever asks for it finds it here or begun.
+        let mut fetching = hub.group_turns.fetching.locked();
+        if !fetching.remove(&self.id) {
+            return;
+        }
+        match self.place(hub) {
+            Ok(place) => {
+                if let Err(error) = self.begins(hub, &place) {
+                    // Its owner asks for it once more ([`Turned::Unknown`]) and hears why.
+                    crate::analytics::errors::host_error!(hub, "couldn't begin a turn of a group elsewhere", error: &error);
+                }
+            }
+            Err(error) => {
+                tracing::info!(error = format!("{error:#}"), "a turn of a group elsewhere is no longer wanted");
+            }
+        }
+    }
+
+    fn begins(&self, hub: &Hub, place: &Place) -> Result<()> {
+        let Self { id, level, hops, at, wanted, .. } = self;
+        let Place { row, bot, owner, held, root } = place;
         // interface-text-ok: a name; a conversation shows its two parts (`peer`) in the app's words
         let name = format!("{} on {}", row.name, owner.computer);
         let (side, rule) = (side_id(&row.id), rule(owner));
@@ -229,27 +274,44 @@ fn is_of(question: &Question, row: &str, bot: &str) -> bool {
     matches!(&question.back, Back::Group { row: of, .. } if of == row) && question.recipient == bot
 }
 
-/// The turn a call names, of the caller's group and the bot it names. None: its files are on their way.
-fn named(hub: &Hub, caller: &Caller, named: &Named) -> Result<Option<Question>> {
+/// Where a turn is that a call names.
+enum Turned {
+    /// Its files are on their way.
+    Coming,
+    Begun(Box<Question>),
+    /// Nowhere: it couldn't begin, or this host started again before it did.
+    Unknown,
+}
+
+/// The turn a call names, of the caller's group and the bot it names.
+fn named(hub: &Hub, caller: &Caller, named: &Named) -> Result<Turned> {
     let (row, bot) = allowed(hub, caller, &named.about)?;
     // Before the question, which is there by the time this isn't.
     let fetching = hub.group_turns.fetching.locked().contains(&named.id);
     let question = hub.store.question(&named.id)?.filter(|question| is_of(question, &row.id, &bot.id));
-    ensure!(fetching || question.is_some(), "no such turn here");
-    Ok(question)
+    Ok(match question {
+        Some(question) => Turned::Begun(Box::new(question)),
+        None if fetching => Turned::Coming,
+        None => Turned::Unknown,
+    })
 }
 
 fn working(activity: &str, needs_you: bool) -> Value {
     json!({"state": "working", "activity": activity, "needsYou": needs_you})
 }
 
-/// How a turn stands, once that is different from what the owner has `seen`, or after a while.
+/// How a turn stands, once that is different from what the owner has `seen`, or after a while. `{state: unknown}`, at
+/// once, for one this computer has not: its owner asks for it again.
 pub async fn wait(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Value> {
     let asked: Named = read(args)?;
     let until = Instant::now() + LONGEST;
     loop {
         // Read again each time: the user may take the bot out meanwhile.
-        let question = named(hub, caller, &asked)?;
+        let question = match named(hub, caller, &asked)? {
+            Turned::Unknown => return Ok(json!({"state": "unknown"})),
+            Turned::Coming => None,
+            Turned::Begun(question) => Some(question),
+        };
         let now = question.as_ref().map_or_else(|| Ok(working("", false)), |question| stands(hub, question))?;
         if now != asked.seen || Instant::now() >= until {
             if let Some(question) = question.filter(|_| now["state"] == "ended") {
@@ -340,8 +402,9 @@ fn is_sharing(hub: &Hub, question: &Question) -> bool {
 pub fn stop(hub: &Hub, caller: &Caller, args: &Value) -> Result<Value> {
     let asked: Named = read(args)?;
     match named(hub, caller, &asked)? {
-        Some(question) => rounds::stop(hub, &question.page),
-        None => drop(hub.group_turns.fetching.locked().remove(&asked.id)),
+        Turned::Begun(question) => rounds::stop(hub, &question.page),
+        Turned::Coming => drop(hub.group_turns.fetching.locked().remove(&asked.id)),
+        Turned::Unknown => bail!("no such turn here"),
     }
     Ok(done())
 }

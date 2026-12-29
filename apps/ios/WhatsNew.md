@@ -12,7 +12,7 @@ and improvements" line. Delete old sections.
 
 ## 2.67.0
 ### zh-Hant
-- 每個 bot 都能有自己的瀏覽器：在 bot 的「電腦」頁打開，它就能上網查資料、填表單、下載檔案，登入狀態只屬於它，不會動到你平常用的 Chrome。
+- 在「電腦」頁開啟 Bot 專用瀏覽器，點聊天裡的網站即可接手操作，再交還給 Bot。
 - 回覆進行中更改權限時會盡量立即生效，需等下一輪時會標示出來，也可按「停下並立即套用」。
 - 在模型面板查看其他 agent 的模型時不再直接切換，選了模型才會換；Codex 模型選單可依帳號與模型選擇回覆速度。
 - 對話紀錄現在會置中顯示，展開與收合時都能看見回合數；點一下聊天中的「Created bot」列即可打開新 bot。
@@ -22,7 +22,7 @@ and improvements" line. Delete old sections.
 - 移除連接器後，等待它的要求卡片會立即顯示為已取消；一次性例行任務改以你電腦的時間顯示。
 - 機器人工作時更省電，低耗電模式或記憶體較少的 iPhone 會自動簡化玻璃效果；以及其他穩定性改善。
 ### en-US
-- Give a bot a browser of its own: turn it on on the bot's Computer page so it can look things up, fill in forms and download files with its own sign-ins, never touching your everyday Chrome.
+- Turn on a bot’s browser in Computer. Tap the site in chat to take over and hand it back.
 - Changing permissions during a reply applies at once where it can; otherwise you see it waits and can Stop and apply now.
 - Looking at another agent's models no longer switches until you pick one; choose a response speed in the Codex model picker when supported.
 - Conversation records are centered and show the round count when expanded or collapsed; tap a "Created bot" line to open the new bot's chat.

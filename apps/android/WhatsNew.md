@@ -11,14 +11,14 @@ as they are, else a generic "Bug fixes and improvements" line. Delete old sectio
 
 ## 2.67.0
 ### zh-Hant
-- Bot 可在「電腦」頁開啟自己的瀏覽器上網、填表與下載，不影響你平常用的瀏覽器。
+- 在「電腦」頁開啟 Bot 專用瀏覽器，點聊天裡的網站即可接手操作，再交還給 Bot。
 - 回覆進行中可即時切換權限，或按「停下並立即套用」。
 - 瀏覽其他 agent 模型時不會直接切換；Codex 支援選擇回覆速度。
 - 對話紀錄置中顯示並標示回合數；點「Created bot」可直接打開新 bot。
 - 工作流程顯示儲存位置；展開執行步驟時會自動跟隨最新一步。
 - 修正中繼傳大檔斷線、阿拉伯文／希伯來文右到左排版與多項省電穩定性改善。
 ### en-US
-- Give a bot its own browser from its Computer page without touching yours.
+- Turn on a bot’s browser in Computer. Tap the site in chat to take over and hand it back.
 - Change permissions mid-turn, or tap Stop and apply now.
 - Browse another agent's models without switching; pick Codex speed when supported.
 - Centered conversation records with round counts; tap "Created bot" to open it.

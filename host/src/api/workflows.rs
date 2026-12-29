@@ -30,6 +30,13 @@ pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<Contr
 
 fn dispatch(hub: &Arc<Hub>, method: &str, b: Value) -> Result<ControlFlow<Value, Value>> {
     let answer = match method {
+        "setWorkflowStarter" => crate::workflows::worker::bind(
+            hub,
+            str_arg(&b, "id")?,
+            b["baseRevision"].as_i64().context("baseRevision is required")?,
+            str_arg(&b, "starter")?,
+            b.get("overrides"),
+        )?,
         "workflowModelNames" => crate::workflows::executor::model_names(hub, None)?,
         "setWorkflowModelNames" => crate::workflows::executor::model_names(hub, Some(&b["modelNames"]))?,
         "previewWorkflowExecution" => crate::workflows::executor::plan(hub, &b)?,
@@ -62,13 +69,18 @@ fn dispatch(hub: &Arc<Hub>, method: &str, b: Value) -> Result<ControlFlow<Value,
             triggers_of(&b)?,
             None,
         )?,
-        "saveWorkflowScript" => hub.workflows.save_script(
-            hub,
-            str_arg(&b, "id")?,
-            b["baseRevision"].as_i64().context("`baseRevision` is required")?,
-            b["script"].as_str(),
-            triggers_of(&b)?.as_ref(),
-        )?,
+        "saveWorkflowScript" => {
+            if let Some(script) = b["script"].as_str() {
+                crate::workflows::worker::check_editor_script(script)?;
+            }
+            hub.workflows.save_script(
+                hub,
+                str_arg(&b, "id")?,
+                b["baseRevision"].as_i64().context("`baseRevision` is required")?,
+                b["script"].as_str(),
+                triggers_of(&b)?.as_ref(),
+            )?
+        }
         "renameWorkflow" => hub.workflows.rename(hub, str_arg(&b, "id")?, str_arg(&b, "title")?)?,
         "deleteWorkflow" => hub.workflows.remove(hub, str_arg(&b, "id")?)?,
         "setWorkflowEnabled" => hub.workflows.set_enabled(

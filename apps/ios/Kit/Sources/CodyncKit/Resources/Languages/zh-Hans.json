@@ -3599,6 +3599,7 @@
   "This workflow decides its steps when it runs.": "这个工作流会在运行时决定步骤。",
   "This workflow already has a condition": "这个工作流已经有一个条件",
   "Update Codync on this computer to edit this workflow.": "请先更新这台电脑上的 Codync，再编辑这个工作流。",
+  "Choose a workflow starter that is still available": "请选择仍然可用的工作流启动 Bot",
   "Choose a bot for this step": "为这一步选择机器人",
   "A run is already in progress": "已有一次运行正在进行",
   "This step repeated too many times": "这一步重复太多次了",

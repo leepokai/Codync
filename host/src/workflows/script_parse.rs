@@ -96,7 +96,7 @@ pub fn phases_of(script: &str) -> Vec<String> {
 pub fn check(script: &str, bots: &impl Fn(&str) -> BotState) -> Result<Checked> {
     let checked = inspect(script)?;
     for request in &checked.agents {
-        let Some(bot) = request.bot.as_deref() else { bail!("use agent(prompt, {{ bot, required: true }})") };
+        let Some(bot) = request.bot.as_deref() else { continue };
         if !bot.is_empty() && !matches!(bots(bot), BotState::Ok) {
             bail!("Choose a bot for this step");
         }

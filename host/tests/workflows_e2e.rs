@@ -240,6 +240,11 @@ async fn a_step_asked_again_tells_the_next_agent_the_step_the_reply_and_what_was
     })
     .await;
     assert_eq!((&detail["run"]["status"], &detail["run"]["output"]), (&json!("done"), &json!("found 3")), "{detail}");
+    let first = host.log(&bot, "primary.jsonl");
+    let sent = first.iter().find(|r| r["method"] == "session/prompt").unwrap();
+    let task = sent["params"]["prompt"][0]["text"].as_str().unwrap();
+    assert!(task.contains("count") && task.contains("number"), "{task}");
+    assert!(sent["params"].get("_meta").is_none());
     let answers: i64 = db.query_row("SELECT COUNT(*) FROM observed_answers", [], |r| r.get(0)).unwrap();
     assert_eq!(answers, 1, "only the corrected answer settles the step");
     let log = host.log(&bot, "standin.jsonl");
@@ -758,4 +763,132 @@ return await agent("Finish")"#;
     assert!(steps[1]["problem"].is_string());
     assert_eq!(steps[2]["source"], "default");
     assert!(!preview.to_string().contains("relay_agent.py"));
+}
+
+#[tokio::test]
+async fn a_pasted_agent_needs_a_local_starter_and_keeps_its_prompt_private() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    let bot=host.call("createBot",json!({"name":"Starter","backend":"custom","command":common::fixture_command("relay_agent.py","single"),"connectors":[],"notify":false})).await;
+    let starter = bot["bot"]["id"].as_str().unwrap();
+    let script = r#"export const meta = {name:"Independent"}
+return await agent("Read this step", {required:true})"#;
+    let made = host.call("createWorkflow", json!({"title":"Independent","script":script})).await;
+    let id = &made["workflow"]["id"];
+    let error = host
+        .refused("saveWorkflowScript", json!({"id":id,"baseRevision":made["workflow"]["revision"],"script":script}))
+        .await;
+    assert!(error.contains("Name your own bot"), "{error}");
+    let failure = host.refused("startWorkflowRun", json!({"id":id,"requestId":"before"})).await;
+    assert!(failure.contains("starter"), "{failure}");
+    let binding = json!({"id":id,"starter":starter,"baseRevision":made["workflow"]["revision"]});
+    host.call("setWorkflowStarter", binding).await;
+    host.restart(|_| {}).await;
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"after"})).await;
+    let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["output"], "single answered", "{done}");
+    let log = host.log(starter, "single.jsonl");
+    let prompt = log.iter().find(|e| e["method"] == "session/prompt").expect("a prompt").to_string();
+    assert!(prompt.contains("Read this step"), "{prompt}");
+    assert!(!prompt.contains("bot_profile") && !prompt.contains("bot_memory"), "{prompt}");
+}
+
+#[tokio::test]
+async fn removing_the_starter_while_a_one_off_waits_never_picks_another_bot() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    let bot=host.call("createBot",json!({"name":"Starter","backend":"custom","command":common::fixture_command("relay_agent.py","gone"),"connectors":[],"notify":false})).await;
+    let starter = &bot["bot"]["id"];
+    let script = r#"export const meta = {name:"Held"}
+await approval("Continue?");
+const answer = await agent("Read", {label:"review"});
+return answer === null ? "unavailable" : "unexpected";"#;
+    let made = host.call("createWorkflow", json!({"title":"Held","script":script})).await;
+    let id = &made["workflow"]["id"];
+    let binding = json!({"id":id,"starter":starter,"baseRevision":made["workflow"]["revision"],"overrides":{"steps":{"review":{"id":"custom"}}}});
+    host.call("setWorkflowStarter", binding).await;
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"held"})).await;
+    let run_id = run["run"]["id"].as_str().unwrap();
+    let waiting = wait_status(&host, run_id, "approval").await;
+    host.restart(|_| {}).await;
+    host.call("deleteBot", json!({"botId":starter})).await;
+    host.call("decideWorkflowStep", json!({"stepId":waiting["run"]["steps"][0]["id"],"approved":true})).await;
+    let done = wait_done(&host, run_id).await;
+    assert_eq!(done["run"]["output"], "unavailable", "{done}");
+    assert_eq!(done["run"]["steps"][1]["status"], "failed");
+    assert!(done["run"]["steps"][1]["error"].as_str().unwrap().contains("starter"), "{done}");
+    let failure = host.refused("startWorkflowRun", json!({"id":id,"requestId":"new"})).await;
+    assert!(failure.contains("starter") || failure.contains("Choose a bot"), "{failure}");
+}
+
+#[tokio::test]
+async fn a_one_off_hands_the_same_folder_and_unfinished_work_to_the_next_agent() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let bot = host
+        .call(
+            "createBot",
+            json!({
+                "name":"Starter", "backend":"custom",
+                "command":common::fixture_command("relay_agent.py","first"), "connectors":[], "notify":false
+            }),
+        )
+        .await;
+    let starter = bot["bot"]["id"].as_str().unwrap();
+    let chain = json!([{"backend":"codex","command":common::fixture_command("relay_agent.py","second")}]);
+    host.call("updateBot", json!({"id":starter,"fallbacks":chain})).await;
+    std::fs::create_dir_all(host.workspace(starter)).unwrap();
+    std::fs::write(host.workspace(starter).join("first.limit"), "").unwrap();
+    let script = r#"export const meta = {name:"Relay"}
+return await agent("Finish the changes", {required:true})"#;
+    let made = host.call("createWorkflow", json!({"title":"Relay","script":script})).await;
+    let id = &made["workflow"]["id"];
+    host.call("setWorkflowStarter", json!({"id":id,"starter":starter,"baseRevision":made["workflow"]["revision"]}))
+        .await;
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"relay"})).await;
+    let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["output"], "second answered", "{done}");
+    let log = host.log(starter, "second.jsonl");
+    let prompt = log.iter().find(|e| e["method"] == "session/prompt").expect("handoff").to_string();
+    assert!(prompt.contains("Finish the changes") && prompt.contains("a.txt"), "{prompt}");
+}
+
+#[tokio::test]
+async fn changing_or_deleting_the_starter_ends_an_active_private_step() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    for remove in [false, true] {
+        let bot=host.call("createBot",json!({"name":"Starter","backend":"custom","command":common::fixture_command("relay_agent.py","held"),"connectors":[],"notify":false})).await;
+        let starter = bot["bot"]["id"].as_str().unwrap();
+        std::fs::create_dir_all(host.workspace(starter)).unwrap();
+        std::fs::write(host.workspace(starter).join("held.stuck"), "").unwrap();
+        let script = r#"export const meta = {name:"Revocation"}
+return await agent("Wait here", {required:true})"#;
+        let made = host.call("createWorkflow", json!({"title":"Revocation","script":script})).await;
+        let id = &made["workflow"]["id"];
+        host.call("setWorkflowStarter", json!({"id":id,"starter":starter,"baseRevision":made["workflow"]["revision"]}))
+            .await;
+        let run = host.call("startWorkflowRun", json!({"id":id,"requestId":format!("held-{remove}")})).await;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !host.log(starter, "held.jsonl").iter().any(|e| e["method"] == "session/prompt") {
+            assert!(Instant::now() < deadline, "step never reached the worker");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        if remove {
+            host.call("deleteBot", json!({"botId":starter})).await;
+        } else {
+            host.call("updateBot", json!({"id":starter,"computer":!bot["bot"]["computer"].as_bool().unwrap_or(false)}))
+                .await;
+        }
+        let done = wait_status(&host, run["run"]["id"].as_str().unwrap(), "failed").await;
+        assert!(done["run"]["steps"][0]["error"].as_str().unwrap().contains("starter"), "{done}");
+    }
 }

@@ -113,11 +113,10 @@ included) could open once quantum computers can. `computers_agree_on_ml_kem` in 
 group. ring has no ML-KEM, so the crate's `tls-ring` default stays classical. A newer and an older computer still
 connect, on X25519.
 
-The host builds a patched `noq-udp` (iroh's UDP layer, `host/vendor/noq-udp`, through `[patch.crates-io]`): macOS
-ignored the IPv4 source address noq-udp 1.4 set, so a Mac reachable on two IPv4 addresses (Wi-Fi and Ethernet on
-one network, a VM's gateway) answered a handshake from the wrong one, noq dropped the dialer's next packets and no
-connection to the Mac ever opened (found 2026-11-10 with a Windows VM). The patch is quinn-udp's fix
-(quinn-rs/quinn@a2c55b3681); the folder goes once a noq-udp release has it.
+iroh stays at 1.7 or later: before that, its UDP layer (`noq-udp`) set the IPv4 source address in a way macOS ignores,
+so a Mac reachable on two IPv4 addresses (Wi-Fi and Ethernet on one network, a VM's gateway) answered a handshake from
+the wrong one, noq dropped the dialer's next packets and no connection to the Mac ever opened (found 2026-11-10 with a
+Windows VM).
 
 ## Relays for production (planned)
 

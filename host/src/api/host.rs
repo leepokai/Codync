@@ -430,6 +430,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             crate::browser::delete_data(hub, str_arg(&b, "botId")?).await?;
             json!({})
         }
+        "browserSession" => crate::browser::user::session(hub, str_arg(&b, "botId")?).await?,
         "browserFrame" => {
             crate::browser::user::frame(hub, str_arg(&b, "botId")?, b["after"].as_u64().unwrap_or(0)).await?
         }

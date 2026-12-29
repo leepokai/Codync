@@ -517,16 +517,6 @@ public extension HostClient {
         return named.name
     }
 
-    /// Downloads the browser of this computer's bots, or tries that again.
-    func installBrowser() async throws {
-        let _: Empty = try await call("browserInstall", [String: String]())
-    }
-
-    /// Deletes what the bot kept in its browser.
-    func deleteBrowserData(botId: String) async throws {
-        let _: Empty = try await call("browserDeleteData", ["botId": botId])
-    }
-
     /// Whether a bot with a new message moves to the top of the roster.
     func setAutoOrder(_ enabled: Bool) async throws {
         let _: Empty = try await self.call("setAutoOrder", ["enabled": enabled])

@@ -379,6 +379,23 @@ internal fun AppStore.installBrowser() = command("browserInstall")
 /** Deletes what [bot] kept in its browser: sign-ins, cookies, downloads. */
 internal fun AppStore.deleteBrowserData(bot: Bot) = command("browserDeleteData", body("botId" to bot.id), "browserData:" + bot.id)
 
+/** The tabs chat or thread [id] has open in its bot's browser. */
+internal fun AppState.openBrowser(id: String): BrowserState.Open? = browserState(hello)?.open?.firstOrNull { it.botId == id }
+
+/** Opens [botId]'s browser for the user, who has it from the start, then [done] with whether it did. */
+internal fun AppStore.startBrowser(botId: String, done: (Boolean) -> Unit) = action("browserOpen:$botId") {
+    try { callHost("browserOpen", body("botId" to botId), 60_000) }
+    catch (cancelled: CancellationException) { throw cancelled }
+    catch (failure: Exception) { done(false); throw failure }
+    done(true)
+}
+
+/** The user takes the browser over in chat or thread [id], or gives it back. */
+internal fun AppStore.controlBrowser(id: String, take: Boolean) =
+    command("browserControl", buildJsonObject { put("botId", id); put("take", take) }, "browserControl:$id:$take")
+
+internal fun AppStore.stopBrowser(id: String) = command("browserStop", body("botId" to id), "browserStop:$id")
+
 /** *Show bot threads' status* as this computer keeps it for the account (iOS `hello.botThreadStatus`); missing from older hosts. */
 internal fun botThreadStatus(hello: JsonObject?): Boolean? = hello?.get("botThreadStatus")?.jsonPrimitive?.booleanOrNull
 

@@ -585,6 +585,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
     public var pauseNearLimitPercent: Int?
     /// Nil where the bot has no such switch, so it isn't sent.
     public var agentMessaging: Bool?
+    public var harnessMcp: Bool?
     /// Nil where the bot has no such switch, or the user's agent config decides it, so it isn't sent.
     public var idleCompaction: Bool?
     public var cacheWarming: Bool?
@@ -652,6 +653,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         pauseNearLimit = bot.pauseNearLimit
         pauseNearLimitPercent = bot.pauseNearLimitPercent
         agentMessaging = bot.agentMessaging
+        harnessMcp = bot.harnessMcp
         // One the user's agent config decides is never sent back as Codync's own.
         idleCompaction = bot.idleCompactionFrom == nil ? bot.idleCompaction : nil
         cacheWarming = bot.cacheWarmingFrom == nil ? bot.cacheWarming : nil
@@ -729,7 +731,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         follow(\.notify); follow(\.notificationLevel); follow(\.connectors); follow(\.skills); follow(\.computer); follow(\.browser); follow(\.manageTeam)
         follow(\.sharedMemory); follow(\.harnessMemory); follow(\.codyncMemory); follow(\.rememberPerson)
         follow(\.dreamAgent); follow(\.dreamModelRule); follow(\.dreamModels); follow(\.dreamIdleMinutes); follow(\.dreamBatch); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
-        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.agentMessaging); follow(\.projects); follow(\.worktreeMode)
+        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.agentMessaging); follow(\.harnessMcp); follow(\.projects); follow(\.worktreeMode)
         follow(\.sharedFolders); follow(\.idleCompaction); follow(\.cacheWarming)
         follow(\.idleCompactionAfter); follow(\.idleCompactionSize)
         // Limit by limit: one changed on another device survives a save here that changed a different one.

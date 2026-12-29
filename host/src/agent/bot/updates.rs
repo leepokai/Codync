@@ -500,6 +500,19 @@ impl Actor {
     /// An entry the user must see or act on, in the running turn: in its lane, or, from a thread, where the user is,
     /// its bot's chat, named by the task it works on.
     pub(super) fn add_for_user(&self, kind: EntryKind, mut data: Value) -> Option<Entry> {
+        if let Some(step) = &self.active_workflow {
+            // A card still has to reach the actor which holds its answer.
+            data["workflowStepId"] = step.as_str().into();
+            if !self.cfg.in_box() {
+                self.sign(kind, &mut data);
+                return self.hub.add_entry(
+                    &self.lane.for_user(&self.cfg.id),
+                    kind,
+                    self.hub.store.max_turn(&self.cfg.id),
+                    &data,
+                );
+            }
+        }
         let Some(mark) = crate::chat::work::mark(&self.hub.store, &self.cfg) else {
             return self.add(kind, self.turn.unwrap_or(0), data);
         };

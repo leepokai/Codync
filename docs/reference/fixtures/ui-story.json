@@ -2622,6 +2622,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -2905,6 +2906,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -3093,6 +3095,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -3373,6 +3376,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -3564,6 +3568,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -3742,6 +3747,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -3928,6 +3934,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -4120,6 +4127,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -4307,6 +4315,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -4467,6 +4476,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -4665,6 +4675,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -4964,6 +4975,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -5181,6 +5193,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -6339,6 +6352,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -6695,6 +6709,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -7049,6 +7064,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -7402,6 +7418,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -7663,6 +7680,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -7934,6 +7952,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -8358,6 +8377,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -11148,6 +11168,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -11356,6 +11377,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -11516,6 +11538,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -12633,6 +12656,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -12893,6 +12917,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,

@@ -32,7 +32,7 @@ const HOLD = 'HOLD:e2e'
 const ASKS = 'Run the tests'
 
 interface Task { id: string; title: string; status: string; model?: { id: string | null; options: Record<string, string> }; permissions?: { mode?: string | null; own?: boolean } }
-interface BotState { status: string; maxThreads: number | null; slowNearLimit?: boolean; pauseNearLimit?: boolean; pauseNearLimitPercent?: number; limits?: Record<string, { on: boolean; at: number }>; agentMessaging?: boolean | null; work: Task[] }
+interface BotState { harnessMcp?: boolean; status: string; maxThreads: number | null; slowNearLimit?: boolean; pauseNearLimit?: boolean; pauseNearLimitPercent?: number; limits?: Record<string, { on: boolean; at: number }>; agentMessaging?: boolean | null; work: Task[] }
 
 /** The bot as the host has it: an update that changes nothing answers with the bot. */
 const botState = async (page: Page, botId: string) => (await api<{ bot: BotState }>(page, 'updateBot', { id: botId })).bot
@@ -1241,6 +1241,23 @@ test('Settings holds Instructions and Agent first, Threads at once is Unlimited 
     await shoot(usage, 'test-results/limits-section.png')
   } finally {
     await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
+test("a bot can drop the agent's MCP servers and restore them", async () => {
+  const { browser, page } = await attach()
+  const id = await openBot(page, `MCP e2e ${Date.now()}`, 1, 'claude')
+  try {
+    const toggle = (await openDetails(page, 'Settings')).getByRole('switch').filter({ hasText: "Use the agent's MCP servers" })
+    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+    await toggle.click()
+    await expect.poll(async () => (await botState(page, id)).harnessMcp).toBe(false)
+    await shoot(toggle, 'test-results/agent-mcp.png')
+    await toggle.click()
+    await expect.poll(async () => (await botState(page, id)).harnessMcp).toBe(true)
+  } finally {
+    await cleanUp(page, id)
     await browser.close()
   }
 })

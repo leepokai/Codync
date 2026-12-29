@@ -403,6 +403,7 @@ fn follow(store: &Store, cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig
     thread.browser = cfg.browser;
     thread.manage_team = cfg.manage_team;
     thread.agent_messaging = cfg.agent_messaging;
+    thread.harness_mcp = cfg.harness_mcp;
     thread.harness_memory = cfg.harness_memory;
     thread.codync_memory = cfg.codync_memory;
     thread.remember_person = cfg.remember_person;
@@ -2081,12 +2082,13 @@ mod tests {
         hub.store.save_bot(&cfg).expect("saved");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
         hub.store.save_bot(&thread).expect("saved");
-        let allowed = BotConfig { agent_messaging: true, ..cfg };
+        let allowed = BotConfig { agent_messaging: true, harness_mcp: false, ..cfg };
         hub.store.save_bot(&allowed).expect("saved");
         bot_changed(&hub, &allowed);
         let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
         // One switch for every session of the bot's, so they keep one tool list and share Claude's prompt cache.
         assert!(row.agent_messaging);
+        assert!(!row.harness_mcp);
     }
 
     /// A thread whose row missed its bot's browser switch (a save that failed) takes it at the next host start.

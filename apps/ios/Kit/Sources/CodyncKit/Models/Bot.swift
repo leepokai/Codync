@@ -178,6 +178,7 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// The agent's own messaging between sessions of the computer, allowed in Limits (off by default). Nil for an agent
     /// with none Codync can close, or an older host: no switch to show.
     public var agentMessaging: Bool?
+    public var harnessMcp: Bool?
     /// Its brakes on runaway work (`Limit.Key`), each off by default, by wire key. Nil from an older host: none shows.
     public var limits: [String: Limit]?
     /// Its folder is in a git repository: where `threadWorktrees` matters.
@@ -431,6 +432,7 @@ extension Bot {
         pauseNearLimit = try? c.decodeIfPresent(Bool.self, forKey: .pauseNearLimit)
         pauseNearLimitPercent = try? c.decodeIfPresent(Int.self, forKey: .pauseNearLimitPercent)
         agentMessaging = try? c.decodeIfPresent(Bool.self, forKey: .agentMessaging)
+        harnessMcp = try? c.decodeIfPresent(Bool.self, forKey: .harnessMcp)
         limits = Limit.decodeMap(try? c.decodeIfPresent([String: LenientLimit].self, forKey: .limits))
         gitRepo = (try? c.decodeIfPresent(Bool.self, forKey: .gitRepo)) ?? false
         projects = try? c.decodeIfPresent([String].self, forKey: .projects)

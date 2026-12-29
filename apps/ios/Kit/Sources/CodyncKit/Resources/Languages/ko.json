@@ -4,6 +4,8 @@
   "Opened in a new tab": "새 탭에서 열림",
   "No available browsers": "사용 가능한 브라우저 없음",
   "Open in new tab": "새 탭에서 열기",
+  "Use the agent's MCP servers": "에이전트의 MCP 서버 사용",
+  "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.": "끄면 에이전트가 지원하는 범위에서 계정, 플러그인 및 설정의 서버를 건너뜁니다. Codync 커넥터는 계속 사용할 수 있습니다.",
   "Unavailable": "사용할 수 없음",
   "No open browsers": "열린 브라우저 없음",
   "Select a browser": "브라우저 선택",

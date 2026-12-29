@@ -1316,6 +1316,16 @@ fn retry_script(hub: &Hub, row: &StepMeta, run_id: &str, step_id: &str) -> Resul
         let snapshot: String =
             tx.query_row("SELECT script_text FROM workflow_runs WHERE id=?1", [run_id], |r| r.get(0))?;
         super::script::draws(&snapshot)?;
+        // An optional failure resolved to null. Later calls may have consumed it.
+        if row.status == StepStatus::Failed
+            && tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM workflow_optional_calls WHERE step_id=?1)",
+                [step_id],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            bail!("Start a new run to retry an optional step");
+        }
         tx.execute(
             "UPDATE workflow_runs SET status = 'running', error = NULL, ended_at = NULL, updated_at = ?2 WHERE id = ?1",
             params![run_id, now],

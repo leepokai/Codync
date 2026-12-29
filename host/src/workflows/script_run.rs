@@ -243,10 +243,23 @@ impl Engine {
                 None
             }
             Some(PromiseState::Fulfilled(value)) => Some(returned(&value, &mut self.context)),
+            Some(PromiseState::Pending) if HOST.with(|host| host.borrow().pending.is_empty()) => {
+                // No outstanding host call can wake this promise.
+                note_fatal("This workflow's script didn't finish");
+                None
+            }
             _ => None,
         };
         Ok(HOST.with(|host| {
             let mut host = host.borrow_mut();
+            if output.is_some() || host.fatal.is_some() {
+                // A returned script has no continuation left to wake.
+                let timers: Vec<_> = host.pending.iter().filter(|(_, p)| p.timer).map(|(i, _)| *i).collect();
+                for index in timers {
+                    host.pending.remove(&index);
+                    host.cancelled.push(index);
+                }
+            }
             WorkerReply {
                 cancelled: host.cancelled.clone(),
                 fresh: std::mem::take(&mut host.fresh),
@@ -297,6 +310,7 @@ fn seal(context: &mut Context) -> Result<()> {
 
 fn register(context: &mut Context) -> Result<()> {
     for (name, length, function) in [
+        ("__timerFailed", 1, NativeFunction::from_fn_ptr(js_timer_failed)),
         ("__timer", 1, NativeFunction::from_fn_ptr(js_timer)),
         ("clearTimeout", 1, NativeFunction::from_fn_ptr(js_cancel)),
         ("agent", 2, NativeFunction::from_fn_ptr(js_agent)),
@@ -414,6 +428,13 @@ fn js_match(_this: &JsValue, args: &[JsValue], _context: &mut Context) -> JsResu
     Ok(JsValue::from(matched))
 }
 
+#[expect(clippy::unnecessary_wraps, reason = "boa's native callbacks return a JsResult")]
+fn js_timer_failed(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
+    let message = args.first().and_then(|value| value.to_string(context).ok()).map(|s| s.to_std_string_lossy());
+    note_fatal(message.as_deref().unwrap_or_default());
+    Ok(JsValue::undefined())
+}
+
 fn js_timer(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
     let delay = args.first().map(|v| v.to_i32(context)).transpose()?.unwrap_or_default();
     let wait = host_call(
@@ -483,6 +504,7 @@ fn host_call(context: &mut Context, request: HostRequest) -> JsResult<JsValue> {
     HOST.with(|host| {
         host.borrow_mut().fresh.push(Fresh {
             index,
+            optional: request.optional,
             kind: request.kind,
             bot: request.bot,
             prompt: request.prompt,

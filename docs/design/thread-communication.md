@@ -84,7 +84,7 @@ Not built, on purpose: file locks, periodic syncs, broadcasting progress, a mode
 - Counting shared files alone would warn too often (Leßenich). Requiring a real text conflict in a file both threads
   changed themselves makes each notice rarer and more exact.
 - Locks are the thing already seen failing (Cursor), so none.
-- Who may talk follows the unified `min` rule ([trust domains](../plans/trust-domains.md), decided 2026-12-17): every
+- Who may talk follows the unified `min` rule ([trust domains](../archive/trust-domains.md), decided 2026-12-17): every
   working thread of one bot takes part, and each message carries its sender's level so the recipient's side session runs at
   `min(sender level, recipient mode)`; its own turn isn't touched. The conflict notice always goes to the later-started
   thread, omitting the other thread's title when an outside app's thread may not see it (`names::sees_title`).

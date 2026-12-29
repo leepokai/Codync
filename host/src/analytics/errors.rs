@@ -208,7 +208,7 @@ pub fn cause(error: &anyhow::Error) -> &'static str {
 fn sqlite_cause(e: &rusqlite::Error) -> &'static str {
     use rusqlite::ffi;
     let rusqlite::Error::SqliteFailure(failure, _) = e else { return "sqlite:other" };
-    match failure.extended_code & 0xff {
+    match failure.extended_code.get() & 0xff {
         ffi::SQLITE_ERROR => "sqlite:error",
         ffi::SQLITE_PERM => "sqlite:perm",
         ffi::SQLITE_ABORT => "sqlite:abort",

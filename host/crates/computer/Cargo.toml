@@ -7,7 +7,7 @@ description = "Operate this computer's screen: the computer-use driver (cua-driv
 license = "Apache-2.0"
 repository = "https://github.com/leepokai/Codync"
 readme = "README.md"
-# Not released on its own yet: docs/plans/computer-use-split.md#decisions.
+# Not released on its own yet: docs/plans/computer-use-split.md#parts.
 publish = false
 
 [features]

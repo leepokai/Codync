@@ -1,5 +1,5 @@
 //! Codync's own actions a bot asks for and the user allows on an approval card: starting a dev server, a team change,
-//! a workflow's save, creation or run (`docs/plans/host-handoff-state.md`, stored actions). Each is a row
+//! a workflow's save, creation or run (`docs/architecture/agent-shim/stored-actions.md`). Each is a row
 //! (`Store::insert_action`) holding everything its execution needs, so a card outlives the host that showed it: a press
 //! after a restart still works, an approved action runs once, and the bridge (`codync-host mcp`) asks for the result
 //! of a call whose answer broke off (`awaitAction`).

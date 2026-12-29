@@ -535,8 +535,9 @@ async fn a_slash_command_expires_the_open_card_and_runs_as_its_own_message() {
     assert!(host.prompts()[1].contains("/x something"));
 }
 
-/// No call waits on `request_decision`'s card, so a host restart leaves it open (docs/plans/host-handoff-state.md): the
-/// next host's actor takes it back, and a press is the bot's next message. `crash`: the host is killed (SIGKILL).
+/// No call waits on `request_decision`'s card, so a host restart leaves it open
+/// (docs/architecture/agent-shim/stored-actions.md): the next host's actor takes it back, and a
+/// press is the bot's next message. `crash`: the host is killed (SIGKILL).
 async fn restart_keeps_the_open_card(crash: bool) {
     let mut host = Host::start().await;
     let bot = host.bot().await;

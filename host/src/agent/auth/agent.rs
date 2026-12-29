@@ -52,7 +52,7 @@ fn auth_candidates(backend: &str, mut candidates: Vec<Candidate>) -> Vec<Candida
 }
 
 /// `candidates` whose start downloads nothing first.
-async fn on_computer(candidates: Vec<Candidate>) -> Vec<Candidate> {
+pub(crate) async fn on_computer(candidates: Vec<Candidate>) -> Vec<Candidate> {
     let mut here = Vec::with_capacity(candidates.len());
     for candidate in candidates {
         if candidate.on_computer().await {

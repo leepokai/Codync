@@ -21,6 +21,8 @@ Decided 2026-12-27. A bot can have a browser of its own, on Vercel Labs' [agent-
 
 ## What a user gets
 
+The desktop rail and phone Browser tab group open conversations by computer. The terminal lists the connected computer with `Z`. The manager requests `browserSession` for the selected chat or thread. It reports hostnames in tab order with the current one first, idle seconds and an instance ID. Inspection does not start a frame subscription. Watch opens the existing viewer read-only, without taking or returning control. Host inspection outcomes use `browser_inspected`, and the manager screen is `browser_sessions` in analytics.
+
 1. **Browser**, a switch in a bot's settings beside *Use the computer*, off by default. Turning the first one on downloads the browser, with progress; a failure says why and offers to try again. Every agent Codync runs gets the same tools. The bot's sign-ins stay between restarts, are its own, and never touch the user's Chrome. Deleting the bot deletes them.
 2. **In the conversation**, while the bot's browser is open: a strip with the site it is on. It opens the live view, where the user watches, takes over (a sign-in, a captcha), hands back, or closes the browser.
 

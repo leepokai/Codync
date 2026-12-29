@@ -103,6 +103,11 @@ pub(super) fn sessions(
     if inner.height < 3 || inner.width == 0 {
         return;
     }
+    let note = Some((tr("Watch on a phone or desktop"), t.dim));
+    let inner = super::foot::keys_foot(buf, inner, note, "↵ open · esc close");
+    if inner.height == 0 {
+        return;
+    }
     let rows = app.browser["open"].as_array();
     let empty = if !app.online {
         tr("Offline")
@@ -117,7 +122,7 @@ pub(super) fn sessions(
     };
     let row = row.min(rows.len() - 1);
     let mut y = inner.y;
-    let height = usize::from(inner.height.saturating_sub(2));
+    let height = usize::from(inner.height);
     let detail = details.filter(|(id, _)| rows[row]["botId"] == *id);
     let count = if detail.is_some() { 1 } else { height };
     for (i, session) in rows.iter().enumerate().skip(window(row, count)).take(count) {
@@ -143,7 +148,7 @@ pub(super) fn sessions(
         );
         y += 1;
     }
-    if let Some((_, data)) = detail {
+    if let Some((_, data)) = detail.filter(|_| height > 1) {
         let note = if data.is_null() {
             tr("Loading").into_owned()
         } else if data["open"] != true {
@@ -157,16 +162,6 @@ pub(super) fn sessions(
             let site = tab["site"].as_str().map_or_else(|| tr("Blank page"), Into::into);
             put(buf, inner.x, y, inner.width, &format!("{} {site}", i + 1), t.text);
         }
-    }
-    if inner.height > 1 {
-        put(
-            buf,
-            inner.x,
-            inner.bottom() - 1,
-            inner.width,
-            &format!("{} · {}", keys("↵ open · esc close"), tr("Watch on a phone or desktop")),
-            t.dim,
-        );
     }
 }
 

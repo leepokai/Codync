@@ -5,6 +5,16 @@
 use super::launch_files::FileArg;
 use serde_json::{Map, Value, json};
 
+/// Batch launchers parse arguments again and cap the entire command at 8191 characters.
+/// Keep the prompt and local validation alone for those launchers.
+pub fn add_schema(args: &mut Vec<String>, bin: &std::path::Path, params: &Value) {
+    let schema = &params["_meta"]["claudeCode"]["options"]["outputSchema"];
+    let batch = bin.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
+    if schema.is_object() && !batch {
+        args.extend(["--json-schema".to_owned(), schema.to_string()]);
+    }
+}
+
 /// Whether the session starts new, continues one Claude Code saved, or begins as a copy of one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Start<'a> {
@@ -47,9 +57,6 @@ pub fn args(id: &str, start: Start<'_>, params: &Value, bypass_allowed: bool) ->
         args.push("--exclude-dynamic-system-prompt-sections".to_owned());
     }
     let options = &meta["claudeCode"]["options"];
-    if options["outputSchema"].is_object() {
-        args.extend(["--json-schema".to_owned(), options["outputSchema"].to_string()]);
-    }
     if let Some(tools) = options["tools"].as_array() {
         let names: Vec<&str> = tools.iter().filter_map(Value::as_str).collect();
         args.extend(["--tools".to_owned(), names.join(",")]);
@@ -173,10 +180,17 @@ mod tests {
     fn only_the_requested_session_has_a_schema() {
         let schema = json!({"type":"object","properties":{"ok":{"type":"boolean"}}});
         let params = json!({"_meta":{"claudeCode":{"options":{"outputSchema":schema}}}});
-        let constrained = args("first", Start::New, &params, false);
+        let mut constrained = args("first", Start::New, &params, false);
+        for bin in ["claude.CMD", "claude.bat"] {
+            super::add_schema(&mut constrained, bin.as_ref(), &params);
+            assert!(!constrained.iter().any(|s| s == "--json-schema"));
+        }
+        super::add_schema(&mut constrained, "claude.exe".as_ref(), &params);
         let encoded = schema.to_string();
         assert!(constrained.windows(2).any(|pair| pair[0] == "--json-schema" && pair[1] == encoded));
-        assert!(!args("next", Start::New, &json!({}), false).iter().any(|s| s == "--json-schema"));
+        let mut next = args("next", Start::New, &json!({}), false);
+        super::add_schema(&mut next, "claude".as_ref(), &json!({}));
+        assert!(!next.iter().any(|s| s == "--json-schema"));
     }
 
     #[test]

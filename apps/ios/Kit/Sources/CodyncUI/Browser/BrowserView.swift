@@ -29,7 +29,7 @@ struct BrowserView: View {
             }
             BrowserBar(url: frame?.url ?? "", mine: mine, focused: { keyboard = false }) { session?.send([$0]) }
             stage
-            if !watching && frame?.open != false { footer }
+            if frame?.open != false { footer }
         }
         .background(Palette.background)
         .interactiveDismissDisabled(mine || zoomed)
@@ -80,22 +80,24 @@ struct BrowserView: View {
             if let note = session?.error ?? (session?.lost == true ? "The connection to the browser was lost. Trying again…" : nil) {
                 Text(L10n.tr(note)).font(.footnote).foregroundStyle(Palette.danger)
             }
-            Text(control.note(name))
-                .font(.footnote)
-                .foregroundStyle(Palette.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: Space.s8) {
-                if mine {
-                    IconButton(keyboard ? "Hide keyboard" : "Keyboard", systemImage: keyboard ? "keyboard.chevron.compact.down" : "keyboard") { keyboard.toggle() }
-                    IconButton("Next field", systemImage: "arrow.right.to.line") { session?.send([.key("Tab", shift: false)]) }
+            if !watching {
+                Text(control.note(name))
+                    .font(.footnote)
+                    .foregroundStyle(Palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: Space.s8) {
+                    if mine {
+                        IconButton(keyboard ? "Hide keyboard" : "Keyboard", systemImage: keyboard ? "keyboard.chevron.compact.down" : "keyboard") { keyboard.toggle() }
+                        IconButton("Next field", systemImage: "arrow.right.to.line") { session?.send([.key("Tab", shift: false)]) }
+                    }
+                    Spacer(minLength: Space.s8)
+                    Button(L10n.tr(mine ? "Hand back" : "Take over")) {
+                        if !mine { givesBack = true }
+                        model.controlBrowser(id, take: !mine)
+                    }
+                        .buttonStyle(.primary)
+                        .disabled(!isOpen)
                 }
-                Spacer(minLength: Space.s8)
-                Button(L10n.tr(mine ? "Hand back" : "Take over")) {
-                    if !mine { givesBack = true }
-                    model.controlBrowser(id, take: !mine)
-                }
-                    .buttonStyle(.primary)
-                    .disabled(!isOpen)
             }
         }
         .padding(.horizontal, Space.s16)

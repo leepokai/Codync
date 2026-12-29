@@ -76,7 +76,7 @@ import com.kyant.shapes.RoundedRectangle
             }
             PageQuestion(frame?.dialog.takeIf { open }, mine) { session.send(listOf(it)) }
         }
-        if (!watching && frame?.open != false) BrowserFooter(session, BrowserState.controlNote(control, name, translator()), open, mine, keyboard, { keyboard = !keyboard }) {
+        if (frame?.open != false) BrowserFooter(session, if (watching) null else BrowserState.controlNote(control, name, translator()), open, mine, keyboard, { keyboard = !keyboard }) {
             if (!mine) givesBack = true
             store.controlBrowser(id, take = !mine)
         }
@@ -112,12 +112,13 @@ import com.kyant.shapes.RoundedRectangle
 }
 
 /** What went wrong, who has the browser, and the button that changes that; the keyboard's while the user has it. */
-@Composable private fun BrowserFooter(session: BrowserSession, note: String, open: Boolean, mine: Boolean, keyboard: Boolean,
+@Composable private fun BrowserFooter(session: BrowserSession, note: String?, open: Boolean, mine: Boolean, keyboard: Boolean,
     toggleKeyboard: () -> Unit, takeOver: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, bottom = Space.s8), Arrangement.spacedBy(Space.s8)) {
         (session.error ?: "The connection to the browser was lost. Trying again…".takeIf { session.lost })?.let {
             Text(tr(it), style = Type.footnote, color = Palette.danger)
         }
+        if (note == null) return@Column
         Text(note, style = Type.footnote, color = Palette.secondary)
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.s8), Alignment.CenterVertically) {
             if (mine) {

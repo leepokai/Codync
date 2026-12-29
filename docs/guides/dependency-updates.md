@@ -222,6 +222,10 @@ GitHub's runners does. If it doesn't, the archive stops at `Validate plug-in` an
   `react/jsx-one-expression-per-line`, `import/order`) call APIs ESLint 10 removed and crash, so they stay off
   (`web/lint/config.mjs`). When a bump brings versions of those plugins whose peer range includes ESLint 10, delete
   the overrides and that comment in the same pull request.
+- **TypeScript 7 in `apps/desktop`.** `npm run typecheck` runs 7, installed as `typescript-7`. `typescript` itself is
+  Microsoft's `@typescript/typescript6` (the 6 API under that name), because typescript-eslint accepts nothing from
+  6.1 on and `tools/interface-text.mjs` and some tests use that API. When both support the new API, `typescript` is 7
+  again and the alias goes.
 - **TypeScript 7 in `web/`.** Next builds with the TypeScript 7 CLI. Its ESLint config still
   loads the TypeScript 6 compiler API through typescript-eslint. `npm run lint` installs
   the locked tools in `web/lint` so they resolve that API. When eslint-config-next,

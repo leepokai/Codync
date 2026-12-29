@@ -74,6 +74,36 @@ fn look(hub: &Hub, on: &Conversation) {
     }
 }
 
+/// Inspect the conversation without starting a viewer, extending its lifetime or changing control.
+pub(crate) async fn session(hub: &Hub, id: &str) -> Result<Value> {
+    let result = on_open(hub, id, async |bot, open, on| {
+        let cfg = super::access(hub, id, |_, _| Ok(None))?;
+        if cfg.is_none_or(|cfg| cfg.owner() != bot) {
+            return Ok(json!({"open": false}));
+        }
+        let pages = open.chrome.board().pages_of(&on.address);
+        let tabs: Vec<_> =
+            pages.into_iter().map(|(target, url)| json!({"id": target, "site": super::site_of(&url)})).collect();
+        // A busy agent is active now. Waiting for its turn here would invert the browser locks.
+        let last = on.turn.try_lock().map_or_else(|_| Instant::now(), |turn| *turn);
+        let active = on.looked.locked().map_or(last, |seen| seen.max(last));
+        Ok(json!({
+            "open": !tabs.is_empty(), "botId": id, "ownerId": bot, "instance": on.instance.to_string(),
+            "tabs": tabs, "inactiveSeconds": active.elapsed().as_secs(),
+            "control": holder(open, id), "asks": asks(hub, on),
+        }))
+    })
+    .await;
+    let outcome = match &result {
+        Ok(Some(data)) if data["open"] == true => "open",
+        Ok(_) => "unavailable",
+        Err(_) => "refused",
+    };
+    let props = Map::from_iter([("outcome".into(), outcome.into())]);
+    crate::analytics::capture(hub, Event::BrowserInspected, props);
+    Ok(result?.unwrap_or_else(|| json!({"open": false})))
+}
+
 /// `browserFrame`: what there is to see in `id`'s tab once it isn't picture `after` any more.
 pub(crate) async fn frame(hub: &Hub, id: &str, after: u64) -> Result<Value> {
     let closed = || json!({"open": false});

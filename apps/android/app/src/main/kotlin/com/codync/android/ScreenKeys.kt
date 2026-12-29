@@ -29,13 +29,16 @@ internal class KeyProxyField(context: Context) : EditText(context) {
     var onComposingChanged: (Boolean) -> Unit = {}
     private var composing = false
 
+    /** Hiding it leaves the focus and the keyboard with a field that took them meanwhile (a browser's address). */
     var showsSoftKeyboard = false
         set(value) {
             if (field == value) return
             field = value
-            requestFocus()
             val keyboard = context.getSystemService(InputMethodManager::class.java)
-            if (value) keyboard.showSoftInput(this, 0) else keyboard.hideSoftInputFromWindow(windowToken, 0)
+            if (value) {
+                requestFocus()
+                keyboard.showSoftInput(this, 0)
+            } else if (isFocused) keyboard.hideSoftInputFromWindow(windowToken, 0)
         }
 
     init {

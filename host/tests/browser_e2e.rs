@@ -183,6 +183,18 @@ async fn a_bot_asks_the_user_to_sign_in_and_goes_on_when_they_hand_the_browser_b
     host.reply(&bot, "Asked.").await;
     assert_eq!(shown(&host, &bot).await, json!({"botId": bot, "site": "127.0.0.1", "control": "bot", "asks": true}));
 
+    let details = host.call("browserSession", json!({"botId": bot})).await;
+    assert_eq!(details["ownerId"], bot);
+    assert_eq!(details["control"], "bot");
+    assert_eq!(details["asks"], true);
+    assert!(details["inactiveSeconds"].is_u64());
+    assert!(details["instance"].is_string());
+    assert_eq!(details["tabs"][0]["site"], "127.0.0.1");
+    assert!(!details.to_string().contains(&site));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let later = host.call("browserSession", json!({"botId": bot})).await;
+    assert_eq!(later["instance"], details["instance"]);
+    assert!(later["inactiveSeconds"].as_u64().unwrap() > details["inactiveSeconds"].as_u64().unwrap());
     let frame = host.call("browserFrame", json!({"botId": bot})).await;
     assert!(frame["picture"]["jpeg"].as_str().expect("a picture").starts_with("/9j/"), "{frame}");
     assert_eq!((&frame["control"], &frame["url"]), (&json!("bot"), &json!(format!("{site}/"))));

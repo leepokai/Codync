@@ -25,6 +25,26 @@ class BrowserStateTest {
         assertNull(failed.downloading)
     }
 
+    @Test fun `the capsule says where the bot is, and who has the browser or is asked for`() {
+        fun open(rest: String) = browser("""{"supported":true,"setup":{"state":"ready"},"open":[{"botId":"b",$rest}]}""")!!.open.single()
+        assertEquals("example.com", open(""""site":"example.com","control":"bot","asks":false""").label(same))
+        assertEquals("example.com · Needs you", open(""""site":"example.com","control":"bot","asks":true""").label(same))
+        assertEquals("Blank page · You have it", open(""""site":null,"control":"user","asks":true""").label(same))
+    }
+
+    @Test fun `the view says who has the browser, also when the user took it over in another conversation`() {
+        assertEquals("Pilot is using it. Take over to click and type.", BrowserState.controlNote("bot", "Pilot", same))
+        assertEquals("You have it. Pilot waits until you hand it back.", BrowserState.controlNote("user", "Pilot", same))
+        assertEquals("You have it in another chat or thread of Pilot. Take over to use it here.", BrowserState.controlNote("elsewhere", "Pilot", same))
+    }
+
+    @Test fun `a frame brings the page's picture and its question`() {
+        val frame = WireJson.decodeFromString<BrowserFrame>("""{"open":true,"number":1798388104127,"control":"user","url":"https://a.b/","dialog":{"kind":"confirm","text":"Sure?"},"picture":{"jpeg":"AAEC","width":1280,"height":720}}""")
+        assertEquals("Sure?", frame.dialog?.text)
+        assertEquals(1280.0, frame.picture!!.width, 0.0)
+        assertFalse(WireJson.decodeFromString<BrowserFrame>("""{"open":false}""").open)
+    }
+
     @Test fun `a browser event is heard, and one this app can't read is passed over`() {
         fun event(json: String) = MirrorEvent.decode(WireJson.parseToJsonElement(json).jsonObject)
         val ready = """{"supported":true,"setup":{"state":"ready"}}"""

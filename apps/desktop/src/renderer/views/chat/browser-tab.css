@@ -25,7 +25,10 @@
   font-size: var(--text-body);
 }
 .browser-address::placeholder {
-  color: var(--tertiary);
+  color: var(--secondary);
+}
+.browser-address:focus::placeholder {
+  mask-image: none;
 }
 .browser-address[aria-invalid='true'] {
   color: var(--danger);

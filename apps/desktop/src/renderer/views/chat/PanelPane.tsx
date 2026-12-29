@@ -66,6 +66,8 @@ export function PanelPane({ pane, reorder, views, show, close, choose, flush, fi
   const tr = useTr()
   const { bar, tabs, drag } = usePanelTabs(pane, reorder)
   const choosing = pane.shown === null
+  // Browser and Terminal scroll internally. A panel edge would cover the address bar or the shell's first rows.
+  const Body = pane.shown && multiView(pane.shown) ? 'div' : ScrollPage
   const choices = views.filter((v) => v.key)
   const name = (v: PaneView) => (v.verbatim ? v.label : tr(v.label))
   const onKey = (e: KeyboardEvent) => {
@@ -101,7 +103,7 @@ export function PanelPane({ pane, reorder, views, show, close, choose, flush, fi
       </div>
       {/* The column is the sheet's scroller, so it takes the focus when the sheet opens: the card around it never
           scrolls, and a first PageDown aimed at the card would move nothing. */}
-      <ScrollPage className={flush && !choosing ? 'details-scroll flush' : 'details-scroll'} tabIndex={-1} data-autofocus={first ? true : undefined}>
+      <Body className={flush && !choosing ? 'details-scroll flush' : 'details-scroll'} tabIndex={-1} data-autofocus={first ? true : undefined}>
         {choosing ? (
           <div className="panel-chooser fade-in">
             <Text as="div" size="body" weight="semibold" tone="text" className="panel-chooser-title">{tr('Open a view')}</Text>
@@ -114,7 +116,7 @@ export function PanelPane({ pane, reorder, views, show, close, choose, flush, fi
             ))}
           </div>
         ) : children}
-      </ScrollPage>
+      </Body>
     </section>
   )
 }

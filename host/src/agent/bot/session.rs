@@ -200,9 +200,6 @@ impl Actor {
             .filter(|c| !crate::market::unavailable::left_out(&self.hub, &cfg.id, c))
             .filter_map(|c| c.acp(&exe, port, &cfg.id))
             .collect();
-        if cfg.plain {
-            return Ok(Value::Array(servers));
-        }
         let composio = crate::market::composio::enabled_for(&self.hub.store, &cfg.connectors)?;
         // A thread on the bot's own work or the user's gets `team`, to ask another bot (`work::asks`), but not
         // `routines`; a routine's run keeps both (it saves its progress and sets follow-ups). The bot's chat in a group
@@ -871,6 +868,9 @@ impl Actor {
 /// Whether a session of `cfg` gets Codync's built-in server `name`: `bots_own` for the bot's own routines, `composio`
 /// when the bot has its connector on, `memory` whether Codync's memory is on.
 fn gets_server(name: &str, cfg: &BotConfig, bots_own: bool, composio: bool, memory: impl FnOnce() -> bool) -> bool {
+    if cfg.plain {
+        return name == "composio" && composio;
+    }
     match name {
         "routines" => bots_own,
         "manage" => cfg.manage_team,
@@ -916,6 +916,20 @@ fn not_history(event: &Event) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_one_off_only_gets_the_enabled_app_connector_among_builtin_servers() {
+        let mut cfg: BotConfig =
+            serde_json::from_value(json!({"id":"thread-workflow-step","name":"Worker","backend":"claude"})).unwrap();
+        cfg.plain = true;
+        for enabled in [false, true] {
+            let names: Vec<_> = crate::mcp::BUILTIN_SERVERS
+                .into_iter()
+                .filter(|name| gets_server(name, &cfg, true, enabled, || true))
+                .collect();
+            assert_eq!(names, if enabled { vec!["composio"] } else { vec![] });
+        }
+    }
 
     /// A thread in a worktree is never given the main checkout as a folder its agent may edit (#803).
     #[test]

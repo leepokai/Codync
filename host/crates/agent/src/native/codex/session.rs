@@ -503,7 +503,7 @@ impl Session {
                     config.effort = Some(text.to_owned());
                     self.changed.lock().await.effort = config.effort.clone();
                 } else {
-                    tracing::warn!(target: "agent", catalog = config.has_catalog(), "Codex effort unavailable, keeping session default");
+                    return Ok(json!({"configOptions": config.options(), "codyncEffortSkipped": true}));
                 }
             }
             other => return Err(RpcError::new(INVALID_PARAMS, format!("no option {other}"))),

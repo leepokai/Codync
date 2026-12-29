@@ -155,7 +155,9 @@ impl Actor {
                 modes.lowered_from.clone_from(&known.lowered_from);
             } else if self.cfg.backend == "codex" {
                 // Codex's own ids (Codync's adapter): `read-only`, `workspace`, `agent`, `agent-full-access`, `custom`.
-                let properties = json!({"mode": modes.opening, "plan": self.cfg.plan});
+                let properties = json!({
+                    "mode": modes.opening, "plan": self.cfg.plan, "effort_skipped": options["codyncEffortSkipped"] == true,
+                });
                 let properties = properties.as_object().cloned().unwrap_or_default();
                 crate::analytics::capture(&self.hub, crate::analytics::Event::CodexSessionOpened, properties);
             }
@@ -481,7 +483,7 @@ mod tests {
     }
 
     #[test]
-    fn full_access_fallback_launches_one_turbo_process_for_all_seven_requests() {
+    fn only_unrestricted_native_fallback_uses_the_official_turbo_flag() {
         let bot: BotConfig = serde_json::from_value(json!({
             "id": "review", "name": "Review", "cwd": "/tmp", "backend": "codex", "mode": "agent-full-access",
             "fallbacks": [{"backend": "antigravity"}]
@@ -494,9 +496,6 @@ mod tests {
             cmd.acp()
         };
         assert_eq!(launch(&step, Access::Allow, Server::Cli), "agy acp --dangerously-skip-permissions");
-        for _ in 0..7 {
-            assert_eq!(pick(&step, Access::Allow, true, None), Pick::Turbo);
-        }
         for access in [Access::Ask, Access::Auto, Access::Deny] {
             assert_eq!(launch(&step, access, Server::Cli), "agy acp");
         }

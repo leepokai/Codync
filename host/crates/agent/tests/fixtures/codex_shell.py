@@ -124,6 +124,9 @@ for raw in sys.stdin:
     elif method in ("thread/start", "thread/resume", "thread/fork"):
         result = {"thread": {"id": "t1", "turns": []}, "model": "gpt", "approvalPolicy": "on-request"}
     elif method == "model/list":
+        if os.path.exists("catalog-offline"):
+            write({"id": rid, "error": {"code": -32000, "message": "model list timed out"}})
+            continue
         result = {"data": [{"id": "gpt", "model": "gpt", "displayName": "GPT",
                             "serviceTiers": [{"id": "priority", "name": "Fast"}]}]}
     elif method == "skills/list":

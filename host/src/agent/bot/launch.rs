@@ -130,11 +130,17 @@ pub(crate) async fn select_model(acp: &Acp, res: &Value, sid: &str, cfg: &BotCon
                 .map_err(|e| model_error(model, e))?;
         }
     }
+    let mut effort_skipped = false;
     for (id, value) in options {
         let answer = set(id, value).await.map_err(|e| option_error(model, id, value, &e))?;
+        effort_skipped |= answer["codyncEffortSkipped"] == true;
         if answer["configOptions"].is_array() {
             current = answer;
         }
+    }
+    // A later option (for instance speed) replaces the full answer.
+    if effort_skipped {
+        current["codyncEffortSkipped"] = true.into();
     }
     // The older `modes` field comes only with the session (`codync_agent::modes`).
     if current.get("modes").is_none()

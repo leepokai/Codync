@@ -346,7 +346,7 @@ fn stop_agents(hub: &Hub, agents: Vec<(String, String)>) {
     for (bot, step) in agents {
         super::slots::release(hub, &step);
         if let Err(error) = hub.send_cmd(&bot, crate::agent::bot::Cmd::WorkflowStop { step_id: step }) {
-            tracing::warn!(bot, %error, "workflow actor already unavailable during stop");
+            tracing::warn!(bot, error = format!("{error:#}"), "workflow actor already unavailable during stop");
         }
     }
 }

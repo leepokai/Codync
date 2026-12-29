@@ -1,17 +1,26 @@
-"""ACP agent that begins turns by itself in a bot's chat, as Codync's Claude Code adapter reports them to a client that
-asks (`_meta.codync.ownTurns`): after each prompt it answers, it waits for the file `wake` in its folder, which holds what
-the turn says (`pass` ends a `(pass)`; `slow` says nothing until the host cancels it; `limit` edits a file and fails
-out of usage), and begins one. It logs each
-`initialize` and cancel to calls.jsonl."""
+"""ACP agent that begins turns by itself in a bot's chat and reports them as the agent its argument names does: as
+Codync's Claude Code adapter to a client that asks (`_meta.codync.ownTurns`), without one; `qwen` as Qwen Code; `opencode`
+as OpenCode, whose whole goal is one turn and which only a `session/close` stops between prompts; `kilo` as Kilo, which says
+nothing of them; `dsh` as DeepSeek Harness, which only says that it took a goal on, in each prompt. After each prompt it answers, it waits for the file `wake` in its folder, which holds what the turn says (`pass` ends a `(pass)`;
+`slow` says nothing until the host cancels it; `limit` edits a file and fails out of usage; `ask` asks for a permission and
+says the answer; `goal 3` is three turns, one right after another, and `goal` goes on with them until it is cancelled),
+and begins one. It logs each `initialize`, cancel and turn it begins to calls.jsonl."""
 
+import itertools
 import json
 import os
+import queue
 import sys
 import threading
 import time
 
 write_lock = threading.Lock()
 cancelled = threading.Event()
+answers = queue.Queue()
+speaks = sys.argv[1] if len(sys.argv) > 1 else "codync"
+NAMES = {"qwen": "qwen-code", "opencode": "OpenCode", "kilo": "Kilo", "dsh": "deepseek-harness-acp"}
+ARMED = {"goal": {"phase": "active", "roundsStarted": 0}, "activation": "armed"}
+turns = itertools.count(1)
 LIMIT = {"code": -32603, "message": "You've hit your weekly limit", "data": {"errorKind": "rate_limit"}}
 
 
@@ -29,6 +38,49 @@ def log(value):
         f.write(json.dumps(value) + "\n")
 
 
+def say(session, text):
+    update(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+
+
+def began(session):
+    turn = f"turn-{next(turns)}"
+    log({"began": turn})
+    if speaks == "qwen":
+        send({"method": "_qwencode/start_turn", "params": {"sessionId": session, "source": "goal", "turnId": turn}})
+    elif speaks == "opencode":
+        goal(session, "active")
+    elif speaks == "codync":
+        update(session, {"sessionUpdate": "async_task_spawned", "asyncTaskId": turn, "name": "Claude is working",
+                         "taskType": "turn"})
+    return turn
+
+
+def ended(session, turn, state="completed", **more):
+    if speaks == "qwen":
+        reason = "cancelled" if cancelled.is_set() else "end_turn"
+        send({"method": "_qwencode/end_turn",
+              "params": {"sessionId": session, "source": "goal", "turnId": turn, "reason": reason}})
+    elif speaks == "opencode":
+        goal(session, "paused" if cancelled.is_set() else "complete")
+    elif speaks == "codync":
+        update(session, {"sessionUpdate": "async_task_state_update", "asyncTaskId": turn, "state": state, **more})
+
+
+def goal(session, status):
+    update(session, {"sessionUpdate": "session_info_update", "_meta": {"opencode/goal": {"status": status}}})
+
+
+def go_on(session, steps):
+    for step in range(1, steps + 1):
+        turn = began(session)
+        say(session, f"step {step}")
+        cancelled.wait(0.05)
+        if speaks != "opencode" or step == steps or cancelled.is_set():
+            ended(session, turn)
+        if cancelled.is_set():
+            return
+
+
 def wake(session):
     while not os.path.exists("wake"):
         time.sleep(0.02)
@@ -36,37 +88,56 @@ def wake(session):
         said = f.read()
     os.remove("wake")
     cancelled.clear()
-    update(session, {"sessionUpdate": "async_task_spawned", "asyncTaskId": "turn-1", "name": "Claude is working",
-                     "taskType": "turn"})
-    ended = {"state": "completed"}
+    if said.startswith("goal"):
+        return go_on(session, int(said[4:] or 100_000))
+    turn = began(session)
     if said == "slow":
         cancelled.wait(20)
     elif said == "limit":
         diff = {"type": "diff", "path": "report.txt", "oldText": "", "newText": "half\n"}
         update(session, {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Edit report.txt", "kind": "edit",
                          "status": "completed", "content": [diff]})
-        ended = {"state": "failed", "error": LIMIT}
+        return ended(session, turn, "failed", error=LIMIT)
+    elif said == "ask":
+        say(session, "May I?")
+        options = [{"optionId": "yes", "name": "Allow", "kind": "allow_once"},
+                   {"optionId": "no", "name": "Deny", "kind": "reject_once"}]
+        call = {"toolCallId": "t2", "title": "echo step", "kind": "execute", "rawInput": {"command": "echo step"}}
+        update(session, {"sessionUpdate": "tool_call", "status": "in_progress", **call})
+        send({"id": "ask-1", "method": "session/request_permission",
+              "params": {"sessionId": session, "toolCall": call, "options": options}})
+        chosen = answers.get()["outcome"].get("optionId")
+        update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "t2", "status": "completed"})
+        say(session, f"Answered: {chosen}")
     else:
-        text = "(pass)" if said == "pass" else said
-        update(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
-    update(session, {"sessionUpdate": "async_task_state_update", "asyncTaskId": "turn-1", **ended})
+        say(session, "(pass)" if said == "pass" else said)
+    ended(session, turn)
 
 
 for line in sys.stdin:
     message = json.loads(line)
     method, rid = message.get("method"), message.get("id")
     params = message.get("params", {})
-    if method == "session/cancel":
-        log({"cancel": params.get("sessionId")})
-        cancelled.set()
+    if method is None and rid == "ask-1":
+        answers.put(message["result"])
+    if method in ("session/cancel", "session/close"):
+        log({method.split("/")[1]: params.get("sessionId")})
+        if speaks != "opencode" or method == "session/close":
+            cancelled.set()
     if method is None or rid is None:
         continue
     if method == "initialize":
         log({"asks": params["clientCapabilities"].get("_meta")})
-        send({"id": rid, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}}})
+        can = {"loadSession": True, "sessionCapabilities": {"close": {}} if speaks == "opencode" else {}}
+        send({"id": rid, "result": {"protocolVersion": 1, "agentCapabilities": can,
+                                    "agentInfo": {"name": NAMES.get(speaks, "claude"), "version": "2.7.0"}}})
     elif method in ("session/new", "session/load"):
         send({"id": rid, "result": {"sessionId": "s1"}})
     elif method == "session/prompt":
+        if speaks == "dsh":
+            took = {"type": "content", "content": {"type": "text", "text": json.dumps(ARMED, separators=(",", ":"))}}
+            update("s1", {"sessionUpdate": "tool_call", "toolCallId": "g1", "title": "create_goal", "status": "in_progress"})
+            update("s1", {"sessionUpdate": "tool_call_update", "toolCallId": "g1", "status": "completed", "content": [took]})
         update("s1", {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Started."}})
         send({"id": rid, "result": {"stopReason": "end_turn"}})
         threading.Thread(target=wake, args=("s1",), daemon=True).start()

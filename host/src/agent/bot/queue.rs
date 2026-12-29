@@ -471,6 +471,9 @@ impl Actor {
                 self.kill_agent().await;
             }
         }
+        // Between two turns of the agent's own none runs whose end would come.
+        self.end_rested_turn();
+        self.stop_unanswered().await;
     }
 
     /// A new agent, model, command, folder or memory: the agent starts again with a fresh context.

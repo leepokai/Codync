@@ -11,6 +11,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import path from "node:path";
 import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, openCodeConfig, put, SKILL, SKILL_WORD } from "./agents.mjs";
 import { completed, sleep } from "./driver.mjs";
+import { goal } from "./goal.mjs";
 import { markOf, mcpCall, namedBridge, readCall, shellCall, textOf, toolCall, toolResult, writeCall } from "./model.mjs";
 import { processTable } from "./processes.mjs";
 import { workflow } from "./workflow.mjs";
@@ -1621,6 +1622,7 @@ export const SCENARIOS = [
   compactCommand,
   background,
   ownTurn,
+  goal,
   compactBeside,
   peer,
   commands,

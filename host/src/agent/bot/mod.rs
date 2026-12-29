@@ -69,6 +69,7 @@ mod tool_input;
 pub(crate) mod tool_label;
 mod tools_change;
 mod turn;
+mod untold_turns;
 mod updates;
 
 pub(crate) use approval_request::card as approval_card;
@@ -254,6 +255,8 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         fast_support,
         idle_checked: Instant::now(),
         own_turn_due: None,
+        own_turn_rest: None,
+        untold: untold_turns::Untold::default(),
         own_turn_unsynced: false,
         detached_checked: Instant::now(),
         row: None,
@@ -816,6 +819,12 @@ struct Actor {
     /// report and a chat is free for its rebase.
     #[handoff(derived = "not handed over: the thread is asked for its report through its task (`work::pick_up`)")]
     own_turn_due: Option<Instant>,
+    /// The agent's own turn ended, and it may begin the next at once (`background_tasks::OWN_TURN_REST`).
+    #[handoff(derived = "not handed over: an agent in a turn of its own isn't left running")]
+    own_turn_rest: Option<background_tasks::Rest>,
+    /// What tells of the turns of an agent that begins them by itself without a word (`untold_turns`).
+    #[handoff(derived = "not handed over: its goal tools say it again")]
+    untold: untold_turns::Untold,
     /// The agent began a turn by itself on a held side session, or on one still in the mode before the user's last
     /// pick: its live session switches before anything else is handled (`background_tasks::hold_own_turn`).
     #[handoff(derived = "set and read while one update is handled, before a hand-over can come")]
@@ -1397,6 +1406,8 @@ for line in sys.stdin:
             fast_support: codync_agent::config::FastModeSupport::default(),
             idle_checked: std::time::Instant::now(),
             own_turn_due: None,
+            own_turn_rest: None,
+            untold: super::untold_turns::Untold::default(),
             own_turn_unsynced: false,
             detached_checked: std::time::Instant::now(),
             row: None,

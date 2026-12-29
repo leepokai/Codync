@@ -93,6 +93,17 @@ impl Capabilities {
         self.name.as_deref() == Some("Kilo")
     }
 
+    /// Kilo and DeepSeek Harness go on towards a goal by themselves and never say that such a turn began or ended: only
+    /// what they do in it shows.
+    pub fn own_turns_untold(&self) -> bool {
+        matches!(self.name.as_deref(), Some("Kilo" | "deepseek-harness-acp"))
+    }
+
+    /// OpenCode drops a `session/cancel` while no prompt runs: only `session/close` stops what it does by itself then.
+    pub fn cancels_prompts_alone(&self) -> bool {
+        self.is_opencode()
+    }
+
     fn is_opencode(&self) -> bool {
         self.name.as_deref() == Some("OpenCode")
     }

@@ -1,0 +1,54 @@
+// The agent's own `/goal`: it goes on by itself, in turns no message asked for (on Copilot, within the message's own),
+// until its model says that the goal is met, which this one never does.
+import { shellCall, textOf, toolCall } from "./model.mjs";
+import { completed } from "./driver.mjs";
+
+/** What an agent asks its model apart from the work: whether the goal is met. */
+const REVIEW = /reviewer for the session's goal|stopping condition|goal (evaluator|judge|verifier)/iu;
+const NOT_MET = JSON.stringify({ verdict: "continue", reason: "one more step is missing", next_step: "run the next step" });
+const STEPS = 3;
+
+export const goal = {
+  name: "goal",
+  agents: ["codex", "copilot", "dsh", "kilo", "opencode", "qwen"],
+  model(request) {
+    const last = request.messages.at(-1);
+    if (REVIEW.test(textOf(last?.content))) return { content: NOT_MET };
+    // DeepSeek Harness has its model take the goal on.
+    const offered = (request.tools ?? []).some((tool) => tool.function.name === "create_goal");
+    const took = request.messages.some((m) => (m.tool_calls ?? []).some((c) => c.function?.name === "create_goal"));
+    if (offered && !took) return toolCall(request, /^create_goal$/u, { objective: "run steps for ever" });
+    return last?.role === "tool" && !textOf(last.content).startsWith('{"goal":') ? { content: "a step is done" } : shellCall(request, "echo step");
+  },
+  async run(t, mark) {
+    const bot = await t.bot();
+    const cards = t.answerCards(bot.id, "allow_once");
+    try {
+      const asked = () => t.requests(mark).length;
+      const sent = t.send(bot.id, `/goal ${mark}: run steps for ever`, 60);
+      await t.until(() => asked() >= 2 * STEPS, `${STEPS} steps`, 200, 120);
+      await t.until(async () => (await t.state(bot.id))?.status === "working", "the bot to show that it works", 100, 20);
+      const approved = (await t.history(bot.id)).filter((e) => e.kind === "permission" && e.data.status !== "expired").length;
+      const at = Date.now();
+      await t.api("stop", { botId: bot.id });
+      await t.idle(bot.id);
+      const took = ((Date.now() - at) / 1000).toFixed(1);
+      await sent.done;
+      const stopped = t.everyRequest().length;
+      // sleep-ok: checks that nothing happens: Kilo begins its next round some 5 s after one, the others at once.
+      await t.sleep(10_000);
+      const more = t.everyRequest().length - stopped;
+      if (more) throw new Error(`the agent asked its model ${more} more times after the Stop`);
+      if ((await t.state(bot.id))?.status !== "idle") throw new Error("the bot works again after the Stop");
+      const next = await t.send(bot.id, "CODYNC-NEXT: are you there?", 30).done;
+      if (next.status !== "timeout") completed(next);
+      // sleep-ok: the window in which an agent whose goal the message revived goes on: said, not judged.
+      await t.sleep(5000);
+      const revived = next.status === "timeout" || t.everyRequest().length > stopped + 1;
+      await t.api("stop", { botId: bot.id });
+      return `stopped in ${took} s after ${asked()} model requests and ${approved} cards, none after; the next message ${revived ? "revives the goal" : "leaves it stopped"}`;
+    } finally {
+      cards.stop();
+    }
+  },
+};

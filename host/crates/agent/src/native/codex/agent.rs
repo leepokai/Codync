@@ -1,7 +1,7 @@
 //! Codync's ACP adapter for Codex: each session is a Codex thread on an `app-server` process of its own
 //! ([`Session`]), and this answers the client's ACP requests by session id.
 
-use super::session::{Session, Start};
+use super::session::{Session, Start, Tells};
 use crate::acp::claude::{asks_own_turns, background_tasks_meta, reports_tasks};
 use crate::native::serve::{self, Agent, Client, INVALID_PARAMS, RpcError};
 use serde_json::{Value, json};
@@ -21,8 +21,10 @@ pub struct CodexAgent {
     /// Whether a client that asks hears which commands Codex's turns leave running: on Windows alone, where it can't
     /// tell by itself. Elsewhere each runs in a session of its own, which the client finds.
     can_tell: bool,
-    /// The client asked, in `initialize`.
+    /// The client asked for those, in `initialize`.
     tells: AtomicBool,
+    /// The client asked for the turns Codex begins by itself.
+    tells_own: AtomicBool,
 }
 
 impl CodexAgent {
@@ -31,7 +33,13 @@ impl CodexAgent {
     }
 
     fn telling(bin: PathBuf, can_tell: bool) -> Arc<Self> {
-        Arc::new(Self { bin, sessions: Mutex::default(), can_tell, tells: AtomicBool::new(false) })
+        Arc::new(Self {
+            bin,
+            sessions: Mutex::default(),
+            can_tell,
+            tells: AtomicBool::new(false),
+            tells_own: AtomicBool::new(false),
+        })
     }
 
     /// Ends every session's process, once the client has gone away.
@@ -63,7 +71,8 @@ impl CodexAgent {
         {
             old.stop().await;
         }
-        let tells = self.tells.load(Ordering::Acquire);
+        let tells =
+            Tells { commands: self.tells.load(Ordering::Acquire), own_turns: self.tells_own.load(Ordering::Acquire) };
         let session = Session::start(client, &self.bin, start, params, history, tells).await?;
         let fields = session.fields().await;
         // Another open of the same thread that finished first loses its process.
@@ -77,8 +86,10 @@ impl CodexAgent {
         match method {
             "initialize" => {
                 let asked = &params["clientCapabilities"];
-                let tells = self.can_tell && (reports_tasks(asked) || asks_own_turns(asked));
+                let own_turns = reports_tasks(asked) || asks_own_turns(asked);
+                let tells = self.can_tell && own_turns;
                 self.tells.store(tells, Ordering::Release);
+                self.tells_own.store(own_turns, Ordering::Release);
                 tokio::spawn(report_login(client, self.bin.clone()));
                 Ok(initialize(tells && reports_tasks(asked)))
             }
@@ -102,7 +113,7 @@ impl CodexAgent {
                     if params["cwd"].is_null() {
                         params["cwd"] = std::env::temp_dir().to_string_lossy().into_owned().into();
                     }
-                    Session::start(client, &self.bin, Start::Resume(id), &params, false, false).await?
+                    Session::start(client, &self.bin, Start::Resume(id), &params, false, Tells::default()).await?
                 };
                 let archived = session.archive().await;
                 session.stop().await;
@@ -399,6 +410,56 @@ mod tests {
             assert_eq!(answer["stopReason"], "end_turn");
             assert_eq!(host.told(), [] as [String; 0]);
         }
+    }
+
+    #[tokio::test]
+    async fn a_client_that_asks_hears_of_each_turn_codex_begins_by_itself() {
+        for asks in [background_tasks_meta(), own_turns_meta()] {
+            let mut host = Host::open(false, asks).await;
+            host.prompt("goal 2").await;
+            host.until(|line| line["params"]["update"]["state"] == "completed").await;
+            host.until(|line| line["params"]["update"]["state"] == "completed").await;
+            assert_eq!(host.told(), ["own-1 runs", "own-1 completed", "own-2 runs", "own-2 completed"]);
+        }
+        let mut host = Host::open(false, json!({})).await;
+        host.prompt("goal 2").await;
+        host.prompt("nothing").await;
+        assert_eq!(host.told(), [] as [String; 0], "one that doesn't ask hears of none");
+    }
+
+    #[tokio::test]
+    async fn a_turn_codex_began_by_itself_that_fails_says_why() {
+        let mut host = Host::open(false, own_turns_meta()).await;
+        host.prompt("goal fail").await;
+        let ended = host.until(|line| line["params"]["update"]["state"] == "failed").await;
+        let error = &ended["params"]["update"]["error"];
+        assert_eq!(error["message"], "Out of usage");
+        assert!(error["data"]["errorKind"].is_string(), "the host moves on by it: {error}");
+    }
+
+    /// Codex works in a turn it began by itself, on a command `serve` that ends with nothing but a stop.
+    async fn working_by_itself(mode: &str) -> Host {
+        let mut host = Host::open(true, own_turns_meta()).await;
+        assert_eq!(host.mode(mode).await, Ok(()));
+        host.prompt("goal serve").await;
+        host.until(|line| line["params"]["update"]["toolCallId"] == "serve").await;
+        host
+    }
+
+    #[tokio::test]
+    async fn a_cancel_stops_a_turn_codex_began_by_itself_and_what_it_runs() {
+        let mut host = working_by_itself("workspace").await;
+        host.write(json!({"method": "session/cancel", "params": {"sessionId": "t1"}})).await;
+        host.until(|line| line["params"]["update"]["state"] == "stopped").await;
+        let answer = host.prompt("start build").await;
+        assert_eq!(answer["stopReason"], "end_turn", "the stop was that turn's alone");
+        assert_eq!(host.told(), ["own-1 runs", "own-1 stopped", "build runs"], "its command didn't run on");
+    }
+
+    #[tokio::test]
+    async fn a_turn_codex_began_by_itself_keeps_its_mode_as_a_prompts_does() {
+        let mut host = working_by_itself("agent-full-access").await;
+        assert_eq!(host.mode("read-only").await, Err(crate::acp::MODE_NEXT_TURN.to_owned()));
     }
 
     /// A session in Default whose turn runs a command until it is stopped, on a `codex` (`forget`: an old one).

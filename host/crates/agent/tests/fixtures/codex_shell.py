@@ -5,7 +5,8 @@ A turn does what the lines of its text say, passing over any other line (the hos
 `start <name>` runs a command of that name for as long as it isn't ended, with no process behind it; `run <line>` runs
 that command line, in a session of its own where there are any; `until <port>` waits until something listens there;
 `finish <name>` ends a command by itself; `silent <name>` starts one of a subagent's, in a thread it answers nothing
-about; `hang` keeps the turn going until it is interrupted; `forget` makes it one from before 0.140.0, which lists
+about; `goal <what>` has Codex go on by itself once the turn ends, in turns no one asked for: as many as `what` says, or
+one that runs a command of that name until it is interrupted, or that fails (`fail`); `hang` keeps the turn going until it is interrupted; `forget` makes it one from before 0.140.0, which lists
 nothing; `quit` exits. A turn that isn't held up says "ok" and ends. What is said into a running turn is done the same
 way, and its reviewer changes (`reviewers.jsonl`) for a client that takes experimental methods.
 What runs is listed and ended (`thread/backgroundTerminals/…`) for a client that takes experimental methods only. All
@@ -27,6 +28,8 @@ sys.stdin.reconfigure(encoding="utf-8")
 TERMINALS = "thread/backgroundTerminals/"
 running = {}  # A command's item id: its entry in the list, and its process.
 lists = False
+goal = None  # What Codex goes on with by itself.
+current = "turn-1"
 lock = threading.RLock()
 
 
@@ -42,7 +45,7 @@ def notify(method, **params):
 
 def item(event, call, command, status, **more):
     fields = {"type": "commandExecution", "id": call, "command": command, "status": status, **more}
-    notify(f"item/{event}", turnId="turn-1", item=fields)
+    notify(f"item/{event}", turnId=current, item=fields)
 
 
 def begin(call, command, process=None):
@@ -84,7 +87,7 @@ def until_served(port):
 
 def turn(text):
     """Does what the lines of `text` say; whether they hold the turn up."""
-    global lists
+    global lists, goal
     lines = text.splitlines()
     for line in lines:
         verb, _, what = line.partition(" ")
@@ -100,6 +103,8 @@ def turn(text):
         elif verb == "silent":
             fields = {"type": "commandExecution", "id": what, "command": what, "status": "inProgress"}
             notify("item/started", threadId="subagent", turnId="turn-2", item=fields)
+        elif verb == "goal":
+            goal = what
         elif verb == "forget":
             lists = False
         elif verb == "quit":
@@ -107,8 +112,24 @@ def turn(text):
     return "hang" in lines
 
 
-def end_turn(status):
-    notify("turn/completed", turn={"id": "turn-1", "status": status})
+def end_turn(status, **more):
+    notify("turn/completed", turn={"id": current, "status": status, **more})
+
+
+def go_on():
+    """The turns Codex begins by itself towards its goal."""
+    global goal, current
+    what, goal = goal, None
+    for step in range(int(what) if what.isdigit() else 1):
+        current = f"own-{step + 1}"
+        notify("turn/started", turn={"id": current, "status": "inProgress"})
+        if what == "fail":
+            end_turn("failed", error={"message": "Out of usage", "codexErrorInfo": "usageLimitExceeded"})
+        elif not what.isdigit():
+            return begin(what, what)
+        else:
+            notify("item/completed", item={"type": "agentMessage", "id": current, "text": f"step {step + 1}"})
+            end_turn("completed")
 
 
 with open("agent.pid", "w", encoding="utf-8") as pid:
@@ -159,11 +180,14 @@ for raw in sys.stdin:
     if method == "turn/steer":
         turn(params["input"][0].get("text", ""))
     if method == "turn/start":
+        current = "turn-1"
         notify("turn/started", turn=result["turn"])
         if not turn(params["input"][0].get("text", "")):
             notify("item/completed", item={"type": "agentMessage", "id": "said", "text": "ok"})
             end_turn("completed")
-    elif method == "turn/interrupt":
+            if goal:
+                go_on()
+    elif method == "turn/interrupt" and params["turnId"] == current:
         end_turn("interrupted")
 
 for _, process in running.values():

@@ -50,7 +50,7 @@ keeps the order you supplied.
 If an agent fails, its step shows the error and the script receives `null`. Use `required: true` to stop on failure.
 Steps drawn on the canvas already use this setting. Declining an approval still stops the run.
 
-A script can ask for a one-off agent with `await agent("Check the changes")`. Before it can run, this computer needs a local starter for that version of the workflow. Each call gets a fresh session. The agent uses the starter’s folder, connectors and permissions without receiving the bot’s chat or memory. If you move the file or change the starter’s permissions, review the choice again.
+For a fresh session, use `await agent("Check the changes")` and choose a starter during review on desktop or in the terminal. Each call uses the starter’s folder, permissions, connectors and fallback list without receiving its chat or memory. If you move the file or change the starter’s permissions, review the choice again.
 
 Model names such as `opus` and `sonnet` refer to Claude Code by default. The computer keeps its own model choices. Moving a script to a project leaves those choices, sign-ins and commands on this computer. A step that names a bot uses that bot’s own settings.
 

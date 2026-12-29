@@ -293,6 +293,20 @@ impl Workflows {
         run::run_solo(hub, id, node, request)
     }
 
+    /// Page only the requested step's history, never the executor's own chat.
+    pub fn transcript(&self, hub: &Hub, step: &str, before: Option<i64>) -> Result<Value> {
+        let _gate = self.enter();
+        let exists = hub.store.with_immediate(|tx| {
+            Ok(tx.prepare("SELECT 1 FROM workflow_steps WHERE id=?1 AND kind='agent'")?.exists([step])?)
+        })?;
+        if !exists {
+            bail!("This step was deleted");
+        }
+        let lane = agent::transcript(step);
+        let entries = hub.store.history(&lane.chat, before.unwrap_or(i64::MAX), 50)?;
+        Ok(json!({"entries":entries}))
+    }
+
     pub fn step(&self, hub: &Hub, step_id: &str) -> Result<Value> {
         let _gate = self.gate.locked();
         run::step_value(hub, step_id)

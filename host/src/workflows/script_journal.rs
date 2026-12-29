@@ -10,6 +10,8 @@ use sha2::{Digest, Sha256};
 pub(crate) const TABLES: &str = "
 CREATE TABLE IF NOT EXISTS workflow_run_workers(run_id TEXT PRIMARY KEY,plan TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS workflow_workers(step_id TEXT PRIMARY KEY,request TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS workflow_transcript_cleanup AFTER DELETE ON workflow_steps
+BEGIN DELETE FROM entries WHERE bot_id='thread-workflow-log-' || OLD.id; END;
 CREATE TRIGGER IF NOT EXISTS workflow_worker_cleanup AFTER DELETE ON workflow_steps
 BEGIN DELETE FROM workflow_workers WHERE step_id=OLD.id; END;
 CREATE TRIGGER IF NOT EXISTS workflow_worker_plan_cleanup AFTER DELETE ON workflow_runs

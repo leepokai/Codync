@@ -125,6 +125,7 @@ fn dispatch(hub: &Arc<Hub>, method: &str, b: Value) -> Result<ControlFlow<Value,
         "runWorkflowStep" => {
             hub.workflows.run_step(hub, str_arg(&b, "id")?, str_arg(&b, "nodeId")?, str_arg(&b, "requestId")?)?
         }
+        "workflowStepEntries" => hub.workflows.transcript(hub, str_arg(&b, "stepId")?, b["before"].as_i64())?,
         "workflowStep" => hub.workflows.step(hub, str_arg(&b, "stepId")?)?,
         "stopWorkflowStep" => hub.workflows.stop_step(hub, str_arg(&b, "stepId")?)?,
         "retryWorkflowStep" => crate::workflows::retry_step(hub, str_arg(&b, "stepId")?)?,

@@ -67,7 +67,7 @@ Each turn starts from the newest messages, as a local member's first turn in a r
 
 The member's host keeps one call open to the owner for each group (`group_follow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row, keeps the newest 200 in memory for an app that comes back, and drops them once the owner is away. `history` for that row, and a bot's `search_history` there, are calls too (`group_history`). Nothing is written to the database, and the apps are to keep these messages out of their own saved copy ([not yet](#limits-of-part-4)).
 
-Only what a chat shows travels: a message's words, who said it, what it quotes, its reactions and the level it is held to. Cards that wait on the user, `/side` questions, file paths and links into chats stay on the owner. So does what a bot there does or asks, which names files and commands: the row says only who works, and who waits for an approval and where. The bots go by the names the member's computer knows: its own by itself, the others by their address. Between the owner's messages that computer shows a line for each turn its own bot took, right after what it answered, which opens that bot's work. Reading the group marks it read on the owner (`group_seen`), where that is kept.
+Only what a chat shows travels: a message's words, the ids and names of its files, who said it, what it quotes, its reactions and the level it is held to. Cards that wait on the user, `/side` questions, file paths and links into chats stay on the owner. So does what a bot there does or asks, which names files and commands: the row says only who works, and who waits for an approval and where. The bots go by the names the member's computer knows: its own by itself, the others by their address. Between the owner's messages that computer shows a line for each turn its own bot took, right after what it answered, which opens that bot's work. Reading the group marks it read on the owner (`group_seen`), where that is kept.
 
 ### Writing from a member's computer
 
@@ -76,6 +76,12 @@ What the user writes in an app there, or a bot of that computer from its own cha
 Such a message is held to what the owner's access rules let that computer do. It runs no `/` command of the owner's and answers no choice card that waits there, which that computer doesn't show either. A reaction and a Stop go to the owner too (`group_act`), and only while it answers. Deleting the group's row, or the bot, tells the owner, which takes the bot out.
 
 The result of work a member handed out, and an answer the owner stopped waiting for, come the same way, as messages of the bot's. A turn for another computer hands out work only where the member's rule for the owner is Allow, as everywhere.
+
+### Files and pictures
+
+A file stays where it was sent or shared, and its message names it by an id and a name, never a path. Whoever needs it asks for it in pieces (`group_file`): an app on a member's computer through its host as the user opens it, the owner when a message with files comes from a member's computer, and a member's computer before a turn whose messages have files from the user, up to 100 MB. The bot reads those in its own uploads folder, where they stay until it is out of the group; one that couldn't be fetched is named to it as missing.
+
+A file a bot shares with `send_file` in its turn goes to the group as a message of its own, before its answer. A computer hands out only what a message in the group names that the other one reads, or what waits there to be sent. The owner fetches nothing for a message it refuses. [Where files are kept, and their limits](group-files.md).
 
 ## Safety
 
@@ -94,7 +100,7 @@ The result of work a member handed out, and an answer the owner stopped waiting 
 | A member's computer is away at its turn | It is passed over, with a line "Reviewer got no turn: desk is away.". Its next turn shows the newest messages anyway |
 | It goes away during its turn | The owner asks again for 2 minutes, then the turn failed and the group says so. If it answers later, that comes as a late message |
 | A turn takes over 10 minutes | The next side speaks meanwhile, as for a local member |
-| Either host restarts | The turn has an id made of its round and message: the owner asks for it again, and the member's computer goes on with it or says how it ended |
+| Either host restarts | The turn has an id made of its round and message: the owner asks for it again, and the member's computer goes on with it or says how it ended. One whose files were still coming starts over |
 | Over 60 turns an hour for the group | That computer refuses, and the group says so |
 | An older Codync on the other computer | Its bot is taken out again, and the group says why: Codync there is too old, or has to be updated |
 
@@ -120,7 +126,7 @@ Each is a pull request of at most 1,500 lines of code that works alone. Nothing 
 3. **The owner** (**Built**): remote members in the rounds, waiting for them, away and restarts.
 4. **Reading** on a member's computer (**Built**), through the owner.
 5. **Writing** from a member's computer (**Built**), with its queue.
-6. **Files and pictures** in such a group, both ways.
+6. **Files and pictures** in such a group (**Built**), both ways.
 7. **Desktop and terminal UI**.
 8. **iPhone and Android**.
 9. **Turned on**: site, manual, dashboards, the walk on two hosts, and this page moved to `docs/features/`.
@@ -155,7 +161,6 @@ The code is `host/src/chat/group/across/telling.rs` (what the owner tells) and `
 
 - **After `refused`, new messages can take 5 minutes to come**, also once the switch is on again or the owner was updated. Older pages and a bot's search ask the owner at once.
 - **No app knows such a row yet** ([parts 7 and 8](#the-parts)). They save its messages in their own copy like any chat's, and go on showing them while the owner is away.
-- **Files and pictures don't come along** before part 6: a message with some has its words alone, and one of the user's without words is empty there. The row's last message still names the files of that one.
 
 ### Limits of part 5
 
@@ -165,7 +170,7 @@ The code is `host/src/chat/group/across/writing.rs` (the member's computer) and 
 - **A reaction and a Stop are never kept for later**: while the owner is away they fail, which can take 30 seconds to show. The owner takes them from a computer that has a bot in the group, whatever its access rules say.
 - **A group or bot deleted while the owner is away isn't told again.** The owner learns it when that computer refuses the bot's next turn.
 - **From its own chat a bot only posts there**: naming a member beside the group's address is refused.
-- **Text alone goes**, at most 100,000 bytes, until part 6 brings files.
+- **A message there is at most 100,000 bytes long**, without its files. One with files always waits a moment, as the owner fetches them.
 
 ## What changed since the first plan
 

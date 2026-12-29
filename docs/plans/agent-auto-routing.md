@@ -1,12 +1,26 @@
 ---
-description: Read before you build Auto, which picks the agent for each message. Decided, not built.
+description: Read before you build Auto, which picks the agent for each message, or ask how it was decided.
+status: approved
+updated: 2026-12-28
 ---
 
 # Auto: picking the agent for each message
 
-**Status: decided, not built** (2026-12-14). Nothing is built; this page records the owner's idea, what research
-settled and the open questions the owner settled on the recommended answers. The UI is drawn in a design the owner
-is still choosing from (two versions); [UI](#ui) records the recommended one.
+## Contents
+
+- [Goal](#goal)
+- [Decided](#decided)
+- [Parts](#parts)
+- [Open decisions](#open-decisions)
+- [Not doing](#not-doing)
+- [How a message is routed](#how-a-message-is-routed)
+- [The request](#the-request)
+- [What it reuses](#what-it-reuses)
+- [What it adds](#what-it-adds)
+- [UI](#ui)
+- [Sources](#sources)
+
+## Goal
 
 **Auto** lets a bot pick, for every message, which of the user's agents answers it: a small decision model is asked
 whether each agent can handle the message, and the first one in the user's order that it trusts enough takes the turn.
@@ -14,58 +28,70 @@ It is a superset of [agent fallbacks](../features/agent-fallback.md): the same o
 the same move to the next step when one can't answer; Auto only adds a choice before the turn starts. With the
 decision model gone (timed out, failed, turned off) Auto behaves exactly like the fallback chain.
 
-Sources of truth this builds on: [agent fallbacks](../features/agent-fallback.md) (steps, logins, rests, the
-conversation's chain), [usage limits](../features/usage-limits.md) (windows, usage brakes), [login
-profiles](../features/login-profiles.md), [connector credentials](../features/connector-credentials.md) (the host
-vault), [secrets](../reference/secrets.md), [analytics](../features/analytics.md).
-
-## Contents
-
-- [Decided](#decided)
-- [How a message is routed](#how-a-message-is-routed)
-- [The request](#the-request)
-- [What it reuses](#what-it-reuses)
-- [What it adds](#what-it-adds)
-- [UI](#ui)
-- [Later](#later)
-- [Sources](#sources)
-
 ## Decided
 
-1. **One ordered pool, no cost tiers.** The user picks a few agents (harness + login + model + effort, the same shape
-   as a fallback step) and orders them. There is no "cheap / strong" split and no tier to fill in: the order is the
-   user's preference, cheapest or favourite first.
-2. **No per-agent scores from the user.** No router we surveyed asks end users to rate each model; numeric scores only
-   appear in operator config files or admin APIs ([sources](#sources)). What an agent is good at comes from a
-   description Codync ships, plus an optional free-text note the user may add per agent.
-3. **The host does no arithmetic on p.** The decision model answers each agent with a probability p that it can
-   handle the message. The host only compares p to the threshold, in the user's order. Multiplying p by a capability
-   score would count capability twice (it is already in the question's criteria), and taking the highest p (weighted or
-   not) would override the user's order, which is the one thing the user set.
-4. **Threshold and fallbacks.** Take the first agent in order, skipping resting ones, whose p ≥ the threshold (0.7 to
-   start). Then:
-   - none reaches it: the **last** available agent (the user put the strongest last, or accepts it as the end);
-   - a question answered with `refusal`, or not answered: that agent counts as "no";
-   - the decision call times out or fails: the **first** available agent (fall open, as the fallback chain would).
-5. **The decision model runs on OpenRouter's decisions API**, `POST https://openrouter.ai/api/alpha/decisions`, with
-   the user's own OpenRouter key. The model id is a setting, pinned to a version (thresholds are tuned per version);
-   retrying on another decision model is Codync's own loop, not the provider's. One request carries one question per
-   agent, so the message is paid for once and the questions are answered in parallel.
-6. **The chat says why.** Every routed turn carries its reason, e.g. "Codex: Sonnet 0.55 under 0.7".
-7. **The pool is the fallback list.** No second list: the Fallbacks section of the Agent card gets an **Auto**
-   switch. With it on, the bot's own agent and then its fallbacks, in their order, are Auto's order of preference;
-   with it off, nothing changes from today's fallbacks.
-8. **No skipping near a limit in v1.** As with fallbacks, usage windows never skip an agent (extra usage can go
-   past 100%); only rests (`rest.<login>`, `rest_model.<login>.<model>`) do. Skipping past a percent is
-   [later](#later).
-9. **Timeout 2.5 s**, then the first available agent answers (fall open).
-10. **Default decision model `typesafe/jev-1.14`**, the model id a setting. Comparing it with `liquid/d1.3-ultra` on
-    messages we label ourselves is [later](#later).
-11. **The OpenRouter key lives in the host vault** (`market/vault.rs`), entered through the host API, one per
-    computer, never stored by a client.
-12. **Privacy is said before Auto turns on.** Turning Auto on the first time on a computer says plainly that each
-    message (and the last two turns) goes to OpenRouter to pick an agent, and offers **Only zero-data-retention
-    providers** (`provider.zdr: true`), on by default.
+- 2026-12-14: One ordered pool (harness, login, model and effort, the shape of a fallback step), no cost tiers. Why: the
+  order is the user's preference, cheapest or favourite first, so there is no tier to fill in.
+- 2026-12-14: No scores per agent from the user. What an agent is good at comes from a description Codync ships, plus an
+  optional note of the user's. Why: no router we surveyed asks end users to rate each model ([sources](#sources)).
+- 2026-12-14: The host only compares each agent's probability p to the threshold, in the user's order, with no arithmetic
+  on p. Why: multiplying by a capability score would count capability twice (it is in the question's criteria), and
+  taking the highest p would override the order, the one thing the user set.
+- 2026-12-14: The first agent in order, skipping resting ones, whose p is at least 0.7 (to start) answers. With none, the
+  **last** available one; a question refused or not answered counts as "no". Why: the user put the strongest last, or
+  accepts it as the end.
+- 2026-12-14: When the decision call fails or passes 2.5 s, the **first** available agent answers. Why: it falls open, as
+  the fallback chain would.
+- 2026-12-14: The decision model runs on OpenRouter's decisions API (`POST https://openrouter.ai/api/alpha/decisions`)
+  with the user's own key, one request with a question per agent. Why: the message is paid for once and the questions
+  are answered in parallel.
+- 2026-12-14: The model id is a setting, pinned to a version, `typesafe/jev-1.14` by default; trying another decision
+  model is Codync's own loop, not the provider's. Why: thresholds are tuned per version.
+- 2026-12-14: Every routed turn carries its reason, such as "Codex: Sonnet 0.55 under 0.7". Why: not recorded.
+- 2026-12-14: The pool is the fallback list, with an **Auto** switch in the Fallbacks section of the Agent card; off,
+  nothing changes from today. Why: the user doesn't keep two lists.
+- 2026-12-14: An agent near its usage limit isn't skipped in the first version; only rests (`rest.<login>`,
+  `rest_model.<login>.<model>`) skip one. Why: as with fallbacks, extra usage can go past 100%.
+- 2026-12-14: The OpenRouter key lives in the host vault (`market/vault.rs`), one per computer, entered through the host
+  API and never stored by a client. Why: not recorded.
+- 2026-12-14: Before Auto turns on the first time on a computer, it says plainly that each message and the last two turns
+  go to OpenRouter, and offers **Only zero-data-retention providers** (`provider.zdr: true`), on by default. Why: privacy
+  is said first.
+
+## Parts
+
+| Part | State | Pull request |
+|---|---|---|
+| Asking the decision model and taking the first agent that passes, in the host | open | |
+| The capability descriptions, in the `codync-agent` crate | open | |
+| The Auto switch on the fallback list, and a note per agent, on every client | open | |
+| The settings per computer: key, model id, threshold, zero data retention | open | |
+| The reason in the chat, on every client | open | |
+| The PostHog events | open | |
+
+Nothing is built. The plan came in #1003, the settled questions and the UI in #1021.
+
+## Open decisions
+
+- Which version of the [UI](#ui)? Recommended: version A, "quiet", described below. Version B shows the descriptions, a
+  note field per row and a reason line under each reply.
+
+## Not doing
+
+These wait until the basic flow has data; nobody has taken one up.
+
+- **Skip near a limit.** Skipping a pool agent past a percent needs a new rule; it can call `usage::above` but must
+  decide whose percent (the bot's brake setting or its own).
+- **Compare decision models.** Jev 1.14 (0.07 s, ZDR endpoint, most used) against Liquid d1.3-ultra (best Brier
+  score, one provider, 66K context) on a set of messages we label ourselves; the Decision Index is not a routing
+  benchmark.
+- **Session pin.** Whether a conversation stays on the picked agent for follow-ups (as Switchyard and opencodex pin
+  sessions), since every switch costs a handover.
+- **Tiers derived automatically.** Codync could infer Fast / Balanced / Smart per agent (editable) and fall open to
+  the highest tier instead of the first agent. Only if falling open to the first agent proves wrong in practice.
+- **Learning from outcomes.** Stop, a manual switch of agent, or a retry after an Auto pick as negative signals,
+  adjusting per-agent notes or the threshold. Not before the basic flow has data.
+- **An Auto switch on threads' fallbacks**, at first. Why: not recorded.
 
 ## How a message is routed
 
@@ -141,7 +167,8 @@ The schema has no system prompt or few-shot field: guidance goes in `instruction
 
 The answer comes back as `answers.<id>` (for `noul`, its p for yes), or `{"type": "refusal"}` for a question the
 model won't answer. Check the exact response shape against the [schema page](#sources) when building: the API is alpha.
-Above about 32,000 bytes of text OpenRouter switches to a slower long-context mode, so `state` is the message plus a
+It can change or go away, and decision models have already been delisted: the model id stays a setting, any error falls
+open, and `auto_route_failed` is watched. Above about 32,000 bytes of text OpenRouter switches to a slower long-context mode, so `state` is the message plus a
 trimmed recent context, never the whole conversation.
 
 ## What it reuses
@@ -179,8 +206,7 @@ trimmed recent context, never the whole conversation.
 
 ## UI
 
-Recommended version of the design (version A, "quiet"; the owner still picks between it and version B, which shows
-the descriptions, a note field per row and a reason line under each reply):
+Version A, "quiet" ([still to be picked](#open-decisions)):
 
 - **Agent card**: an **Auto** switch in the Fallbacks heading, beside **+**. Off, the card is today's. On, each row
   (and the Model row of the bot's own agent) gets a `text.bubble` button, "What Auto knows", which opens a panel
@@ -204,23 +230,6 @@ the descriptions, a note field per row and a reason line under each reply):
   panel say so ("Auto timed out (2.5 s): Sonnet, the first in order, answered").
 - **Terminal**: an Auto field above Fallbacks (←→ / space), `n` edits the selected row's note, the description on the
   hint line, the reason in the chat header beside the `↪` line.
-- **Threads' fallbacks** get no Auto switch at first.
-
-## Later
-
-- **Skip near a limit.** Skipping a pool agent past a percent needs a new rule; it can call `usage::above` but must
-  decide whose percent (the bot's brake setting or its own).
-- **Compare decision models.** Jev 1.14 (0.07 s, ZDR endpoint, most used) against Liquid d1.3-ultra (best Brier
-  score, one provider, 66K context) on a set of messages we label ourselves; the Decision Index is not a routing
-  benchmark.
-- **Alpha API.** `/api/alpha/decisions` can change or go away; decision models have already been delisted. The model
-  id stays a setting, any error falls open, and `auto_route_failed` is watched.
-- **Session pin.** Whether a conversation stays on the picked agent for follow-ups (as Switchyard and opencodex pin
-  sessions), since every switch costs a handover.
-- **Tiers derived automatically.** Codync could infer Fast / Balanced / Smart per agent (editable) and fall open to
-  the highest tier instead of the first agent. Only if falling open to the first agent proves wrong in practice.
-- **Learning from outcomes.** Stop, a manual switch of agent, or a retry after an Auto pick as negative signals,
-  adjusting per-agent notes or the threshold. Not before the basic flow has data.
 
 ## Sources
 

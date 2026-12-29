@@ -21,7 +21,7 @@ Find the conversation waiting for a sign-in on another computer, take over its p
 |---|---|---|
 | Read-only host inspection of a conversation’s tabs and activity | built | #1823 |
 | Read-only list grouped by computer, with a route to the existing viewer where available | built | #1829 |
-| Host control ownership, reconnect checks and client controls | open | |
+| Host control ownership, reconnect checks and client controls | built | #1838 |
 | Private preview address handoff to a chosen conversation | open | |
 | Scoped settings, lifecycle actions and recovery | open | |
 

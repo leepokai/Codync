@@ -1,3 +1,4 @@
+mod files;
 mod reads;
 mod together;
 mod writes;
@@ -56,7 +57,7 @@ impl Desk {
     }
 
     async fn call(&self, op: Op, args: Value) -> Result<Value> {
-        answer(&self.hub, op, &laptop(), &args).await
+        answer(&self.hub, op, &laptop(), &args).await.map(|(result, _)| result)
     }
 
     /// The laptop asks how Reviewer stands with its group, or for it (`ask`).

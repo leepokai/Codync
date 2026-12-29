@@ -1,7 +1,6 @@
 import CodyncKit
 import SwiftUI
 import UIKit
-@preconcurrency import WebRTC
 
 public enum TouchMode: String, Sendable {
     /// The phone is a trackpad: drag moves the pointer, tap clicks where it is.
@@ -10,7 +9,7 @@ public enum TouchMode: String, Sendable {
     case direct
 }
 
-/// The video plus every touch and key gesture, in UIKit where gestures and
+/// A picture (the screen's video, a browser's page) plus every touch and key gesture, in UIKit where gestures and
 /// keyboard input are precise. Coordinates leave here as display points.
 final class ScreenCanvas: UIView, UIGestureRecognizerDelegate {
     var send: ([String: Any]) -> Void = { _ in }
@@ -24,7 +23,7 @@ final class ScreenCanvas: UIView, UIGestureRecognizerDelegate {
     /// One-shot modifiers from the on-screen bar, applied to the next key.
     var armed: [String] = []
 
-    private let video = ScreenVideoView()
+    let picture: UIView
     private let keys = KeyProxyField()
     private var viewport = ScreenViewport(display: CGSize(width: 1, height: 1), view: CGSize(width: 1, height: 1))
     private var streamRegion: CGRect?
@@ -34,13 +33,14 @@ final class ScreenCanvas: UIView, UIGestureRecognizerDelegate {
     private var pinching = false
     private var viewRequest: Task<Void, Never>?
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
+    /// `picture`: what is laid out over the region shown.
+    init(picture: UIView) {
+        self.picture = picture
+        super.init(frame: .zero)
         backgroundColor = .black
         clipsToBounds = true
-        video.videoContentMode = .scaleAspectFit
-        video.isUserInteractionEnabled = false
-        addSubview(video)
+        picture.isUserInteractionEnabled = false
+        addSubview(picture)
         keys.onText = { [weak self] in self?.typed($0) }
         keys.onKey = { [weak self] key, mods in self?.pressKey(key, mods) }
         keys.onComposingChanged = { [weak self] in self?.setNeedsLayout() }
@@ -53,23 +53,21 @@ final class ScreenCanvas: UIView, UIGestureRecognizerDelegate {
 
     // MARK: state from SwiftUI
 
-    func attach(_ newTrack: RTCVideoTrack?) {
-        video.attach(newTrack)
-    }
+    /// View points per display point.
+    var scale: CGFloat { viewport.scale }
 
-    func setDisplay(_ d: ScreenDisplay) {
-        let size = CGSize(width: d.width, height: d.height)
+    func setDisplay(_ size: CGSize) {
         guard size != viewport.display else { return }
         viewport = ScreenViewport(display: size, view: bounds.size)
-        cursor = CGPoint(x: d.width / 2, y: d.height / 2)
+        cursor = CGPoint(x: size.width / 2, y: size.height / 2)
         streamRegion = nil
-        layoutVideo()
+        layoutPicture()
         scheduleViewRequest()
     }
 
     func setStreamRegion(_ crop: CGRect?) {
         streamRegion = crop
-        layoutVideo()
+        layoutPicture()
     }
 
     func setKeyboard(_ shown: Bool) {
@@ -91,7 +89,7 @@ final class ScreenCanvas: UIView, UIGestureRecognizerDelegate {
             scheduleViewRequest()
         }
         layoutKeys()
-        layoutVideo()
+        layoutPicture()
     }
 
     /// Hidden while idle; while an IME composes, the field shows above the bottom bar so its
@@ -113,13 +111,13 @@ final class ScreenCanvas: UIView, UIGestureRecognizerDelegate {
         if window != nil { keys.becomeFirstResponder() }
     }
 
-    private func layoutVideo() {
+    private func layoutPicture() {
         guard bounds.width > 0, bounds.height > 0 else { return }
-        video.frame = viewport.frame(of: streamRegion ?? viewport.displayBounds)
+        picture.frame = viewport.frame(of: streamRegion ?? viewport.displayBounds)
     }
 
     private func viewportChanged() {
-        layoutVideo()
+        layoutPicture()
         onZoomChanged(viewport.crop != nil)
         scheduleViewRequest()
     }
@@ -181,7 +179,9 @@ final class ScreenCanvas: UIView, UIGestureRecognizerDelegate {
                 viewport.pan(by: delta)
                 viewportChanged()
             } else {
-                send(["type": "scroll", "x": cursor.x, "y": cursor.y, "dx": -delta.x, "dy": -delta.y, "units": "pixel"])
+                // Where the finger is: a page has more than one thing to scroll.
+                let at = point(for: g)
+                send(["type": "scroll", "x": at.x, "y": at.y, "dx": -delta.x, "dy": -delta.y, "units": "pixel"])
             }
         }
     }
@@ -205,6 +205,8 @@ final class ScreenCanvas: UIView, UIGestureRecognizerDelegate {
 
     @objc private func tap(_ g: UITapGestureRecognizer) {
         guard interactive else { return }
+        // Another field (a page's address) may have taken the keyboard's keys.
+        keys.becomeFirstResponder()
         let p = point(for: g)
         cursor = p
         // Successive quick taps become double/triple clicks without waiting to tell them apart.
@@ -274,7 +276,7 @@ final class ScreenCanvas: UIView, UIGestureRecognizerDelegate {
         case .changed:
             viewport.zoom(by: g.scale, at: g.location(in: self))
             g.scale = 1
-            layoutVideo()
+            layoutPicture()
         default:
             pinching = false
             viewportChanged()
@@ -320,13 +322,14 @@ private final class KeyProxyField: UITextField, UITextFieldDelegate {
         didSet { alpha = isComposing ? 1 : 0.02 }
     }
 
-    /// With the soft keyboard hidden the field stays first responder, so hardware keys still arrive.
+    /// With the soft keyboard hidden the field stays first responder, so hardware keys still arrive; it takes the keys only
+    /// to show the keyboard, so hiding it leaves them with a field that got them meanwhile (a browser's address).
     var showsSoftKeyboard = false {
         didSet {
             guard showsSoftKeyboard != oldValue else { return }
             inputView = showsSoftKeyboard ? nil : UIView()
             reloadInputViews()
-            if !isFirstResponder { becomeFirstResponder() }
+            if showsSoftKeyboard, !isFirstResponder { becomeFirstResponder() }
         }
     }
 
@@ -426,7 +429,9 @@ struct ScreenCanvasView: UIViewRepresentable {
     let resetToken: Int
 
     func makeUIView(context: Context) -> ScreenCanvas {
-        let canvas = ScreenCanvas()
+        let video = ScreenVideoView()
+        video.videoContentMode = .scaleAspectFit
+        let canvas = ScreenCanvas(picture: video)
         // Typing counts as touching the app: keys never reach the window as touches.
         canvas.send = { [weak session] in
             Touches.touched()
@@ -439,8 +444,8 @@ struct ScreenCanvasView: UIViewRepresentable {
     func updateUIView(_ canvas: ScreenCanvas, context: Context) {
         canvas.onArmedConsumed = { armed = [] }
         canvas.onZoomChanged = { z in if zoomed != z { zoomed = z } }
-        canvas.attach(session.track)
-        canvas.setDisplay(display)
+        (canvas.picture as? ScreenVideoView)?.attach(session.track)
+        canvas.setDisplay(CGSize(width: display.width, height: display.height))
         canvas.setStreamRegion(session.streamCrop)
         canvas.mode = mode
         canvas.interactive = interactive
@@ -460,6 +465,6 @@ struct ScreenCanvasView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ canvas: ScreenCanvas, coordinator: Coordinator) {
-        canvas.attach(nil)
+        (canvas.picture as? ScreenVideoView)?.attach(nil)
     }
 }

@@ -41,7 +41,7 @@ Pass a JSON value in `args` to `run_workflow`, or use `input` for text. A timer 
 Returning from the script cancels unused timers. An error in a timer callback fails the run.
 If an optional agent failed and the script continued, start a new run to try that agent again.
 
-An agent with a JSON Schema has up to five attempts to answer. Every agent gets the schema in its instructions. Codex and Claude Code also receive object schemas up to 8 KiB through their native controls. Codync checks the answer even if the agent changes. Keep references inside the schema file.
+An agent with a JSON Schema has up to five attempts to answer. Every agent gets the schema in its instructions. Codex and Claude Code can also enforce simple object schemas up to 8 KiB when every field is required and extra fields are forbidden. Claude Code launched through a Windows batch file uses the instructions alone. Codync checks the answer even if the agent changes. Keep references inside the schema file.
 
 ## Limit token use for one run
 

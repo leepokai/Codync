@@ -1498,6 +1498,7 @@
   "Invalid workflow token budget": "工作流的 Token 上限无效",
   "Only script runs accept a token budget": "只有运行脚本时才能设置 Token 上限",
   "Workflow token budget exhausted": "工作流已达到 Token 上限",
+  "Start a new run to retry an optional step": "要重试可选步骤，请重新运行整个工作流",
   "This step is still running": "这个步骤还在运行",
   "This script is too long": "这段脚本太长",
   "This script is nested too deeply": "这段脚本的嵌套太深",

@@ -276,6 +276,7 @@ needing a design decision first:
 - A reply matched to its waiting request only from the computer the request went to (`chat/team/remote.rs`).
 - An `asked` entry expiring, so meta-less answers stop passing the rules after a while.
 - A smaller first frame for computers that aren't members (only `Join` is theirs to send).
+- With the user's own relay set, no other is used. (Built in #1779, `node/relay.rs`.)
 - Custom connectors https only.
 - The daemon's control socket created inside a private folder; recovery codes read from stdin, not argv.
 

@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join, resolve } from 'node:path'
 import type { BrowserState } from '../src/shared/models.ts'
-import { api, attach, openPage, rosterRow, typeMessage } from './sandbox.ts'
+import { api, attach, openDetails, openPage, rosterRow, typeMessage } from './sandbox.ts'
 import { fixtureCommand } from './fixture-command.ts'
 
 const PAGE = `<title>Shop</title><body style="font:28px sans-serif;margin:60px"><h1>Sign in to the shop</h1>
@@ -77,6 +77,17 @@ test('the user signs in on the page a bot asks them to, and the bot goes on', as
     await expect(page.getByRole('dialog').getByText('The browser is closed.')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(capsule).toHaveCount(0)
+
+    // Opened by the user, it is theirs at once; closed again before its first picture, it is the bot's.
+    const card = (await openDetails(page, 'Computer')).locator('.outlined-card', { hasText: 'A browser of its own for this bot' })
+    await page.evaluate(() => new MutationObserver((_, seen) => {
+      if (!document.querySelector('.browser-view')) return
+      seen.disconnect()
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.browser-view [aria-label="Close"]')!.click())
+    }).observe(document.body, { childList: true, subtree: true }))
+    await card.getByRole('button', { name: 'Open the browser' }).click()
+    await expect.poll(async () => (await state()).open?.find((open) => open.botId === bot.id)?.control).toBe('bot')
+    await expect(page.locator('.browser-view')).toHaveCount(0)
   } finally {
     site.close()
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})

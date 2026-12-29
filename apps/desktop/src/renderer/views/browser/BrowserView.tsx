@@ -35,8 +35,9 @@ export function BrowserView({ id, name }: { id: string; name: string }) {
   useEffect(() => {
     if (mine && !asked) keys.current?.focus({ preventScroll: true })
   }, [mine, asked])
-  const has = useRef(mine)
-  has.current = mine
+  // Also before the first picture: opening the browser takes it over.
+  const has = useRef(false)
+  has.current = control === 'user'
   useEffect(() => () => {
     if (has.current) void store.controlBrowser(id, false)
   }, [store, id])

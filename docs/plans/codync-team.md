@@ -47,7 +47,16 @@ from an already connected phone. Neither person grants access to their personal 
 
 - What is shared? Start with one project per team. Every accepted member can read its full shared history, disclosed before inviting. Separate sensitive work into another project boundary.
 - Who can approve? Start with one owner. Add delegated reviewers only if waiting for that person becomes a recurring problem.
-- How should team seats be counted? Keep service billing separate from provider invoices. Never borrow personal subscriptions.
+- Should a team be able to run its own Codync control plane for free? This is an option,
+  separate from bringing a sandbox. A self-hosted team would operate identity, upgrades,
+  backups and recovery. Decide supported versions, support scope and notification delivery
+  before offering it. Require identical isolation and revocation checks in either deployment.
+- If Codync operates the control plane, count accepted members or monthly active people?
+  Measure both during the pilot without billing. Exclude invitations, bots and duplicate
+  devices. Keep provider invoices separate. Never borrow personal subscriptions.
+- Is a read-only guest needed? First measure how often reviewers need one result without
+  the whole history. A shared conversation can expose prior tool output. Prefer a scoped,
+  reviewed snapshot before adding per-conversation roles.
 - How long should records last? Try 30 days for security events in a pilot. Decide shared content retention, export and deletion rules before inviting real users.
 
 ## Not doing
@@ -77,6 +86,9 @@ Everything below is proposed.
    recipient, project and role, expiring after 24 hours. Store a digest of the random token.
    Show only the inviter, scope and expiration before acceptance. Verify the signed-in account
    and consume atomically. Reject replay, expiry, revoked invites and mismatched accounts.
+   List pending invitations separately. Resending invalidates the previous link atomically.
+   A recipient creating an account must return to the same invitation and confirm its scope.
+   A copied project link never grants access.
 3. Jo joins, asks Patch to fix a double checkout and sees the task appear in Studio.
    Lin can open that same task from a phone. Show author, bot, current state, last update and
    who stopped or answered it. A comment is distinct from a task. Quote a message to clarify it.
@@ -104,6 +116,17 @@ ID proves nothing.
 
 ## Enforcement and isolation
 
+Keep a single membership list for the pilot. Show each person's role, access to history
+and ability to run tasks alongside the bound sandbox. An owner can inspect the same
+effective permissions the host checks. A member may direct the shared bot within the
+project but cannot replace its runner, change credentials or enable tools. Otherwise a
+routine task could change the authority of every subsequent task.
+
+Treat each control-plane installation as a separate identity domain. Include its identity
+in the grant audience, local cache keys and sandbox registration. Switching servers requires
+fresh authentication. Matching emails and project IDs do not transfer grants. If the
+configured server is unreachable, never route the request to a different installation.
+
 Cloud owns membership, invitations and a monotonically increasing membership version.
 A team gateway authenticates each request and subscription. Expose only project-scoped endpoints.
 Never return the host's normal roster, pairing secret or unrestricted relay connection.
@@ -125,8 +148,7 @@ administrators, who may see workloads. Never use a shared personal host as a fal
 Issue a short lease for one task and generation. Validate the authenticated tenant on every
 lookup, including object keys and callback deduplication. Rotate the generation on replacement.
 Reject old callbacks and stop the runner on lease expiry. On provider quota exhaustion, pause
-and show the owner how to restore capacity. Never charge a different account. Track seats by
-accepted account, with invitations excluded and multiple devices counted once. Report runtime
+and show the owner how to restore capacity. Never charge a different account. Report runtime
 as an estimate only. The provider's invoice is authoritative.
 
 Use a dedicated disposable VM with an isolated checkout per task. A worktree alone cannot
@@ -173,6 +195,9 @@ categories only. Update the manual and site examples when the feature ships.
 
 | Exercise | Required evidence |
 |---|---|
+| Resend an invite, then open both links | Only the new link works. A copied project URL gives a nonmember no access. |
+| Present an otherwise valid grant from another installation | No access, cached history or automatic registration, even for identical account and project IDs. |
+| Remove a member and invite them back | Retain project outputs and original attribution. Require a new grant. Old subscriptions and approval cards stay invalid. |
 | Bind the same runner to two teams with identical project names | Refuse the second binding. Reject foreign object IDs, cache reads and callbacks without disclosing existence. |
 | Disconnect, exhaust quota or replace the sandbox during execution | No personal fallback or publication. Lease expires, stale results fail and teardown is recorded or flagged for the owner. |
 | Invite two accounts with the same display name | Wrong account, expired link and repeat acceptance fail. Only the intended account joins. |

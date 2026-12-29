@@ -261,6 +261,9 @@ fn linking_moves_one_script_and_keeps_access_and_history_across_restart() {
     let file = project.0.join(".codync/workflows").join(format!("{id}.js"));
     let data = fs::read(&local).unwrap();
     super::location::transfer(&db, &id, 2, Some(&root)).unwrap();
+    let shown = db.with_immediate(|tx| super::location::describe(tx, &id)).unwrap();
+    let expected = PathBuf::from(&root).join(".codync").join("workflows").join(format!("{id}.js"));
+    assert_eq!(shown["file"].as_str(), expected.to_str());
     assert_eq!(store::load(&db, &id).unwrap().unwrap().0["enabled"], false);
     assert_eq!(fs::read(&file).unwrap(), data);
     assert!(!local.exists());

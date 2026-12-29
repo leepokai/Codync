@@ -1,12 +1,12 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, appPage, attach, openPage } from './sandbox.ts'
+import { api, appPage, attach, openInstalled, openPage } from './sandbox.ts'
 
 type Skill = { source: string; installedId: string; name: string }
 type Connector = { id: string; registryName: string | null }
 const githubConnector = 'io.github.github/github-mcp-server'
 
 async function removeFromInstalled(page: Page, name: string) {
-  await appPage(page).locator('.market-installed').click()
+  await openInstalled(page)
   const remove = page.locator('.market-remove').and(page.getByLabel(`Remove ${name}`, { exact: true }))
   await remove.click()
   await page.getByRole('button', { name: 'Remove', exact: true }).click()

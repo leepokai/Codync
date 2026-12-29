@@ -1498,6 +1498,7 @@
   "Invalid workflow token budget": "Limite de jetons du flux de travail non valide",
   "Only script runs accept a token budget": "Seuls les scripts acceptent une limite de jetons",
   "Workflow token budget exhausted": "Limite de jetons du flux de travail atteinte",
+  "Start a new run to retry an optional step": "Lancez une nouvelle exécution pour réessayer une étape facultative",
   "This step is still running": "Cette étape est encore en cours",
   "This script is too long": "Ce script est trop long",
   "This script is nested too deeply": "Ce script a trop de niveaux d’imbrication",

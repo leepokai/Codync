@@ -270,6 +270,10 @@ pub enum Event {
     BrowserStarted,
     BrowserClosed,
     BrowserRefused,
+    BrowserWatched,
+    BrowserTakenOver,
+    BrowserHandedBack,
+    BrowserUserAsked,
     BrowserDataDeleted,
     /// An agent that runs either on its own CLI or on the registry build started for a bot, a one-shot, the model
     /// list or a sign-in (Antigravity: `agy acp` or the `antigravity-acp` build): `agent`, `server`
@@ -902,6 +906,9 @@ pub enum Event {
     GroupRemoteMember,
     /// The turn of a bot of another computer in a group here ended (`chat::rounds::away`): `outcome`.
     GroupRemoteTurn,
+    /// A group another of the user's computers has can be read here, or not any more (`chat::group::across::reading`):
+    /// `outcome`.
+    GroupRemoteRead,
     /// The user turned the sandbox of a bot's commands here off or back on (`remote_work`): `sandbox`, `allBots`.
     RemoteSandboxChanged,
     /// A `remote` tool call mixed up the two computers (`remote_work::home`): `kind`.
@@ -1093,6 +1100,10 @@ impl Event {
             Self::BrowserStarted => "browser_started",
             Self::BrowserClosed => "browser_closed",
             Self::BrowserRefused => "browser_refused",
+            Self::BrowserWatched => "browser_watched",
+            Self::BrowserTakenOver => "browser_taken_over",
+            Self::BrowserHandedBack => "browser_handed_back",
+            Self::BrowserUserAsked => "browser_user_asked",
             Self::BrowserDataDeleted => "browser_data_deleted",
             Self::AgentServerStarted => "agent_server_started",
             Self::MemoryNotice => "memory_notice",
@@ -1376,6 +1387,7 @@ impl Event {
             Self::GroupRemoteTurnServed => "group_remote_turn_served",
             Self::GroupRemoteMember => "group_remote_member",
             Self::GroupRemoteTurn => "group_remote_turn",
+            Self::GroupRemoteRead => "group_remote_read",
             Self::RemoteSandboxChanged => "remote_sandbox_changed",
             Self::RemotePathMixed => "remote_path_mixed",
             Self::RemoteCopyHeld => "remote_copy_held",

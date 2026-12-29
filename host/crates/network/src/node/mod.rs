@@ -7,6 +7,7 @@ mod endpoint;
 mod hello;
 mod inbound;
 mod outbox;
+mod relay;
 
 use crate::guard::Guard;
 use crate::reach::{Held, Reach};
@@ -17,7 +18,7 @@ use crate::wire::{self, ALPN, Agent, CloudMember, Request, Response, Ticket};
 use anyhow::{Context, Result, anyhow, bail};
 use iroh::endpoint::Connection;
 use iroh::protocol::Router;
-use iroh::{Endpoint, EndpointId};
+use iroh::{Endpoint, EndpointId, RelayUrl};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -56,6 +57,8 @@ enum Joiner {
 
 struct Inner {
     endpoint: Endpoint,
+    /// The relay of the user's own this computer uses, and then no other ([`Inner::by_own_relay`]).
+    relay: Option<RelayUrl>,
     dir: PathBuf,
     roster: Mutex<Option<Roster>>,
     agents: Mutex<Vec<(Agent, Reach)>>,
@@ -124,12 +127,20 @@ impl Node {
     pub async fn start(dir: &Path, connector: &Connector) -> Result<(Self, mpsc::Receiver<Message>)> {
         std::fs::create_dir_all(dir)?;
         let key = endpoint::load_key(dir)?;
+        let mut roster = Roster::load(dir)?;
+        // Removals from before the owner settled them.
+        if let Some(roster) = roster.as_mut()
+            && roster.settle_removed(&key)
+        {
+            roster.save(dir)?;
+        }
         let endpoint = endpoint::bind(dir, key, connector).await?;
         let (tx, rx) = mpsc::channel(INBOX_SIZE);
         let inner = Arc::new(Inner {
             endpoint: endpoint.clone(),
+            relay: relay::own_relay(connector)?,
             dir: dir.to_path_buf(),
-            roster: Mutex::new(Roster::load(dir)?),
+            roster: Mutex::new(roster),
             agents: Mutex::default(),
             run: wire::random_hex(8),
             offers: AtomicU64::new(0),
@@ -228,9 +239,16 @@ impl Node {
         }
         let ticket = Ticket::decode(ticket)?;
         let request = Request::Join { network: ticket.network, secret: ticket.secret, name: check_name(name)? };
-        let conn = conns::dial(&self.inner.endpoint, ticket.addr)
-            .await
-            .context("the inviting computer didn't answer; is it on?")?;
+        let at_a_relay = ticket.addr.relay_urls().next().is_some();
+        let addr = self.inner.by_own_relay(ticket.addr);
+        // It can't connect here itself, as a member would: it doesn't know this computer yet.
+        let no_answer = if at_a_relay && addr.relay_urls().next().is_none() {
+            "the inviting computer uses another relay and didn't answer directly; join with the relay it uses, \
+             or from the same network or VPN"
+        } else {
+            "the inviting computer didn't answer; is it on?"
+        };
+        let conn = conns::dial(&self.inner.endpoint, addr).await.context(no_answer)?;
         let answer = conns::ask(&conn, &request).await;
         conn.close(0u32.into(), b"done");
         match answer? {
@@ -630,6 +648,9 @@ fn remember<T>(list: &mut VecDeque<T>, item: T, max: usize) {
     }
     list.push_back(item);
 }
+
+#[cfg(test)]
+mod start_tests;
 
 #[cfg(test)]
 mod name_tests {

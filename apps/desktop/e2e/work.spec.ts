@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { isCut } from '../src/renderer/lib/cut-text.ts'
 import { expectCenteredRecords } from './centered-records.ts'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, claudeStatusline, jsonLines, keepPrefs, NO_STAND_INS, openDetails, openPage, sandbox, shoot, shownTalks, taskRow, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
+import { api, attach, claudeStatusline, jsonLines, keepPrefs, NO_STAND_INS, openDetails, openPage, sandbox, shoot, shownTalks, standInAgent, taskRow, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
 
 /** Why the background-work specs skip themselves on Windows. */
 const NO_BACKGROUND_SESSIONS = "Windows has no sessions to tell what a thread left running in the background (host/src/agent/bot/background_work.rs)."
@@ -1010,19 +1010,12 @@ test("grouped by bot, the threads without a bot are one No bot group, whose + st
   // It picks a grouping in the list's menu, which the sandbox keeps after the run.
   const restorePrefs = await keepPrefs(page, ['threadsGroup'])
   try {
-    await openPage(page, 'Threads')
-    await page.locator('.sidebar-header').getByRole('button', { name: 'New thread', exact: true }).click()
-    const start = page.locator('.new-thread')
-    const bots = start.locator('.thread-option[title="Choose a bot"]')
-    if (!(await bots.textContent())?.includes('No bot')) {
-      await bots.click()
-      await page.getByRole('menuitemradio', { name: 'No bot', exact: true }).click()
-    }
+    // Set up the row with a known fixture. An unconfigured new thread can choose a locally installed CLI.
+    const agent = await standInAgent(page, 'devin')
     const title = `No bot e2e ${Date.now()}`
-    await start.getByRole('textbox').fill(title)
-    await start.getByRole('textbox').press('Enter')
-    await expect(page.locator('.thread-chat')).toBeVisible({ timeout: 20_000 })
-
+    await api(page, 'startThread', { text: title, setup: { backend: agent.id, loginProfile: '' } })
+    await openPage(page, 'Threads')
+    const bots = page.locator('.new-thread .thread-option[title="Choose a bot"]')
     await page.locator('.sidebar-header .computer-filter').click()
     const byBot = page.getByRole('menuitemradio', { name: 'Group by bot', exact: true })
     if ((await byBot.getAttribute('aria-checked')) !== 'true') await byBot.click()

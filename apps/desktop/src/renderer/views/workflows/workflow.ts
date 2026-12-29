@@ -103,6 +103,8 @@ export interface RunSummary {
 export interface WorkflowStep {
   phase?: string | null
   agents?: string[]
+  moreStates?: Record<string, number>
+  foldedUnder?: string
   id: string
   nodeId: string
   attempt: number

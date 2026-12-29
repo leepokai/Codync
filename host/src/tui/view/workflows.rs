@@ -386,6 +386,22 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
                 put(buf, r.x + 2, y, r.width.saturating_sub(2), &names, t.secondary.patch(t.panel));
                 y += 1;
             }
+            if let (Some(start), Some(end)) = (step["startedAt"].as_i64(), step["endedAt"].as_i64()) {
+                let elapsed = format!("{}s", end.saturating_sub(start).max(0) / 1000);
+                put(buf, r.x + 2, y, r.width.saturating_sub(2), &elapsed, t.secondary.patch(t.panel));
+                y += 1;
+            }
+            if let Some(counts) = step["moreStates"].as_object() {
+                let open = step["id"].as_str().is_some_and(|id| page.unfolded.contains(id));
+                let toggle = if open { tr("Show less") } else { tr("Show more") };
+                let counts = counts
+                    .iter()
+                    .map(|(state, n)| format!("{n} {}", tr(status_word(state))))
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                put(buf, r.x, y, r.width, &format!("␣ {toggle} · {counts}"), t.secondary.patch(t.panel));
+                y += 1;
+            }
             let output = step["output"].as_str();
             if chosen && page.output {
                 let whole = output.map(Cow::Borrowed).or_else(|| step["error"].as_str().map(tr)).unwrap_or_default();

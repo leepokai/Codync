@@ -344,8 +344,27 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
   }
   const pinned = selected ? isWorkflowPinned(store.computer.id, selected) : false
   const stepMap = latestStepByNode(steps)
+  const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set())
+  const visible = (step: WorkflowStep) => !step.foldedUnder || unfolded.has(step.foldedUnder)
+  const details = (step: WorkflowStep) => {
+    const counts = Object.entries(step.moreStates ?? {}).map(([state, count]) => count + ' ' + tr(runStatusLabel(state)))
+    const open = unfolded.has(step.id)
+    return <>
+      {step.startedAt != null && step.endedAt != null ? <Text tone="secondary">{appFormat.length(Math.max(0, Math.floor((step.endedAt - step.startedAt) / 1000)))}</Text> : null}
+      {counts.length ? <HStack gap={8}>
+        <Button onClick={() => {
+          const next = new Set(unfolded)
+          if (open) next.delete(step.id)
+          else next.add(step.id)
+          setUnfolded(next)
+        }}>{open ? 'Show less' : 'Show more'}</Button>
+        <Text tone="secondary">{counts.join(' · ')}</Text>
+      </HStack> : null}
+    </>
+  }
   if (native) {
     const observed = liveRun?.id === selected ? liveRun : null
+    const issued = observed?.steps.filter(visible) ?? []
     return (
       <div className="workflow-observation" ref={page}>
         <VStack gap={12}>
@@ -353,11 +372,12 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
           <Text tone="secondary">{tr('Read only')}</Text>
           {notice ? <Text>{tr(notice)}</Text> : null}
           {observed ? <Text>{tr(runStatusLabel(observed.status))}</Text> : null}
-          {observed?.steps.map((step, index) => (
+          {issued.map((step, index) => (
             <VStack key={step.id} gap={4}>
               {/* eslint-disable-next-line interface/text -- phase title from the workflow author */}
-              {step.phase && step.phase !== observed.steps[index - 1]?.phase ? <Text weight="semibold">{step.phase}</Text> : null}
+              {step.phase && step.phase !== issued[index - 1]?.phase ? <Text weight="semibold">{step.phase}</Text> : null}
               <Text>{stepTitle(step, tr)}</Text>
+              {details(step)}
               <Text tone="secondary">{step.agents?.join(' → ')} · {tr(runStatusLabel(step.status))}</Text>
             </VStack>
           ))}
@@ -365,7 +385,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       </div>
     )
   }
-  const calls = steps.filter((step) => step.nodeId.startsWith('call-') && !shown.nodes.some((node) => node.id === step.nodeId))
+  const calls = steps.filter((step) => visible(step) && step.nodeId.startsWith('call-') && !shown.nodes.some((node) => node.id === step.nodeId))
 
   return (
     <div className="workflows-page" ref={page}>
@@ -457,6 +477,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
               {step.phase && step.phase !== calls[index - 1]?.phase ? <Text weight="semibold">{step.phase}</Text> : null}
               <Text>{stepTitle(step, tr)}</Text>
               {step.agents?.length ? <Text tone="secondary">{step.agents.join(' → ')}</Text> : null}
+              {details(step)}
               {step.kind === 'agent' ? <StepActivity key={step.id} step={step} /> : null}
               {step.status === 'approval' ? (
                 <HStack gap={8}>

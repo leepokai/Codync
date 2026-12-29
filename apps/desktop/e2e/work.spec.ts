@@ -1010,6 +1010,10 @@ test("grouped by bot, the threads without a bot are one No bot group, whose + st
   // It picks a grouping in the list's menu, which the sandbox keeps after the run.
   const restorePrefs = await keepPrefs(page, ['threadsGroup'])
   try {
+    // Pick a scripted agent before opening the form on a fresh sandbox.
+    if (process.platform !== 'win32') {
+      await api(page, 'startThread', { text: `Grouping setup ${Date.now()}`, setup: { backend: 'devin', loginProfile: '' } })
+    }
     await openPage(page, 'Threads')
     await page.locator('.sidebar-header').getByRole('button', { name: 'New thread', exact: true }).click()
     const start = page.locator('.new-thread')

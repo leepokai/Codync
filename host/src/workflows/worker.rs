@@ -70,7 +70,7 @@ fn fingerprint(cfg: &BotConfig) -> Result<String> {
     Ok(crate::chat::files::digest_hex(&Sha256::digest(serde_json::to_vec(&value)?)))
 }
 
-fn file(store: &Store, id: &str) -> Result<String> {
+pub(super) fn file(store: &Store, id: &str) -> Result<String> {
     store.with_immediate(|tx| {
         let location = super::definitions::location::describe(tx, id)?;
         Ok(location["file"].as_str().context("missing workflow file")?.to_owned())

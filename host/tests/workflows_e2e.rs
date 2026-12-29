@@ -1000,3 +1000,82 @@ return await agent("Check", {options});"#
         );
     }
 }
+
+#[tokio::test]
+async fn a_completed_workflow_returns_after_restart_through_the_starting_chats_fork_once() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    let bot = host
+        .call(
+            "createBot",
+            json!({"name":"Origin","backend":"custom",
+        "command":common::fixture_command("relay_agent.py","reader"),"connectors":[],"notify":false}),
+        )
+        .await;
+    let home = bot["bot"]["id"].as_str().unwrap();
+    let script = r#"export const meta = {name:"Report"}
+return args.answer;"#;
+    let made = host.call("createWorkflow", json!({"title":"Report","script":script})).await;
+    let id = &made["workflow"]["id"];
+    let started = host
+        .call(
+            "startWorkflowRun",
+            json!({"id":id,"requestId":"done","home":home,"args":{"answer":"final-only","private":"never-share"}}),
+        )
+        .await;
+    let run = started["run"]["id"].as_str().unwrap();
+    let done = wait_done(&host, run).await;
+    assert_eq!(done["run"]["output"], "final-only");
+    host.restart(|dir| {
+        // A client cannot choose a destination. Recreate the instant after
+        // a chat-launched run settled but before the next delivery sweep.
+        let db = rusqlite::Connection::open(dir.join("codync.db")).unwrap();
+        db.execute("INSERT INTO workflow_returns(run_id,home,title) VALUES(?1,?2,'Report')", [run, home]).unwrap();
+    })
+    .await;
+    common::eventually("the side session reads only the result", Duration::from_secs(20), async || {
+        host.log(home, "reader.jsonl").iter().any(|line| {
+            let prompt = line.to_string();
+            prompt.contains("final-only") && !prompt.contains("never-share")
+        })
+    })
+    .await;
+    let record = format!("workflow-{run}");
+    let count = |host: &common::host::Host| {
+        let db = rusqlite::Connection::open_with_flags(
+            host.home.join("codync.db"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        db.query_row("SELECT count(*) FROM records WHERE home=?1 AND id=?2", [home, record.as_str()], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap()
+    };
+    common::eventually("one record reaches home", Duration::from_secs(20), async || count(&host) == 1).await;
+    host.restart(|_| {}).await;
+    assert_eq!(count(&host), 1);
+}
+
+#[tokio::test]
+async fn a_drawable_script_returns_the_named_answer_even_when_another_agent_finishes_last() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let first = host.fixture_bot("First", "relay_agent.py", "first").await;
+    let last = host.fixture_bot("Last", "relay_agent.py", "last").await;
+    let script = format!(
+        r#"export const meta = {{name:"Choose"}}
+const answer = await agent("first", {{bot:"{first}",required:true}});
+await agent(answer, {{bot:"{last}",required:true}});
+return answer;"#
+    );
+    let made = host.call("createWorkflow", json!({"title":"Choose","script":script})).await;
+    let started = host.call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"choose"})).await;
+    let done = wait_done(&host, started["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["exec"], "graph", "{done}");
+    assert_eq!(done["run"]["output"], "first answered", "{done}");
+}

@@ -185,7 +185,7 @@ codync-network send terminal@desk hello          # delivered to terminal@desk
 codync-network send terminal@desk --notice "tests are green"
 codync-network promote laptop                    # the owner makes laptop an admin
 codync-network remove laptop [--cascade]         # out for good (--cascade: and whom it admitted)
-codync-network recover '<code>'                  # on another computer: it becomes the owner
+codync-network recover                           # on another computer: asks for the code; it becomes the owner
 codync-network rules deny '*@laptop' reviewer    # laptop's agents can't write to reviewer here
 codync-network rules allow lead@laptop reviewer --first   # except lead (the first match decides)
 codync-network rules ask '*@cloud' terminal      # cloud's letters to this terminal print as (ask); to a session agent
@@ -193,6 +193,9 @@ codync-network rules ask '*@cloud' terminal      # cloud's letters to this termi
 codync-network rules                             # the rules, numbered
 codync-network rules remove 2                    # take out rule 2
 ```
+
+`recover` also reads the code from a pipe; on a terminal the code shows as you type it. In the terminal the node itself
+runs in (the only place for commands on Windows), type `recover <code>` on one line.
 
 To put a Claude Code session or a Codex thread on the network, run this in it (or have the agent run it):
 

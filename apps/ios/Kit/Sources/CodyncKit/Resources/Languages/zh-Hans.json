@@ -1502,6 +1502,7 @@
   "Too many steps at once": "同时运行的步骤太多",
   "The pipeline didn't get a list": "这个 pipeline 没有得到列表",
   "Too many stages": "阶段太多",
+  "This script didn't repeat itself": "脚本重新执行时请求的步骤与原记录不符",
   "This workflow's script didn't finish": "这个工作流的脚本没有运行完",
   "This workflow's script returned a value that is too deep": "这个工作流的脚本返回的值嵌套太深",
   "This step has no webhook": "这个步骤没有 webhook",

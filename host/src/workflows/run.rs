@@ -1225,6 +1225,7 @@ pub fn retry_one(hub: &Hub, step_id: &str) -> Result<Value> {
     }
     if super::script_run::is_script_run(&hub.store, &run_id) {
         drop(gate);
+        hub.workflows.children.forget(&run_id);
         return retry_script(hub, &row, &run_id, step_id);
     }
     let now = now_ms();

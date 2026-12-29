@@ -1502,6 +1502,7 @@
   "Too many steps at once": "Zu viele Schritte gleichzeitig",
   "The pipeline didn't get a list": "Die pipeline hat keine Liste erhalten",
   "Too many stages": "Zu viele Phasen",
+  "This script didn't repeat itself": "Das Skript hat bei der Wiederholung andere Schritte angefordert",
   "This workflow's script didn't finish": "Das Skript dieses Workflows wurde nicht fertig",
   "This workflow's script returned a value that is too deep": "Das Skript dieses Workflows hat einen zu tief verschachtelten Wert zurückgegeben",
   "This step has no webhook": "Dieser Schritt hat keinen Webhook",

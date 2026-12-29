@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,10 +89,8 @@ enum class Edge { Top, Bottom }
         LocalGlassOverPage.current -> 0.9f to 0.65f
         else -> 0.85f to 0.45f
     }
-    val wash: DrawScope.() -> Unit = {
-        val colors = listOf(ground.copy(alpha = atBar), ground.copy(alpha = atEnd))
-        drawRect(Brush.verticalGradient(if (top) colors else colors.reversed()))
-    }
+    val colors by rememberUpdatedState(listOf(ground.copy(alpha = atBar), ground.copy(alpha = atEnd)))
+    val wash: DrawScope.() -> Unit = { drawRect(Brush.verticalGradient(if (top) colors else colors.reversed())) }
     Box(modifier.fillMaxWidth().height(height)
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
@@ -142,13 +141,15 @@ enum class GlassStyle { Regular, Clear, Menu }
  * `pressed` swells it the way `.glassEffect(.regular.interactive())` does.
  * With [LocalLightGlass] it is a nearly solid surface with the same edge and shadow.
  * Keeps the taps beside its buttons off what lies behind it ([keepsTaps]).
+ * What it draws reads its colors as state: the backdrop library doesn't draw again for a new lambda alone, so with nothing
+ * recorded behind it (a menu in a sheet) the glass kept the old theme's color.
  */
 @Composable fun Modifier.glass(shape: RoundedRectangularShape = Capsule(), style: GlassStyle = GlassStyle.Regular,
     tint: Color = Color.Unspecified, pressed: Boolean = false, shadow: Boolean = true): Modifier {
     val backdrop = LocalBackdrop.current
-    val dark = LocalDark.current
+    val dark by rememberUpdatedState(LocalDark.current)
     val light = LocalLightGlass.current
-    val surface = when {
+    val surface by rememberUpdatedState(when {
         tint.isSpecified -> tint
         style == GlassStyle.Clear -> if (dark) Color(0x33000000) else Color(0x33FFFFFF)
         // In a sheet no stage is recorded behind a menu, so nothing blurs the text under it: it is covered instead.
@@ -158,7 +159,7 @@ enum class GlassStyle { Regular, Clear, Menu }
         LocalGlassOverPage.current -> Palette.glass.copy(alpha = .93f)
         dark -> Color(0xA8222222)
         else -> Color(0xC2FFFFFF)
-    }
+    })
     val blurRadius = if (style == GlassStyle.Menu) 22.dp else 4.dp
     val swell by animateFloatAsState(if (pressed) 1.06f else 1f, Motion.layout(), label = "Glass press")
     return graphicsLayer { scaleX = swell; scaleY = swell }.drawBackdrop(
@@ -184,8 +185,9 @@ enum class GlassStyle { Regular, Clear, Menu }
 @Composable fun Modifier.frost(radius: Dp, tint: Color): Modifier {
     if (LocalLightGlass.current) return drawBehind { drawRect(tint) }
     val backdrop = LocalBackdrop.current
+    val wash by rememberUpdatedState(tint)
     return drawPlainBackdrop(backdrop, shape = { RoundedRectangle(0.dp) }, effects = { blur(radius.toPx()) },
-        onDrawSurface = { drawRect(tint) })
+        onDrawSurface = { drawRect(wash) })
 }
 
 /** Tracks a press for glass that swells under the finger. */

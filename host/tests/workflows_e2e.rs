@@ -206,6 +206,16 @@ async fn a_step_asked_again_tells_the_next_agent_the_step_the_reply_and_what_was
         return;
     }
     let host = common::host::Host::start().await;
+    // Observe the terminal transitions in the isolated test store, including any
+    // briefly visible draft that a concurrent script replay could otherwise consume.
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE observed_answers(answer TEXT);
+         CREATE TRIGGER observe_answers AFTER UPDATE OF status ON workflow_steps
+         WHEN NEW.status = 'done' AND NEW.schema_json IS NOT NULL
+         BEGIN INSERT INTO observed_answers VALUES(NEW.output); END;",
+    )
+    .unwrap();
     let agent = |name: &str| common::fixture_command("relay_agent.py", name);
     let bot = json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [],
         "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}]});
@@ -230,6 +240,8 @@ async fn a_step_asked_again_tells_the_next_agent_the_step_the_reply_and_what_was
     })
     .await;
     assert_eq!((&detail["run"]["status"], &detail["run"]["output"]), (&json!("done"), &json!("found 3")), "{detail}");
+    let answers: i64 = db.query_row("SELECT COUNT(*) FROM observed_answers", [], |r| r.get(0)).unwrap();
+    assert_eq!(answers, 1, "only the corrected answer settles the step");
     let log = host.log(&bot, "standin.jsonl");
     let prompt = log.iter().find(|r| r["method"] == "session/prompt").expect("the next agent got a prompt");
     let text = prompt["params"]["prompt"][0]["text"].as_str().expect("text is a string");
@@ -364,4 +376,97 @@ async fn a_bots_migrated_canvas_runs_after_restart_and_stays_private() {
     std::fs::write(&path, b"{}").unwrap();
     let failure = host.refused("startWorkflowRun", json!({"id":id,"requestId":"tampered"})).await;
     assert!(failure.contains("edited somewhere else"), "{failure}");
+}
+
+#[tokio::test]
+async fn parallel_approvals_preserve_settlement_order_across_restarts() {
+    for restart in [false, true] {
+        let mut host = common::host::Host::start().await;
+        let script = r#"export const meta = { name: "Approvals" }
+const order = [];
+await parallel([
+  async () => { await approval("A"); order.push("A") },
+  async () => { await approval("B"); order.push("B") }
+]);
+await approval(order.join(""));
+return order.join("");"#;
+        let created = host.call("createWorkflow", json!({"title":"Approvals","script":script})).await;
+        let run = host.call("startWorkflowRun", json!({"id":created["workflow"]["id"],"requestId":"reverse"})).await;
+        let id = run["run"]["id"].as_str().expect("run");
+        for index in [2, 1, 3] {
+            let waiting = wait_status(&host, id, "approval").await;
+            let steps = waiting["run"]["steps"].as_array().unwrap();
+            let step =
+                steps.iter().find(|s| s["nodeId"] == format!("call-{index}")).unwrap_or_else(|| panic!("{waiting}"));
+            assert_eq!(step["status"], "approval", "{waiting}");
+            host.call("decideWorkflowStep", json!({"stepId":step["id"],"approved":true})).await;
+            if restart && index != 3 {
+                host.restart(|_| {}).await;
+            }
+        }
+        let done = wait_done(&host, id).await;
+        assert_eq!(done["run"]["output"], "BA", "{done}");
+        assert_eq!(done["run"]["steps"].as_array().unwrap().len(), 3, "{done}");
+    }
+}
+
+#[tokio::test]
+async fn retrying_an_earlier_approval_keeps_the_later_answer_after_restart() {
+    let mut host = common::host::Host::start().await;
+    let script = r#"export const meta = { name: "Retry" }
+phase("Ask");
+await approval("First");
+await approval("Second");
+return "complete";"#;
+    let made = host.call("createWorkflow", json!({"title":"Retry","script":script})).await;
+    let run = host.call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"first"})).await;
+    let id = run["run"]["id"].as_str().unwrap();
+    let mut first = Value::Null;
+    for prompt in ["First", "Second"] {
+        let waiting = wait_status(&host, id, "approval").await;
+        let step = waiting["run"]["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["input"] == prompt)
+            .unwrap_or_else(|| panic!("{waiting}"));
+        if prompt == "First" {
+            first = step["id"].clone();
+        }
+        host.call("decideWorkflowStep", json!({"stepId":step["id"],"approved":true})).await;
+    }
+    wait_done(&host, id).await;
+    host.call("retryWorkflowStep", json!({"stepId":first})).await;
+    host.restart(|_| {}).await;
+    let waiting = wait_status(&host, id, "approval").await;
+    let retry = waiting["run"]["steps"].as_array().unwrap().iter().find(|s| s["status"] == "approval").unwrap();
+    assert_eq!(retry["input"], "First");
+    host.call("decideWorkflowStep", json!({"stepId":retry["id"],"approved":true})).await;
+    let done = wait_done(&host, id).await;
+    assert_eq!(done["run"]["output"], "complete");
+    assert_eq!(done["run"]["steps"].as_array().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_failed_chat_output_still_fails_after_a_later_approval() {
+    let host = common::host::Host::start().await;
+    let bot = json!({"name":"Gone","backend":"custom","command":common::fixture_command("relay_agent.py","gone"),
+        "connectors":[],"notify":false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let script = r#"export const meta = { name: "Output" }
+await approval("First");
+await output({ target:"chat", bot:"BOT", text:"message" });
+await approval("Last");
+return "complete";"#;
+    let made = host.call("createWorkflow", json!({"title":"Output","script":script.replace("BOT",&bot)})).await;
+    let run = host.call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"first"})).await;
+    let id = run["run"]["id"].as_str().unwrap();
+    host.call("deleteBot", json!({"botId":bot})).await;
+    for prompt in ["First", "Last"] {
+        let waiting = wait_status(&host, id, "approval").await;
+        let step = waiting["run"]["steps"].as_array().unwrap().iter().find(|s| s["input"] == prompt).unwrap();
+        host.call("decideWorkflowStep", json!({"stepId":step["id"],"approved":true})).await;
+    }
+    let failed = wait_status(&host, id, "failed").await;
+    assert_eq!(failed["run"]["error"], "Choose a bot for this step");
 }

@@ -22,7 +22,10 @@ The implementation spec is [the design](../design/workflows.md). A script the ca
 
 ## What a run does
 
-Dynamic script runs may overlap. Each uses its own snapshot, arguments, approvals and timers. A graph has at most one open run. Starting another returns `A run is already in progress`. A manual run of a graph that has steps and no trigger starts from the steps with no incoming line. A blank canvas, a script, or a schedule or webhook without a trigger returns `Add a trigger first`.
+Manual and bot-initiated dynamic script runs may overlap. Schedules skip and webhooks return busy while any run is open. Each uses its own snapshot, arguments, approvals and timers. A graph has at most one open run. Starting another returns `A run is already in progress`. A manual run of a graph that has steps and no trigger starts from the steps with no incoming line. A blank canvas, a script, or a schedule or webhook without a trigger returns `Add a trigger first`.
+
+A timer callback that throws or rejects fails its run. When the script returns, its remaining timers are skipped.
+A failed optional call resolves to `null`. Start a new run to try that call again, because later steps may have used that value.
 
 A manual run is allowed while the workflow is paused. A schedule or webhook does not start a paused workflow. Pausing does not cancel the run that is already going, and it does not bump the graph revision.
 
@@ -36,7 +39,7 @@ The local user can inspect a script without saving or evaluating it. `previewWor
 
 `workflowModelNames` reads this computer's mapping of opus, sonnet, haiku and fable. `setWorkflowModelNames` replaces local overrides with `modelNames`, keyed by those names, each with a harness id and optional model and effort. Omitted keys return to Claude Code. The file never receives a login or command.
 
-For `agent(prompt)` with no bot, the local user chooses a starter with `setWorkflowStarter` (`id`, `baseRevision`, `starter`). The binding checks the workflow revision, file location and starter settings before a manual, scheduled or webhook run. A bot-created workflow only accepts its own bot. A removed login profile blocks the step. When Claude is known to be signed out, a Claude model hint uses the starter's chain. A specific harness still requires its login. One-off sessions only use installed candidates, including on fallback. A run keeps the local mappings it started with. A missing starter or changed permissions stop dispatch. Each invocation gets a private actor and session with the starter's folder, sandbox, connectors and fallback chain. The worker receives no Codync profile, memory or chat history. Its temporary actor is removed when the step ends.
+For `agent(prompt)` with no bot, the local user chooses a starter with `setWorkflowStarter` (`id`, `baseRevision`, `starter`). The binding checks the workflow revision, file location and starter settings before a manual, scheduled or webhook run. A bot-created workflow only accepts its own bot. A removed login profile blocks the step. When Claude is known to be signed out, a Claude model hint uses the starter's chain. A specific harness still requires its login. One-off sessions only use installed candidates, including on fallback. A run keeps the local mappings it started with. A missing starter or changed permissions block dispatch and stop active workers on the next one-second sweep. The script editor requires a named bot until it can bind a starter. Each invocation gets a private actor and session with the starter's folder, sandbox, enabled connectors (including Composio) and fallback chain. The worker receives no Codync profile, memory or chat history. Its temporary actor is removed when the step ends.
 
 Preview and binding accept local `overrides.workflow` and `overrides.steps` (by unique literal label). A step choice takes precedence over a workflow choice, then the script and computer mappings, then the starter. Named bots keep their own chain. With missing or duplicate labels, review the choices before applying a step exception. No override is written into the script.
 

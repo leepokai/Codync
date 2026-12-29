@@ -13,7 +13,7 @@ struct BrowserStrip: View {
                 Label((tab.site ?? L10n.tr("Browser")) + (tab.asks ? " · " + L10n.tr("Needs you") : ""), systemImage: "globe")
                     .font(.footnote).lineLimit(1)
             }
-            .sheet(isPresented: $watching) { BrowserView(botId: botId, client: client).id(botId) }
+            .codyncSheet(isPresented: $watching) { BrowserView(botId: botId, client: client).id(botId) }
         }
     }
 }
@@ -62,7 +62,8 @@ private struct BrowserView: View {
     private var mine: Bool { frame?.control == "user" && !failed && !busy }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            ModalHeader("Browser")
             VStack(spacing: Space.s12) {
                 Text(frame?.url ?? "").font(.caption).lineLimit(2)
                 if failed {
@@ -80,7 +81,7 @@ private struct BrowserView: View {
                                 }
                             })
                         } }
-                } else { ProgressView() }
+                } else { Spinner() }
                 if mine {
                     if let dialog = frame?.dialog { Text(dialog.text).lineLimit(4) }
                     HStack {
@@ -102,8 +103,7 @@ private struct BrowserView: View {
                     request("browserStop", Request(botId: botId))
                 }.disabled(busy)
             }
-            .padding().navigationTitle(L10n.tr("Browser")).navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button(L10n.tr("Close")) { dismiss() } }
+            .padding()
         }
         .onChange(of: mine) { text = "" }
         .task(id: generation) { await watch() }

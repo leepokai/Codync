@@ -43,10 +43,12 @@ pub(super) fn site(browser: &Value, id: &str) -> Option<String> {
     let tab = browser["open"].as_array()?.iter().find(|tab| tab["botId"] == id)?;
     let mut label = tr("Browser").into_owned();
     if let Some(site) = tab["site"].as_str() {
-        label.push_str(&format!(" · {site}"));
+        label.push_str(" · ");
+        label.push_str(site);
     }
     if tab["asks"] == true {
-        label.push_str(&format!(" · {}", tr("Needs you")));
+        label.push_str(" · ");
+        label.push_str(&tr("Needs you"));
     }
     Some(label)
 }

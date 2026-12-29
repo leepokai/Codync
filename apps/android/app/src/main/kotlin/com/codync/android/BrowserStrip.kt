@@ -16,8 +16,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -35,7 +33,7 @@ import kotlinx.serialization.json.*
         Text((tab.site ?: tr("Browser")) + if (tab.asks) " · " + tr("Needs you") else "",
             Modifier.plainButton { watching = true }.padding(Space.s8), style = Type.caption, maxLines = 1)
     }
-    if (watching) Dialog({ watching = false }, DialogProperties(usePlatformDefaultWidth = false)) {
+    CodyncSheet(watching, { watching = false }) {
         val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
         if (lifecycle.isAtLeast(Lifecycle.State.RESUMED)) {
             key(botId) { BrowserView(botId, store) { watching = false } }
@@ -89,10 +87,8 @@ private fun JsonObject.word(name: String) = get(name)?.jsonPrimitive?.contentOrN
     }
     Column(Modifier.fillMaxSize().background(Palette.background).safeDrawingPadding().imePadding().padding(Space.s12),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s8)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(frame?.word("url") ?: tr("Browser"), Modifier.weight(1f), maxLines = 2)
-            LinkButton("Close", action = close)
-        }
+        ModalHeader("Browser")
+        frame?.word("url")?.let { Text(it, maxLines = 2) }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             if (failed) SecondaryButton("Try again") { failed = false; frame = null; attempt++ }
             else image?.let { picture ->

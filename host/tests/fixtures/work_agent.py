@@ -720,6 +720,8 @@ def answer(text, session):
         # What the user chose on a card it put up for what it was asked.
         return "The user chose " + words_of(text)[-1]
     if note(text, "task_reports") is not None:
+        if any(r.attrs.get("title", "").startswith("Review approval ") for r in find(text, "task_report")):
+            ask_permission(session, "PERMISSION", [])
         return relayed(text)
     if has(text, "thread_message"):
         return heard_sibling(text)

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import type { BrowserState } from '../src/shared/models.ts'
 import { api, attach, openDetails, openPage, rosterRow, workBot } from './sandbox.ts'
 
 // docs/plans/bot-browser.md: a bot's Browser switch is off until the user turns it on; the first one on has the
@@ -6,6 +7,7 @@ import { api, attach, openDetails, openPage, rosterRow, workBot } from './sandbo
 test('the Browser switch turns on, says why the download failed and offers to try again', async () => {
   const { browser, page } = await attach()
   const name = `Browser e2e ${Date.now()}`
+  test.skip((await api<{ browser: BrowserState }>(page, 'hello', {})).browser.setup.state === 'ready', 'This sandbox was given the browser.')
   let botId: string | undefined
   try {
     botId = (await workBot(page, name)).id

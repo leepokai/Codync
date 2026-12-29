@@ -8,6 +8,7 @@ use crate::remote_work::Served;
 use crate::remote_work::copy::Does;
 use crate::remote_work::grants::{ANY_BOT, Changed, Grant, Sandbox};
 use crate::remote_work::home::Mixed;
+use crate::store::EntryKind;
 use serde_json::json;
 use std::time::Duration;
 
@@ -106,6 +107,8 @@ pub enum GroupTurned {
     Limited,
     Refused,
     Stopped,
+    /// What came of it once this computer no longer waited.
+    Late,
 }
 
 pub fn group_remote_turn(hub: &Hub, outcome: GroupTurned) {
@@ -117,6 +120,7 @@ pub fn group_remote_turn(hub: &Hub, outcome: GroupTurned) {
         GroupTurned::Limited => "limited",
         GroupTurned::Refused => "refused",
         GroupTurned::Stopped => "stopped",
+        GroupTurned::Late => "late",
     };
     let p = json!({"outcome": outcome});
     capture(hub, Event::GroupRemoteTurn, p.as_object().cloned().unwrap_or_default());
@@ -189,6 +193,28 @@ pub fn group_remote_read(hub: &Hub, outcome: GroupRead) {
     };
     let p = json!({"outcome": outcome});
     capture(hub, Event::GroupRemoteRead, p.as_object().cloned().unwrap_or_default());
+}
+
+/// What became of a message written here for a group another of the user's computers has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupPost {
+    Delivered,
+    /// Its computer is away: it waits.
+    Queued,
+    /// The user took it back before it went.
+    Deleted,
+    Refused,
+}
+
+pub fn group_remote_post(hub: &Hub, by: EntryKind, outcome: GroupPost) {
+    let outcome = match outcome {
+        GroupPost::Delivered => "delivered",
+        GroupPost::Queued => "queued",
+        GroupPost::Deleted => "deleted",
+        GroupPost::Refused => "refused",
+    };
+    let p = json!({"from": if by == EntryKind::User { "user" } else { "bot" }, "outcome": outcome});
+    capture(hub, Event::GroupRemotePost, p.as_object().cloned().unwrap_or_default());
 }
 
 #[cfg(test)]

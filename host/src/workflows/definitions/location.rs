@@ -61,7 +61,7 @@ pub(crate) fn describe(tx: &Transaction<'_>, id: &str) -> Result<Value> {
         return Ok(json!({"file":format!("workflows/{file}")}));
     };
     Ok(json!({"project": Path::new(&root).file_name().and_then(|s|s.to_str()),
-        "file":Path::new(&root).join(".codync/workflows").join(file)}))
+        "file":Path::new(&root).join(".codync").join("workflows").join(file)}))
 }
 
 // Intent survives a rollback of the pointer, even if the old file was already removed.

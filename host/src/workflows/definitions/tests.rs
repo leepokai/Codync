@@ -617,3 +617,21 @@ fn a_checkout_needs_its_own_review_even_when_both_sources_have_the_same_name() {
     assert!(store::load(&db, id).is_err());
     assert!(store::list_owned(&db, "dev").unwrap().is_empty());
 }
+
+#[test]
+fn an_unassigned_agent_can_be_saved_and_reopened_but_cannot_run() {
+    use crate::workflows::script;
+    let home = Home::new();
+    let mut graph = script::tests::canvas("t>a a>o");
+    graph.nodes[1].fields.insert("botId".into(), serde_json::json!(""));
+    let db = home.open();
+    let id = store::create(&db, "Draft", Some(graph.clone()), None, None).unwrap();
+    store::save(&db, &id, 1, &graph).unwrap();
+    drop(db);
+    let (saved, restored) = store::load(&home.open(), &id).unwrap().unwrap();
+    assert_eq!(restored, graph);
+    let source = saved["script"].as_str().unwrap();
+    script::prepare(source, &graph, "", &|_| panic!("empty bot lookup")).unwrap();
+    assert!(script::agent_ids(source).is_err());
+    assert!(script::requests(source).unwrap()[0].check().is_err());
+}

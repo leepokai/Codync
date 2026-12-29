@@ -46,7 +46,7 @@ pub use settle::{Handing, forget, stop, submit};
 #[cfg(all(test, unix))]
 pub use tests::on_users_words;
 #[cfg(test)]
-pub use tests::{put_asked, turn_for_test};
+pub use tests::{background_for_test, put_asked, turn_for_test};
 pub use turn::{Ready, ended, lost_session, nth, own_turn, ready, rested, started, summarized, taken_over};
 pub use watch::{Speaks, acted, flag, is_watched, speaking, watchdog};
 

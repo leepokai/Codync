@@ -57,7 +57,7 @@ The owner asks the member's computer (`group_join`), which puts an Allow card in
 2. Instead of a fork here, the owner calls `group_turn` with **data, not a prompt**: the group's name, who takes part, up to 24 of the newest messages with what they quote (a bot's from before this round cut at 2,000 bytes, 64 KiB in all, the oldest dropped first), which of them it is to answer (always among them, however much was said since), whether others answer at the same time, and the level the round is held to.
 3. The member's computer checks the caller and the permission, builds the prompt itself, and asks its bot on a page of its own between that bot and the group, as it does for a question from another computer. So work handed out, further questions, cards and restarts behave as they do there. Its own chat never leaves the computer: only the answer does.
 4. The owner waits with `group_wait`, which answers as soon as there is news: working and on what, waiting for an approval, or the end. The answer goes into the transcript as the member's. A Stop in the group goes there too (`group_stop`).
-5. When the answer is "under way" (the bot handed out work), the owner ends that turn with what was said so far. The result comes later as a message of the bot's ([writing](#writing-from-a-members-computer); not before [part 5](#limits-of-part-3)).
+5. When the bot hands out work, the owner keeps the turn open and shows which computer it is waiting for. It asks with the same turn id until the result arrives or the turn stops. Only the final answer goes into the group.
 
 While such a bot is in a group, the owner's own bots there work at the level this computer's access rules give the other computer (Auto unless a rule says else), as they do when that bot writes to them directly: they read its words.
 
@@ -137,7 +137,7 @@ The code is `host/src/chat/group/across/members.rs` (who they are, joining, leav
 
 - **With *Reach from anywhere* off on the group's computer**, or its own relay in use, the bots of other computers stay in the group but get no turn, and the group says why at each.
 - **With it off on the member's computer**, the same: its bot stays in the group, let in or still asked for, and gets no turn until that switch is on again.
-- **What a bot says after its turn ended is lost**: the result of work it handed out, and an answer after its computer was away for over 2 minutes.
+- **An answer after the computer was away for over 2 minutes is lost.** The group shows that the turn failed.
 - **A computer that is away as its bot is taken out, or as the group is deleted, isn't told again.** Its row of the group stays until the user deletes it there.
 - **A bot renamed on its computer keeps its old name in the group** until its computer is asked again: when the group is renamed, or a turn is refused.
 - **Once a bot is taken out, the access rule for its computer no longer holds the owner's bots that read what it said.** Its messages keep the level its computer gave them.

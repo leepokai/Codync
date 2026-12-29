@@ -38,11 +38,8 @@ enum Stands {
         activity: String,
         needs_you: bool,
     },
-    /// Only work the bot handed out is left: what it said so far is its answer, and the rest a later message.
-    UnderWay {
-        text: Option<String>,
-        level: Access,
-    },
+    /// The member still owes the group its result. Keep asking under this same turn id.
+    UnderWay,
     Ended {
         how: How,
         text: Option<String>,
@@ -206,7 +203,9 @@ impl Asked<'_> {
                         cut(&activity)
                     };
                 }),
-                Stands::UnderWay { text, level } => return Ok((How::Answered, text.unwrap_or_default(), level)),
+                Stands::UnderWay => self.shows(|r| {
+                    r.activity = format!("Waiting for work on {}", self.member.computer);
+                }),
                 Stands::Ended { how, text, level } => return Ok((how, text.unwrap_or_default(), level)),
             }
             if now == seen {

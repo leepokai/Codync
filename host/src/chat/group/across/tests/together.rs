@@ -164,6 +164,30 @@ async fn a_bot_of_another_computer_answers_in_the_group_once_it_was_allowed_ther
 }
 
 #[tokio::test]
+async fn a_remote_members_background_result_reaches_the_group_once() {
+    let two = Two::allowed().await;
+    two.says("@Reviewer check the build");
+    let turn = two.turn().await;
+    let finish = rounds::background_for_test(&two.desk, &turn);
+    until("the owner heard the work started", || {
+        two.desk.store.question(&turn.id).unwrap()?.under_way.filter(|progress| progress.told)
+    })
+    .await;
+    until("background work shown", || {
+        let rt = two.laptop.runtime(&crate::chat::group::chats::id(&two.group, REVIEWER));
+        (rt.activity.contains("desk") || rt.status == BotStatus::Idle).then_some(())
+    })
+    .await;
+    assert_eq!(two.laptop.group_runtime(&two.cfg()).status, BotStatus::Working);
+    finish("The build passed.");
+    assert_eq!(two.shows("The build passed.").await["author"], REVIEWER);
+    two.settles().await;
+    let history = two.laptop.store.history(&two.group, i64::MAX, 20).unwrap();
+    assert_eq!(history.iter().filter(|e| e.data["text"] == "The build passed.").count(), 1);
+    two.ends().await;
+}
+
+#[tokio::test]
 async fn it_reads_what_it_is_asked_however_much_was_said_since() {
     let two = Two::allowed().await;
     let lane = Lane::main(&two.group);

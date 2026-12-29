@@ -81,6 +81,20 @@ pub fn turn_for_test(hub: &Arc<Hub>, asked: bool) -> String {
     page
 }
 
+/// Run a member's turn that starts a task, then let the test send its report later.
+pub fn background_for_test(hub: &Arc<Hub>, question: &Question) -> impl FnOnce(&str) + use<> {
+    let talk = Talk { hub: hub.clone(), page: question.page.clone(), beside: Mutex::default() };
+    let (side, turn) = talk.begins(&talk.page);
+    let id = question.id.clone();
+    talk.works(&side, "build", Some(&id), None);
+    talk.ends(&side, &turn, Ok(Some("Checking the build.")), false);
+    move |result| {
+        talk.works(&side, "build", Some(&id), Some(Ok(result)));
+        talk.reports(&side, &talk.page, "build");
+        talk.runs(&talk.page, Ok(Some(result)));
+    }
+}
+
 /// What carries a question to another computer.
 fn letter() -> Letter {
     Letter { signed: "asker".into(), session: None, until: i64::MAX, level: Access::Allow }

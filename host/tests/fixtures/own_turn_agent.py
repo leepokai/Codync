@@ -2,6 +2,7 @@
 Codync's Claude Code adapter to a client that asks (`_meta.codync.ownTurns`), without one; `qwen` as Qwen Code;
 `opencode` as OpenCode, whose whole goal is one turn and which only a `session/close` stops between prompts; `kilo` as
 Kilo, which says nothing of them; `dsh` as DeepSeek Harness, which only says that it took a goal on, in each prompt.
+Any other argument only makes the command one of its own, as the desktop's fallback spec does.
 
 After each prompt it answers, it waits for the file `wake` in its folder, which holds what the turn says (`pass` ends a
 `(pass)`; `slow` says nothing until the host cancels it; `limit` edits a file and fails out of usage; `ask` asks for a
@@ -21,8 +22,8 @@ import time
 write_lock = threading.Lock()
 cancelled = threading.Event()
 answers = queue.Queue()
-speaks = sys.argv[1] if len(sys.argv) > 1 else "codync"
 NAMES = {"qwen": "qwen-code", "opencode": "OpenCode", "kilo": "Kilo", "dsh": "deepseek-harness-acp"}
+speaks = next((name for name in sys.argv[1:] if name in NAMES), "codync")
 ARMED = {"goal": {"phase": "active", "roundsStarted": 0}, "activation": "armed"}
 turns = itertools.count(1)
 LIMIT = {"code": -32603, "message": "You've hit your weekly limit", "data": {"errorKind": "rate_limit"}}

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { renameSync, writeFileSync } from 'node:fs'
+import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { agent as relayAgent } from './fallback-bot.ts'
 import { fixtureCommand } from './fixture-command.ts'
@@ -15,6 +15,9 @@ function wake(bot: Bot, said: string) {
   writeFileSync(join(bot.cwd, 'waking'), said)
   renameSync(join(bot.cwd, 'waking'), join(bot.cwd, 'wake'))
 }
+
+/** How many turns the agent began by itself. */
+const begun = (bot: Bot) => readFileSync(join(bot.cwd, 'calls.jsonl'), 'utf8').split('"began"').length - 1
 
 const status = async (page: Page, id: string) => (await api<{ bot: Bot }>(page, 'updateBot', { id })).bot.status
 
@@ -57,6 +60,119 @@ test('a turn the agent begins by itself shows in the chat, holds a new message, 
 
     await typeMessage(page, 'and now?')
     await expect(replies.filter({ hasText: 'Started.' })).toHaveCount(3)
+  } finally {
+    if (botId) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})
+
+// Each way an agent tells of the turns it goes on with towards a goal (own_turn_agent.py); Kilo tells nothing.
+for (const tells of ['codync', 'qwen', 'opencode', 'kilo']) {
+  test(`what an agent goes on with by itself asks on a card, shows as working and stops for good: ${tells}`, async () => {
+    const { browser, page } = await attach()
+    const name = `Goal e2e ${tells} ${Date.now()}`
+    let botId: string | undefined
+    try {
+      const { bot } = await api<{ bot: Bot }>(page, 'createBot', {
+        name, backend: 'custom', command: `${fixtureCommand(agent)} ${tells}`, connectors: [], skills: [], notify: false, mode: 'ask',
+      })
+      botId = bot.id
+      const row = rosterRow(page, name)
+      await row.click()
+      const replies = page.locator('.transcript .message.agent')
+      const stop = page.locator('.composer').getByRole('button', { name: 'Stop', exact: true })
+
+      await typeMessage(page, 'go')
+      await expect(replies.filter({ hasText: 'Started.' })).toHaveCount(1)
+      await expect.poll(() => status(page, bot.id)).toBe('idle')
+      wake(bot, 'ask')
+      const card = page.locator('.permission-card')
+      await expect(card).toContainText('echo step')
+      await expect(row).toContainText('Needs approval')
+      await test.info().attach('its card waits', { body: await page.screenshot(), contentType: 'image/png' })
+      await card.getByRole('button', { name: 'Allow', exact: true }).click()
+      // Kilo doesn't tell that its turn ended: its reply shows once it was quiet for 15 s.
+      await expect(replies.filter({ hasText: 'Answered: yes' })).toBeVisible({ timeout: 30_000 })
+
+      await typeMessage(page, 'go on')
+      await expect(replies.filter({ hasText: 'Started.' })).toHaveCount(2)
+      await expect.poll(() => status(page, bot.id)).toBe('idle')
+      const before = begun(bot)
+      wake(bot, 'goal')
+      await expect.poll(() => begun(bot)).toBeGreaterThan(before + 3)
+      expect(await status(page, bot.id)).toBe('working')
+      await expect(stop).toBeVisible()
+      await test.info().attach('it goes on by itself', { body: await page.screenshot(), contentType: 'image/png' })
+      await stop.click()
+      await expect.poll(() => status(page, bot.id)).toBe('idle')
+      await expect(stop).toHaveCount(0)
+      const stopped = begun(bot)
+      await test.info().attach('stopped', { body: await page.screenshot(), contentType: 'image/png' })
+
+      await typeMessage(page, 'still there?')
+      await expect(replies.filter({ hasText: 'Started.' })).toHaveCount(3)
+      await expect.poll(() => status(page, bot.id)).toBe('idle')
+      expect(begun(bot)).toBe(stopped)
+    } finally {
+      if (botId) {
+        await api(page, 'stop', { botId }).catch(() => {})
+        await api(page, 'deleteBot', { botId }).catch(() => {})
+      }
+      await browser.close()
+    }
+  })
+}
+
+// An agent that only says it took a goal on thinks in silence before its next round.
+test('an agent that thinks before it goes on reads as working, and Stop ends it', async () => {
+  const { browser, page } = await attach()
+  const name = `Goal e2e silent ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const { bot } = await api<{ bot: Bot }>(page, 'createBot', {
+      name, backend: 'custom', command: `${fixtureCommand(agent)} dsh`, connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    await rosterRow(page, name).click()
+    const stop = page.locator('.composer').getByRole('button', { name: 'Stop', exact: true })
+    await typeMessage(page, 'go on until it is done')
+    await expect(page.locator('.transcript .message.agent').filter({ hasText: 'Started.' })).toHaveCount(1)
+    await expect.poll(() => status(page, bot.id)).toBe('working')
+    await expect(stop).toBeVisible()
+    await test.info().attach('it thinks', { body: await page.screenshot(), contentType: 'image/png' })
+    await stop.click()
+    await expect.poll(() => status(page, bot.id)).toBe('idle')
+    await expect(stop).toHaveCount(0)
+  } finally {
+    if (botId) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})
+
+test('a refused card ends the turn of an agent that says nothing more', async () => {
+  const { browser, page } = await attach()
+  const name = `Goal e2e refused ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const { bot } = await api<{ bot: Bot }>(page, 'createBot', {
+      name, backend: 'custom', command: `${fixtureCommand(agent)} kilo`, connectors: [], skills: [], notify: false, mode: 'ask',
+    })
+    botId = bot.id
+    await rosterRow(page, name).click()
+    await typeMessage(page, 'go')
+    await expect(page.locator('.transcript .message.agent').filter({ hasText: 'Started.' })).toHaveCount(1)
+    await expect.poll(() => status(page, bot.id)).toBe('idle')
+    wake(bot, 'ask first')
+    await page.locator('.permission-card').getByRole('button', { name: 'Deny' }).click()
+    await expect(page.locator('.request-line').last()).toContainText('Denied')
+    await expect.poll(() => status(page, bot.id), { timeout: 30_000 }).toBe('idle')
+    await test.info().attach('refused', { body: await page.screenshot(), contentType: 'image/png' })
   } finally {
     if (botId) {
       await api(page, 'stop', { botId }).catch(() => {})

@@ -750,8 +750,8 @@ pub struct Placed {
 pub fn placed(hub: &Hub, asks: &[Ask<'_>]) -> Vec<Placed> {
     let Some(ask) = asks.first() else { return Vec::new() };
     // The user follows a group in the group: another computer's has a row here for it.
-    if let (Back::Group { row }, Side::Bot(bot)) = (&ask.back, ask.to) {
-        let mut to = json!({"id": ask.page, "name": bot.name});
+    if let (Back::Group { row, after }, Side::Bot(bot)) = (&ask.back, ask.to) {
+        let mut to = json!({"id": ask.page, "name": bot.name, "after": after});
         marked(&mut to, Some(&bot.id), None);
         return vec![Placed { home: row.clone(), opens_turn: true, to }];
     }
@@ -852,8 +852,9 @@ pub fn talks(hub: &Hub, me: &BotConfig) -> Vec<Talk> {
 /// The conversations of `me` that `at` is the [`address`] of, whatever order it names several sides in.
 pub fn at_address(hub: &Hub, me: &BotConfig, at: &str) -> Vec<BotConfig> {
     if let Some(group) = at.strip_prefix("group:") {
-        let group = get(&hub.store, group).filter(|group| is_group(group) && group.members.contains(&me.id));
-        return group.into_iter().collect();
+        // Another computer's group too, which that one looks up.
+        let row = hub.store.bot(group).ok().flatten().filter(|row| !row.deleted).map(|row| row.config);
+        return row.into_iter().filter(|group| is_group(group) && group.members.contains(&me.id)).collect();
     }
     let mut named: Vec<&str> = at.split(',').map(str::trim).collect();
     named.sort_unstable();

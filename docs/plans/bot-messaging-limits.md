@@ -52,7 +52,7 @@ mailbox](thread-lifecycle-and-mailbox.md#routine-runs-and-other-bots-requests), 
 | Requests per sender | 16 when on (off by default) | `limits.waitingRequests`, `rounds::ask` | local requests waiting to start |
 | Requests host-wide | none (64 until 2026-12-05) | | |
 | Handoffs in a chain | no limit (counted) | `Requests::next_hop`, `work::next_hop` | rounds of the sender's reply turns (below); with the brake on, a round without the user pauses past 90% usage (decision 3) |
-| To another computer | slot during sending only | `remote::message` | the receiving bot's **Limit conversation rounds**, when on; the other computer allows a burst of 5 per pair, then 1 every 2 min, and refuses duplicates |
+| To another computer | slot during sending only | `remote::message` | the receiving bot's **Limit conversation rounds**, when on; the other computer allows a burst of 5 per pair, then 1 every 2 min, refuses duplicates, and puts off what comes past 100 per computer, then 1 every 15 s |
 | To a coding agent's session | slot released at once | `remote::to_mailbox` | a session may never answer |
 | Cloud assistant | 16 running per asker | `assistant::MAX_RUNNING` | |
 | Recipient's work | `maxThreads` (1–99, Unlimited by default) seats for tasks | `dispatch::seats_left` | tasks only: a request is answered in the two bots' conversation and takes no seat |

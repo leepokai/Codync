@@ -62,6 +62,8 @@ const LOCAL_ONLY: &[&str] = &[
     "routineCall",
     "workflowCall",
     "workflowProjects",
+    "workflowSettings",
+    "setWorkflowStepsAtOnce",
     "moveWorkflowFile",
     "previewWorkflowFile",
     "approveWorkflowFile",

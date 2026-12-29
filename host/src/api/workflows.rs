@@ -30,6 +30,9 @@ pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<Contr
 
 fn dispatch(hub: &Arc<Hub>, method: &str, b: Value) -> Result<ControlFlow<Value, Value>> {
     let answer = match method {
+        "workflowModelNames" => crate::workflows::executor::model_names(hub, None)?,
+        "setWorkflowModelNames" => crate::workflows::executor::model_names(hub, Some(&b["modelNames"]))?,
+        "previewWorkflowExecution" => crate::workflows::executor::plan(hub, &b)?,
         "workflowSettings" => crate::workflows::slots::settings(hub, None)?,
         "setWorkflowStepsAtOnce" => crate::workflows::slots::settings(hub, Some(&b["stepsAtOnce"]))?,
         "workflowProjects" => crate::workflows::definitions::location::choices(&hub.store)?,

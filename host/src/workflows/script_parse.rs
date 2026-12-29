@@ -1,6 +1,7 @@
 //! Parse a workflow script with boa and decide whether it is still a canvas.
 
 use super::draw::{self, Step};
+use crate::workflows::executor::Request;
 use crate::workflows::graph::{BotState, Problem};
 use crate::workflows::limits::{MAX_DESCRIPTION, MAX_PHASE_TITLE, MAX_SCRIPT_CHARS, MAX_TITLE, SCRIPT_PARSE_DEPTH};
 use anyhow::{Result, bail};
@@ -32,8 +33,7 @@ pub enum Kind {
 pub struct Checked {
     pub meta: Meta,
     pub kind: Kind,
-    /// Bot ids named by `agent()`. An empty id is a call whose bot is not a string literal.
-    pub agents: Vec<String>,
+    pub agents: Vec<Request>,
 }
 
 const PARAMS: [&str; 8] = ["agent", "parallel", "pipeline", "phase", "log", "args", "approval", "output"];
@@ -94,6 +94,17 @@ pub fn phases_of(script: &str) -> Vec<String> {
 }
 
 pub fn check(script: &str, bots: &impl Fn(&str) -> BotState) -> Result<Checked> {
+    let checked = inspect(script)?;
+    for request in &checked.agents {
+        let Some(bot) = request.bot.as_deref() else { bail!("use agent(prompt, {{ bot, required: true }})") };
+        if !bot.is_empty() && !matches!(bots(bot), BotState::Ok) {
+            bail!("Choose a bot for this step");
+        }
+    }
+    Ok(checked)
+}
+
+pub(super) fn inspect(script: &str) -> Result<Checked> {
     if script.chars().count() > MAX_SCRIPT_CHARS {
         bail!("This script is too long");
     }
@@ -106,16 +117,7 @@ pub fn check(script: &str, bots: &impl Fn(&str) -> BotState) -> Result<Checked> 
         .stack_size(8 * 1024 * 1024)
         .spawn(move || parse_checked(&owned))
         .map_err(|_| anyhow::anyhow!("This script couldn't be read"))?;
-    let checked = match built.join() {
-        Ok(result) => result?,
-        Err(_) => bail!("This script is nested too deeply"),
-    };
-    for bot in &checked.agents {
-        if !bot.is_empty() && !matches!(bots(bot), BotState::Ok) {
-            bail!("Choose a bot for this step");
-        }
-    }
-    Ok(checked)
+    built.join().map_err(|_| anyhow::anyhow!("This script is nested too deeply"))?
 }
 
 fn parse_checked(script: &str) -> Result<Checked> {
@@ -229,7 +231,7 @@ fn unavailable(name: &str) -> anyhow::Error {
 struct Forbid<'a> {
     interner: &'a Interner,
     declared: HashSet<String>,
-    agents: Vec<(String, Option<Value>)>,
+    agents: Vec<(Request, Option<Value>)>,
     /// How many calls it makes of what the host provides.
     calls: usize,
 }
@@ -511,10 +513,12 @@ impl Forbid<'_> {
                 self.calls += 1;
             }
             if name == "agent" {
-                let [_, options] = call.args() else { bail!("use agent(prompt, {{ bot, required: true }})") };
-                let bot = agent_bot(options, self.interner)?;
-                let schema = object_schema(options, self.interner);
-                self.agents.push((bot, schema));
+                let agent = match call.args() {
+                    [_] => (Request::default(), None),
+                    [_, options] => (agent_request(options, self.interner)?, object_schema(options, self.interner)),
+                    _ => bail!("use agent(prompt, options)"),
+                };
+                self.agents.push(agent);
             }
             if name == "workflow" || name == "budget" {
                 return Err(unavailable(&name));
@@ -696,18 +700,35 @@ fn node_comments(src: &str) -> Vec<String> {
 }
 
 pub(super) fn agent_bot(options: &Expression, interner: &Interner) -> Result<String> {
-    let Expression::ObjectLiteral(object) = options else { bail!("use agent(prompt, {{ bot, required: true }})") };
-    let mut bot = None;
+    agent_request(options, interner)?.bot.ok_or_else(|| anyhow::anyhow!("a canvas step needs a bot"))
+}
+
+fn agent_request(options: &Expression, interner: &Interner) -> Result<Request> {
+    let Expression::ObjectLiteral(object) = options else { bail!("use literal workflow options") };
+    let mut request = Request::default();
+    let mut seen = HashSet::new();
     for property in object.properties() {
         let PropertyDefinition::Property(key, value) = property else { bail!("use literal workflow options") };
-        match key_text(key, interner) {
-            Some("bot") if bot.is_none() => bot = Some(expect_string(value, interner)?),
-            Some("required") if matches!(literal_json(value, interner), Some(Value::Bool(_))) => {}
-            Some("label" | "schema" | "phase") => {}
+        let Some(key) = key_text(key, interner).filter(|k| seen.insert(*k)) else { bail!("ambiguous workflow option") };
+        let text =
+            || string_lit(value, interner).ok_or_else(|| anyhow::anyhow!("use a literal workflow agent setting"));
+        match key {
+            "bot" => request.bot = Some(text()?),
+            "model" => request.model = Some(text()?),
+            "effort" => request.effort = Some(text()?),
+            "harness" => {
+                request.harness = Some(serde_json::from_value(
+                    literal_json(value, interner).ok_or_else(|| anyhow::anyhow!("use a literal harness"))?,
+                )?);
+            }
+            "label" => request.label = string_lit(value, interner),
+            "required" if matches!(literal_json(value, interner), Some(Value::Bool(_))) => {}
+            "schema" | "phase" => {}
             _ => bail!("unsupported workflow option"),
         }
     }
-    bot.ok_or_else(|| anyhow::anyhow!("use agent(prompt, {{ bot, required: true }})"))
+    request.check_draft()?;
+    Ok(request)
 }
 
 fn object_schema(expr: &Expression, interner: &Interner) -> Option<Value> {

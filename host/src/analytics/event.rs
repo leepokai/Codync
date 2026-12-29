@@ -381,6 +381,8 @@ pub enum Event {
     WorkflowStepRan,
     /// Computer-wide workflow agent limit: saved, invalid or failed.
     WorkflowLimitChanged,
+    /// Local model name changes and workflow preflight outcomes.
+    WorkflowModelsChecked,
     /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
     /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
     WorkflowScriptSaveFailed,
@@ -902,6 +904,9 @@ pub enum Event {
     /// A group another of the user's computers has can be read here, or not any more (`chat::group::across::reading`):
     /// `outcome`.
     GroupRemoteRead,
+    /// The user or a bot here wrote in a group another of the user's computers has (`chat::group::across::writing`):
+    /// `from`, `outcome`.
+    GroupRemotePost,
     /// The user turned the sandbox of a bot's commands here off or back on (`remote_work`): `sandbox`, `allBots`.
     RemoteSandboxChanged,
     /// A `remote` tool call mixed up the two computers (`remote_work::home`): `kind`.
@@ -1139,6 +1144,7 @@ impl Event {
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowReplayed => "workflow_replayed",
             Self::WorkflowStepRan => "workflow_step_ran",
+            Self::WorkflowModelsChecked => "workflow_models_checked",
             Self::WorkflowLimitChanged => "workflow_limit_changed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::WorkflowFileMoved => "workflow_file_moved",
@@ -1375,6 +1381,7 @@ impl Event {
             Self::GroupRemoteMember => "group_remote_member",
             Self::GroupRemoteTurn => "group_remote_turn",
             Self::GroupRemoteRead => "group_remote_read",
+            Self::GroupRemotePost => "group_remote_post",
             Self::RemoteSandboxChanged => "remote_sandbox_changed",
             Self::RemotePathMixed => "remote_path_mixed",
             Self::RemoteCopyHeld => "remote_copy_held",

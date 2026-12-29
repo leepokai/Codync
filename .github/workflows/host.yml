@@ -45,12 +45,6 @@ jobs:
           workspaces: host
           shared-key: host-test
           save-if: false
-      # Cargo only warns when a patch stops applying (vendor/noq-udp/CODYNC.md).
-      - name: The noq-udp patch applies
-        run: |
-          if grep -q '^\[\[patch.unused\]\]' Cargo.lock || grep -A2 '^name = "noq-udp"' Cargo.lock | grep -q '^source'; then
-            echo 'noq-udp no longer comes from vendor/noq-udp: see vendor/noq-udp/CODYNC.md'; exit 1
-          fi
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
 

@@ -26,16 +26,11 @@ pub(in crate::tui) fn open<'a>(browser: &'a Value, id: &str) -> Option<&'a Value
     browser["open"].as_array()?.iter().find(|open| open["botId"] == id)
 }
 
-/// The user has the browser of chat `id`.
-pub(in crate::tui) fn yours(browser: &Value, id: &str) -> bool {
-    open(browser, id).is_some_and(|open| open["control"] == "user")
-}
-
 /// The site an open one is on, and whether the user has it or is asked for.
 pub(in crate::tui) fn place(open: &Value) -> String {
     let site = open["site"].as_str().map_or_else(|| tr("Blank page").into_owned(), str::to_owned);
     if open["control"] == "user" {
-        format!("{site} · {}", tr("You have it"))
+        format!("{site} · {}", tr("Taken over"))
     } else if open["asks"] == true {
         format!("{site} · {}", tr("Needs you"))
     } else {

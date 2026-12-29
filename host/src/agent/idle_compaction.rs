@@ -1,11 +1,11 @@
 //! *Compact while idle*, per bot: whether Codync compacts an idle chat before its prompt cache goes cold
-//! ([cold rebase](../../../docs/plans/cold-rebase.md#compact-while-idle)), always through the agent's own compact
-//! command (`agent::bot::compaction`), or into a new session with a summary where it has none. On unless the user
-//! turns it off, at the time and from the size recommended for its cache unless they choose their own ([`advice`]).
-//! The agents' self-triggered idle compaction stays off in Codync's launch (Claude Code's in its session
-//! settings, OpenCode's for its process), so no session is compacted twice; what the user set for it in the agent's
-//! own config is the switch's value, and the apps show it as coming from their agent config. Which agents have one and
-//! how it's read and kept off are the agent crate's (`codync_agent::idle_compaction`).
+//! ([idle compaction](../../../docs/features/context-and-memory/agents-own-settings.md)), always through the agent's
+//! own compact command (`agent::bot::compaction`), or into a new session with a summary where it has none. On unless
+//! the user turns it off, at the time and from the size recommended for its cache unless they choose their own
+//! ([`advice`]). The agents' self-triggered idle compaction stays off in Codync's launch (Claude Code's in its session
+//! settings, OpenCode's for its process), so no session is compacted twice; what the user set for it in the agent's own
+//! config is the switch's value, and the apps show it as coming from their agent config. Which agents have one and how
+//! it's read and kept off are the agent crate's (`codync_agent::idle_compaction`).
 
 use crate::agent::bot::KnownCache;
 use crate::hub::Hub;

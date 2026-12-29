@@ -38,7 +38,7 @@ It says how many screens differ (`Desktop screens: 88 changed, 48 the same`) and
 | App | Drawn by | Its screens |
 |---|---|---|
 | Desktop | The real renderer on made-up data, in Playwright's Chromium: the website demo's build (`apps/desktop/vite.demo.config.ts`, `--mode screenshots`), with more to show in `src/renderer/demo/screens.ts` and `screens-chats.ts` | `apps/desktop/e2e/screenshots/screens.ts`, each in both themes |
-| Android | Compose on Robolectric with native graphics, API 36. Each test opens the app on the shared story and draws both themes. | The screen tests under `apps/android/app/src/test/kotlin/com/codync/android/screenshots/`, including widgets |
+| Android | Compose on Robolectric with native graphics, API 37 (Android 17). Each test opens the app on the shared story and draws both themes. | The screen tests under `apps/android/app/src/test/kotlin/com/codync/android/screenshots/`, including widgets |
 | iPhone | The Screenshots scheme drives a debug build in a fresh iOS Simulator. It takes its turn among the Maestro runs ([several runs at once](test-stack/maestro.md#several-runs-at-once)) and removes its simulator after each run. | `apps/ios-screenshots/Screenshots.swift`, including sheet and context menus and long pages in both themes |
 
 The desktop suite leaves out what the system draws (menus, window frames, the tray), the terminal and the remote screen, the page inside an artifact's card and viewer (only Electron serves it, so both stay blank), *What's new* (it plays clips), and the [island](../features/notch-island.md) while it is closed, with no bot at work or saying that a bot is done (gone after 5 s).

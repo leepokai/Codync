@@ -110,8 +110,8 @@ passes `aws_lc_rs::default_provider()` directly to `Endpoint::builder()`, so the
 `X25519MLKEM768` key share and two computers agree on it even when both TLS features are compiled in; without it rustls
 lists ML-KEM last and two rustls peers settled on classical X25519, which a recorder on the path (an iroh relay
 included) could open once quantum computers can. `computers_agree_on_ml_kem` in `node/endpoint.rs` checks the negotiated
-group. ring has no ML-KEM, so the crate's `tls-ring` default stays classical. A newer and an older computer still
-connect, on X25519.
+group. iroh's `tls-ring` has no ML-KEM (its separate `tls-ring-ml-kem`, new in 1.7, adds it, and the crate doesn't turn
+it on), so the crate's default stays classical. A newer and an older computer still connect, on X25519.
 
 iroh stays at 1.7 or later: before that, its UDP layer (`noq-udp`) set the IPv4 source address in a way macOS ignores,
 so a Mac reachable on two IPv4 addresses (Wi-Fi and Ethernet on one network, a VM's gateway) answered a handshake from

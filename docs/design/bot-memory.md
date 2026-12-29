@@ -14,7 +14,7 @@ user edits memory in them again, and what they take out there is forgotten. How 
 Deferred release issues identified on 2026-10-18:
 
 - ~~The Android app's memory screen errors.~~ Ported on 2026-10-31: the same screen as the iPhone's
-  ([the Android plan](../plans/android-app.md#coverage)).
+  ([the Android plan](../plans/android-app/coverage.md)).
 - **Full e2e on Linux and Windows** hasn't run; only macOS has.
 - **Bots inherit the owner's own Claude Code setup** (`~/.claude/CLAUDE.md`, permission mode, claude.ai
   connectors); isolating them waits for the owner's decision ([evaluation](#evaluation)).
@@ -34,7 +34,7 @@ Built differently from the plan below, for now:
   `search_memory` returns a `MEMORY.md` line's source message, and `search_history` reads back from a message id.
 - A memory notice is one line naming the files that changed, never their content: the bot reads them when they
   matter, and after a compaction it names them again (`memory::compacted`).
-- The cache's lifetime is two bounds per session ([live TTL](../plans/cold-rebase.md#live-ttl),
+- The cache's lifetime is two bounds per session ([live TTL](../features/context-and-memory/cache-lifetime.md),
   `codync_mem::cache_ttl`): exact from what Claude Code and GitHub Copilot report of a write (its tokens by TTL, or the
   TTL itself) or Claude's overage state, else Claude Code's own TTL setting, else learned from turns after a pause, else
   what the provider states for the agent and its sign-in (Codex: 30 minutes to a day); unknown otherwise, which never
@@ -441,7 +441,7 @@ doubles the write cost on API billing.
 | Trigger | When | Why |
 |---|---|---|
 | **End of turn** | `used ≥ min(0.75 × size, 200k)` when a turn ends, leaving room for the summary (about 20k tokens) | The cache is hot, so reading the history costs ≈1/10. Nothing stalls mid-task. |
-| **Rebase** | At rest, main lane only, when either has come ([warm patch and rebase](../plans/cold-rebase.md#the-rule)): a warm patch other than memory waits, and the cache is at `warm_for` − 5 min (`warm_for` ≥ 30 min, read at most an hour) or past `cold_after`; or `used` is past the idle size, at the bot's *Idle time* (recommended: that same moment, or, for a shorter cache, as a turn comes back to the chat). Every compaction Codync starts runs it: compact, stop the agent, reopen with the current launch settings; one [beside its work](../features/context-and-memory/compact-beside-work.md) only compacts. | Cheaper than a cold read on return, and it folds the changes in. The size sits above break-even because compaction loses detail. |
+| **Rebase** | At rest, main lane only, when either has come ([the condition](../architecture/agent-prompt-and-cache.md#7-when-the-rebase-runs-one-condition)): a warm patch other than memory waits, and the cache is at `warm_for` − 5 min (`warm_for` ≥ 30 min, read at most an hour) or past `cold_after`; or `used` is past the idle size, at the bot's *Idle time* (recommended: that same moment, or, for a shorter cache, as a turn comes back to the chat). Every compaction Codync starts runs it: compact, stop the agent, reopen with the current launch settings; one [beside its work](../features/context-and-memory/compact-beside-work.md) only compacts. | Cheaper than a cold read on return, and it folds the changes in. The size sits above break-even because compaction loses detail. |
 | **Rollover** | Any of: (1) returning with a cold cache and `used ≥ 100k`; (2) away ≥ 8 hours with ≥ 3 compactions; (3) the loop guard fires | Summaries of summaries drift. A new session starts with a handoff. |
 | **Safety net** | A single turn fills the window | The harness's own auto-compaction |
 
@@ -581,7 +581,7 @@ sessions in the terminal. The switch sits on the memory screen with an info butt
 remember things twice, the two memories can disagree, and forgetting something in Codync doesn't reach Claude
 Code's notes. Codync then shows the folder's `MEMORY.md` read-only, so it isn't unseen. The same switch covers
 Copilot, CodeBuddy, WorkBuddy and (in a bot's own workspace) Qwen Code. With it on, Codync's memory can go off so the harness's is
-the bot's only one: [harness memory](../plans/harness-memory.md).
+the bot's only one: [harness memory](../archive/harness-memory.md).
 
 The adapter passes `claudeCode.options.settings` and `.env` through untouched, so these settings reach the SDK.
 

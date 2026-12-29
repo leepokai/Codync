@@ -23,7 +23,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(StoryRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], instrumentedPackages = ["com.codync.android"])
+@Config(sdk = [37], instrumentedPackages = ["com.codync.android"])
 abstract class Screens {
     @get:Rule val compose = createEmptyComposeRule(ComposeUiTestConfig(Still))
     @get:Rule val test = TestName()

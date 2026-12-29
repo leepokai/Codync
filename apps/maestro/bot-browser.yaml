@@ -23,7 +23,8 @@ tags:
 - extendedWaitUntil:
     visible: "The page in the browser"
     timeout: 20000
-- assertNotVisible: "Take over"
+- assertVisible: "Take over"
+- assertNotVisible: "Hand back"
 - tapOn: "Close"
 - tapOn: "Back"
 - tapOn: "Bots"

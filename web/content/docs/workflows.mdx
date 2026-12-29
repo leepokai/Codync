@@ -122,7 +122,7 @@ If the computer restarts while a script waits for approval, the same request is 
 
 Pause keeps schedules and webhooks from starting a new run. You can still run it yourself. Pausing does not stop the run that is already going.
 
-When you ask a bot to run a workflow in chat, its result comes back to that chat. You get one record for the run. If the file moves or the workflow changes before you approve, ask the bot to run it again so you can review the current version.
+When you ask a bot to run a workflow in chat, its result comes back to that chat. You get one record for the run. If your script returns an agent’s answer, you get that answer even when another step finishes later. If the file moves or the workflow changes before you approve, ask the bot to run it again so you can review the current version.
 
 If you started a run from chat, you can approve or decline a step there or in the run. Answer once. When a step needs permission to use a tool, its request comes to the starting chat too.
 

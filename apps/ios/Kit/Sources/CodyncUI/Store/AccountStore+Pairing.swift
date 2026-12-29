@@ -4,7 +4,7 @@ import os
 
 private let log = Logger(subsystem: "com.pokai.Codync", category: "Account")
 
-/// Pairing with a computer, and bringing one into this account (docs/plans/optional-sign-in.md).
+/// Pairing with a computer, and bringing one into this account (docs/architecture/connections/sign-in-and-pairing.md).
 extension AccountStore {
     /// QR pairing (§4.1). Signed in, with this account's certificate: a computer in another account turns the phone
     /// away, one in none asks its user, who may have it join this account. Signed out: only a computer in no account

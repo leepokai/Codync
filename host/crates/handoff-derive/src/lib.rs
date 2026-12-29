@@ -1,5 +1,5 @@
 //! `#[derive(Handoff)]`: every field of a host actor says what a new host does with it
-//! (docs/plans/host-handoff-state.md#every-field-classified-checked-by-the-compiler):
+//! (docs/architecture/agent-shim/handoff-state.md#every-field-classified-checked-by-the-compiler):
 //!
 //! - `#[handoff(durable)]`: written to the database as it changes, read back by the next host;
 //! - `#[handoff(derived = "how")]`: recomputed, or asked again of its owner, never stored;

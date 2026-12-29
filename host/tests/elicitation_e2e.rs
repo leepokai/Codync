@@ -133,3 +133,21 @@ async fn a_question_no_card_can_answer_never_hangs() {
     assert_eq!(reply(&host, &bot, 3).await["result"], json!({"action": "cancel"}));
     idle(&host, &bot).await;
 }
+
+#[tokio::test]
+async fn a_workflow_question_waits_in_the_named_bots_chat() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = auto_bot(&host).await;
+    let script = r#"export const meta = {name:"Question"}
+return await agent("ASK_CHOICE", {bot:"BOT",required:true});"#
+        .replace("BOT", &bot);
+    let made = host.call("createWorkflow", json!({"title":"Question","script":script})).await;
+    host.call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"choice"})).await;
+    let asked = card(&host, &bot).await;
+    assert!(asked["data"]["workflowStepId"].is_string());
+    host.call("respondDecision", json!({"entryId":asked["id"],"option":"sqlite"})).await;
+    assert_eq!(reply(&host, &bot, 0).await["result"]["content"]["answer"], "sqlite");
+}

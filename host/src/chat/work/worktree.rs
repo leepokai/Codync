@@ -226,7 +226,7 @@ fn slug(title: &str) -> String {
     if slug.is_empty() { "work".to_owned() } else { slug.to_owned() }
 }
 
-/// Only ids the host issued become folder names.
+/// Validate both IDs before using them in any folder name.
 fn folder(bot: &str, task: &str) -> Result<PathBuf> {
     for id in [bot, task] {
         uuid::Uuid::parse_str(id).context("not an id Codync issued")?;

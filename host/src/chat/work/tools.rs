@@ -226,12 +226,13 @@ fn add(hub: &Arc<Hub>, chat: &str, args: &Value) -> Result<Value> {
     let folder = added.as_ref().ok().map(|i| i.folder);
     let place = added.as_ref().ok().and_then(|i| i.place);
     let source = if crate::store::is_group_chat_id(chat) { "group" } else { "bot" };
-    let properties = json!({"outcome": outcome, "after": args["after"].is_string(), "source": source, "folder": folder,
-    "place": place, "worktreeNaming": match args["worktreeName"].as_str() {
+    let naming = match args["worktreeName"].as_str().map(str::trim) {
         Some(name) if super::worktree::valid_name(name) => "proposed",
         Some(_) => "invalid",
         None => "automatic",
-    }});
+    };
+    let properties = json!({"outcome": outcome, "after": args["after"].is_string(), "source": source, "folder": folder,
+        "place": place, "worktreeNaming": naming});
     analytics::capture(hub, Event::WorkAdded, properties.as_object().cloned().unwrap_or_default());
     let Admitted { id, owner, group, title, place_note, .. } = added.map_err(|(_, error)| error)?;
     // The group's Started line comes first: a dispatch that fails at once ends the task, and the room hears that too.

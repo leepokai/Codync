@@ -49,12 +49,12 @@ test('picking Browser or Terminal again opens another tab', async () => {
     const address = panel.getByLabel('Web address')
     await address.focus()
     expect(await address.evaluate((el) => getComputedStyle(el, '::placeholder').maskImage)).toBe('none')
-    await panel.getByLabel('Web address').fill('example.com')
-    await panel.getByLabel('Web address').press('Enter')
+    await address.fill('example.com')
+    await address.press('Enter')
     await tabs.nth(3).click()
-    await expect(panel.getByLabel('Web address')).toHaveValue('')
+    await expect(address).toHaveValue('')
     await tabs.nth(2).click()
-    await expect(panel.getByLabel('Web address')).toHaveValue('https://example.com/')
+    await expect(address).toHaveValue('https://example.com/')
     await expectClearEdges()
     // Closing a terminal's tab ends its shell.
     const [, second] = (await page.evaluate(() => JSON.parse(localStorage.getItem('panelLayout') ?? '[]')) as { tabs: string[] }[])[0]!.tabs

@@ -51,12 +51,12 @@ export const STATE_WORDS: Record<RoundState, string> = {
 
 /** How a capsule shows where its round stands. `page`: the conversation, for a card in it that waits on the user. Each of
  * several says how it stands, so of all of them only what none of them says. */
-export function capsuleState({ state, with: several }: ConversationLink, page: Pick<Bot, 'waiting'> | undefined) {
-  const attention = state === 'waiting' && !!page && page.waiting > 0
+export function capsuleState({ state, work, with: several }: ConversationLink, page: Pick<Bot, 'waiting'> | undefined) {
+  const attention = (state === 'waiting' || !!work) && !!page && page.waiting > 0
   const said = !!several && state !== 'stopped'
   return {
     words: attention ? 'Waiting for you' : state && !said ? STATE_WORDS[state] : null,
-    attention, waiting: state === 'waiting' && !attention && !said, failed: state === 'failed',
+    attention, waiting: state === 'waiting' && !attention && !said, failed: !attention && state === 'failed',
   }
 }
 

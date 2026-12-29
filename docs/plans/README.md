@@ -7,6 +7,12 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 
 <!-- plans: written by node tools/docs-plans.mjs --index -->
 
+### Proposed
+
+| Plan | Updated | When to read it |
+|---|---|---|
+| [Browser sessions across computers](browser-sessions.md) | 2026-12-29 | Read before adding a Browser page that manages bot sessions across computers or sharing a private preview address with a bot. |
+
 <!-- /plans -->
 
 ## Not in the new format yet

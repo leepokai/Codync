@@ -4,8 +4,9 @@
 `skills.json` in the working folder is what `skills/list` answers (an error without it, as a Codex that has none);
 a turn whose text is `change skills` writes `changed.json` over it and says `skills/changed`. A turn whose text has the
 line `approve <word>` (the host wraps a message in tags) starts two calls of one MCP tool, with the words `one` and `two`,
-asks to approve the tool with `<word>`, and ends once answered: allowed, each call first returns its word. Every request,
-and every answer to its own, is logged to `requests.jsonl` there. `codex login status` says signed out.
+asks to approve the tool with `<word>`, and ends once answered: allowed, each call first returns its word. A running
+turn takes the reviewer it is given (`turn/settings/update`). Every request, and every answer to its own, is logged to
+`requests.jsonl` there. `codex login status` says signed out.
 """
 
 import json
@@ -15,6 +16,9 @@ import sys
 
 if "login" in sys.argv[1:]:
     sys.exit(1)
+
+# Windows reads a pipe in its ANSI code page, which turns a `”` of the host's instructions into a lone surrogate.
+sys.stdin.reconfigure(encoding="utf-8")
 
 
 def write(message):
@@ -75,6 +79,8 @@ for raw in sys.stdin:
         write({"id": rid, "result": listed} if listed else {"id": rid, "error": {"code": -32601, "message": "unknown"}})
     elif method == "model/list":
         write({"id": rid, "result": {"data": []}})
+    elif method == "turn/settings/update":
+        write({"id": rid, "result": {"status": "applied"}})
     elif method == "turn/start":
         turn = {"id": "turn-1", "status": "inProgress"}
         write({"id": rid, "result": {"turn": turn}})

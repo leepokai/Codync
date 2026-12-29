@@ -92,7 +92,7 @@ fn wait(before: Option<Rest>, login: &str, reason: Reason, now: i64, resets_at: 
     // An hour after its last rest ended, a failure starts the backoff over.
     let failures = before.filter(|r| now - r.until < BACKOFF[3]).map_or(0, |r| r.failures) + 1;
     let wait = match reason {
-        Reason::ModelMissing | Reason::ModeMissing => return None,
+        Reason::ModelMissing | Reason::OptionRefused | Reason::ModeMissing => return None,
         Reason::UsageLimit => resets_at.filter(|t| *t > now).map_or(UNKNOWN_RESET, |t| t - now),
         Reason::OutOfCredits => OUT_OF_CREDITS,
         Reason::SignedOut if codync_agent::backends::harness(login::backend_of(login)).is_some() => SIGNED_OUT,

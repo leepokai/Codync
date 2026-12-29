@@ -1,7 +1,7 @@
 //! Another computer's group as this one shows it: its owner has what is said there, and tells it for as long as a bot of
 //! this computer takes part ([`super::telling`]). It is kept in memory alone, and only while the owner can be reached.
 
-use super::telling::{HERE, ROW, is_said};
+use super::telling::{HERE, MOST, ROW, is_said};
 use super::{Op, ask, remove, rows};
 use crate::LockExt;
 use crate::analytics::{self, GroupRead};
@@ -274,6 +274,14 @@ pub fn since(hub: &Hub, since: i64) -> Vec<Entry> {
     messages.filter(|e| e.rev > since).cloned().collect()
 }
 
+/// Whether place `seq` in the group with row `id` is before the oldest message kept: a new app, which reads on from the
+/// first entry it has, gets it with that page.
+pub fn is_older(hub: &Hub, id: &str, seq: i64) -> bool {
+    let all = hub.groups_elsewhere.0.locked();
+    let oldest = all.get(id).and_then(|group| group.messages.keys().next());
+    oldest.is_some_and(|oldest| seq < *oldest)
+}
+
 /// Puts how `cfg`, a group of another computer, stands into its row `v`.
 // interface-text-ok: a line the apps translate, and the user's names
 pub fn show(hub: &Hub, cfg: &BotConfig, v: &mut Value) {
@@ -309,11 +317,14 @@ pub fn show(hub: &Hub, cfg: &BotConfig, v: &mut Value) {
 /// own between them.
 pub async fn history(hub: &Hub, cfg: &BotConfig, before: i64, limit: i64) -> Result<Vec<Value>> {
     let owner = cfg.owned_by.as_ref().context("that group is this computer's own")?;
+    let limit = limit.min(MOST);
     // The first of the owner's places that is not before it.
     let at = before.checked_add(PLACES - 1).map(|before| before / PLACES);
     let messages = look(hub, cfg, owner, json!({"before": at, "limit": limit})).await?;
-    let from = messages.first().map_or(i64::MIN, |e| e.seq);
-    let own = hub.store.history(&cfg.id, i64::MAX, limit)?;
+    // Fewer than asked for: the group begins there, and this computer's first lines with it.
+    let is_full = i64::try_from(messages.len())? >= limit;
+    let from = messages.first().filter(|_| is_full).map_or(0, |e| e.seq);
+    let own = hub.store.standing_after(&cfg.id, from / PLACES, before / PLACES)?;
     let own = own.iter().map(|e| timeline::wire(&hub.store, e));
     let own = own.filter(|e| e["seq"].as_i64().is_some_and(|seq| seq < before && seq >= from));
     let mut all: Vec<Value> = messages.iter().map(|e| json!(e)).chain(own).collect();

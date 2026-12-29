@@ -120,7 +120,7 @@ struct CodyncApp: App {
     }
 }
 
-enum AppTab: Hashable { case bots, threads, workflows, settings }
+enum AppTab: Hashable { case bots, threads, workflows, browser, settings }
 
 /// A workflow a notification or link asked to open on the Workflows tab, at one run when `runId` is set, or at one
 /// step run on its own when `stepId` is.

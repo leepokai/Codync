@@ -71,7 +71,7 @@ impl Actor {
             && !self.stop_requested
             && self.in_own_chat()
             && self.host_turn.is_none()
-            && self.lane.chat == self.cfg.id
+            && (self.lane.chat == self.cfg.id || (self.active_workflow.is_some() && self.lane.workflow_log()))
     }
 
     /// Whether the running turn is a side's on a page, whose card is on that page (`rounds::cards`).

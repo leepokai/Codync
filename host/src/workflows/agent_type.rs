@@ -19,9 +19,9 @@ pub(crate) struct Profile {
     prompt: String,
     #[serde(default)]
     model: Option<String>,
-    #[serde(default, deserialize_with = "list")]
+    #[serde(default, deserialize_with = "list", skip_serializing_if = "Option::is_none")]
     tools: Option<Vec<String>>,
-    #[serde(default, deserialize_with = "list")]
+    #[serde(default, deserialize_with = "list", skip_serializing_if = "Option::is_none")]
     disallowed_tools: Option<Vec<String>>,
 }
 
@@ -68,16 +68,16 @@ fn parse(name: &str, text: &str) -> Result<Profile> {
     for names in [&p.tools, &p.disallowed_tools].into_iter().flatten() {
         ensure!(names.len() <= 64 && names.iter().all(|s| safe(s)), "use plain workflow tool names");
     }
-    p.prompt = prompt.to_owned();
+    prompt.clone_into(&mut p.prompt);
     Ok(p)
 }
 
 fn load(root: &Path, name: &str) -> std::io::Result<String> {
+    const LIMIT: u64 = 16 * 1024;
     let dir = crate::opened::inside(root, Path::new(".claude/agents"), false)?;
     let file =
         crate::opened::plain(&dir, Path::new(&format!("{name}.md")), cap_std::fs::OpenOptions::new().read(true))?;
     let mut text = String::new();
-    const LIMIT: u64 = 16 * 1024;
     file.take(LIMIT + 1).read_to_string(&mut text)?;
     if text.len() as u64 > LIMIT {
         return Err(std::io::Error::other("workflow agent file too large"));

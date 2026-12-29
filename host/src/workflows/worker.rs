@@ -187,7 +187,7 @@ pub(super) fn preflight(hub: &Hub, id: &str, summary: &Value) -> Result<Option<S
         let chosen = super::agent_type::model(&types, binding.overrides.apply(request).0)?;
         executor::resolve(store, &chosen, Some(&cfg), &names)?;
     }
-    Ok(Some(serde_json::to_string(&Plan { binding, names, types })?))
+    Ok(Some(serde_json::to_string(&Plan { types, binding, names })?))
 }
 
 pub(super) fn project<'a>(cfg: &'a BotConfig, file: &str) -> Result<&'a str> {

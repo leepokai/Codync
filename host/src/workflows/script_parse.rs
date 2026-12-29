@@ -721,7 +721,7 @@ fn agent_request(options: &Expression, interner: &Interner) -> Result<Request> {
                 request.disallowed_tools = serde_json::from_value(
                     literal_json(value, interner)
                         .ok_or_else(|| anyhow::anyhow!("use literal workflow tool restrictions"))?,
-                )?
+                )?;
             }
             "bashCommandClamp" => bail!("this harness cannot enforce bashCommandClamp"),
             "isolation" => request.isolation = Some(text()?),

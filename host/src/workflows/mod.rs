@@ -3,6 +3,7 @@
 mod agent;
 pub(crate) mod definitions;
 pub(crate) use store::migrate_files;
+pub(crate) mod executor;
 mod graph;
 mod hooks;
 mod limits;

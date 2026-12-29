@@ -1,4 +1,9 @@
 {
+  "Share address": "分享网址",
+  "Only this address is shared. Links can grant access. Localhost opens on the chosen computer.": "仅分享此网址。链接可能授予访问权限。localhost 会在所选电脑上打开。",
+  "Opened in a new tab": "已在新标签页中打开",
+  "No available browsers": "没有可用的浏览器",
+  "Open in new tab": "在新标签页中打开",
   "Unavailable": "不可用",
   "No open browsers": "没有打开的浏览器",
   "Select a browser": "选择浏览器",

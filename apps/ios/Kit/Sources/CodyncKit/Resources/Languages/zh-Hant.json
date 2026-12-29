@@ -1,4 +1,9 @@
 {
+  "Share address": "分享網址",
+  "Only this address is shared. Links can grant access. Localhost opens on the chosen computer.": "只分享這個網址。連結可能授予存取權。localhost 會在所選電腦上開啟。",
+  "Opened in a new tab": "已在新分頁開啟",
+  "No available browsers": "沒有可用的瀏覽器",
+  "Open in new tab": "在新分頁開啟",
   "Unavailable": "無法使用",
   "No open browsers": "沒有開啟的瀏覽器",
   "Select a browser": "選擇瀏覽器",

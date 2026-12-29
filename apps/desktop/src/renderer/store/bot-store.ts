@@ -822,6 +822,17 @@ export class BotStore extends BotSync {
     return this.browser?.open?.find((open) => open.botId === id) ?? null
   }
 
+  async shareBrowserAddress(id: string, address: string) {
+    const client = this.live
+    if (!client || this.shownConnection.kind !== 'online' || !this.browser?.shareAddress) return false
+    try {
+      await client.call('browserShare', { botId: id, address }, 60_000)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   async inspectBrowser(id: string) {
     const client = await this.ready()
     return client.call<BrowserDetails>('browserSession', { botId: id })

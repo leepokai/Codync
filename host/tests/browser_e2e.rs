@@ -477,3 +477,25 @@ async fn racing_viewers_cannot_type_or_hand_back_with_each_others_or_expired_rec
     says(&host, &bot, "navigate", json!({"url":site().await})).await;
     host.refused("browserControl", take).await;
 }
+
+#[tokio::test]
+async fn a_shared_address_opens_a_fresh_tab_only_for_an_enabled_bot() {
+    let Some(host) = host().await else { return };
+    let (site, bot) = (site().await, host.fixture_bot("Share", "team_agent.py", "").await);
+    let share = json!({"botId":bot, "address":format!("{site}/login")});
+    host.refused("browserShare", share.clone()).await;
+    turn_on(&host, &bot).await;
+    let rejected = host.refused("browserShare", json!({"botId":bot,"address":format!("{site}/?token=secret")})).await;
+    assert!(!rejected.contains("secret"));
+    assert_eq!(host.call("browserSession", json!({"botId":bot})).await["open"], false);
+    host.call("browserShare", share.clone()).await;
+    let details = host.call("browserSession", json!({"botId":bot})).await;
+    assert_eq!(details["control"], "bot");
+    assert_eq!(details["tabs"][0]["site"], "127.0.0.1");
+    host.call("browserShare", share.clone()).await;
+    let again = host.call("browserSession", json!({"botId":bot})).await;
+    assert_eq!(again["tabs"].as_array().unwrap().len(), details["tabs"].as_array().unwrap().len() + 1);
+    host.call("browserControl", json!({"botId":bot, "take":true})).await;
+    host.refused("browserShare", share).await;
+    host.call("browserStop", json!({"botId":bot})).await;
+}

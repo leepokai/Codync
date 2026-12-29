@@ -1,4 +1,9 @@
 {
+  "Share address": "Compartilhar endereço",
+  "Only this address is shared. Links can grant access. Localhost opens on the chosen computer.": "Só este endereço é compartilhado. Links podem conceder acesso. Localhost abre no computador escolhido.",
+  "Opened in a new tab": "Aberto em nova guia",
+  "No available browsers": "Nenhum navegador disponível",
+  "Open in new tab": "Abrir em nova guia",
   "Unavailable": "Indisponível",
   "No open browsers": "Nenhum navegador aberto",
   "Select a browser": "Selecione um navegador",

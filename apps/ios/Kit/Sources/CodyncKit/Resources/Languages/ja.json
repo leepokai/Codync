@@ -1,4 +1,9 @@
 {
+  "Share address": "アドレスを共有",
+  "Only this address is shared. Links can grant access. Localhost opens on the chosen computer.": "このアドレスだけを共有します。リンクからアクセス権が付与される場合があります。localhost は選択したコンピュータで開きます。",
+  "Opened in a new tab": "新しいタブで開きました",
+  "No available browsers": "利用可能なブラウザがありません",
+  "Open in new tab": "新しいタブで開く",
   "Unavailable": "利用できません",
   "No open browsers": "開いているブラウザはありません",
   "Select a browser": "ブラウザを選択",

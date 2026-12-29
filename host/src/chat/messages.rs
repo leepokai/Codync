@@ -3,6 +3,7 @@
 use crate::agent::bot::Cmd;
 use crate::analytics;
 use crate::chat::decision::{self, Expiry};
+use crate::chat::group::across::writing::WAITS_FOR;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::{Context, Result, anyhow};
@@ -37,7 +38,7 @@ pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
     data["status"] = (if cfg.is_group() || aside { "sent" } else { "queued" }).into();
     let e = if cfg.is_group() && !aside {
         // In one write with the round it opens or joins.
-        crate::chat::rounds::user_says(hub, cfg, &data).context("couldn't save the message")?
+        crate::chat::rounds::user_says(hub, cfg, &data, None).context("couldn't save the message")?
     } else {
         // An aside takes the turn the chat is on: a new one would read as the running turn to every client.
         let turn = if aside { hub.store.live_turn(&cfg.id) } else { hub.store.max_turn(&cfg.id) + 1 };
@@ -81,10 +82,13 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
 /// turn. Read this early so a message this host posts and queues itself as it starts (a waiting task's opening
 /// message) isn't handed on a second time by [`hand_on_queued`].
 pub fn left_queued(hub: &Hub) -> Vec<Entry> {
-    hub.store.queued_at_start().unwrap_or_else(|error| {
+    let mut left = hub.store.queued_at_start().unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't read the queued messages");
         Vec::new()
-    })
+    });
+    // One for another computer's group waits for that computer (`group::across::writing`).
+    left.retain(|e| e.data[WAITS_FOR].is_null());
+    left
 }
 
 /// At host start, once the bots' actors run: the messages [`left_queued`] read go to their bots again, oldest first,

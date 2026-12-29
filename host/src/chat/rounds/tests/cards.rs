@@ -112,11 +112,11 @@ async fn the_users_own_words_on_the_page_answer_its_card() {
     let talk = Talk::new();
     let card = talk.waits_on_a_card();
     let row = setup(&talk.hub, &talk.page);
-    user_says(&talk.hub, &row, &json!({"text": "@Ada is it done?"})).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "@Ada is it done?"}), None).unwrap();
     assert_eq!(talk.stands(&card).0, Some(Status::Pending), "that was for Ada");
     talk.runs(&talk.page, Ok(Some("Not yet.")));
 
-    let words = user_says(&talk.hub, &row, &json!({"text": "@Bo neither, make it green"})).unwrap();
+    let words = user_says(&talk.hub, &row, &json!({"text": "@Bo neither, make it green"}), None).unwrap();
     assert_eq!(talk.stands(&card), ANSWERED);
     assert_eq!(talk.due(&talk.page), [format!("b {:?}", Cause::Choice(words.id.clone()))]);
     talk.restarts();
@@ -243,14 +243,14 @@ async fn one_message_answers_a_card_of_each_side_it_tags() {
         let talk = several::talk(several::Kind::Group);
         let row = setup(&talk.hub, &talk.page);
         let cards = [("a", "Which colour?"), ("b", "Which size?")].map(|(side, question)| {
-            user_says(&talk.hub, &row, &json!({"text": if side == "a" { "@Ada" } else { "@Bo" }})).unwrap();
+            user_says(&talk.hub, &row, &json!({"text": if side == "a" { "@Ada" } else { "@Bo" }}), None).unwrap();
             let (_, turn) = talk.begins(&talk.page);
             let card = talk.asks_the_user(side, question).unwrap();
             talk.ends(side, &turn, Ok(None), false);
             card
         });
         let status = |card: &Entry| Status::of(&talk.entry(&card.id).data);
-        user_says(&talk.hub, &row, &json!({"text": "@Ada @Bo Red"})).unwrap();
+        user_says(&talk.hub, &row, &json!({"text": "@Ada @Bo Red"}), None).unwrap();
         assert_eq!(cards.each_ref().map(status), [Some(Status::Answered); 2]);
         if restarts {
             talk.restarts();

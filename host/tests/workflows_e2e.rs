@@ -786,6 +786,10 @@ async fn a_pasted_agent_needs_a_local_starter_and_keeps_its_prompt_private() {
 return await agent("Read this step", {required:true})"#;
     let made = host.call("createWorkflow", json!({"title":"Independent","script":script})).await;
     let id = &made["workflow"]["id"];
+    let error = host
+        .refused("saveWorkflowScript", json!({"id":id,"baseRevision":made["workflow"]["revision"],"script":script}))
+        .await;
+    assert!(error.contains("Name your own bot"), "{error}");
     let failure = host.refused("startWorkflowRun", json!({"id":id,"requestId":"before"})).await;
     assert!(failure.contains("starter"), "{failure}");
     let binding = json!({"id":id,"starter":starter,"baseRevision":made["workflow"]["revision"]});
@@ -825,6 +829,7 @@ return answer === null ? "unavailable" : "unexpected";"#;
     let done = wait_done(&host, run_id).await;
     assert_eq!(done["run"]["output"], "unavailable", "{done}");
     assert_eq!(done["run"]["steps"][1]["status"], "failed");
+    assert!(done["run"]["steps"][1]["error"].as_str().unwrap().contains("starter"), "{done}");
     let failure = host.refused("startWorkflowRun", json!({"id":id,"requestId":"new"})).await;
     assert!(failure.contains("starter") || failure.contains("Choose a bot"), "{failure}");
 }
@@ -867,6 +872,40 @@ phase("Verify"); return await agent("Finish the changes", {label:"Check changes"
     let log = host.log(starter, "second.jsonl");
     let prompt = log.iter().find(|e| e["method"] == "session/prompt").expect("handoff").to_string();
     assert!(prompt.contains("Finish the changes") && prompt.contains("a.txt"), "{prompt}");
+}
+
+#[tokio::test]
+async fn changing_or_deleting_the_starter_ends_an_active_private_step() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    for remove in [false, true] {
+        let bot=host.call("createBot",json!({"name":"Starter","backend":"custom","command":common::fixture_command("relay_agent.py","held"),"connectors":[],"notify":false})).await;
+        let starter = bot["bot"]["id"].as_str().unwrap();
+        std::fs::create_dir_all(host.workspace(starter)).unwrap();
+        std::fs::write(host.workspace(starter).join("held.stuck"), "").unwrap();
+        let script = r#"export const meta = {name:"Revocation"}
+return await agent("Wait here", {required:true})"#;
+        let made = host.call("createWorkflow", json!({"title":"Revocation","script":script})).await;
+        let id = &made["workflow"]["id"];
+        host.call("setWorkflowStarter", json!({"id":id,"starter":starter,"baseRevision":made["workflow"]["revision"]}))
+            .await;
+        let run = host.call("startWorkflowRun", json!({"id":id,"requestId":format!("held-{remove}")})).await;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !host.log(starter, "held.jsonl").iter().any(|e| e["method"] == "session/prompt") {
+            assert!(Instant::now() < deadline, "step never reached the worker");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        if remove {
+            host.call("deleteBot", json!({"botId":starter})).await;
+        } else {
+            host.call("updateBot", json!({"id":starter,"computer":!bot["bot"]["computer"].as_bool().unwrap_or(false)}))
+                .await;
+        }
+        let done = wait_status(&host, run["run"]["id"].as_str().unwrap(), "failed").await;
+        assert!(done["run"]["steps"][0]["error"].as_str().unwrap().contains("starter"), "{done}");
+    }
 }
 
 #[tokio::test]

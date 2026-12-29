@@ -298,6 +298,32 @@ impl Store {
         logged("entry by nonce", row.optional()).flatten()
     }
 
+    /// What was said in the group `bot_id` lately with the id `nonce`, by whomever ([`crate::chat::group::across`]).
+    pub fn with_nonce(&self, bot_id: &str, nonce: &str) -> Result<Option<Entry>> {
+        const LATELY: i64 = 2000;
+        let c = self.db.locked();
+        let row = c.query_row(
+            &format!(
+                "SELECT {ENTRY_COLS} FROM (SELECT * FROM entries WHERE bot_id = ?1 ORDER BY seq DESC LIMIT {LATELY})
+                 WHERE json_extract(data, '$.clientNonce') = ?2 LIMIT 1"
+            ),
+            params![bot_id, nonce],
+            row_entry,
+        );
+        Ok(row.optional()?)
+    }
+
+    /// The messages of the group `bot_id` that wait for the computer that has it, oldest first.
+    pub fn unsent(&self, bot_id: &str) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare_cached(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind IN ('user', 'agent')
+               AND json_extract(data, '$.status') = 'queued' AND {NOT_REMOVED}
+              ORDER BY seq"
+        ))?;
+        Ok(st.query_map([bot_id], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The user's newest message in `chat` that answers choice card `card` (`chat::decision`), not one taken back.
     pub fn answer_to(&self, chat: &str, card: &Entry) -> Option<Entry> {
         let c = self.db.locked();
@@ -431,14 +457,18 @@ impl Store {
     }
 
     /// The entries of `bot_id`, a group of another computer, that stand after the messages `from` to `to` there
-    /// (`data.conversation.after`), oldest first.
-    pub fn standing_after(&self, bot_id: &str, from: i64, to: i64) -> Result<Vec<Entry>> {
+    /// (`data.conversation.after`), oldest first. What waits to go there stands after `last`, once refused after the
+    /// message in its `data.after`.
+    pub fn standing_after(&self, bot_id: &str, from: i64, to: i64, last: i64) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
             "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND {NOT_REMOVED}
-               AND COALESCE(json_extract(data, '$.conversation.after'), 0) BETWEEN ?2 AND ?3 ORDER BY seq"
+               AND CASE WHEN json_extract(data, '$.waitsFor') IS NULL
+                     THEN COALESCE(json_extract(data, '$.conversation.after'), 0)
+                     ELSE COALESCE(json_extract(data, '$.after'), ?4) END BETWEEN ?2 AND ?3
+             ORDER BY seq"
         ))?;
-        Ok(st.query_map(params![bot_id, from, to], row_entry)?.collect::<rusqlite::Result<_>>()?)
+        Ok(st.query_map(params![bot_id, from, to, last], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
     /// When `bot_id`'s chat last gained or changed an entry, however far back the changed one is. None: it has none.

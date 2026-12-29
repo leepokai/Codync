@@ -18,9 +18,12 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 pub struct Workflows {
+    pub(super) children: super::script_live::Pool,
     gate: Mutex<()>,
     /// Runs whose script replay is in progress. A second replay waits, then runs.
     replaying: Mutex<HashSet<String>>,
+    // Dispatch can fail while the run holds both its replay claim and the service gate.
+    pub(super) dispatch_failures: Mutex<HashSet<String>>,
     hooks: watch::Sender<u64>,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
@@ -28,8 +31,10 @@ pub struct Workflows {
 impl Default for Workflows {
     fn default() -> Self {
         Self {
+            children: super::script_live::Pool::default(),
             gate: Mutex::new(()),
             replaying: Mutex::new(HashSet::new()),
+            dispatch_failures: Mutex::new(HashSet::new()),
             hooks: watch::channel(0).0,
             task: Mutex::new(None),
         }
@@ -194,8 +199,8 @@ impl Workflows {
 
     pub fn remove(&self, hub: &Hub, id: &str) -> Result<Value> {
         let _gate = self.gate.locked();
-        if let Some(run_id) = run::open_run(&hub.store, id)? {
-            let _ = stop_locked(hub, &run_id);
+        while let Some(run_id) = run::open_run(&hub.store, id)? {
+            stop_locked(hub, &run_id)?;
         }
         store::remove(&hub.store, id)?;
         self.changed();
@@ -322,6 +327,7 @@ impl Workflows {
 }
 
 fn stop_locked(hub: &Hub, run_id: &str) -> Result<()> {
+    hub.workflows.children.forget(run_id);
     let workflow: Option<String> = hub.store.with_immediate(|tx| {
         tx.execute("UPDATE workflow_runs SET status = 'stopping', updated_at = ?2 WHERE id = ?1 AND status IN ('running','approval')", params![run_id, now_ms()])?;
         tx.query_row("SELECT workflow_id FROM workflow_runs WHERE id = ?1", [run_id], |r| r.get(0)).optional().map_err(anyhow::Error::from)
@@ -352,6 +358,10 @@ pub fn start(hub: &Arc<Hub>) {
         }
         loop {
             tick.tick().await;
+            running.workflows.children.expire();
+            if let Err(error) = super::script_journal::wake_runs(&running) {
+                tracing::warn!(error = format!("{error:#}"), "workflow recovery");
+            }
             if let Err(error) = schedule::tick(&running) {
                 tracing::warn!(error = format!("{error:#}"), "workflow schedule");
             }
@@ -569,6 +579,18 @@ pub fn restore(workflows: &Workflows, hub: &Hub, id: &str, version: &str) -> Res
 
 /// Starts a run by hand (the app, a tool, a team).
 pub fn start_run(hub: &Hub, id: &str, request: &str, from: Option<&str>, input: &str) -> Result<Value> {
+    start_with(hub, id, request, from, run::Input::Text(input))
+}
+
+pub fn start_request(hub: &Hub, id: &str, request: &str, from: Option<&str>, params: &Value) -> Result<Value> {
+    let input = match params.get("args") {
+        Some(value) => run::Input::Args(value),
+        None => run::Input::Text(params["input"].as_str().unwrap_or("")),
+    };
+    start_with(hub, id, request, from, input)
+}
+
+fn start_with(hub: &Hub, id: &str, request: &str, from: Option<&str>, input: run::Input<'_>) -> Result<Value> {
     // `run::start` takes the gate itself and drops it before a script replay.
     let detail = run::start(hub, id, request, from, super::model::RunSource::Manual, input, None)?;
     emit_run(hub, id, detail["run"]["id"].as_str().unwrap_or(""));

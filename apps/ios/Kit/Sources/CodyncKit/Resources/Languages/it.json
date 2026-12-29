@@ -3859,6 +3859,8 @@
   "On a fallback": "Su un agente di riserva",
   "Recovered": "Ripristinato",
   "Provider refused": "Richiesta rifiutata dal fornitore",
+  "Model option unavailable": "Opzione del modello non disponibile",
+  "Codex couldn't confirm the saved reasoning effort. This session keeps its default. Your saved setting hasn't changed.": "Codex non ha potuto confermare lo sforzo di ragionamento salvato. Questa sessione usa il valore predefinito. La tua impostazione resta invariata.",
   "Model unavailable": "Modello non disponibile",
   "Mode unavailable": "Modalità non disponibile",
   "Switched back": "Ritorno all’agente precedente",

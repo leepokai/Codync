@@ -3859,6 +3859,8 @@
   "On a fallback": "フォールバック中",
   "Recovered": "復帰済み",
   "Provider refused": "プロバイダーが拒否",
+  "Model option unavailable": "モデルのオプションが利用できません",
+  "Codex couldn't confirm the saved reasoning effort. This session keeps its default. Your saved setting hasn't changed.": "Codex は保存された推論の強度を確認できませんでした。このセッションでは既定値を使用します。保存した設定は変更されません。",
   "Model unavailable": "モデルが利用できません",
   "Mode unavailable": "モードが利用できません",
   "Switched back": "切り戻しました",

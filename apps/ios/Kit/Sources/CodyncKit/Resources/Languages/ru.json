@@ -3859,6 +3859,8 @@
   "On a fallback": "На резервном агенте",
   "Recovered": "Восстановлен",
   "Provider refused": "Отказ провайдера",
+  "Model option unavailable": "Параметр модели недоступен",
+  "Codex couldn't confirm the saved reasoning effort. This session keeps its default. Your saved setting hasn't changed.": "Codex не удалось подтвердить сохранённый уровень рассуждений. В этом сеансе используется значение по умолчанию. Сохранённая настройка не изменилась.",
   "Model unavailable": "Модель недоступна",
   "Mode unavailable": "Режим недоступен",
   "Switched back": "Возврат к предыдущему агенту",

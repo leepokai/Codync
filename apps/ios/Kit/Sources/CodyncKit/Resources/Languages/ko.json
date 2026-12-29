@@ -3859,6 +3859,8 @@
   "On a fallback": "대체 에이전트 사용 중",
   "Recovered": "복구됨",
   "Provider refused": "제공업체가 요청을 거부함",
+  "Model option unavailable": "모델 옵션을 사용할 수 없음",
+  "Codex couldn't confirm the saved reasoning effort. This session keeps its default. Your saved setting hasn't changed.": "Codex에서 저장된 추론 강도를 확인하지 못했습니다. 이번 세션에는 기본값을 사용합니다. 저장된 설정은 그대로 유지됩니다.",
   "Model unavailable": "모델을 사용할 수 없음",
   "Mode unavailable": "모드를 사용할 수 없음",
   "Switched back": "다시 전환됨",

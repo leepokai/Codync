@@ -47,7 +47,8 @@ standalone crate, and it reaches [coding agents' sessions](#coding-agents) too.
   waiting ones. A chain's handoffs (A asks B, B's answer makes A
   ask C, …) are counted (`Letter::hops`), never capped: the receiving app holds its own brake on them. A sender's retry of a letter already taken is acknowledged, not delivered again.
 - **Letters wait.** A letter for a computer that is asleep waits in the sender's outbox for up to a day and goes
-  out when that computer answers again, in the order they were sent; `Node::forget` takes one back before it goes, and
+  out when that computer answers again, in the order they were sent (but for an answer that ends a request, above); at most
+  200 wait. `Node::forget` takes one back before it goes, and
   `Node::went` says later how one went. One the other computer won't take fails to send as `Refused`.
 - **Calls, for the app's own code.** Beside letters, one computer can ask another to do something and wait for the
   answer (`Node::call`, answered from `Node::calls`): the request and its answer, of any size, travel on a stream of
@@ -83,11 +84,11 @@ Each computer runs a `Node` with its own key and a copy of the signed roster. Ag
 
 The solid connection is the preferred direct path. The dashed path is the relay fallback when the
 configured connector allows it; `private` disables relays. The relay cannot read letters. The
-outbox belongs to the sender and waits for an unreachable peer; it is not a central message server.
+outbox belongs to the sender and waits for a peer that is unreachable or puts letters off; it is not a central message server.
 
 ### How a letter arrives
 
-![Letter delivery flow, including offline queuing, duplicate acknowledgement, policy refusal and notices.](assets/message-flow.svg)
+![Letter delivery flow, including queuing while offline or over budget, duplicate acknowledgement, policy refusal and notices.](assets/message-flow.svg)
 
 The receiver enforces chain, burst and repetition budgets. Delivery IDs prevent a transport retry
 from delivering the same letter twice. For Claude Code and Codex, notices wait for a waking

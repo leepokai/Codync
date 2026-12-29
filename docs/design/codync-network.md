@@ -67,7 +67,8 @@ the bill (the 2026-10-17 incident).
    computers; iroh can start on the relay and move to a direct path once one opens.
 3. **Later**: a letter for a computer that's off waits in the sender's outbox for up to 24 hours, retried every
    30 seconds; a computer that comes back says hello and gets it, in the order they were sent (a new letter goes after
-   the ones still waiting for that computer). Letters that carry a level keep an order of their own: a computer from before
+   the ones still waiting for that computer). A letter past that computer's budget waits the same way, so about two go at each
+   retry; only the answer that ends a request goes past those. At most 200 letters wait in a network's outbox. Letters that carry a level keep an order of their own: a computer from before
    0.6 takes none of them, and they never hold up the others (`Inner::waits_before`). The app can take a waiting letter back (`Node::forget`). Rosters are
    compared every 6 hours.
 

@@ -153,7 +153,7 @@ it, removed admins and recovery: [who may do what](codync-network/who-may-do-wha
   ones within seconds, so letters don't wait on a dead one.
 - A letter to a computer that is away waits in the sender's outbox for up to a day, and so does one for a computer
   that has started but not offered its bots yet (it answers *later*; offering them calls everyone back). Letters
-  reach a computer in the order they were sent: a new one goes after those still waiting for it. One from a held turn waits only behind others from held turns and
+  reach a computer in the order they were sent, but for the answer that ends a request (below). One from a held turn waits only behind others from held turns and
   holds up no free one, since a computer on an older version takes none of them until it updates. Stop on a request
   whose letter still waits takes the letter back, so the other computer never starts work nobody waits for; only a
   letter already on its way at that moment, as that computer answers again, may still arrive, and its answer then

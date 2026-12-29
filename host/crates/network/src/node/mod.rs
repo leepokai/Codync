@@ -513,13 +513,13 @@ impl Node {
         self.inner.older.store(true, Ordering::Relaxed);
     }
 
-    /// Takes back letter `id` while it still waits for a computer that is away: what it asked was given up. False when
+    /// Takes back letter `id` while it still waits ([`Sent::Queued`]): what it asked was given up. False when
     /// it isn't waiting (it went). One being sent at this moment, as that computer answers again, may still arrive.
     pub fn forget(&self, id: &str) -> bool {
         self.inner.unqueue(id)
     }
 
-    /// How letter `id` went, which waited for a computer that was away ([`Sent::Queued`]), told once: none while it
+    /// How letter `id` went, which waited ([`Sent::Queued`]), told once: none while it
     /// still waits, or once it was taken back ([`Node::forget`]).
     pub fn went(&self, id: &str) -> Option<Went> {
         self.inner.went(id)

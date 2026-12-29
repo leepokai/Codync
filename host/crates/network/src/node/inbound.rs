@@ -486,6 +486,10 @@ mod tests {
             let another = Letter::new("bot-1", lead(), "hi").seal(wire::now_ms());
             laptop.inner.queue(desk.id(), another).expect("room");
         }
+        // Nothing is awaited since it filled up, so the budget can't have made room.
+        let more = Letter::new("bot-1", lead(), "one more").seal(wire::now_ms());
+        let said = format!("{:#}", laptop.inner.queue(desk.id(), more).expect_err("no more fit"));
+        assert!(said.contains("too many letters") && !said.contains("away"), "the desk answers: {said}");
         assert_eq!(laptop.send(ends(second)).await.expect("the other answer"), Sent::Delivered);
         for node in [&desk, &laptop] {
             node.shutdown().await;

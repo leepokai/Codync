@@ -1,4 +1,4 @@
-//! Letters for computers that are away: kept, and sent once they answer again. The same retry
+//! Letters for computers that are away or put them off: kept, and sent once they take them. The same retry
 //! pass opens a connection to each member this computer has none open to.
 
 use super::{HEARD_MAX, Inner, locked, remember};
@@ -10,7 +10,7 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::task::JoinHandle;
 
-/// A letter for a computer that is away waits this long, then goes.
+/// A letter for a computer that is away, or puts it off, waits this long, then goes.
 pub const LETTER_WAITS: Duration = Duration::from_hours(24);
 const MAX_WAITING: usize = 200;
 const RETRY_EVERY: Duration = Duration::from_secs(30);
@@ -24,12 +24,12 @@ pub(super) struct Queued {
     since: Instant,
 }
 
-/// How a letter that waited for a computer that was away went ([`Node::went`](super::Node::went)).
+/// How a letter that waited went ([`Node::went`](super::Node::went)).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Went {
     Taken,
     Refused(String),
-    /// That computer didn't come back within a day, so it never got it.
+    /// That computer didn't take it within a day, so it never got it.
     Expired,
 }
 
@@ -42,7 +42,7 @@ impl Inner {
     pub(super) fn queue(&self, to: EndpointId, envelope: Envelope) -> Result<()> {
         let mut outbox = locked(&self.outbox);
         if outbox.len() >= MAX_WAITING {
-            bail!("too many letters are waiting for computers that are away");
+            bail!("too many letters already wait to go to other computers; try again later");
         }
         outbox.push(Queued { to, envelope, since: Instant::now() });
         Ok(())

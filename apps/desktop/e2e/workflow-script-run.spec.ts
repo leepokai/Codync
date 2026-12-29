@@ -17,14 +17,14 @@ test('a script workflow calls a bot, posts a notice and ends done with its retur
       name: `Workflow script e2e ${Date.now()}`, backend: 'custom', command: fixtureCommand(echoAgent), connectors: [], skills: [], notify: false,
     })
     botId = bot.id
-    const script = `export const meta = { name: "Script e2e", description: "", phases: [{ title: "Ask" }] }
+    const title = `Script e2e ${Date.now()}`
+    const script = `export const meta = { name: ${JSON.stringify(title)}, description: "", phases: [{ title: "Ask" }] }
   phase("Ask")
   const reply = await agent(args.input, { bot: ${JSON.stringify(botId)}, required: true, label: "Read question" })
   await approval("Continue?")
   await output({ target: "notify", text: reply })
   return reply
 `
-    const title = `Script e2e ${Date.now()}`
     const { workflow } = await api<{ workflow: { id: string; source: string } }>(page, 'createWorkflow', { title, script })
     workflowId = workflow.id
     expect(workflow.source).toBe('script')

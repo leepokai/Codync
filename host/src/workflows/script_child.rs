@@ -253,6 +253,8 @@ pub(super) struct WorkerCall {
 pub(super) struct WorkerFresh {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) worker: Option<super::executor::Request>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) optional: bool,
     pub(super) index: i64,
     pub(super) kind: String,
     pub(super) bot: String,

@@ -1498,6 +1498,7 @@
   "Invalid workflow token budget": "ワークフローのトークン上限が無効です",
   "Only script runs accept a token budget": "トークン上限はスクリプトの実行時にのみ設定できます",
   "Workflow token budget exhausted": "ワークフローのトークン上限に達しました",
+  "Start a new run to retry an optional step": "任意のステップを再試行するには、ワークフローを最初から実行してください",
   "This step is still running": "このステップはまだ実行中です",
   "This script is too long": "このスクリプトは長すぎます",
   "This script is nested too deeply": "このスクリプトはネストが深すぎます",

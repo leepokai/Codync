@@ -66,8 +66,8 @@ Not defects, but handled here:
   with "missing property 'toolSummary'"); the upstream check's scripted model fills it, and `toolAction` where a
   tool has it (`tools/agent-upstream/model.mjs`).
 - `agy` 1.5.28 discards a response whose finish reason isn't one of Gemini's ("unspecified provider stop reason",
-  until its retries run out), and aimock ends a tool call with `FUNCTION_CALL`; the upstream check ends Antigravity's
-  tool calls with `STOP` (`tools/agent-upstream/check.mjs`).
+  until its retries run out), such as the `FUNCTION_CALL` aimock ended a tool call with before 1.49.1. The upstream
+  check ends Antigravity's tool calls with `STOP` (`tools/agent-upstream/check.mjs`), now aimock's default too.
 
 ## Fork
 

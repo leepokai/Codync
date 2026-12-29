@@ -1498,6 +1498,7 @@
   "Invalid workflow token budget": "El límite de tokens del flujo no es válido",
   "Only script runs accept a token budget": "Solo se puede limitar el uso de tokens al ejecutar un script",
   "Workflow token budget exhausted": "Se alcanzó el límite de tokens del flujo",
+  "Start a new run to retry an optional step": "Inicia una nueva ejecución para reintentar un paso opcional",
   "This step is still running": "Este paso aún se está ejecutando",
   "This script is too long": "Este script es demasiado largo",
   "This script is nested too deeply": "Este script tiene demasiados niveles anidados",

@@ -54,6 +54,12 @@ impl Harness {
 
 impl Request {
     pub(super) fn check(&self) -> Result<()> {
+        ensure!(self.bot.as_deref() != Some(""), "Choose a bot for this step");
+        self.check_draft()
+    }
+
+    // Unassigned canvas steps can be saved, but cannot run.
+    pub(super) fn check_draft(&self) -> Result<()> {
         if self.agent_type.is_some() || !self.disallowed_tools.is_empty() {
             ensure!(self.bot.is_none(), "agent types and tool restrictions require a one-off agent");
             super::agent_type::check(self)?;
@@ -62,7 +68,7 @@ impl Request {
             ensure!(mode == "worktree" && self.bot.is_none(), "worktree isolation requires a one-off agent");
         }
         if let Some(bot) = &self.bot {
-            ensure!(word(bot), "Choose a bot for this step");
+            ensure!(bot.is_empty() || word(bot), "Choose a bot for this step");
             ensure!(
                 self.harness.is_none() && self.model.is_none() && self.effort.is_none(),
                 "a bot uses its own model and effort"
@@ -162,6 +168,19 @@ pub(super) fn starter(store: &Store, id: &str) -> Result<BotConfig> {
     Ok(row.config)
 }
 
+fn effort_key<'a>(catalog: &Value, entry: &'a Value, effort: &str) -> Option<&'a str> {
+    entry["options"].as_array()?.iter().find_map(|option| {
+        let key = option["id"].as_str()?;
+        if option["kind"] != "reasoning"
+            && !(option["kind"].is_null()
+                && matches!(key, "effort" | "reasoning_effort" | "reasoning-effort" | "thought_level"))
+        {
+            return None;
+        }
+        codync_agent::acp::models::check_options(catalog, entry["id"].as_str(), [(key, effort)]).ok().map(|()| key)
+    })
+}
+
 fn login(store: &Store, cfg: &BotConfig) -> Result<Option<bool>> {
     let backend = codync_agent::backends::agent_id(&cfg.backend);
     if let Some(id) = &cfg.login_profile {
@@ -203,15 +222,13 @@ pub(super) fn resolve(
         .or_else(|| request.model.as_ref().and_then(|name| table.get(name))?.effort.as_deref());
     let catalog = crate::agent::auth::kept_models(store, &cfg.backend, cfg.login_profile.as_deref());
     let catalog = catalog.as_ref().unwrap_or(&Value::Null);
+    let entry = codync_agent::acp::models::listed_model(catalog, cfg.model.as_deref(), &cfg.backend);
     if cfg.model.is_some() && cfg.backend != "custom" {
-        codync_agent::acp::models::check_options(catalog, cfg.model.as_deref(), [])
-            .context("refresh the agent's model list or choose an available model")?;
+        entry.context("refresh the agent's model list or choose an available model")?;
     }
     let mut default_effort = false;
     if let Some(effort) = effort {
-        if let Some(key) = ["effort", "reasoning_effort"].into_iter().find(|key| {
-            codync_agent::acp::models::check_options(catalog, cfg.model.as_deref(), [(*key, effort)]).is_ok()
-        }) {
+        if let Some(key) = entry.and_then(|m| effort_key(catalog, m, effort)) {
             cfg.model_options.insert(key.into(), effort.into());
         } else {
             default_effort = true;
@@ -274,6 +291,17 @@ fn inspect(hub: &Hub, body: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reasoning_uses_the_models_own_setting_and_levels() {
+        let catalog = json!({"models":[{"id":"test","options":[
+            {"id":"speed","kind":"speed","values":[{"id":"high"}]},
+            {"id":"thought_level","kind":"reasoning","values":[{"id":"high"}]}
+        ]}]});
+        let entry = &catalog["models"][0];
+        assert_eq!(effort_key(&catalog, entry, "high"), Some("thought_level"));
+        assert_eq!(effort_key(&catalog, entry, "max"), None);
+    }
 
     #[test]
     fn a_script_cannot_supply_a_command_or_pick_a_login() {

@@ -35,17 +35,11 @@ export function BrowserView({ id, name, watching = false }: { id: string; name: 
   useEffect(() => {
     if (mine && !asked) keys.current?.focus({ preventScroll: true })
   }, [mine, asked])
-  // Closing gives the browser back: the user has it (also before the first picture: opening the browser takes it over),
-  // or asked for it and the computer hasn't answered yet.
-  const givesBack = useRef(!watching && store.openBrowser(id)?.control === 'user')
-  useEffect(() => { if (frame) givesBack.current = !watching && mine }, [frame, mine, watching])
+  // A grant can arrive before the first broadcast. The store waits for a pending one and ignores a missing one.
   useEffect(() => () => {
-    if (givesBack.current) void store.controlBrowser(id, false)
-  }, [store, id])
-  const takeOrGive = () => {
-    if (!mine && !watching) givesBack.current = true
-    void store.controlBrowser(id, !mine, open?.instance)
-  }
+    if (!watching) void store.controlBrowser(id, false)
+  }, [store, id, watching])
+  const takeOrGive = () => { void store.controlBrowser(id, !mine, open?.instance) }
   const note = error ?? (lost ? 'The connection to the browser was lost. Trying again…' : null)
   return (
     <SheetPage className="browser-view">

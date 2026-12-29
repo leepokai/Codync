@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::Mutex;
 
 /// The name it answers `initialize` with.
@@ -21,10 +20,8 @@ pub struct CodexAgent {
     /// Whether a client that asks hears which commands Codex's turns leave running: on Windows alone, where it can't
     /// tell by itself. Elsewhere each runs in a session of its own, which the client finds.
     can_tell: bool,
-    /// The client asked for those, in `initialize`.
-    tells: AtomicBool,
-    /// The client asked for the turns Codex begins by itself.
-    tells_own: AtomicBool,
+    /// What the client asked for in `initialize`.
+    tells: Mutex<Tells>,
 }
 
 impl CodexAgent {
@@ -33,13 +30,7 @@ impl CodexAgent {
     }
 
     fn telling(bin: PathBuf, can_tell: bool) -> Arc<Self> {
-        Arc::new(Self {
-            bin,
-            sessions: Mutex::default(),
-            can_tell,
-            tells: AtomicBool::new(false),
-            tells_own: AtomicBool::new(false),
-        })
+        Arc::new(Self { bin, sessions: Mutex::default(), can_tell, tells: Mutex::default() })
     }
 
     /// Ends every session's process, once the client has gone away.
@@ -71,8 +62,7 @@ impl CodexAgent {
         {
             old.stop().await;
         }
-        let tells =
-            Tells { commands: self.tells.load(Ordering::Acquire), own_turns: self.tells_own.load(Ordering::Acquire) };
+        let tells = *self.tells.lock().await;
         let session = Session::start(client, &self.bin, start, params, history, tells).await?;
         let fields = session.fields().await;
         // Another open of the same thread that finished first loses its process.
@@ -87,11 +77,10 @@ impl CodexAgent {
             "initialize" => {
                 let asked = &params["clientCapabilities"];
                 let own_turns = reports_tasks(asked) || asks_own_turns(asked);
-                let tells = self.can_tell && own_turns;
-                self.tells.store(tells, Ordering::Release);
-                self.tells_own.store(own_turns, Ordering::Release);
+                let commands = self.can_tell && own_turns;
+                *self.tells.lock().await = Tells { commands, own_turns };
                 tokio::spawn(report_login(client, self.bin.clone()));
-                Ok(initialize(tells && reports_tasks(asked)))
+                Ok(initialize(commands && reports_tasks(asked)))
             }
             "session/new" => self.open(client, Start::New, &params, false).await,
             "session/load" => self.open(client, Start::Resume(session_id(&params)?), &params, true).await,

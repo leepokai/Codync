@@ -16,7 +16,7 @@ use crate::hub::{BackgroundKind, BackgroundTask, BotStatus};
 use crate::store::Lane;
 use codync_agent::acp::RpcError;
 use codync_agent::events::{Task, TaskChange, TaskEnd, TaskKind};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 /// How long after its background work ended an agent has to begin its own turn about it before the host asks a thread
@@ -48,6 +48,11 @@ impl Rest {
     }
 }
 
+/// A prompt's answer to a turn that nothing failed in, for one of the agent's own, which no prompt answers.
+pub(super) fn finished() -> Value {
+    json!({"stopReason": "end_turn"})
+}
+
 /// A turn the agent began by itself.
 pub(super) enum AgentTurn {
     /// No turn of the thread ran: it is one, and its end ends it.
@@ -58,13 +63,13 @@ pub(super) enum AgentTurn {
 
 impl AgentTurn {
     fn is(&self, turn: &OwnTurn) -> bool {
-        let (Self::Own(this) | Self::Joined(this)) = self;
+        let this = self.turn();
         (&this.id, &this.session) == (&turn.id, &turn.session)
     }
 
-    fn towards_goal(&self) -> bool {
+    fn turn(&self) -> &OwnTurn {
         let (Self::Own(this) | Self::Joined(this)) = self;
-        this.towards_goal
+        this
     }
 
     /// The agent began `next` as this one had ended: the chat's turn goes on with it.
@@ -270,9 +275,10 @@ impl Actor {
         self.own_turn_due = None;
         if self.turn.is_some() {
             self.part_text();
-            match self.agent_turn.as_mut().filter(|_| self.own_turn_rest.take().is_some()) {
-                Some(turn) => turn.go_on(own),
-                None => self.agent_turn = Some(AgentTurn::Joined(own)),
+            let rested = self.own_turn_rest.take().is_some();
+            match &mut self.agent_turn {
+                Some(turn) if rested => turn.go_on(own),
+                _ => self.agent_turn = Some(AgentTurn::Joined(own)),
             }
             return;
         }
@@ -356,7 +362,7 @@ impl Actor {
     /// the prompt it joined ended, if it did. A stop the user asked for still reads as one there (`stop_requested`).
     fn agent_turn_ended(&mut self, end: TaskEnd, failure: Option<RpcError>) {
         let ended = match end {
-            TaskEnd::Completed | TaskEnd::Stopped => Ok(json!({"stopReason": "end_turn"})),
+            TaskEnd::Completed | TaskEnd::Stopped => Ok(finished()),
             TaskEnd::Failed | TaskEnd::Lost => Err(failure.map_or_else(
                 || {
                     // Nothing to tell the chain by: it can't move on.
@@ -369,13 +375,19 @@ impl Actor {
             )),
         };
         // One that joined a prompt which still runs is over: the prompt goes on.
-        let alone = matches!(self.agent_turn, Some(AgentTurn::Own(_))) || self.held_done.is_some();
-        let goes_on = self.agent_turn.as_ref().is_some_and(AgentTurn::towards_goal);
-        if end == TaskEnd::Completed && goes_on && alone && !self.stop_requested && self.queue.is_empty() {
+        let goes_on = self.own_turn_alone().is_some_and(|turn| turn.towards_goal);
+        if end == TaskEnd::Completed && goes_on && !self.stop_requested && self.queue.is_empty() {
             self.own_turn_rest = Some(Rest::new(OWN_TURN_REST, ended));
         } else {
             self.end_agent_turn(ended);
         }
+    }
+
+    /// The turn the agent began by itself, when it alone holds the chat's turn: not one that joined a prompt which still
+    /// runs.
+    pub(super) fn own_turn_alone(&self) -> Option<&OwnTurn> {
+        let alone = |turn: &&AgentTurn| matches!(turn, AgentTurn::Own(_)) || self.held_done.is_some();
+        self.agent_turn.as_ref().filter(alone).map(AgentTurn::turn)
     }
 
     /// Ends the chat's turn now where the agent's own already has, whether or not it would begin another.

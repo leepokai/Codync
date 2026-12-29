@@ -6,7 +6,7 @@
 //! [`Capabilities::own_turns_untold`]: codync_agent::acp::Capabilities::own_turns_untold
 
 use super::Actor;
-use super::background_tasks::{AgentTurn, OwnTurn, Rest};
+use super::background_tasks::{AgentTurn, OwnTurn, Rest, finished};
 use super::turn::tool_open;
 use crate::analytics::{self, Event as Analytics};
 use codync_agent::acp::Incoming;
@@ -38,6 +38,11 @@ pub(super) struct Untold {
 impl Actor {
     fn own_turns_untold(&self) -> bool {
         self.conn.as_ref().is_some_and(|conn| conn.sessions.own_turns_untold())
+    }
+
+    /// Whether the running turn is one the agent began and doesn't tell of.
+    fn in_untold_turn(&self) -> bool {
+        matches!(self.agent_turn, Some(AgentTurn::Own(_))) && self.own_turns_untold()
     }
 
     /// Whether `inc`, which came with no turn running, shows that the agent began one by itself: it says or does
@@ -82,12 +87,11 @@ impl Actor {
     /// The running turn's agent said or did something, handled by now: in a turn of its own that it doesn't tell of, a
     /// message or a refused call (`closes`) with no call running may be its last.
     pub(super) fn untold_went_on(&mut self, closes: bool) {
-        if !matches!(self.agent_turn, Some(AgentTurn::Own(_))) || !self.own_turns_untold() {
+        if !self.in_untold_turn() {
             return;
         }
         let wait = if self.untold.goal.is_some() { LONGEST_THOUGHT } else { QUIET };
-        self.own_turn_rest =
-            (closes && !self.calls_run()).then(|| Rest::new(wait, Ok(json!({"stopReason": "end_turn"}))));
+        self.own_turn_rest = (closes && !self.calls_run()).then(|| Rest::new(wait, Ok(finished())));
     }
 
     /// A tool call of the running turn, which may say how the session's goal stands.
@@ -106,13 +110,9 @@ impl Actor {
         if goes_on && self.queue.is_empty() && self.untold_may_begin() {
             return self.begin_untold().await;
         }
-        if matches!(self.agent_turn, Some(AgentTurn::Own(_)))
-            && self.own_turns_untold()
-            && self.heard.elapsed() >= LONGEST_THOUGHT
-            && !self.calls_run()
-        {
+        if self.in_untold_turn() && self.heard.elapsed() >= LONGEST_THOUGHT && !self.calls_run() {
             self.untold.goal = None;
-            self.end_agent_turn(Ok(json!({"stopReason": "end_turn"})));
+            self.end_agent_turn(Ok(finished()));
         }
     }
 
@@ -122,8 +122,7 @@ impl Actor {
         // The agent paused its goal with the turn.
         self.untold = Untold { goal: None, stopped: Some(Instant::now()) };
         // Not one that joined a prompt which still runs: the cancel reaches that.
-        let alone = matches!(self.agent_turn, Some(AgentTurn::Own(_))) || self.held_done.is_some();
-        if self.agent_turn.is_none() || !alone {
+        if self.own_turn_alone().is_none() {
             return;
         }
         if self.conn.as_ref().is_some_and(|conn| conn.sessions.cancels_prompts_alone()) {
@@ -136,7 +135,7 @@ impl Actor {
         } else if !self.own_turns_untold() {
             return;
         }
-        self.end_agent_turn(Ok(json!({"stopReason": "end_turn"})));
+        self.end_agent_turn(Ok(finished()));
     }
 
     /// The agent begins a turn by itself: right after the user stopped its last, the stop didn't stop it.

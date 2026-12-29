@@ -2,9 +2,8 @@
 //! told to a client that asks as a task of kind [`TaskKind::Goal`], as Claude Code's adapter tells its own, and a
 //! `session/cancel` interrupts it as it does a prompt's.
 
-use super::{CANCEL_CROSSING, INTERNAL_ERROR, Session, failure};
+use super::{CANCEL_CROSSING, INTERNAL_ERROR, RpcError, Session, failure};
 use crate::events::{Event, Task, TaskChange, TaskEnd, TaskKind, TurnEnd, TurnOutcome};
-use serde_json::{Value, json};
 use std::sync::Arc;
 
 /// The one that runs.
@@ -78,7 +77,7 @@ impl Session {
     /// Codex exited, and a turn it had begun ended with it.
     pub(super) async fn own_turn_lost(&self) {
         let Some(own) = self.own.lock().await.take() else { return };
-        let error = Some(json!({"code": INTERNAL_ERROR, "message": "Codex exited"}));
+        let error = Some(RpcError::new(INTERNAL_ERROR, "Codex exited").json());
         self.tell_own(Task { id: own.id, change: TaskChange::Ended(TaskEnd::Failed), error }).await;
     }
 
@@ -86,10 +85,5 @@ impl Session {
         if self.tells_own {
             self.report(&Event::Task(task)).await;
         }
-    }
-
-    /// The id of the thread's turn a `turn/started` names.
-    pub(super) fn turn_in<'a>(&self, method: &str, params: &'a Value) -> Option<&'a str> {
-        params["turn"]["id"].as_str().filter(|_| method == "turn/started" && params["threadId"] == *self.id)
     }
 }

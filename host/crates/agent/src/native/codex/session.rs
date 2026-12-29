@@ -578,7 +578,8 @@ impl Session {
 
     /// Notes the turn `turn/started` names as the running one; its id when a cancel waits to stop it.
     async fn started(&self, method: &str, params: &Value) -> Option<String> {
-        let turn = self.turn_in(method, params)?;
+        let turn =
+            params["turn"]["id"].as_str().filter(|_| method == "turn/started" && params["threadId"] == *self.id)?;
         *self.turn.lock().await = Some(turn.to_owned());
         if self.waiting.lock().await.is_none() {
             return self.own_turn_began(turn).await;

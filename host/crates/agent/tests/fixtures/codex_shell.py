@@ -6,9 +6,10 @@ A turn does what the lines of its text say, passing over any other line (the hos
 that command line, in a session of its own where there are any; `until <port>` waits until something listens there;
 `finish <name>` ends a command by itself; `silent <name>` starts one of a subagent's, in a thread it answers nothing
 about; `goal <what>` has Codex go on by itself once the turn ends, in turns no one asked for: as many as `what` says, or
-one that runs a command of that name until it is interrupted, or that fails (`fail`); `hang` keeps the turn going until it is interrupted; `forget` makes it one from before 0.140.0, which lists
-nothing; `quit` exits. A turn that isn't held up says "ok" and ends. What is said into a running turn is done the same
-way, and its reviewer changes (`reviewers.jsonl`) for a client that takes experimental methods.
+one that runs a command of that name until it is interrupted, or that fails (`fail`); `hang` keeps the turn going until
+it is interrupted; `forget` makes it one from before 0.140.0, which lists nothing; `quit` exits. A turn that isn't held
+up says "ok" and ends. What is said into a running turn is done the same way, and its reviewer changes
+(`reviewers.jsonl`) for a client that takes experimental methods.
 What runs is listed and ended (`thread/backgroundTerminals/…`) for a client that takes experimental methods only. All
 of it ends with this process, whose pid is in `agent.pid` in its folder.
 """

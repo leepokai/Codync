@@ -6,9 +6,9 @@ Kilo, which says nothing of them; `dsh` as DeepSeek Harness, which only says tha
 After each prompt it answers, it waits for the file `wake` in its folder, which holds what the turn says (`pass` ends a
 `(pass)`; `slow` says nothing until the host cancels it; `limit` edits a file and fails out of usage; `ask` asks for a
 permission before it says a word and says the answer, `ask first` as Kilo does, before it tells of the call; refused,
-it says nothing more; `goal 3` is three
-turns, one right after another, and `goal` goes on with them until it is cancelled), and begins one: right behind its
-answer after the prompt `ask at once`. It logs each `initialize`, cancel and turn it begins to calls.jsonl."""
+it says nothing more; `goal 3` is three turns, one right after another, and `goal` goes on with them until it is
+cancelled), and begins one: right behind its answer after the prompt `ask at once`. It logs each `initialize`, cancel
+and turn it begins to calls.jsonl."""
 
 import itertools
 import json

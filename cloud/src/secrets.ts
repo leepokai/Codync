@@ -1,4 +1,4 @@
-// Secrets users bring, sealed at rest (docs/plans/codync-cloud.md, "Bring your own cloud"): D1 keeps only ciphertext,
+// Secrets users bring, sealed at rest (docs/features/codync-cloud/provider-keys.md): D1 keeps only ciphertext,
 // and the keys that open it are the Worker secret `CLOUD_SECRET_KEYS`, `id:base64` entries separated by spaces. The
 // first entry seals; any entry opens, so a key is rotated by putting a new one first. A row is sealed again only when
 // its user saves their key again: an old entry stays while any row's `key_id` still names it.

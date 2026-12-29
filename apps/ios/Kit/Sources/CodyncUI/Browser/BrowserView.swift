@@ -18,9 +18,8 @@ struct BrowserView: View {
 
     private var frame: BrowserFrame? { session?.frame }
     private var isOpen: Bool { frame?.open == true }
-    /// The event tells of a change before the next picture does.
-    private var control: BrowserState.Control { model.openBrowser(id)?.control ?? frame?.control ?? .bot }
-    private var mine: Bool { !watching && isOpen && control == .user }
+    private var control: BrowserState.Control { frame?.control ?? .bot }
+    private var mine: Bool { isOpen && control == .user && model.browserGrants[id] != nil }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -46,7 +45,7 @@ struct BrowserView: View {
         }
         .onChange(of: mine) { if !mine { keyboard = false } }
         // Also before the first picture: opening the browser takes it over.
-        .onChange(of: control, initial: true) { givesBack = !watching && control == .user }
+        .onChange(of: control, initial: true) { givesBack = !watching && model.browserGrants[id] != nil }
         .onDisappear { if givesBack { model.controlBrowser(id, take: false) } }
     }
 
@@ -80,7 +79,7 @@ struct BrowserView: View {
             if let note = session?.error ?? (session?.lost == true ? "The connection to the browser was lost. Trying again…" : nil) {
                 Text(L10n.tr(note)).font(.footnote).foregroundStyle(Palette.danger)
             }
-            if !watching {
+            if !watching || frame?.instance != nil {
                 Text(control.note(name))
                     .font(.footnote)
                     .foregroundStyle(Palette.secondary)
@@ -92,11 +91,11 @@ struct BrowserView: View {
                     }
                     Spacer(minLength: Space.s8)
                     Button(L10n.tr(mine ? "Hand back" : "Take over")) {
-                        if !mine { givesBack = true }
-                        model.controlBrowser(id, take: !mine)
+                        if !mine && !watching { givesBack = true }
+                        model.controlBrowser(id, take: !mine, instance: frame?.instance)
                     }
                         .buttonStyle(.primary)
-                        .disabled(!isOpen)
+                        .disabled(!isOpen || (control == .elsewhere && model.interruptedBrowsers[id] == nil))
                 }
             }
         }

@@ -44,7 +44,7 @@ reads the new `hello` and the notice goes away on its own.
 `Codync-App: <platform>/<version>; minHost=<version>` to the cloud, and a cloud computer below an app's `minHost`
 installs exactly that version before the app talks to it ("Your cloud computer is updating…", seconds). The cloud
 also holds emergency floors that answer `426 appUpdateRequired` or `426 hostUpdateRequired`
-([Codync Cloud plan](../plans/codync-cloud.md#cloud-hard-update-雲端強更新-emergencies-only)).
+([versions and updates](../features/codync-cloud/updates.md#the-hard-update-for-emergencies)).
 
 A cloud update that hasn't landed after `HOST_UPDATE_WAIT` (10 minutes) stops reading as under way (#802): every app's
 card drops its spinner for "Your cloud computer didn't update", pointing to Report an issue, the status goes from

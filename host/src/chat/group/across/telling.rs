@@ -7,7 +7,7 @@ use crate::chat::group::chats;
 use crate::chat::team::conclusion::timeline;
 use crate::chat::work::level;
 use crate::hub::Hub;
-use crate::store::{BotConfig, Entry, EntryKind, Invited};
+use crate::store::{BotConfig, Entry, EntryKind, Invited, LastMessage, message_text};
 use anyhow::{Result, anyhow};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 /// The newest messages a computer gets that reads none yet, and the most at once.
 const NEWEST: i64 = 60;
-const MOST: i64 = 200;
+pub const MOST: i64 = 200;
 /// How long [`follow`] waits for news before it answers anyway: under the 30 s a call has.
 const LONGEST: Duration = Duration::from_secs(20);
 /// Changes come close together: one answer brings them.
@@ -38,6 +38,18 @@ const SAID: [&str; 11] = [
 ];
 /// What makes an entry a card, an aside or a link into a chat here.
 const CARDS: [&str; 6] = ["action", "decision", "connectionRequest", "conversation", "groupTask", "side"];
+/// What goes of the group's row as it is here.
+const AS_IT_IS: [&str; 5] = ["description", "status", "startedAt", "unread", "dot"];
+/// What the reader's row of the group takes from here: [`AS_IT_IS`], and what [`state`] says in its own words.
+pub const ROW: [&str; 9] =
+    ["description", "status", "startedAt", "unread", "dot", "activity", "lastMessage", "lastMine", "lastAt"];
+/// What a bot of the computer that reads is named by, before its id there.
+pub const HERE: &str = "here:";
+
+/// Whether an entry of `kind` is a message or a line of the group's.
+pub fn is_said(kind: &str) -> bool {
+    [EntryKind::User, EntryKind::Agent, EntryKind::Notice].iter().any(|said| said.as_str() == kind)
+}
 
 /// What a computer reads that has `rev` and `seen` already.
 #[derive(Deserialize)]
@@ -97,29 +109,35 @@ fn changes(hub: &Hub, group: &BotConfig, caller: &Caller, rev: i64) -> Result<Va
     let now = hub.store.current_rev();
     // One it has from a database this computer no longer has says nothing.
     let rev = if rev > now { 0 } else { rev };
-    let changed = if rev == 0 {
-        hub.store.history(&group.id, i64::MAX, NEWEST)?
+    let messages = if rev == 0 {
+        before(hub, group, caller, i64::MAX, NEWEST)?
     } else {
-        hub.store.changed_in(&group.id, rev, MOST)?
+        let changed = hub.store.changed_in(&group.id, rev, MOST)?;
+        changed.iter().filter_map(|e| told(hub, group, caller, e)).collect()
     };
-    let messages: Vec<Value> = changed.iter().filter_map(|e| told(hub, group, caller, e)).collect();
-    Ok(json!({"rev": now, "state": state(hub, group, caller), "messages": messages}))
+    Ok(json!({"rev": now, "state": state(hub, group, caller)?, "messages": messages}))
 }
 
-/// How the group stands, as its row shows it.
-fn state(hub: &Hub, group: &BotConfig, caller: &Caller) -> Value {
+/// How the group stands, as its row shows it, without what only this computer may show: what a bot does here names files
+/// and commands, and what a card asks, so of the bots at work only their names go.
+fn state(hub: &Hub, group: &BotConfig, caller: &Caller) -> Result<Value> {
     let row = hub.bot_value(&group.id).unwrap_or_default();
     let mut state = json!({});
-    for field in
-        ["description", "status", "activity", "startedAt", "unread", "dot", "lastMessage", "lastMine", "lastAt"]
-    {
+    for field in AS_IT_IS {
         state[field] = row[field].clone();
     }
+    state["activity"] = hub.who_works(group).into();
+    let last = last(hub, group, caller)?;
+    state["lastMine"] = last.as_ref().is_some_and(|last| last.author.is_none()).into();
+    state["lastAt"] = last.as_ref().map_or(group.created_at, |last| last.at).into();
+    state["lastMessage"] = last.map(|last| hub.preview(group, &last)).into();
     let mut answering = row["answering"].clone();
     for side in answering.as_array_mut().into_iter().flatten() {
-        if side["needsYou"] == true && side["computer"].is_null() {
+        // One of another computer that waits says only where.
+        let waits = side["needsYou"] == true;
+        if !waits || side["computer"].is_null() {
             side["activity"] = Value::Null;
-            side["waitsHere"] = true.into();
+            side["waitsHere"] = waits.into();
         }
         side["id"] = known_as(hub, group, caller, side["id"].as_str().unwrap_or_default()).into();
         for ours in ["bot", "app"] {
@@ -131,7 +149,19 @@ fn state(hub: &Hub, group: &BotConfig, caller: &Caller) -> Value {
         |side| json!({"id": known_as(hub, group, caller, &side.id), "name": side.name, "about": side.description}),
     );
     state["members"] = members.collect();
-    state
+    Ok(state)
+}
+
+/// The newest message `caller` reads there.
+fn last(hub: &Hub, group: &BotConfig, caller: &Caller) -> Result<Option<LastMessage>> {
+    let read = |from| hub.store.search_messages(&[&group.id], &[], Some(from), 1);
+    let newest = newest(hub, group, caller, 1, i64::MAX, read)?;
+    let entry = newest.first().and_then(|told| hub.store.entry(told["id"].as_str()?));
+    Ok(entry.map(|e| LastMessage {
+        text: message_text(&e.data),
+        at: e.updated_at,
+        author: (e.kind != EntryKind::User.as_str()).then(|| e.data["author"].as_str().unwrap_or(&group.id).to_owned()),
+    }))
 }
 
 /// What `caller` knows the side `id` by: `here:<its bot's id there>`, another computer's address, or the address name of a
@@ -144,9 +174,6 @@ fn known_as(hub: &Hub, group: &BotConfig, caller: &Caller, id: &str) -> String {
     }
 }
 
-/// What a bot of the computer that reads is named by, before its id there.
-pub const HERE: &str = "here:";
-
 /// `e` as `caller` reads it: nothing of what is no message.
 pub(super) fn told(hub: &Hub, group: &BotConfig, caller: &Caller, e: &Entry) -> Option<Value> {
     if e.data["removed"] == true && e.data["replaced"] != true {
@@ -154,8 +181,7 @@ pub(super) fn told(hub: &Hub, group: &BotConfig, caller: &Caller, e: &Entry) -> 
     }
     let mut shown = timeline::wire(&hub.store, e);
     let (kind, data) = (shown["kind"].as_str()?.to_owned(), shown["data"].take());
-    let says = [EntryKind::User, EntryKind::Agent, EntryKind::Notice].iter().any(|k| k.as_str() == kind);
-    if !says || !data["text"].is_string() || CARDS.iter().any(|card| !data[card].is_null()) {
+    if !is_said(&kind) || !data["text"].is_string() || CARDS.iter().any(|card| !data[card].is_null()) {
         return None;
     }
     let named = |id: &Value| id.as_str().map(|id| known_as(hub, group, caller, id));
@@ -178,6 +204,38 @@ pub(super) fn told(hub: &Hub, group: &BotConfig, caller: &Caller, e: &Entry) -> 
         "updatedAt": e.updated_at}))
 }
 
+/// The newest `limit` messages as `caller` reads them, newest first, of those `read` gives from a place back, a page at a
+/// time: what is no message takes no place of one, so fewer are all there are.
+fn newest(
+    hub: &Hub,
+    group: &BotConfig,
+    caller: &Caller,
+    limit: usize,
+    mut from: i64,
+    read: impl Fn(i64) -> Result<Vec<Entry>>,
+) -> Result<Vec<Value>> {
+    let mut found = Vec::new();
+    while found.len() < limit {
+        let page = read(from)?;
+        let Some(oldest) = page.last() else { break };
+        from = oldest.seq - 1;
+        found.extend(page.iter().filter_map(|e| told(hub, group, caller, e)).take(limit - found.len()));
+    }
+    Ok(found)
+}
+
+/// The newest `limit` messages before place `before`, oldest first.
+fn before(hub: &Hub, group: &BotConfig, caller: &Caller, before: i64, limit: i64) -> Result<Vec<Value>> {
+    let read = |from: i64| {
+        let mut page = hub.store.history(&group.id, from.saturating_add(1), limit)?;
+        page.reverse();
+        Ok(page)
+    };
+    let mut found = newest(hub, group, caller, usize::try_from(limit)?, before.saturating_sub(1), read)?;
+    found.reverse();
+    Ok(found)
+}
+
 /// What a computer looks up of what was said.
 #[derive(Deserialize)]
 struct Lookup {
@@ -196,14 +254,16 @@ pub fn history(hub: &Hub, caller: &Caller, args: &Value) -> Result<Value> {
     let asked: Lookup = read(args)?;
     let group = shared(hub, caller, &asked.group).ok_or_else(|| anyhow!("no such group here"))?;
     let limit = asked.limit.clamp(1, MOST);
-    let found = if let Some(terms) = &asked.terms {
+    let messages = if let Some(terms) = &asked.terms {
         let of = |id: &String| hub.store.entry(id).filter(|e| e.bot_id == group.id).map(|e| e.seq);
         let from = asked.from.as_ref().map(|id| of(id).ok_or_else(|| anyhow!("no message {id} there"))).transpose()?;
-        hub.store.search_messages(&[&group.id], terms, from, usize::try_from(limit)?)?
+        let limit = usize::try_from(limit)?;
+        let read = |from| hub.store.search_messages(&[&group.id], terms, Some(from), limit);
+        newest(hub, &group, caller, limit, from.unwrap_or(i64::MAX), read)?
     } else {
-        hub.store.history(&group.id, asked.before.unwrap_or(i64::MAX), limit)?
+        before(hub, &group, caller, asked.before.unwrap_or(i64::MAX), limit)?
     };
-    Ok(json!({"messages": found.iter().filter_map(|e| told(hub, &group, caller, e)).collect::<Vec<_>>()}))
+    Ok(json!({"messages": messages}))
 }
 
 /// The user read the group on that computer.

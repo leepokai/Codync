@@ -420,11 +420,10 @@ async fn the_user_answers_what_a_new_tab_asks_as_it_opens() {
     tokio::time::timeout(LIMIT, asked).await.expect("the question");
     act(json!({"type": "dialog", "accept": true})).await.unwrap();
     picture(&view, "").await;
-    let on = board.front(&address).unwrap();
-    assert!(on.1.ends_with("/asks"), "{on:?}");
-    let tabs = board.call(None, "Target.getTargets", json!({})).await.unwrap();
-    let tab = tabs["targetInfos"].as_array().unwrap().iter().find(|tab| tab["targetId"] == on.0.as_str()).unwrap();
-    assert_eq!(tab["title"], "Said true");
+    let (tab, url) = board.front(&address).unwrap();
+    assert!(url.ends_with("/asks"), "{url}");
+    let told = board.call(None, "Target.getTargetInfo", json!({"targetId": tab})).await.unwrap();
+    assert_eq!(told["targetInfo"]["title"], "Said true");
     session.close().await;
     chrome.close().await;
     std::fs::remove_dir_all(root).unwrap();

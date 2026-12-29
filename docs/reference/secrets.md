@@ -84,11 +84,12 @@ Set with `gh secret set <name>`. The workflow that reads each one is in `.github
 
 | Secret | Workflows | What it does | Lost or leaked |
 |---|---|---|---|
-| `APPLE_CERTIFICATE_P12`, `APPLE_CERTIFICATE_PASSWORD` | `release-desktop` | The Developer ID certificate that signs the Mac app | Revoke it, make a new one in Apple Developer |
-| `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY` | `release-desktop`, `ios-submit`, `ios-dsyms` | App Store Connect API key: notarizing, submitting to App Review, fetching dSYMs | Revoke it, make a new one in App Store Connect |
+| `APPLE_CERTIFICATE_P12`, `APPLE_CERTIFICATE_PASSWORD` | `release-desktop`, `release-dev-macos` | The Developer ID certificate that signs the Mac app | Revoke it, make a new one in Apple Developer |
+| `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY` | `release-desktop`, `release-dev-macos`, `ios-submit`, `ios-dsyms` | App Store Connect API key: notarizing, submitting to App Review, fetching dSYMs | Revoke it, make a new one in App Store Connect |
 | `HOST_UPDATE_SIGNING_KEY` | `host` | Signs host update manifests, for tags and the dev release channel alike (a manifest names its channel's URL); the public half is `packaging/updates/host-public-key.txt` | *No reissue*: a new key breaks updates for every installed host. Copy: `CODYNC_HOST_UPDATE_SIGNING_KEY` |
 | `SIGNPATH_API_TOKEN` | `release-desktop` | API token of the SignPath CI user *CI builds* (submitter on the `Codync` project's `test-signing` and `release-signing` policies): sends the Windows installers to SignPath for signing ([Windows signing](../guides/development/releases.md#windows-signing)) | SignPath → Users and Groups → CI builds → Regenerate token, then pipe it into `gh secret set SIGNPATH_API_TOKEN` |
-| `DEV_RELEASES_R2_KEY_ID`, `DEV_RELEASES_R2_SECRET` | `host` | R2 API token (*Object Read & Write* on the bucket `codync-releases-dev` only) that uploads the [dev release channel](../guides/development/releases.md#dev-release-channel) | Delete the token under R2 → Manage API tokens, make a new one, set both again |
+| `DEV_MAC_UPDATE_SIGNING_KEY` | `release-dev-macos` | Ed25519 PKCS#8 PEM for the Mac Dev feed only | Ship trust in the new public key to existing clients and the Worker before switching signers. The pinned key is in `apps/desktop/src/shared/mac-release.ts`. |
+| `DEV_RELEASES_R2_KEY_ID`, `DEV_RELEASES_R2_SECRET` | `host`, `release-dev-macos` | R2 API token (*Object Read & Write* on the bucket `codync-releases-dev` only) that uploads the [dev release channel](../guides/development/releases.md#dev-release-channel) | Delete the token under R2 → Manage API tokens, make a new one, set both again |
 | `TAP_TOKEN` | `auto-tag`, `release-gate` | Pushes the version tags and the Homebrew tap | Make a new token |
 | `ANDROID_UPLOAD_KEYSTORE`, `ANDROID_UPLOAD_KEYSTORE_PASSWORD` | `android-submit` | The Play upload key that signs Android builds | Ask Play Console for an upload key reset (takes days); keep the file outside the repository |
 | `ANDROID_GOOGLE_SERVICES_JSON` | `android-submit` | Firebase configuration for the Android builds | Download it again from Firebase |

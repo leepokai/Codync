@@ -2,9 +2,7 @@
 
 use super::draw::{self, Step};
 use crate::workflows::graph::{BotState, Problem};
-use crate::workflows::limits::{
-    MAX_DESCRIPTION, MAX_PHASE_TITLE, MAX_PHASES, MAX_SCRIPT_BYTES, MAX_TITLE, SCRIPT_PARSE_DEPTH,
-};
+use crate::workflows::limits::{MAX_DESCRIPTION, MAX_PHASE_TITLE, MAX_SCRIPT_CHARS, MAX_TITLE, SCRIPT_PARSE_DEPTH};
 use anyhow::{Result, bail};
 use boa_ast::declaration::{Binding, Declaration, ExportDeclaration, LexicalDeclaration, VariableList};
 use boa_ast::expression::access::{PropertyAccess, PropertyAccessField};
@@ -39,7 +37,13 @@ pub struct Checked {
 }
 
 const PARAMS: [&str; 8] = ["agent", "parallel", "pipeline", "phase", "log", "args", "approval", "output"];
-const ALLOWED: [&str; 16] = [
+const ALLOWED: [&str; 22] = [
+    "setTimeout",
+    "clearTimeout",
+    "Set",
+    "Map",
+    "console",
+    "RegExp",
     "JSON",
     "Object",
     "Array",
@@ -57,7 +61,7 @@ const ALLOWED: [&str; 16] = [
     "isFinite",
     "match",
 ];
-const FORBIDDEN: [&str; 19] = [
+const FORBIDDEN: [&str; 17] = [
     "eval",
     "Function",
     "require",
@@ -68,7 +72,6 @@ const FORBIDDEN: [&str; 19] = [
     "XMLHttpRequest",
     "WebSocket",
     "Date",
-    "setTimeout",
     "setInterval",
     "queueMicrotask",
     "crypto",
@@ -76,12 +79,12 @@ const FORBIDDEN: [&str; 19] = [
     "Proxy",
     "Reflect",
     "WebAssembly",
-    "RegExp",
 ];
 
 pub fn meta_name(script: &str) -> Option<String> {
+    let (meta, _) = super::format::parts(script).ok()?;
     let mut interner = Interner::default();
-    let mut parser = Parser::new(Source::from_bytes(script.as_bytes()));
+    let mut parser = Parser::new(Source::from_bytes(meta.as_bytes()));
     let module = parser.parse_module(&boa_ast::scope::Scope::new_global(), &mut interner).ok()?;
     meta_of(&module, &interner).ok().map(|meta| meta.name)
 }
@@ -91,7 +94,7 @@ pub fn phases_of(script: &str) -> Vec<String> {
 }
 
 pub fn check(script: &str, bots: &impl Fn(&str) -> BotState) -> Result<Checked> {
-    if script.len() > MAX_SCRIPT_BYTES {
+    if script.chars().count() > MAX_SCRIPT_CHARS {
         bail!("This script is too long");
     }
     if !brackets_fit(script) {
@@ -116,11 +119,17 @@ pub fn check(script: &str, bots: &impl Fn(&str) -> BotState) -> Result<Checked> 
 }
 
 fn parse_checked(script: &str) -> Result<Checked> {
+    let (meta, body) = super::format::parts(script)?;
+    let wrapped = format!("{meta};\nexport default async function ({{ {} }}) {{\n{body}\n}}", PARAMS.join(", "));
+    let script = wrapped.as_str();
     let mut interner = Interner::default();
     let mut parser = Parser::new(Source::from_bytes(script.as_bytes()));
     let module = parser
         .parse_module(&boa_ast::scope::Scope::new_global(), &mut interner)
         .map_err(|_| anyhow::anyhow!("This script couldn't be read"))?;
+    if module.items().items().len() != 2 {
+        bail!("This script couldn't be read");
+    }
     let mut forbidden = Forbid { interner: &interner, declared: HashSet::new(), agents: Vec::new(), calls: 0 };
     forbidden.module(&module)?;
     for (_, schema) in &forbidden.agents {
@@ -417,8 +426,8 @@ impl Forbid<'_> {
 
     fn expr(&mut self, expr: &Expression) -> Result<()> {
         match expr {
+            Expression::Identifier(id) if self.text(id.sym()) == "agent" => bail!("call agent directly"),
             Expression::Identifier(id) => self.ident(*id),
-            Expression::RegExpLiteral(_) => Err(unavailable("RegExp")),
             Expression::ArrayLiteral(array) => {
                 for item in array.as_ref().iter().flatten() {
                     self.expr(item)?;
@@ -502,15 +511,18 @@ impl Forbid<'_> {
                 self.calls += 1;
             }
             if name == "agent" {
-                let bot = call.args().first().and_then(|arg| string_lit(arg, self.interner)).unwrap_or_default();
-                let schema = call.args().get(2).and_then(|arg| object_schema(arg, self.interner));
+                let [_, options] = call.args() else { bail!("use agent(prompt, {{ bot, required: true }})") };
+                let bot = agent_bot(options, self.interner)?;
+                let schema = object_schema(options, self.interner);
                 self.agents.push((bot, schema));
             }
             if name == "workflow" || name == "budget" {
                 return Err(unavailable(&name));
             }
         }
-        self.expr(call.function())?;
+        if !matches!(call.function(), Expression::Identifier(id) if self.text(id.sym()) == "agent") {
+            self.expr(call.function())?;
+        }
         for arg in call.args() {
             self.expr(arg)?;
         }
@@ -568,6 +580,9 @@ fn read_meta(object: &ObjectLiteral, interner: &Interner) -> Result<Meta> {
         match key {
             "name" => name = Some(expect_string(expr, interner)?),
             "description" => description = expect_string(expr, interner)?,
+            "whenToUse" | "model" => {
+                expect_string(expr, interner)?;
+            }
             "phases" => phases = expect_phases(expr, interner)?,
             _ => bail!("the workflow meta must be a literal"),
         }
@@ -575,7 +590,7 @@ fn read_meta(object: &ObjectLiteral, interner: &Interner) -> Result<Meta> {
     let Some(name) = name.filter(|n| !n.is_empty() && n.chars().count() <= MAX_TITLE) else {
         bail!("the workflow meta must be a literal");
     };
-    if description.chars().count() > MAX_DESCRIPTION || phases.len() > MAX_PHASES {
+    if description.chars().count() > MAX_DESCRIPTION {
         bail!("the workflow meta must be a literal");
     }
     Ok(Meta { name, phases })
@@ -591,6 +606,10 @@ fn expect_phases(expr: &Expression, interner: &Interner) -> Result<Vec<String>> 
             let PropertyDefinition::Property(key, value) = prop else {
                 bail!("the workflow meta must be a literal");
             };
+            if matches!(key_text(key, interner), Some("detail" | "model")) {
+                expect_string(value, interner)?;
+                continue;
+            }
             if key_text(key, interner) != Some("title") {
                 bail!("the workflow meta must be a literal");
             }
@@ -676,6 +695,21 @@ fn node_comments(src: &str) -> Vec<String> {
     out
 }
 
+pub(super) fn agent_bot(options: &Expression, interner: &Interner) -> Result<String> {
+    let Expression::ObjectLiteral(object) = options else { bail!("use agent(prompt, {{ bot, required: true }})") };
+    let mut bot = None;
+    for property in object.properties() {
+        let PropertyDefinition::Property(key, value) = property else { bail!("use literal workflow options") };
+        match key_text(key, interner) {
+            Some("bot") if bot.is_none() => bot = Some(expect_string(value, interner)?),
+            Some("required") if matches!(literal_json(value, interner), Some(Value::Bool(_))) => {}
+            Some("label" | "schema" | "phase") => {}
+            _ => bail!("unsupported workflow option"),
+        }
+    }
+    bot.ok_or_else(|| anyhow::anyhow!("use agent(prompt, {{ bot, required: true }})"))
+}
+
 fn object_schema(expr: &Expression, interner: &Interner) -> Option<Value> {
     let Expression::ObjectLiteral(object) = expr else { return None };
     for prop in object.properties() {
@@ -687,7 +721,7 @@ fn object_schema(expr: &Expression, interner: &Interner) -> Option<Value> {
     None
 }
 
-fn literal_json(expr: &Expression, interner: &Interner) -> Option<Value> {
+pub(super) fn literal_json(expr: &Expression, interner: &Interner) -> Option<Value> {
     match expr {
         Expression::Literal(literal) => match literal.kind() {
             LiteralKind::String(sym) => Some(json!(interner.resolve_expect(*sym).utf8()?)),
@@ -718,25 +752,5 @@ fn literal_json(expr: &Expression, interner: &Interner) -> Option<Value> {
 }
 
 fn validate_schema(value: &Value) -> Result<()> {
-    let obj = value.as_object().ok_or_else(|| anyhow::anyhow!("this step's schema isn't supported"))?;
-    for key in obj.keys() {
-        if !matches!(key.as_str(), "type" | "properties" | "required" | "items" | "enum") {
-            bail!("this step's schema isn't supported");
-        }
-    }
-    if let Some(kind) = obj.get("type").and_then(Value::as_str)
-        && !matches!(kind, "object" | "array" | "string" | "number" | "boolean" | "null")
-    {
-        bail!("this step's schema isn't supported");
-    }
-    if let Some(props) = obj.get("properties") {
-        let props = props.as_object().ok_or_else(|| anyhow::anyhow!("this step's schema isn't supported"))?;
-        for prop in props.values() {
-            validate_schema(prop)?;
-        }
-    }
-    if let Some(items) = obj.get("items") {
-        validate_schema(items)?;
-    }
-    Ok(())
+    crate::workflows::script_run::validator(value).map(drop)
 }

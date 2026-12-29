@@ -18,12 +18,10 @@ test('a script workflow calls a bot, posts a notice and ends done with its retur
     })
     botId = bot.id
     const script = `export const meta = { name: "Script e2e", description: "", phases: [{ title: "Ask" }] }
-export default async function ({ agent, output, args, phase }) {
   phase("Ask")
-  const reply = await agent(${JSON.stringify(botId)}, args.input, { label: "Ask" })
+  const reply = await agent(args.input, { bot: ${JSON.stringify(botId)}, required: true, label: "Ask" })
   await output({ target: "notify", text: reply })
   return reply
-}
 `
     const { workflow } = await api<{ workflow: { id: string; source: string } }>(page, 'createWorkflow', { title: `Script e2e ${Date.now()}`, script })
     workflowId = workflow.id

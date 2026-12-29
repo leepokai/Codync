@@ -4,7 +4,7 @@
 
 use super::ask::{self, End, Heard};
 use super::{Pages, opened_by};
-use super::{cards, turn, watch};
+use super::{away, cards, turn, watch};
 use crate::access::{Level, stricter};
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
@@ -196,6 +196,7 @@ pub fn stop(hub: &Hub, page: &str) {
         (due, ended, cards, closed)
     };
     cards.count(hub);
+    away::stop(&hub.rounds.locked(), page, None);
     for member in &talk.members {
         let _ = hub.send_cmd(&chats::id(page, member), Cmd::CancelGroup);
     }
@@ -232,7 +233,7 @@ pub fn forget(hub: &Hub, page: &str) {
 }
 
 /// What a turn hears that still says something to others as it winds down after a Stop.
-const STOPPED: &str = "the user stopped this conversation: nothing goes on from it any more";
+pub(super) const STOPPED: &str = "the user stopped this conversation: nothing goes on from it any more";
 
 /// Refuses what the running turn of `chat` sends to others once a Stop closed the round it is in, where `chat` is a
 /// side's for a page.
@@ -344,9 +345,12 @@ pub(super) fn said_last(hub: &Hub, page: &str) {
 
 /// The push for `reply` on `page`.
 pub(super) fn alert(hub: &Hub, page: &str, reply: &Reply) {
-    let Ok(Some(side)) = hub.store.bot(&reply.side) else { return };
-    let name = work::side_name(&hub.store, &side.config);
-    if let Err(error) = group::alert(hub, page, (&side.config.id, &name), &reply.text, reply.source) {
+    let name = match hub.store.bot(&reply.side) {
+        Ok(Some(side)) => work::side_name(&hub.store, &side.config),
+        // One of another computer.
+        _ => hub.bot_name(&reply.side),
+    };
+    if let Err(error) = group::alert(hub, page, (&reply.side, &name), &reply.text, reply.source) {
         tracing::warn!(page, error = format!("{error:#}"), "couldn't alert an answer");
     }
 }

@@ -79,6 +79,57 @@ pub struct GroupOwner {
     pub group: String,
 }
 
+/// A bot of another of the user's computers in a group of this one (`chat::group::across::members`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct RemoteMember {
+    /// What it goes by in the group, also as its messages' `author`: its address when it was added (`reviewer@desk`).
+    pub id: String,
+    /// This computer's id for the network the two share.
+    #[serde(default)]
+    pub network: String,
+    /// Its computer's key, which that one's connection proves.
+    #[serde(default)]
+    pub key: String,
+    /// What the network calls that computer.
+    #[serde(default)]
+    pub computer: String,
+    /// What its computer knows it by: its address name, then the id that one answered with.
+    #[serde(default)]
+    pub bot: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub about: String,
+    #[serde(default)]
+    pub state: Invited,
+}
+
+/// How far a [`RemoteMember`] is from taking part.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Invited {
+    /// Its computer hasn't heard of it yet: it was away.
+    #[default]
+    Asking,
+    /// The user has to allow it there.
+    Pending,
+    Allowed,
+}
+
+impl RemoteMember {
+    /// It as a side of the group's rounds, which know a side by its bot's setup. It has no agent here.
+    pub fn as_side(&self) -> BotConfig {
+        let side = serde_json::json!({"id": self.id, "name": self.name, "description": self.about});
+        serde_json::from_value(side).expect("a bot needs an id and a name")
+    }
+
+    /// The bot and where it is, as another side reads of it.
+    // interface-text-ok: a name, which only an agent reads
+    pub fn named(&self) -> String {
+        format!("{} on {}", self.name, self.computer)
+    }
+}
+
 /// An agent elsewhere, as a conversation names it: its entries' `author` is `id`.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Peer {
@@ -135,6 +186,9 @@ pub struct BotConfig {
     /// (`chat::group::across`); only the host makes one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owned_by: Option<GroupOwner>,
+    /// A group's bots of other computers of the user's, beside `members`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remote_members: Vec<RemoteMember>,
     pub name: String,
     #[serde(default)]
     pub description: String,
@@ -469,6 +523,21 @@ impl BotConfig {
     /// Whether it is a group with its transcript and its rounds on this computer ([`Self::owned_by`]).
     pub fn is_group_here(&self) -> bool {
         self.is_group() && self.owned_by.is_none()
+    }
+
+    /// The bot of another computer that takes part in this group as `id` ([`Self::others`]).
+    pub fn remote(&self, id: &str) -> Option<&RemoteMember> {
+        self.others().find(|member| member.id == id)
+    }
+
+    /// The bots of other computers that take part in this group: those their computers let in.
+    pub fn others(&self) -> impl Iterator<Item = &RemoteMember> {
+        self.remote_members.iter().filter(|member| member.state == Invited::Allowed)
+    }
+
+    /// Whoever takes part in this group or page: `members`, then the bots of other computers ([`Self::others`]).
+    pub fn sides(&self) -> impl Iterator<Item = &String> {
+        self.members.iter().chain(self.others().map(|member| &member.id))
     }
 
     /// *Compact while idle* as the user set it: on, after how many minutes and from how many tokens on.

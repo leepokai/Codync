@@ -37,7 +37,15 @@ pub fn receive(hub: &Hub, hook_id: &str, headers: &Headers, body: &[u8]) -> Resu
     }
     let request = delivery.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let payload = serde_json::to_string(&event).unwrap_or_else(|_| "{}".into());
-    match run::start(hub, &hook.workflow, &request, Some(&hook.node), RunSource::Webhook, &payload, None) {
+    match run::start(
+        hub,
+        &hook.workflow,
+        &request,
+        Some(&hook.node),
+        RunSource::Webhook,
+        run::Input::Text(&payload),
+        None,
+    ) {
         Ok(detail) => {
             let run_id = detail["run"]["id"].as_str().unwrap_or("").to_owned();
             if let Some(id) = delivery.as_deref() {

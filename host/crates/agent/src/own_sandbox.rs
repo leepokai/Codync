@@ -233,7 +233,7 @@ fn antigravity(mode: Option<&str>, env: &[(String, String)], home: &Path) -> Fou
     if crate::turbo::is_mode("antigravity", mode) {
         return Ok(OwnSandbox::Off);
     }
-    // Any mode of another agent's that never asks stands in as its Auto.
+    // Without a recognized native Turbo id the session can still use an Auto stand-in.
     let auto = mode == Some(modes::AUTO) || (mode != Some(modes::APPROVE) && modes::asks_nothing(mode));
     let found = if auto {
         OwnSandbox::On(By::Mode)
@@ -378,10 +378,12 @@ mod tests {
         let read = |mode| own_sandbox("antigravity", mode, &env, Path::new("/"));
         assert_eq!(read(None), OwnSandbox::Off, "an ACP session opens in its default mode");
         assert_eq!(read(Some(modes::AUTO)), OwnSandbox::On(By::Mode));
-        assert_eq!(read(Some("agent-full-access")), OwnSandbox::On(By::Mode), "runs as its Auto");
         dir.write("antigravity-acp/settings.json", r#"{"enableTerminalSandbox": true}"#);
         assert_eq!((read(None), read(Some("default"))), (ON, ON));
-        assert_eq!(read(Some(modes::BYPASS)), OwnSandbox::Off, "Turbo runs without it");
+        for mode in [modes::BYPASS, "agent-full-access", "yolo"] {
+            assert_eq!(read(Some(mode)), OwnSandbox::Off, "Turbo runs without it, even on a handoff");
+        }
+        assert_eq!(read(Some(modes::APPROVE)), ON, "host approval keeps the CLI settings");
         dir.write("antigravity-acp/settings.json", "[");
         assert_eq!(read(None), OwnSandbox::Unknown);
     }

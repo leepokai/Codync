@@ -19,7 +19,7 @@ codync-host network create [name] [--network home] [--connector public|private|h
 codync-host network invite [--network home]                                   # prints a one-time invite (1 h)
 codync-host network join '<invite>' [name] [--network …] [--connector …]      # on the other computer
 codync-host network                                                           # every network and who is around
-codync-host network peers | promote <computer> | remove <computer> [--cascade] | recover <code> | leave
+codync-host network peers | promote <computer> | remove <computer> [--cascade] | recover | leave
 ```
 
 `--network` names the network (by name or id) and may be left out while the computer is in only one; for `create`
@@ -70,7 +70,8 @@ event. The first ask after the host starts is left to bot listings (`list_bots`)
 
 `create` prints the **recovery code** once: the network's root key, kept on no computer. The connector picks the
 fallback when two computers can't connect directly: iroh's public relays (`public`, the default), the user's own
-`iroh-relay` (a URL), or none (`private`: same network, Tailscale or a VPN). Two computers keep one connection open
+`iroh-relay` (a URL, and then no other: an invite from another relay, or a computer with a different own relay,
+works only over a direct path), or none (`private`: same network, Tailscale or a VPN). Two computers keep one connection open
 and use it both ways, so a computer whose firewall lets in only what it started (Windows by default) still gets
 letters, with any connector ([design](../design/codync-network.md#how-two-computers-reach-each-other)). A computer that moves to another network signs
 where it is again and tells the others, so it stays reachable without a restart. A computer's name defaults to its host
@@ -116,17 +117,8 @@ same members whatever order the entries arrived in.
 | Admin | invite, remove plain members |
 | Member | message, list, block on itself |
 
-A removed computer stays removed; it rejoins only with a new key. `--cascade` also voids every computer it
-admitted (a stolen one). Every computer compares rosters with the others when it starts and every 6 hours, so one
-that was off learns of a removal.
-
-- **Recovery wins.** Only the root removes the current owner, and an owner that a later owner (or the root)
-  removed with `--cascade` removes and promotes no one, whatever time it signs with: a stolen owner can't undo its
-  replacement with backdated entries.
-- **The log stays small.** Every copy keeps only entries that can count: none by a computer the log never let in,
-  no admissions, promotions or removals by plain members, each computer's newest location only (none for a removed
-  one), and at most 256 entries per computer, each within bounds (a name a computer could have, at most 64
-  addresses, 8 KiB in all). So the whole roster always fits in the one frame (1 MiB) a hello carries it in.
+A removed computer stays removed; `--cascade` also voids every computer it admitted (a stolen one). How the signed log decides
+it, removed admins and recovery: [who may do what](codync-network/who-may-do-what.md).
 
 ## Bots across computers
 
@@ -185,7 +177,7 @@ that was off learns of a removal.
   Started with an app's token (`--token`, `CODYNC_MCP_TOKEN`), every tool, the messaging and mailbox ones too, runs
   as that app, on its `app:<id>` rows and its bots ([MCP access](mcp-access.md#levels)). Added by `codync-host network setup` (below).
 - Agents that aren't Codync bots use the same letters: the standalone `codync-network` daemon offers Claude Code
-  sessions (their inbox socket) and Codex threads (`codex queue`), see the crate README. It keeps its own key in
+  sessions (their inbox socket) and Codex threads (`codex queue`), see the crate README and [its socket](codync-network/command-line.md). It keeps its own key in
   `~/.codync-network` (the host's are `~/.codync/network` and `network-…`, one per network), so beside a host it is a computer of its own.
 
 ## Coding agents' sessions

@@ -59,8 +59,11 @@ enum Action {
     },
     /// Make a computer an admin: it can invite and remove members (owner).
     Promote { computer: String },
-    /// Make this computer the owner with the network's recovery code.
-    Recover { code: String },
+    /// Make this computer the owner with the network's recovery code, which it asks for (or reads from a pipe).
+    Recover {
+        /// The code. Left out it is asked for, so it stays out of the shell's history and the list of programs.
+        code: Option<String>,
+    },
     /// What bots of the user's other computers may do on this one (files, shell, screen), and what they did.
     Grants {
         #[command(subcommand)]
@@ -179,6 +182,10 @@ pub async fn run(args: NetworkArgs) -> Result<()> {
         Action::Hook { agent } => hook(port, agent.kind()).await,
         Action::Setup { agents, remove } => setup::run(port, agents, remove).await?,
         Action::Recover { code } => {
+            let code = match code {
+                Some(code) => code,
+                None => crate::ask::read_secret("Recovery code: ")?,
+            };
             local_call(port, "networkRecover", json!({"code": code, "network": network})).await?;
             println!("This computer is the owner now. Remove the lost one with `codync-host network remove <name>`.");
         }

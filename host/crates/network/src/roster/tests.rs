@@ -77,6 +77,118 @@ fn removing_a_stolen_admin_with_cascade_voids_its_admissions() {
     assert!(!r.is_member(&evil.public()) && !r.is_member(&laptop.public()));
 }
 
+/// The members' names and roles, by id.
+fn who(r: &Roster) -> BTreeMap<EndpointId, (String, Role)> {
+    r.members().iter().map(|(id, m)| (*id, (m.name.clone(), m.role))).collect()
+}
+
+/// `r` with one more entry by `by`, as another member's copy would bring it.
+fn with(r: &Roster, by: &SecretKey, at: u64, change: Change) -> Roster {
+    let mut copy = r.clone();
+    copy.log.insert(Signed::new(&r.network, by, at, change));
+    copy
+}
+
+#[test]
+fn a_removed_admin_changes_nothing_more_whatever_time_it_signs_with() {
+    let (desk, server, laptop, old, late) = (key(), key(), key(), key(), key());
+    let (mut r, _root) = Roster::create(&desk, "desk".into(), addr(&desk), 1);
+    r.sign(&desk, 2, Change::Admit { id: server.public(), name: "server".into() }).unwrap();
+    r.sign(&desk, 3, Change::Promote { id: server.public() }).unwrap();
+    r.sign(&server, 4, Change::Admit { id: old.public(), name: "laptop".into() }).unwrap();
+    r.sign(&server, 5, Change::Admit { id: laptop.public(), name: "laptop".into() }).unwrap();
+    r.sign(&server, 6, Change::Remove { id: old.public(), cascade: false }).unwrap();
+    let away = r.clone();
+    let mut before = who(&r);
+    r.sign(&desk, 10, Change::Remove { id: server.public(), cascade: false }).unwrap();
+    before.remove(&server.public());
+    assert_eq!(who(&r), before, "whom it admitted stays, under the same name");
+    assert!(r.is_removed(&old.public()) && r.is_removed(&server.public()));
+
+    // It says an earlier time, on a copy that hasn't heard yet; then the copies meet.
+    for change in [
+        Change::Admit { id: late.public(), name: "late".into() },
+        Change::Remove { id: laptop.public(), cascade: true },
+    ] {
+        let mut behind = with(&away, &server, 7, change);
+        behind.rebuild();
+        let mut ahead = r.clone();
+        ahead.merge(&behind);
+        behind.merge(&r);
+        assert_eq!((who(&ahead), who(&behind)), (before.clone(), before.clone()));
+    }
+}
+
+#[test]
+fn a_former_owner_changes_nothing_more_once_removed() {
+    let (desk, server, laptop, phone, late) = (key(), key(), key(), key(), key());
+    let (mut r, root) = Roster::create(&desk, "desk".into(), addr(&desk), 1);
+    r.sign(&desk, 2, Change::Admit { id: server.public(), name: "server".into() }).unwrap();
+    r.sign(&desk, 3, Change::Promote { id: server.public() }).unwrap();
+    r.sign(&server, 4, Change::Admit { id: laptop.public(), name: "laptop".into() }).unwrap();
+    r.sign(&server, 5, Change::Admit { id: phone.public(), name: "laptop".into() }).unwrap();
+    r.sign(&root, 6, Change::Owner { id: laptop.public(), name: "laptop".into() }).unwrap();
+    let mut before = who(&r);
+    r.sign(&laptop, 10, Change::Remove { id: desk.public(), cascade: false }).unwrap();
+    before.remove(&desk.public());
+    assert_eq!(who(&r), before, "the others keep their names and roles");
+    let said = with(&r, &desk, 3, Change::Admit { id: late.public(), name: "late".into() });
+    r.merge(&with(&said, &desk, 3, Change::Promote { id: phone.public() }));
+    assert_eq!(who(&r), before);
+    // The admin it named goes on as one.
+    r.sign(&server, 11, Change::Admit { id: late.public(), name: "late".into() }).unwrap();
+}
+
+/// Two computers called `laptop`, the first removed before the second got in, all before a handover; then the new
+/// owner removes who decided it: the former owner, or the admin.
+#[test]
+fn a_name_used_again_before_a_handover_stays_with_who_has_it() {
+    let mut ids = [key(), key()];
+    ids.sort_by_key(SecretKey::public);
+    let [low, high] = ids;
+    // Entries of one time go by id, so either computer comes first once.
+    for (old, new) in [(&low, &high), (&high, &low)] {
+        for (by_admin, new_owner_is_new) in [(false, false), (false, true), (true, false)] {
+            let (desk, server, phone, late) = (key(), key(), key(), key());
+            let (mut r, root) = Roster::create(&desk, "desk".into(), addr(&desk), 1);
+            r.sign(&desk, 2, Change::Admit { id: server.public(), name: "server".into() }).unwrap();
+            r.sign(&desk, 3, Change::Promote { id: server.public() }).unwrap();
+            r.sign(&desk, 3, Change::Admit { id: phone.public(), name: "phone".into() }).unwrap();
+            let gone = if by_admin { &server } else { &desk };
+            r.sign(gone, 4, Change::Admit { id: old.public(), name: "laptop".into() }).unwrap();
+            r.sign(gone, 5, Change::Remove { id: old.public(), cascade: false }).unwrap();
+            r.sign(gone, 6, Change::Admit { id: new.public(), name: "laptop".into() }).unwrap();
+            let (owner, name) = if new_owner_is_new { (new, "laptop") } else { (&phone, "phone") };
+            r.sign(&root, 8, Change::Owner { id: owner.public(), name: name.into() }).unwrap();
+
+            let mut before = who(&r);
+            assert_eq!(before[&new.public()].0, "laptop");
+            r.sign(owner, 12, Change::Remove { id: gone.public(), cascade: false }).unwrap();
+            before.remove(&gone.public());
+            assert_eq!(who(&r), before, "everyone keeps their name");
+            r.merge(&with(&r, gone, 7, Change::Admit { id: late.public(), name: "late".into() }));
+            assert_eq!(who(&r), before, "what it signs later doesn't count");
+        }
+    }
+}
+
+#[test]
+fn an_owner_settles_the_admins_it_removed_before() {
+    let (desk, server, laptop, late) = (key(), key(), key(), key());
+    let (mut r, _root) = Roster::create(&desk, "desk".into(), addr(&desk), 1);
+    r.sign(&desk, 2, Change::Admit { id: server.public(), name: "server".into() }).unwrap();
+    r.sign(&desk, 3, Change::Promote { id: server.public() }).unwrap();
+    r.sign(&server, 4, Change::Admit { id: laptop.public(), name: "laptop".into() }).unwrap();
+    r = with(&r, &desk, 5, Change::Remove { id: server.public(), cascade: false });
+    r.rebuild();
+    let before = who(&r);
+    // An entry that didn't count can't get in the way.
+    r.merge(&with(&r, &server, 9, Change::Remove { id: laptop.public(), cascade: false }));
+    r.sign(&desk, 10, Change::Locate { addr: addr(&desk).with_ip_addr("10.0.0.2:1".parse().unwrap()) }).unwrap();
+    r.merge(&with(&r, &server, 4, Change::Admit { id: late.public(), name: "late".into() }));
+    assert_eq!(who(&r), before);
+}
+
 #[test]
 fn the_recovery_code_moves_the_owner() {
     let (desk, laptop) = (key(), key());

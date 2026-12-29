@@ -1155,6 +1155,7 @@ pub enum TextPart {
     /// A title between the buttons of a bar.
     Title,
     Button,
+    ErrorCard,
     #[serde(other)]
     Other,
 }

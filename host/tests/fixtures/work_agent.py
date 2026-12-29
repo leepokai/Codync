@@ -775,6 +775,8 @@ def answer(text, session):
                 arguments["after"] = task_id(flag.removeprefix("after="))
             if flag.startswith("folder="):
                 arguments["folder"] = flag.removeprefix("folder=")
+            if flag.startswith("worktreeName="):
+                arguments["worktreeName"] = flag.removeprefix("worktreeName=")
             if flag.startswith("place="):
                 arguments["place"] = flag.removeprefix("place=")
         added = said(chat_tool("add_task", arguments), "Added: ")

@@ -19,7 +19,7 @@ import kotlinx.serialization.json.JsonElement
         /** What the capsule over the message box says, through [tr]. */
         fun label(tr: (String) -> String): String {
             val site = site ?: tr("Blank page")
-            return if (mine) "$site · ${tr("You have it")}" else if (needsYou) "$site · ${tr("Needs you")}" else site
+            return if (mine) "$site · ${tr("Taken over")}" else if (needsYou) "$site · ${tr("Needs you")}" else site
         }
     }
 

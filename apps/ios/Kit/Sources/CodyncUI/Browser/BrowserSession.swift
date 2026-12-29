@@ -34,10 +34,12 @@ import UIKit
                 let grant = model.browserGrants[id]
                 let link = try await model.ready()
                 let stream = model.eventsTask
-                let next = try await link.browserFrame(botId: id, after: after, instance: frame?.instance, lease: grant?.lease)
+                var next = try await link.browserFrame(botId: id, after: after, instance: frame?.instance, lease: grant?.lease)
                 try Task.checkCancellation()
                 guard stream == model.eventsTask, model.live != nil else { throw CancellationError() }
                 if grant?.lease != model.browserGrants[id]?.lease { after = 0; continue }
+                if next.control == .user && grant == nil { next.control = .elsewhere }
+                if !next.open || next.control == .bot { model.interruptedBrowsers[id] = nil }
                 if next.control != .user {
                     queue = []
                     model.browserGrants[id] = nil
@@ -63,7 +65,7 @@ import UIKit
                 frame = nil
                 picture = nil
                 queue = []
-                model.browserGrants[id] = nil
+                if let lease = model.browserGrants.removeValue(forKey: id)?.lease { model.interruptedBrowsers[id] = lease }
                 after = 0
             }
             try? await Task.sleep(for: Self.retry)

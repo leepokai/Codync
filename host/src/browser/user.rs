@@ -258,7 +258,16 @@ fn acquire(
     leased: bool,
 ) -> Result<Value> {
     ensure!(allowed(hub, id)?.owner() == bot && viewer.instance.is_none_or(|v| v == on.instance), NOT_OPEN);
-    if open.control.is_some() {
+    if let Some(control) = &mut open.control {
+        // Reclaiming after an interruption requires a fresh user action and invalidates any old input.
+        if leased && viewer.receipt.is_some() && control.owns(id, viewer) {
+            control.ends = watch::Sender::default();
+            control.seen = Instant::now();
+            let lease = uuid::Uuid::new_v4();
+            control.lease = Some(lease);
+            open.chrome.board().hold(true);
+            return Ok(json!({"lease":lease.to_string(),"instance":on.instance.to_string()}));
+        }
         super::refused(hub, "browser_busy");
         bail!("The browser is already in use. Hand it back on the device that took over first.");
     }
@@ -385,7 +394,9 @@ pub(crate) async fn open(hub: &Arc<Hub>, id: &str, viewer: Viewer<'_>, leased: b
     let on = conversation(hub, &cfg, &program).await?;
     on_open(hub, id, async |bot, open, current| {
         ensure!(current.instance == on.instance, NOT_OPEN);
-        ensure!(open.control.is_none(), "The browser is already in use.");
+        if open.control.is_some() {
+            return acquire(hub, bot, open, current, id, viewer, leased);
+        }
         let board = open.chrome.board();
         if board.front(&on.address).is_none() {
             board.open_tab(&on.address).await?;
@@ -422,7 +433,7 @@ mod tests {
         assert!(control.owns("thread", viewer));
         assert!(!control.owns("chat", viewer));
         assert!(!control.owns("thread", Viewer { device: "desktop", ..viewer }));
-        control.seen = now - AWAY;
+        control.seen = now.checked_sub(AWAY).expect("five minutes ago");
         assert!(!control.owns("thread", viewer));
     }
 }

@@ -34,9 +34,9 @@ public extension HostClient {
         return try await call("browserControl", Body(botId: botId, take: take, instance: instance, lease: lease))
     }
 
-    func openBrowser(botId: String) async throws -> BrowserGrant {
-        struct Body: Encodable { var botId: String; var leased = true }
-        return try await call("browserOpen", Body(botId: botId), timeout: 60)
+    func openBrowser(botId: String, lease: String?) async throws -> BrowserGrant {
+        struct Body: Encodable { var botId: String; var lease: String?; var leased = true }
+        return try await call("browserOpen", Body(botId: botId, lease: lease), timeout: 60)
     }
 
     func stopBrowser(botId: String) async throws {

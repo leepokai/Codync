@@ -25,6 +25,7 @@ export function BrowserView({ id, name, watching = false }: { id: string; name: 
   const open = frame?.open ? frame : null
   // Only a reply to this viewer can confirm ownership. The broadcast is shared by all devices.
   const control = open?.control ?? 'bot'
+  const blocked = control === 'elsewhere' && !store.canRetakeBrowser(id)
   const mine = control === 'user' && !lost
   const { send, error } = useBrowserSend(store, id, mine)
   const stage = useRef<HTMLDivElement>(null)
@@ -49,14 +50,14 @@ export function BrowserView({ id, name, watching = false }: { id: string; name: 
         subtitle={frame?.open === false ? undefined : browserControlNote(control, name, tr)}
         trailing={open ? (
           <>
-            <Button kind={mine ? 'primary' : 'secondary'} disabled={control === 'elsewhere'} onClick={takeOrGive}>{mine ? 'Hand back' : 'Take over'}</Button>
+            <Button kind={mine ? 'primary' : 'secondary'} disabled={blocked} onClick={takeOrGive}>{mine ? 'Hand back' : 'Take over'}</Button>
             <IconButton title="Close the browser" icon="power" onClick={() => store.stopBrowser(id)} />
           </>
         ) : null}
       />}
       {watching && open && <HStack gap={8} className="browser-view-bar">
         <Text size="caption" role="status">{browserControlNote(control, name, tr)}</Text>
-        <Button disabled={!open.instance || control === 'elsewhere'} onClick={takeOrGive}>{mine ? 'Hand back' : 'Take over'}</Button>
+        <Button disabled={!open.instance || blocked} onClick={takeOrGive}>{mine ? 'Hand back' : 'Take over'}</Button>
       </HStack>}
       <BrowserBar url={open?.url ?? ''} mine={mine && !open?.dialog} send={send} />
       <div ref={stage} className="browser-view-stage">

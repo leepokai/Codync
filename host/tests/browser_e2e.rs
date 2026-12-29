@@ -464,10 +464,15 @@ async fn racing_viewers_cannot_type_or_hand_back_with_each_others_or_expired_rec
     let back = json!({"botId":bot,"take":false,"lease":lease});
     host.call("browserControl", back.clone()).await;
     let fresh = host.call("browserControl", take.clone()).await;
+    let mut reclaim = take.clone();
+    reclaim["lease"] = fresh["lease"].clone();
+    let rotated = host.call("browserControl", reclaim).await;
+    assert_ne!(rotated["lease"], fresh["lease"]);
+    host.refused("browserControl", json!({"botId":bot,"take":false,"lease":fresh["lease"]})).await;
     assert_ne!(fresh["lease"], lease);
     host.refused("browserInput", key).await;
     host.refused("browserControl", back).await;
-    host.call("browserControl", json!({"botId":bot,"take":false,"lease":fresh["lease"]})).await;
+    host.call("browserControl", json!({"botId":bot,"take":false,"lease":rotated["lease"]})).await;
     host.call("browserStop", json!({"botId":bot})).await;
     says(&host, &bot, "navigate", json!({"url":site().await})).await;
     host.refused("browserControl", take).await;

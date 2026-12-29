@@ -95,7 +95,7 @@ struct BrowserView: View {
                         model.controlBrowser(id, take: !mine, instance: frame?.instance)
                     }
                         .buttonStyle(.primary)
-                        .disabled(!isOpen || control == .elsewhere)
+                        .disabled(!isOpen || (control == .elsewhere && model.interruptedBrowsers[id] == nil))
                 }
             }
         }

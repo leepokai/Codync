@@ -449,7 +449,10 @@ extension BotStore {
 
     /// Opens a bot's browser for the user, who has it from the start; whether it did.
     func startBrowser(_ id: String) async -> Bool {
-        await attempt { self.browserGrants[id] = try await $0.openBrowser(botId: id) }
+        await attempt {
+            self.browserGrants[id] = try await $0.openBrowser(botId: id, lease: self.browserGrants[id]?.lease ?? self.interruptedBrowsers[id])
+            self.interruptedBrowsers[id] = nil
+        }
     }
 
     /// The user takes the browser over in chat or thread `id`, or gives it back.
@@ -465,8 +468,9 @@ extension BotStore {
         Task {
             let ok = await attempt { client in
                 guard self.eventsTask == stream && self.live != nil else { throw CancellationError() }
-                let reply = try await client.controlBrowser(botId: id, take: take, instance: instance, lease: current?.lease)
+                let reply = try await client.controlBrowser(botId: id, take: take, instance: instance, lease: current?.lease ?? self.interruptedBrowsers[id])
                 self.browserGrants[id] = take ? reply : nil
+                self.interruptedBrowsers[id] = nil
             }
             browserTaking.remove(id)
             if browserLeaving.remove(id) != nil && ok && take { controlBrowser(id, take: false) }

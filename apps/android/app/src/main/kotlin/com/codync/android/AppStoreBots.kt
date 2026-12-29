@@ -385,7 +385,12 @@ internal fun AppState.openBrowser(id: String): BrowserState.Open? = browserState
 /** Opens [botId]'s browser for the user, who has it from the start, then [done] with whether it did. */
 internal fun AppStore.startBrowser(botId: String, done: (Boolean) -> Unit) = action("browserOpen:$botId") {
     try {
-        val reply = callHost("browserOpen", buildJsonObject { put("botId", botId); put("leased", true) }, 60_000)
+        val reply = callHost("browserOpen", buildJsonObject {
+            put("botId", botId)
+            put("leased", true)
+            (browserGrants[botId] ?: interruptedBrowsers[botId])?.takeIf { it.isNotEmpty() }?.let { put("lease", it) }
+        }, 60_000)
+        interruptedBrowsers.remove(botId)
         browserGrants[botId] = reply.jsonObject["lease"]?.jsonPrimitive?.content.orEmpty()
     }
     catch (cancelled: CancellationException) { throw cancelled }
@@ -409,8 +414,9 @@ internal fun AppStore.controlBrowser(id: String, take: Boolean, instance: String
                 put("botId", id)
                 put("take", take)
                 instance?.let { put("instance", it) }
-                grant?.takeIf { it.isNotEmpty() }?.let { put("lease", it) }
+                (grant ?: interruptedBrowsers[id])?.takeIf { it.isNotEmpty() }?.let { put("lease", it) }
             }, 20_000)
+            interruptedBrowsers.remove(id)
             if (take) browserGrants[id] = reply.jsonObject["lease"]?.jsonPrimitive?.content.orEmpty()
             else browserGrants.remove(id)
         } finally {

@@ -11,7 +11,7 @@ export function browserNote(browser: BrowserState, tr: (text: string) => string)
 /** What the capsule over the message box says of an open browser. */
 export function openBrowserLabel(open: OpenBrowser, tr: (text: string) => string): { text: string; needsYou: boolean } {
   const site = open.site ?? tr('Blank page')
-  if (open.control === 'user') return { text: `${site} · ${tr('You have it')}`, needsYou: false }
+  if (open.control === 'user') return { text: `${site} · ${tr('Taken over')}`, needsYou: false }
   return open.asks ? { text: `${site} · ${tr('Needs you')}`, needsYou: true } : { text: site, needsYou: false }
 }
 

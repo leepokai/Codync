@@ -29,7 +29,7 @@ class BrowserStateTest {
         fun open(rest: String) = browser("""{"supported":true,"setup":{"state":"ready"},"open":[{"botId":"b",$rest}]}""")!!.open.single()
         assertEquals("example.com", open(""""site":"example.com","control":"bot","asks":false""").label(same))
         assertEquals("example.com · Needs you", open(""""site":"example.com","control":"bot","asks":true""").label(same))
-        assertEquals("Blank page · You have it", open(""""site":null,"control":"user","asks":true""").label(same))
+        assertEquals("Blank page · Taken over", open(""""site":null,"control":"user","asks":true""").label(same))
     }
 
     @Test fun `the view says who has the browser, also when the user took it over in another conversation`() {

@@ -30,7 +30,7 @@ pub(in crate::tui) fn open<'a>(browser: &'a Value, id: &str) -> Option<&'a Value
 pub(in crate::tui) fn place(open: &Value) -> String {
     let site = open["site"].as_str().map_or_else(|| tr("Blank page").into_owned(), str::to_owned);
     if open["control"] == "user" {
-        format!("{site} · {}", tr("You have it"))
+        format!("{site} · {}", tr("Taken over"))
     } else if open["asks"] == true {
         format!("{site} · {}", tr("Needs you"))
     } else {

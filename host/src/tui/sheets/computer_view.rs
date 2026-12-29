@@ -174,7 +174,7 @@ pub(super) mod tests {
         open["control"] = "user".into();
         app.browser["open"] = json!([open]);
         let yours = shown(&app, &page);
-        assert!(yours.contains("shop.test · You have it") && !yours.contains("h hand back"), "{yours}");
+        assert!(yours.contains("shop.test · Taken over") && !yours.contains("h hand back"), "{yours}");
     }
 
     #[tokio::test]

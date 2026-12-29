@@ -25,7 +25,7 @@ struct BrowserStateTests {
         let asks = try open(#""site":"example.com","control":"bot","asks":true"#)
         #expect(asks.needsYou && asks.label.contains(L10n.tr("Needs you")))
         let mine = try open(#""site":null,"control":"user","asks":true"#)
-        #expect(!mine.needsYou && mine.label.contains(L10n.tr("Blank page")) && mine.label.contains(L10n.tr("You have it")))
+        #expect(!mine.needsYou && mine.label.contains(L10n.tr("Blank page")) && mine.label.contains(L10n.tr("Taken over")))
     }
 
     @Test func `the view says who has the browser, also when the user took it over in another conversation`() {

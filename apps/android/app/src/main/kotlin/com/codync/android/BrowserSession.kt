@@ -50,13 +50,14 @@ internal class BrowserSession(private val id: String, private val store: AppStor
                     after = 0L
                     continue
                 }
+                if (!next.open || next.control == "bot") store.interruptedBrowsers.remove(id)
                 if (next.control != "user") {
                     queue = emptyList()
                     store.browserGrants.remove(id)
                 }
                 val unchanged = next.instance == frame?.instance && next.number == after
                 lost = false
-                frame = next
+                frame = if (next.control == "user" && grant == null) next.copy(control = "elsewhere") else next
                 val new = next.picture
                 if (new != null) picture = decode(new.jpeg)?.let { it to ScreenSize(new.width, new.height) }
                 else if (!unchanged) picture = null
@@ -71,7 +72,7 @@ internal class BrowserSession(private val id: String, private val store: AppStor
                 frame = null
                 queue = emptyList()
                 picture = null
-                store.browserGrants.remove(id)
+                store.browserGrants.remove(id)?.takeIf { it.isNotEmpty() }?.let { store.interruptedBrowsers[id] = it }
                 after = 0L
             }
             delay(RETRY_MILLIS)

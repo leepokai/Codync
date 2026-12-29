@@ -39,7 +39,7 @@ public struct BrowserState: Codable, Sendable, Equatable {
         /// What the capsule over the message box says, translated.
         public var label: String {
             let site = site ?? L10n.tr("Blank page")
-            return control == .user ? "\(site) · \(L10n.tr("You have it"))" : needsYou ? "\(site) · \(L10n.tr("Needs you"))" : site
+            return control == .user ? "\(site) · \(L10n.tr("Taken over"))" : needsYou ? "\(site) · \(L10n.tr("Needs you"))" : site
         }
     }
 

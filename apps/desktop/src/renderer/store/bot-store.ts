@@ -830,6 +830,10 @@ export class BotStore extends BotSync {
   // In memory only. A pending takeover must finish before an immediate sheet dismissal can return it.
   private readonly browserGrants = new Map<string, Promise<string | undefined>>()
 
+  private readonly interruptedBrowsers = new Map<string, string>()
+
+  canRetakeBrowser(id: string) { return this.interruptedBrowsers.has(id) }
+
   async browserFrame(id: string, after: number, instance?: string): Promise<BrowserFrame> {
     const grant = this.browserGrants.get(id)
     try {
@@ -840,9 +844,15 @@ export class BotStore extends BotSync {
       if (this.live !== client) throw new Error('The connection to the browser was lost. Trying again…')
       if (grant !== this.browserGrants.get(id)) return this.browserFrame(id, 0)
       if (!frame.open || frame.control !== 'user') this.browserGrants.delete(id)
+      if (!frame.open || frame.control === 'bot') this.interruptedBrowsers.delete(id)
+      if (frame.open && frame.control === 'user' && !grant) return { ...frame, control: 'elsewhere' }
       return frame
     } catch (failure) {
-      if (grant === this.browserGrants.get(id)) this.browserGrants.delete(id)
+      const lease = await grant?.catch(() => undefined)
+      if (grant === this.browserGrants.get(id)) {
+        if (lease) this.interruptedBrowsers.set(id, lease)
+        this.browserGrants.delete(id)
+      }
       throw failure
     }
   }
@@ -858,8 +868,16 @@ export class BotStore extends BotSync {
 
   private acquireBrowser(id: string, method: 'browserOpen' | 'browserControl', instance?: string) {
     const client = this.live
-    if (!client || this.browserGrants.has(id)) return Promise.resolve(false)
-    const grant = client.call<{ lease?: string }>(method, { botId: id, take: true, instance, leased: true }, 60_000).then((reply) => reply.lease)
+    if (!client) return Promise.resolve(false)
+    const prior = this.browserGrants.get(id)
+    if (prior && method !== 'browserOpen') return Promise.resolve(false)
+    const grant = (async () => {
+      const lease = await prior ?? this.interruptedBrowsers.get(id)
+      if (client !== this.live) throw new Error('The connection to the browser was lost. Trying again…')
+      const reply = await client.call<{ lease?: string }>(method, { botId: id, take: true, instance, lease, leased: true }, 60_000)
+      this.interruptedBrowsers.delete(id)
+      return reply.lease
+    })()
     this.browserGrants.set(id, grant)
     return this.perform(() => grant, false, () => {
       if (grant === this.browserGrants.get(id)) this.browserGrants.delete(id)

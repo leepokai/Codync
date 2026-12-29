@@ -57,6 +57,8 @@ An e2e run never takes the screen, the Dock, the keyboard or the pointer from wh
 
 **What a headless run can't show.** Nothing that Playwright checks: the whole suite passes headless, the specs that pick app menu items through System Events (`e2e/find.spec.ts`) included. What needs a window on the screen is a native step no headless sandbox can run: how the chat window itself looks (its title bar, vibrancy, where macOS places it), the approval island, the pairing window's QR, and the windows the tray's items open (the tray icon and its menu are still there). When a change touches one, check it with Computer Use on the packaged `Codync Dev.app` (it ignores `CODYNC_HEADLESS`) or on a headed run the maintainer asked for; otherwise report the step as not run.
 
+No page counts as hidden there either (`backgroundThrottling` decides that too), so a headless run never shows what the app does while the screen is off or locked. A spec for that tells the page it is hidden: `e2e/island-hidden.spec.ts` overrides `document.hidden` and sends `visibilitychange`. That checks what the page draws, not what a page without frames keeps in memory.
+
 Screenshots and traces work the same headless: `page.screenshot()` and `trace: 'retain-on-failure'` read the page, not the screen.
 
 ## What Computer Use covers

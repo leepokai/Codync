@@ -18,8 +18,7 @@ const WORK_KEY: &str = "E";
 
 /// Where a key works, the key and what it does: a few words, so that all of them stand on one page of a wide window.
 const HELP: [(&str, &str, &str); 94] = [
-    ("Move", "k j  ↑ ↓", "Previous / next bot"),
-    ("Move", "[ ]", "Previous / next bot"),
+    ("Move", "k j ↑ ↓ [ ]", "Previous / next bot"),
     ("Move", "1…9", "Go to bot 1–9"),
     ("Move", "!", "Next bot that needs you"),
     ("Move", "u", "Next unread bot"),
@@ -90,6 +89,7 @@ const HELP: [(&str, &str, &str); 94] = [
     ("Bots", "M", "Memory"),
     ("Bots", "^k", "New session"),
     ("Bots", "R", "Details"),
+    ("Bots", "Z", "Browser"),
     ("Bots", "f", "Workflows"),
     ("Bots", "↵ X", "Task: open / stop"),
     ("Bots", "F C D A", "Task: order, drop, retry"),

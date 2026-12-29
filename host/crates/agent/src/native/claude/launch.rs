@@ -182,14 +182,14 @@ mod tests {
         let params = json!({"_meta":{"claudeCode":{"options":{"outputSchema":schema}}}});
         let mut constrained = args("first", Start::New, &params, false);
         for bin in ["claude.CMD", "claude.bat"] {
-            super::add_schema(&mut constrained, bin.as_ref(), &params);
+            add_schema(&mut constrained, bin.as_ref(), &params);
             assert!(!constrained.iter().any(|s| s == "--json-schema"));
         }
-        super::add_schema(&mut constrained, "claude.exe".as_ref(), &params);
+        add_schema(&mut constrained, "claude.exe".as_ref(), &params);
         let encoded = schema.to_string();
         assert!(constrained.windows(2).any(|pair| pair[0] == "--json-schema" && pair[1] == encoded));
         let mut next = args("next", Start::New, &json!({}), false);
-        super::add_schema(&mut next, "claude".as_ref(), &json!({}));
+        add_schema(&mut next, "claude".as_ref(), &json!({}));
         assert!(!next.iter().any(|s| s == "--json-schema"));
     }
 

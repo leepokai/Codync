@@ -193,6 +193,9 @@ codync-network rules                             # the rules, numbered
 codync-network rules remove 2                    # take out rule 2
 ```
 
+`recover` also reads the code from a pipe; on a terminal the code shows as you type it. In the terminal the node itself
+runs in (the only place for commands on Windows), type `recover <code>` on one line.
+
 To put a Claude Code session or a Codex thread on the network, run this in it (or have the agent run it):
 
 ```sh

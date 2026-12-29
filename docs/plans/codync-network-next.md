@@ -278,6 +278,9 @@ needing a design decision first:
 - A smaller first frame for computers that aren't members (only `Join` is theirs to send).
 - Locations accepted only with this computer's own relay URLs; custom connectors https only.
 
+Built since (#1783): the daemon's control socket in a private folder, and the recovery code
+[asked for or piped in](../features/codync-network/command-line.md).
+
 ## 12. Cloud assistants with their own address and mailbox (proposed)
 
 Each connector client (ChatGPT, Claude, Grok) gets an address (`chatgpt@cloud`) and a mailbox on every computer it

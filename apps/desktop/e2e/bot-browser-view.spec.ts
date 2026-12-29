@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join, resolve } from 'node:path'
 import type { BrowserState } from '../src/shared/models.ts'
-import { api, attach, openDetails, openPage, rosterRow, typeMessage } from './sandbox.ts'
+import { api, attach, openDetails, openPage, rosterRow, shoot, typeMessage } from './sandbox.ts'
 import { fixtureCommand } from './fixture-command.ts'
 
 const PAGE = `<title>Shop</title><body style="font:28px sans-serif;margin:60px"><h1>Sign in to the shop</h1>
@@ -121,7 +121,7 @@ test('the user signs in on the page a bot asks them to, and the bot goes on', as
   }
 })
 
-test('a blocked private preview shares only its confirmed address in a new bot tab', async () => {
+test('a blocked private preview shares only its confirmed address in a new bot tab', async ({}, info) => {
   const { browser, page } = await attach()
   const seen: string[] = []
   const site = createServer((request, response) => {
@@ -156,6 +156,7 @@ test('a blocked private preview shares only its confirmed address in a new bot t
     await sheet.getByRole('button', { name: 'Cancel' }).click()
     expect((await state()).open?.some((row) => row.botId === bot.id)).toBe(false)
     await choose()
+    await shoot(sheet, info.outputPath('confirmation.png'))
     await sheet.getByRole('button', { name: 'Open in new tab' }).click()
     await expect(sheet.getByRole('status')).toHaveText('Opened in a new tab', { timeout: 30_000 })
     expect(seen.filter((value) => value.startsWith('/demo|'))).toEqual(['/demo||'])

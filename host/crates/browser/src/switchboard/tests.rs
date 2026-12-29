@@ -291,3 +291,22 @@ async fn retiring_an_address_ends_its_client_and_the_tab_it_was_opening() {
     board.call(None, "Browser.getVersion", json!({})).await.unwrap();
     assert_eq!(board.call(None, "Test.closed", json!({})).await.unwrap(), json!(["tab-slow"]));
 }
+
+#[tokio::test]
+async fn inspecting_tabs_keeps_the_active_tab_and_excludes_sibling_conversations() {
+    let board = Switchboard::start(chrome()).await.unwrap();
+    {
+        let mut state = board.state();
+        for (id, path) in [("a", "/chat"), ("b", "/thread"), ("c", "/chat")] {
+            state.tabs.insert(id.into(), Tab { path: path.into(), url: format!("https://{id}.test") });
+        }
+        state.fronts.insert("/chat".into(), vec!["c".into(), "closed".into()]);
+    }
+    assert_eq!(
+        board.pages_of("ws://local/chat"),
+        vec![("c".to_owned(), "https://c.test".to_owned()), ("a".to_owned(), "https://a.test".to_owned()),]
+    );
+    assert_eq!(board.front("ws://local/chat").unwrap().0, "c");
+    assert_eq!(board.pages_of("ws://local/thread").len(), 1);
+    assert!(board.pages_of("ws://local/unknown").is_empty());
+}

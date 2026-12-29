@@ -85,6 +85,8 @@ struct Counts {
 
 /// One chat's or thread's tabs.
 struct Conversation {
+    /// Public lifetime of this tab set. The switchboard address must stay private.
+    instance: uuid::Uuid,
     session: Session,
     /// Its address on the browser's switchboard.
     address: String,
@@ -157,12 +159,16 @@ impl Browsers {
     }
 }
 
+fn site_of(url: &str) -> Option<String> {
+    reqwest::Url::parse(url).ok()?.host_str().map(str::to_owned)
+}
+
 /// Tells apps what bot `bot`'s browser shows now; none when it is closed.
 fn show(hub: &Hub, bot: &str, open: Option<&Open>) {
     let tabs_of = |open: &Open| -> Vec<Value> {
         let tab = |(id, on): (&String, &Arc<Conversation>)| {
             let (_, url) = open.chrome.board().front(&on.address)?;
-            let site = reqwest::Url::parse(&url).ok().and_then(|url| url.host_str().map(str::to_owned));
+            let site = site_of(&url);
             let asks = user::asks(hub, on);
             Some(json!({"botId": id, "site": site, "control": user::holder(open, id), "asks": asks}))
         };
@@ -202,6 +208,7 @@ async fn conversation(hub: &Arc<Hub>, caller: &BotConfig, program: &Installed) -
     let address = open.chrome.board().address(files::uploads(bot))?;
     let session = Session::open(&program.agent_browser, &root().join("s"), &session_name(&caller.id), &address).await?;
     let conversation = Arc::new(Conversation {
+        instance: uuid::Uuid::new_v4(),
         session,
         view: View::new(open.chrome.board().clone(), address.clone()),
         address,

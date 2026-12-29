@@ -17,6 +17,7 @@ import {
   Robot,
   Stop,
   TreeStructure,
+  Globe,
   User,
   Waveform,
   WifiHigh,
@@ -211,11 +212,12 @@ export function Roster({ chats, open }: { chats: Chat[]; open: (id: string) => v
           { t: "Bots", I: Robot, on: true },
           { t: "Threads", I: ListChecks, on: false },
           { t: "Workflows", I: TreeStructure, on: false },
+          { t: "Browser", I: Globe, on: false },
           { t: "Settings", I: GearSix, on: false },
         ].map(({ t, I, on }) => (
           <span
             key={t}
-            className="flex h-[50px] w-[72px] flex-col items-center justify-center gap-[3px] rounded-full text-[11px] font-medium"
+            className="flex h-[50px] w-[62px] flex-col items-center justify-center gap-[3px] rounded-full text-[11px] font-medium"
             style={{ color: on ? palette.text : palette.secondary, background: on ? "rgba(20,20,20,0.08)" : undefined }}
           >
             <I size={22} weight="fill" />

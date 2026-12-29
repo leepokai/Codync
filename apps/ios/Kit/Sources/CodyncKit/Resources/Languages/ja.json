@@ -1,4 +1,11 @@
 {
+  "Unavailable": "利用できません",
+  "No open browsers": "開いているブラウザはありません",
+  "Select a browser": "ブラウザを選択",
+  "Watch": "表示",
+  "In another conversation": "別の会話で使用中",
+  "Current": "現在のタブ",
+  "Watch on a phone or desktop": "スマートフォンまたはパソコンで表示",
   "Link to project…": "プロジェクトにリンク…",
   "Move back to this computer": "このコンピュータに戻す",
   "No projects": "プロジェクトなし",

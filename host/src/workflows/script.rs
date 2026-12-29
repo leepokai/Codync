@@ -102,7 +102,12 @@ pub fn agent_ids(script: &str) -> Result<Vec<String>> {
     parse::check(script, &|_| BotState::Ok)?
         .agents
         .into_iter()
-        .map(|request| request.bot.ok_or_else(|| anyhow::anyhow!("name this bot in every agent() call")))
+        .map(|request| {
+            request
+                .bot
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| anyhow::anyhow!("name this bot in every agent() call"))
+        })
         .collect()
 }
 

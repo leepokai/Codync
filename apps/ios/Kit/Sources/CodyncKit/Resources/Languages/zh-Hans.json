@@ -4467,7 +4467,7 @@
   "Apply permissions now": "立即应用权限",
   "You have it. {name} waits until you hand it back.": "现在由你操作。{name} 会等你交还。",
   "{name} is using it. Take over to click and type.": "{name} 正在使用。接手后就能点按和输入。",
-  "You have it in another chat of {name}. Take over to use it here.": "你正在 {name} 的另一个对话中操作。接手后即可在这里使用。",
+  "You have it in another chat or thread of {name}. Take over to use it here.": "你正在 {name} 的另一个对话或 thread 中操作。接手后即可在这里使用。",
   "A terminal can't show the page. Open it in the Codync app.": "终端无法显示页面。请在 Codync App 中打开。",
   "Hand back": "交还",
   "Close the browser": "关闭浏览器",

@@ -20,7 +20,7 @@ export function browserControlNote(control: BrowserControl, name: string, tr: (t
   const note = {
     bot: '{name} is using it. Take over to click and type.',
     user: 'You have it. {name} waits until you hand it back.',
-    elsewhere: 'You have it in another chat of {name}. Take over to use it here.',
+    elsewhere: 'You have it in another chat or thread of {name}. Take over to use it here.',
   }[control]
   return fill(tr(note), { name })
 }

@@ -4467,7 +4467,7 @@
   "Apply permissions now": "권한 지금 적용",
   "You have it. {name} waits until you hand it back.": "지금은 직접 조작하고 있어요. 돌려줄 때까지 {name}이(가) 기다려요.",
   "{name} is using it. Take over to click and type.": "{name}이(가) 사용 중이에요. 넘겨받으면 클릭하고 입력할 수 있어요.",
-  "You have it in another chat of {name}. Take over to use it here.": "{name}의 다른 채팅에서 직접 조작하고 있어요. 넘겨받으면 여기서 사용할 수 있어요.",
+  "You have it in another chat or thread of {name}. Take over to use it here.": "{name}의 다른 채팅이나 thread에서 직접 조작하고 있어요. 넘겨받으면 여기서 사용할 수 있어요.",
   "A terminal can't show the page. Open it in the Codync app.": "터미널에서는 페이지를 표시할 수 없어요. Codync 앱에서 여세요.",
   "Hand back": "돌려주기",
   "Close the browser": "브라우저 닫기",

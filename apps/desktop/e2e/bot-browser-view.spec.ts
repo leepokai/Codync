@@ -72,7 +72,7 @@ test('the user signs in on the page a bot asks them to, and the bot goes on', as
     const inThread = async () => (await state()).open?.find((open) => open.botId !== bot.id)
     await expect.poll(inThread).toBeTruthy()
     await api(page, 'browserControl', { botId: (await inThread())!.botId, take: true })
-    await expect(view.getByText(`You have it in another chat of ${name}. Take over to use it here.`)).toBeVisible()
+    await expect(view.getByText(`You have it in another chat or thread of ${name}. Take over to use it here.`)).toBeVisible()
     await view.getByRole('button', { name: 'Close the browser' }).click()
     await expect(page.getByRole('dialog').getByText('The browser is closed.')).toBeVisible()
     await page.keyboard.press('Escape')

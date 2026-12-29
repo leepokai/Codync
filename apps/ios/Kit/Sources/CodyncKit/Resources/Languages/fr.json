@@ -3861,6 +3861,8 @@
   "On a fallback": "Sur un agent de secours",
   "Recovered": "Rétabli",
   "Provider refused": "Refus du fournisseur",
+  "Model option unavailable": "Option du modèle indisponible",
+  "Codex couldn't confirm the saved reasoning effort. This session keeps its default. Your saved setting hasn't changed.": "Codex n’a pas pu confirmer l’effort de raisonnement enregistré. Cette session utilise la valeur par défaut. Votre réglage reste inchangé.",
   "Model unavailable": "Modèle indisponible",
   "Mode unavailable": "Mode indisponible",
   "Switched back": "Retour à l’agent précédent",

@@ -3861,6 +3861,8 @@
   "On a fallback": "備援中",
   "Recovered": "已恢復",
   "Provider refused": "供應商拒絕請求",
+  "Model option unavailable": "模型選項無法使用",
+  "Codex couldn't confirm the saved reasoning effort. This session keeps its default. Your saved setting hasn't changed.": "Codex 無法確認已儲存的推理強度。這次對話會使用預設值，原設定仍會保留。",
   "Model unavailable": "模型無法使用",
   "Mode unavailable": "模式無法使用",
   "Switched back": "已切回",

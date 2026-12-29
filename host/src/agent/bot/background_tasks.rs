@@ -39,12 +39,25 @@ const OWN_TURN_REST: Duration = Duration::from_secs(1);
 /// The end of the agent's own turn, held until the agent began no other ([`OWN_TURN_REST`]).
 pub(super) struct Rest {
     until: Instant,
+    /// From when a message that waits goes first.
+    yields: Instant,
     end: Done,
 }
 
 impl Rest {
     pub(super) fn new(wait: Duration, end: Done) -> Self {
-        Self { until: Instant::now() + wait, end }
+        let now = Instant::now();
+        Self { until: now + wait, yields: now, end }
+    }
+
+    /// One a message that waits ends only after `quiet`: the agent didn't say that its turn is over.
+    pub(super) fn yielding_after(self, quiet: Duration) -> Self {
+        Self { yields: self.yields + quiet, ..self }
+    }
+
+    fn over(&self, message_waits: bool) -> bool {
+        let now = Instant::now();
+        now >= self.until || (message_waits && now >= self.yields)
     }
 }
 
@@ -224,11 +237,12 @@ impl Actor {
     /// waits on no one. While it still seems to (a server's command read as a command it waits on, when what listens
     /// couldn't be read), the wait starts again rather than leaving the task working with no one left to settle it.
     pub(super) async fn tend_own_turn(&mut self) {
+        // Before the rest, whose end leaves no turn to tell the silence by.
+        self.tend_untold().await;
         // A message that waits goes next, whatever the agent would go on with.
-        if self.own_turn_rest.as_ref().is_some_and(|rest| Instant::now() >= rest.until || !self.queue.is_empty()) {
+        if self.own_turn_rest.as_ref().is_some_and(|rest| rest.over(!self.queue.is_empty())) {
             self.end_rested_turn();
         }
-        self.tend_untold().await;
         if self.turn.is_some() || self.in_place.is_some() || self.own_turn_due.is_none() || self.owes_own_turn() {
             return;
         }
@@ -421,6 +435,7 @@ impl Actor {
     /// The agent stopped (or crashed): the work it ran in the background is gone with it, and so is a turn it began
     /// by itself, or a compaction in place. Between turns, the thread's task that waited on that work fails.
     pub(super) fn background_lost(&mut self) {
+        self.goal_disarmed(None);
         self.end_rested_turn();
         self.end_agent_turn(Err(anyhow::anyhow!("its agent stopped")));
         let lost = self.hub.runtime(&self.cfg.id).background;

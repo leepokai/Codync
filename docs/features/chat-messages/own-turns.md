@@ -34,11 +34,12 @@ answers something.
 - **Rounds.** An agent that works towards a goal in rounds ends one turn and begins the next milliseconds later. The turn's end
   waits a second (`OWN_TURN_REST`), and the next round goes on in the same turn, so the bot doesn't flicker between idle and
   working. Turns of kind `Turn` don't wait: two pieces of background work that end together get a reply each. A message of the user's that waits goes out between two rounds; OpenCode has none, so there it waits for
-  the goal's end.
+  the goal's end, and for Kilo and DeepSeek Harness it goes three quiet seconds after a message of theirs (`YIELD`).
 - **Quiet.** Kilo pauses some five seconds between rounds, so its turn ends 15 s after its last message, or
   after a call the user refused, of which it says nothing more (`QUIET`).
   DeepSeek Harness says in its goal tools' answers whether it goes on: while it does, only ten silent minutes end the
-  turn (`LONGEST_THOUGHT`).
+  turn, and the goal with it (`LONGEST_THOUGHT`). Its goal is also over for the host once the agent stops or closes the
+  session: opened again, it doesn't go on by itself.
 - **After a Stop.** Codex, Claude Code and Copilot keep their goal, and the next message takes it up again, as a turn that shows
   and stops. Qwen Code, OpenCode, Kilo and DeepSeek Harness pause it.
 

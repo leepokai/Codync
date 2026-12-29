@@ -117,6 +117,25 @@ async fn stop_ends_the_turns_the_agent_goes_on_with() {
     }
 }
 
+#[tokio::test]
+async fn a_message_sent_while_the_agent_says_something_by_itself_waits_for_its_end() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Goal", "own_turn_agent.py", "kilo").await;
+    idle_after_prompt(&host, &bot, "go").await;
+    wake(&host, &bot, "talk");
+    common::eventually("its own turn runs", WITHIN, async || {
+        common::bot(&host.snapshot().await, &bot)["status"] == "working"
+    })
+    .await;
+    host.call("send", json!({"botId": bot, "text": "and now?", "clientNonce": "n-2"})).await;
+    common::eventually("the message is answered", WITHIN, async || {
+        shown(&host, &bot).await.len() > 2 && idle(&host, &bot).await
+    })
+    .await;
+    let said: Vec<String> = (1..=8).map(|word| format!("word {word} ")).collect();
+    assert_eq!(shown(&host, &bot).await, ["Started.", &said.concat(), "Started."]);
+}
+
 /// `DeepSeek` Harness thinks for as long as it takes before its next round says a word: it works by then already, and
 /// Stop reaches it there.
 #[tokio::test]

@@ -194,6 +194,8 @@ mod tests {
     use crate::acp::claude::own_turns_meta;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, Lines, duplex};
 
+    const WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
+
     /// What drives the adapter, on a stand-in for Codex whose shell keeps its commands running (`codex_shell.py`), in
     /// a folder of its own.
     struct Host {
@@ -239,8 +241,13 @@ mod tests {
             self.to.write_all(format!("{message}\n").as_bytes()).await.unwrap();
         }
 
-        /// The next line that is `wanted`, keeping the updates before it.
+        /// The next line that is `wanted`, keeping the updates before it. One that never comes fails the test.
         async fn until(&mut self, wanted: impl Fn(&Value) -> bool) -> Value {
+            let comes = tokio::time::timeout(WITHIN, self.next(wanted)).await;
+            comes.expect("the adapter says it in time")
+        }
+
+        async fn next(&mut self, wanted: impl Fn(&Value) -> bool) -> Value {
             loop {
                 let line = self.from.next_line().await.unwrap().expect("the adapter still speaks");
                 let line: Value = serde_json::from_str(&line).unwrap();

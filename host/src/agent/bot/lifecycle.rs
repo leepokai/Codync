@@ -393,6 +393,7 @@ impl Actor {
                 conn.mode_set.remove(sid);
                 conn.usage.remove(sid);
                 conn.renamed.remove(sid);
+                self.goal_disarmed(Some(sid));
             }
             Err(error) => {
                 tracing::warn!(bot = %self.cfg.id, session = sid, method, error = format!("{error:#}"), "couldn't end a session");

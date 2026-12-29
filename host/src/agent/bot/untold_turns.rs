@@ -19,6 +19,9 @@ use std::time::{Duration, Instant};
 const QUIET: Duration = Duration::from_secs(15);
 /// How long after its last word a message is one of its own, not more of the last one.
 const APART: Duration = Duration::from_secs(1);
+/// How long after its last message one of the user's that waits goes first: the agent may be in the middle of what it
+/// says until then, and Kilo begins its next round later.
+const YIELD: Duration = Duration::from_secs(3);
 /// How long an agent that said it goes on, or is in the middle of a turn, may say nothing: `DeepSeek` Harness sends a
 /// message once it is whole, so a long thought is silent.
 const LONGEST_THOUGHT: Duration = Duration::from_mins(10);
@@ -91,7 +94,8 @@ impl Actor {
             return;
         }
         let wait = if self.untold.goal.is_some() { LONGEST_THOUGHT } else { QUIET };
-        self.own_turn_rest = (closes && !self.calls_run()).then(|| Rest::new(wait, Ok(finished())));
+        self.own_turn_rest =
+            (closes && !self.calls_run()).then(|| Rest::new(wait, Ok(finished())).yielding_after(YIELD));
     }
 
     /// A tool call of the running turn, which may say how the session's goal stands.
@@ -100,6 +104,14 @@ impl Actor {
             && let Some(goes_on) = goal_goes_on(call)
         {
             self.untold.goal = self.turn_session.clone().filter(|_| goes_on);
+        }
+    }
+
+    /// The agent has `session` open no more, or none (`None`): it opens it again with its goal, which it doesn't go on with
+    /// by itself then.
+    pub(super) fn goal_disarmed(&mut self, session: Option<&str>) {
+        if session.is_none() || session == self.untold.goal.as_deref() {
+            self.untold.goal = None;
         }
     }
 
@@ -150,5 +162,59 @@ impl Actor {
 
     fn calls_run(&self) -> bool {
         self.tools.values().any(|id| self.hub.store.entry(id).is_some_and(|entry| tool_open(&entry.data)))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::super::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
+    use super::*;
+
+    /// A bot on `DeepSeek` Harness, whose goal tools said that it goes on with a goal of its chat's session.
+    async fn goes_on(id: &str) -> TurboFixture {
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-{id}-{}", uuid::Uuid::new_v4()));
+        let hub = crate::chat::calls::context::tests::hub();
+        let cfg = turbo_cfg(id, &dir, None, false);
+        let mut fixture = turbo_test_actor(hub, cfg, &dir, codync_network::Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        actor.conn.as_mut().expect("connected").sessions.name = Some("deepseek-harness-acp".into());
+        actor.untold.goal = Some(SID.into());
+        fixture
+    }
+
+    /// Whether the bot works on a turn of its agent's own after the actor's next tick.
+    async fn works(actor: &mut Actor) -> bool {
+        actor.tend_own_turn().await;
+        actor.agent_turn.is_some()
+    }
+
+    #[tokio::test]
+    async fn an_agent_silent_for_longer_than_any_thought_goes_on_no_more() {
+        let mut fixture = goes_on("goal-silent").await;
+        let actor = &mut fixture.actor;
+        assert!(works(actor).await, "a goal it goes on with is its turn");
+        // Its last message was that long ago.
+        actor.heard = Instant::now().checked_sub(LONGEST_THOUGHT).expect("a time before");
+        actor.own_turn_rest = Some(Rest::new(Duration::ZERO, Ok(finished())));
+        assert!(!works(actor).await);
+        actor.turn = None;
+        assert!(!works(actor).await, "and begins no other");
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_lost_its_session_doesnt_go_on_with_its_goal() {
+        let mut fixture = goes_on("goal-lost").await;
+        let actor = &mut fixture.actor;
+        actor.background_lost();
+        assert!(!works(actor).await, "its process ended");
+
+        actor.untold.goal = Some(SID.into());
+        actor.goal_disarmed(Some("a routine's"));
+        assert!(works(actor).await, "another session ended");
+        actor.end_agent_turn(Ok(finished()));
+        actor.turn = None;
+        actor.goal_disarmed(Some(SID));
+        assert!(!works(actor).await, "its session ended");
     }
 }

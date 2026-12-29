@@ -614,6 +614,12 @@ impl State {
         let of_client = self.sessions.get(session).and_then(|(_, tab)| tab.as_ref());
         let Some(tab) = of_client.or_else(|| self.listening.get(session)).cloned() else { return false };
         match event {
+            // The host's own session stays when a client goes, so what it heard is kept over what a client's did.
+            "Page.javascriptDialogOpening"
+                if self.questions.get(&tab).is_some_and(|now| self.listening.contains_key(&now.session)) =>
+            {
+                false
+            }
             "Page.javascriptDialogOpening" => {
                 let params = params.and_then(|p| serde_json::from_str(p.get()).ok()).unwrap_or_default();
                 self.questions.insert(tab, Question { session: session.to_owned(), params });

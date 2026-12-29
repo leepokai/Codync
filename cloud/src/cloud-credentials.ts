@@ -1,4 +1,4 @@
-// Codync Cloud runs on the user's own provider account (docs/plans/codync-cloud.md, "Bring your own cloud"): the key
+// Codync Cloud runs on the user's own provider account (docs/features/codync-cloud/provider-keys.md): the key
 // they paste once is sealed in D1 (`secrets.ts`) and opened only to call the provider. It is never returned and never
 // logged: the apps see its hint (`boat_…9abc`) and, when the provider turns it down, what the owner has to fix.
 
@@ -51,7 +51,7 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
   boat: {
     name: "Boat",
     region: "EU",
-    // Boat has no free plan: a 7-day trial with a card, then $20 a month paid back as compute (docs/plans/codync-cloud.md).
+    // Boat has no free plan: a 7-day trial with a card, then $20 a month paid back as compute.
     plan: "From $20 a month",
     keyPrompt: "boat_…",
     setup: {

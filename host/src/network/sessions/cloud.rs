@@ -1,4 +1,4 @@
-//! The account's cloud assistants' mailboxes on this computer (docs/plans/cloud-assistant-addresses.md §2): each one a
+//! The account's cloud assistants' mailboxes on this computer (docs/features/cloud-assistants.md#mailboxes): each one a
 //! session-like record of kind `cloud`, keyed `cloud:<clientId>`, under its account address (`chatgpt` for
 //! `chatgpt@cloud`), with its letters in the same mail as sessions'. Kept while the account lists the assistant;
 //! never offered to a network, listed as a session or forgotten for being unseen.

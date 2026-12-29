@@ -676,10 +676,11 @@ pub fn user_says(hub: &Hub, page: &BotConfig, data: &Value, elsewhere: Option<&L
     let waits = !pages.page(&page.id).speaking.is_empty();
     for due in panel::due(&panel) {
         let beside = panel.seats.len() > 1;
-        let answers = elsewhere
-            .is_none()
-            .then(|| cards::typed(hub, (&page.id, round.n), (&due.side, beside), &entry, waits))
-            .flatten();
+        let answers = if elsewhere.is_none() {
+            cards::typed(hub, (&page.id, round.n), (&due.side, beside), &entry, waits)
+        } else {
+            None
+        };
         let due = match answers {
             Some(card) => due.reading(card),
             None => due,

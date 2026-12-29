@@ -69,7 +69,7 @@ pub async fn follow(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Val
     let mut events = hub.events.subscribe();
     if let Some(group) = shared(hub, caller, &since.group) {
         // It reads only a group it let a bot into: that one takes part from now on.
-        for member in group.remote_members.iter().filter(|m| members::is_of(m, caller) && m.state != Invited::Allowed) {
+        for member in members::of(&group, caller).filter(|member| member.state != Invited::Allowed) {
             let (hub, group, member) = (hub.clone(), group.id.clone(), member.id.clone());
             tokio::spawn(async move { members::invited(&hub, &group, &member).await });
         }
@@ -100,7 +100,7 @@ pub async fn follow(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Val
 /// Group `id` of this computer's, while `caller` has a bot in it: also one this computer has yet to hear was let in there.
 pub(super) fn shared(hub: &Hub, caller: &Caller, id: &str) -> Option<BotConfig> {
     let group = chats::group(&hub.store, id)?;
-    let theirs = group.remote_members.iter().any(|member| members::is_of(member, caller));
+    let theirs = members::of(&group, caller).next().is_some();
     theirs.then_some(group)
 }
 

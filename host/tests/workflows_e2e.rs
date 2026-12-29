@@ -298,6 +298,10 @@ async fn a_script_notifies_and_a_graph_save_cannot_add_a_step() {
 
 /// Runs the one step of a new workflow by itself, an agent step on `bot`: the step as it starts.
 async fn run_step(host: &common::host::Host, bot: &str) -> Value {
+    start_solo(host, bot).await.1
+}
+
+async fn start_solo(host: &common::host::Host, bot: &str) -> (String, Value) {
     let created = host.call("createWorkflow", json!({"title": "Solo"})).await;
     let id = created["workflow"]["id"].as_str().expect("id is a string");
     let graph = json!({
@@ -305,7 +309,8 @@ async fn run_step(host: &common::host::Host, bot: &str) -> Value {
         "edges": []
     });
     host.call("saveWorkflowGraph", json!({"id": id, "baseRevision": 1, "graph": graph})).await;
-    host.call("runWorkflowStep", json!({"id": id, "nodeId": "a", "requestId": "solo-1"})).await["step"].clone()
+    let step = host.call("runWorkflowStep", json!({"id": id, "nodeId": "a", "requestId": "solo-1"})).await;
+    (id.to_owned(), step["step"].clone())
 }
 
 /// Step `id` once it no longer runs.
@@ -633,6 +638,46 @@ return "complete";"#;
 }
 
 #[tokio::test]
+async fn a_computer_limit_holds_a_second_run_until_the_first_stops() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    assert_eq!(host.call("workflowSettings", json!({})).await["stepsAtOnce"], 6);
+    host.call("setWorkflowStepsAtOnce", json!({"stepsAtOnce":1})).await;
+    host.restart(|_| {}).await;
+    assert_eq!(host.call("workflowSettings", json!({})).await["stepsAtOnce"], 1);
+    let mut runs = vec![];
+    for name in ["first", "next"] {
+        let bot = json!({"name":name,"backend":"custom","command":common::fixture_command("relay_agent.py",name),
+            "connectors":[],"notify":false});
+        let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+        if name == "first" {
+            std::fs::write(host.workspace(&bot).join("first.stuck"), "").unwrap();
+        }
+        let script = r#"export const meta = { name: "Limit" }
+return await agent("Read", { bot:"BOT" });"#;
+        let made = host.call("createWorkflow", json!({"title":name,"script":script.replace("BOT",&bot)})).await;
+        let run = host.call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":name})).await;
+        let id = run["run"]["id"].as_str().unwrap().to_owned();
+        if name == "first" {
+            common::eventually("the first agent receives its prompt", Duration::from_secs(20), async || {
+                host.log(&bot, "first.jsonl").iter().any(|v| v["method"] == "session/prompt")
+            })
+            .await;
+        } else {
+            let detail = host.call("workflowRun", json!({"runId":id})).await;
+            assert_eq!(detail["run"]["status"], "running");
+            assert!(detail["run"]["steps"][0]["startedAt"].is_null());
+        }
+        runs.push(id);
+    }
+    host.call("stopWorkflowRun", json!({"runId":runs[0]})).await;
+    let done = wait_done(&host, &runs[1]).await;
+    assert_eq!(done["run"]["output"], "next answered", "{done}");
+}
+
+#[tokio::test]
 async fn a_timer_callback_failure_never_marks_a_waiting_script_done() {
     let host = common::host::Host::start().await;
     for (name, callback) in [
@@ -664,4 +709,28 @@ async fn returning_does_not_wait_for_an_unused_timer() {
             .unwrap(),
         "skipped"
     );
+}
+
+#[tokio::test]
+async fn deleting_active_and_waiting_solo_steps_frees_the_only_place() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    host.call("setWorkflowStepsAtOnce", json!({"stepsAtOnce":1})).await;
+    let first = host.fixture_bot("First", "relay_agent.py", "first").await;
+    let next = host.fixture_bot("Next", "relay_agent.py", "next").await;
+    std::fs::write(host.workspace(&first).join("first.stuck"), "").unwrap();
+    let (active, _) = start_solo(&host, &first).await;
+    common::eventually("the active step starts", Duration::from_secs(20), async || {
+        host.log(&first, "first.jsonl").iter().any(|v| v["method"] == "session/prompt")
+    })
+    .await;
+    let (waiting, _) = start_solo(&host, &next).await;
+    host.call("deleteWorkflow", json!({"id":waiting})).await;
+    let step = run_step(&host, &next).await;
+    host.call("deleteWorkflow", json!({"id":active})).await;
+    let done = ended_step(&host, &step["id"]).await;
+    assert_eq!(done["status"], "done", "{done}");
+    assert_eq!(host.log(&next, "next.jsonl").iter().filter(|v| v["method"] == "session/prompt").count(), 1);
 }

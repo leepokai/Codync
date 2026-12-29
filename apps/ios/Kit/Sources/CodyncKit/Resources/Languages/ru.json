@@ -1497,6 +1497,7 @@
   "Invalid workflow token budget": "Неверный лимит токенов процесса",
   "Only script runs accept a token budget": "Лимит токенов доступен только при запуске скрипта",
   "Workflow token budget exhausted": "Лимит токенов процесса исчерпан",
+  "Start a new run to retry an optional step": "Чтобы повторить необязательный шаг, запустите процесс заново",
   "This step is still running": "Этот шаг ещё выполняется",
   "This script is too long": "Этот скрипт слишком длинный",
   "This script is nested too deeply": "В этом скрипте слишком глубокая вложенность",

@@ -36,8 +36,11 @@ Model names such as `opus` and `sonnet` refer to Claude Code by default. The com
 
 By default, six workflow agents can work at once on this computer. Runs take turns when more steps are ready. Two steps for the same bot wait for each other. Waiting for approval or a timer leaves room for other work. This limit is separate from a bot’s thread limit.
 
-Dynamic scripts can run several times at once. Each run keeps its own inputs, approvals and timers.
+You or a bot can start the same dynamic script several times at once. Each run keeps its own inputs, approvals and timers.
 Pass a JSON value in `args` to `run_workflow`, or use `input` for text. A timer keeps its deadline after restart.
+Returning from the script cancels unused timers. An error in a timer callback fails the run.
+If an optional agent failed and the script continued, start a new run to try that agent again.
+
 An agent with a JSON Schema has up to five attempts to answer. Every agent gets the schema in its instructions. Codex and Claude Code also receive object schemas up to 8 KiB through their native controls. Codync checks the answer even if the agent changes. Keep references inside the schema file.
 
 ## Limit token use for one run
@@ -100,7 +103,7 @@ A trigger can be manual, a schedule, or a webhook. The schedule uses the same ti
 
 A schedule or a webhook runs the steps its trigger leads to. A workflow made in a chat or from a script has a line from the trigger to its first step; on the canvas, you draw it. If a scheduled run ends without doing anything, that line is missing.
 
-Someone calling a graph’s webhook while a run is already going gets a busy response and can try again later. A paused workflow refuses the call.
+A schedule skips a time if the workflow is already running. Someone calling a workflow’s webhook while a run is already going gets a busy response and can try again later. A paused workflow refuses the call.
 
 ## Versions
 

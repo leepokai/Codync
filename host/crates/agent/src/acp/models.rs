@@ -145,8 +145,11 @@ fn model_catalog(session: &Value, options: &Value, backend: &str) -> Value {
             } else if let Some(id) = text(&option["value"])
                 && !out.iter().any(|(v, _)| v["id"] == id)
             {
-                let model = json!({"id": id, "name": text(&option["name"]).unwrap_or(id),
+                let mut model = json!({"id": id, "name": text(&option["name"]).unwrap_or(id),
                     "description": text(&option["description"])});
+                if let Some(resolved) = text(&option["resolvedModel"]) {
+                    model["resolvedModel"] = resolved.into();
+                }
                 out.push((model, provider.map(str::to_owned)));
             }
         }
@@ -240,6 +243,20 @@ pub fn cursor_variant(model: &str) -> Option<(&str, Vec<(&str, &str)>)> {
     let (name, params) = model.strip_suffix(']')?.split_once('[')?;
     let params = params.split(',').filter(|p| !p.is_empty()).map(|p| p.split_once('=')).collect::<Option<_>>()?;
     Some((name, params))
+}
+
+/// Find a listed model without replacing a pinned Claude version by its moving alias at launch.
+pub fn listed_model<'a>(catalog: &'a Value, model: Option<&str>, backend: &str) -> Option<&'a Value> {
+    let id = model.or_else(|| catalog["currentModelId"].as_str())?;
+    let models = catalog["models"].as_array()?;
+    models.iter().find(|m| m["id"] == id).or_else(|| match backend {
+        "claude" => models.iter().find(|m| m["resolvedModel"] == id),
+        "cursor" => {
+            let (bare, _) = cursor_variant(id)?;
+            models.iter().find(|m| m["id"] == bare)
+        }
+        _ => None,
+    })
 }
 
 /// Checks that `options` (option id → value) are ones `model` (none: the agent's current default) lists in `catalog`
@@ -367,6 +384,18 @@ mod tests {
         assert_eq!(catalog["settingsUnread"], 3);
         assert!(catalog["models"].as_array().unwrap().iter().all(|m| m["optionsError"].is_null()));
         assert_eq!(catalog["models"][1]["optionsUnread"], true, "a list kept earlier may know its settings");
+    }
+
+    #[test]
+    fn a_pinned_claude_model_uses_only_its_advertised_alias() {
+        let session = json!({"configOptions":[{"category":"model","type":"select","id":"model",
+            "options":[{"value":"haiku","resolvedModel":"claude-haiku-5-5"}]}]});
+        let catalog = model_catalog(&session, &Value::Null, "claude");
+        for name in ["haiku", "claude-haiku-5-5"] {
+            assert_eq!(listed_model(&catalog, Some(name), "claude").unwrap()["id"], "haiku");
+        }
+        assert!(listed_model(&catalog, Some("claude-haiku-5-4"), "claude").is_none());
+        assert!(listed_model(&catalog, Some("claude-haiku-5-5"), "pi").is_none());
     }
 
     #[test]

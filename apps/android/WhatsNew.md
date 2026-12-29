@@ -9,6 +9,22 @@ tools/play-submit.py reads the released version's section; a version without one
 as they are, else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.67.0
+### zh-Hant
+- Bot 可在「電腦」頁開啟自己的瀏覽器上網、填表與下載，不影響你平常用的瀏覽器。
+- 回覆進行中可即時切換權限，或按「停下並立即套用」。
+- 瀏覽其他 agent 模型時不會直接切換；Codex 支援選擇回覆速度。
+- 對話紀錄置中顯示並標示回合數；點「Created bot」可直接打開新 bot。
+- 工作流程顯示儲存位置；展開執行步驟時會自動跟隨最新一步。
+- 修正中繼傳大檔斷線、阿拉伯文／希伯來文右到左排版與多項省電穩定性改善。
+### en-US
+- Give a bot its own browser from its Computer page without touching yours.
+- Change permissions mid-turn, or tap Stop and apply now.
+- Browse another agent's models without switching; pick Codex speed when supported.
+- Centered conversation records with round counts; tap "Created bot" to open it.
+- Shows workflow storage location; turn steps follow the latest step.
+- RTL messages, large relay uploads, and battery fixes.
+
 ## 2.66.1
 ### zh-Hant
 - 打開配對連結，或用相機 App 掃描電腦的配對碼時，現在會先詢問再配對。

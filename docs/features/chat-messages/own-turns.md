@@ -28,14 +28,15 @@ answers something.
 | Codex | it goes on towards a goal | Codync's adapter: a turn Codex starts that no prompt asked for (`native/codex/session/own_turn.rs`) | `turn/interrupt`, and the commands that turn left running end |
 | Qwen Code | the same | its `_qwencode/start_turn` and `_qwencode/end_turn`, one pair a round (`acp/own_turns.rs`) | `session/cancel` |
 | OpenCode | the same | `opencode/goal` in a `session_info_update`: one turn for as long as the goal is `active` | it ignores `session/cancel` while no prompt runs, so the host closes the session (`session/close`), and the next message opens it again |
-| Kilo, DeepSeek Harness | the same | nothing tells it: a message, a thought or a tool call with no turn running begins one, and quiet ends it (`agent/bot/untold_turns.rs`) | `session/cancel`; nothing answers it, so the turn ends at once |
+| Kilo, DeepSeek Harness | the same | nothing tells it: a message, a thought, a tool call or a permission request with no turn running begins one, and quiet ends it (`agent/bot/untold_turns.rs`) | `session/cancel`; nothing answers it, so the turn ends at once |
 | GitHub Copilot, Antigravity, Claude Code's own goal | the same | the goal runs inside the prompt, so it is an ordinary turn | `session/cancel` |
 
 - **Rounds.** An agent that works towards a goal in rounds ends one turn and begins the next milliseconds later. The turn's end
   waits a second (`OWN_TURN_REST`), and the next round goes on in the same turn, so the bot doesn't flicker between idle and
   working. Turns of kind `Turn` don't wait: two pieces of background work that end together get a reply each. A message of the user's that waits goes out between two rounds; OpenCode has none, so there it waits for
   the goal's end.
-- **Quiet.** Kilo pauses some five seconds between rounds, so its turn ends 15 s after its last message (`QUIET`).
+- **Quiet.** Kilo pauses some five seconds between rounds, so its turn ends 15 s after its last message, or
+  after a call the user refused, of which it says nothing more (`QUIET`).
   DeepSeek Harness says in its goal tools' answers whether it goes on: while it does, only ten silent minutes end the
   turn (`LONGEST_THOUGHT`).
 - **After a Stop.** Codex, Claude Code and Copilot keep their goal, and the next message takes it up again, as a turn that shows

@@ -9,8 +9,9 @@ use super::Actor;
 use super::background_tasks::{AgentTurn, OwnTurn, Rest};
 use super::turn::tool_open;
 use crate::analytics::{self, Event as Analytics};
+use codync_agent::acp::Incoming;
 use codync_agent::acp::own_turns::goal_goes_on;
-use codync_agent::events::{Event, ToolCall, Update};
+use codync_agent::events::{Event, ToolCall};
 use serde_json::json;
 use std::time::{Duration, Instant};
 
@@ -39,14 +40,22 @@ impl Actor {
         self.conn.as_ref().is_some_and(|conn| conn.sessions.own_turns_untold())
     }
 
-    /// Whether `update`, which came with no turn running, shows that the agent began one by itself.
-    pub(super) fn begins_untold(&self, update: &Update) -> bool {
-        let works = match &update.event {
-            Event::Text { text, .. } => !text.trim().is_empty(),
-            Event::Thought { .. } | Event::ToolStarted(_) => true,
-            _ => false,
+    /// Whether `inc`, which came with no turn running, shows that the agent began one by itself: it says or does
+    /// something, or asks for a permission.
+    pub(super) fn begins_untold(&self, inc: &Incoming) -> bool {
+        if !self.untold_may_begin() {
+            return false;
+        }
+        let session = match inc {
+            Incoming::Update(update) => match &update.event {
+                Event::Text { text, .. } if text.trim().is_empty() => return false,
+                Event::Text { .. } | Event::Thought { .. } | Event::ToolStarted(_) => update.session.clone(),
+                _ => return false,
+            },
+            Incoming::Request(request) => request.permission().and_then(|asked| asked.session),
+            _ => None,
         };
-        works && self.untold_may_begin() && update.session == self.session_id
+        session == self.session_id
     }
 
     fn untold_may_begin(&self) -> bool {
@@ -71,14 +80,14 @@ impl Actor {
     }
 
     /// The running turn's agent said or did something, handled by now: in a turn of its own that it doesn't tell of, a
-    /// message with no call running may be its last.
-    pub(super) fn untold_went_on(&mut self, message: bool) {
+    /// message or a refused call (`closes`) with no call running may be its last.
+    pub(super) fn untold_went_on(&mut self, closes: bool) {
         if !matches!(self.agent_turn, Some(AgentTurn::Own(_))) || !self.own_turns_untold() {
             return;
         }
         let wait = if self.untold.goal.is_some() { LONGEST_THOUGHT } else { QUIET };
         self.own_turn_rest =
-            (message && !self.calls_run()).then(|| Rest::new(wait, Ok(json!({"stopReason": "end_turn"}))));
+            (closes && !self.calls_run()).then(|| Rest::new(wait, Ok(json!({"stopReason": "end_turn"}))));
     }
 
     /// A tool call of the running turn, which may say how the session's goal stands.

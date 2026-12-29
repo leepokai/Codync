@@ -46,6 +46,9 @@ pub(super) fn permission_card(permission: &Permission, title: &str, cwd: &str, h
 
 impl Actor {
     pub(super) async fn on_incoming(&mut self, inc: Option<Incoming>) {
+        if inc.as_ref().is_some_and(|inc| self.begins_untold(inc)) {
+            self.begin_untold().await;
+        }
         match inc {
             None | Some(Incoming::Closed { .. }) => {
                 let tail = match inc {
@@ -59,9 +62,6 @@ impl Actor {
                 self.background_lost();
             }
             Some(Incoming::Update(update)) => {
-                if self.begins_untold(&update) {
-                    self.begin_untold().await;
-                }
                 if self.turn.is_none() || update.session != self.turn_session {
                     self.on_update_at_rest(update).await;
                 } else if !self.on_session_wide(&update).await {
@@ -151,6 +151,8 @@ impl Actor {
             self.scripts.hear(call);
             self.hear_of_goal(call);
         }
+        // Kilo says nothing more once the user refused a call.
+        let failed = matches!(&event, Event::ToolUpdated(call) if call.status.as_deref() == Some("failed"));
         let works = message || matches!(event, Event::Thought { .. } | Event::ToolStarted(_) | Event::ToolUpdated(_));
         match event {
             Event::Text { text, notice } => {
@@ -246,7 +248,7 @@ impl Actor {
             _ => {}
         }
         if works {
-            self.untold_went_on(message);
+            self.untold_went_on(message || failed);
         }
     }
 

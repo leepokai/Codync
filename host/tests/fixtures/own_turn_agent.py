@@ -1,10 +1,14 @@
 """ACP agent that begins turns by itself in a bot's chat and reports them as the agent its argument names does: as
-Codync's Claude Code adapter to a client that asks (`_meta.codync.ownTurns`), without one; `qwen` as Qwen Code; `opencode`
-as OpenCode, whose whole goal is one turn and which only a `session/close` stops between prompts; `kilo` as Kilo, which says
-nothing of them; `dsh` as DeepSeek Harness, which only says that it took a goal on, in each prompt. After each prompt it answers, it waits for the file `wake` in its folder, which holds what the turn says (`pass` ends a `(pass)`;
-`slow` says nothing until the host cancels it; `limit` edits a file and fails out of usage; `ask` asks for a permission and
-says the answer; `goal 3` is three turns, one right after another, and `goal` goes on with them until it is cancelled),
-and begins one. It logs each `initialize`, cancel and turn it begins to calls.jsonl."""
+Codync's Claude Code adapter to a client that asks (`_meta.codync.ownTurns`), without one; `qwen` as Qwen Code;
+`opencode` as OpenCode, whose whole goal is one turn and which only a `session/close` stops between prompts; `kilo` as
+Kilo, which says nothing of them; `dsh` as DeepSeek Harness, which only says that it took a goal on, in each prompt.
+
+After each prompt it answers, it waits for the file `wake` in its folder, which holds what the turn says (`pass` ends a
+`(pass)`; `slow` says nothing until the host cancels it; `limit` edits a file and fails out of usage; `ask` asks for a
+permission before it says a word and says the answer, `ask first` as Kilo does, before it tells of the call; refused,
+it says nothing more; `goal 3` is three
+turns, one right after another, and `goal` goes on with them until it is cancelled), and begins one: right behind its
+answer after the prompt `ask at once`. It logs each `initialize`, cancel and turn it begins to calls.jsonl."""
 
 import itertools
 import json
@@ -81,12 +85,13 @@ def go_on(session, steps):
             return
 
 
-def wake(session):
-    while not os.path.exists("wake"):
-        time.sleep(0.02)
-    with open("wake", encoding="utf-8") as f:
-        said = f.read()
-    os.remove("wake")
+def wake(session, said):
+    if not said:
+        while not os.path.exists("wake"):
+            time.sleep(0.02)
+        with open("wake", encoding="utf-8") as f:
+            said = f.read()
+        os.remove("wake")
     cancelled.clear()
     if said.startswith("goal"):
         return go_on(session, int(said[4:] or 100_000))
@@ -98,17 +103,23 @@ def wake(session):
         update(session, {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Edit report.txt", "kind": "edit",
                          "status": "completed", "content": [diff]})
         return ended(session, turn, "failed", error=LIMIT)
-    elif said == "ask":
-        say(session, "May I?")
+    elif said.startswith("ask"):
         options = [{"optionId": "yes", "name": "Allow", "kind": "allow_once"},
                    {"optionId": "no", "name": "Deny", "kind": "reject_once"}]
         call = {"toolCallId": "t2", "title": "echo step", "kind": "execute", "rawInput": {"command": "echo step"}}
-        update(session, {"sessionUpdate": "tool_call", "status": "in_progress", **call})
+        if said == "ask":
+            update(session, {"sessionUpdate": "tool_call", "status": "pending", **call, "title": "bash", "rawInput": {}})
+            update(session, {"sessionUpdate": "tool_call_update", "status": "in_progress", **call})
         send({"id": "ask-1", "method": "session/request_permission",
               "params": {"sessionId": session, "toolCall": call, "options": options}})
+        if said == "ask first":
+            update(session, {"sessionUpdate": "tool_call", "status": "pending", **call})
         chosen = answers.get()["outcome"].get("optionId")
-        update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "t2", "status": "completed"})
-        say(session, f"Answered: {chosen}")
+        refused = chosen != "yes"
+        update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "t2",
+                         "status": "failed" if refused else "completed"})
+        if not refused:
+            say(session, f"Answered: {chosen}")
     else:
         say(session, "(pass)" if said == "pass" else said)
     ended(session, turn)
@@ -140,6 +151,7 @@ for line in sys.stdin:
             update("s1", {"sessionUpdate": "tool_call_update", "toolCallId": "g1", "status": "completed", "content": [took]})
         update("s1", {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Started."}})
         send({"id": rid, "result": {"stopReason": "end_turn"}})
-        threading.Thread(target=wake, args=("s1",), daemon=True).start()
+        said = "ask" if "ask at once" in json.dumps(params["prompt"]) else ""
+        threading.Thread(target=wake, args=("s1", said), daemon=True).start()
     else:
         send({"id": rid, "result": {}})

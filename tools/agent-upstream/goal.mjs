@@ -5,7 +5,9 @@ import { completed } from "./driver.mjs";
 
 /** What an agent asks its model apart from the work: whether the goal is met. */
 const REVIEW = /reviewer for the session's goal|stopping condition|goal (evaluator|judge|verifier)/iu;
-const NOT_MET = JSON.stringify({ verdict: "continue", reason: "one more step is missing", next_step: "run the next step" });
+/** A reason of its own each time: OpenCode pauses a goal whose reviewer says the same thing three times. */
+let reviews = 0;
+const notMet = () => JSON.stringify({ verdict: "continue", reason: `step ${++reviews} is missing`, next_step: "run the next step" });
 const STEPS = 3;
 
 export const goal = {
@@ -13,7 +15,7 @@ export const goal = {
   agents: ["codex", "copilot", "dsh", "kilo", "opencode", "qwen"],
   model(request) {
     const last = request.messages.at(-1);
-    if (REVIEW.test(textOf(last?.content))) return { content: NOT_MET };
+    if (REVIEW.test(textOf(last?.content))) return { content: notMet() };
     // DeepSeek Harness has its model take the goal on.
     const offered = (request.tools ?? []).some((tool) => tool.function.name === "create_goal");
     const took = request.messages.some((m) => (m.tool_calls ?? []).some((c) => c.function?.name === "create_goal"));
@@ -24,6 +26,8 @@ export const goal = {
     const bot = await t.bot();
     const cards = t.answerCards(bot.id, "allow_once");
     try {
+      // Copilot tells its commands a moment after a chat opens: until then `/goal` is a message like any other.
+      completed(await t.send(bot.id, "CODYNC-NEXT: hello").done);
       const asked = () => t.requests(mark).length;
       const sent = t.send(bot.id, `/goal ${mark}: run steps for ever`, 60);
       await t.until(() => asked() >= 2 * STEPS, `${STEPS} steps`, 200, 120);
@@ -42,9 +46,10 @@ export const goal = {
       if ((await t.state(bot.id))?.status !== "idle") throw new Error("the bot works again after the Stop");
       const next = await t.send(bot.id, "CODYNC-NEXT: are you there?", 30).done;
       if (next.status !== "timeout") completed(next);
+      const answered = t.everyRequest().length;
       // sleep-ok: the window in which an agent whose goal the message revived goes on: said, not judged.
       await t.sleep(5000);
-      const revived = next.status === "timeout" || t.everyRequest().length > stopped + 1;
+      const revived = next.status === "timeout" || t.everyRequest().length > answered;
       await t.api("stop", { botId: bot.id });
       return `stopped in ${took} s after ${asked()} model requests and ${approved} cards, none after; the next message ${revived ? "revives the goal" : "leaves it stopped"}`;
     } finally {

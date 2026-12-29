@@ -868,8 +868,9 @@ impl Actor {
         // That includes the text the refusal check below reads (`chat::oneshot` does the same).
         while let Some(inc) = self.conn.as_mut().and_then(|c| c.rx.try_recv().ok()) {
             match inc {
-                // No agent ends a turn it waits on: a request queued here is for work after it.
-                Incoming::Request(request) => self.answer_outside_turn(request).await,
+                // No agent ends a turn it waits on: a request queued here is for work after it, unless it began a turn
+                // of its own meanwhile, which this one goes on with.
+                Incoming::Request(request) if self.agent_turn.is_none() => self.answer_outside_turn(request).await,
                 inc => self.on_incoming(Some(inc)).await,
             }
         }

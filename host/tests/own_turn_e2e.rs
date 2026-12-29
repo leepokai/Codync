@@ -135,26 +135,57 @@ async fn an_agent_that_goes_on_with_a_goal_works_before_it_says_a_word() {
     assert_eq!(cancels(), 1, "the agent was told to stop, which pauses its goal");
 }
 
+/// Answers what the bot's agent asks for in its own turn, on its card.
+async fn answer_its_card(host: &Host, bot: &str, option: &str) {
+    let mut card = None;
+    common::eventually("its card waits", WITHIN, async || {
+        let entries = entries(host, bot).await;
+        card = entries.into_iter().find(|e| e["kind"] == "permission" && e["data"]["status"] == "pending");
+        card.is_some()
+    })
+    .await;
+    let card = card.expect("a card");
+    host.call("respondPermission", json!({"entryId": card["id"], "optionId": option})).await;
+}
+
+async fn allow_on_its_card(host: &Host, bot: &str) {
+    answer_its_card(host, bot, "yes").await;
+    common::eventually("it heard the answer", WITHIN, async || {
+        shown(host, bot).await.last().is_some_and(|said| said.ends_with("Answered: yes"))
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn what_an_own_turn_asks_for_waits_on_a_card() {
-    for tells in TELLS {
+    for (tells, asks) in TELLS.map(|tells| (tells, "ask")).into_iter().chain([("kilo", "ask first")]) {
         let host = Host::start().await;
         let bot = host.fixture_bot("Asks", "own_turn_agent.py", tells).await;
         idle_after_prompt(&host, &bot, "go").await;
-        wake(&host, &bot, "ask");
-        let mut card = None;
-        common::eventually("its card waits", WITHIN, async || {
-            let entries = entries(&host, &bot).await;
-            card = entries.into_iter().find(|e| e["kind"] == "permission" && e["data"]["status"] == "pending");
-            card.is_some()
-        })
-        .await;
-        let card = card.expect("a card");
-        host.call("respondPermission", json!({"entryId": card["id"], "optionId": "yes"})).await;
-        common::eventually("it heard the answer", WITHIN, async || {
-            shown(&host, &bot).await.last().is_some_and(|said| said == "Answered: yes")
-        })
-        .await;
+        wake(&host, &bot, asks);
+        allow_on_its_card(&host, &bot).await;
+    }
+}
+
+/// Kilo gives its goal up then, and says nothing of it.
+#[tokio::test]
+async fn a_refused_card_of_a_turn_the_agent_doesnt_tell_of_ends_it() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Asks", "own_turn_agent.py", "kilo").await;
+    idle_after_prompt(&host, &bot, "go").await;
+    wake(&host, &bot, "ask first");
+    answer_its_card(&host, &bot, "no").await;
+    common::eventually("the bot is idle again", WITHIN, async || idle(&host, &bot).await).await;
+}
+
+/// Its own turn begins while the host still ends the one before.
+#[tokio::test]
+async fn what_an_own_turn_asks_for_right_behind_a_reply_waits_on_a_card() {
+    for tells in ["", "qwen", "opencode"] {
+        let host = Host::start().await;
+        let bot = host.fixture_bot("Asks", "own_turn_agent.py", tells).await;
+        host.call("send", json!({"botId": bot, "text": "ask at once", "clientNonce": "n-1"})).await;
+        allow_on_its_card(&host, &bot).await;
     }
 }
 

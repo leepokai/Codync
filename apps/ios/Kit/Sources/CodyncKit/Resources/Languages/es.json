@@ -4479,7 +4479,7 @@
   "Apply permissions now": "Aplicar permisos ya",
   "You have it. {name} waits until you hand it back.": "Lo tienes tú. {name} espera hasta que lo devuelvas.",
   "{name} is using it. Take over to click and type.": "{name} lo está usando. Toma el control para hacer clic y escribir.",
-  "You have it in another chat or thread of {name}. Take over to use it here.": "Lo tienes tú en otro chat o thread de {name}. Toma el control para usarlo aquí.",
+  "{name} is controlled elsewhere. Hand back there first or wait five minutes after leaving.": "Se controla a {name} desde otro lugar. Devuelve el control allí o espera cinco minutos después de salir.",
   "A terminal can't show the page. Open it in the Codync app.": "Una terminal no puede mostrar la página. Ábrela en la app de Codync.",
   "Hand back": "Devolver",
   "Close the browser": "Cerrar el navegador",

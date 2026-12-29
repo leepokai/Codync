@@ -4479,7 +4479,7 @@
   "Apply permissions now": "権限を今すぐ適用",
   "You have it. {name} waits until you hand it back.": "今はあなたが操作しています。返すまで {name} は待ちます。",
   "{name} is using it. Take over to click and type.": "{name} が使っています。操作を引き継ぐとクリックと入力ができます。",
-  "You have it in another chat or thread of {name}. Take over to use it here.": "{name} の別のチャットまたは thread であなたが操作しています。ここで使うには引き継いでください。",
+  "{name} is controlled elsewhere. Hand back there first or wait five minutes after leaving.": "別の場所で {name} を操作中です。そこで操作を返すか、離れてから 5 分お待ちください。",
   "A terminal can't show the page. Open it in the Codync app.": "ターミナルにはページを表示できません。Codync アプリで開いてください。",
   "Hand back": "返す",
   "Close the browser": "ブラウザを閉じる",

@@ -448,12 +448,32 @@ extension BotStore {
     func openBrowser(_ id: String) -> BrowserState.Open? { hello?.browser?.open?.first { $0.botId == id } }
 
     /// Opens a bot's browser for the user, who has it from the start; whether it did.
-    func startBrowser(_ id: String) async -> Bool { await attempt { try await $0.openBrowser(botId: id) } }
+    func startBrowser(_ id: String) async -> Bool {
+        await attempt { self.browserGrants[id] = try await $0.openBrowser(botId: id) }
+    }
 
     /// The user takes the browser over in chat or thread `id`, or gives it back.
-    func controlBrowser(_ id: String, take: Bool) { perform(replay: true) { try await $0.controlBrowser(botId: id, take: take) } }
+    func controlBrowser(_ id: String, take: Bool, instance: String? = nil) {
+        guard let stream = eventsTask, live != nil else { return }
+        if browserTaking.contains(id) {
+            if !take { browserLeaving.insert(id) }
+            return
+        }
+        let current = browserGrants[id]
+        guard take == (current == nil) else { return }
+        browserTaking.insert(id)
+        Task {
+            let ok = await attempt { client in
+                guard self.eventsTask == stream && self.live != nil else { throw CancellationError() }
+                let reply = try await client.controlBrowser(botId: id, take: take, instance: instance, lease: current?.lease)
+                self.browserGrants[id] = take ? reply : nil
+            }
+            browserTaking.remove(id)
+            if browserLeaving.remove(id) != nil && ok && take { controlBrowser(id, take: false) }
+        }
+    }
 
-    func stopBrowser(_ id: String) { perform(replay: true) { try await $0.stopBrowser(botId: id) } }
+    func stopBrowser(_ id: String) { perform { try await $0.stopBrowser(botId: id) } }
 
     /// Whether the bot uses the memory all bots share.
     public func setSharedMemory(_ bot: Bot, _ shared: Bool) {

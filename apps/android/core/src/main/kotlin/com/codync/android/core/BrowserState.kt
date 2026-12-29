@@ -37,7 +37,7 @@ import kotlinx.serialization.json.JsonElement
         /** What the view says of who has the browser of the bot [name] ([Open.control]), through [tr]. */
         fun controlNote(control: String, name: String, tr: (String) -> String): String = fill(tr(when (control) {
             "user" -> "You have it. {name} waits until you hand it back."
-            "elsewhere" -> "You have it in another chat or thread of {name}. Take over to use it here."
+            "elsewhere" -> "{name} is controlled elsewhere. Hand back there first or wait five minutes after leaving."
             else -> "{name} is using it. Take over to click and type."
         }), "name" to name)
 

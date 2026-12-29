@@ -827,26 +827,58 @@ export class BotStore extends BotSync {
     return client.call<BrowserDetails>('browserSession', { botId: id })
   }
 
-  /** The next picture of `id`'s tab after picture `after`: the computer answers once there is one, or after a while. */
-  async browserFrame(id: string, after: number): Promise<BrowserFrame> {
+  // In memory only. A pending takeover must finish before an immediate sheet dismissal can return it.
+  private readonly browserGrants = new Map<string, Promise<string | undefined>>()
+
+  async browserFrame(id: string, after: number, instance?: string): Promise<BrowserFrame> {
+    const grant = this.browserGrants.get(id)
+    const lease = await grant
     const client = await this.ready()
-    return client.call<BrowserFrame>('browserFrame', { botId: id, after })
+    try {
+      const frame = await client.call<BrowserFrame>('browserFrame', { botId: id, after, instance, lease })
+      if (this.live !== client) throw new Error('The connection to the browser was lost. Trying again…')
+      if (grant && grant === this.browserGrants.get(id) && (!frame.open || frame.control !== 'user')) this.browserGrants.delete(id)
+      return frame
+    } catch (failure) {
+      if (grant === this.browserGrants.get(id)) this.browserGrants.delete(id)
+      throw failure
+    }
   }
 
-  /** Never through `perform`: what the user types is in no notice. */
+  /** A keystroke never waits for a reconnect or a future takeover. */
   async browserInput(id: string, inputs: BrowserInput[]) {
-    const client = await this.ready()
-    await client.call('browserInput', { botId: id, inputs })
+    const client = this.live
+    const grant = this.browserGrants.get(id)
+    const lease = await grant
+    if (!client || !grant || client !== this.live || grant !== this.browserGrants.get(id)) return
+    await client.call('browserInput', { botId: id, inputs, lease })
   }
 
-  /** Takes a bot's browser over from it, or gives it back. */
-  controlBrowser(id: string, take: boolean) {
-    return this.perform((c) => c.call('browserControl', { botId: id, take }))
+  private acquireBrowser(id: string, method: 'browserOpen' | 'browserControl', instance?: string) {
+    const client = this.live
+    if (!client || this.browserGrants.has(id)) return Promise.resolve(false)
+    const grant = client.call<{ lease?: string }>(method, { botId: id, take: true, instance, leased: true }, 60_000).then((reply) => reply.lease)
+    this.browserGrants.set(id, grant)
+    return this.perform(() => grant, false, () => {
+      if (grant === this.browserGrants.get(id)) this.browserGrants.delete(id)
+    })
   }
 
-  /** Opens a bot's browser for the user, who has it from the start. */
+  async controlBrowser(id: string, take: boolean, instance?: string) {
+    if (take) return this.acquireBrowser(id, 'browserControl', instance)
+    const grant = this.browserGrants.get(id)
+    const client = this.live
+    if (!client || !grant) return false
+    return this.perform(async (current) => {
+      const lease = await grant
+      if (current !== client || grant !== this.browserGrants.get(id)) return
+      await client.call('browserControl', { botId: id, take: false, lease })
+      if (grant === this.browserGrants.get(id)) this.browserGrants.delete(id)
+    })
+  }
+
   startBrowser(id: string) {
-    return this.perform((c) => c.call('browserOpen', { botId: id }, 60_000))
+    return this.acquireBrowser(id, 'browserOpen')
   }
 
   stopBrowser(id: string) {

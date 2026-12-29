@@ -129,7 +129,6 @@ fn keys(app: &App, page: &ComputerPage) -> String {
         ComputerLine::Own if on && browser::failed(&app.browser) => {
             "b browser · t try again · d delete browser data · "
         }
-        ComputerLine::Own if browser::yours(&app.browser, &page.bot) => "h hand back · c close the browser · ",
         ComputerLine::Own if browser::open(&app.browser, &page.bot).is_some() => "b browser · c close the browser · ",
         ComputerLine::Own if on && !app.browser.is_null() => "b browser · d delete browser data · ",
         ComputerLine::Own if browser::supported(&app.browser) => "b browser · ",
@@ -175,7 +174,7 @@ pub(super) mod tests {
         open["control"] = "user".into();
         app.browser["open"] = json!([open]);
         let yours = shown(&app, &page);
-        assert!(yours.contains("shop.test · You have it") && yours.contains("h hand back"), "{yours}");
+        assert!(yours.contains("shop.test · You have it") && !yours.contains("h hand back"), "{yours}");
     }
 
     #[tokio::test]

@@ -22,14 +22,14 @@ export function BrowserView({ id, name, watching = false }: { id: string; name: 
   const store = useStore()
   useScreenViewed('own_browser')
   const { frame, picture, lost } = useBrowserFrames(store, id)
-  const { send, error } = useBrowserSend(store, id)
   const open = frame?.open ? frame : null
-  // The event tells of a change before the next picture does.
-  const control = store.openBrowser(id)?.control ?? open?.control ?? 'bot'
-  const mine = !watching && control === 'user' && open !== null
+  // Only a reply to this viewer can confirm ownership. The broadcast is shared by all devices.
+  const control = open?.control ?? 'bot'
+  const mine = control === 'user' && !lost
+  const { send, error } = useBrowserSend(store, id, mine)
   const stage = useRef<HTMLDivElement>(null)
   const keys = useRef<HTMLTextAreaElement>(null)
-  useBrowserInput({ stage, keys, picture, enabled: mine, send })
+  useBrowserInput({ stage, keys, picture, enabled: mine && !open?.dialog, send })
   // The answer to a page's question was given on a button of the view: the keyboard goes back to the page.
   const asked = !!open?.dialog
   useEffect(() => {
@@ -37,14 +37,14 @@ export function BrowserView({ id, name, watching = false }: { id: string; name: 
   }, [mine, asked])
   // Closing gives the browser back: the user has it (also before the first picture: opening the browser takes it over),
   // or asked for it and the computer hasn't answered yet.
-  const givesBack = useRef(false)
-  useEffect(() => { givesBack.current = !watching && control === 'user' }, [control, watching])
+  const givesBack = useRef(!watching && store.openBrowser(id)?.control === 'user')
+  useEffect(() => { if (frame) givesBack.current = !watching && mine }, [frame, mine, watching])
   useEffect(() => () => {
     if (givesBack.current) void store.controlBrowser(id, false)
   }, [store, id])
   const takeOrGive = () => {
-    if (!mine) givesBack.current = true
-    void store.controlBrowser(id, !mine)
+    if (!mine && !watching) givesBack.current = true
+    void store.controlBrowser(id, !mine, open?.instance)
   }
   const note = error ?? (lost ? 'The connection to the browser was lost. Trying again…' : null)
   return (
@@ -55,12 +55,16 @@ export function BrowserView({ id, name, watching = false }: { id: string; name: 
         subtitle={frame?.open === false ? undefined : browserControlNote(control, name, tr)}
         trailing={open ? (
           <>
-            <Button kind={mine ? 'primary' : 'secondary'} onClick={takeOrGive}>{mine ? 'Hand back' : 'Take over'}</Button>
+            <Button kind={mine ? 'primary' : 'secondary'} disabled={control === 'elsewhere'} onClick={takeOrGive}>{mine ? 'Hand back' : 'Take over'}</Button>
             <IconButton title="Close the browser" icon="power" onClick={() => store.stopBrowser(id)} />
           </>
         ) : null}
       />}
-      <BrowserBar url={open?.url ?? ''} mine={mine} send={send} />
+      {watching && open && <HStack gap={8} className="browser-view-bar">
+        <Text size="caption" role="status">{browserControlNote(control, name, tr)}</Text>
+        <Button disabled={!open.instance || control === 'elsewhere'} onClick={takeOrGive}>{mine ? 'Hand back' : 'Take over'}</Button>
+      </HStack>}
+      <BrowserBar url={open?.url ?? ''} mine={mine && !open?.dialog} send={send} />
       <div ref={stage} className="browser-view-stage">
         {open && picture ? <img className="browser-view-picture" src={`data:image/jpeg;base64,${picture.jpeg}`} alt={tr('The page in the browser')} draggable={false} /> : null}
         <TextArea ref={keys} className="browser-view-keys" aria-label={tr('Keyboard for the browser')} autoComplete="off" autoCorrect="off" spellCheck={false} tabIndex={-1} data-captures-keys={mine ? '' : undefined} />

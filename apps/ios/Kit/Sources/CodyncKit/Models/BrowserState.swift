@@ -18,7 +18,7 @@ public struct BrowserState: Codable, Sendable, Equatable {
             let note = switch self {
             case .bot: "{name} is using it. Take over to click and type."
             case .user: "You have it. {name} waits until you hand it back."
-            case .elsewhere: "You have it in another chat or thread of {name}. Take over to use it here."
+            case .elsewhere: "{name} is controlled elsewhere. Hand back there first or wait five minutes after leaving."
             }
             return L10n.fill(L10n.tr(note), ["name": name])
         }

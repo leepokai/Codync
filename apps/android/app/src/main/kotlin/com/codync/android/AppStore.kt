@@ -30,6 +30,9 @@ class AppStore internal constructor(
     /** A usage read finished (the account refreshes the Usage widget). */
     internal val usageRead: suspend (AppStore) -> Unit = {},
 ) {
+    internal val browserGrants = mutableMapOf<String, String>()
+    internal val browserTaking = mutableSetOf<String>()
+    internal val browserLeaving = mutableSetOf<String>()
     val id: String = computer.id
     private val job = SupervisorJob(parent)
     internal val contextScope = CoroutineScope(job + Dispatchers.Main.immediate)

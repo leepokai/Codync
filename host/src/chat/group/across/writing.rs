@@ -29,14 +29,23 @@ pub const AFTER: &str = "after";
 /// What is on its way to the groups of other computers.
 #[derive(Default)]
 pub struct Posts {
-    /// One at a time for each group, so they come in order.
-    lines: Mutex<HashMap<String, Arc<Line<()>>>>,
+    /// By the group's row.
+    lines: Mutex<HashMap<String, Arc<Lines>>>,
     /// Those a call carries now, which can't be taken back.
     going: Mutex<HashSet<String>>,
 }
 
+/// One at a time for each group, so they come in order.
+#[derive(Default)]
+struct Lines {
+    /// Those being written, each until the owner has it or it waits.
+    written: Line<()>,
+    /// Those a call carries. Who writes one never waits for all that goes here: theirs waits behind it.
+    carried: Line<()>,
+}
+
 impl Posts {
-    fn line(&self, row: &str) -> Arc<Line<()>> {
+    fn lines(&self, row: &str) -> Arc<Lines> {
         self.lines.locked().entry(row.to_owned()).or_default().clone()
     }
 }
@@ -90,12 +99,16 @@ async fn write(hub: &Arc<Hub>, row: &BotConfig, kind: EntryKind, mut data: Value
     let owner = row.owned_by.as_ref().ok_or_else(|| anyhow!("that group is this computer's own"))?;
     let length = data["text"].as_str().unwrap_or_default().len();
     ensure!(length <= MAX_TEXT, "a message to another computer's group is at most {MAX_TEXT} bytes");
-    if data["clientNonce"].as_str().is_none_or(str::is_empty) {
-        data["clientNonce"] = uuid::Uuid::new_v4().to_string().into();
+    let lines = hub.group_posts.lines(&row.id);
+    let _mine = lines.written.lock().await;
+    match data["clientNonce"].as_str().filter(|id| !id.is_empty()) {
+        // Sent again while the first was on its way.
+        Some(id) if let Some(first) = hub.store.find_by_nonce(&row.id, id) => return Ok(Sent::Waits(first)),
+        Some(_) => {}
+        None => data["clientNonce"] = uuid::Uuid::new_v4().to_string().into(),
     }
-    let line = hub.group_posts.line(&row.id);
-    // Behind what waits, and with what is on its way.
-    if let Ok(_mine) = line.try_lock()
+    // Behind what waits.
+    if let Ok(_carries) = lines.carried.try_lock()
         && reading::is_here(hub, &row.id)
         && hub.store.unsent(&row.id)?.is_empty()
     {
@@ -133,8 +146,8 @@ fn wait(hub: &Hub, row: &BotConfig, owner: &GroupOwner, kind: EntryKind, mut dat
 pub fn deliver(hub: &Arc<Hub>, row: &str) {
     let (hub, row) = (hub.clone(), row.to_owned());
     tokio::spawn(async move {
-        let line = hub.group_posts.line(&row);
-        let _mine = line.lock().await;
+        let lines = hub.group_posts.lines(&row);
+        let _carries = lines.carried.lock().await;
         if let Err(error) = hand_on(&hub, &row).await {
             tracing::warn!(error = format!("{error:#}"), "couldn't hand on what waits for a group elsewhere");
         }

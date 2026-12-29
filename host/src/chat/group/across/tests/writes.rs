@@ -135,6 +135,36 @@ async fn while_the_laptop_is_away_it_waits_on_the_desk_and_can_be_taken_back() {
     two.ends().await;
 }
 
+/// The laptop goes just as the desk's user writes: the first message is on its way to it still when the second is written,
+/// and the app sends the first again.
+#[tokio::test]
+async fn what_is_written_while_a_message_is_on_its_way_waits_behind_it() {
+    let two = Two::allowed().await;
+    let row = two.reading().await;
+    let send = async |text: &str| {
+        two.app("send", json!({"botId": row, "text": text, "clientNonce": text})).await.unwrap()["entry"]["id"].clone()
+    };
+    let ((), first, _, again) = tokio::join!(two.goes_away(), send("one"), send("two"), send("one"));
+    assert_eq!(two.waits(&row), ["one", "two"]);
+    assert_eq!(first, again);
+    two.ends().await;
+}
+
+/// An app puts the answer among the messages it shows, as it does what it reads.
+#[tokio::test]
+async fn an_app_is_told_the_place_of_a_message_that_waits() {
+    let two = Two::allowed().await;
+    let row = two.reading().await;
+    two.goes_away().await;
+    let sent = json!({"botId": row, "text": "one", "clientNonce": "n1"});
+    let answered = two.app("send", sent.clone()).await.unwrap()["entry"].clone();
+    let again = two.app("send", sent).await.unwrap()["entry"].clone();
+    let shown = two.app("history", json!({"botId": row})).await.unwrap()["entries"][0].clone();
+    assert!(shown["seq"].as_i64().unwrap() > reading::place(reading::LAST, 0), "below all the laptop has: {shown}");
+    assert_eq!((&answered["seq"], &again["seq"]), (&shown["seq"], &shown["seq"]));
+    two.ends().await;
+}
+
 /// Also on a page the laptop answers: one that waits is the newest, one it refused stands where it was.
 #[tokio::test]
 async fn what_has_yet_to_reach_the_laptop_keeps_its_place_among_the_messages() {

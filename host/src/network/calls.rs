@@ -55,7 +55,7 @@ pub enum Op {
 }
 
 impl Op {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::Grants,
         Self::Revoke,
         Self::Read,
@@ -86,6 +86,7 @@ impl Op {
         Self::Group(across::Op::History),
         Self::Group(across::Op::Seen),
         Self::Group(across::Op::Post),
+        Self::Group(across::Op::File),
         Self::Group(across::Op::Act),
     ];
 
@@ -118,7 +119,7 @@ impl Op {
 
     /// Whether it waits for news and is asked again on end: such calls say nothing of how the feature is used.
     const fn polls(self) -> bool {
-        matches!(self, Self::Group(across::Op::Wait | across::Op::Follow))
+        matches!(self, Self::Group(across::Op::Wait | across::Op::Follow | across::Op::File))
     }
 
     pub(crate) fn parse(op: &str) -> Option<Self> {

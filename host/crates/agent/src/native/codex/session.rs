@@ -58,6 +58,13 @@ enum Ended {
     Exited(String),
 }
 
+/// The prompt whose turn runs.
+struct Prompted {
+    ended: oneshot::Sender<Ended>,
+    /// Closes once the prompt has its answer, which is after Codex said what its turn left running.
+    answered: oneshot::Receiver<()>,
+}
+
 /// What the client asked to hear of beside its prompts' turns.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Tells {
@@ -85,7 +92,9 @@ pub struct Session {
     /// The running turn, when Codex began it by itself.
     own: Mutex<Option<own_turn::OwnTurn>>,
     tells_own: bool,
-    waiting: Mutex<Option<oneshot::Sender<Ended>>>,
+    waiting: Mutex<Option<Prompted>>,
+    /// The last prompt whose turn ended, until it has its answer (`Prompted::answered`).
+    answering: Mutex<Option<oneshot::Receiver<()>>>,
     cancelled: AtomicBool,
     /// When a cancel came with no turn running: the prompt it crossed with answers `cancelled`.
     early_cancel: Mutex<Option<Instant>>,
@@ -174,6 +183,7 @@ impl Session {
             own: Mutex::default(),
             tells_own: tells.own_turns,
             waiting: Mutex::default(),
+            answering: Mutex::default(),
             cancelled: AtomicBool::new(false),
             early_cancel: Mutex::default(),
             totals: Mutex::default(),
@@ -270,9 +280,11 @@ impl Session {
         if self.early_cancel.lock().await.take().is_some_and(|at| at.elapsed() < CANCEL_CROSSING) {
             return Ok(json!({"stopReason": "cancelled"}));
         }
-        let (tx, rx) = oneshot::channel();
+        let (ended, rx) = oneshot::channel();
+        // Held until this returns, however it does.
+        let (_answering, answered) = oneshot::channel();
         self.cancelled.store(false, Ordering::Release);
-        *self.waiting.lock().await = Some(tx);
+        *self.waiting.lock().await = Some(Prompted { ended, answered });
         let before = self.totals.lock().await.clone();
         #[cfg(unix)]
         let commands_before = self.command_sessions().await;
@@ -569,7 +581,7 @@ impl Session {
                         }
                     }
                     if let Some(waiting) = self.waiting.lock().await.take() {
-                        let _ = waiting.send(Ended::Exited(stderr_tail));
+                        let _ = waiting.ended.send(Ended::Exited(stderr_tail));
                     }
                 }
             }
@@ -604,7 +616,8 @@ impl Session {
                     self.turn.lock().await.take();
                     self.own_turn_ended(&end).await;
                     if let Some(waiting) = self.waiting.lock().await.take() {
-                        let _ = waiting.send(Ended::Turn(end));
+                        let _ = waiting.ended.send(Ended::Turn(end));
+                        *self.answering.lock().await = Some(waiting.answered);
                     }
                 }
                 Event::Model { model } => self.config.lock().await.model = model,

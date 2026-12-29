@@ -26,7 +26,7 @@ answers something.
 | Agent | When | How the host knows | Stop |
 | --- | --- | --- | --- |
 | Claude Code | background work ended, or another of the user's sessions messages it ([its own session messaging](../bot-collaboration.md#the-agents-own-session-messaging), off by default) | Codync's adapter tells it | the adapter interrupts it |
-| Codex | it goes on towards a goal | Codync's adapter: a turn Codex starts that no prompt asked for (`native/codex/session/own_turn.rs`) | `turn/interrupt`, and the commands that turn left running end |
+| Codex | it goes on towards a goal | Codync's adapter: a turn Codex starts that no prompt asked for (`native/codex/session/own_turn.rs`), told once the prompt before it has its answer | `turn/interrupt`, and the commands that turn left running end |
 | Qwen Code | the same | its `_qwencode/start_turn` and `_qwencode/end_turn`, one pair a round (`acp/own_turns.rs`) | `session/cancel` |
 | OpenCode | the same | `opencode/goal` in a `session_info_update`: one turn for as long as the goal is `active` | it ignores `session/cancel` while no prompt runs, so the host closes the session (`session/close`), and the next message opens it again |
 | Kilo, DeepSeek Harness | the same | nothing tells it: a message, a thought, a tool call or a permission request with no turn running begins one, and quiet ends it (`agent/bot/untold_turns.rs`) | `session/cancel`; nothing answers it, so the turn ends at once |

@@ -260,6 +260,14 @@ mod tests {
             }
         }
 
+        /// The update that is `wanted`, one kept already or the next to come.
+        async fn hears(&mut self, wanted: impl Fn(&Value) -> bool) -> Value {
+            if let Some(update) = self.updates.iter().find(|update| wanted(update)) {
+                return update.clone();
+            }
+            self.until(|line| wanted(&line["params"]["update"])).await["params"]["update"].take()
+        }
+
         async fn call(&mut self, method: &str, params: Value) -> Value {
             self.write(json!({"id": method, "method": method, "params": params})).await;
             self.until(|line| line["id"] == method).await["result"].take()
@@ -413,8 +421,7 @@ mod tests {
         for asks in [background_tasks_meta(), own_turns_meta()] {
             let mut host = Host::open(false, asks).await;
             host.prompt("goal 2").await;
-            host.until(|line| line["params"]["update"]["state"] == "completed").await;
-            host.until(|line| line["params"]["update"]["state"] == "completed").await;
+            host.hears(|update| update["asyncTaskId"] == "own-2" && update["state"] == "completed").await;
             assert_eq!(host.told(), ["own-1 runs", "own-1 completed", "own-2 runs", "own-2 completed"]);
         }
         let mut host = Host::open(false, json!({})).await;
@@ -423,12 +430,21 @@ mod tests {
         assert_eq!(host.told(), [] as [String; 0], "one that doesn't ask hears of none");
     }
 
+    /// Codex begins it at once, here while the prompt's answer still waits on what the turn left running.
+    #[tokio::test]
+    async fn a_turn_codex_begins_by_itself_comes_after_the_answer_of_the_prompt_before() {
+        let mut host = Host::open(true, own_turns_meta()).await;
+        assert_eq!(host.turn("silent watch\nstart server\ngoal serve").await, ["server runs"]);
+        host.hears(|update| update["toolCallId"] == "serve").await;
+        assert_eq!(host.told(), ["own-1 runs"], "its command isn't one the prompt's turn left running");
+    }
+
     #[tokio::test]
     async fn a_turn_codex_began_by_itself_that_fails_says_why() {
         let mut host = Host::open(false, own_turns_meta()).await;
         host.prompt("goal fail").await;
-        let ended = host.until(|line| line["params"]["update"]["state"] == "failed").await;
-        let error = &ended["params"]["update"]["error"];
+        let ended = host.hears(|update| update["state"] == "failed").await;
+        let error = &ended["error"];
         assert_eq!(error["message"], "Out of usage");
         assert!(error["data"]["errorKind"].is_string(), "the host moves on by it: {error}");
     }
@@ -438,7 +454,7 @@ mod tests {
         let mut host = Host::open(true, own_turns_meta()).await;
         assert_eq!(host.mode(mode).await, Ok(()));
         host.prompt("goal serve").await;
-        host.until(|line| line["params"]["update"]["toolCallId"] == "serve").await;
+        host.hears(|update| update["toolCallId"] == "serve").await;
         host
     }
 

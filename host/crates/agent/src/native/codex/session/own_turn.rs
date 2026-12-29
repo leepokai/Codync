@@ -28,6 +28,10 @@ impl Session {
             commands_before: self.command_sessions().await,
         };
         *self.own.lock().await = Some(own);
+        // The prompt before it is answered first: what this one runs isn't what that one's turn left running.
+        if let Some(answered) = self.answering.lock().await.take() {
+            let _ = answered.await;
+        }
         let change = TaskChange::Started {
             kind: TaskKind::Goal,
             name: "Codex is working".to_owned(),

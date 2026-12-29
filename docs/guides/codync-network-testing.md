@@ -120,7 +120,9 @@ code. For a guaranteed LAN, Lima's shared-network setup (`socket_vmnet`) is the 
 - **Away computer → queued.** Stop the VM daemon, send `terminal@lima` from the Mac, and check the letter waits in the Mac's outbox
   (up to a day). Start the VM daemon again and it arrives.
 - **Budgets.** Five messages in a burst, then one every 2 minutes per pair of agents. The same words twice within
-  10 minutes are refused. A refused send is the expected result, not a bug.
+  10 minutes are refused. A refused send is the expected result, not a bug. Past 100 letters from one computer, over all its
+  agents, the rest wait in that computer's outbox and go one every 15 seconds on average: about two
+  at each 30-second retry.
 - **Rules.** `codync-network --dir <dir> rules deny '*@lima' terminal` on the Mac; a send from the VM is refused
   with the reason in the sender's error. Remove it with `rules remove <n>`.
 - **Removal.** `codync-network --dir <dir> remove lima` on the Mac; the VM's sends then fail.

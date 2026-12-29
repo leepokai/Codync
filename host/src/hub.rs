@@ -202,6 +202,8 @@ pub struct Hub {
     pub rounds: crate::chat::rounds::Rounds,
     /// How many turns other computers' groups had here lately (`chat::group::across`).
     pub group_turns: crate::chat::group::across::Turns,
+    /// What is said in the groups other computers own (`chat::group::across::reading`).
+    pub groups_elsewhere: crate::chat::group::across::reading::Groups,
     /// What the prompt of a home's turn has of its records until its agent has that, by home. Held while a thread is
     /// handed the rest, before a box's lock (`chat::team::conclusion`).
     pub(crate) taken_home: Mutex<HashMap<String, Vec<String>>>,
@@ -311,6 +313,7 @@ impl Hub {
             conversations: Mutex::new(()),
             rounds: crate::chat::rounds::Rounds::default(),
             group_turns: crate::chat::group::across::Turns::default(),
+            groups_elsewhere: crate::chat::group::across::reading::Groups::default(),
             taken_home: Mutex::new(HashMap::new()),
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),
@@ -390,6 +393,8 @@ impl Hub {
         crate::agent::fallback::resend::arm_all(self);
         crate::agent::fallback::watch_rests(self);
         crate::market::requests::watch_age(self);
+        crate::chat::group::across::members::restore(self);
+        crate::chat::group::across::reading::restore(self);
         let hub = self.clone();
         tokio::spawn(async move { crate::chat::rounds::restore(&hub).await });
         crate::chat::team::conclusion::restore(self);
@@ -505,7 +510,13 @@ impl Hub {
 
     // interface-text-ok: stands for a bot's name
     pub fn bot_name(&self, id: &str) -> String {
-        self.store.bot(id).ok().flatten().map_or_else(|| "A deleted bot".into(), |b| b.config.name)
+        let here = self.store.bot(id).ok().flatten().map(|b| b.config.name);
+        // One of another computer that left its group still goes by its address.
+        let elsewhere = || {
+            let name = || crate::chat::group::across::members::name_of(&self.store, id);
+            id.contains('@').then(|| name().unwrap_or_else(|| id.to_owned()))
+        };
+        here.or_else(elsewhere).unwrap_or_else(|| "A deleted bot".into())
     }
 
     /// Marks what the user has seen as read. Nothing new there is a no-op (a waiting approval card stays counted

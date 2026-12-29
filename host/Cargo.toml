@@ -59,7 +59,7 @@ rusqlite = { version = "0.41.0", features = ["bundled"] }
 rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std", "prefer-post-quantum"] }
 semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = { version = "1.0.151", features = ["preserve_order"] }
+serde_json = { version = "1.0.151", features = ["preserve_order", "float_roundtrip"] }
 sha2 = "0.11.0"
 hmac = "0.13.0"
 # Already built for reqwest's URL handling; the TUI folds accents out of section names to sort them.
@@ -94,6 +94,7 @@ boa_engine = "0.21.1"
 boa_parser = "0.21.1"
 boa_ast = "0.21.1"
 boa_interner = "0.21.1"
+jsonschema = { version = "0.68.0", default-features = false, features = ["idna"] }
 
 [dev-dependencies]
 codync-agent = { path = "crates/agent", features = ["test-support", "usage"] }

@@ -203,13 +203,13 @@ crypto or camera library is introduced. WebRTC comes from the webrtc-sdk build o
 | CommonMark and GFM extensions | 0.33.0 | [CommonMark Java](https://github.com/commonmark/commonmark-java), BSD-2-Clause; selectable Markdown, tables and strikethrough |
 | Coil | 3.7.0 | [Coil](https://github.com/coil-kt/coil/releases/tag/3.7.0), Apache-2.0; bounded image loading and caching |
 | Java API desugaring | 2.1.5 | [Android desugaring](https://developer.android.com/studio/write/java11-default-support-table), GPL-2.0 with Classpath Exception; CommonMark runtime support |
-| Clerk Android | 1.5.1 | [Clerk SDK](https://github.com/clerk/clerk-android), MIT; native account sessions and browser/provider authentication |
+| Clerk Android | 1.5.3 | [Clerk SDK](https://github.com/clerk/clerk-android), MIT; native account sessions and browser/provider authentication |
 | Firebase BOM / Google Services plugin | 35.3.0 / 4.6.0 | [Firebase Android](https://firebase.google.com/support/release-notes/android), Apache-2.0; FID registration and data-only FCM delivery |
 | Play app update | 2.1.0 | [Play Core](https://developer.android.com/guide/playcore), [Play Core SDK Terms](https://developer.android.com/guide/playcore#license); the update notice and reminder |
 | WorkManager | 2.12.0 | [AndroidX Work](https://developer.android.com/jetpack/androidx/releases/work), Apache-2.0; bounded background registration retries |
 | Glance | 1.2.0 | [AndroidX Glance](https://developer.android.com/jetpack/androidx/releases/glance), Apache-2.0; responsive native app widgets |
 | CameraX | 1.6.2 | [AndroidX Camera](https://developer.android.com/jetpack/androidx/releases/camera), Apache-2.0; lifecycle-bound preview/analysis, minimum API 23, optional camera permission |
-| ZXing Core | 3.5.4 | [ZXing releases](https://github.com/zxing/zxing/releases/tag/zxing-3.5.4), Apache-2.0; bundled Java QR decoding without a network/model download |
+| ZXing Core | 3.6.0 | [ZXing releases](https://github.com/zxing/zxing/releases/tag/zxing-3.6.0), Apache-2.0; bundled Java QR decoding without a network/model download |
 | xterm / fit / web-links | 6.0.0 / 0.11.0 / 0.12.0 | [xterm.js](https://github.com/xtermjs/xterm.js/tree/6.0.0), MIT; bundled terminal rendering and explicit HTTP links, with each license included in the assets |
 | Vosk Android / English model | 0.3.75 / small-en-us-0.15 | [Vosk](https://github.com/alphacep/vosk-api), Apache-2.0; bundled offline recognition and checksum-pinned model |
 | JNA | 5.18.1 | [Java Native Access](https://github.com/java-native-access/jna/tree/5.18.1), Apache-2.0 option with notice; native speech binding |

@@ -2375,9 +2375,13 @@ async fn a_bot_lives_at_home_and_sends_work_to_its_projects_by_its_worktree_mode
     assert_eq!(row(&host, &bot).await["worktreeMode"], "always");
     std::fs::write(a.join("release-a"), "").unwrap();
     task(&host, &bot, "In A", "done").await;
-    host.reply(&bot, "ADD First in A|HOLD:c").await;
+    host.reply(&bot, "ADD First in A|HOLD:c|worktreeName=feat/browser-manager").await;
     let first = in_worktree(&host, &bot, "First in A").await;
-    assert_eq!(first["worktree"]["branch"], "codync/first-in-a");
+    assert_eq!(first["worktree"]["branch"], "feat/browser-manager");
+    assert!(
+        PathBuf::from(first["worktree"]["path"].as_str().unwrap())
+            .ends_with(format!("feat-browser-manager--{}", id(&first)))
+    );
     assert!(task_prompts_in(&a, "First in A").is_empty(), "not in the user's checkout");
     host.call("updateBot", json!({"id": bot, "threadWorktrees": false})).await;
     assert_eq!(row(&host, &bot).await["worktreeMode"], "off");

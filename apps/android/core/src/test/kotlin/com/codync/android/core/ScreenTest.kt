@@ -101,10 +101,10 @@ class ScreenTest {
         val sent = mutableListOf<JsonObject>()
         val control = ScreenControl { sent += it }
         control.setViewSize(ScreenSize(400.0, 250.0))
-        control.setDisplay(display)
-        control.onePan(ScreenPoint(10.0, 0.0), speed = 0.0)
+        control.setDisplay(ScreenSize(display.width, display.height))
+        control.onePan(ScreenPoint(10.0, 0.0), speed = 0.0, at = ScreenPoint(0.0, 0.0))
         assertEquals(840.0, sent.last().double("x"), 1e-9)
-        control.onePan(ScreenPoint(10.0, 0.0), speed = 1800.0)
+        control.onePan(ScreenPoint(10.0, 0.0), speed = 1800.0, at = ScreenPoint(0.0, 0.0))
         assertEquals(920.0, sent.last().double("x"), 1e-9)
         control.tap(ScreenPoint(0.0, 0.0), 1_000)
         control.tap(ScreenPoint(0.0, 0.0), 1_200)
@@ -121,7 +121,7 @@ class ScreenTest {
         val control = ScreenControl { sent += it }
         control.mode = TouchMode.Direct
         control.setViewSize(ScreenSize(400.0, 250.0))
-        control.setDisplay(display)
+        control.setDisplay(ScreenSize(display.width, display.height))
         control.tap(ScreenPoint(100.0, 50.0), 0)
         assertEquals(400.0 to 200.0, sent.last().double("x") to sent.last().double("y"))
         control.twoFingerTap(ScreenPoint(400.0, 250.0))
@@ -143,7 +143,7 @@ class ScreenTest {
         val sent = mutableListOf<JsonObject>()
         val control = ScreenControl { sent += it }
         control.setViewSize(ScreenSize(400.0, 250.0))
-        control.setDisplay(display)
+        control.setDisplay(ScreenSize(display.width, display.height))
         assertTrue(control.pressBegan(ScreenPoint(10.0, 10.0)))
         control.pressMoved(ScreenPoint(20.0, 10.0))
         control.interactive = false

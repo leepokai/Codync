@@ -579,9 +579,14 @@ pub enum Back {
     #[serde(rename_all = "camelCase")]
     Mailbox { asker: String, mailbox: String, signed: String },
     /// A group another of the user's computers owns, whose row here is `row`: that computer asks how it stands
-    /// (`chat::group::across`).
+    /// (`chat::group::across`). It is about the message there at `after`.
     #[serde(rename_all = "camelCase")]
-    Group { row: String },
+    Group {
+        row: String,
+        // A turn saved before it was kept stands before all messages.
+        #[serde(default)]
+        after: i64,
+    },
 }
 
 impl Back {
@@ -1183,6 +1188,12 @@ mod tests {
 
     fn asked(id: &str, page: &str, round: i64, entry: &str) -> Question {
         Question { page: page.into(), round, entry: entry.into(), ..Question::for_test(id, "b") }
+    }
+
+    #[test]
+    fn a_groups_turn_saved_before_its_place_was_kept_is_still_read() {
+        let saved: Back = serde_json::from_value(json!({"to": "group", "row": "g"})).unwrap();
+        assert_eq!(saved, Back::Group { row: "g".into(), after: 0 });
     }
 
     #[test]

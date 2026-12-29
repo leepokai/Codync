@@ -308,7 +308,8 @@ mod tests {
         assert!(options["configOptions"].is_array());
         assert_eq!(options["codyncEffortSkipped"], true);
         host.prompt("record effort").await;
-        assert_eq!(std::fs::read_to_string(host.folder.join("effort.jsonl")).unwrap(), "null\n");
+        let log = std::fs::read_to_string(host.folder.join("effort.jsonl")).unwrap();
+        assert_eq!(log.lines().collect::<Vec<_>>(), ["null"]);
     }
 
     #[tokio::test]

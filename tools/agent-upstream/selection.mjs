@@ -15,3 +15,9 @@ export function checkSelection(accepted, all, only, picked) {
   const selected = backends.filter((b) => (only ? b === only : !real.has(b)));
   if (!selected.some((b) => scenariosOf(all, b, picked, real.has(b)).length)) throw new Error(`no scenario of ${picked.join(", ")} runs on ${selected.join(", ")}`);
 }
+
+// Kilo keeps a process for each warm bot. Run the many bots of mode-switch between clean host
+// boundaries, without splitting the turns of a scenario or changing which cases the check runs.
+export function restartBetween(backend, previous, next) {
+  return backend === "kilo" && [previous, next].includes("mode-switch");
+}

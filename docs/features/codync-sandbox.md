@@ -505,7 +505,7 @@ their documentation and code.
 
 `src/windows.rs` (MXC request, probe, `exec`), `src/mxc_rules.rs` (`Policy` → MXC's path lists),
 `src/restore_windows.rs` (locked paths put back), ported from Codex's `codex-rs/mxc-sandbox` at `6837a0f9`
-(`vendor/codex/UPSTREAM.md`) on the published `mxc-sdk` 1.2.0 (MIT; MXC's docs read at `microsoft/mxc` `3652dae`).
+(`vendor/codex/UPSTREAM.md`) on the published `mxc-sdk` 1.3.0 (MIT; MXC's docs read at `microsoft/mxc` `3652dae`).
 
 **How it starts.** MXC starts the tree inside its own process and keeps the job object (kill-on-close) there, so
 there is no command line to prefix: `wrap` fails on Windows, and the helper calls `exec`, which starts the program

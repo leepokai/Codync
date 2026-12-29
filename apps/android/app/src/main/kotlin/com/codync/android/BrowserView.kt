@@ -52,13 +52,15 @@ import com.kyant.shapes.RoundedRectangle
     val frame = session.frame
     val open = frame?.open == true
     // The event tells of a change before the next picture does.
-    val mine = open && (state.openBrowser(id)?.control ?: frame.control) == "user"
+    val control = state.openBrowser(id)?.control ?: frame?.control ?: "bot"
+    val mine = open && control == "user"
     var keyboard by remember { mutableStateOf(false) }
     // In the background nobody looks; the user keeps the browser, and has it back in front.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(session) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { session.watch() } }
     LaunchedEffect(mine) { if (!mine) keyboard = false }
-    val had by rememberUpdatedState(mine)
+    // Also before the first picture: opening the browser takes it over.
+    val had by rememberUpdatedState(control == "user")
     DisposableEffect(id) { onDispose { if (had) store.controlBrowser(id, take = false) } }
     Column(Modifier.fillMaxSize()) {
         ModalHeader("Browser") { if (open) IconButton("Close the browser", "power") { store.stopBrowser(id) } }
@@ -72,7 +74,7 @@ import com.kyant.shapes.RoundedRectangle
             }
             PageQuestion(frame?.dialog.takeIf { open }, mine) { session.send(listOf(it)) }
         }
-        if (frame?.open != false) BrowserFooter(session, name, open, mine, keyboard, { keyboard = !keyboard }) { store.controlBrowser(id, take = !mine) }
+        if (frame?.open != false) BrowserFooter(session, BrowserState.controlNote(control, name, ::tr), open, mine, keyboard, { keyboard = !keyboard }) { store.controlBrowser(id, take = !mine) }
     }
 }
 
@@ -105,14 +107,13 @@ import com.kyant.shapes.RoundedRectangle
 }
 
 /** What went wrong, who has the browser, and the button that changes that; the keyboard's while the user has it. */
-@Composable private fun BrowserFooter(session: BrowserSession, name: String, open: Boolean, mine: Boolean, keyboard: Boolean,
+@Composable private fun BrowserFooter(session: BrowserSession, note: String, open: Boolean, mine: Boolean, keyboard: Boolean,
     toggleKeyboard: () -> Unit, takeOver: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, bottom = Space.s8), Arrangement.spacedBy(Space.s8)) {
         (session.error ?: "The connection to the browser was lost. Trying again…".takeIf { session.lost })?.let {
             Text(tr(it), style = Type.footnote, color = Palette.danger)
         }
-        Text(fill(tr(if (mine) "You have it. {name} waits until you hand it back." else "{name} is using it. Take over to click and type."), "name" to name),
-            style = Type.footnote, color = Palette.secondary)
+        Text(note, style = Type.footnote, color = Palette.secondary)
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.s8), Alignment.CenterVertically) {
             if (mine) {
                 IconButton(if (keyboard) "Hide keyboard" else "Keyboard", if (keyboard) "keyboard.chevron.compact.down" else "keyboard", action = toggleKeyboard)

@@ -10,7 +10,19 @@ public struct BrowserState: Codable, Sendable, Equatable {
     }
 
     /// Who has a bot's browser: the bot, the user in this conversation, or the user in another one of the bot.
-    public enum Control: String, Codable, Sendable { case bot, user, elsewhere }
+    public enum Control: String, Codable, Sendable {
+        case bot, user, elsewhere
+
+        /// What the view says of who has the browser of the bot `name`, translated.
+        public func note(_ name: String) -> String {
+            let note = switch self {
+            case .bot: "{name} is using it. Take over to click and type."
+            case .user: "You have it. {name} waits until you hand it back."
+            case .elsewhere: "You have it in another chat or thread of {name}. Take over to use it here."
+            }
+            return L10n.fill(L10n.tr(note), ["name": name])
+        }
+    }
 
     /// One conversation's tabs in its bot's browser.
     public struct Open: Codable, Sendable, Equatable {

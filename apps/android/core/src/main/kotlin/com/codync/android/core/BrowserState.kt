@@ -34,6 +34,13 @@ import kotlinx.serialization.json.JsonElement
     }
 
     companion object {
+        /** What the view says of who has the browser of the bot [name] ([Open.control]), through [tr]. */
+        fun controlNote(control: String, name: String, tr: (String) -> String): String = fill(tr(when (control) {
+            "user" -> "You have it. {name} waits until you hand it back."
+            "elsewhere" -> "You have it in another chat or thread of {name}. Take over to use it here."
+            else -> "{name} is using it. Take over to click and type."
+        }), "name" to name)
+
         /** Null for one this app can't read, or an older host's, which has none. */
         fun decode(value: JsonElement?): BrowserState? = runCatching { value?.let { WireJson.decodeFromJsonElement(serializer(), it) } }.getOrNull()
     }

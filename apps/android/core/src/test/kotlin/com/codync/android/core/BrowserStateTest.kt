@@ -32,6 +32,12 @@ class BrowserStateTest {
         assertEquals("Blank page · You have it", open(""""site":null,"control":"user","asks":true""").label(same))
     }
 
+    @Test fun `the view says who has the browser, also when the user took it over in another conversation`() {
+        assertEquals("Pilot is using it. Take over to click and type.", BrowserState.controlNote("bot", "Pilot", same))
+        assertEquals("You have it. Pilot waits until you hand it back.", BrowserState.controlNote("user", "Pilot", same))
+        assertEquals("You have it in another chat or thread of Pilot. Take over to use it here.", BrowserState.controlNote("elsewhere", "Pilot", same))
+    }
+
     @Test fun `a frame brings the page's picture and its question`() {
         val frame = WireJson.decodeFromString<BrowserFrame>("""{"open":true,"number":1798388104127,"control":"user","url":"https://a.b/","dialog":{"kind":"confirm","text":"Sure?"},"picture":{"jpeg":"AAEC","width":1280,"height":720}}""")
         assertEquals("Sure?", frame.dialog?.text)

@@ -28,6 +28,12 @@ struct BrowserStateTests {
         #expect(!mine.needsYou && mine.label.contains(L10n.tr("Blank page")) && mine.label.contains(L10n.tr("You have it")))
     }
 
+    @Test func `the view says who has the browser, also when the user took it over in another conversation`() {
+        let notes = [BrowserState.Control.bot, .user, .elsewhere].map { $0.note("Pilot") }
+        #expect(Set(notes).count == 3 && notes.allSatisfy { $0.contains("Pilot") })
+        #expect(notes[2] == L10n.fill(L10n.tr("You have it in another chat or thread of {name}. Take over to use it here."), ["name": "Pilot"]))
+    }
+
     @Test func `a frame brings the page's picture and its question`() throws {
         let frame = try JSONDecoder().decode(BrowserFrame.self, from: Data(#"{"open":true,"number":1798388104127,"control":"user","url":"https://a.b/","dialog":{"kind":"confirm","text":"Sure?"},"picture":{"jpeg":"AAEC","width":1280,"height":720}}"#.utf8))
         #expect(frame.picture?.jpeg == Data([0, 1, 2]) && frame.dialog?.text == "Sure?" && frame.control == .user)

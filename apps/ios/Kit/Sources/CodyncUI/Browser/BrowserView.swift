@@ -16,7 +16,8 @@ struct BrowserView: View {
     private var frame: BrowserFrame? { session?.frame }
     private var isOpen: Bool { frame?.open == true }
     /// The event tells of a change before the next picture does.
-    private var mine: Bool { isOpen && (model.openBrowser(id)?.control ?? frame?.control) == .user }
+    private var control: BrowserState.Control { model.openBrowser(id)?.control ?? frame?.control ?? .bot }
+    private var mine: Bool { isOpen && control == .user }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -41,7 +42,8 @@ struct BrowserView: View {
             await watching.watch()
         }
         .onChange(of: mine) { if !mine { keyboard = false } }
-        .onDisappear { if mine { model.controlBrowser(id, take: false) } }
+        // Also before the first picture: opening the browser takes it over.
+        .onDisappear { if control == .user { model.controlBrowser(id, take: false) } }
     }
 
     private var stage: some View {
@@ -74,7 +76,7 @@ struct BrowserView: View {
             if let note = session?.error ?? (session?.lost == true ? "The connection to the browser was lost. Trying again…" : nil) {
                 Text(L10n.tr(note)).font(.footnote).foregroundStyle(Palette.danger)
             }
-            Text(L10n.fill(L10n.tr(mine ? "You have it. {name} waits until you hand it back." : "{name} is using it. Take over to click and type."), ["name": name]))
+            Text(control.note(name))
                 .font(.footnote)
                 .foregroundStyle(Palette.secondary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -1,8 +1,9 @@
 //! A group with bots of several of the user's computers (docs/features/groups-across-computers.md). The computer
 //! it was made on owns it: it has the transcript and says whose turn it is. Here is the side of a computer whose bots
 //! take part: which it let in ([`joining`]), the turns the owner gives them ([`turns`]), what is said there, which it
-//! reads from the owner ([`reading`]), and what is written there from here ([`writing`]). The owner's is in [`members`], in
-//! what it tells the others ([`telling`]) and takes from them ([`posting`]), and in its rounds, which give turns to bots here and elsewhere alike (`chat::rounds::away`).
+//! reads from the owner ([`reading`]), and what is written there from here ([`writing`]). The owner's is in
+//! [`members`], in what it tells the others ([`telling`]) and takes from them ([`posting`]), and in its rounds, which
+//! give turns to bots here and elsewhere alike (`chat::rounds::away`).
 //!
 //! A group's row here (`BotConfig::owned_by`) names the owner and the bots it was let have, and is itself that
 //! permission. Every call is checked against it, and that it comes from one of the user's own computers, by the key the
@@ -34,7 +35,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use joining::join;
-pub use turns::{Served, Turns, over as ended};
+pub use turns::{Served, Turns, ended};
 
 /// What the owner of a group asks a computer whose bot takes part, and that one the owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

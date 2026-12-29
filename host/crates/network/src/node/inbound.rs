@@ -7,15 +7,17 @@ use crate::roster::Change;
 use crate::rules::{self, Access};
 use crate::types::Message;
 use crate::wire::{self, CloudMember, Envelope, Request, Response};
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use iroh::EndpointId;
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::protocol::{AcceptError, ProtocolHandler};
 use std::fmt;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+/// How long a computer that isn't a member may take to say what it wants.
+const JOIN_WITHIN: Duration = Duration::from_secs(10);
 /// Letters remembered as taken, for spotting a sender's retry.
 const TAKEN_MAX: usize = 1000;
 
@@ -59,7 +61,14 @@ async fn serve(
     mut send: SendStream,
     mut recv: RecvStream,
 ) -> Result<()> {
-    let request: Request = wire::read(&mut recv).await?;
+    let request = if inner.knows(&peer) {
+        wire::read(&mut recv).await?
+    } else {
+        let asked =
+            tokio::time::timeout(JOIN_WITHIN, wire::read_join(&mut recv)).await.context("it took too long")??;
+        let Some(request) = asked else { return wire::answer(&mut send, &inner.refuse_stranger(&peer)).await };
+        request
+    };
     #[cfg(any(test, feature = "test-support"))]
     if matches!(request, Request::DeliverHeld { .. }) && inner.older.load(Ordering::Relaxed) {
         bail!("an older version knows no such request");
@@ -76,17 +85,27 @@ fn refuse(reason: impl Into<String>) -> Response {
 }
 
 impl Inner {
+    /// Whether `peer` is a member now, so it may say more than that it wants to join.
+    fn knows(&self, peer: &EndpointId) -> bool {
+        locked(&self.roster).as_ref().is_some_and(|r| r.is_member(peer))
+    }
+
+    /// What a computer that isn't a member hears, whatever it asks but to join.
+    fn refuse_stranger(&self, peer: &EndpointId) -> Response {
+        refuse(match locked(&self.roster).as_ref() {
+            None => "this computer isn't in a network",
+            Some(r) if r.is_removed(peer) => "this computer was removed from the network",
+            Some(_) => "not a member of this network",
+        })
+    }
+
     async fn answer(self: &Arc<Self>, peer: EndpointId, request: Request) -> Response {
         if let Request::Join { network, secret, name } = request {
             return self.admit(peer, &network, &secret, &name).unwrap_or_else(|e| refuse(format!("{e:#}")));
         }
-        let Ok(roster) = self.roster() else { return refuse("this computer isn't in a network") };
-        if roster.is_removed(&peer) {
-            return refuse("this computer was removed from the network");
-        }
-        if !roster.is_member(&peer) {
-            return refuse("not a member of this network");
-        }
+        let Some(roster) = self.roster().ok().filter(|r| r.is_member(&peer)) else {
+            return self.refuse_stranger(&peer);
+        };
         // It answers, so letters that waited for it can go.
         self.clone().flush(peer);
         match request {
@@ -168,11 +187,28 @@ impl Inner {
         let meta = envelope.meta.as_ref().map(ToString::to_string).unwrap_or_default();
         // Two answers to two different letters may well say the same thing ("Done.").
         let said = digest(&[&envelope.body, &meta, envelope.reply_to.as_deref().unwrap_or_default()]);
-        if let Err(reason) = locked(&self.guard).admit(pair.clone(), said, Instant::now()) {
-            return refuse(reason);
-        }
         // An answer that says how the request ended (`meta`) is the last one past the rules.
-        let ended = envelope.reply_to.clone().filter(|_| answers && envelope.meta.is_some());
+        let ended = envelope.reply_to.clone().filter(|_| answers && envelope.ends_request());
+        // One such answer comes for each request sent, so it isn't held to its computer's budget: the first, not those
+        // that come while it is handed over.
+        let ending = |now: bool| ended.as_deref().is_some_and(|request| locked(&self.asked).ending(request, peer, now));
+        let free = ending(true);
+        let counted = (peer != self.me() && !free).then_some(peer);
+        {
+            let (mut guard, now) = (locked(&self.guard), Instant::now());
+            if let Some(Err(reason)) = counted.map(|computer| guard.room(computer, now)) {
+                return Response::Later { reason };
+            }
+            if let Err(reason) = guard.admit(pair.clone(), said, now) {
+                if free {
+                    ending(false);
+                }
+                return refuse(reason);
+            }
+            if let Some(computer) = counted {
+                guard.took(computer);
+            }
+        }
         // A recipient can reply as soon as delivery wakes it, before the handoff returns.
         // Keep this bounded metadata even on failure: a harness may already have seen the letter.
         self.heard(&envelope.id, envelope.hops);
@@ -181,13 +217,16 @@ impl Inner {
             Ok(()) => {
                 remember(&mut locked(&self.taken), key, TAKEN_MAX);
                 if let Some(request) = ended {
-                    locked(&self.asked).retain(|(sent, to, _)| *sent != request || *to != peer);
+                    locked(&self.asked).ended(&request, peer);
                 }
                 Response::Stored
             }
             Err(e) => {
                 // Not delivered, so the same words may come again.
                 locked(&self.guard).forget(&pair);
+                if free {
+                    ending(false);
+                }
                 refuse(format!("{e:#}"))
             }
         }
@@ -246,8 +285,10 @@ mod tests {
     use super::*;
     use crate::node::Node;
     use crate::types::{Connector, Letter, Sent};
+    use serde_json::json;
     use std::sync::Mutex;
-    use std::task::{Context, Wake, Waker};
+    use std::task::{Wake, Waker};
+    use tokio::sync::mpsc::Receiver;
 
     struct ObserveHops {
         inner: Arc<Inner>,
@@ -272,7 +313,7 @@ mod tests {
         let observer =
             Arc::new(ObserveHops { inner: node.inner.clone(), letter: letter.id.clone(), observed: Mutex::new(None) });
         let waker = Waker::from(observer.clone());
-        let mut context = Context::from_waker(&waker);
+        let mut context = std::task::Context::from_waker(&waker);
         assert!(inbox.poll_recv(&mut context).is_pending());
 
         let sent = node.send(letter).await;
@@ -387,6 +428,90 @@ mod tests {
         assert_eq!(laptop.send(answer).await.expect("an answer it asked for"), Sent::Delivered);
         assert_eq!(inbox.recv().await.expect("kept for the session").body, "all green");
         for node in [&desk, &laptop] {
+            node.shutdown().await;
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Two computers in one network: `desk`, its owner, offers `lead`, and `laptop` the agents given.
+    async fn desk_and_laptop(root: &std::path::Path, agents: &[String]) -> (Node, Receiver<Message>, Node) {
+        let (desk, inbox) = Node::start(&root.join("desk"), &Connector::Private).await.expect("start desk");
+        desk.create("desk").expect("create");
+        desk.set_agents([agent("lead")]);
+        let (laptop, _) = Node::start(&root.join("laptop"), &Connector::Private).await.expect("start laptop");
+        laptop.set_agents(agents.iter().map(|a| agent(a)));
+        laptop.join(&desk.invite().expect("invite"), "laptop").await.expect("join");
+        desk.peers().await.expect("hear laptop");
+        (desk, inbox, laptop)
+    }
+
+    /// An agent's name is what its computer says: a computer can't go on past its share by giving new ones. What it was
+    /// asked still comes back.
+    #[tokio::test]
+    async fn a_computer_has_a_budget_over_all_its_agents() {
+        let root = std::env::temp_dir().join(format!("codync-network-budget-{}", wire::random_hex(8)));
+        let names: Vec<String> = (0..130).map(|n| format!("bot-{n}")).collect();
+        let (desk, mut inbox, laptop) = desk_and_laptop(&root, &names).await;
+        let lead = || "lead@desk".parse().expect("an address");
+        // No one reads the laptop's inbox here; the letters are asked all the same.
+        let mut asked = Vec::new();
+        for text in ["ready?", "and now?"] {
+            let question = Letter::new("lead", "bot-0@laptop".parse().expect("an address"), text);
+            asked.push(question.id.clone());
+            let _ = desk.send(question).await;
+        }
+        let [first, second] = asked.try_into().expect("two questions");
+        let mut taken = 0;
+        for name in &names {
+            let sent = laptop.send(Letter::new(name.as_str(), lead(), "hi")).await.expect("taken, or waits");
+            taken += usize::from(sent == Sent::Delivered);
+            while inbox.try_recv().is_ok() {}
+        }
+        // A slow run earns a few more; never one for every name. The others wait there.
+        assert!((100..125).contains(&taken), "{taken} taken");
+        // The sender hears why. The budget may have room for one of the two by now, never for both.
+        let mut why = Vec::new();
+        for name in ["bot-1", "bot-2"] {
+            let letter = Letter::new(name, lead(), "still there?").seal(wire::now_ms());
+            if let Ok(Response::Later { reason }) = laptop.inner.call(desk.id(), &Request::deliver(letter)).await {
+                why.push(reason);
+            }
+        }
+        assert!(why.iter().any(|reason| reason.contains("slow down")), "{why:?}");
+        // Past those that wait, also when no more fit.
+        let ends = |id: String| Letter::new("bot-0", lead(), "Yes.").reply_to(id).meta(json!({"status": "done"}));
+        assert_eq!(laptop.send(ends(first)).await.expect("an answer it was asked for"), Sent::Delivered);
+        assert!(laptop.inner.waits_for(desk.id()), "the others still wait");
+        while !laptop.inner.full() {
+            let another = Letter::new("bot-1", lead(), "hi").seal(wire::now_ms());
+            laptop.inner.queue(desk.id(), another).expect("room");
+        }
+        // Nothing is awaited since it filled up, so the budget can't have made room.
+        let more = Letter::new("bot-1", lead(), "one more").seal(wire::now_ms());
+        let said = format!("{:#}", laptop.inner.queue(desk.id(), more).expect_err("no more fit"));
+        assert!(said.contains("too many letters") && !said.contains("away"), "the desk answers: {said}");
+        assert_eq!(laptop.send(ends(second)).await.expect("the other answer"), Sent::Delivered);
+        for node in [&desk, &laptop] {
+            node.shutdown().await;
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// A computer that isn't a member hears why, however much it says; a large request is not even read as one.
+    #[tokio::test]
+    async fn a_computer_outside_the_network_may_only_ask_to_join() {
+        let root = std::env::temp_dir().join(format!("codync-network-outside-{}", wire::random_hex(8)));
+        let (desk, _inbox, laptop) = desk_and_laptop(&root, &["reviewer".into()]).await;
+        let (other, _) = Node::start(&root.join("other"), &Connector::Private).await.expect("start other");
+        let conn = crate::node::conns::dial(&other.inner.endpoint, desk.inner.endpoint.addr()).await.expect("connect");
+        let invite = wire::Ticket::decode(&desk.invite().expect("invite")).expect("an invite");
+        let join = |name: String| Request::Join { network: invite.network, secret: invite.secret.clone(), name };
+        for (padding, reason) in [(10, "is 1–40 characters"), (100_000, "not a member")] {
+            let answer = wire::call(&conn, &join("x".repeat(40 + padding))).await.expect("an answer");
+            assert!(matches!(&answer, Response::Refused { reason: said } if said.contains(reason)), "{padding}");
+        }
+        assert!(matches!(wire::call(&conn, &join("other".into())).await, Ok(Response::Welcome { .. })));
+        for node in [&desk, &laptop, &other] {
             node.shutdown().await;
         }
         let _ = std::fs::remove_dir_all(root);

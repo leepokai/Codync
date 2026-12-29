@@ -226,6 +226,9 @@ pub fn settle(hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str
         }
         Ok(Some((run, workflow, review)))
     })?;
+    if !matches!(placed, Some((_, _, Review::Retry { .. }))) {
+        super::slots::release(hub, step_id);
+    }
     let Some((run, workflow, review)) = placed else { return Ok(Settled { keep: false, replay: None }) };
     if !matches!(review, Review::Accept) {
         let asked = if matches!(review, Review::Reject) { "again" } else { "once" };

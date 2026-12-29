@@ -184,7 +184,8 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         set_cursor(Position::new(r.x + 3 + u(cursor.0), cy.min(comp_top + ch)));
     }
 
-    let strip_top = super::work::work_band(buf, r, &b, box_top, typing);
+    let strip_top = super::browser::browser_band(buf, r, &app.browser, &b, box_top, typing);
+    let strip_top = super::work::work_band(buf, r, &b, strip_top, typing);
     let strip_top = queue_band(buf, r, app, &b, strip_top, typing);
 
     // Transcript.

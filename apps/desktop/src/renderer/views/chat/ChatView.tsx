@@ -31,6 +31,7 @@ import { RoutineNotice } from './RoutineNotice'
 import { Composer } from './Composer'
 import { QueuedMessages } from './QueuedMessages'
 import { WorkCapsule } from './WorkCapsule'
+import { BrowserCapsule } from '../browser/BrowserCapsule'
 import { fill } from '@shared/fill'
 import { unreadable } from '@shared/groups-across'
 import { outsideQueue, waitingMessages } from './queued-messages'
@@ -184,6 +185,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
           // The artifact over the chat has its own box (two would both take the voice shortcut).
           <>
             <WorkCapsule botId={botId} open={openWork} />
+            <BrowserCapsule id={botId} name={bot?.name ?? ''} />
             <QueuedMessages botId={botId} restoreReply={setReplyTo} />
             <Composer
               botId={botId}

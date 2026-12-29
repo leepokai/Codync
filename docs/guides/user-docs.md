@@ -60,7 +60,7 @@ same, or a reason in the [table below](#feature-pages-the-manual-leaves-out).
 | `connectors-and-skills` | MCP connectors, apps, skills | [connector credentials](../features/connector-credentials.md), [extensions](../features/marketplace.md) | — |
 | `agent-fallbacks` | The fallback chain | [agent fallbacks](../features/agent-fallback.md), [a thread's](../features/work.md#fallbacks-and-sign-in) | — |
 | `computer-use` | Remote screen, computer use, saved sign-ins | [remote screen](../features/remote-screen.md), [computer use](../features/computer-use.md), [website and app logins](../features/connector-credentials.md#website-and-app-logins) | — |
-| `bot-browser` | A bot's own browser: turning it on, what it keeps, safety, what Linux needs | — | [plan](../plans/bot-browser.md), `host/src/browser/tools.rs` |
+| `bot-browser` | A bot's own browser: turning it on, what it keeps, what it can't do yet, safety, what Linux needs | — | [plan](../plans/bot-browser.md), `host/src/browser/tools.rs` |
 | `other-computers` | A bot working on the user's other computers: grants, the Allow card, threads and the screen there | [remote computers](../features/remote-computers.md) | [plan](../plans/remote-computers-and-groups.md) A.3–A.9 |
 | `voice` | Calls, dictation, engines and keys | [voice calls](../features/voice-call.md), [on-device speech](../features/on-device-speech.md), [Shortcuts](../features/ios-shortcuts.md) | — |
 | `remote-access` | Relay, direct routes, pairing, accounts, reverse proxy, SSH computers | [accounts and SSH](accounts-and-ssh.md) | [remote protocol](../reference/remote-relay.md) |

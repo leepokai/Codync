@@ -17,6 +17,7 @@ pub(crate) mod script_journal;
 mod script_live;
 mod script_run;
 mod service;
+pub(crate) mod slots;
 mod source;
 mod store;
 mod tools;

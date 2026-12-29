@@ -48,3 +48,31 @@ test("a card from a conversation shows in the bot's chat, says where it is from,
     await browser.close()
   }
 })
+
+test('a finished task points to a permission on its report page until the user answers it', async () => {
+  test.setTimeout(120_000)
+  const { browser, page } = await attach()
+  const title = `Review approval ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name: title, backend: 'custom', command: fixtureCommand(workAgent), connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    await openPage(page, 'Bots')
+    await page.locator('.roster-row', { hasText: title }).click()
+    await api(page, 'send', { botId, text: `ADD ${title}|check the build` })
+    const task = page.locator('.transcript .conversation-capsule', { hasText: title }).first()
+    await expect(task).toContainText('Waiting for you', { timeout: 60_000 })
+    await shoot(task, test.info().outputPath('pending-report.png'))
+    await task.click()
+    const card = page.locator('.details-panel .permission-card', { hasText: 'Run the tests' })
+    await expect(card).toBeVisible()
+    await shoot(page.locator('.details-panel'), test.info().outputPath('report-card.png'))
+    await card.locator('.approval-answer', { hasText: /^\d*Allow$/ }).click()
+    await expect(task).toContainText('Done', { timeout: 30_000 })
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})

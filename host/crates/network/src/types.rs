@@ -224,7 +224,8 @@ impl std::error::Error for Refused {}
 pub enum Sent {
     /// It reached the agent: the app took it, or the agent's own harness did.
     Delivered,
-    /// The computer is away; it gets the letter when it's back (within a day).
+    /// The computer is away, or puts the letter off ([`Node::puts_off`](crate::Node::puts_off)); it gets the letter once
+    /// it is back or has room (within a day).
     Queued,
 }
 

@@ -112,6 +112,10 @@ A file a bot shares with `send_file` in its turn goes to the group as a message 
 - **A group can be left with nobody**: it may have bots of other computers alone, and the last one can be declined or its computer leave.
 - **A Stop in the moment a turn is on its way out** may not reach the other computer. The bot there works on, and its answer isn't written.
 - **An export of the bots leaves them out**: the group's file names only the bots here, and a group with none here isn't in it.
+- **A message waits after 5 seconds without an answer.** Where the owner refused to be read, it can wait 5 minutes more once that is over. One with files always waits a moment, as the owner fetches them.
+- **A reaction and a Stop are never kept for later**: while the owner is away they fail, which can take 30 seconds to show. The owner takes them from a computer that has a bot in the group, whatever its access rules say.
+- **A group or bot deleted while the owner is away isn't told again.** The owner learns it when that computer refuses the bot's next turn.
+- **From its own chat a bot only posts in such a group**: naming a member beside the group's address is refused. A message there is at most 100,000 bytes long.
 
 ## In the apps
 

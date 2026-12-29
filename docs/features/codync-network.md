@@ -116,17 +116,8 @@ same members whatever order the entries arrived in.
 | Admin | invite, remove plain members |
 | Member | message, list, block on itself |
 
-A removed computer stays removed; it rejoins only with a new key. `--cascade` also voids every computer it
-admitted (a stolen one). Every computer compares rosters with the others when it starts and every 6 hours, so one
-that was off learns of a removal.
-
-- **Recovery wins.** Only the root removes the current owner, and an owner that a later owner (or the root)
-  removed with `--cascade` removes and promotes no one, whatever time it signs with: a stolen owner can't undo its
-  replacement with backdated entries.
-- **The log stays small.** Every copy keeps only entries that can count: none by a computer the log never let in,
-  no admissions, promotions or removals by plain members, each computer's newest location only (none for a removed
-  one), and at most 256 entries per computer, each within bounds (a name a computer could have, at most 64
-  addresses, 8 KiB in all). So the whole roster always fits in the one frame (1 MiB) a hello carries it in.
+A removed computer stays removed; `--cascade` also voids every computer it admitted (a stolen one). How the signed log decides
+it, removed admins and recovery: [who may do what](codync-network/who-may-do-what.md).
 
 ## Bots across computers
 

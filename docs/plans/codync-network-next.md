@@ -264,9 +264,6 @@ offer this. Until then, document the full-cloud path in `cloud/README.md` if any
 2.29.0 bounds roster entries, letters' ids and addresses, and what another computer offers. Left for later, each
 needing a design decision first:
 
-- A plain (non-cascade) removal of an admin or owner should void what that computer signs afterwards, whatever time
-  it claims: carry the removed signer's counted entries in the Remove, so no trusted clock is needed. Log format
-  change, so before 0.2.0 spreads.
 - Budgets per sending computer as well as per pair of agents (the sending agent's name is the sender's word), and a
   cap on the pairs the guard remembers.
 - Rules naming a computer by its key, not its name, which can be taken again after a removal.

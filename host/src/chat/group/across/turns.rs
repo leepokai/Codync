@@ -262,9 +262,9 @@ pub async fn wait(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Value
 }
 
 /// `{state: working, activity, needsYou}`, `{state: underWay, text, level}`: only work it handed out is left, or
-/// `{state: ended, how, text, level}`.
+/// `{state: ended, how, text, level}`. `unsaid` beside a `text` is what of it the group doesn't have yet.
 fn stands(hub: &Hub, question: &Question) -> Result<Value> {
-    Ok(match rounds::progress(hub, question)? {
+    let mut now = match rounds::progress(hub, question)? {
         Progress::Turn => {
             let runtime = hub.runtime(&chats::id(&question.page, &question.recipient));
             let waits = runtime.status == BotStatus::NeedsYou;
@@ -285,7 +285,21 @@ fn stands(hub: &Hub, question: &Question) -> Result<Value> {
             };
             json!({"state": "ended", "how": how, "text": text, "level": question.level()})
         }
-    })
+    };
+    if let Some(unsaid) = now["text"].as_str().map(|text| unsaid(hub, question, text)).transpose()?.flatten() {
+        now["unsaid"] = unsaid.into();
+    }
+    Ok(now)
+}
+
+/// What is left of `text`, the words of `question`'s turn, without those of the files the bot shared in it, which are in
+/// the group already ([`super::writing::shares`]). None: it has none of them.
+fn unsaid(hub: &Hub, question: &Question, text: &str) -> Result<Option<String>> {
+    let asked = hub.store.entry(&question.entry).map_or(0, |entry| entry.seq);
+    let whole = format!("\n\n{text}\n\n");
+    let shared = hub.store.shared_after(&question.page, &question.recipient, asked)?;
+    let left = shared.iter().fold(whole.clone(), |left, words| left.replacen(&format!("\n\n{words}\n\n"), "\n\n", 1));
+    Ok((left != whole).then(|| left.trim().to_owned()))
 }
 
 /// `question`, a turn of a group here, is over, at `now`: its owner hears it as a message of the bot's where it no longer
@@ -303,7 +317,13 @@ pub fn ended(hub: &Hub, question: &Question, now: i64) {
         State::Failed if question.reason != Some(Reason::Stopped) => question.why(),
         _ => None,
     };
-    if let Some(text) = text.filter(|text| !text.trim().is_empty() && (under_way || !told)) {
+    let left = text.and_then(|text| {
+        unsaid(hub, question, text).unwrap_or_else(|error| {
+            tracing::warn!(error = format!("{error:#}"), "couldn't read what a bot shared with a group elsewhere");
+            None
+        })
+    });
+    if let Some(text) = left.as_deref().or(text).filter(|text| !text.trim().is_empty() && (under_way || !told)) {
         // What it said before has the turn's own id.
         let id = if under_way { format!("{}:late", question.id) } else { question.id.clone() };
         let failed = question.state == State::Failed;

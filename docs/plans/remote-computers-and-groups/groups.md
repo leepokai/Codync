@@ -81,7 +81,7 @@ The result of work a member handed out, and an answer the owner stopped waiting 
 
 A file stays where it was sent or shared, and its message names it by an id and a name, never a path. Whoever needs it asks for it in pieces (`group_file`): an app on a member's computer through its host as the user opens it, the owner when a message with files comes from a member's computer, and a member's computer before a turn whose messages have files from the user, up to 100 MB of them. The bot reads those in its own uploads folder, where they stay until it is out of the group; one that couldn't be fetched is named to it as missing.
 
-A file a bot shares with `send_file` in its turn goes to the group as a message of its own, before its answer. A computer hands out only what is in the group, or what waits there to be sent. An artifact's card shows as its text: the page itself opens on the owner.
+A file a bot shares with `send_file` in its turn goes to the group as a message of its own, before its answer. Where a file or a voice note is all the turn had to say, it is in the group once. A computer hands out only what is in the group, or what waits there to be sent. An artifact's card shows as its text: the page itself opens on the owner.
 
 ## Safety
 

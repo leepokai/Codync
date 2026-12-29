@@ -41,13 +41,24 @@ enum Stands {
     /// Only work the bot handed out is left: what it said so far is its answer, and the rest a later message.
     UnderWay {
         text: Option<String>,
+        unsaid: Option<String>,
         level: Access,
     },
     Ended {
         how: How,
         text: Option<String>,
+        unsaid: Option<String>,
         level: Access,
     },
+}
+
+/// What a turn came to.
+struct Came {
+    how: How,
+    text: String,
+    /// What of `text` the group doesn't have yet from the files the bot shared, where that isn't all of it.
+    unsaid: Option<String>,
+    level: Access,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -192,7 +203,7 @@ impl Asked<'_> {
     }
 
     /// Waits for what the turn comes to, and shows on the way what the bot does.
-    async fn waits(&self) -> Result<(How, String, Access), Nothing> {
+    async fn waits(&self) -> Result<Came, Nothing> {
         let mut seen = Value::Null;
         loop {
             let now = self.call(Op::Wait, json!({"seen": seen}), true).await?;
@@ -206,8 +217,12 @@ impl Asked<'_> {
                         cut(&activity)
                     };
                 }),
-                Stands::UnderWay { text, level } => return Ok((How::Answered, text.unwrap_or_default(), level)),
-                Stands::Ended { how, text, level } => return Ok((how, text.unwrap_or_default(), level)),
+                Stands::UnderWay { text, unsaid, level } => {
+                    return Ok(Came { how: How::Answered, text: text.unwrap_or_default(), unsaid, level });
+                }
+                Stands::Ended { how, text, unsaid, level } => {
+                    return Ok(Came { how, text: text.unwrap_or_default(), unsaid, level });
+                }
             }
             if now == seen {
                 // It waits by itself before it says the same again; one that doesn't isn't asked on end.
@@ -219,7 +234,7 @@ impl Asked<'_> {
 
     /// The end of `turn`: what the bot said, written on the page.
     async fn comes_to(&self, turn: &mut GroupTurn) -> Result<Option<String>, Nothing> {
-        let (how, text, level) = self.waits().await?;
+        let Came { how, text, unsaid, level } = self.waits().await?;
         match how {
             How::Failed => Err(Nothing::Failed(cut(&text))),
             How::Stopped => Err(Nothing::Stopped),
@@ -233,7 +248,10 @@ impl Asked<'_> {
                 Ok(None)
             }
             How::Answered => {
-                self.says(turn, &text, level).map_err(|error| Nothing::Failed(format!("{error:#}")))?;
+                let says = unsaid.as_deref().unwrap_or(&text);
+                if !says.is_empty() {
+                    self.says(turn, says, level).map_err(|error| Nothing::Failed(format!("{error:#}")))?;
+                }
                 Ok(Some(text))
             }
         }

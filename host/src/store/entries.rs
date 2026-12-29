@@ -725,6 +725,17 @@ impl Store {
         Ok(self.db.locked().query_row(sql, params![chat, bot, seq], |r| r.get(0))?)
     }
 
+    /// The words of the files `bot` shared in `chat` after `seq`, oldest first.
+    pub fn shared_after(&self, chat: &str, bot: &str, seq: i64) -> Result<Vec<String>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT json_extract(data, '$.text') FROM entries WHERE bot_id = ?1 AND seq > ?3 AND kind = 'agent'
+             AND json_extract(data, '$.author') = ?2 AND json_array_length(data, '$.files') > 0 AND {NOT_REMOVED}
+             ORDER BY seq"
+        ))?;
+        Ok(st.query_map(params![chat, bot, seq], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// `bot_id`'s newest finished agent reply, however many steps came after it.
     pub fn last_reply(&self, bot_id: &str) -> Option<Entry> {
         let c = self.db.locked();

@@ -683,3 +683,17 @@ async fn a_turn_that_left_a_card_open_alerts_only_that_it_needs_the_user() {
     assert_eq!(alerts_of(login).await, ["needsInput"]);
     assert_eq!(alerts_of("REPORT").await, ["done"], "a turn that asks nothing still says it is done");
 }
+
+#[tokio::test]
+async fn a_workflow_can_post_a_decision_in_the_bots_own_chat() {
+    let host = Host::start().await;
+    let bot = host.bot().await;
+    let script = r#"export const meta = {name:"Choice"}
+return await agent("Choose:\n\nASK Which?|Left|Right\n\nEnd", {bot:"BOT",required:true});"#
+        .replace("BOT", &bot);
+    let made = host.call("createWorkflow", json!({"title":"Choice","script":script})).await;
+    host.call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"decision"})).await;
+    let card = host.card(&bot).await;
+    assert!(card["data"]["workflowStepId"].is_string());
+    assert_eq!(card["data"]["question"], "Which?");
+}

@@ -34,7 +34,7 @@ struct SetupChoiceButton: View {
 }
 
 /// First run, signed in with Codync Cloud open to the account: start a cloud computer instead of installing Codync
-/// (New cloud computer, docs/plans/codync-cloud.md).
+/// (New cloud computer, docs/features/codync-cloud.md).
 struct StartCloudButton: View {
     let action: () -> Void
 

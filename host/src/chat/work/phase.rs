@@ -1,4 +1,4 @@
-//! What a working task's thread is doing, and so whose move it is (docs/plans/thread-lifecycle-and-mailbox.md §1):
+//! What a working task's thread is doing, and so whose move it is (docs/features/work.md#phases-and-whose-move-it-is):
 //! a turn runs, work the turn left runs in the background, it waits on someone, or nothing runs and the host has asked
 //! for its report (`settling`). Derived from the thread's runtime each time it is read, except `settling`, which the
 //! task keeps (`Task::settling`) because the host holds a deadline on it across restarts. A working task with none of

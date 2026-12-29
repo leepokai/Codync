@@ -437,3 +437,43 @@ async fn a_page_that_keeps_a_password_is_closed_before_the_bot_gets_the_browser_
     assert!(!tabs.contains("/stuck"), "{tabs}");
     assert!(says(&host, &bot, "navigate", json!({"url": site})).await.contains("Title: Shop"));
 }
+
+#[tokio::test]
+async fn racing_viewers_cannot_type_or_hand_back_with_each_others_or_expired_receipts() {
+    let Some(host) = host().await else { return };
+    let bot = host.bot("Mika", "echo").await;
+    turn_on(&host, &bot).await;
+    says(&host, &bot, "navigate", json!({"url":site().await})).await;
+    let frame = host.call("browserFrame", json!({"botId":bot})).await;
+    let take = json!({"botId":bot, "take":true, "instance":frame["instance"].as_str().expect("instance")});
+    let (a, b) = tokio::join!(host.post("browserControl", &take), host.post("browserControl", &take));
+    assert_ne!(a.0, b.0);
+    let receipt = if a.0 { a.1 } else { b.1 };
+    let lease = receipt["lease"].as_str().expect("a lease");
+    let spectator = host.call("browserFrame", json!({"botId":bot})).await;
+    assert_eq!(spectator["control"], "elsewhere");
+    assert!(spectator.get("lease").is_none());
+    let owner = host.call("browserFrame", json!({"botId":bot,"lease":lease})).await;
+    assert_eq!(owner["control"], "user");
+    host.refused("browserOpen", json!({"botId":bot})).await;
+    host.refused("browserControl", json!({"botId":bot,"take":false})).await;
+    let mut key = json!({"botId":bot, "inputs":[{"type":"key","key":"Tab"}]});
+    host.refused("browserInput", key.clone()).await;
+    key["lease"] = json!(lease);
+    host.call("browserInput", key.clone()).await;
+    let back = json!({"botId":bot,"take":false,"lease":lease});
+    host.call("browserControl", back.clone()).await;
+    let fresh = host.call("browserControl", take.clone()).await;
+    let mut reclaim = take.clone();
+    reclaim["lease"] = fresh["lease"].clone();
+    let rotated = host.call("browserControl", reclaim).await;
+    assert_ne!(rotated["lease"], fresh["lease"]);
+    host.refused("browserControl", json!({"botId":bot,"take":false,"lease":fresh["lease"]})).await;
+    assert_ne!(fresh["lease"], lease);
+    host.refused("browserInput", key).await;
+    host.refused("browserControl", back).await;
+    host.call("browserControl", json!({"botId":bot,"take":false,"lease":rotated["lease"]})).await;
+    host.call("browserStop", json!({"botId":bot})).await;
+    says(&host, &bot, "navigate", json!({"url":site().await})).await;
+    host.refused("browserControl", take).await;
+}

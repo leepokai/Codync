@@ -775,7 +775,7 @@ async fn a_one_off_hands_the_same_folder_and_unfinished_work_to_the_next_agent()
     std::fs::create_dir_all(host.workspace(starter)).unwrap();
     std::fs::write(host.workspace(starter).join("first.limit"), "").unwrap();
     let script = r#"export const meta = {name:"Relay"}
-return await agent("Finish the changes", {required:true})"#;
+phase("Verify"); return await agent("Finish the changes", {label:"Check changes", required:true})"#;
     let made = host.call("createWorkflow", json!({"title":"Relay","script":script})).await;
     let id = &made["workflow"]["id"];
     host.call("setWorkflowStarter", json!({"id":id,"starter":starter,"baseRevision":made["workflow"]["revision"]}))
@@ -783,6 +783,12 @@ return await agent("Finish the changes", {required:true})"#;
     let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"relay"})).await;
     let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
     assert_eq!(done["run"]["output"], "second answered", "{done}");
+    let step = &done["run"]["steps"][0];
+    assert_eq!(step["phase"], "Verify");
+    assert_eq!(step["title"], "Check changes");
+    let agents = step["agents"].as_array().unwrap();
+    assert_eq!(agents.len(), 2, "{step}");
+    assert_ne!(agents[0], agents[1]);
     let log = host.log(starter, "second.jsonl");
     let prompt = log.iter().find(|e| e["method"] == "session/prompt").expect("handoff").to_string();
     assert!(prompt.contains("Finish the changes") && prompt.contains("a.txt"), "{prompt}");

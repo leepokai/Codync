@@ -453,6 +453,10 @@ impl Actor {
             None
         };
         let answer = acp.session(&sid).prompt_with_schema(prompt, schema).await?;
+        if let Some(step) = &self.active_workflow {
+            let name = crate::agent::fallback::called(&self.hub.store, &self.base, &self.cfg);
+            crate::workflows::record_executor(&self.hub, step, &name);
+        }
         work::round_started(&self.hub, &self.cfg);
         self.prompt_id = Some(answer.id());
         if !self.records.is_empty() {

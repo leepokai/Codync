@@ -33,6 +33,7 @@ export const goal = {
       await t.until(() => asked() >= 2 * STEPS, `${STEPS} steps`, 200, 120);
       await t.until(async () => (await t.state(bot.id))?.status === "working", "the bot to show that it works", 100, 20);
       const approved = (await t.history(bot.id)).filter((e) => e.kind === "permission" && e.data.status !== "expired").length;
+      const steps = asked();
       const at = Date.now();
       await t.api("stop", { botId: bot.id });
       await t.idle(bot.id);
@@ -51,7 +52,7 @@ export const goal = {
       await t.sleep(5000);
       const revived = next.status === "timeout" || t.everyRequest().length > answered;
       await t.api("stop", { botId: bot.id });
-      return `stopped in ${took} s after ${asked()} model requests and ${approved} cards, none after; the next message ${revived ? "revives the goal" : "leaves it stopped"}`;
+      return `stopped in ${took} s after ${steps} model requests and ${approved} cards, none after; the next message ${revived ? "revives the goal" : "leaves it stopped"}`;
     } finally {
       cards.stop();
     }

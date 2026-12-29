@@ -444,6 +444,17 @@ extension BotStore {
         perform { try await $0.deleteBrowserData(botId: bot.id) }
     }
 
+    /// The tabs chat or thread `id` has open in its bot's browser.
+    func openBrowser(_ id: String) -> BrowserState.Open? { hello?.browser?.open?.first { $0.botId == id } }
+
+    /// Opens a bot's browser for the user, who has it from the start; whether it did.
+    func startBrowser(_ id: String) async -> Bool { await attempt { try await $0.openBrowser(botId: id) } }
+
+    /// The user takes the browser over in chat or thread `id`, or gives it back.
+    func controlBrowser(_ id: String, take: Bool) { perform(replay: true) { try await $0.controlBrowser(botId: id, take: take) } }
+
+    func stopBrowser(_ id: String) { perform(replay: true) { try await $0.stopBrowser(botId: id) } }
+
     /// Whether the bot uses the memory all bots share.
     public func setSharedMemory(_ bot: Bot, _ shared: Bool) {
         var d = BotDraft(bot)

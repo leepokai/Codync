@@ -1,9 +1,9 @@
 ---
-description: Read before you build or change a bot's own browser, for the design, what was measured first, the security decisions and the parts it is built in.
+description: Read before you build or change a bot's own browser, for the design, what was measured first, the security decisions and where each app shows it.
 ---
 # A bot's own browser
 
-Decided 2026-12-27, being built: [what is built](#parts). A bot gets a browser of its own, on Vercel Labs' [agent-browser](https://github.com/vercel-labs/agent-browser) (Apache-2.0) and [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/). It answers issues #314 (a persistent private browser per bot) and #392 (watch it in the conversation, take over, hand back).
+Decided 2026-12-27. A bot can have a browser of its own, on Vercel Labs' [agent-browser](https://github.com/vercel-labs/agent-browser) (Apache-2.0) and [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/). It answers issues #314 (a persistent private browser per bot) and #392 (watch it in the conversation, take over, hand back).
 
 ## Contents
 
@@ -11,11 +11,12 @@ Decided 2026-12-27, being built: [what is built](#parts). A bot gets a browser o
 - [What was measured first](#what-was-measured-first)
 - [Design](#design)
 - [Security](#security)
-- [Parts](#parts)
+- [The view in the apps](#the-view-in-the-apps)
 - [Limits of the crate](#limits-of-the-crate)
 - [The host's part, and its limits](#the-hosts-part-and-its-limits)
 - [The switch in the apps, and its limits](#the-switch-in-the-apps-and-its-limits)
 - [The view's methods, and its limits](#the-views-methods-and-its-limits)
+- [Walking it](#walking-it)
 - [Decisions](#decisions)
 
 ## What a user gets
@@ -74,18 +75,16 @@ Permissions are the agent's: each call is a tool call its own mode allows or ask
 
 Known limits: a bot that may run scripts on a page can leave one there that watches what is typed, before the user takes over; the user signs in on a page they opened themselves to rule that out. A password typed into a field the page doesn't mark as one, and not sent, stays there for the bot to read. A list a page opens (`<select>`) isn't in the picture; the arrow keys choose in it. On Windows agent-browser's daemon listens on a port of `127.0.0.1` without a password, so another program of the computer could send it commands. The switchboard's rules hold for those too.
 
-## Parts
+## The view in the apps
 
-| Part | What | State |
-| --- | --- | --- |
-| 1 | `crates/browser`: downloads, Chrome on a pipe, switchboard, commands | **Built** |
-| 2 | The host: the bot's setting, the `browser` tools, closing, analytics | **Built** |
-| 3 | The switch in every app, the manual | **Built** |
-| 4 | The host: the view, input, control, `ask_user` | **Built** |
-| 5 | The view on desktop, the terminal UI's line | **Built**, only in Codync Dev until part 6 |
-| 6 | The view on iPhone and Android, the manual | |
+| Where | What |
+| --- | --- |
+| Desktop | `views/browser/`: `BrowserCapsule` over the message box, `BrowserView` in a sheet, with the mouse and keyboard over the picture |
+| iPhone | `CodyncUI/Browser/`: `BrowserCapsuleSlot` around the composer, `BrowserView`. `BrowserCanvas` lays the page's picture under the remote screen's touches and keyboard (`ScreenCanvas`, direct touch), and `BrowserInput` turns those into the page's |
+| Android | `BrowserCapsule.kt`, `BrowserView.kt`, `BrowserSession.kt`, `core/BrowserInput.kt`: the same, on `ScreenControl` |
+| Terminal UI | `view/browser.rs`: the line over the message box; the bot's Computer page hands back (`h`) and closes (`c`) |
 
-Until part 6 only Codync Dev shows the strip and the view, the terminal UI included: a released host leaves `open` out of `hello.browser` (`Browsers::state_in`), and no app offers them without it. Part 6 takes that check out. An `ask_user` card shows in every app all the same, as any choice card does: where there is no view, the user can only answer it.
+Closing the view gives the browser back. A phone that goes to the background keeps it for 5 minutes, since signing in often needs another app for a code. The terminal UI has no picture, so an `ask_user` card can only be answered there.
 
 ## Limits of the crate
 
@@ -129,6 +128,10 @@ Each takes a `botId`, a bot's or a thread's: `browserFrame {after}` (the next pi
 - **Only the user can answer a question a new tab asks as it opens.** The bot's own tools can't: `tabs` opening such a page fails with a time-out after about 40 seconds, a click that opens one returns after about 15, and `dialog` then finds no question to answer.
 - **A page that crashed** loses its picture until the user loads it again. On Linux Chrome doesn't always tell of a crash (`Page.crash` leaves the process hanging there), and then the last picture stays.
 - **Times are looked at every 30 seconds**: control goes back up to that much later than 5 minutes after the last look, and `asks` can stay true that long after the card was answered.
+
+## Walking it
+
+A test's host never downloads the browser, so the walks through the real one run only on a sandbox that was given it, and are left out everywhere else, CI included: `browser/app` in the sandbox's data folder, filled by the crate's own test (`CODYNC_TEST_BROWSER=<empty folder> cargo nextest run -p codync-browser` in `host/`, then a link to that folder). They are `e2e/bot-browser-view.spec.ts` on desktop and `apps/maestro/bot-browser.yaml` on both phones: a page to sign in on, a bot that asks for the user there, taking over, typing, the page's own question, handing back, closing. Android's was walked in the cloud on 2026-12-29, on a throwaway branch: before the flow, `android-e2e.yml` allowed user namespaces (`sysctl kernel.apparmor_restrict_unprivileged_userns=0`), started the host with `CODYNC_BROWSER_DOWNLOAD=on` and called `browserInstall`. It isn't there for good, since `browser-switch.yaml` needs a host whose download fails. The UI screenshots draw the view from the demo's story (`browser`).
 
 ## Decisions
 

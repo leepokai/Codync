@@ -22,6 +22,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, mpsc, oneshot};
 
+mod mid_turn;
+
 /// A `session/cancel` this soon before its `session/prompt` was meant for it: the two cross on their way in.
 const CANCEL_CROSSING: Duration = Duration::from_secs(1);
 
@@ -119,11 +121,8 @@ impl Session {
         let (acp, inbox) = Acp::spawn(&command, cwd, &[])?;
         let opened = async {
             let info = json!({"name": "codync", "title": "Codync", "version": env!("CARGO_PKG_VERSION")});
-            let mut hello = json!({"clientInfo": info});
-            if tells {
-                // Codex lists what it runs only for a client that takes its experimental methods.
-                hello["capabilities"] = json!({"experimentalApi": true});
-            }
+            // Only a client that takes Codex's experimental methods may list what it runs and change a running turn.
+            let hello = json!({"clientInfo": info, "capabilities": {"experimentalApi": true}});
             acp.request("initialize", hello).await?;
             acp.notify("initialized", json!({})).await?;
             let opened = acp.request(start.method(), thread_params(start, params, history)).await?;
@@ -459,7 +458,16 @@ impl Session {
         answer.with_context(|| format!("no answer to {method}"))?
     }
 
+    /// Puts the thread in `mode` from the next turn, or the running turn now where Codex can.
     pub async fn set_mode(&self, mode: &str) -> Result<(), RpcError> {
+        if self.waiting.lock().await.is_some() {
+            return self.set_mode_mid_turn(mode).await;
+        }
+        self.enter_mode(mode).await
+    }
+
+    /// The thread is in `mode`, which the next `turn/start` sends, and the client is told.
+    async fn enter_mode(&self, mode: &str) -> Result<(), RpcError> {
         let params = self.config.lock().await.switch(mode);
         let params = params.ok_or_else(|| RpcError::new(INVALID_PARAMS, format!("no mode {mode}")))?;
         self.changed.lock().await.mode = Some(params);

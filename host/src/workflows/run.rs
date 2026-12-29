@@ -786,6 +786,7 @@ pub fn run_detail(hub: &Hub, run_id: &str) -> Result<Value> {
             "number": run.number,
             "source": run.source,
             "status": run.status,
+            "worktrees": super::isolation::list(&hub.store,run_id)?,
             "exec": run.exec, "budget": super::budget::detail(&hub.store, run_id)?,
             "output": run.output,
             "startedAt": run.started,

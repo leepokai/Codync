@@ -8,6 +8,7 @@ pub(crate) use store::migrate_files;
 pub(crate) mod executor;
 mod graph;
 mod hooks;
+pub(crate) mod isolation;
 mod limits;
 mod model;
 pub use model::RunStatus;

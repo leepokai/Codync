@@ -40,6 +40,13 @@ Dynamic scripts can run several times at once. Each run keeps its own inputs, ap
 Pass a JSON value in `args` to `run_workflow`, or use `input` for text. A timer keeps its deadline after restart.
 An agent with a JSON Schema has up to five attempts to answer. Every agent gets the schema in its instructions. Codex and Claude Code also receive object schemas up to 8 KiB through their native controls. Codync checks the answer even if the agent changes. Keep references inside the schema file.
 
+## Work in a separate checkout
+
+Use `await agent("Check the patch", { isolation: "worktree" })` for a one-off agent.
+Codync starts from the current commit, without uncommitted edits. It uses the workflow’s linked project
+or the starter’s default Git project. The starter must have access to that project.
+A clean checkout is removed. If the agent leaves changes or unmerged commits, the run keeps the folder and branch.
+
 ## Limit token use for one run
 
 When asking a bot to run a script, give it a token limit to pass as `budget` to `run_workflow`.

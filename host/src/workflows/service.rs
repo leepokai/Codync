@@ -21,6 +21,7 @@ pub struct Workflows {
     pub(super) hub: std::sync::OnceLock<std::sync::Weak<Hub>>,
     pub(super) children: super::script_live::Pool,
     pub(super) slots: Mutex<super::slots::Queue>,
+    pub(super) preparing: Mutex<HashSet<String>>,
     gate: Mutex<()>,
     /// Runs whose script replay is in progress. A second replay waits, then runs.
     replaying: Mutex<HashSet<String>>,
@@ -36,6 +37,7 @@ impl Default for Workflows {
             hub: std::sync::OnceLock::new(),
             children: super::script_live::Pool::default(),
             slots: Mutex::default(),
+            preparing: Mutex::default(),
             gate: Mutex::new(()),
             replaying: Mutex::new(HashSet::new()),
             dispatch_failures: Mutex::new(HashSet::new()),
@@ -391,6 +393,9 @@ pub fn start(hub: &Arc<Hub>) {
         loop {
             tick.tick().await;
             running.workflows.children.expire();
+            if let Err(error) = super::isolation::settle_one(&running).await {
+                tracing::warn!(error = format!("{error:#}"), "could not settle a workflow worktree");
+            }
             if let Err(error) = super::results::deliver(&running) {
                 tracing::warn!(error = format!("{error:#}"), "could not deliver workflow results");
             }

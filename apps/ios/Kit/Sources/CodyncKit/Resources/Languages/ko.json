@@ -8,6 +8,7 @@
   "Workflow transfer needs attention": "워크플로 파일 이동 상태를 확인하세요",
   "Only this file moves. Codync won’t commit it to Git.": "이 파일만 이동합니다. Codync는 Git에 커밋하지 않습니다.",
   "Here": "여기",
+  "Could not create a worktree": "Git 작업 트리를 만들 수 없습니다",
   "New worktree": "새 worktree",
   "About usage analytics": "사용량 분석 정보",
   "Access": "접근",

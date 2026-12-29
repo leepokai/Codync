@@ -8,6 +8,7 @@
   "Workflow transfer needs attention": "请检查工作流文件的移动状态",
   "Only this file moves. Codync won’t commit it to Git.": "只会移动这个文件。Codync 不会自动提交到 Git。",
   "Here": "这里",
+  "Could not create a worktree": "无法创建 Git 工作树",
   "New worktree": "新的 worktree",
   "About usage analytics": "关于用量分析",
   "Access": "访问",

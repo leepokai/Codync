@@ -25,6 +25,7 @@ pub(super) fn declared(requests: &[Request], call: &WorkerFresh) -> bool {
             && requests.iter().any(|r| {
                 r.bot.is_none()
                     && r.label.as_ref().is_none_or(|label| label == &call.label)
+                    && r.isolation == worker.isolation
                     && r.model == worker.model
                     && r.harness == worker.harness
                     && r.effort == worker.effort
@@ -110,7 +111,12 @@ impl Overrides {
             && let Some(harness) = step.or(self.workflow.as_ref())
         {
             return (
-                Request { harness: Some(harness.clone()), label: request.label.clone(), ..Request::default() },
+                Request {
+                    isolation: request.isolation.clone(),
+                    harness: Some(harness.clone()),
+                    label: request.label.clone(),
+                    ..Request::default()
+                },
                 Some(if step.is_some() { "step" } else { "workflow" }),
             );
         }
@@ -161,12 +167,29 @@ pub(super) fn preflight(hub: &Hub, id: &str, summary: &Value) -> Result<Option<S
     ensure!(fingerprint(&cfg)? == binding.settings, "review this workflow's starter again");
     let names = executor::names(store)?;
     for request in requests.iter().filter(|r| r.bot.is_none()) {
+        if request.isolation.is_some() {
+            let project = project(&cfg, &binding.file)?;
+            ensure!(crate::chat::work::in_repo(project), "choose a git project for the workflow starter");
+        }
         executor::resolve(store, &binding.overrides.apply(request).0, Some(&cfg), &names)?;
     }
     Ok(Some(serde_json::to_string(&Plan { binding, names })?))
 }
 
-fn config(store: &Store, step: &str) -> Result<BotConfig> {
+fn project<'a>(cfg: &'a BotConfig, file: &str) -> Result<&'a str> {
+    let file = std::path::Path::new(file);
+    let root = if file.is_absolute() {
+        cfg.projects
+            .iter()
+            .find(|folder| file.parent().is_some_and(|p| p == std::path::Path::new(folder).join(".codync/workflows")))
+            .map(String::as_str)
+    } else {
+        crate::agent::workspace::default_project(cfg)
+    };
+    root.context("choose a project for the workflow starter")
+}
+
+fn config(store: &Store, step: &str) -> Result<(BotConfig, Option<String>)> {
     let (raw, request, owner) = store.with_immediate(|tx| {
         Ok(tx.query_row(
             "SELECT p.plan,x.request,w.owner_bot_id FROM workflow_steps s
@@ -203,7 +226,13 @@ fn config(store: &Store, step: &str) -> Result<BotConfig> {
     cfg.skills.clear();
     cfg.cache_warming = false;
     cfg.idle_compaction = false;
-    Ok(cfg)
+    let source =
+        request.isolation.as_ref().map(|_| project(&starter, &plan.binding.file).map(str::to_owned)).transpose()?;
+    Ok((cfg, source))
+}
+
+pub(super) fn source(store: &Store, step: &str) -> Result<String> {
+    config(store, step)?.1.context("unexpected workflow worktree")
 }
 
 pub(super) fn prepare(hub: &Hub, bot: &str, step: &str) -> Result<()> {
@@ -211,7 +240,12 @@ pub(super) fn prepare(hub: &Hub, bot: &str, step: &str) -> Result<()> {
         return Ok(());
     }
     ensure!(bot == actor(step), "invalid workflow actor");
-    let cfg = config(&hub.store, step)?;
+    let (mut cfg, isolated) = config(&hub.store, step)?;
+    if isolated.is_some() {
+        cfg.cwd = super::isolation::cwd(&hub.store, step)?;
+        cfg.projects.clear();
+        cfg.shared_folders.clear();
+    }
     if !hub.has_actor(bot) {
         let shared =
             hub.workflows.hub.get().and_then(std::sync::Weak::upgrade).context("workflow service unavailable")?;
@@ -226,7 +260,11 @@ pub(super) fn begin(hub: &Hub, bot: &str, step: &str) -> Result<bool> {
         return Ok(false);
     }
     ensure!(bot == actor(step), "invalid workflow actor");
-    config(&hub.store, step)?;
+    let (_, isolated) = config(&hub.store, step)?;
+    if isolated.is_some() {
+        let cwd = super::isolation::cwd(&hub.store, step)?;
+        ensure!(hub.store.bot(bot)?.is_some_and(|row| row.config.cwd == cwd), "wrong workflow worktree");
+    }
     Ok(true)
 }
 
@@ -250,6 +288,20 @@ pub(super) fn reap(hub: &Hub) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn linked_workflows_never_fall_back_to_an_unrelated_checkout() {
+        let mut bot = crate::chat::calls::context::tests::bot("s", "Starter", "/tmp");
+        let base = std::env::temp_dir();
+        let one = base.join("one");
+        let two = base.join("two");
+        let file = two.join(".codync/workflows/read.js");
+        bot.projects = vec![one.to_string_lossy().into_owned()];
+        assert!(project(&bot, file.to_str().unwrap()).is_err());
+        bot.projects.push(two.to_string_lossy().into_owned());
+        assert_eq!(project(&bot, file.to_str().unwrap()).unwrap(), two.to_string_lossy());
+        assert_eq!(project(&bot, "workflows/read.js").unwrap(), one.to_string_lossy());
+    }
+
     #[test]
     fn expanding_access_requires_review_but_renaming_does_not() {
         let mut cfg = crate::chat::calls::context::tests::bot("owner", "Starter", "/tmp");

@@ -412,7 +412,7 @@ can't draw a fade: it shows the first lines with `o · Show more` and `o` unfold
   name.
 - **How it stands**: **Waiting for you** with the amber orb while a card waits in the conversation, **Waiting** with the
   thinking orb, **Answered**, **Nothing to add**, **Failed** (danger, with a warning mark), **Stopped**, and **Done** for
-  work, which stands as its task does.
+  work. A task capsule shows **Waiting for you** while its report page has an open card, even after completion.
 - **Level, only below Allow** (decided 2026-12-22): Auto (`checkmark.shield`) and Ask (`hand.raised`) are a symbol and a
   word in `secondary`, the word alone in the terminal, since they mean something is held back. It is the stricter of the
   round's and of what it brought. Allow is the normal level: it is never written out, here, in the conversation's header

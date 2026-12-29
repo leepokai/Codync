@@ -17,7 +17,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.codync.android.core.ScreenControl
@@ -45,7 +45,7 @@ class PageKeyboardTest {
     }
     @get:Rule(order = 1) val compose = createComposeRule()
 
-    @Test fun `the address keeps the focus when its tap hides the page keyboard`() {
+    @Test fun `the address keeps the focus when it hides the page keyboard`() {
         var keyboard by mutableStateOf(false)
         val control = ScreenControl {}
         compose.setContent {
@@ -55,7 +55,9 @@ class PageKeyboardTest {
             }
         }
         compose.runOnIdle { keyboard = true }
-        compose.onNodeWithTag("address").assertIsNotFocused().performClick().assertIsFocused()
+        // Focused, not clicked: a click also draws the cursor's handle, whose popup needs the library resources unit tests have not.
+        compose.onNodeWithTag("address").assertIsNotFocused().requestFocus()
+        compose.onNodeWithTag("address").assertIsFocused()
         compose.runOnIdle { assertFalse(keyboard) }
     }
 }

@@ -1,12 +1,34 @@
 //! Journal only what the step row does not know: the exact call and the order
 //! its result became available. The result stays in the step's transaction.
 use super::script_child::{WorkerCall, WorkerFresh};
+use crate::LockExt;
 use crate::store::Store;
 use anyhow::Result;
 use rusqlite::{Transaction, params};
 use sha2::{Digest, Sha256};
 
 pub(crate) const TABLES: &str = "
+CREATE TABLE IF NOT EXISTS workflow_timers(
+ id TEXT PRIMARY KEY,run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+ call INTEGER NOT NULL,due INTEGER NOT NULL,status TEXT NOT NULL,UNIQUE(run_id,call));
+CREATE INDEX IF NOT EXISTS workflow_timer_due ON workflow_timers(due) WHERE status='running';
+CREATE TRIGGER IF NOT EXISTS workflow_timer_settled AFTER UPDATE OF status ON workflow_timers
+WHEN OLD.status='running' AND NEW.status IN ('done','skipped')
+BEGIN INSERT INTO workflow_script_settled(step_id) VALUES(NEW.id); END;
+CREATE TRIGGER IF NOT EXISTS workflow_timer_cleanup AFTER DELETE ON workflow_timers
+BEGIN
+ DELETE FROM workflow_script_settled WHERE step_id=OLD.id;
+ DELETE FROM workflow_script_calls WHERE step_id=OLD.id;
+END;
+CREATE TABLE IF NOT EXISTS workflow_json_args(run_id TEXT PRIMARY KEY);
+CREATE TRIGGER IF NOT EXISTS workflow_run_cleanup AFTER DELETE ON workflow_runs
+BEGIN
+ DELETE FROM workflow_json_args WHERE run_id=OLD.id;
+ DELETE FROM workflow_timers WHERE run_id=OLD.id;
+END;
+CREATE TABLE IF NOT EXISTS workflow_optional_calls(step_id TEXT PRIMARY KEY);
+CREATE TRIGGER IF NOT EXISTS workflow_optional_cleanup AFTER DELETE ON workflow_steps
+BEGIN DELETE FROM workflow_optional_calls WHERE step_id=OLD.id; END;
 CREATE TABLE IF NOT EXISTS workflow_script_calls(step_id TEXT PRIMARY KEY, digest BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS workflow_script_settled(seq INTEGER PRIMARY KEY, step_id TEXT NOT NULL UNIQUE);
 CREATE TRIGGER IF NOT EXISTS workflow_script_settle AFTER UPDATE OF status ON workflow_steps
@@ -27,6 +49,9 @@ pub(super) fn digest(fresh: &WorkerFresh) -> Result<Vec<u8>> {
 
 pub(super) fn record(tx: &Transaction<'_>, step: &str, fresh: &WorkerFresh, status: &str) -> Result<()> {
     tx.execute("INSERT INTO workflow_script_calls VALUES(?1,?2)", params![step, digest(fresh)?])?;
+    if fresh.optional {
+        tx.execute("INSERT INTO workflow_optional_calls(step_id) VALUES(?1)", [step])?;
+    }
     if !matches!(status, "running" | "approval") {
         tx.execute("INSERT INTO workflow_script_settled(step_id) VALUES(?1)", [step])?;
     }
@@ -45,9 +70,13 @@ pub(super) fn history(store: &Store, run: &str) -> Result<Vec<Recorded>> {
         // Before journaling, a run only had step times. Preserve its stable order.
         let mut query = tx.prepare(
             "SELECT s.node_id,s.status,s.output,s.error,s.schema_json,c.digest,s.kind
-            FROM workflow_steps s LEFT JOIN workflow_script_calls c ON c.step_id=s.id
-            LEFT JOIN workflow_script_settled e ON e.step_id=s.id WHERE s.run_id=?1
-            ORDER BY e.seq,s.ended_at,s.rowid",
+            FROM (
+              SELECT id,node_id,status,output,error,schema_json,kind,ended_at,rowid AS position FROM workflow_steps WHERE run_id=?1
+              UNION ALL
+              SELECT id,'call-'||call,status,NULL,NULL,NULL,'timer',NULL,rowid FROM workflow_timers WHERE run_id=?1
+            ) s LEFT JOIN workflow_script_calls c ON c.step_id=s.id
+            LEFT JOIN workflow_script_settled e ON e.step_id=s.id
+            ORDER BY e.seq,s.ended_at,s.position",
         )?;
         let mut rows = query.query([run])?;
         let mut history = Vec::new();
@@ -71,4 +100,36 @@ pub(super) fn history(store: &Store, run: &str) -> Result<Vec<Recorded>> {
         }
         Ok(history)
     })
+}
+
+/// Use the original creation time even after a restart. Settle due timers in deadline order.
+pub(super) fn wake_runs(hub: &crate::hub::Hub) -> Result<()> {
+    let now = crate::store::now_ms();
+    let mut runs = {
+        let _gate = hub.workflows.enter();
+        hub.store.with_immediate(|tx| {
+            let mut due = tx.prepare(
+                "SELECT t.id,t.run_id FROM workflow_timers t
+                JOIN workflow_runs r ON r.id=t.run_id
+                WHERE t.status='running' AND r.status IN ('running','approval') AND t.due<=?1
+                ORDER BY t.due,t.rowid",
+            )?;
+            let rows = due
+                .query_map([now], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut runs = std::collections::BTreeSet::new();
+            for (step, run) in rows {
+                tx.execute("UPDATE workflow_timers SET status='done' WHERE id=?1", [step])?;
+                runs.insert(run);
+            }
+            Ok(runs)
+        })?
+    };
+    runs.extend(std::mem::take(&mut *hub.workflows.dispatch_failures.locked()));
+    for run in runs {
+        if let Err(error) = super::script_run::replay(hub, &run) {
+            tracing::warn!(error = format!("{error:#}"), "workflow replay");
+        }
+    }
+    Ok(())
 }

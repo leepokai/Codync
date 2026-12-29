@@ -19,7 +19,7 @@ codync-host network create [name] [--network home] [--connector public|private|h
 codync-host network invite [--network home]                                   # prints a one-time invite (1 h)
 codync-host network join '<invite>' [name] [--network …] [--connector …]      # on the other computer
 codync-host network                                                           # every network and who is around
-codync-host network peers | promote <computer> | remove <computer> [--cascade] | recover <code> | leave
+codync-host network peers | promote <computer> | remove <computer> [--cascade] | recover | leave
 ```
 
 `--network` names the network (by name or id) and may be left out while the computer is in only one; for `create`
@@ -70,7 +70,8 @@ event. The first ask after the host starts is left to bot listings (`list_bots`)
 
 `create` prints the **recovery code** once: the network's root key, kept on no computer. The connector picks the
 fallback when two computers can't connect directly: iroh's public relays (`public`, the default), the user's own
-`iroh-relay` (a URL), or none (`private`: same network, Tailscale or a VPN). Two computers keep one connection open
+`iroh-relay` (a URL, and then no other: an invite from another relay, or a computer with a different own relay,
+works only over a direct path), or none (`private`: same network, Tailscale or a VPN). Two computers keep one connection open
 and use it both ways, so a computer whose firewall lets in only what it started (Windows by default) still gets
 letters, with any connector ([design](../design/codync-network.md#how-two-computers-reach-each-other)). A computer that moves to another network signs
 where it is again and tells the others, so it stays reachable without a restart. A computer's name defaults to its host
@@ -153,7 +154,7 @@ it, removed admins and recovery: [who may do what](codync-network/who-may-do-wha
   ones within seconds, so letters don't wait on a dead one.
 - A letter to a computer that is away waits in the sender's outbox for up to a day, and so does one for a computer
   that has started but not offered its bots yet (it answers *later*; offering them calls everyone back). Letters
-  reach a computer in the order they were sent, but for the answer that ends a request (below). One from a held turn waits only behind others from held turns and
+  reach a computer in the order sent, an answer that ends a request first. One from a held turn waits only behind others from held turns and
   holds up no free one, since a computer on an older version takes none of them until it updates. Stop on a request
   whose letter still waits takes the letter back, so the other computer never starts work nobody waits for; only a
   letter already on its way at that moment, as that computer answers again, may still arrive, and its answer then
@@ -162,9 +163,8 @@ it, removed admins and recovery: [who may do what](codync-network/who-may-do-wha
   across computers (replies carry it back, one more handoff each), never capped by the network: the bot a chain
   reaches holds its own **Limit conversation rounds** (off by default, `team::limit::rounds` in `remote::requested`,
   [usage brakes](usage-limits.md#usage-brakes)), and refuses a letter past it with the reason. The receiving computer
-  enforces its own budgets: a burst of 5 messages per pair of agents then one every 2 minutes, 100 per computer then
-  one every 15 seconds (the rest wait there and the sending bot is told why; the answer that ends a request goes past
-  them), the same words twice in 10 minutes refused. (Before 2.65.0 the network also stopped a chain after 8 handoffs, `guard::MAX_HOPS`; an older
+  enforces its own budgets: a burst of 5 messages per pair of agents then one every 2 minutes, and
+  [per computer](../design/codync-network.md#how-two-computers-reach-each-other) 100 then one every 15 s, the same words twice in 10 minutes refused. (Before 2.65.0 the network also stopped a chain after 8 handoffs, `guard::MAX_HOPS`; an older
   computer keeps doing so until it updates.) A letter's id is at most 64 bytes, its addresses 256 (40 characters of any script), its body 64 KiB; what another computer
   offers is kept to its first 200 agents, names cut to 80 bytes and descriptions to 1 KiB. A letter that isn't a
   request (a notice, or a reply nobody waits for after a restart) shows as a "Note from …" notice in the bot's chat.
@@ -177,7 +177,7 @@ it, removed admins and recovery: [who may do what](codync-network/who-may-do-wha
   Started with an app's token (`--token`, `CODYNC_MCP_TOKEN`), every tool, the messaging and mailbox ones too, runs
   as that app, on its `app:<id>` rows and its bots ([MCP access](mcp-access.md#levels)). Added by `codync-host network setup` (below).
 - Agents that aren't Codync bots use the same letters: the standalone `codync-network` daemon offers Claude Code
-  sessions (their inbox socket) and Codex threads (`codex queue`), see the crate README. It keeps its own key in
+  sessions (their inbox socket) and Codex threads (`codex queue`), see the crate README and [its socket](codync-network/command-line.md). It keeps its own key in
   `~/.codync-network` (the host's are `~/.codync/network` and `network-…`, one per network), so beside a host it is a computer of its own.
 
 ## Coding agents' sessions

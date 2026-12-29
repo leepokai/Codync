@@ -6,6 +6,7 @@ mod control;
 use anyhow::{Context, Result, anyhow, bail};
 use codync_network::{Access, Address, Agent, AgentKind, Connector, Letter, Node, Reach, Rule, Sent};
 use serde::{Deserialize, Serialize};
+use std::io::IsTerminal as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -24,7 +25,7 @@ then, from any terminal or agent on this computer:
   agents                  this computer's agents
   promote <computer>      make a computer an admin (owner)
   remove <computer> [--cascade]  take a computer out for good (--cascade: and what it admitted)
-  recover <code>          make this computer the owner with the recovery code
+  recover                 make this computer the owner with the recovery code, which it asks for
   rules                   who on the other computers may write to agents here (first match decides)
   rules allow|auto|ask|deny <agent@computer> <agent> [--first]  add a rule (* matches any; --first puts it on top;
                           auto, ask: only for an agent an app runs, which asks its user about what it does)
@@ -70,9 +71,25 @@ async fn run() -> Result<()> {
         }
         Some("init" | "join" | "up") => daemon(&dir, &connector, &args).await,
         Some(_) => {
+            if args == ["recover"] {
+                args.push(ask_code()?);
+            }
             println!("{}", control::ask(&dir, &args).await?);
             Ok(())
         }
+    }
+}
+
+/// The recovery code, typed or piped in: as an argument it would stay in the shell's history.
+fn ask_code() -> Result<String> {
+    if std::io::stdin().is_terminal() {
+        eprint!("Recovery code: ");
+    }
+    let mut code = String::new();
+    std::io::stdin().read_line(&mut code).context("couldn't read the recovery code")?;
+    match code.trim() {
+        "" => bail!("no recovery code given"),
+        code => Ok(code.into()),
     }
 }
 

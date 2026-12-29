@@ -269,8 +269,12 @@ needing a design decision first:
   allow rule names. (Built: each letter's body inside a random boundary, a `<codync_network_message>` closed only by
   its delivery's nonce, and the reply command's sender-chosen values shell-quoted, `reach::as_text`.)
 - A reply matched to its waiting request only from the computer the request went to (`chat/team/remote.rs`).
-- Locations accepted only with this computer's own relay URLs; custom connectors https only.
-- The daemon's control socket created inside a private folder; recovery codes read from stdin, not argv.
+- Custom connectors https only.
+
+Built since: with the user's own relay set, no other is used (#1779, `node/relay.rs`); (#1783) the daemon's control
+socket in a private folder, and the recovery code [asked for or piped in](../features/codync-network/command-line.md);
+and (#1782) a letter budget per computer over all its agents, `asked` entries that expire, and a smaller first frame for
+computers that aren't members.
 
 ## 12. Cloud assistants with their own address and mailbox (proposed)
 

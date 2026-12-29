@@ -10,6 +10,7 @@ pub mod downloads;
 pub mod install;
 mod rules;
 pub mod switchboard;
+pub mod view;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 

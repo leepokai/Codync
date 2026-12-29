@@ -270,6 +270,10 @@ pub enum Event {
     BrowserStarted,
     BrowserClosed,
     BrowserRefused,
+    BrowserWatched,
+    BrowserTakenOver,
+    BrowserHandedBack,
+    BrowserUserAsked,
     BrowserDataDeleted,
     /// An agent that runs either on its own CLI or on the registry build started for a bot, a one-shot, the model
     /// list or a sign-in (Antigravity: `agy acp` or the `antigravity-acp` build): `agent`, `server`
@@ -1084,6 +1088,10 @@ impl Event {
             Self::BrowserStarted => "browser_started",
             Self::BrowserClosed => "browser_closed",
             Self::BrowserRefused => "browser_refused",
+            Self::BrowserWatched => "browser_watched",
+            Self::BrowserTakenOver => "browser_taken_over",
+            Self::BrowserHandedBack => "browser_handed_back",
+            Self::BrowserUserAsked => "browser_user_asked",
             Self::BrowserDataDeleted => "browser_data_deleted",
             Self::AgentServerStarted => "agent_server_started",
             Self::MemoryNotice => "memory_notice",

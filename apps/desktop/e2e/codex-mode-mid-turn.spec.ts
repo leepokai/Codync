@@ -34,7 +34,7 @@ type Entry = { id: string; kind: string; data: { text?: string; final?: boolean 
 
 useEnglish()
 
-test("Codex's running turn takes Auto review at once and Default once it asks the user, and Auto review picked back stays", async () => {
+test("Codex's running turn takes Auto review at once and Default from the next turn, and Auto review picked back stays", async () => {
   test.skip(process.platform === 'win32', NO_STAND_INS)
   test.setTimeout(120_000)
   const { browser, page } = await attach()

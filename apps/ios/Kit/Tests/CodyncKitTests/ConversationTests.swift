@@ -16,6 +16,12 @@ private func talk(waiting: Int = 0) throws -> Bot {
     return try JSONDecoder().decode(Bot.self, from: Data(json.utf8))
 }
 
+@Test func aFinishedTaskStillPointsToApprovalOnItsReportPageUntilAnswered() throws {
+    let task = try link(#","state":"done","work":true"#)
+    #expect(try ConversationCapsule(task, page: talk(waiting: 1)).attention)
+    #expect(try ConversationCapsule(task, page: talk()).state == "Done")
+}
+
 @Test func aCapsuleSaysHowItsRoundStandsWaitingForTheUserWhereACardThereDoes() throws {
     func capsule(_ state: String, waiting: Int = 0) throws -> ConversationCapsule {
         try ConversationCapsule(link(#","state":"\#(state)""#), page: talk(waiting: waiting))

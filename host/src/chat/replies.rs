@@ -38,10 +38,15 @@ pub fn quote(store: &Store, chat: &str, id: &str, part: Option<&str>) -> Result<
         }
         quote["artifact"] = artifact.into();
     } else if let Some(part) = part.map(str::trim).filter(|p| !p.is_empty()) {
-        quote["text"] = acp::truncate(part, PART_BYTES).into();
+        quote["text"] = part_of(part).into();
         quote["part"] = true.into();
     }
     Ok(quote)
+}
+
+/// The selected words `part`, as long as a quote keeps them.
+pub fn part_of(part: &str) -> String {
+    acp::truncate(part, PART_BYTES)
 }
 
 /// Whether `e` is an artifact card that a message in `chat` may be about though it's in another chat: its bot's

@@ -1,0 +1,68 @@
+/* A bot's own browser: its header, where it is, then the page whole in the room left. */
+.browser-view-bar {
+  padding: 0 var(--space-12);
+}
+
+.browser-view-form {
+  flex: 1;
+  min-width: 0;
+}
+
+.browser-view-address {
+  width: 100%;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 var(--space-12);
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-callout);
+}
+
+.browser-view-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: var(--space-8) var(--space-12) var(--space-12);
+  border-radius: var(--radius-m);
+  overflow: hidden;
+  background: var(--surface);
+  display: grid;
+  place-items: center;
+}
+
+.browser-view-picture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Holds the keyboard for the page; never seen. */
+.browser-view-keys {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  resize: none;
+  pointer-events: none;
+}
+
+.browser-view-question {
+  position: relative;
+  width: min(420px, 90%);
+  box-sizing: border-box;
+  padding: var(--space-16);
+  border-radius: var(--radius-m);
+  background: var(--background);
+  /* A page is often as white as the card. */
+  box-shadow: var(--shadow-xl);
+}
+
+.browser-view-note {
+  padding: 0 var(--space-16) var(--space-12);
+}

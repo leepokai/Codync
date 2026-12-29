@@ -1,4 +1,4 @@
-//! Letters for computers that are away: kept, and sent once they answer again. The same retry
+//! Letters for computers that are away or put them off: kept, and sent once they take them. The same retry
 //! pass opens a connection to each member this computer has none open to.
 
 use super::{HEARD_MAX, Inner, locked, remember};
@@ -10,7 +10,7 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::task::JoinHandle;
 
-/// A letter for a computer that is away waits this long, then goes.
+/// A letter for a computer that is away, or puts it off, waits this long, then goes.
 pub const LETTER_WAITS: Duration = Duration::from_hours(24);
 const MAX_WAITING: usize = 200;
 const RETRY_EVERY: Duration = Duration::from_secs(30);
@@ -24,12 +24,12 @@ pub(super) struct Queued {
     since: Instant,
 }
 
-/// How a letter that waited for a computer that was away went ([`Node::went`](super::Node::went)).
+/// How a letter that waited went ([`Node::went`](super::Node::went)).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Went {
     Taken,
     Refused(String),
-    /// That computer didn't come back within a day, so it never got it.
+    /// That computer didn't take it within a day, so it never got it.
     Expired,
 }
 
@@ -42,7 +42,7 @@ impl Inner {
     pub(super) fn queue(&self, to: EndpointId, envelope: Envelope) -> Result<()> {
         let mut outbox = locked(&self.outbox);
         if outbox.len() >= MAX_WAITING {
-            bail!("too many letters are waiting for computers that are away");
+            bail!("too many letters already wait to go to other computers; try again later");
         }
         outbox.push(Queued { to, envelope, since: Instant::now() });
         Ok(())
@@ -86,19 +86,23 @@ impl Inner {
     }
 
     /// Sends the letters waiting for `id`, oldest first, each kept until it went (a newer one queues behind it);
-    /// called with its [`Inner::lane`] held. Stops at one that can't go yet (that computer is away again, or still
-    /// starting); past one that carries a level, those that carry none still go ([`Inner::waits_before`]).
+    /// called with its [`Inner::lane`] held. Stops when that computer is away again; past one that carries a level, those
+    /// that carry none still go ([`Inner::waits_before`]), and past one it puts off, the answers that end a request,
+    /// which it doesn't count.
     pub(super) async fn drain(self: &Arc<Self>, id: EndpointId) {
         let mut held_wait = false;
+        let mut put_off = HashSet::new();
         loop {
-            let next = locked(&self.outbox)
-                .iter()
-                .find(|q| q.to == id && !(held_wait && q.envelope.level.is_ceiling()))
-                .map(|q| q.envelope.clone());
+            let goes = |e: &Envelope| {
+                !(held_wait && e.level.is_ceiling())
+                    && (put_off.is_empty() || e.ends_request() && !put_off.contains(&e.id))
+            };
+            let next =
+                locked(&self.outbox).iter().find(|q| q.to == id && goes(&q.envelope)).map(|q| q.envelope.clone());
             let Some(envelope) = next else { return };
             let letter = envelope.id.clone();
             let held = envelope.level.is_ceiling();
-            let how = match self.call(id, &Request::deliver(envelope)).await {
+            let how = match self.deliver(id, envelope).await {
                 Ok(Response::Refused { reason }) => {
                     tracing::warn!(id = %letter, reason, "a waiting letter was refused");
                     Went::Refused(reason)
@@ -108,8 +112,12 @@ impl Inner {
                     held_wait = true;
                     continue;
                 }
-                // Still starting there, or away again: it waits for the next answer.
-                Ok(Response::Later { .. }) | Err(_) => return,
+                // Its budget is used up, or it is still starting: it waits for the next answer.
+                Ok(Response::Later { .. }) => {
+                    put_off.insert(letter);
+                    continue;
+                }
+                Err(_) => return,
                 Ok(_) => Went::Taken,
             };
             let mut outbox = locked(&self.outbox);
@@ -120,6 +128,18 @@ impl Inner {
                 remember(&mut locked(&self.went), (letter, how), HEARD_MAX);
             }
         }
+    }
+
+    /// Sends `envelope` to `id` now, and keeps why that computer puts it off ([`Node::puts_off`](super::Node::puts_off)).
+    pub(super) async fn deliver(self: &Arc<Self>, id: EndpointId, envelope: Envelope) -> Result<Response> {
+        let response = self.call(id, &Request::deliver(envelope)).await;
+        match &response {
+            Ok(Response::Later { reason }) => drop(locked(&self.put_off).insert(id, reason.clone())),
+            // Away. One it took says nothing of those that still wait.
+            Err(_) => drop(locked(&self.put_off).remove(&id)),
+            Ok(_) => {}
+        }
+        response
     }
 
     /// Takes letter `id` out of the outbox; false when it isn't there.

@@ -105,6 +105,7 @@ A file a bot shares with `send_file` in its turn goes to the group as a message 
 
 - **Rules for one bot don't count.** A group is no bot of the owner's computer, so only a rule for all of that computer's agents, or for every computer, sets the level of its turns; with none, the network's default does.
 - **With *Reach from anywhere* off on either computer**, or a relay of its own in use, the bots of other computers stay in the group but get no turn, and the group says why at each. Rows and waiting cards stay too; all of it works again once the switch is on. An Allow pressed meanwhile lets nothing in.
+- **After the switch is on again on the group's computer, or Codync was updated there**, new messages can take 5 minutes to come on the others. Older pages and a bot's search ask it at once.
 - **The 60 turns an hour are counted in memory**: a restart of the member's host starts the count again. A turn counts before it starts, so one that then fails to start uses one up.
 - **A bot renamed on its computer keeps its old name in the group** until its computer is asked again: when the group is renamed, or a turn is refused.
 - **Once a bot is taken out, the access rule for its computer no longer holds the owner's bots that read what it said.** Its messages keep the level its computer gave them.

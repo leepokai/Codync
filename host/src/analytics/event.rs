@@ -904,6 +904,9 @@ pub enum Event {
     /// A group another of the user's computers has can be read here, or not any more (`chat::group::across::reading`):
     /// `outcome`.
     GroupRemoteRead,
+    /// The user or a bot here wrote in a group another of the user's computers has (`chat::group::across::writing`):
+    /// `from`, `outcome`.
+    GroupRemotePost,
     /// The user turned the sandbox of a bot's commands here off or back on (`remote_work`): `sandbox`, `allBots`.
     RemoteSandboxChanged,
     /// A `remote` tool call mixed up the two computers (`remote_work::home`): `kind`.
@@ -1378,6 +1381,7 @@ impl Event {
             Self::GroupRemoteMember => "group_remote_member",
             Self::GroupRemoteTurn => "group_remote_turn",
             Self::GroupRemoteRead => "group_remote_read",
+            Self::GroupRemotePost => "group_remote_post",
             Self::RemoteSandboxChanged => "remote_sandbox_changed",
             Self::RemotePathMixed => "remote_path_mixed",
             Self::RemoteCopyHeld => "remote_copy_held",

@@ -221,6 +221,12 @@ export const screens: Record<string, (page: Page) => Promise<void>> = {
     await page.locator('.title-pill').click()
     await expect(page.getByTestId('task-later')).toBeVisible()
   },
+  browser: async (page) => {
+    await rail('threads')(page)
+    await page.locator('[data-thread-row^="Fix the flaky sync test"]').first().click()
+    await page.locator('[data-browser-capsule]').click()
+    await expect(page.getByRole('button', { name: 'Take over', exact: true })).toBeEnabled()
+  },
   'thread-plan': async (page) => {
     await rail('threads')(page)
     await page.locator('[data-thread-row^="Offline sync"]').first().click()

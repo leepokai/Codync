@@ -660,11 +660,11 @@ fn opened_by(hub: &Hub, round: &Round, by: &str) {
 /// The user writes `data` on `page`: the message, in the round it opens or joins, with who answers it ([`panel`]) and
 /// their turns, one of which reads it as the answer to a card of its that waits there. They speak once [`user_wrote`]
 /// says so.
-pub fn user_says(hub: &Hub, page: &BotConfig, data: &Value) -> anyhow::Result<Entry> {
+pub fn user_says(hub: &Hub, page: &BotConfig, data: &Value, elsewhere: Option<&Levels>) -> anyhow::Result<Entry> {
     let mut pages = hub.rounds.locked();
     let asked = panel::Asked::of(hub, page, data)?;
     let (id, round, opened, panel) = hub.change_rounds(|c| {
-        let (mut round, opened) = c.join(&page.id, USER, &Levels::default())?;
+        let (mut round, opened) = c.join(&page.id, USER, elsewhere.unwrap_or(&Levels::default()))?;
         let id = c.add(&Lane::main(&page.id), EntryKind::User, c.max_turn(&page.id)? + 1, data)?;
         let panel = asked.panel(id.clone(), c.last_seq(&page.id)?);
         round.panels.push(panel.clone());
@@ -675,7 +675,12 @@ pub fn user_says(hub: &Hub, page: &BotConfig, data: &Value) -> anyhow::Result<En
     let entry = hub.store.entry(&id).ok_or_else(|| anyhow!("couldn't save the message"))?;
     let waits = !pages.page(&page.id).speaking.is_empty();
     for due in panel::due(&panel) {
-        let answers = cards::typed(hub, (&page.id, round.n), (&due.side, panel.seats.len() > 1), &entry, waits);
+        let beside = panel.seats.len() > 1;
+        let answers = if elsewhere.is_none() {
+            cards::typed(hub, (&page.id, round.n), (&due.side, beside), &entry, waits)
+        } else {
+            None
+        };
         let due = match answers {
             Some(card) => due.reading(card),
             None => due,

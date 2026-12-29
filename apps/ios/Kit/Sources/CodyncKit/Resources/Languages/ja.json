@@ -3601,6 +3601,7 @@
   "This workflow decides its steps when it runs.": "このワークフローは実行時にステップを決定します。",
   "This workflow already has a condition": "このワークフローにはすでに条件があります",
   "Update Codync on this computer to edit this workflow.": "このワークフローを編集するには、このコンピュータの Codync をアップデートしてください。",
+  "Choose a workflow starter that is still available": "ワークフローの起動に使用できるボットを選択してください",
   "Choose a bot for this step": "このステップのボットを選択してください",
   "A run is already in progress": "すでに実行中です",
   "This step repeated too many times": "このステップの繰り返しが多すぎます",

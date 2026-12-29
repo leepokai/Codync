@@ -40,6 +40,13 @@ impl Two {
         let waits = self.desk.store.unsent(row).unwrap();
         waits.iter().map(|e| e.data["text"].as_str().unwrap().to_owned()).collect()
     }
+
+    /// What the desk reported of the messages written there so far, and whose they were.
+    fn reported(&self) -> Vec<String> {
+        let events = self.desk.analytics.take_events().into_iter();
+        let posts = events.filter(|e| e["event"] == "group_remote_post").map(|e| e["properties"].clone());
+        posts.map(|p| format!("{} {}", p["from"].as_str().unwrap(), p["outcome"].as_str().unwrap())).collect()
+    }
 }
 
 #[tokio::test]
@@ -85,6 +92,7 @@ async fn it_is_held_to_what_the_laptops_rules_let_the_desk_do() {
     let refused = two.app("send", json!({"botId": row, "text": "and this"})).await.unwrap_err().to_string();
     assert!(refused.contains("access rules"), "{refused}");
     assert_eq!(two.said("and this").len() + two.waits(&row).len(), 0);
+    assert_eq!(two.reported(), ["user delivered", "user refused"]);
     two.ends().await;
 }
 
@@ -123,6 +131,7 @@ async fn while_the_laptop_is_away_it_waits_on_the_desk_and_can_be_taken_back() {
     let shown = two.app("history", json!({"botId": row})).await.unwrap();
     assert_eq!(shown["entries"].as_array().unwrap().len(), 1);
     assert!(crate::chat::messages::left_queued(&two.desk).is_empty());
+    assert_eq!(two.reported(), ["user queued", "user queued", "user queued", "user deleted"]);
     two.ends().await;
 }
 

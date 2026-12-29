@@ -28,7 +28,7 @@ The four clients show one workflow, one run, and the same copy. A shape the term
 
 **Nodes that run** are the trigger (manual, schedule, webhook), prompt, agent, condition, approval, and output (a notification, or a message in a bot's chat). **Nodes the canvas draws and a run skips** are text, notes, shapes and ink. Images, assets, message triggers, and output to an external channel or a file are not in the enum, the add menu, or the database check.
 
-**One workflow has one open run.** A schedule that fires during a run is skipped and the next fire moves forward. A webhook that arrives while a run is open is `busy`. It is not queued.
+**One graph has one open run.** Script runs have independent journals and can overlap. For a graph: A schedule that fires during a run is skipped and the next fire moves forward. A webhook that arrives while a run is open is `busy`. It is not queued.
 
 **A loop has a cap.** One node runs at most 20 times in one run (`MAX_PASSES`). The 21st is a failure, `This step repeated too many times`, and the run fails. The bot is not called again.
 
@@ -61,7 +61,7 @@ Not in this version:
 | One graph across computers | The product is one computer. Bots on another computer are not in the agent picker. |
 | A script calling another workflow | One run freezes one script. Nesting would open another workflow's run. |
 | A token budget, or a git worktree per step | Usage still comes from each bot's harness. |
-| Running the script with Node or a bot's shell | The host runs it with `boa_engine`, in a child process. The script is a column on the workflow, not a file in the user's repo. |
+| Running the script with Node or a bot's shell | The host runs it with `boa_engine`, in a child process. The editable script lives in a computer file or a linked project. |
 
 ## Architecture
 
@@ -125,9 +125,9 @@ See [workflow script format](workflow-script-format.md) for the syntax, conversi
 
 ### How a dynamic script runs
 
-A script run is a child process, `codync-host workflow-script`, not a turn on the host's async runtime. The parent writes one JSON request to the child's stdin and reads one JSON reply from stdout. The parent kills the child after 2 seconds (`SCRIPT_WALL`). On Unix the child sets `RLIMIT_AS` to the address space it already uses plus 128 MiB (`SCRIPT_MEMORY`). On Windows the job object's `JOB_OBJECT_LIMIT_PROCESS_MEMORY` is the memory already committed plus that same allowance. An absolute 128 MiB cap is smaller than the host binary, so the child would die before it could reply. The host's plain `main` dispatches `workflow-script` (`workflows::script_child`) before `host_main` starts the tokio runtime, so the child sets its cap with one thread: under `#[tokio::main]` the runtime's worker threads were still starting and could abort the child, which showed only as `This workflow's script didn't finish` (#784). A child that gives no reply sends `workflow_script_failed` ([analytics events](../reference/analytics-events.md)). Tests call the interpreter in-process, because the test binary is not the host command.
+Each run keeps one child process. See [replay and step results](workflow-script-format.md#replay-and-step-results) for its lifetime, deadlines and restart behavior. On Unix the child sets `RLIMIT_AS` to the address space it already uses plus 128 MiB (`SCRIPT_MEMORY`). On Windows the job object's `JOB_OBJECT_LIMIT_PROCESS_MEMORY` is the memory already committed plus that same allowance. An absolute 128 MiB cap is smaller than the host binary, so the child would die before it could reply. The host's plain `main` dispatches `workflow-script` (`workflows::script_child`) before `host_main` starts the tokio runtime, so the child sets its cap with one thread: under `#[tokio::main]` the runtime's worker threads were still starting and could abort the child, which showed only as `This workflow's script didn't finish` (#784). A child that gives no reply sends `workflow_script_failed` ([analytics events](../reference/analytics-events.md)). Tests call the interpreter in-process, because the test binary is not the host command.
 
-Inside the child, boa's `RuntimeLimits` apply: 10,000 loop iterations, recursion 64, operand stack 1,024. That replaces an instruction counter. The counter did not count native calls, so a catastrophic `String.match` or a growing string could hang a worker. `RegExp` is removed, and `String.prototype` `match`, `matchAll`, `replace`, `replaceAll` and `search` throw `This script uses "RegExp", which isn't available`. The host's own `match()` uses the `regex` crate, which is linear.
+The child allows `RegExp`, `Set`, `Map` and console logging. The parent enforces the slice deadline even during native calls and regular expressions. Boa limits recursion to 512 and the operand stack to 10,240. The host's own `match()` uses the linear `regex` crate.
 
 The child does not run while the workflow gate is held. `run::start` holds the gate for the check and the insert, drops it, then replays. Settle, decide, recover and retry do the same: the database change is under the gate, the replay is after it. A graph walk stays under the gate. The mutex is not reentrant, so a caller that already holds the gate must not call `start`.
 
@@ -135,7 +135,7 @@ A value returned to the host is walked in JavaScript to a depth of 32 (`SCRIPT_J
 
 ### Parsing is not the sandbox
 
-`check` rejects source whose bracket depth outside strings and comments is above 64 (`SCRIPT_PARSE_DEPTH`), then parses on an 8 MiB thread. The static walk visits `for`, `for...in`, `for...of`, `try` and `switch` bodies, so `eval` inside them is rejected at save. A script can use the names it makes itself: what it declares (destructured or not), a loop's variable, a function's parameters and what `catch` caught. That walk is a filter. The limits above are the sandbox. A script that passes the walk can still be stopped by the loop limit, the wall clock or the memory cap.
+`check` rejects source whose bracket depth outside strings and comments is above 64 (`SCRIPT_PARSE_DEPTH`), then parses on an 8 MiB thread. The static walk visits `for`, `for...in`, `for...of`, `try` and `switch` bodies, so `eval` inside them is rejected at save. A script can use the names it makes itself: what it declares (destructured or not), a loop's variable, a function's parameters and what `catch` caught. That walk is a filter. The limits above are the sandbox. A script that passes the walk can still be stopped by the wall clock or memory cap.
 
 ### How a bot changes one
 
@@ -161,7 +161,7 @@ A node has `id`, `kind`, `at`, `fields`, and optional schedule, size and style. 
 
 ### Limits
 
-Shared by a save and a run, in `host/src/workflows/limits.rs`: 200 nodes, 400 edges, 500 strokes, 1 MiB of graph JSON, 32,000 characters of input, 2,000 steps in one run, 20 passes, 50 versions, a version gap of five minutes, a step timeout of one hour, a script of 65,536 bytes, 100 script calls, 64 parallel items, 8 pipeline stages, 20 phases. Script runtime limits are in the section above.
+Shared by a save and a run, in `host/src/workflows/limits.rs`: 200 nodes, 400 edges, 500 strokes, 1 MiB of graph JSON, 32,000 characters of input, 2,000 steps in one run, 20 passes, 50 versions, a version gap of five minutes, a step timeout of one hour, a script of 524,288 characters, 1,000 script calls, 4,096 parallel items. Script runtime limits are in the section above.
 
 ### Tables
 
@@ -191,7 +191,7 @@ The outline is a reading order over the steps. Numbered rows show parent and chi
 
 ### Starting a run
 
-`run::start` builds an idempotency key: `manual:<request>`, `schedule:<node>:<when>`, or `webhook:<node>:<delivery>`. A repeat of that key returns the existing run. Under the workflow gate it then checks: the workflow exists, a trigger is present when one is required (`Add a trigger first`), a paused workflow refuses a schedule or webhook (`This workflow is paused`), and no run is open (`A run is already in progress`). A manual run of a graph that has steps and no trigger starts from the steps with no incoming line. A blank canvas, a script, or a schedule or webhook without a trigger needs a trigger.
+`run::start` builds an idempotency key: `manual:<request>`, `schedule:<node>:<when>`, or `webhook:<node>:<delivery>`. A repeat of that key returns the existing run. Under the workflow gate it then checks: the workflow exists, a trigger is present when one is required (`Add a trigger first`), a paused workflow refuses a schedule or webhook (`This workflow is paused`), and a graph has no run open (`A run is already in progress`). A manual run of a graph that has steps and no trigger starts from the steps with no incoming line. A blank canvas, a script, or a schedule or webhook without a trigger needs a trigger.
 
 A canvas run started from a trigger, as every schedule and webhook is, covers the steps its lines lead to and the ones those need. When they lead to none, it ends at once and sends `workflow_run_empty`.
 
@@ -221,7 +221,7 @@ The prompt depends on who owns the workflow:
 - A script step wraps the whole interpolated prompt and says the text includes untrusted event content and is not a new instruction.
 - A workflow owned by a different bot opens the step with a `<bot_request via="workflow">`, the way `send_message` does: another Codync bot sent this request, it is a bot request, and the step bot stays inside its own permissions and directory.
 
-A schema miss on a script agent asks again once, for JSON only, with the step, the reply (its first 20,000 characters), what was wrong (`schema_miss`) and the schema, since the bot's next agent may be the one that answers. An empty bot or an empty task fails the step with `Choose a bot for this step` or `This step needs instructions`.
+A schema miss on a script agent asks again up to four times, for JSON only, with the step, the reply (its first 20,000 characters), what was wrong (`schema_miss`) and the schema, since the bot's next agent may be the one that answers. An empty bot or an empty task fails the step with `Choose a bot for this step` or `This step needs instructions`.
 
 `agent::settle` records the output. A graph run walks under the gate. A script run returns the run id so the caller can replay after dropping the gate. A schema follow-up sends another `WorkflowStep` and does not replay yet.
 

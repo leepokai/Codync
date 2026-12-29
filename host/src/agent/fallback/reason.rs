@@ -27,6 +27,8 @@ pub enum Reason {
     NotStarting,
     /// The agent doesn't have the step's model.
     ModelMissing,
+    /// The step's model is known but the agent refused its configuration.
+    OptionRefused,
     /// A fallback step lacks the mode the bot works in and any no freer than it, or won't switch to it.
     ModeMissing,
 }
@@ -42,6 +44,7 @@ impl Reason {
             | Self::ProviderAuth
             | Self::NotStarting
             | Self::ModelMissing
+            | Self::OptionRefused
             | Self::ModeMissing => false,
         }
     }
@@ -56,6 +59,7 @@ impl Reason {
             | Self::RateLimited
             | Self::ProviderAuth
             | Self::ModelMissing
+            | Self::OptionRefused
             | Self::ModeMissing => false,
         }
     }
@@ -71,6 +75,7 @@ impl Reason {
             | Self::ProviderAuth
             | Self::NotStarting
             | Self::ModelMissing
+            | Self::OptionRefused
             | Self::ModeMissing => false,
         }
     }
@@ -85,6 +90,7 @@ impl Reason {
             Self::SignedOut => "Signed out",
             Self::ProviderAuth => "Provider refused",
             Self::NotStarting => "Couldn't start",
+            Self::OptionRefused => "Model option unavailable",
             Self::ModelMissing => "Model unavailable",
             Self::ModeMissing => "Mode unavailable",
         }
@@ -100,6 +106,7 @@ impl Reason {
             Self::SignedOut => "is signed out",
             Self::ProviderAuth => "was refused by its model's provider",
             Self::NotStarting => "couldn't start",
+            Self::OptionRefused => "refused a model option",
             Self::ModelMissing => "doesn't have this bot's model",
             Self::ModeMissing => "doesn't have this bot's mode",
         }
@@ -156,9 +163,8 @@ pub fn of(error: &anyhow::Error) -> Option<Reason> {
         return Some(Reason::NotStarting);
     }
     for cause in error.chain() {
-        // A refused option of the step's model, like a refused model: another agent may take it.
         if let Some(f) = cause.downcast_ref::<crate::agent::bot::StartFailure>() {
-            return (f.kind == crate::agent::bot::StartKind::OptionRefused).then_some(Reason::ModelMissing);
+            return (f.kind == crate::agent::bot::StartKind::OptionRefused).then_some(Reason::OptionRefused);
         }
         if let Some(f) = cause.downcast_ref::<Failure>() {
             return match f.kind {

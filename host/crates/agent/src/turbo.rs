@@ -35,7 +35,9 @@ pub fn append_to(catalog: &mut Value) {
 
 /// Whether a bot of agent `backend` in `mode` wants Turbo: Antigravity in the mode that never asks.
 pub fn is_mode(backend: &str, mode: Option<&str>) -> bool {
-    backend == BACKEND && mode == Some(BYPASS)
+    // Only native, unrestricted ids carry across to this launch flag. Codync's approveAll
+    // answers the agent's requests but must not change its sandbox or launch arguments.
+    backend == BACKEND && matches!(mode, Some(BYPASS | "agent-full-access" | "fullAccess" | "yolo" | "bypass"))
 }
 
 #[cfg(test)]

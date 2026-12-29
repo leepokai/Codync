@@ -218,10 +218,19 @@ impl Draw<'_> {
 
     fn drawable_options(&self, options: &Expression) -> bool {
         let Expression::ObjectLiteral(options) = options else { return false };
-        options.properties().iter().all(|property| {
-            let PropertyDefinition::Property(key, _) = property else { return false };
-            matches!(key_text(key, self.interner), Some("bot" | "label" | "required"))
-        })
+        // Graph steps always fail the run. An optional agent must stay in JavaScript.
+        let mut required = false;
+        for property in options.properties() {
+            let PropertyDefinition::Property(key, value) = property else { return false };
+            match key_text(key, self.interner) {
+                Some("bot" | "label") => {}
+                Some("required") => {
+                    required = super::parse::literal_json(value, self.interner) == Some(Value::Bool(true));
+                }
+                _ => return false,
+            }
+        }
+        required
     }
 
     fn output(&self, block: &Block, options: &Expression) -> Option<(Map<String, Value>, Vec<Text>)> {

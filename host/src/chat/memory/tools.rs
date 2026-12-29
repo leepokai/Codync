@@ -2,7 +2,7 @@
 //! search over them, and search over its chat history.
 
 use super::dates::ymd;
-use crate::chat::group::{self, chats};
+use crate::chat::group::{self, across::reading, chats};
 use crate::chat::team::conclusion::outward;
 use crate::chat::team::{Hold, conversation};
 use crate::hub::Hub;
@@ -259,6 +259,12 @@ impl Place {
         }
     }
 
+    /// The group it is, where another computer has what was said there.
+    fn elsewhere(&self) -> Option<&BotConfig> {
+        let Self::Shared { pages, .. } = self else { return None };
+        pages.iter().find(|page| page.owned_by.is_some())
+    }
+
     fn chats(&self) -> Vec<String> {
         match self {
             Self::Own(chats) => chats.clone(),
@@ -290,6 +296,11 @@ async fn search_history(hub: &Arc<Hub>, actor: &BotConfig, args: &Value) -> Resu
     let limit = usize::try_from(args["limit"].as_u64().unwrap_or(SEARCH_DEFAULT).clamp(1, SEARCH_MAX))?;
     let hub = hub.clone();
     let place = Place::of(&hub, actor, args["where"].as_str().map(str::trim))?;
+    if let Some(group) = place.elsewhere() {
+        let mut rows = reading::search(&hub, group, &terms, from.as_deref(), limit + 1).await?;
+        let next = if rows.len() > limit { rows.pop().map(|e| e.id) } else { None };
+        return Ok(found(&hub, &place, &rows, !terms.is_empty(), next.as_deref()));
+    }
     let chats = place.chats();
     let searches = !terms.is_empty();
     let read = hub.clone();
@@ -311,9 +322,14 @@ async fn search_history(hub: &Arc<Hub>, actor: &BotConfig, args: &Value) -> Resu
         Ok((rows, next))
     })
     .await??;
+    Ok(found(&read, &place, &rows, searches, next.as_deref()))
+}
+
+/// What `rows` say, as the caller reads them in `place`. `next`: the page before starts there.
+fn found(hub: &Hub, place: &Place, rows: &[Entry], searches: bool, next: Option<&str>) -> Value {
     let results: Vec<Value> = rows
         .iter()
-        .filter_map(|e| place.reads(&read, e).map(|(from, text)| (e, from, text)))
+        .filter_map(|e| place.reads(hub, e).map(|(from, text)| (e, from, text)))
         // That words were found in a message it can't read would say what is in there.
         .filter(|(_, _, text)| !searches || text != group::WITHHELD)
         .map(|(e, from, text)| {
@@ -322,7 +338,7 @@ async fn search_history(hub: &Arc<Hub>, actor: &BotConfig, args: &Value) -> Resu
             })
         })
         .collect();
-    Ok(json!({"results": results, "next": next}))
+    json!({"results": results, "next": next})
 }
 
 #[cfg(test)]

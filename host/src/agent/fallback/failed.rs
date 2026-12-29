@@ -82,7 +82,7 @@ impl Failing<'_> {
     /// login.
     fn model_scoped(&self, reason: Reason, now: i64, passed: impl Fn(&str) -> bool) -> bool {
         match reason {
-            Reason::ModelMissing | Reason::ProviderAuth => return true,
+            Reason::ModelMissing | Reason::OptionRefused | Reason::ProviderAuth => return true,
             Reason::UsageLimit | Reason::RateLimited | Reason::Overloaded => {}
             Reason::OutOfCredits | Reason::SignedOut | Reason::NotStarting | Reason::ModeMissing => return false,
         }

@@ -1,8 +1,9 @@
 //! A group with bots of several of the user's computers (docs/plans/remote-computers-and-groups/groups.md). The computer
 //! it was made on owns it: it has the transcript and says whose turn it is. Here is the side of a computer whose bots
-//! take part: which it let in ([`joining`]), the turns the owner gives them ([`turns`]), and what is said there, which it
-//! reads from the owner ([`reading`]). The owner's is in [`members`], in what it tells the others ([`telling`]), and in its
-//! rounds, which give turns to bots here and elsewhere alike (`chat::rounds::away`).
+//! take part: which it let in ([`joining`]), the turns the owner gives them ([`turns`]), what is said there, which it
+//! reads from the owner ([`reading`]), and what is written there from here ([`writing`]). The owner's is in
+//! [`members`], in what it tells the others ([`telling`]) and takes from them ([`posting`]), and in its rounds, which
+//! give turns to bots here and elsewhere alike (`chat::rounds::away`).
 //!
 //! A group's row here (`BotConfig::owned_by`) names the owner and the bots it was let have, and is itself that
 //! permission. Every call is checked against it, and that it comes from one of the user's own computers, by the key the
@@ -10,12 +11,14 @@
 
 mod joining;
 pub mod members;
+mod posting;
 mod prompt;
 pub mod reading;
 mod telling;
 #[cfg(test)]
 mod tests;
 mod turns;
+pub mod writing;
 
 use crate::hub::Hub;
 use crate::network::calls::{self, Ask, Incoming};
@@ -30,7 +33,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 pub use joining::join;
-pub use turns::{Served, Turns};
+pub use turns::{Served, Turns, ended};
 
 /// What the owner of a group asks a computer whose bot takes part, and that one the owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +54,10 @@ pub enum Op {
     History,
     /// The user read it.
     Seen,
+    /// A message of the user's or a bot's there.
+    Post,
+    /// The user stopped the group there, reacted to a message, or took a bot out of it.
+    Act,
 }
 
 impl Op {
@@ -64,6 +71,8 @@ impl Op {
             Self::Follow => "group_follow",
             Self::History => "group_history",
             Self::Seen => "group_seen",
+            Self::Post => "group_post",
+            Self::Act => "group_act",
         }
     }
 }
@@ -135,6 +144,8 @@ async fn answer(hub: &Arc<Hub>, op: Op, caller: &Caller, args: &Value) -> Result
         Op::Follow => telling::follow(hub, caller, args).await,
         Op::History => telling::history(hub, caller, args),
         Op::Seen => telling::seen(hub, caller, args),
+        Op::Post => posting::post(hub, caller, args),
+        Op::Act => posting::act(hub, caller, args),
     }
 }
 
@@ -261,10 +272,10 @@ pub fn keep(changed: &mut BotConfig, before: &BotConfig) {
     changed.remote_members = Vec::new();
 }
 
-/// Refused for a group another computer owns: nothing said there is kept here.
+/// Refused for a group another computer owns: what is said there is kept there.
 pub fn check_here(cfg: &BotConfig) -> Result<()> {
     match &cfg.owned_by {
-        Some(owner) => Err(anyhow!("a group of {} takes no message here", owner.computer)),
+        Some(owner) => Err(anyhow!("that works on {}, which has this group", owner.computer)),
         None => Ok(()),
     }
 }

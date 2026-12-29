@@ -51,21 +51,26 @@ pub(super) fn resolve(db: &Store, id: &str, cfg: &BotConfig, file: &str, src: &s
     } else {
         crate::agent::workspace::default_project(cfg)
     };
-    let refs = store::list(db)?;
+    let rows = store::list(db)?;
+    let refs = rows
+        .iter()
+        .map(|row| {
+            let key = row["id"].as_str().context("missing workflow id")?;
+            Ok((key, row["title"].as_str(), worker::file(db, key)?))
+        })
+        .collect::<Result<Vec<_>>>()?;
     let parent = store::owner(db, id)?;
     let mut size = src.len();
     for call in nested {
         let path = call.contains('/');
         let mut local = Vec::new();
         let mut matching = Vec::new();
-        for row in &refs {
-            let key = row["id"].as_str().context("missing workflow id")?;
-            let title = row["title"].as_str() == Some(&call);
-            let source = worker::file(db, key)?;
-            let location = Path::new(&source);
+        for &(key, name, ref source) in &refs {
+            let title = name == Some(call.as_str());
+            let location = Path::new(source);
             if !location.is_absolute() {
                 if !path && title {
-                    local.push((key, source))
+                    local.push((key, source));
                 }
                 continue;
             }
@@ -111,7 +116,7 @@ pub(super) fn resolve(db: &Store, id: &str, cfg: &BotConfig, file: &str, src: &s
                 id: (*key).to_owned(),
                 branch: branch(source)?,
                 revision: summary["revision"].as_i64().context("missing revision")?,
-                file: source.clone(),
+                file: (*source).clone(),
                 script: body.to_owned(),
             },
         );

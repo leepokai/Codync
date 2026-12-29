@@ -511,7 +511,7 @@ fn a_project_source_never_moves_or_changes_and_edits_require_another_review() {
     fs::write(&file, first).unwrap();
     let rows = super::project::list(&db).unwrap();
     assert_eq!(rows["files"][0]["file"], "verify.js");
-    assert!(store::list(&db).unwrap().is_empty());
+    assert_eq!(store::list(&db).unwrap(), Vec::<serde_json::Value>::new());
     let preview = super::project::review(&db, &root, "verify.js", None).unwrap();
     let digest = preview["digest"].as_str().unwrap();
     fs::write(&file, &next).unwrap();
@@ -520,7 +520,7 @@ fn a_project_source_never_moves_or_changes_and_edits_require_another_review() {
     let approved = super::project::review(&db, &root, "verify.js", Some(digest)).unwrap();
     let id = approved["id"].as_str().unwrap();
     assert!(super::project::review(&db, &root, "verify.js", Some(digest)).is_err());
-    assert!(store::list_owned(&db, "dev").unwrap().is_empty());
+    assert_eq!(store::list_owned(&db, "dev").unwrap(), Vec::<serde_json::Value>::new());
     assert!(super::location::transfer(&db, id, 1, None).is_err());
     assert!(super::location::transfer(&db, id, 1, Some(&root)).is_err());
     assert!(store::save_script(&db, id, 1, Some(&next), None).is_err());

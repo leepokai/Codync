@@ -38,6 +38,12 @@ fn open(tx: &Transaction<'_>, root: &str) -> Result<Dir> {
     Ok(crate::opened::inside(root, Path::new(DIR), false)?)
 }
 
+fn layout(tx: &Transaction<'_>, id: &str) -> Result<super::Graph> {
+    let raw: String =
+        tx.query_row("SELECT layout FROM workflow_references WHERE workflow_id=?1", [id], |r| r.get(0))?;
+    Ok(serde_json::from_str(&raw)?)
+}
+
 impl Project {
     pub(super) fn location(&self) -> Value {
         let root = Path::new(&self.root);
@@ -52,9 +58,7 @@ impl Project {
     pub(super) fn read(&self, tx: &Transaction<'_>, id: &str) -> Result<Definition> {
         let digest = approved(tx, id)?.context("review this project's workflow first")?;
         let data = verify(&self.folder(tx)?, &self.file, &digest)?;
-        let raw: String =
-            tx.query_row("SELECT layout FROM workflow_references WHERE workflow_id=?1", [id], |r| r.get(0))?;
-        Ok(Definition { script: String::from_utf8(data)?, graph: serde_json::from_str(&raw)?, source: "script".into() })
+        Ok(Definition { script: String::from_utf8(data)?, graph: layout(tx, id)?, source: "script".into() })
     }
 
     pub(super) fn save(&self, tx: &Transaction<'_>, id: &str, def: &Definition) -> Result<()> {
@@ -71,9 +75,7 @@ impl Project {
 
     pub(super) fn candidate(&self, tx: &Transaction<'_>, id: &str) -> Result<(String, super::Graph, String)> {
         let data = bytes(&self.folder(tx)?, &self.file)?;
-        let raw: String =
-            tx.query_row("SELECT layout FROM workflow_references WHERE workflow_id=?1", [id], |r| r.get(0))?;
-        Ok((digest_of(&data), serde_json::from_str(&raw)?, String::from_utf8(data)?))
+        Ok((digest_of(&data), layout(tx, id)?, String::from_utf8(data)?))
     }
 }
 
@@ -94,21 +96,19 @@ pub(crate) fn list(db: &Store) -> Result<Value> {
                 continue;
             }
         };
+        let ids = db.with_immediate(|tx| {
+            let mut query = tx.prepare("SELECT file,workflow_id FROM workflow_references WHERE root=?1")?;
+            Ok(query
+                .query_map([root], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+                .collect::<rusqlite::Result<std::collections::HashMap<_, _>>>()?)
+        })?;
         for entry in dir.entries()? {
             let entry = entry?;
             let Some(file) = entry.file_name().to_str().filter(|s| valid(s)).map(str::to_owned) else { continue };
             if !entry.file_type()?.is_file() {
                 continue;
             }
-            let id: Option<String> = db.with_immediate(|tx| {
-                Ok(tx
-                    .query_row(
-                        "SELECT workflow_id FROM workflow_references WHERE root=?1 AND file=?2",
-                        params![root, file],
-                        |r| r.get(0),
-                    )
-                    .optional()?)
-            })?;
+            let id = ids.get(&file);
             rows.push(json!({"root":root,"file":file,"workflowId":id}));
             ensure!(rows.len() <= 1024, "too many project workflows");
         }

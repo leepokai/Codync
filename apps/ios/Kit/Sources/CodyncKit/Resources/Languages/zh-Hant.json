@@ -1494,6 +1494,7 @@
   "This run was deleted": "這次執行已刪除",
   "This step can't run on its own": "這個步驟不能單獨執行",
   "This step was deleted": "這個步驟已刪除",
+  "Start a new run to retry an optional step": "要重試選填步驟，請重新執行整個工作流程",
   "This step is still running": "這個步驟還在執行",
   "This script is too long": "這段腳本太長",
   "This script is nested too deeply": "這段腳本的巢狀太深",

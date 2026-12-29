@@ -765,11 +765,6 @@ first reply. A routine fires while it sleeps. The same computer reaches Android 
    plain X server (`ximagesrc` + XTest), and every cloud computer gets a desktop of its own, Xvfb `:20` with Xfce run
    as `codync-agent` ([remote screen](../features/remote-screen.md#cloud-computers)), never the provider's.
 3. Check each agent's sign-in on a headless machine (Codex: device-code login).
-4. **The provider's desktop is open to every local user** (checked on InstaBox 2026-11-12): once something starts
-   InstaBox's desktop (its dashboard's **Computer** tab, `desktop.start`), it is Xvnc `:1` with no X authorization
-   and VNC on `127.0.0.1:5901` with `-SecurityTypes None`, running as `user`, which has passwordless sudo. Any local
-   process, `codync-agent`'s included, can drive it and so reach root. Codync never starts it or picks it (the screen
-   helper uses only `$DISPLAY`, the computer-use driver `$DISPLAY` or a display its own user runs), and agents can't start it
-   (it needs the InstaBox key). Boat's Xorg `:0` is unchecked. To close it: have the setup deny `codync-agent` that
-   display and port (an `xhost` list kept by the provider user at each start, an nftables owner rule for the port),
-   or stop the provider's desktop where nothing of the provider needs it.
+4. ~~Keep the provider's desktop for its own user~~: done 2026-12-29 for InstaBox's and boxd's (#1771), by the
+   first-boot setup ([how](../features/remote-screen/cloud-computers.md#the-providers-own-desktop)). Left: a run on a real
+   InstaBox and boxd machine, and a check of Boat's Xorg `:0`.

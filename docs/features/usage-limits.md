@@ -75,8 +75,8 @@ slowing down, pausing, refusing. The design rule for every brake (#617):
   acts; `bot_updated` (or `setting_changed`) reports the switch and the number when the user changes them.
 
 A new brake follows this in the same change (host field, every client's section, the user manual, this list). A limit
-that protects the protocol or the computer rather than the user's usage (a message size, the network's hop count, a
-queue a peer could flood) isn't a brake: it stays a constant, documented where it lives (see
+that protects the protocol or the computer rather than the user's usage (a message size, a queue a peer could
+flood) isn't a brake: it stays a constant, documented where it lives (see
 [Not brakes](#not-brakes)).
 
 ### The Limits section

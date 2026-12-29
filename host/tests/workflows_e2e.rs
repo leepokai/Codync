@@ -462,6 +462,9 @@ return answer === null ? "no answer" : "unexpected";"#;
     assert_eq!(done["run"]["output"], "no answer", "{done}");
     assert_eq!(done["run"]["steps"][0]["status"], "failed");
     assert_eq!(done["run"]["steps"][0]["error"], "The agent declined to continue.");
+    let error = host.refused("retryWorkflowStep", json!({"stepId":done["run"]["steps"][0]["id"]})).await;
+    assert!(error.contains("optional step"), "{error}");
+    assert_eq!(wait_done(&host, run["run"]["id"].as_str().unwrap()).await["run"]["output"], "no answer");
 }
 
 #[tokio::test]
@@ -667,6 +670,40 @@ return await agent("Read", { bot:"BOT" });"#;
     host.call("stopWorkflowRun", json!({"runId":runs[0]})).await;
     let done = wait_done(&host, &runs[1]).await;
     assert_eq!(done["run"]["output"], "next answered", "{done}");
+}
+
+#[tokio::test]
+async fn a_timer_callback_failure_never_marks_a_waiting_script_done() {
+    let host = common::host::Host::start().await;
+    for (name, callback) in [
+        ("Throws", "() => { throw new Error('timer failed') }"),
+        ("Rejects", "async () => { await Promise.resolve(); throw new Error('timer failed') }"),
+    ] {
+        let script = format!(
+            "export const meta = {{name:'{name}'}}\nawait new Promise(resolve => setTimeout({callback}, 1)); return 'wrong';"
+        );
+        let created = host.call("createWorkflow", json!({"title":name,"script":script})).await;
+        let run = host.call("startWorkflowRun", json!({"id":created["workflow"]["id"],"requestId":name})).await;
+        let result = wait_status(&host, run["run"]["id"].as_str().unwrap(), "failed").await;
+        assert_eq!(result["run"]["error"], "Error: timer failed", "{result}");
+    }
+}
+
+#[tokio::test]
+async fn returning_does_not_wait_for_an_unused_timer() {
+    let host = common::host::Host::start().await;
+    let script = "export const meta = {name:'Early'}\nsetTimeout(() => log('late'), 60000); return 'now';";
+    let created = host.call("createWorkflow", json!({"title":"Early","script":script})).await;
+    let run = host.call("startWorkflowRun", json!({"id":created["workflow"]["id"],"requestId":"early"})).await;
+    assert_eq!(run["run"]["status"], "done", "{run}");
+    assert_eq!(run["run"]["output"], "now");
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
+    assert_eq!(
+        db.query_row("SELECT status FROM workflow_timers WHERE run_id=?1", [run["run"]["id"].as_str().unwrap()], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "skipped"
+    );
 }
 
 #[tokio::test]

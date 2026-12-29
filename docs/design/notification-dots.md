@@ -78,7 +78,7 @@ draw what the host says. A card is in one of three states: **waiting**, **answer
 
 | Card | Does the agent stop? | Answered by | No longer valid when |
 |---|---|---|---|
-| Choice (`request_decision`) | No: it asks and goes on, or ends its turn | A press, or any message the user writes where it waits (a number, an option or their own words); in a bot's chat a thread's card takes a press only, or a message written in the thread | The bot asks again, Stop, a `/command`, its thread's task ends, a host restart |
+| Choice (`request_decision`, or the browser's `ask_user`) | No: it asks and goes on, or ends its turn | A press (for `ask_user` also handing the browser back), or any message the user writes where it waits (a number, an option or their own words); in a bot's chat a thread's card takes a press only, or a message written in the thread | The bot asks again, Stop, a `/command`, its thread's task ends or is cut off by a host restart (otherwise a restart keeps it) |
 | The agent's own question | Yes | A press, or a typed option or number (own words too when the agent takes them) | Any other message, its turn ends, the agent cancels it, a host restart |
 | Approval (a tool, Manage the team, a dev server, a workflow) | Yes | A press only; typing doesn't answer it | Its turn ends, Stop, a host restart; Codync's own also after 270 s unanswered |
 | Plan start | No: the plan thread's turn ended | A press, the option typed, or `/start` | Any other message (the user wants changes), a new plan version, the plan is stopped, a host restart (the agent may ask again) |

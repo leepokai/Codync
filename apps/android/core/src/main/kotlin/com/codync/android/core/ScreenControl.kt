@@ -48,11 +48,10 @@ class ScreenControl(private val send: (JsonObject) -> Unit) {
 
     // MARK: state from the view
 
-    fun setDisplay(d: ScreenDisplay) {
-        val size = ScreenSize(d.width, d.height)
+    fun setDisplay(size: ScreenSize) {
         if (size == viewport.display) return
         viewport = ScreenViewport(size, viewport.view)
-        cursor = ScreenPoint(d.width / 2, d.height / 2)
+        cursor = ScreenPoint(size.width / 2, size.height / 2)
         streamRegion = null
         onChanged(true)
     }
@@ -77,8 +76,8 @@ class ScreenControl(private val send: (JsonObject) -> Unit) {
 
     // MARK: gestures
 
-    /** One finger moved by `delta` at `speed` view points a second. */
-    fun onePan(delta: ScreenPoint, speed: Double) {
+    /** One finger moved by `delta` to `at`, at `speed` view points a second. */
+    fun onePan(delta: ScreenPoint, speed: Double, at: ScreenPoint) {
         if (!interactive) return pan(delta)
         when (mode) {
             TouchMode.Trackpad -> {
@@ -87,7 +86,8 @@ class ScreenControl(private val send: (JsonObject) -> Unit) {
                 moveCursor(ScreenPoint(delta.x * accel / viewport.scale, delta.y * accel / viewport.scale))
             }
             TouchMode.Direct -> if (zoomed) pan(delta)
-                else send(scroll(cursor, -delta.x, -delta.y))
+                // Where the finger is: a page has more than one thing to scroll.
+                else send(scroll(point(at), -delta.x, -delta.y))
         }
     }
 

@@ -15,6 +15,10 @@ background jobs use the one-shot launcher. A running turn finishes, then the nex
 with a warm cache. Previously shared messages remain in context. Codync tools, selected connectors and servers
 passed from a linked project are separate. Test hosts still suppress the user's servers by default.
 
+A private workflow step inherits its starter's choice. Changing the choice invalidates that binding and ends
+active private steps. Existing bindings keep their fingerprint while the default stays on. Named steps use
+their own bot's settings.
+
 The switch requests a smaller tool set. It cannot guarantee isolation or a token saving. A server outside the
 files the host reads may remain. Codex turns off plugins as a whole. Agents without a supported override may
 ignore the preference. Per-server selection would need stable identities by agent, login and source and a way

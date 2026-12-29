@@ -75,7 +75,7 @@ A fake phone (`test/e2e/phone.ts`) walks: no computer without a key → the user
 create → first boot → self-claim → access without a code → chat → idle
 sleep → a mailbox message wakes it → an app that needs a newer host updates it first → the owner updates it to the
 latest release from the phone → delete. Results so far:
-[Boat trial log](../plans/codync-cloud-providers.md).
+[Boat trial log](../archive/codync-cloud-providers/boat-trial.md).
 
 ### InstaBox
 

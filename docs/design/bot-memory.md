@@ -581,7 +581,7 @@ sessions in the terminal. The switch sits on the memory screen with an info butt
 remember things twice, the two memories can disagree, and forgetting something in Codync doesn't reach Claude
 Code's notes. Codync then shows the folder's `MEMORY.md` read-only, so it isn't unseen. The same switch covers
 Copilot, CodeBuddy, WorkBuddy and (in a bot's own workspace) Qwen Code. With it on, Codync's memory can go off so the harness's is
-the bot's only one: [harness memory](../plans/harness-memory.md).
+the bot's only one: [harness memory](../archive/harness-memory.md).
 
 The adapter passes `claudeCode.options.settings` and `.env` through untouched, so these settings reach the SDK.
 

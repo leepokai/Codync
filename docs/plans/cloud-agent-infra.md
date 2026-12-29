@@ -65,7 +65,7 @@ Each is a point of the [scope](#scope).
 
 [Codync Cloud](../features/codync-cloud.md) and its detail pages say how cloud computers work: [providers](../features/codync-cloud/providers.md), [sleep and wake](../features/codync-cloud/sleep-and-wake.md), [updates](../features/codync-cloud/updates.md), [agents and secrets](../features/codync-cloud/agents-and-secrets.md). This plan builds on them. Two numbers and a gap to start from:
 
-- Measured wakes on Boat: about 4 s warm and 7.7 s cold from the resume to the relay ([trial log](codync-cloud-providers.md)). What a user pays by hours awake: [costs](codync-cloud-providers.md).
+- Measured wakes on Boat: about 4 s warm and 7.7 s cold from the resume to the relay ([trial log](../archive/codync-cloud-providers/boat-trial.md#findings)). What a user pays by hours awake: [costs](../archive/codync-cloud-providers/why-boat.md#costs).
 - The `cloud_*` [events](../reference/analytics-events.md) cover keys, computers, sleep and the keeper, and the wakes only when the owner shares analytics. Otherwise there are only the Cloudflare Worker's error logs: no health poll and no fleet dashboard.
 
 ## Scope
@@ -86,7 +86,7 @@ Each is a point of the [scope](#scope).
    where the provider has none.
 6. **Network and reachability.** Wake on every path that should reach it (devices, mailbox, webhooks, cloud
    assistants, codync-network peers), reconnect quickly after a wake (built for a pause Codync didn't ask for, once
-   [102 s on InstaBox](codync-cloud-providers.md) and not measured there
+   [102 s on InstaBox](../archive/codync-cloud-providers/instabox-and-e2b.md#verified-on-a-real-instabox-machine-2026-10-24-host-2240) and not measured there
    again: `host/src/remote/relay/pulse.rs` sees the wall clock jump, pings the relay at once and replaces a dead
    connection within about 20 s; a sleep Codync asked for reconnects through `wait_for_wake` in
    `host/src/remote/managed.rs`), and say plainly when a computer is asleep, waking or

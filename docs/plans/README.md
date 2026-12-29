@@ -48,15 +48,3 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 The plan still being built, converted when its work ends:
 
 - [Other computers, and groups across them](remote-computers-and-groups.md): part A built, part B being built
-
-The ones built or taken out, which go to the archive next:
-
-- [Bots, projects and threads](bots-projects-threads.md), [event box](event-box.md), [plan threads](plan-threads.md)
-- [Thread lifecycle and mailbox](thread-lifecycle-and-mailbox.md), [trust domains](trust-domains.md), [agent sessions](agent-sessions.md)
-- [Warm patch and rebase](cold-rebase.md), [harness memory](harness-memory.md), [error tracking detail](error-tracking-detail.md)
-- [Require sign-in](require-sign-in.md), changed by [optional sign-in](optional-sign-in.md)
-- [Voice calls owned by the host](voice-architecture.md), which replaced [call transcripts](voice-call-transcripts.md)
-- [Roster sections](roster-sections.md), [learning from DeepSeek's Super-agent](superagent-lessons.md)
-- [Codync Cloud's providers](codync-cloud-providers.md) and their [Boat trial log](codync-cloud-boat-trial.md)
-- [CallKit](callkit.md), [reply threads](threads-for-teams.md): built, then removed
-- [Codync Cloud updates](codync-cloud-updates.md): not adopted

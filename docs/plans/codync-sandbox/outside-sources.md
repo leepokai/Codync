@@ -4,7 +4,7 @@ description: Read before you run outside sources' work (apps, sessions, cloud as
 
 # Codync sandbox: outside sources
 
-Not built: the outside-source part of [the plan](../codync-sandbox.md), and the boundary [trust domains](../trust-domains.md) stand on.
+Not built: the outside-source part of [the plan](../codync-sandbox.md), and the boundary [trust domains](../../archive/trust-domains.md) stand on.
 Its rules (paths, environment, what the user can set, what each OS can hold) are in [the rules](outside-rules.md). What is
 decided is in [decided](decided.md), what is open in [D10 and D12 to D34](open-decisions.md), and what is built in
 [Codync sandbox](../../features/codync-sandbox.md).
@@ -67,7 +67,7 @@ Example: app X is at Allow on bot A. Its thread runs in Bypass and asks nothing.
 |---|---|---|
 | An app (Ask, Auto or Allow) → `thread_launch` | the outside profile: the thread's folder and its `.git` writable, plus the user's folders; a token scoped to the thread | refused (`sandbox_off`); Read still works |
 | An app → `send_message` | the whole two-bot conversation (`groupchat-*`, its own process) runs the outside profile | refused |
-| An app, even at Allow → `send_message` to a thread of this computer | that thread has no sandbox; since #1116 [trust domains](../trust-domains.md#the-one-rule) deliver it under the app's level (D18) | refused |
+| An app, even at Allow → `send_message` to a thread of this computer | that thread has no sandbox; since #1116 [trust domains](../../archive/trust-domains.md#the-one-rule) deliver it under the app's level (D18) | refused |
 | A session without a token | as an app | refused |
 | A cloud assistant (a thread or a letter) | as an app | refused |
 | Another computer's bot → a request | the conversation runs the outside profile; the ceiling follows the network rule | refused; the letter returns `sandbox_off` |
@@ -151,7 +151,7 @@ on a bot set to Not isolated returns a `warning` saying so.
 
 ## Order
 
-1. **#1036** (merged 2026-12-14, stage 0 of [trust domains](../trust-domains.md#stages)): app threads below Allow run
+1. **#1036** (merged 2026-12-14, stage 0 of [trust domains](../../archive/trust-domains.md#stages)): app threads below Allow run
    sandboxed by host policy; where that can't run, Auto falls back to Ask. Since 2026-12-20 the user can turn it off for
    a bot ([decided 13](decided.md)).
 2. **This plan**: the bot's setting, Allow included, conversations, sessions, cloud assistants and other computers;

@@ -313,7 +313,7 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
   (`levels`: Allow and Deny, `sessions::LEVELS`); `setNetworkRules` saves any other level on a session as Deny
   (an older rule, or one from the API), so the rest of the list still saves and nothing gets more access. Each session's
   `tier` is its saved `tier`; every client labels `pull`, `turn` and `push`.
-- Not yet: the turn tier for Cursor (its MCP calls carry no session id), Gemini CLI and Antigravity; the push tier for pi and opencode (their MCP calls carry no session id: opencode 1.19.5 sends no `_meta` id), Codex (`codex queue` unverified on an idle thread) and Claude Code on Windows: [why](../plans/agent-sessions.md).
+- Not yet: the turn tier for Cursor (its MCP calls carry no session id), Gemini CLI and Antigravity; the push tier for pi and opencode (their MCP calls carry no session id: opencode 1.19.5 sends no `_meta` id), Codex (`codex queue` unverified on an idle thread) and Claude Code on Windows: [why](../archive/agent-sessions.md#delivery-tier-per-agent).
 
 ## Who reaches this computer's bots
 

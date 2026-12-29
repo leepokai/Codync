@@ -45,7 +45,8 @@ idea came from the provider (#1019); this is our own version.
   process 1's mount namespace (`nsenter`).
 - **boxd's own desktop.** The image has a desktop (`boxd-desktop`, xpra on loopback port 14500) of the user with sudo,
   which asks for no password. It starts when the owner opens it in boxd's console. `codync-desktop-guard` keeps the
-  agents' user off that port (`cloud-setup.ts`), so it can't type into it; the owner's use is untouched.
+  agents' user off that port, and the desktop starts only while that is up
+  ([the provider's own desktop](../remote-screen/cloud-computers.md#the-providers-own-desktop)).
 - **A sleep faster than the answer.** The machine can freeze before the cloud's answer to `POST /v1/host/sleep` reaches the
   host. The host then finds a broken request on waking: unless the cloud refused, it asks whether it was woken and
   reconnects (`may_have_slept` in `managed.rs`, `cloud_sleep_asked` with `outcome` `unanswered`). A wake at the same cloud address no longer keeps the old relay
@@ -63,4 +64,4 @@ idea came from the provider (#1019); this is our own version.
   written disk while hibernated ($0.000096 per GiB and hour).
 - A key can't make keys, pay or change the account ("fenced to one org"), so there is no admin check.
 - boxd's terms (18 September 2026, Azin Tech Operating Company B.V., Amsterdam) let individuals and businesses run their
-  own workloads; Codync drives the user's own account for them, as with [E2B](../../plans/codync-cloud-providers.md).
+  own workloads; Codync drives the user's own account for them, as with [E2B](../../archive/codync-cloud-providers.md#decided).

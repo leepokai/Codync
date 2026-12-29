@@ -233,6 +233,7 @@ fn committed() -> u64 {
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct WorkerRequest {
+    pub(super) total: Option<i64>,
     pub(super) script: String,
     pub(super) payload: String,
     pub(super) calls: Vec<WorkerCall>,
@@ -240,6 +241,7 @@ pub(super) struct WorkerRequest {
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct WorkerCall {
+    pub(super) tokens: i64,
     pub(super) index: i64,
     pub(super) status: String,
     pub(super) output: Option<String>,

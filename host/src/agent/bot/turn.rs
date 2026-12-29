@@ -770,7 +770,12 @@ impl Actor {
                     Ok(_) => cut_short(&stop_reason).unwrap_or("The agent didn't finish.").into(),
                 })
             };
-            self.settle_step(output.as_deref(), error.as_deref(), stopped_step);
+            self.settle_step(
+                output.as_deref(),
+                error.as_deref(),
+                stopped_step,
+                done.as_ref().ok().and_then(|a| a.get("usage")),
+            );
         }
         if stopped || failed || stop_reason != "end_turn" {
             self.complete_group(Err(anyhow!("turn did not complete ({stop_reason})")), false);
@@ -985,11 +990,17 @@ impl Actor {
 
     /// The workflow step this turn ran is over: its run goes on from the `output`, or from the `error` that kept it from
     /// one. The step's session goes too, unless the run asks in it again.
-    pub(super) fn settle_step(&mut self, output: Option<&str>, error: Option<&str>, stopped: bool) {
+    pub(super) fn settle_step(
+        &mut self,
+        output: Option<&str>,
+        error: Option<&str>,
+        stopped: bool,
+        usage: Option<&Value>,
+    ) {
         let Some(step) = self.active_workflow.take() else { return };
         self.routine_deadline = None;
         self.routine_timed_out = false;
-        if !self.hub.workflows.finish(&self.hub, &step, output, error, stopped) {
+        if !self.hub.workflows.finish(&self.hub, &step, output, error, stopped, usage) {
             let slot = crate::workflows::session_slot(&step);
             self.set_session(Some(&slot), None);
         }

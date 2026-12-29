@@ -48,7 +48,7 @@ enum Begun {
 #[derive(Clone, Copy)]
 pub(super) enum Input<'a> {
     Text(&'a str),
-    Args(&'a Value),
+    Request(&'a Value),
     Chat(&'a Value),
 }
 
@@ -95,35 +95,35 @@ pub(super) fn start(
                 if hub.store.bot(home)?.is_none_or(|row| row.deleted) {
                     bail!("the chat was deleted");
                 }
-                let data =
-                    card.get("args").map_or_else(|| Input::Text(card["input"].as_str().unwrap_or("")), Input::Args);
-                (Some(home), data)
+                (Some(home), Input::Request(card))
             }
             other => (None, other),
         };
         let encoded;
-        let payload = match input {
+        let (payload, json_args, budget) = match input {
             Input::Chat(_) => unreachable!("chat input decoded above"),
-            Input::Text(text) => text,
-            Input::Args(value) => {
-                encoded = serde_json::to_string(value)?;
-                if encoded.chars().count() > super::limits::MAX_INPUT {
-                    bail!("A step's text is too long");
+            Input::Text(text) => (text, false, None),
+            Input::Request(params) => {
+                let budget = super::budget::limit(params)?;
+                if let Some(value) = params.get("args") {
+                    encoded = serde_json::to_string(value)?;
+                    if encoded.chars().count() > super::limits::MAX_INPUT {
+                        bail!("A step's text is too long");
+                    }
+                    (encoded.as_str(), true, budget)
+                } else {
+                    (params["input"].as_str().unwrap_or(""), false, budget)
                 }
-                &encoded
             }
         };
         let snapshot = graph.clone();
         let new = NewRun { workflow: id, from, source, payload, scheduled_for, home, key: &key };
         if summary["source"].as_str() == Some("script") {
-            Begun::Script(super::script_run::start_script(
-                hub,
-                &new,
-                &summary,
-                &snapshot,
-                matches!(input, Input::Args(_)),
-            )?)
+            Begun::Script(super::script_run::start_script(hub, &new, &summary, &snapshot, json_args, budget)?)
         } else {
+            if budget.is_some() {
+                bail!("Only script runs accept a token budget");
+            }
             Begun::Graph(start_graph(hub, &new, &summary, &snapshot)?)
         }
     };
@@ -786,7 +786,7 @@ pub fn run_detail(hub: &Hub, run_id: &str) -> Result<Value> {
             "number": run.number,
             "source": run.source,
             "status": run.status,
-            "exec": run.exec,
+            "exec": run.exec, "budget": super::budget::detail(&hub.store, run_id)?,
             "output": run.output,
             "startedAt": run.started,
             "endedAt": run.ended,
@@ -1330,6 +1330,9 @@ fn retry_script(hub: &Hub, row: &StepMeta, run_id: &str, step_id: &str) -> Resul
         let snapshot: String =
             tx.query_row("SELECT script_text FROM workflow_runs WHERE id=?1", [run_id], |r| r.get(0))?;
         super::script::draws(&snapshot)?;
+        if row.kind == "agent" && super::budget::exhausted(tx, run_id)? {
+            bail!("Workflow token budget exhausted");
+        }
         tx.execute(
             "UPDATE workflow_runs SET status = 'running', error = NULL, ended_at = NULL, updated_at = ?2 WHERE id = ?1",
             params![run_id, now],

@@ -40,11 +40,12 @@ pub(super) fn advance(
     payload: String,
     history: Vec<Recorded>,
 ) -> Result<WorkerReply> {
+    let initial = WorkerRequest { script, payload, total: super::budget::total(&hub.store, id)?, calls: vec![] };
     let live = hub.workflows.children.0.locked().remove(id);
     let cold = live.is_none();
     if cfg!(test) {
         let mut engine = None;
-        return drain(&mut HashMap::new(), &mut HashSet::new(), true, script, payload, history, |req| {
+        return drain(&mut HashMap::new(), &mut HashSet::new(), true, initial, history, |req| {
             super::script_run::answer(&mut engine, req)
         });
     }
@@ -55,8 +56,7 @@ pub(super) fn advance(
         }
     };
     let replay = cold && !history.is_empty();
-    let result =
-        drain(&mut live.seen, &mut live.settled, cold, script, payload, history, |req| live.process.slice(&req));
+    let result = drain(&mut live.seen, &mut live.settled, cold, initial, history, |req| live.process.slice(&req));
     if replay {
         let outcome = match &result {
             Ok(_) => "recovered",
@@ -76,14 +76,17 @@ fn drain(
     seen: &mut HashMap<i64, Vec<u8>>,
     settled: &mut HashSet<i64>,
     cold: bool,
-    script: String,
-    payload: String,
+    initial: WorkerRequest,
     history: Vec<Recorded>,
     mut slice: impl FnMut(WorkerRequest) -> Result<WorkerReply>,
 ) -> Result<WorkerReply> {
-    let mut retries: HashSet<_> = history.iter().filter(|e| e.superseded).map(|e| e.call.index).collect();
-    let history: Vec<_> = history.into_iter().filter(|e| !e.superseded).collect();
-    for entry in &history {
+    let mut retries = HashMap::new();
+    for entry in history.iter().filter(|e| e.superseded) {
+        *retries.entry(entry.call.index).or_insert(0) += entry.call.tokens;
+    }
+    let mut history: Vec<_> = history.into_iter().filter(|e| !e.superseded).collect();
+    for entry in &mut history {
+        entry.call.tokens += retries.get(&entry.call.index).copied().unwrap_or_default();
         if !matches!(entry.call.status.as_str(), "running" | "approval") {
             retries.remove(&entry.call.index);
         }
@@ -114,7 +117,7 @@ fn drain(
     };
     let mut last = None;
     if cold {
-        last = Some(accept(slice(WorkerRequest { script, payload, calls: vec![] })?, seen)?);
+        last = Some(accept(slice(initial)?, seen)?);
     }
     // The replacement may have settled after its descendants. Deliver the earliest
     // reachable settlement, then reconsider calls that depend on that answer.
@@ -129,11 +132,11 @@ fn drain(
         let call = entry.call;
         settled.insert(call.index);
         last = Some(accept(
-            slice(WorkerRequest { script: String::new(), payload: String::new(), calls: vec![call] })?,
+            slice(WorkerRequest { total: None, script: String::new(), payload: String::new(), calls: vec![call] })?,
             seen,
         )?);
     }
-    let waiting_retry = retries.into_iter().filter(|i| seen.contains_key(i)).min();
+    let waiting_retry = retries.into_keys().filter(|i| seen.contains_key(i)).min();
     for (index, hash) in &prior {
         if let Some(actual) = seen.get(index) {
             ensure!(hash.as_ref().is_none_or(|expected| expected == actual), DRIFT);
@@ -143,7 +146,10 @@ fn drain(
     }
     let mut reply = match last {
         Some(reply) => reply,
-        None => accept(slice(WorkerRequest { script: String::new(), payload: String::new(), calls: vec![] })?, seen)?,
+        None => accept(
+            slice(WorkerRequest { total: None, script: String::new(), payload: String::new(), calls: vec![] })?,
+            seen,
+        )?,
     };
     reply.fatal = reply.fatal.or(failed_output);
     reply.fresh = issued;
@@ -162,6 +168,7 @@ mod tests {
             superseded: false,
             call: WorkerCall {
                 index: 1,
+                tokens: 0,
                 status: "done".into(),
                 output: Some("answer".into()),
                 error: None,
@@ -174,8 +181,7 @@ mod tests {
             &mut HashMap::new(),
             &mut HashSet::new(),
             true,
-            "approval('changed')".into(),
-            String::new(),
+            WorkerRequest { total: None, script: "approval('changed')".into(), payload: String::new(), calls: vec![] },
             history,
             |request| super::super::script_run::answer(&mut engine, request),
         );

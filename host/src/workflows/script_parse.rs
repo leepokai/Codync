@@ -36,8 +36,8 @@ pub struct Checked {
     pub agents: Vec<Request>,
 }
 
-const PARAMS: [&str; 8] = ["agent", "parallel", "pipeline", "phase", "log", "args", "approval", "output"];
-const ALLOWED: [&str; 22] = [
+const PARAMS: [&str; 9] = ["budget", "agent", "parallel", "pipeline", "phase", "log", "args", "approval", "output"];
+const ALLOWED: [&str; 23] = [
     "setTimeout",
     "clearTimeout",
     "Set",
@@ -59,6 +59,7 @@ const ALLOWED: [&str; 22] = [
     "parseFloat",
     "isNaN",
     "isFinite",
+    "Infinity",
     "match",
 ];
 const FORBIDDEN: [&str; 17] = [
@@ -520,7 +521,7 @@ impl Forbid<'_> {
                 };
                 self.agents.push(agent);
             }
-            if name == "workflow" || name == "budget" {
+            if name == "workflow" {
                 return Err(unavailable(&name));
             }
         }
@@ -535,7 +536,7 @@ impl Forbid<'_> {
 
     fn ident(&mut self, id: Identifier) -> Result<()> {
         let name = self.text(id.sym());
-        if FORBIDDEN.contains(&name.as_str()) || name == "workflow" || name == "budget" {
+        if FORBIDDEN.contains(&name.as_str()) || name == "workflow" {
             return Err(unavailable(&name));
         }
         if self.declared.contains(&name) || ALLOWED.contains(&name.as_str()) {

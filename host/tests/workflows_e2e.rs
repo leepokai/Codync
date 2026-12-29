@@ -1020,3 +1020,48 @@ return answer;"#
     let done = wait_done(&host, run).await;
     assert_eq!(done["run"]["output"], "turbo: False, asked: allow");
 }
+
+#[tokio::test]
+async fn reported_tokens_survive_restart_and_prevent_another_agent_at_the_limit() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    let bot = host.fixture_bot("Meter", "instructions_agent.py", "standard").await;
+    let script = r#"export const meta = {name:"Meter"}
+await agent("WROTE 5m",{bot:"BOT",required:true});
+await approval(String(budget.spent()));
+try { await agent("Must not run",{bot:"BOT"}); }
+catch (error) { return [budget.total,budget.spent(),budget.remaining()].join("/"); }
+return "unexpected";"#;
+    let created = host.call("createWorkflow", json!({"title":"Meter","script":script.replace("BOT",&bot)})).await;
+    let run =
+        host.call("startWorkflowRun", json!({"id":created["workflow"]["id"],"requestId":"meter","budget":908})).await;
+    let id = run["run"]["id"].as_str().unwrap();
+    let waiting = wait_status(&host, id, "approval").await;
+    let approval = waiting["run"]["steps"].as_array().unwrap().iter().find(|s| s["status"] == "approval").unwrap();
+    assert_eq!(approval["input"], "908");
+    host.restart(|_| {}).await;
+    host.call("decideWorkflowStep", json!({"stepId":approval["id"],"approved":true})).await;
+    let done = wait_done(&host, id).await;
+    assert_eq!(done["run"]["output"], "908/908/0", "{done}");
+    assert_eq!(done["run"]["steps"].as_array().unwrap().len(), 2);
+    assert_eq!(done["run"]["budget"], json!({"total":908,"spent":908,"incomplete":false}));
+}
+
+#[tokio::test]
+async fn missing_usage_is_visible_and_context_occupancy_never_spends_tokens() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let bot = host.fixture_bot("Unmetered", "instructions_agent.py", "standard").await;
+    let script = r#"export const meta = {name:"Unmetered"}
+await agent("USAGE 10000",{bot:"BOT",required:true});
+return budget.total === null && budget.remaining() === Infinity ? String(budget.spent()) : "unexpected";"#;
+    let created = host.call("createWorkflow", json!({"title":"Unmetered","script":script.replace("BOT",&bot)})).await;
+    let run = host.call("startWorkflowRun", json!({"id":created["workflow"]["id"],"requestId":"unmetered"})).await;
+    let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["output"], "0", "{done}");
+    assert_eq!(done["run"]["budget"], json!({"total":null,"spent":0,"incomplete":true}));
+}

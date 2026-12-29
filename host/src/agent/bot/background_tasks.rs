@@ -274,6 +274,7 @@ impl Actor {
         } else {
             self.turn_hops = self.hub.team.start_own_turn(&self.cfg.id);
         }
+        self.note_after_stop();
         // It goes on with what the turns before it read and left running, so it is held as they were, and to the rules
         // as they are now.
         let left = inflight::background_hold(&self.hub.store, &self.cfg.id);

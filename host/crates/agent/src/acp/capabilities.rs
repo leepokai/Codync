@@ -93,7 +93,7 @@ impl Capabilities {
         self.name.as_deref() == Some("Kilo")
     }
 
-    /// Kilo and DeepSeek Harness go on towards a goal by themselves and never say that such a turn began or ended: only
+    /// Kilo and `DeepSeek` Harness go on towards a goal by themselves and never say that such a turn began or ended: only
     /// what they do in it shows.
     pub fn own_turns_untold(&self) -> bool {
         matches!(self.name.as_deref(), Some("Kilo" | "deepseek-harness-acp"))

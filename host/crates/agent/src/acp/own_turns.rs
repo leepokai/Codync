@@ -37,7 +37,7 @@ pub(super) fn told(method: &str, params: &Value) -> Option<Update> {
     Some(turn(session, id, change))
 }
 
-/// Whether the agent goes on by itself towards its session's goal, when `call` says: DeepSeek Harness tells it nowhere but
+/// Whether the agent goes on by itself towards its session's goal, when `call` says: `DeepSeek` Harness tells it nowhere but
 /// in what its goal tools return.
 pub fn goal_goes_on(call: &ToolCall) -> Option<bool> {
     let said = call.content.as_ref()?.iter().find_map(|part| match part {

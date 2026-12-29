@@ -1,4 +1,4 @@
-//! Turns an agent begins by itself and never says so ([`Capabilities::own_turns_untold`]): Kilo and DeepSeek Harness go on
+//! Turns an agent begins by itself and never says so ([`Capabilities::own_turns_untold`]): Kilo and `DeepSeek` Harness go on
 //! towards a goal of the session's with the updates a prompt's turn has, and nothing tells that one began or ended. What
 //! only a turn does begins one here, and quiet after a message that closes it ends it; in between it is a turn of the
 //! agent's own as any other (`background_tasks`).
@@ -8,6 +8,7 @@
 use super::Actor;
 use super::background_tasks::{AgentTurn, OwnTurn, Rest};
 use super::turn::tool_open;
+use crate::analytics::{self, Event as Analytics};
 use codync_agent::acp::own_turns::goal_goes_on;
 use codync_agent::events::{Event, ToolCall, Update};
 use serde_json::json;
@@ -17,11 +18,13 @@ use std::time::{Duration, Instant};
 const QUIET: Duration = Duration::from_secs(15);
 /// How long after its last word a message is one of its own, not more of the last one.
 const APART: Duration = Duration::from_secs(1);
-/// How long an agent that said it goes on, or is in the middle of a turn, may say nothing: DeepSeek Harness sends a
+/// How long an agent that said it goes on, or is in the middle of a turn, may say nothing: `DeepSeek` Harness sends a
 /// message once it is whole, so a long thought is silent.
 const LONGEST_THOUGHT: Duration = Duration::from_mins(10);
 /// How long after a stop what still comes is the end of what was stopped.
 const TRAILING: Duration = Duration::from_secs(3);
+/// How long after a stop a turn the agent begins goes on with what was stopped: longer than Kilo waits between rounds.
+const AFTER_STOP: Duration = Duration::from_secs(10);
 
 /// What is known of such an agent between its turns.
 #[derive(Default)]
@@ -90,10 +93,9 @@ impl Actor {
     /// On the actor's tick: a goal the agent goes on with is its turn before it says a word, and one that went quiet
     /// for longer than any thought takes is over.
     pub(super) async fn tend_untold(&mut self) {
-        if self.queue.is_empty() && self.untold.goal.is_some() && self.untold.goal == self.session_id {
-            if self.untold_may_begin() {
-                return self.begin_untold().await;
-            }
+        let goes_on = self.untold.goal.is_some() && self.untold.goal == self.session_id;
+        if goes_on && self.queue.is_empty() && self.untold_may_begin() {
+            return self.begin_untold().await;
         }
         if matches!(self.agent_turn, Some(AgentTurn::Own(_)))
             && self.own_turns_untold()
@@ -126,6 +128,16 @@ impl Actor {
             return;
         }
         self.end_agent_turn(Ok(json!({"stopReason": "end_turn"})));
+    }
+
+    /// The agent begins a turn by itself: right after the user stopped its last, the stop didn't stop it.
+    pub(super) fn note_after_stop(&self) {
+        if self.stop_requested && self.untold.stopped.is_some_and(|at| at.elapsed() < AFTER_STOP) {
+            tracing::warn!(bot = %self.cfg.id, "the agent went on by itself after a stop");
+            let properties = json!({"agent": self.cfg.backend});
+            let properties = properties.as_object().cloned().unwrap_or_default();
+            analytics::capture(&self.hub, Analytics::OwnTurnAfterStop, properties);
+        }
     }
 
     fn calls_run(&self) -> bool {

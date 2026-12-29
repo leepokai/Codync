@@ -885,7 +885,11 @@ impl Actor {
                 json!({"text": data["text"], "style": data["style"], "addFallback": offer}),
             );
         }
-        let notice = self.line(data);
+        let notice = if self.active_workflow.is_some() && !self.cfg.in_box() {
+            self.add_for_user(EntryKind::Notice, data).map(|entry| entry.id)
+        } else {
+            self.line(data)
+        };
         if let Some(at) = resend {
             self.wait_for_reset(at, notice);
         }

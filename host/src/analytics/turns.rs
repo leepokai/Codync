@@ -1184,7 +1184,7 @@ mod tests {
     #[test]
     fn a_turn_that_didnt_start_names_why() {
         use crate::agent::bot::{StartFailure, StartKind};
-        use crate::agent::fallback::{Reason, reason};
+        use crate::agent::fallback::reason;
         let kind = |e: &anyhow::Error| failure_kind(e).0;
         let mode = StartFailure::error(StartKind::ModeMissing, "Codex doesn't have plan");
         assert_eq!((kind(&mode), reason::of(&mode)), ("mode_missing", None), "the bot's own agent: no fallback");
@@ -1193,7 +1193,7 @@ mod tests {
         assert_eq!(kind(&StartFailure::error(StartKind::NoneStarted, "agent failed to start")), "none_started");
         let option = StartFailure::error(StartKind::OptionRefused, "Couldn't select model o3 with effort=max");
         assert_eq!(kind(&option), "option_refused");
-        assert_eq!(reason::of(&option), Some(Reason::ModelMissing), "the next agent may take it, as before");
+        assert_eq!(reason::of(&option), None, "a rejected option does not mean the model is missing");
     }
 
     #[test]

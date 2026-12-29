@@ -278,6 +278,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unavailable_effort_keeps_the_session_and_sends_the_turn_once() {
+        let mut host = Host::open(false, json!({})).await;
+        let options = host
+            .call("session/set_config_option", json!({"sessionId":"t1","configId":"reasoning_effort","value":"medium"}))
+            .await;
+        assert!(options["configOptions"].is_array());
+        host.prompt("record effort").await;
+        assert_eq!(std::fs::read_to_string(host.folder.join("effort.jsonl")).unwrap(), "null\n");
+    }
+
+    #[tokio::test]
     async fn speed_is_sent_on_each_turn_and_standard_clears_fast() {
         let mut host = Host::open(false, json!({})).await;
         for (pick, expected) in [

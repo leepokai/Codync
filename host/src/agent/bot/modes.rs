@@ -481,6 +481,35 @@ mod tests {
     }
 
     #[test]
+    fn full_access_fallback_launches_one_turbo_process_for_all_seven_requests() {
+        let bot: BotConfig = serde_json::from_value(json!({
+            "id": "review", "name": "Review", "cwd": "/tmp", "backend": "codex", "mode": "agent-full-access",
+            "fallbacks": [{"backend": "antigravity"}]
+        }))
+        .unwrap();
+        let mut step = crate::agent::fallback::effective(&bot, 1);
+        let launch = |cfg: &BotConfig, access, server| {
+            let mut cmd = Cmd { program: "agy".into(), args: "acp".into() };
+            add_turbo_flag(cfg, access, server, &mut cmd);
+            cmd.acp()
+        };
+        assert_eq!(launch(&step, Access::Allow, Server::Cli), "agy acp --dangerously-skip-permissions");
+        for _ in 0..7 {
+            assert_eq!(pick(&step, Access::Allow, true, None), Pick::Turbo);
+        }
+        for access in [Access::Ask, Access::Auto, Access::Deny] {
+            assert_eq!(launch(&step, access, Server::Cli), "agy acp");
+        }
+        for server in [Server::Registry, Server::Custom] {
+            assert_eq!(launch(&step, Access::Allow, server), "agy acp");
+        }
+        for mode in ["auto", "ask", "plan", "approveAll", "unknown", "read-only"] {
+            step.mode = Some(mode.into());
+            assert_eq!(launch(&step, Access::Allow, Server::Cli), "agy acp");
+        }
+    }
+
+    #[test]
     fn turbo_needs_an_official_antigravity_process_and_a_permitting_ceiling() {
         let cfg = |backend: &str, mode: Option<&str>, command: Option<&str>| -> BotConfig {
             serde_json::from_value(json!({

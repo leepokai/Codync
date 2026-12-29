@@ -137,6 +137,9 @@ for raw in sys.stdin:
             continue
         result = terminals(method.removeprefix(TERMINALS), params)
     elif method == "turn/start":
+        if params["input"][0].get("text") == "record effort":
+            with open("effort.jsonl", "a", encoding="utf-8") as log:
+                print(json.dumps(params.get("effort")), file=log)
         if params["input"][0].get("text") == "record speed":
             with open("speed.json", "w", encoding="utf-8") as speed:
                 json.dump(params.get("serviceTierForTurn"), speed)

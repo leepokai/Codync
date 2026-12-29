@@ -134,7 +134,11 @@ impl Session {
                 tracing::warn!(target: "agent", error = format!("{e:#}"), "listing Codex's skills");
                 Value::Null
             });
-            anyhow::Ok((opened, models.map(|m| m["data"].clone()).unwrap_or_default(), skills))
+            let models = models.unwrap_or_else(|e| {
+                tracing::warn!(target: "agent", error = format!("{e:#}"), "listing Codex's models");
+                Value::Null
+            });
+            anyhow::Ok((opened, models["data"].clone(), skills))
         }
         .await;
         let (opened, models, skills) = match opened {
@@ -464,14 +468,19 @@ impl Session {
     }
 
     pub async fn set_model(&self, model: &str) -> Result<(), RpcError> {
-        let Some(known) = self.config.lock().await.knows(model) else {
+        let mut config = self.config.lock().await;
+        let Some(known) = config.knows(model) else {
+            if !config.has_catalog() {
+                return Err(RpcError::kind(crate::acp::NO_ANSWER, "Codex model list unavailable"));
+            }
             return Err(RpcError::kind("model_not_found", format!("Codex has no model {model}")));
         };
-        let mut config = self.config.lock().await;
         config.model.clone_from(&known);
         config.effort = None;
         config.speed = None;
-        self.changed.lock().await.model = Some(known);
+        let mut changed = self.changed.lock().await;
+        changed.model = Some(known);
+        changed.effort = None;
         Ok(())
     }
 
@@ -487,11 +496,15 @@ impl Session {
                 config.speed = config.takes_speed(text).then(|| text.to_owned());
             }
             config::EFFORT => {
-                if !self.config.lock().await.takes_effort(text) {
-                    return Err(RpcError::new(INVALID_PARAMS, format!("the model takes no effort {text}")));
+                // Apply saved effort only when advertised. Let Codex keep its default on
+                // catalog loss or a stale preference, before any turn or tool has run.
+                let mut config = self.config.lock().await;
+                if config.takes_effort(text) {
+                    config.effort = Some(text.to_owned());
+                    self.changed.lock().await.effort = config.effort.clone();
+                } else {
+                    tracing::warn!(target: "agent", catalog = config.has_catalog(), "Codex effort unavailable, keeping session default");
                 }
-                self.config.lock().await.effort = Some(text.to_owned());
-                self.changed.lock().await.effort = Some(text.to_owned());
             }
             other => return Err(RpcError::new(INVALID_PARAMS, format!("no option {other}"))),
         }

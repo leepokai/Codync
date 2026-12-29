@@ -380,10 +380,9 @@ mod tests {
     #[test]
     fn a_missing_catalog_still_knows_the_opened_model_only() {
         let config = Config::new(&json!({"model":"gpt"}), vec![]);
-        assert!(!config.has_catalog());
         assert_eq!(config.knows("gpt").as_deref(), Some("gpt"));
         assert_eq!(config.knows("missing"), None);
-        assert!(Config::new(&json!({}), models()).has_catalog());
+        assert_eq!(Config::new(&json!({}), models()).knows("missing"), None);
     }
 
     #[test]

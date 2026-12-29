@@ -14,8 +14,7 @@ impl Hub {
             // Its members answer it from their group chats there.
             let here = |r: &Runtime| r.status != BotStatus::Idle && r.lane.as_ref().is_some_and(|l| l.chat == group.id);
             group
-                .members
-                .iter()
+                .sides()
                 .filter_map(|m| Some((m, runtime.get(&crate::chat::group::chats::id(&group.id, m))?.clone())))
                 .filter(|(_, r): &(_, Runtime)| here(r))
                 .collect()

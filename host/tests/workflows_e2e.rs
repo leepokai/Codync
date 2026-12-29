@@ -206,6 +206,16 @@ async fn a_step_asked_again_tells_the_next_agent_the_step_the_reply_and_what_was
         return;
     }
     let host = common::host::Host::start().await;
+    // Observe the terminal transitions in the isolated test store, including any
+    // briefly visible draft that a concurrent script replay could otherwise consume.
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE observed_answers(answer TEXT);
+         CREATE TRIGGER observe_answers AFTER UPDATE OF status ON workflow_steps
+         WHEN NEW.status = 'done' AND NEW.schema_json IS NOT NULL
+         BEGIN INSERT INTO observed_answers VALUES(NEW.output); END;",
+    )
+    .unwrap();
     let agent = |name: &str| common::fixture_command("relay_agent.py", name);
     let bot = json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [],
         "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}]});
@@ -216,11 +226,9 @@ async fn a_step_asked_again_tells_the_next_agent_the_step_the_reply_and_what_was
         std::fs::write(folder.join(file), holds).expect("write the flag file");
     }
     let script = r#"export const meta = { name: "Count", description: "", phases: [{ title: "Count" }] }
-export default async function ({ agent, phase }) {
   phase("Count")
-  const got = await agent("BOT", "Count the files", { schema: { type: "object", properties: { count: { type: "number" } } } })
+  const got = await agent("Count the files", { bot: "BOT", required: true, schema: { type: "object", properties: { count: { type: "number" } } } })
   return "found " + got.count
-}
 "#;
     let created = host.call("createWorkflow", json!({"title": "Count", "script": script.replace("BOT", &bot)})).await;
     let run = host.call("startWorkflowRun", json!({"id": created["workflow"]["id"], "requestId": "count-1"})).await;
@@ -232,6 +240,8 @@ export default async function ({ agent, phase }) {
     })
     .await;
     assert_eq!((&detail["run"]["status"], &detail["run"]["output"]), (&json!("done"), &json!("found 3")), "{detail}");
+    let answers: i64 = db.query_row("SELECT COUNT(*) FROM observed_answers", [], |r| r.get(0)).unwrap();
+    assert_eq!(answers, 1, "only the corrected answer settles the step");
     let log = host.log(&bot, "standin.jsonl");
     let prompt = log.iter().find(|r| r["method"] == "session/prompt").expect("the next agent got a prompt");
     let text = prompt["params"]["prompt"][0]["text"].as_str().expect("text is a string");
@@ -264,7 +274,7 @@ async fn a_manual_run_starts_from_the_steps_when_there_is_no_trigger() {
 #[tokio::test]
 async fn a_script_notifies_and_a_graph_save_cannot_add_a_step() {
     let host = common::host::Host::start().await;
-    let script = "export const meta = { name: \"Ping\", description: \"\", phases: [{ title: \"Send\" }] }\nexport default async function ({ output, args, phase }) {\n  phase(\"Send\")\n  await output({ target: \"notify\", text: args.input })\n  return \"ok\"\n}\n";
+    let script = "export const meta = { name: \"Ping\", description: \"\", phases: [{ title: \"Send\" }] }\n  phase(\"Send\")\n  await output({ target: \"notify\", text: args.input })\n  return \"ok\"\n";
     let created = host.call("createWorkflow", json!({"title": "Ping", "script": script})).await;
     let id = created["workflow"]["id"].as_str().unwrap();
     assert_eq!(created["workflow"]["source"], "script");
@@ -323,4 +333,140 @@ async fn wait_status(host: &common::host::Host, run_id: &str, status: &str) -> V
         assert!(Instant::now() < deadline, "run stayed {}: {detail}", detail["run"]["status"]);
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+}
+
+#[tokio::test]
+async fn a_bots_migrated_canvas_runs_after_restart_and_stays_private() {
+    let mut host = common::host::Host::start().await;
+    let owner = host.bot("Owner", "echo").await;
+    let other = host.bot("Other", "echo").await;
+    let created = host.call("createWorkflow", json!({"title":"Morning","graph":graph()})).await;
+    let id = created["workflow"]["id"].as_str().unwrap();
+    host.restart(|home| {
+        // Recreate the durable state of a schema 26 host, while the isolated host is stopped.
+        let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+        db.execute("UPDATE workflows SET owner_bot_id=?1,script_text=?3 WHERE id=?2", [owner.as_str(),id,created["workflow"]["script"].as_str().unwrap()]).unwrap();
+        db.execute("DELETE FROM workflow_files WHERE workflow_id=?1",[id]).unwrap();
+        std::fs::remove_file(home.join("workflows").join(format!("{id}.js"))).unwrap();
+        db.execute("DELETE FROM workflow_nodes WHERE workflow_id=?1",[id]).unwrap();
+        for (index,node) in graph()["nodes"].as_array().unwrap().iter().enumerate(){
+            db.execute("INSERT INTO workflow_nodes(workflow_id,node_id,position,kind,x,y,locked,fields_json) VALUES(?1,?2,?3,?4,?5,?6,0,?7)",
+                rusqlite::params![id,node["id"].as_str(),i64::try_from(index).unwrap(),node["kind"].as_str(),node["at"]["x"].as_f64(),node["at"]["y"].as_f64(),node["fields"].to_string()]).unwrap();
+        }
+        for (index,edge) in graph()["edges"].as_array().unwrap().iter().enumerate(){
+            db.execute("INSERT INTO workflow_edges(workflow_id,edge_id,position,from_node_id,to_node_id,port_type) VALUES(?1,?2,?3,?4,?5,'text')",
+                rusqlite::params![id,edge["id"].as_str(),i64::try_from(index).unwrap(),edge["from"].as_str(),edge["to"].as_str()]).unwrap();
+        }
+        db.execute("UPDATE kv SET v='26' WHERE k='schema'", []).unwrap();
+    })
+    .await;
+    let path = host.home.join("workflows").join(format!("{id}.js"));
+    assert!(!host.home.join("bots").join(&owner).join("workflows").exists());
+    assert!(std::fs::read_to_string(&path).unwrap().contains("export const meta"));
+    assert_eq!(host.call("workflow", json!({"id":id})).await["workflow"]["graph"], created["workflow"]["graph"]);
+    assert_eq!(
+        host.call("workflowCall", json!({"botId":other,"name":"list_workflows","arguments":{}})).await["workflows"],
+        json!([])
+    );
+    let own = host.call("workflowCall", json!({"botId":owner,"name":"list_workflows","arguments":{}})).await;
+    assert_eq!(own["workflows"][0]["id"], id);
+    host.restart(|_| {}).await;
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"migrated"})).await;
+    assert_eq!(wait_done(&host, run["run"]["id"].as_str().unwrap()).await["run"]["status"], "done");
+    std::fs::write(&path, b"{}").unwrap();
+    let failure = host.refused("startWorkflowRun", json!({"id":id,"requestId":"tampered"})).await;
+    assert!(failure.contains("edited somewhere else"), "{failure}");
+}
+
+#[tokio::test]
+async fn parallel_approvals_preserve_settlement_order_across_restarts() {
+    for restart in [false, true] {
+        let mut host = common::host::Host::start().await;
+        let script = r#"export const meta = { name: "Approvals" }
+const order = [];
+await parallel([
+  async () => { await approval("A"); order.push("A") },
+  async () => { await approval("B"); order.push("B") }
+]);
+await approval(order.join(""));
+return order.join("");"#;
+        let created = host.call("createWorkflow", json!({"title":"Approvals","script":script})).await;
+        let run = host.call("startWorkflowRun", json!({"id":created["workflow"]["id"],"requestId":"reverse"})).await;
+        let id = run["run"]["id"].as_str().expect("run");
+        for index in [2, 1, 3] {
+            let waiting = wait_status(&host, id, "approval").await;
+            let steps = waiting["run"]["steps"].as_array().unwrap();
+            let step =
+                steps.iter().find(|s| s["nodeId"] == format!("call-{index}")).unwrap_or_else(|| panic!("{waiting}"));
+            assert_eq!(step["status"], "approval", "{waiting}");
+            host.call("decideWorkflowStep", json!({"stepId":step["id"],"approved":true})).await;
+            if restart && index != 3 {
+                host.restart(|_| {}).await;
+            }
+        }
+        let done = wait_done(&host, id).await;
+        assert_eq!(done["run"]["output"], "BA", "{done}");
+        assert_eq!(done["run"]["steps"].as_array().unwrap().len(), 3, "{done}");
+    }
+}
+
+#[tokio::test]
+async fn retrying_an_earlier_approval_keeps_the_later_answer_after_restart() {
+    let mut host = common::host::Host::start().await;
+    let script = r#"export const meta = { name: "Retry" }
+phase("Ask");
+await approval("First");
+await approval("Second");
+return "complete";"#;
+    let made = host.call("createWorkflow", json!({"title":"Retry","script":script})).await;
+    let run = host.call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"first"})).await;
+    let id = run["run"]["id"].as_str().unwrap();
+    let mut first = Value::Null;
+    for prompt in ["First", "Second"] {
+        let waiting = wait_status(&host, id, "approval").await;
+        let step = waiting["run"]["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["input"] == prompt)
+            .unwrap_or_else(|| panic!("{waiting}"));
+        if prompt == "First" {
+            first = step["id"].clone();
+        }
+        host.call("decideWorkflowStep", json!({"stepId":step["id"],"approved":true})).await;
+    }
+    wait_done(&host, id).await;
+    host.call("retryWorkflowStep", json!({"stepId":first})).await;
+    host.restart(|_| {}).await;
+    let waiting = wait_status(&host, id, "approval").await;
+    let retry = waiting["run"]["steps"].as_array().unwrap().iter().find(|s| s["status"] == "approval").unwrap();
+    assert_eq!(retry["input"], "First");
+    host.call("decideWorkflowStep", json!({"stepId":retry["id"],"approved":true})).await;
+    let done = wait_done(&host, id).await;
+    assert_eq!(done["run"]["output"], "complete");
+    assert_eq!(done["run"]["steps"].as_array().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_failed_chat_output_still_fails_after_a_later_approval() {
+    let host = common::host::Host::start().await;
+    let bot = json!({"name":"Gone","backend":"custom","command":common::fixture_command("relay_agent.py","gone"),
+        "connectors":[],"notify":false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let script = r#"export const meta = { name: "Output" }
+await approval("First");
+await output({ target:"chat", bot:"BOT", text:"message" });
+await approval("Last");
+return "complete";"#;
+    let made = host.call("createWorkflow", json!({"title":"Output","script":script.replace("BOT",&bot)})).await;
+    let run = host.call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"first"})).await;
+    let id = run["run"]["id"].as_str().unwrap();
+    host.call("deleteBot", json!({"botId":bot})).await;
+    for prompt in ["First", "Last"] {
+        let waiting = wait_status(&host, id, "approval").await;
+        let step = waiting["run"]["steps"].as_array().unwrap().iter().find(|s| s["input"] == prompt).unwrap();
+        host.call("decideWorkflowStep", json!({"stepId":step["id"],"approved":true})).await;
+    }
+    let failed = wait_status(&host, id, "failed").await;
+    assert_eq!(failed["run"]["error"], "Choose a bot for this step");
 }

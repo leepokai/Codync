@@ -1,3 +1,7 @@
+---
+description: Read before changing how Codync saves a workflow, runs its steps or renders its canvas.
+---
+
 # Workflows
 
 A workflow on one computer is both a canvas graph and a script. This file is the spec of what the host and the four clients do. The canvas follows the same kind of workflow editor as OpenBot. The script follows the same idea as Claude Code dynamic workflows: a literal `meta`, an `agent()` call whose text can be checked against a schema, and a replay that returns cached calls. A run is one workflow task that coordinates those agent turns. It is not a second runtime, and Codync does not embed another product's session graph.
@@ -57,7 +61,7 @@ Not in this version:
 | One graph across computers | The product is one computer. Bots on another computer are not in the agent picker. |
 | A script calling another workflow | One run freezes one script. Nesting would open another workflow's run. |
 | A token budget, or a git worktree per step | Usage still comes from each bot's harness. |
-| Running the script with Node or a bot's shell | The host runs it with `boa_engine`, in a child process. The script is a column on the workflow, not a file in the user's repo. |
+| Running the script with Node or a bot's shell | The host runs it with `boa_engine`, in a child process. The editable script lives in a computer file or a linked project. |
 
 ## Architecture
 
@@ -117,30 +121,11 @@ The generated script makes the calls the canvas makes and leaves nothing out, bu
 
 Compiling back onto the graph keeps trigger ids, positions, schedules and webhook secrets. Annotations and strokes stay. So does a line back to an earlier step, which a script has no words for, unless its side of the condition leads somewhere else now. A `// @node <id>` comment reuses that id when the kind matches. Otherwise the body nodes get new ids, in columns starting at x = 480, then +400, y = 80. Triggers are not moved back to x = 80.
 
-### What a script looks like
-
-At most 65,536 bytes. `meta` is a literal object the host can read before the run: `name`, `description`, and optional `phases`. The default export is one async function. Its parameter is a destructure of the names the host provides: `agent`, `parallel`, `pipeline`, `phase`, `log`, `args`, `approval`, `output`. `args.input` is the trigger payload.
-
-```javascript
-export const meta = { name: "Review", description: "", phases: ["Read", "Write"] }
-
-export default async function ({ agent, approval, output, args }) {
-  const text = await agent("bot-id", args.input, { label: "Read", schema: { type: "string" } })
-  await approval("Ship?")
-  await output({ target: "notify", text })
-  return ""
-}
-```
-
-`agent` takes a bot id, a prompt, and an optional object (`label`, `phase`, `schema`). At most 100 calls. `parallel` and `pipeline` take at most 64 items. A pipeline has at most 8 stages. The schema is a subset: object, array, string, number, boolean, null, plus `enum` and `items`.
-
-Taken from dynamic workflows: the orchestration itself does not spend a model call; `meta` is a literal; an agent output can carry a schema; `parallel` is a barrier; `pipeline` streams items through stages; a replay returns a finished `agent()` from the cache. Judgment stays in the bot's prompt. Order, preconditions and the stop rule stay in the host.
-
-Not taken: renaming the trigger command, an orchestrator model turn, `Date.now`, `Math.random`, reading files, starting processes, network access, a failed `agent()` becoming `null` so the script continues, 1000 calls in one run, 4096 items in one `parallel`, a `budget` object, `isolation: "worktree"`, and `workflow()` inside a script.
+See [workflow script format](workflow-script-format.md) for the syntax, conversion and limits.
 
 ### How a dynamic script runs
 
-A script run is a child process, `codync-host workflow-script`, not a turn on the host's async runtime. The parent writes one JSON request to the child's stdin and reads one JSON reply from stdout. The parent kills the child after 2 seconds (`SCRIPT_WALL`). On Unix the child sets `RLIMIT_AS` to the address space it already uses plus 128 MiB (`SCRIPT_MEMORY`). On Windows the job object's `JOB_OBJECT_LIMIT_PROCESS_MEMORY` is the memory already committed plus that same allowance. An absolute 128 MiB cap is smaller than the host binary, so the child would die before it could reply. The host's plain `main` dispatches `workflow-script` (`workflows::script_child`) before `host_main` starts the tokio runtime, so the child sets its cap with one thread: under `#[tokio::main]` the runtime's worker threads were still starting and could abort the child, which showed only as `This workflow's script didn't finish` (#784). A child that gives no reply sends `workflow_script_failed` ([analytics events](../reference/analytics-events.md)). Tests call the interpreter in-process, because the test binary is not the host command.
+Each run keeps one child process. See [replay and step results](workflow-script-format.md#replay-and-step-results) for its lifetime, deadlines and restart behavior. On Unix the child sets `RLIMIT_AS` to the address space it already uses plus 128 MiB (`SCRIPT_MEMORY`). On Windows the job object's `JOB_OBJECT_LIMIT_PROCESS_MEMORY` is the memory already committed plus that same allowance. An absolute 128 MiB cap is smaller than the host binary, so the child would die before it could reply. The host's plain `main` dispatches `workflow-script` (`workflows::script_child`) before `host_main` starts the tokio runtime, so the child sets its cap with one thread: under `#[tokio::main]` the runtime's worker threads were still starting and could abort the child, which showed only as `This workflow's script didn't finish` (#784). A child that gives no reply sends `workflow_script_failed` ([analytics events](../reference/analytics-events.md)). Tests call the interpreter in-process, because the test binary is not the host command.
 
 Inside the child, boa's `RuntimeLimits` apply: 10,000 loop iterations, recursion 64, operand stack 1,024. That replaces an instruction counter. The counter did not count native calls, so a catastrophic `String.match` or a growing string could hang a worker. `RegExp` is removed, and `String.prototype` `match`, `matchAll`, `replace`, `replaceAll` and `search` throw `This script uses "RegExp", which isn't available`. The host's own `match()` uses the `regex` crate, which is linear.
 

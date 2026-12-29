@@ -7,7 +7,7 @@ use crate::store::BotConfig;
 pub(super) fn rules(hub: &Hub, cfg: &BotConfig, google_search: bool) -> String {
     let name = if cfg.name.trim().is_empty() { "the bot" } else { cfg.name.trim() };
     let who = if cfg.is_group() {
-        let members: Vec<String> = cfg.members.iter().map(|id| hub.bot_name(id)).collect();
+        let members: Vec<String> = cfg.sides().map(|id| hub.bot_name(id)).collect();
         format!(
             "{name}, a group chat of coding agents on the user's computer ({}), where one answers unless the user names several",
             members.join(", ")

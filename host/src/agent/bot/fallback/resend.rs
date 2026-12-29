@@ -147,6 +147,7 @@ impl Actor {
             return false;
         }
         if let Err(error) = fallback::resend::for_network(&self.hub, &self.cfg.id, turn, self.inflight_row(false)) {
+            crate::analytics::network_wait(&self.hub, crate::analytics::NetworkWait::SaveFailed);
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't wait for the network");
             return false;
         }

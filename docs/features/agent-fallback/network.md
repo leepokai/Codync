@@ -26,11 +26,7 @@ move on (no `Reason`): only an overload, a sign-in or a start failure may be the
   failure from 30 min before it was found on), and the messages go out again from the top of the chain, so the
   conversation is back on its head. `network_wait {outcome: waiting | resent | cancelled}`.
 
-## Limits
-
-- **An agent that fails to start later in the same move isn't checked.** The actor asks the network once, for the
-  failure the move begins with (`fall_back` calls `went_offline` before its loop). When the bot's agent stops for its
-  usage limit and the next one can't start because the network is down (its registry build can't be downloaded, say),
-  that one rests as `notStarting` and the turn goes on to the one after it, with no offline notice. A fallback that
-  started and then fails its prompt begins a move of its own, so it is checked; so is an agent the turn starts on. A
-  one-shot job (`fallback::jobs`) checks at each such failure.
+A fallback that fails to start during a handoff gets the same network check. For example, if the
+first agent reaches its usage limit and the next cannot sign in while offline, the first keeps its
+quota rest. The second waits for the network without requesting sign-in. A failure to save the
+retry reports `network_wait` with outcome `save_failed`.

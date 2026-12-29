@@ -1140,7 +1140,7 @@ async fn route_permission(delete_origin: bool) {
         "command":common::fixture_command("turbo_agent.py","acp"),"connectors":[],"notify":false}),
         )
         .await;
-    let actor = bot["bot"]["id"].as_str().unwrap();
+    let actor = bot["bot"]["id"].as_str().expect("executor id");
     let script = r#"export const meta = {name:"Check"}
 await approval(args.input);
 const answer = await agent("Check", { bot:"BOT" });
@@ -1150,11 +1150,12 @@ return answer;"#
     let started = host
         .call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"route","input":"Continue?"}))
         .await;
-    let run = started["run"]["id"].as_str().unwrap();
+    let run = started["run"]["id"].as_str().expect("run id");
     let waiting = wait_status(&host, run, "approval").await;
     host.restart(|dir| {
-        let db = rusqlite::Connection::open(dir.join("codync.db")).unwrap();
-        db.execute("INSERT INTO workflow_returns(run_id,home,title) VALUES(?1,?2,'Check')", [run, &home]).unwrap();
+        let db = rusqlite::Connection::open(dir.join("codync.db")).expect("sandbox database");
+        db.execute("INSERT INTO workflow_returns(run_id,home,title) VALUES(?1,?2,'Check')", [run, &home])
+            .expect("record the origin");
     })
     .await;
     let destination = if delete_origin {
@@ -1173,11 +1174,12 @@ return answer;"#
         card.is_some()
     })
     .await;
+    let card = card.expect("pending permission in the live chat");
     if !delete_origin {
-        assert_eq!(card.as_ref().unwrap()["data"]["workflowActor"], actor);
+        assert_eq!(card["data"]["workflowActor"], actor);
         assert!(!common::steer::entries(&host, actor).await.iter().any(|e| e["kind"] == "permission"));
     }
-    host.call("respondPermission", json!({"entryId":card.unwrap()["id"],"optionId":"allow"})).await;
+    host.call("respondPermission", json!({"entryId":card["id"],"optionId":"allow"})).await;
     let done = wait_done(&host, run).await;
     assert_eq!(done["run"]["output"], "turbo: False, asked: allow");
 }

@@ -3,6 +3,7 @@
 use crate::hub::Hub;
 use crate::store::{Entry, EntryKind, Lane};
 use anyhow::{Result, ensure};
+use rusqlite::OptionalExtension as _;
 use serde_json::Value;
 
 fn key(step: &str) -> String {
@@ -74,7 +75,6 @@ pub(crate) fn destination(hub: &Hub, step: &str, kind: EntryKind) -> Result<Opti
     if kind != EntryKind::Permission {
         return Ok(None);
     }
-    use rusqlite::OptionalExtension as _;
     hub.store.with_immediate(|tx| {
         Ok(tx
             .query_row(

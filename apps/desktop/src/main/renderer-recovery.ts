@@ -1,15 +1,50 @@
-import { app } from 'electron'
-import { pageRecovery } from '../shared/renderer-recovery'
+import { app, powerMonitor, webContents, type WebContents } from 'electron'
+import type { CrashedPage } from '../shared/analytics'
+import { pageRecovery, windowOf } from '../shared/renderer-recovery'
 import { track } from './analytics'
+import { AWAY_SECONDS } from './attention'
 import type { HostController } from './host-controller'
+
+const MEMORY_READ_MS = 60_000
+
+/** When each page last loaded, and its memory as last read: a crashed page's process is gone by the time it's told. */
+const loadedAt = new WeakMap<WebContents, number>()
+const memoryMB = new WeakMap<WebContents, number>()
+
+function readMemory() {
+  // Windows says what the process holds; elsewhere only what is in RAM, so memory macOS compressed is left out.
+  const byPid = new Map(app.getAppMetrics().map(({ pid, memory }) => [pid, memory.privateBytes ?? memory.workingSetSize]))
+  for (const page of webContents.getAllWebContents()) {
+    const kilobytes = byPid.get(page.getOSProcessId())
+    if (kilobytes !== undefined) memoryMB.set(page, Math.round(kilobytes / 1024))
+  }
+}
+
+function crashedPage(page: WebContents): CrashedPage {
+  const loaded = loadedAt.get(page)
+  return {
+    window: windowOf(page.getURL()),
+    minutes_up: loaded === undefined ? undefined : Math.floor((Date.now() - loaded) / 60_000),
+    memory_mb: memoryMB.get(page),
+    away: powerMonitor.getSystemIdleState(AWAY_SECONDS) !== 'active',
+  }
+}
 
 /** A window whose page crashed loads it again instead of staying blank (error-reports.ts reports the crash). */
 export function registerRendererRecovery(host: HostController) {
-  const onPageGone = pageRecovery((outcome) => {
+  const onPageGone = pageRecovery((outcome, crashed) => {
     // The crash itself is reported apart.
-    track(host, { event: 'window_recovery', outcome })
+    track(host, { event: 'window_recovery', outcome, ...crashed })
   })
+  app.on('web-contents-created', (_e, page) => {
+    page.on('did-finish-load', () => {
+      loadedAt.set(page, Date.now())
+      // The page before this one's, on a new process.
+      memoryMB.delete(page)
+    })
+  })
+  setInterval(readMemory, MEMORY_READ_MS)
   app.on('render-process-gone', (_e, contents, { reason }) => {
-    if (!contents.isDestroyed()) onPageGone(contents, reason)
+    if (!contents.isDestroyed()) onPageGone(contents, reason, crashedPage(contents))
   })
 }

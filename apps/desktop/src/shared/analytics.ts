@@ -106,6 +106,15 @@ export type VoiceFailure = 'none' | 'microphone' | 'connection' | 'provider'
 
 /** What came of a window whose page crashed: it loaded again, or crashed too often and stays down. */
 export type WindowRecoveryOutcome = 'reloaded' | 'gave_up'
+/** What a crashed page was like when it went: which window, how long it had been up, its memory as last read (at most a
+ *  minute before) and whether nobody was at the computer. */
+export type CrashedPage = {
+  window: 'chat' | 'island' | 'pairing' | 'other'
+  /** Whole minutes since it loaded; absent for one that never did. */
+  minutes_up?: number
+  memory_mb?: number
+  away: boolean
+}
 /** `silent`: nothing heard past the heartbeat's limit; `wake`: dropped when the computer woke from sleep, in case it was half-open. */
 export type RelaySocketDrop = 'silent' | 'wake'
 /** How the ask before Reach from anywhere turns on ended. */
@@ -208,7 +217,7 @@ export type AnalyticsEvent =
   /** A language's speech model was downloaded, for the first dictation or call in that language (macOS); `cancelled`: nobody waited for it. */
   | { event: 'speech_model_download'; engine: SpeechEngine; outcome: 'installed' | 'cancelled'; seconds: number }
   | { event: 'speech_model_download'; engine: SpeechEngine; outcome: 'failed'; error: SpeechFailure; seconds: number }
-  | { event: 'window_recovery'; outcome: WindowRecoveryOutcome }
+  | ({ event: 'window_recovery'; outcome: WindowRecoveryOutcome } & CrashedPage)
   /** The chat window sat at its minimum with its page below the floor (the composer cut off, #476, #1268): its minimum was
    * measured again. Once per run. */
   | { event: 'chat_window_page_short' }

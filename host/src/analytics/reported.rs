@@ -232,8 +232,21 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         searches: Option<u32>,
     },
+    /// `outcome` alone comes from desktop apps before 2.67.0.
     WindowRecovery {
         outcome: WindowRecoveryOutcome,
+        /// Which of the app's windows crashed.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        window: Option<CrashedWindow>,
+        /// Whole minutes since its page loaded.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        minutes_up: Option<u32>,
+        /// Its page's memory as last read, at most a minute before.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        memory_mb: Option<u32>,
+        /// Nobody was at the computer: locked, or no input for 10 minutes.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        away: Option<bool>,
     },
     /// The desktop chat window sat at its minimum with its page below the floor (#476, #1268); once per run.
     ChatWindowPageShort,
@@ -656,6 +669,17 @@ pub enum BubblePlace {
 pub enum WindowRecoveryOutcome {
     Reloaded,
     GaveUp,
+    #[serde(other)]
+    Other,
+}
+
+/// The desktop app's window whose page crashed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CrashedWindow {
+    Chat,
+    Island,
+    Pairing,
     #[serde(other)]
     Other,
 }
@@ -1882,6 +1906,11 @@ mod tests {
                 Event::ConnectorConnectFinished,
             ),
             (json!({"event": "window_recovery", "app": "desktop", "outcome": "gave_up"}), Event::WindowRecovery),
+            (
+                json!({"event": "window_recovery", "app": "desktop", "outcome": "reloaded", "window": "island",
+                    "minutes_up": 75, "memory_mb": 3900, "away": true}),
+                Event::WindowRecovery,
+            ),
             (json!({"event": "ssh_step_after_disconnect", "app": "desktop"}), Event::SshStepAfterDisconnect),
             (json!({"event": "chat_window_page_short", "app": "desktop"}), Event::ChatWindowPageShort),
             (

@@ -1,4 +1,4 @@
-import type { WindowRecoveryOutcome } from './analytics.ts'
+import type { CrashedPage, WindowRecoveryOutcome } from './analytics.ts'
 
 /** Why a window's page can die and come back by loading again; `clean-exit` and `killed` mean it was ended on purpose. */
 const RECOVERABLE: ReadonlySet<string> = new Set(['crashed', 'oom', 'abnormal-exit', 'memory-eviction'])
@@ -20,15 +20,24 @@ export function afterPageGone(reason: string, last: Reloads | undefined, now: nu
 /** The part of a window's web contents recovery uses. */
 type Page = { reload(): void; once(event: 'did-finish-load', listener: () => void): unknown }
 
-/** What to do with a page gone for a reason: reload it or let it stay down, reporting one outcome per recovery. */
-export function pageRecovery(report: (outcome: WindowRecoveryOutcome) => void) {
+const WINDOWS: ReadonlySet<string> = new Set(['chat', 'island', 'pairing'] satisfies CrashedPage['window'][])
+
+/** The app's window a page address is for (`rendererURL`). */
+export function windowOf(url: string): CrashedPage['window'] {
+  const name = URL.parse(url)?.searchParams.get('window') ?? ''
+  return WINDOWS.has(name) ? name as CrashedPage['window'] : 'other'
+}
+
+/** What to do with a page gone for a reason: reload it or let it stay down, reporting one outcome per recovery with
+ * what the page was like when it first went. */
+export function pageRecovery(report: (outcome: WindowRecoveryOutcome, crashed: CrashedPage) => void) {
   const reloads = new WeakMap<Page, Reloads>()
   const loading = new WeakSet<Page>()
-  return (page: Page, reason: string) => {
+  return (page: Page, reason: string, crashed: CrashedPage) => {
     const next = afterPageGone(reason, reloads.get(page), Date.now())
     if (next === null) return
     if (next === 'stay_down') {
-      report('gave_up')
+      report('gave_up', crashed)
       return
     }
     reloads.set(page, next)
@@ -37,7 +46,7 @@ export function pageRecovery(report: (outcome: WindowRecoveryOutcome) => void) {
       loading.add(page)
       page.once('did-finish-load', () => {
         loading.delete(page)
-        report('reloaded')
+        report('reloaded', crashed)
       })
     }
     page.reload()

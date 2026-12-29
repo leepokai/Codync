@@ -379,6 +379,9 @@ pub fn start(hub: &Arc<Hub>) {
         loop {
             tick.tick().await;
             running.workflows.children.expire();
+            if let Err(error) = super::results::deliver(&running) {
+                tracing::warn!(error = format!("{error:#}"), "could not deliver workflow results");
+            }
             {
                 let _gate = running.workflows.enter();
                 if let Err(error) = super::worker::reap(&running) {
@@ -625,7 +628,13 @@ pub fn start_request(hub: &Hub, id: &str, request: &str, from: Option<&str>, par
     start_with(hub, id, request, from, input)
 }
 
-fn start_with(hub: &Hub, id: &str, request: &str, from: Option<&str>, input: run::Input<'_>) -> Result<Value> {
+pub(super) fn start_with(
+    hub: &Hub,
+    id: &str,
+    request: &str,
+    from: Option<&str>,
+    input: run::Input<'_>,
+) -> Result<Value> {
     // `run::start` takes the gate itself and drops it before a script replay.
     let detail = run::start(hub, id, request, from, super::model::RunSource::Manual, input, None)?;
     emit_run(hub, id, detail["run"]["id"].as_str().unwrap_or(""));

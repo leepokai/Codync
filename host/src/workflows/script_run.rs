@@ -861,7 +861,7 @@ pub fn start_script(
     snapshot: &super::model::Graph,
     json_args: bool,
 ) -> Result<String> {
-    let run::NewRun { workflow: id, from, source, payload, scheduled_for, key } = *new;
+    let run::NewRun { workflow: id, from, source, payload, scheduled_for, key, home } = *new;
     if let Some(node) = from
         && !snapshot.nodes.iter().any(|n| n.id == node && n.kind == super::model::NodeKind::Trigger)
     {
@@ -882,6 +882,7 @@ pub fn start_script(
                 summary["script"].as_str().unwrap_or("")
             ],
         )?;
+        super::results::remember(tx, &run_id, home, summary)?;
         if let Some(plan) = plan {
             tx.execute("INSERT INTO workflow_run_workers(run_id,plan) VALUES(?1,?2)",params![run_id,plan])?;
         }

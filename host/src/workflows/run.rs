@@ -10,7 +10,7 @@ use crate::LockExt;
 use crate::hub::Hub;
 use crate::remote::push::{AlertKind, Words, WorkflowLink};
 use crate::store::{EntryKind, Lane, Store, now_ms, run_session_key};
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -49,6 +49,7 @@ enum Begun {
 pub(super) enum Input<'a> {
     Text(&'a str),
     Args(&'a Value),
+    Chat(&'a Value),
 }
 
 pub(super) fn start(
@@ -85,8 +86,24 @@ pub(super) fn start(
         if summary["source"].as_str() != Some("script") && open_run(&hub.store, id)?.is_some() {
             bail!("A run is already in progress");
         }
+        let (home, input) = match input {
+            Input::Chat(card) => {
+                if card["revision"] != summary["revision"] || card["file"] != super::worker::file(&hub.store, id)? {
+                    bail!("workflow changed after the request, ask to run it again");
+                }
+                let home = card["home"].as_str().context("missing workflow chat")?;
+                if hub.store.bot(home)?.is_none_or(|row| row.deleted) {
+                    bail!("the chat was deleted");
+                }
+                let data =
+                    card.get("args").map_or_else(|| Input::Text(card["input"].as_str().unwrap_or("")), Input::Args);
+                (Some(home), data)
+            }
+            other => (None, other),
+        };
         let encoded;
         let payload = match input {
+            Input::Chat(_) => unreachable!("chat input decoded above"),
             Input::Text(text) => text,
             Input::Args(value) => {
                 encoded = serde_json::to_string(value)?;
@@ -97,7 +114,7 @@ pub(super) fn start(
             }
         };
         let snapshot = graph.clone();
-        let new = NewRun { workflow: id, from, source, payload, scheduled_for, key: &key };
+        let new = NewRun { workflow: id, from, source, payload, scheduled_for, home, key: &key };
         if summary["source"].as_str() == Some("script") {
             Begun::Script(super::script_run::start_script(
                 hub,
@@ -129,10 +146,11 @@ pub(super) struct NewRun<'a> {
     pub payload: &'a str,
     pub scheduled_for: Option<i64>,
     pub key: &'a str,
+    pub home: Option<&'a str>,
 }
 
 fn start_graph(hub: &Hub, new: &NewRun<'_>, summary: &Value, snapshot: &Graph) -> Result<Value> {
-    let NewRun { workflow: id, from, source, payload, scheduled_for, key } = *new;
+    let NewRun { workflow: id, from, source, payload, scheduled_for, key, home } = *new;
     let scope = scope_of(snapshot, from)?;
     check_ready(snapshot, &scope)?;
     let run_id = new_id();
@@ -158,6 +176,7 @@ fn start_graph(hub: &Hub, new: &NewRun<'_>, summary: &Value, snapshot: &Graph) -
                 now,
             ],
         )?;
+        super::results::remember(tx, &run_id, home, summary)?;
         if from.is_some_and(|node| snapshot.nodes.iter().any(|n| n.id == node && n.kind != NodeKind::Trigger)) {
             reuse(tx, id, &run_id, snapshot, &scope, now)?;
         }

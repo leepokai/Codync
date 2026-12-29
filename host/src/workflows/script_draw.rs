@@ -141,8 +141,18 @@ impl Draw<'_> {
                 }
                 Statement::If(condition) => self.condition(block, condition)?,
                 Statement::Return(returned) => {
-                    if let Some(call @ Expression::Await(_)) = returned.target() {
-                        self.call(block, call)?;
+                    match returned.target() {
+                        Some(call @ Expression::Await(_)) => {
+                            self.call(block, call)?;
+                        }
+                        // The canvas has no place for arbitrary return expressions.
+                        Some(value)
+                            if self.read(block, value).is_none()
+                                && string_lit(value, self.interner).as_deref() != Some("") =>
+                        {
+                            return None;
+                        }
+                        _ => {}
                     }
                     (block.after, block.handed) = (After::Sides, Vec::new());
                     return Some(());

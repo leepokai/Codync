@@ -10,6 +10,7 @@ mod limits;
 mod model;
 pub use model::RunStatus;
 mod outline;
+pub(crate) mod results;
 mod run;
 mod schedule;
 mod script;

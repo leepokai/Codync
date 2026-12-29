@@ -448,7 +448,6 @@ impl Rounds {
     }
 
     /// Whether `side` has a turn under way or coming on `page`.
-    #[cfg(test)]
     pub fn has_turn(&self, page: &str, side: &str) -> bool {
         let pages = self.locked();
         let page = pages.all.get(page);
@@ -696,6 +695,12 @@ pub fn user_wrote(hub: &Hub, page: &BotConfig) {
         analytics::capture(hub, Event::ConversationMessaged, serde_json::Map::new());
     }
     go(hub, &mut hub.rounds.locked(), &page.id);
+}
+
+/// Let the same side session machinery that reads task reports read a run.
+pub(crate) fn workflow(hub: &Hub, home: &str, page: &str, run: &str) -> bool {
+    let due = Due::new(home, Cause::Workflow(run.to_owned()), None);
+    wake(hub, page, &Levels::of_others(codync_network::Access::Ask), due)
 }
 
 /// `report`, on work `side` handed out from `page`, comes back to its fork there. False when it can't ([`wake`]): its

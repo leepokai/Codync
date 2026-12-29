@@ -108,7 +108,7 @@ pub enum GroupTurned {
     Stopped,
 }
 
-pub fn group_remote_turn(hub: &Hub, outcome: GroupTurned) {
+pub fn group_remote_turn(hub: &Hub, outcome: GroupTurned, background: bool) {
     let outcome = match outcome {
         GroupTurned::Answered => "answered",
         GroupTurned::Passed => "passed",
@@ -118,7 +118,7 @@ pub fn group_remote_turn(hub: &Hub, outcome: GroupTurned) {
         GroupTurned::Refused => "refused",
         GroupTurned::Stopped => "stopped",
     };
-    let p = json!({"outcome": outcome});
+    let p = json!({"outcome": outcome, "background": background});
     capture(hub, Event::GroupRemoteTurn, p.as_object().cloned().unwrap_or_default());
 }
 

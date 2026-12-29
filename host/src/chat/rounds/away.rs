@@ -104,6 +104,7 @@ struct Asked<'a> {
     member: &'a RemoteMember,
     id: String,
     stopped: Arc<Notify>,
+    background: bool,
 }
 
 /// Has `member` take the turn `token` on `page` that `due` stood for, to its end. An error: it never ran.
@@ -116,7 +117,7 @@ pub(super) async fn take(hub: &Arc<Hub>, page: &str, member: &RemoteMember, toke
     if let Some(speaks) = hub.rounds.locked().page(page).speaking.iter_mut().find(|s| s.token == token) {
         speaks.stop = Some(stopped.clone());
     }
-    let asked = Asked { hub, page, member, id: id(page, &member.id, due), stopped };
+    let mut asked = Asked { hub, page, member, id: id(page, &member.id, due), stopped, background: false };
     if let Err(nothing) = asked.starts(&turn, due.left.is_some()).await {
         // The next host asks for it again.
         ensure!(!hub.routines.stopping(), "the host stops");
@@ -189,7 +190,7 @@ impl Asked<'_> {
     }
 
     /// Waits for what the turn comes to, and shows on the way what the bot does.
-    async fn waits(&self) -> Result<(How, String, Access), Nothing> {
+    async fn waits(&mut self) -> Result<(How, String, Access), Nothing> {
         let mut seen = Value::Null;
         loop {
             let now = self.call(Op::Wait, json!({"seen": seen}), true).await?;
@@ -203,9 +204,10 @@ impl Asked<'_> {
                         cut(&activity)
                     };
                 }),
-                Stands::UnderWay => self.shows(|r| {
-                    r.activity = format!("Waiting for work on {}", self.member.computer);
-                }),
+                Stands::UnderWay => {
+                    self.background = true;
+                    self.shows(|r| r.activity = format!("Waiting for work on {}", self.member.computer));
+                }
                 Stands::Ended { how, text, level } => return Ok((how, text.unwrap_or_default(), level)),
             }
             if now == seen {
@@ -217,7 +219,7 @@ impl Asked<'_> {
     }
 
     /// The end of `turn`: what the bot said, written on the page.
-    async fn comes_to(&self, turn: &mut GroupTurn) -> Result<Option<String>, Nothing> {
+    async fn comes_to(&mut self, turn: &mut GroupTurn) -> Result<Option<String>, Nothing> {
         let (how, text, level) = self.waits().await?;
         match how {
             How::Failed => Err(Nothing::Failed(cut(&text))),
@@ -276,7 +278,7 @@ impl Asked<'_> {
     /// The turn never began for `nothing`: the group says so.
     fn never(&self, nothing: &Nothing) {
         self.shows(|r| *r = Runtime::default());
-        analytics::group_remote_turn(self.hub, nothing.outcome());
+        analytics::group_remote_turn(self.hub, nothing.outcome(), false);
         match nothing {
             Nothing::Stopped => self.stops(),
             Nothing::Away(computer) => {
@@ -298,7 +300,7 @@ impl Asked<'_> {
             Ok(None) => GroupTurned::Passed,
             Err(nothing) => nothing.outcome(),
         };
-        analytics::group_remote_turn(self.hub, outcome);
+        analytics::group_remote_turn(self.hub, outcome, self.background);
         match &came {
             Ok(_) => {}
             Err(Nothing::Stopped) => self.stops(),

@@ -32,8 +32,7 @@ tags:
 - inputText: "Bath"
 - takeScreenshot: bot-browser-typing
 # The address takes the keyboard over from the page; the computer opens web pages only.
-- tapOn:
-    id: "browser-address"
+- tapOn: "Web address"
 - eraseText: 40
 - inputText: "ftp://shop"
 - pressKey: Enter

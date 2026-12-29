@@ -141,7 +141,7 @@ import com.kyant.shapes.RoundedRectangle
         IconButton("Refresh", "arrow.clockwise", enabled = mine) { send(BrowserInput.Reload) }
         Box(Modifier.weight(1f).heightIn(min = 36.dp).clip(Capsule()).background(Palette.surface).padding(horizontal = Space.s14), Alignment.CenterStart) {
             val said = tr("Web address")
-            PlainTextField(typed ?: url, { typed = it }, Modifier.fillMaxWidth().testTag("browser-address").semantics { contentDescription = said }
+            PlainTextField(typed ?: url, { typed = it }, Modifier.fillMaxWidth().semantics { contentDescription = said }
                 .onFocusChanged { if (it.isFocused) { typed = url; focused() } else typed = null }, "Web address",
                 singleLine = true, style = Type.subheadline, enabled = mine,
                 keyboard = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),

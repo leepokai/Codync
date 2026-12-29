@@ -137,7 +137,6 @@ private struct BrowserBar: View {
                 .padding(.horizontal, Space.s14)
                 .frame(minHeight: 36)
                 .background(Palette.surface, in: Capsule())
-                .accessibilityIdentifier("browser-address")
         }
         .padding(.horizontal, Space.s12)
         .onChange(of: typing) {

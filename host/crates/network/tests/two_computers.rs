@@ -192,16 +192,20 @@ async fn a_computer_still_starting_gets_its_letters_once_it_offers_its_agents() 
     desk.create("desk").unwrap();
     offer(&desk, "lead");
     let (laptop, _) = Node::start(&laptop_dir, &Connector::Private).await.unwrap();
-    offer(&laptop, "coder");
     laptop.join(&desk.invite().unwrap(), "laptop").await.unwrap();
+    // It answers, and says why the letter waits; once it is away, nobody does.
+    assert_eq!(desk.send(Letter::new("lead", to("coder@laptop"), "too early")).await.unwrap(), Sent::Queued);
+    assert!(desk.puts_off("laptop").is_some_and(|why| why.contains("still starting")));
     laptop.shutdown().await;
     assert_eq!(desk.send(Letter::new("lead", to("coder@laptop"), "while you were off")).await.unwrap(), Sent::Queued);
+    assert_eq!(desk.puts_off("laptop"), None);
 
     // Back on, but its app hasn't offered the agents yet: the desk's letter waits instead of going.
     let (laptop, mut inbox) = Node::start(&laptop_dir, &Connector::Private).await.unwrap();
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(inbox.try_recv().is_err());
     offer(&laptop, "coder");
+    assert_eq!(next(&mut inbox).await.body, "too early");
     assert_eq!(next(&mut inbox).await.body, "while you were off");
     for dir in [desk_dir, laptop_dir] {
         let _ = std::fs::remove_dir_all(dir);

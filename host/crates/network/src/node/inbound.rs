@@ -469,7 +469,15 @@ mod tests {
         }
         // A slow run earns a few more; never one for every name. The others wait there.
         assert!((100..125).contains(&taken), "{taken} taken");
-        assert!(laptop.puts_off("desk").is_some_and(|why| why.contains("slow down")), "the sender hears why it waits");
+        // The sender hears why. The budget may have room for one of the two by now, never for both.
+        let mut why = Vec::new();
+        for name in ["bot-1", "bot-2"] {
+            let letter = Letter::new(name, lead(), "still there?").seal(wire::now_ms());
+            if let Ok(Response::Later { reason }) = laptop.inner.call(desk.id(), &Request::deliver(letter)).await {
+                why.push(reason);
+            }
+        }
+        assert!(why.iter().any(|reason| reason.contains("slow down")), "{why:?}");
         // Past those that wait, also when no more fit.
         let ends = |id: String| Letter::new("bot-0", lead(), "Yes.").reply_to(id).meta(json!({"status": "done"}));
         assert_eq!(laptop.send(ends(first)).await.expect("an answer it was asked for"), Sent::Delivered);

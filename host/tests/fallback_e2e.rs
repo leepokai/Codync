@@ -1687,3 +1687,24 @@ async fn a_follow_up_out_of_usage_moves_to_the_next_agent() {
     let heard = last_prompt(&host, &bot, "standin");
     assert!(heard.contains("Check the build") && heard.contains("Watch the build"), "{heard}");
 }
+
+#[tokio::test]
+async fn a_removed_fallback_readded_after_new_session_never_resumes_the_old_chat() {
+    let host = Host::start().await;
+    let fallbacks = json!([{"backend": "codex", "command": agent("standin")}]);
+    let cfg = json!({"name":"Relay","backend":"custom","command":agent("primary"),
+        "connectors":[],"notify":false,"fallbacks":fallbacks});
+    let bot = host.call("createBot", cfg).await["bot"]["id"].as_str().unwrap().to_owned();
+    let folder = host.home.join("bots").join(&bot).join("workspace");
+    std::fs::write(folder.join("primary.limit"), "").unwrap();
+    host.reply(&bot, "First conversation").await;
+    assert!(last_prompt(&host, &bot, "standin").contains("First conversation"));
+    host.call("updateBot", json!({"id":bot,"fallbacks":[]})).await;
+    host.call("newSession", json!({"botId":bot})).await;
+    host.call("updateBot", json!({"id":bot,"fallbacks":fallbacks})).await;
+    host.reply(&bot, "Fresh conversation").await;
+    let log = host.log(&bot, "standin.jsonl");
+    assert!(last_prompt(&host, &bot, "standin").contains("Fresh conversation"));
+    assert_eq!(log.iter().filter(|r| r["method"] == "session/resume").count(), 0);
+    assert_eq!(log.iter().filter(|r| r["method"] == "session/new").count(), 2);
+}

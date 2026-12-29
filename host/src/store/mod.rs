@@ -118,6 +118,12 @@ impl Store {
         Ok(self.db.locked().execute("DELETE FROM kv WHERE substr(v, 1, length(?1)) = ?1", [prefix])?)
     }
 
+    /// Delete all keys with this literal prefix in one statement, including keys no longer in memory.
+    pub(crate) fn kv_delete_prefix(&self, prefix: &str) -> Result<()> {
+        self.db.locked().execute("DELETE FROM kv WHERE substr(k, 1, length(?1)) = ?1", [prefix])?;
+        Ok(())
+    }
+
     /// Keys starting with `prefix`.
     pub fn kv_prefix(&self, prefix: &str) -> Vec<String> {
         let c = self.db.locked();

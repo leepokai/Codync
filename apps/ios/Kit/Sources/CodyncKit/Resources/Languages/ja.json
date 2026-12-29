@@ -4466,5 +4466,21 @@
   "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "エージェントが元のセッションを再開できず、新しい権限で続けられなかったため、ここで停止しました。続けるにはメッセージを送ってください。",
   "{mode} applies from the next turn": "{mode} は次のターンから適用されます",
   "Stop and apply now": "停止して今すぐ適用",
-  "Apply permissions now": "権限を今すぐ適用"
+  "Apply permissions now": "権限を今すぐ適用",
+  "You have it. {name} waits until you hand it back.": "今はあなたが操作しています。返すまで {name} は待ちます。",
+  "{name} is using it. Take over to click and type.": "{name} が使っています。操作を引き継ぐとクリックと入力ができます。",
+  "You have it in another chat or thread of {name}. Take over to use it here.": "{name} の別のチャットまたは thread であなたが操作しています。ここで使うには引き継いでください。",
+  "A terminal can't show the page. Open it in the Codync app.": "ターミナルにはページを表示できません。Codync アプリで開いてください。",
+  "Hand back": "返す",
+  "Close the browser": "ブラウザを閉じる",
+  "Open the browser": "ブラウザを開く",
+  "The connection to the browser was lost. Trying again…": "ブラウザとの接続が切れました。再試行しています…",
+  "The page in the browser": "ブラウザのページ",
+  "Keyboard for the browser": "ブラウザのキーボード",
+  "The browser is closed.": "ブラウザは閉じています。",
+  "The page asks": "ページからの確認",
+  "Blank page": "空白のページ",
+  "You have it": "あなたが操作中",
+  "The browser isn't open.": "ブラウザは開いていません。",
+  "Only http and https addresses can be opened": "開けるのは http と https のアドレスだけです"
 }

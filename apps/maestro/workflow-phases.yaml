@@ -32,9 +32,9 @@ onFlowComplete:
     timeout: 20000
 - tapOn: ".*${output.workflow.title}.*"
 - extendedWaitUntil:
-    visible: "Run 1.*"
+    visible: "Run now"
     timeout: 10000
-- tapOn: "Run 1.*"
+- tapOn: "Run now"
 - extendedWaitUntil:
     visible: "Build"
     timeout: 10000
@@ -45,3 +45,9 @@ onFlowComplete:
 - assertVisible: "Build"
 - assertVisible: "Approve"
 - takeScreenshot: workflow-phases
+- tapOn: "Stop"
+- extendedWaitUntil:
+    notVisible: "Stop"
+    timeout: 15000
+- assertNotVisible: "Approve"
+- assertNotVisible: "Reject"

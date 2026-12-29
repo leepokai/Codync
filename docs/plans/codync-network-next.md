@@ -274,7 +274,9 @@ needing a design decision first:
 - An `asked` entry expiring, so meta-less answers stop passing the rules after a while.
 - A smaller first frame for computers that aren't members (only `Join` is theirs to send).
 - Locations accepted only with this computer's own relay URLs; custom connectors https only.
-- The daemon's control socket created inside a private folder; recovery codes read from stdin, not argv.
+
+Built since (#1783): the daemon's control socket in a private folder, and the recovery code
+[asked for or piped in](../features/codync-network/command-line.md).
 
 ## 12. Cloud assistants with their own address and mailbox (proposed)
 

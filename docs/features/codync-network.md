@@ -19,7 +19,7 @@ codync-host network create [name] [--network home] [--connector public|private|h
 codync-host network invite [--network home]                                   # prints a one-time invite (1 h)
 codync-host network join '<invite>' [name] [--network …] [--connector …]      # on the other computer
 codync-host network                                                           # every network and who is around
-codync-host network peers | promote <computer> | remove <computer> [--cascade] | recover <code> | leave
+codync-host network peers | promote <computer> | remove <computer> [--cascade] | recover | leave
 ```
 
 `--network` names the network (by name or id) and may be left out while the computer is in only one; for `create`
@@ -176,7 +176,7 @@ it, removed admins and recovery: [who may do what](codync-network/who-may-do-wha
   Started with an app's token (`--token`, `CODYNC_MCP_TOKEN`), every tool, the messaging and mailbox ones too, runs
   as that app, on its `app:<id>` rows and its bots ([MCP access](mcp-access.md#levels)). Added by `codync-host network setup` (below).
 - Agents that aren't Codync bots use the same letters: the standalone `codync-network` daemon offers Claude Code
-  sessions (their inbox socket) and Codex threads (`codex queue`), see the crate README. It keeps its own key in
+  sessions (their inbox socket) and Codex threads (`codex queue`), see the crate README and [its socket](codync-network/command-line.md). It keeps its own key in
   `~/.codync-network` (the host's are `~/.codync/network` and `network-…`, one per network), so beside a host it is a computer of its own.
 
 ## Coding agents' sessions

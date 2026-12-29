@@ -270,6 +270,7 @@ pub enum Event {
     BrowserStarted,
     BrowserClosed,
     BrowserRefused,
+    BrowserInspected,
     BrowserWatched,
     BrowserTakenOver,
     BrowserHandedBack,
@@ -381,6 +382,8 @@ pub enum Event {
     WorkflowStepRan,
     /// Computer-wide workflow agent limit: saved, invalid or failed.
     WorkflowLimitChanged,
+    /// Local model name changes and workflow preflight outcomes.
+    WorkflowModelsChecked,
     /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
     /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
     WorkflowScriptSaveFailed,
@@ -1096,6 +1099,7 @@ impl Event {
             Self::BrowserStarted => "browser_started",
             Self::BrowserClosed => "browser_closed",
             Self::BrowserRefused => "browser_refused",
+            Self::BrowserInspected => "browser_inspected",
             Self::BrowserWatched => "browser_watched",
             Self::BrowserTakenOver => "browser_taken_over",
             Self::BrowserHandedBack => "browser_handed_back",
@@ -1142,6 +1146,7 @@ impl Event {
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowReplayed => "workflow_replayed",
             Self::WorkflowStepRan => "workflow_step_ran",
+            Self::WorkflowModelsChecked => "workflow_models_checked",
             Self::WorkflowLimitChanged => "workflow_limit_changed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::WorkflowFileMoved => "workflow_file_moved",

@@ -36,7 +36,7 @@ description: Read to find the page of a feature, for what it does now and where 
 
 - [codync-network](codync-network.md): bots message bots on the user's other computers; its [rules](codync-network.md#ceilings-auto-and-ask)
 - [Remote computers](remote-computers.md): a bot works on another of the user's computers
-- [Remote screen](remote-screen.md), [computer use](computer-use.md)
+- [Remote screen](remote-screen.md), [computer use](computer-use.md), [a bot's own browser](bot-browser.md)
 - [Cloud assistants](cloud-assistants.md): ChatGPT, Claude and others message the bots
 - [MCP access](mcp-access.md): outside apps start and follow threads
 - [Computer identity and list order](computer-order.md)

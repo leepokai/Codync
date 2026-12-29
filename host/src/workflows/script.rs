@@ -13,7 +13,7 @@ use super::graph::{BotState, loop_edges};
 use super::limits::MAX_TITLE;
 use super::model::{Branch, Edge, Graph, Node, NodeKind, Point, PortType, field_str};
 use super::outline::{outline_of, reading_order};
-use anyhow::{Result, bail};
+use anyhow::Result;
 use parse::Kind;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -94,12 +94,21 @@ pub fn draws(script: &str) -> Result<bool> {
     Ok(matches!(parse::check(script, &|_| BotState::Ok)?.kind, Kind::Static(_)))
 }
 
+pub(super) fn requests(script: &str) -> Result<Vec<super::executor::Request>> {
+    Ok(parse::inspect(script)?.agents)
+}
+
 pub fn agent_ids(script: &str) -> Result<Vec<String>> {
-    let agents = parse::check(script, &|_| BotState::Ok)?.agents;
-    if agents.iter().any(String::is_empty) {
-        bail!("this workflow can only call you: name this bot in every agent() call");
-    }
-    Ok(agents)
+    parse::check(script, &|_| BotState::Ok)?
+        .agents
+        .into_iter()
+        .map(|request| {
+            request
+                .bot
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| anyhow::anyhow!("name this bot in every agent() call"))
+        })
+        .collect()
 }
 
 pub fn prepare(

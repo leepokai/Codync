@@ -135,6 +135,14 @@ struct Tab {
     url: String,
 }
 
+impl State {
+    fn front(&self, path: &str) -> Option<(&String, &Tab)> {
+        let mut used = self.fronts.get(path).into_iter().flatten().rev();
+        used.find_map(|id| self.tabs.get_key_value(id).filter(|(_, tab)| tab.path == path))
+            .or_else(|| self.tabs.iter().find(|(_, tab)| tab.path == path))
+    }
+}
+
 pub struct Switchboard {
     port: u16,
     next: AtomicU64,
@@ -222,11 +230,17 @@ impl Switchboard {
     /// The tab the client of `address` is on, and the page it shows.
     pub fn front(&self, address: &str) -> Option<(String, String)> {
         let (state, path) = (self.state(), path_of(address));
-        let mut used = state.fronts.get(path).into_iter().flatten().rev();
-        let front = used.find_map(|id| state.tabs.get_key_value(id));
-        // One that nobody used yet.
-        let (id, tab) = front.or_else(|| state.tabs.iter().find(|(_, tab)| tab.path == path))?;
-        Some((id.clone(), tab.url.clone()))
+        state.front(path).map(|(id, tab)| (id.clone(), tab.url.clone()))
+    }
+
+    /// Snapshot a single conversation without activating a tab or waking Chrome.
+    /// The current tab comes first, then the others in stable target order.
+    pub fn pages_of(&self, address: &str) -> Vec<(String, String)> {
+        let (state, path) = (self.state(), path_of(address));
+        let Some((front, _)) = state.front(path) else { return Vec::new() };
+        let mut pages: Vec<_> = state.tabs.iter().filter(|(_, tab)| tab.path == path).collect();
+        pages.sort_unstable_by_key(|(id, _)| (*id != front, *id));
+        pages.into_iter().map(|(id, tab)| (id.clone(), tab.url.clone())).collect()
     }
 
     /// How many tabs the client of `address` has.

@@ -3599,6 +3599,7 @@
   "This workflow decides its steps when it runs.": "Questo workflow decide i suoi passaggi durante l’esecuzione.",
   "This workflow already has a condition": "Questo workflow ha già una condizione",
   "Update Codync on this computer to edit this workflow.": "Aggiorna Codync su questo computer per modificare questo workflow.",
+  "Choose a workflow starter that is still available": "Scegli un bot di avvio ancora disponibile per il flusso di lavoro",
   "Choose a bot for this step": "Scegli un bot per questo passaggio",
   "A run is already in progress": "È già in corso un’esecuzione",
   "This step repeated too many times": "Questo passaggio si è ripetuto troppe volte",

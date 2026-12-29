@@ -50,6 +50,7 @@ pub(super) enum Input<'a> {
     Text(&'a str),
     Request(&'a Value),
     Chat(&'a Value),
+    Reviewed(&'a Value),
 }
 
 fn allows_overlap(source: RunSource, definition: Option<&str>) -> bool {
@@ -90,6 +91,14 @@ pub(super) fn start(
         if !allows_overlap(source, summary["source"].as_str()) && open_run(&hub.store, id)?.is_some() {
             bail!("A run is already in progress");
         }
+        let review = if let Input::Reviewed(body) = input {
+            if summary["source"] != "script" {
+                bail!("This workflow was edited somewhere else");
+            }
+            Some(body)
+        } else {
+            None
+        };
         let (home, input) = match input {
             Input::Chat(card) => {
                 if card["revision"] != summary["revision"] || card["file"] != super::worker::file(&hub.store, id)? {
@@ -107,7 +116,7 @@ pub(super) fn start(
         let (payload, json_args, budget) = match input {
             Input::Chat(_) => unreachable!("chat input decoded above"),
             Input::Text(text) => (text, false, None),
-            Input::Request(params) => {
+            Input::Reviewed(params) | Input::Request(params) => {
                 let budget = super::budget::limit(params)?;
                 if let Some(value) = params.get("args") {
                     encoded = serde_json::to_string(value)?;
@@ -123,7 +132,7 @@ pub(super) fn start(
         let snapshot = graph.clone();
         let new = NewRun { workflow: id, from, source, payload, scheduled_for, home, key: &key };
         if summary["source"].as_str() == Some("script") {
-            Begun::Script(super::script_run::start_script(hub, &new, &summary, &snapshot, json_args, budget)?)
+            Begun::Script(super::script_run::start_script(hub, &new, &summary, &snapshot, json_args, budget, review)?)
         } else {
             if budget.is_some() {
                 bail!("Only script runs accept a token budget");

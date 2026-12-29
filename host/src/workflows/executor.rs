@@ -106,7 +106,7 @@ pub(crate) fn model_names(hub: &Hub, update: Option<&Value>) -> Result<Value> {
     Ok(json!({"modelNames":names(&hub.store)?}))
 }
 
-fn report(hub: &Hub, action: &str, outcome: &str) {
+pub(super) fn report(hub: &Hub, action: &str, outcome: &str) {
     crate::analytics::capture(
         hub,
         crate::analytics::Event::WorkflowModelsChecked,
@@ -220,7 +220,7 @@ pub(super) fn resolve(
     Ok((cfg, source, default_effort))
 }
 
-fn preview(store: &Store, request: &Request, base: Option<&BotConfig>, table: &Names) -> Result<Value> {
+pub(super) fn preview(store: &Store, request: &Request, base: Option<&BotConfig>, table: &Names) -> Result<Value> {
     let (cfg, source, default_effort) = resolve(store, request, base, table)?;
     let chain = (0..fallback::steps(&cfg))
         .map(|n| fallback::effective(&cfg, n))

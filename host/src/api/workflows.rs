@@ -30,6 +30,10 @@ pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<Contr
 
 fn dispatch(hub: &Arc<Hub>, method: &str, b: Value) -> Result<ControlFlow<Value, Value>> {
     let answer = match method {
+        "previewWorkflowRun" => crate::workflows::worker::preview_run(hub, str_arg(&b, "id")?, &b)?,
+        "startReviewedWorkflowRun" => {
+            crate::workflows::worker::reviewed_run(hub, str_arg(&b, "id")?, str_arg(&b, "requestId")?, &b)?
+        }
         "setWorkflowStarter" => crate::workflows::worker::bind(
             hub,
             str_arg(&b, "id")?,

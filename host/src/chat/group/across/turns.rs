@@ -81,6 +81,9 @@ struct Asked {
     /// How many handoffs led to it.
     #[serde(default)]
     hops: u8,
+    /// Where in the group what it answers is.
+    #[serde(default)]
+    at: i64,
     #[serde(flatten)]
     wanted: Wanted,
 }
@@ -108,7 +111,7 @@ pub fn turn(hub: &Hub, caller: &Caller, args: &Value) -> Result<Value> {
 }
 
 fn take(hub: &Hub, caller: &Caller, args: &Value) -> Result<Served> {
-    let Asked { about, id, level, hops, wanted } = read(args)?;
+    let Asked { about, id, level, hops, at, wanted } = read(args)?;
     let (row, bot) = allowed(hub, caller, &about)?;
     ensure!((1..=MAX_ID).contains(&id.len()) && wanted.asks_something(), "a turn has an id and something to answer");
     if let Some(question) = hub.store.question(&id)? {
@@ -137,8 +140,8 @@ fn take(hub: &Hub, caller: &Caller, args: &Value) -> Result<Served> {
         // What is said in the group is the owner's to keep: the page only says that it is this bot's turn.
         text: &format!("@{}", bot.name),
         via: Via::ToBot,
-        lead: Some(Lead::Words { prompt: wanted.prompt(&bot.name, &row.name, &owner.computer, held) }),
-        back: Back::Group { row: row.id.clone() },
+        lead: Some(Lead::Words { prompt: wanted.prompt(&bot.name, &row.name, &side, &owner.computer, held) }),
+        back: Back::Group { row: row.id.clone(), after: at },
         signed: None,
         place: None,
         serves: None,
@@ -154,7 +157,7 @@ fn take(hub: &Hub, caller: &Caller, args: &Value) -> Result<Served> {
 
 /// Whether `question` is a turn of `bot` in the group whose row is `row`.
 fn is_of(question: &Question, row: &str, bot: &str) -> bool {
-    matches!(&question.back, Back::Group { row: of } if of == row) && question.recipient == bot
+    matches!(&question.back, Back::Group { row: of, .. } if of == row) && question.recipient == bot
 }
 
 /// The turn a call names, of the caller's group and the bot it names.

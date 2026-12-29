@@ -1,13 +1,14 @@
 //! Where this computer is: its key, its iroh endpoint, and the location it signs into the roster,
 //! again whenever its addresses change.
 
+use super::relay::own_relay;
 use super::{Inner, locked};
 use crate::roster::{Change, bounded_addr};
 use crate::types::Connector;
 use crate::wire;
 use anyhow::{Context, Result, anyhow};
 use iroh::endpoint::{BindOpts, Builder, presets};
-use iroh::{Endpoint, EndpointAddr, RelayMode, RelayUrl, SecretKey, Watcher};
+use iroh::{Endpoint, EndpointAddr, RelayMode, SecretKey, Watcher};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::Path;
 use std::sync::Weak;
@@ -82,10 +83,7 @@ pub(super) async fn bind(dir: &Path, key: SecretKey, connector: &Connector) -> R
 fn builder(key: SecretKey, connector: &Connector) -> Result<Builder> {
     let builder = match connector {
         Connector::Public => Endpoint::builder(presets::N0),
-        Connector::Relay(url) => {
-            let url: RelayUrl = url.parse().context("not a relay URL")?;
-            Endpoint::builder(presets::Minimal).relay_mode(RelayMode::custom([url]))
-        }
+        Connector::Relay(_) => Endpoint::builder(presets::Minimal).relay_mode(RelayMode::custom(own_relay(connector)?)),
         Connector::Private => Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Disabled),
     };
     #[cfg(feature = "tls-aws-lc-rs")]
@@ -148,6 +146,7 @@ mod tests {
     use super::super::Node;
     use super::super::testing::until;
     use super::*;
+    use std::net::TcpListener;
     use std::path::PathBuf;
     use std::sync::Arc;
 
@@ -176,6 +175,60 @@ mod tests {
         for dir in [desk_dir, laptop_dir] {
             let _ = std::fs::remove_dir_all(dir);
         }
+    }
+
+    /// Stands in for a relay: takes connections and never answers.
+    fn a_relay() -> TcpListener {
+        TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a listener")
+    }
+
+    fn url_of(relay: &TcpListener) -> String {
+        format!("http://{}", relay.local_addr().expect("an address"))
+    }
+
+    /// "Your own relay, and nothing of anyone else's": a member that says it is at another one isn't looked for there.
+    #[tokio::test]
+    async fn with_an_own_relay_no_other_is_used() {
+        let (own, others) = (a_relay(), a_relay());
+        let dir = temp_dir("own-relay");
+        let (desk, _) = Node::start(&dir, &Connector::Relay(url_of(&own))).await.expect("desk starts");
+        desk.create("desk").expect("a network");
+        let member = |at: &TcpListener| {
+            let key = SecretKey::generate();
+            let addr = EndpointAddr::new(key.public()).with_relay_url(url_of(at).parse().expect("a relay"));
+            let mut roster = locked(&desk.inner.roster);
+            let roster = roster.as_mut().expect("in a network");
+            let name = key.public().fmt_short().to_string();
+            let admit = Change::Admit { id: key.public(), name };
+            roster.sign(desk.inner.endpoint.secret_key(), wire::now_ms(), admit).expect("admitted");
+            roster.sign(&key, wire::now_ms(), Change::Locate { addr }).expect("located");
+            key.public()
+        };
+        let (here, elsewhere) = (member(&own), member(&others));
+        // Looked for at its own relay, which never answers here; at the other one, no try is made.
+        others.set_nonblocking(true).expect("nonblocking");
+        for id in [here, elsewhere] {
+            let _ = tokio::time::timeout(Duration::from_secs(3), desk.inner.connect(id)).await;
+        }
+        assert!(own.accept().is_ok(), "the own relay is used");
+        assert!(others.accept().is_err(), "another one is never connected to");
+        desk.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// An invite from a computer at another relay, with no direct way there: the message says what to do about it.
+    #[tokio::test]
+    async fn joining_a_computer_at_another_relay_says_so() {
+        let (own, others) = (a_relay(), a_relay());
+        let dir = temp_dir("other-relay");
+        let (laptop, _) = Node::start(&dir, &Connector::Relay(url_of(&own))).await.expect("laptop starts");
+        let desk = SecretKey::generate().public();
+        let addr = EndpointAddr::new(desk).with_relay_url(url_of(&others).parse().expect("a relay"));
+        let invite = wire::Ticket { network: desk, secret: wire::random_hex(16), addr, name: None };
+        let refused = laptop.join(&invite.encode().expect("an invite"), "laptop").await.expect_err("no way there");
+        assert!(refused.to_string().contains("uses another relay"), "{refused:#}");
+        laptop.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]

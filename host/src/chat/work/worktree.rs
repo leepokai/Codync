@@ -314,11 +314,11 @@ pub async fn create(workspace: &str, bot: &str, task: &str, title: &str, suggest
     ensure!(!dir.exists(), "a worktree is already at {}", dir.display());
     let parent = dir.parent().context("a worktree's folder is inside Codync's")?.to_owned();
     tokio::fs::create_dir_all(&parent).await.context("creating the worktrees folder")?;
-    let suggestion = suggestion.filter(|s| valid_name(s));
+    let mut suggestion = suggestion.filter(|s| valid_name(s));
     let automatic = format!("{BRANCH_PREFIX}{}", slug(title));
-    let stem = suggestion.unwrap_or(&automatic);
     let mut number = 1;
     let (branch, dir, path) = loop {
+        let stem = suggestion.unwrap_or(&automatic);
         let branch = if number == 1 { stem.to_owned() } else { format!("{stem}-{number}") };
         let candidate = if suggestion.is_some() { parent.join(named_folder(&branch, task)) } else { dir.clone() };
         let path = candidate.to_string_lossy().into_owned();
@@ -340,6 +340,12 @@ pub async fn create(workspace: &str, bot: &str, task: &str, title: &str, suggest
                 }
                 let taken = ["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")];
                 if number >= 20 || crate::git::run(workspace, &taken, LIMIT).await.is_err() {
+                    // A branch named "fix" also blocks "fix/login-2". Keep isolation by
+                    // trying the title after a rejected proposal or an exhausted namespace.
+                    if suggestion.take().is_some() {
+                        number = 1;
+                        continue;
+                    }
                     return Err(error);
                 }
                 number += 1;
@@ -992,6 +998,19 @@ mod tests {
         }
         assert!(!valid_name(&format!("a/{}", "x".repeat(63))));
         assert!(valid_name("feat/browser-manager"));
+    }
+
+    #[tokio::test]
+    async fn an_existing_namespace_branch_keeps_the_task_isolated_under_an_automatic_name() {
+        let Some(repo) = repo().await else { return };
+        crate::git::run(&repo, &["branch", "fix"], LIMIT).await.expect("existing branch");
+        let id = task();
+        let made = create(&repo.to_string_lossy(), &task(), &id, "Login", Some("fix/login")).await.expect("isolated");
+        assert_eq!(made.branch, "codync/login");
+        assert!(Path::new(&made.path).ends_with(id));
+        assert_eq!(settle(None, &made).await, Left::Removed);
+        crate::git::run(&repo, &["show-ref", "--verify", "refs/heads/fix"], LIMIT).await.expect("still there");
+        std::fs::remove_dir_all(repo).ok();
     }
 
     #[tokio::test]

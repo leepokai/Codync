@@ -25,13 +25,12 @@ fn validate(address: &str) -> Result<()> {
 }
 
 pub(crate) async fn share(hub: &Arc<Hub>, id: &str, address: &str) -> Result<()> {
-    let (result, outcome) = match validate(address) {
-        Err(error) => (Err(error), "invalid"),
-        Ok(()) => {
-            let result = open(hub, id, address).await;
-            let outcome = if result.is_ok() { "opened" } else { "unavailable" };
-            (result, outcome)
-        }
+    let (result, outcome) = if let Err(error) = validate(address) {
+        (Err(error), "invalid")
+    } else {
+        let result = open(hub, id, address).await;
+        let outcome = if result.is_ok() { "opened" } else { "unavailable" };
+        (result, outcome)
     };
     crate::analytics::capture(hub, Event::BrowserShared, Map::from_iter([("outcome".into(), outcome.into())]));
     result

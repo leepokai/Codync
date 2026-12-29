@@ -76,7 +76,8 @@ jobs:
         # macOS only on release pull requests (docs/guides/test-stack/ci-jobs.md#macos-only-on-release-pull-requests).
         os: ${{ fromJSON(github.base_ref == 'main' && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # A cold macOS build took 28 minutes before the suite, with 605 tests still to go at one hour.
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 90 || 60 }}
     defaults:
       run:
         working-directory: host

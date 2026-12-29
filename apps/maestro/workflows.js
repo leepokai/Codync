@@ -20,7 +20,6 @@ if (typeof CLEANUP !== 'undefined') {
     'phase("Build")\nawait approval("Confirm build")\nphase("Review")\nawait approval("Publish release notes?")'
   const workflow = api('createWorkflow', { title, script }).workflow
   output.workflow = { id: workflow.id, title }
-  api('startWorkflowRun', { id: workflow.id, requestId: 'phases-' + Date.now() })
 } else if (typeof SOLO !== 'undefined') {
   const step = api('runWorkflowStep', { id: output.workflow.id, nodeId: 'a', requestId: 'e2e-solo-' + Date.now() }).step
   const computer = api('hello', {}).computerId

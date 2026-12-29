@@ -6,7 +6,7 @@ import { api, attach, shoot } from './sandbox.ts'
 // `LOSE` runs until it is stopped (host/tests/fixtures/busy_after_stop_agent.py).
 const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/busy_after_stop_agent.py')
 
-type Watched = Window & { hide: (hidden: boolean) => void; heldMode: Promise<string | undefined> }
+type Watched = Window & { heldMode: Promise<string | undefined> }
 
 // With the screen off the page has no frames, and Chromium keeps every element removed with an animation until the
 // next one: an island that went on swapping bots ran its page out of memory in one to two hours.
@@ -17,20 +17,20 @@ test('the notch island draws nothing while the screen is off, and catches up onc
   try {
     test.skip(!(await page.evaluate(() => window.codync.island.supported)), 'No notch island on Wayland.')
     await showIsland(true)
-    const islandPage = () => page.context().pages().find((p) => p.url().includes('island'))
-    await expect.poll(() => Boolean(islandPage()), { timeout: 15_000 }).toBe(true)
-    const island = islandPage()!.locator('.island')
+    const findIsland = () => page.context().pages().find((p) => p.url().includes('island'))
+    await expect.poll(() => Boolean(findIsland()), { timeout: 15_000 }).toBe(true)
+    const islandPage = findIsland()!
+    const island = islandPage.locator('.island')
     await expect(island).toHaveAttribute('data-mode', 'hidden')
 
     // The sandbox's windows never count as hidden: the page is told it is, as when the screen goes off.
-    await islandPage()!.evaluate(() => {
-      const w = window as unknown as Watched
-      w.hide = (hidden) => {
-        Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
-        document.dispatchEvent(new Event('visibilitychange'))
-      }
-      w.hide(true)
-      w.heldMode = new Promise((resolve) => {
+    const hide = (hidden: boolean) => islandPage.evaluate((value) => {
+      Object.defineProperty(document, 'hidden', { value, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+    await hide(true)
+    await islandPage.evaluate(() => {
+      (window as unknown as Watched).heldMode = new Promise((resolve) => {
         const stop = window.codync.island.onSummary(({ bots }) => {
           if (!bots.some((bot) => bot.status === 'working')) return
           stop()
@@ -44,9 +44,9 @@ test('the notch island draws nothing while the screen is off, and catches up onc
     })
     botId = bot.id
     await api(page, 'send', { botId, text: 'LOSE' })
-    expect(await islandPage()!.evaluate(() => (window as unknown as Watched).heldMode)).toBe('hidden')
+    expect(await islandPage.evaluate(() => (window as unknown as Watched).heldMode)).toBe('hidden')
 
-    await islandPage()!.evaluate(() => (window as unknown as Watched).hide(false))
+    await hide(false)
     await expect(island).toHaveAttribute('data-mode', 'compact')
     await shoot(island, test.info().outputPath('shown-again.png'))
   } finally {

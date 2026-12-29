@@ -46,12 +46,11 @@ test('changedNow() notifies at once, and the pending batch does not notify again
 
 /** A page to show and hide, in place of `document`. */
 function page() {
-  const events = new EventTarget()
-  const fake = Object.assign(events, { hidden: false })
+  const fake = Object.assign(new EventTarget(), { hidden: false })
   Object.defineProperty(globalThis, 'document', { value: fake, configurable: true })
   return (hidden: boolean) => {
     fake.hidden = hidden
-    events.dispatchEvent(new Event('visibilitychange'))
+    fake.dispatchEvent(new Event('visibilitychange'))
   }
 }
 

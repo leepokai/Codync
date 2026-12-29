@@ -20,12 +20,10 @@ export function afterPageGone(reason: string, last: Reloads | undefined, now: nu
 /** The part of a window's web contents recovery uses. */
 type Page = { reload(): void; once(event: 'did-finish-load', listener: () => void): unknown }
 
-const WINDOWS: ReadonlySet<string> = new Set(['chat', 'island', 'pairing'] satisfies CrashedPage['window'][])
-
 /** The app's window a page address is for (`rendererURL`). */
 export function windowOf(url: string): CrashedPage['window'] {
-  const name = URL.parse(url)?.searchParams.get('window') ?? ''
-  return WINDOWS.has(name) ? name as CrashedPage['window'] : 'other'
+  const name = URL.parse(url)?.searchParams.get('window')
+  return name === 'chat' || name === 'island' || name === 'pairing' ? name : 'other'
 }
 
 /** What to do with a page gone for a reason: reload it or let it stay down, reporting one outcome per recovery with

@@ -8,24 +8,23 @@ import type { HostController } from './host-controller'
 const MEMORY_READ_MS = 60_000
 
 /** When each page last loaded, and its memory as last read: a crashed page's process is gone by the time it's told. */
-const loadedAt = new WeakMap<WebContents, number>()
-const memoryMB = new WeakMap<WebContents, number>()
+const pages = new WeakMap<WebContents, { loadedAt?: number; memoryMB?: number }>()
 
 function readMemory() {
   // Windows says what the process holds; elsewhere only what is in RAM, so memory macOS compressed is left out.
   const byPid = new Map(app.getAppMetrics().map(({ pid, memory }) => [pid, memory.privateBytes ?? memory.workingSetSize]))
   for (const page of webContents.getAllWebContents()) {
     const kilobytes = byPid.get(page.getOSProcessId())
-    if (kilobytes !== undefined) memoryMB.set(page, Math.round(kilobytes / 1024))
+    if (kilobytes !== undefined) pages.set(page, { ...pages.get(page), memoryMB: Math.round(kilobytes / 1024) })
   }
 }
 
 function crashedPage(page: WebContents): CrashedPage {
-  const loaded = loadedAt.get(page)
+  const { loadedAt, memoryMB } = pages.get(page) ?? {}
   return {
     window: windowOf(page.getURL()),
-    minutes_up: loaded === undefined ? undefined : Math.floor((Date.now() - loaded) / 60_000),
-    memory_mb: memoryMB.get(page),
+    minutes_up: loadedAt === undefined ? undefined : Math.floor((Date.now() - loadedAt) / 60_000),
+    memory_mb: memoryMB,
     away: powerMonitor.getSystemIdleState(AWAY_SECONDS) !== 'active',
   }
 }
@@ -37,11 +36,8 @@ export function registerRendererRecovery(host: HostController) {
     track(host, { event: 'window_recovery', outcome, ...crashed })
   })
   app.on('web-contents-created', (_e, page) => {
-    page.on('did-finish-load', () => {
-      loadedAt.set(page, Date.now())
-      // The page before this one's, on a new process.
-      memoryMB.delete(page)
-    })
+    // The memory read before was the last page's, on another process.
+    page.on('did-finish-load', () => pages.set(page, { loadedAt: Date.now() }))
   })
   setInterval(readMemory, MEMORY_READ_MS)
   app.on('render-process-gone', (_e, contents, { reason }) => {

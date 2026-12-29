@@ -21,6 +21,8 @@ pub const MAX_ADDRESS: usize = 256;
 /// The longest letter id (`random_hex(12)` makes 24).
 pub(crate) const MAX_ID: usize = 64;
 pub(crate) const MAX_FRAME: usize = 1024 * 1024;
+/// What is kept of a request by a computer that isn't a member: a `Join`, all it may ask, is far smaller.
+const MAX_JOIN: usize = 4 * 1024;
 /// The most bytes of a call's answer one [`Response::Chunk`] carries: base64 keeps it well inside [`MAX_FRAME`].
 pub const MAX_CHUNK: usize = 512 * 1024;
 /// The largest result of a call as JSON: with what [`Response::Done`] adds, it stays inside [`MAX_FRAME`].
@@ -130,6 +132,13 @@ pub struct Envelope {
     /// The level the sending agent's turn was held to ([`Letter::level`](crate::Letter::level)); left out at `allow`.
     #[serde(default, skip_serializing_if = "Access::is_allow")]
     pub level: Access,
+}
+
+impl Envelope {
+    /// Whether it says how a request ended: its last answer, which the computer that asked takes past the sender's budget.
+    pub(crate) fn ends_request(&self) -> bool {
+        self.reply_to.is_some() && self.meta.is_some()
+    }
 }
 
 fn yes() -> bool {
@@ -305,6 +314,25 @@ pub async fn call(conn: &Connection, request: &Request) -> Result<Response> {
 pub async fn read<T: DeserializeOwned>(recv: &mut iroh::endpoint::RecvStream) -> Result<T> {
     let bytes = recv.read_to_end(MAX_FRAME).await?;
     serde_json::from_slice(&bytes).context("unreadable frame")
+}
+
+/// Reads the request of a computer that isn't a member, `None` when it is larger than a `Join`: read to its end all the
+/// same, so the sender hears why it is refused, but not kept.
+pub(crate) async fn read_join(recv: &mut iroh::endpoint::RecvStream) -> Result<Option<Request>> {
+    let (mut kept, mut total, mut buf) = (Vec::new(), 0, [0u8; 1024]);
+    while let Some(n) = recv.read(&mut buf).await? {
+        total += n;
+        if total > MAX_FRAME {
+            bail!("a frame too large");
+        }
+        if total <= MAX_JOIN {
+            kept.extend_from_slice(&buf[..n]);
+        }
+    }
+    if total > MAX_JOIN {
+        return Ok(None);
+    }
+    serde_json::from_slice(&kept).map(Some).context("unreadable frame")
 }
 
 pub async fn answer(send: &mut iroh::endpoint::SendStream, response: &Response) -> Result<()> {

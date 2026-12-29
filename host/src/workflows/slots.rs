@@ -153,7 +153,9 @@ pub(super) fn dispatch(hub: &Hub) -> Result<()> {
             .and_then(|()| hub.send_cmd(&bot, crate::agent::bot::Cmd::WorkflowStep { step_id: step.clone() }))
         {
             tracing::warn!(bot, step, error = format!("{error:#}"), "couldn't start a workflow step");
-            super::run::fail_step(hub, &step, "Choose a bot for this step")?;
+            let reason =
+                if super::worker::private(&bot) { error.to_string() } else { "Choose a bot for this step".into() };
+            super::run::fail_step(hub, &step, &reason)?;
         }
     }
     Ok(())

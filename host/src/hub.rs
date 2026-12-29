@@ -204,6 +204,8 @@ pub struct Hub {
     pub group_turns: crate::chat::group::across::Turns,
     /// What is said in the groups other computers own (`chat::group::across::reading`).
     pub groups_elsewhere: crate::chat::group::across::reading::Groups,
+    /// What is on its way there (`chat::group::across::writing`).
+    pub group_posts: crate::chat::group::across::writing::Posts,
     /// What the prompt of a home's turn has of its records until its agent has that, by home. Held while a thread is
     /// handed the rest, before a box's lock (`chat::team::conclusion`).
     pub(crate) taken_home: Mutex<HashMap<String, Vec<String>>>,
@@ -314,6 +316,7 @@ impl Hub {
             rounds: crate::chat::rounds::Rounds::default(),
             group_turns: crate::chat::group::across::Turns::default(),
             groups_elsewhere: crate::chat::group::across::reading::Groups::default(),
+            group_posts: crate::chat::group::across::writing::Posts::default(),
             taken_home: Mutex::new(HashMap::new()),
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),

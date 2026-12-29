@@ -639,6 +639,9 @@ fn remember<T>(list: &mut VecDeque<T>, item: T, max: usize) {
 }
 
 #[cfg(test)]
+mod start_tests;
+
+#[cfg(test)]
 mod name_tests {
     use super::check_name;
 

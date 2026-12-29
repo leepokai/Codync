@@ -49,7 +49,7 @@ pub(crate) fn record(hub: &Hub, bot: &str, task: &str, change: &TaskChange) {
     match result {
         Ok(Some(id)) => hub.emit_workflow(json!({"type":"workflow","change":"native","runId":id})),
         Ok(None) => {}
-        Err(e) => tracing::warn!(error=%e,"failed to record native workflow state"),
+        Err(e) => tracing::warn!(error = format!("{e:#}"), "failed to record native workflow state"),
     }
 }
 

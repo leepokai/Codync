@@ -88,7 +88,7 @@ The connector picks the relay (`codync-host network create|join --connector …`
 | Connector | Paths | Relay |
 |---|---|---|
 | `public` (default) | direct, then relay | iroh's public relays, run by n0 (free, shared, rate-limited) |
-| `https://…` | direct, then relay | an `iroh-relay` the user runs |
+| `https://…` | direct, then relay | an `iroh-relay` the user runs, and no other (`node/relay.rs`) |
 | `private` | direct only | none: same network, Tailscale or a VPN |
 
 Codync's Cloudflare relay isn't on this path: it carries the phone ↔ computer channel and the cloud assistant.
@@ -96,8 +96,8 @@ Codync's Cloudflare relay isn't on this path: it carries the phone ↔ computer 
 Each computer signs where it is into the roster (`Locate`) when the host starts and again whenever its addresses
 change (iroh's address watcher, 2 s after a burst settles), then says hello to everyone, so a laptop that moved to
 another network is found without a restart, even with the `private` connector. The roster keeps only each
-computer's newest location, so moving doesn't grow the log. With a relay, a computer that moved is also found
-through its relay and iroh's address lookup.
+computer's newest location, so moving doesn't grow the log. With `public`, a computer that moved is also found
+through its relay and iroh's address lookup; with the user's own relay, through that relay only.
 
 The host builds iroh on aws-lc-rs, the TLS library reqwest and tokio-tungstenite use: with ring built in as well,
 rustls has no default provider and the relay connection panicked (found in end-to-end testing, 2026-10-26). `main`

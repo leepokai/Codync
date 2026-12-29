@@ -105,7 +105,7 @@ impl Config {
         let models: Vec<Value> = self
             .models
             .iter()
-            .map(|m| json!({"value": m["value"], "name": m["displayName"], "description": m["description"]}))
+            .map(|m| json!({"value": m["value"], "resolvedModel":m["resolvedModel"], "name": m["displayName"], "description": m["description"]}))
             .collect();
         let mut options = vec![
             json!({"id": MODE, "name": "Mode", "category": "mode", "type": "select", "currentValue": self.mode,
@@ -174,6 +174,7 @@ mod tests {
     fn the_options_are_the_ones_codyncs_host_reads() {
         let config = Config::from_initialize(&init(), true);
         let session = config.session_fields();
+        assert_eq!(session["configOptions"][1]["options"][1]["resolvedModel"], "claude-haiku-5-5");
         assert_eq!(crate::config::fast_mode_config(&session).expect("fast")["currentValue"], "off");
         assert!(crate::config::fast_mode_refusal(crate::config::fast_mode_config(&session).expect("fast")).is_none());
         let modes = config.modes();

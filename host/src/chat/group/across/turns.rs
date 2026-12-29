@@ -290,7 +290,7 @@ fn stands(hub: &Hub, question: &Question) -> Result<Value> {
 
 /// `question`, a turn of a group here, is over, at `now`: its owner hears it as a message of the bot's where it no longer
 /// waits for it. That is so once it was told that only work is left, or didn't ask for a while.
-pub fn over(hub: &Hub, question: &Question, now: i64) {
+pub fn ended(hub: &Hub, question: &Question, now: i64) {
     let Back::Group { row, .. } = &question.back else { return };
     let under_way = question.under_way.as_ref().is_some_and(|so_far| so_far.told);
     let asks = question.ended_at.is_none_or(|at| now - at < ASKS_FOR);

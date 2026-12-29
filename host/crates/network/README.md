@@ -42,10 +42,14 @@ standalone crate, and it reaches [coding agents' sessions](#coding-agents) too.
 - **Quiet by design.** A message costs the receiving agent a turn, so nothing reaches an agent unless an agent sends
   it or someone asks who is around: no presence heartbeats, no status pushes. The receiving computer enforces budgets
   whatever the sender's agents were told: each pair of agents gets a burst of 5 messages and then one every 2
-  minutes, and the same words twice within 10 minutes are refused. A chain's handoffs (A asks B, B's answer makes A
+  minutes, and the same words twice within 10 minutes are refused. Each other computer gets a burst of 100 over all
+  its agents and then one every 15 seconds; what comes past it waits in its outbox
+  (`Node::puts_off` says why), but for an answer that says how a request ended, which isn't counted and goes past the
+  waiting ones. A chain's handoffs (A asks B, B's answer makes A
   ask C, …) are counted (`Letter::hops`), never capped: the receiving app holds its own brake on them. A sender's retry of a letter already taken is acknowledged, not delivered again.
 - **Letters wait.** A letter for a computer that is asleep waits in the sender's outbox for up to a day and goes
-  out when that computer answers again, in the order they were sent; `Node::forget` takes one back before it goes, and
+  out when that computer answers again, in the order they were sent (but for an answer that ends a request, above); at most
+  200 wait. `Node::forget` takes one back before it goes, and
   `Node::went` says later how one went. One the other computer won't take fails to send as `Refused`.
 - **Calls, for the app's own code.** Beside letters, one computer can ask another to do something and wait for the
   answer (`Node::call`, answered from `Node::calls`): the request and its answer, of any size, travel on a stream of
@@ -68,7 +72,7 @@ standalone crate, and it reaches [coding agents' sessions](#coding-agents) too.
   the app runs can be held to one, so a letter under a ceiling (its rule's or its own) to a session the network
   knocks on is refused. The answer to a request
   this computer sent still gets in, from the computer it asked and to the agent that asked, so a rule added
-  meanwhile doesn't strand it; under a ceiling (past a `deny` it comes in at `ask`) only to an agent the app runs.
+  meanwhile doesn't strand it (for 8 days, or until an answer that says how it ended); under a ceiling (past a `deny` it comes in at `ask`) only to an agent the app runs.
 - **A computer that moves says so.** When its addresses change (a laptop on another Wi-Fi), it signs where it is
   now into the roster and tells the others, so they find it without a restart.
 
@@ -81,11 +85,11 @@ Each computer runs a `Node` with its own key and a copy of the signed roster. Ag
 
 The solid connection is the preferred direct path. The dashed path is the relay fallback when the
 configured connector allows it; `private` disables relays. The relay cannot read letters. The
-outbox belongs to the sender and waits for an unreachable peer; it is not a central message server.
+outbox belongs to the sender and waits for a peer that is unreachable or puts letters off; it is not a central message server.
 
 ### How a letter arrives
 
-![Letter delivery flow, including offline queuing, duplicate acknowledgement, policy refusal and notices.](assets/message-flow.svg)
+![Letter delivery flow, including queuing while offline or over budget, duplicate acknowledgement, policy refusal and notices.](assets/message-flow.svg)
 
 The receiver enforces chain, burst and repetition budgets. Delivery IDs prevent a transport retry
 from delivering the same letter twice. For Claude Code and Codex, notices wait for a waking

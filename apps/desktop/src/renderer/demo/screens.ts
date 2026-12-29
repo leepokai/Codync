@@ -1,10 +1,10 @@
 import type { Artifact, LibraryItem } from '@shared/artifacts'
-import type { Backend, Entry } from '@shared/models'
+import type { Backend, BrowserFrame, Entry } from '@shared/models'
 import type { MemoryView } from '../store/memory-store'
 import { NOTE_CAP } from '../views/bots/memory-edits'
 import { emptyDraft, type RoutineListing, type RoutineSchedulePreview } from '../views/routines/routine'
 import type { RunDetail, RunSummary, WorkflowDetail, WorkflowStep, WorkflowSummary } from '../views/workflows/workflow'
-import { computers, files, report, REPORT_SHA } from './screens-chats'
+import { computers, files, report, REPORT_SHA, TEST_RUNS } from './screens-chats'
 import type { DemoComputer } from './story'
 
 export { computers, NOW } from './screens-chats'
@@ -34,6 +34,7 @@ export const hello = {
   backends,
   workflows: true, startThread: true, threadsWithoutBot: true, workflowThreads: true, threadLogins: true, threadFiles: true, routineFolder: true, threadModel: true, threadAgent: true, threadFollow: true,
   threadOptions: true, renameThreads: true, routineRunsTalk: true, chatModel: true, notificationLevels: true, credentialsReset: true, mcpAccess: true,
+  browser: { supported: true, setup: { state: 'ready' }, open: [{ botId: 'thread-flaky', site: 'ci.pace.example.com', control: 'bot', asks: false }] },
 }
 
 const minutes = (now: number, ago: number) => now - ago * 60_000
@@ -138,6 +139,12 @@ function called(now: number): Entry[] {
   return [said(1, 'user', 'Where does the chart start?'), said(2, 'agent', 'Twelve weeks ago, in kilometers.', { final: true })]
 }
 
+/** Pilot's browser, which stands still: its picture comes once, to who hasn't seen it. */
+const frame = (after: unknown): BrowserFrame => ({
+  open: true, number: 1, control: 'bot', url: 'https://ci.pace.example.com/runs', dialog: null,
+  ...(after === 0 ? { picture: { jpeg: TEST_RUNS, width: 1280, height: 720 } } : {}),
+})
+
 /** `computer`'s answer to a method the website's demo leaves empty; null where the demo's own stands. */
 export function answer(computer: DemoComputer, method: string, body: Record<string, unknown>, now = Date.now()): object | null {
   if (method === 'routineSchedule') return schedule(now)
@@ -167,6 +174,8 @@ export function answer(computer: DemoComputer, method: string, body: Record<stri
       return body.botId === 'scout' || !body.botId ? routines(now) : null
     case 'library':
       return body.botId === 'scout' ? { items: library(now) } : null
+    case 'browserFrame':
+      return body.botId === 'thread-flaky' ? frame(body.after) : { open: false }
     case 'workflows':
       return { workflows: workflows(now).map(({ graph: _, webhooks: _w, phases: _p, ...summary }): WorkflowSummary => summary) }
     case 'workflow':

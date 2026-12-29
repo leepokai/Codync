@@ -19,7 +19,7 @@ Find the conversation waiting for a sign-in on another computer, take over its p
 
 | Part | State | Pull request |
 |---|---|---|
-| Read-only host inspection of a conversation’s tabs and activity | building | |
+| Read-only host inspection of a conversation’s tabs and activity | built | #1823 |
 | Read-only list grouped by computer, with a route to the existing viewer where available | open | |
 | Host control ownership, reconnect checks and client controls | open | |
 | Private preview address handoff to a chosen conversation | open | |

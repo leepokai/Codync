@@ -77,8 +77,10 @@ fn look(hub: &Hub, on: &Conversation) {
 /// Inspect the conversation without starting a viewer, extending its lifetime or changing control.
 pub(crate) async fn session(hub: &Hub, id: &str) -> Result<Value> {
     let result = on_open(hub, id, async |bot, open, on| {
-        let cfg = allowed(hub, id)?;
-        ensure!(cfg.owner() == bot, NOT_OPEN);
+        let cfg = super::access(hub, id, |_, _| Ok(None))?;
+        if cfg.is_none_or(|cfg| cfg.owner() != bot) {
+            return Ok(json!({"open": false}));
+        }
         let pages = open.chrome.board().pages_of(&on.address);
         let tabs: Vec<_> =
             pages.into_iter().map(|(target, url)| json!({"id": target, "site": super::site_of(&url)})).collect();

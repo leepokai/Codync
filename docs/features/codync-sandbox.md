@@ -433,7 +433,7 @@ without the host. `hello.sandbox` says what this computer holds (`support`, `gap
 | Windows | No: a bot's own folder is in Codync's data folder, where PowerShell can't start inside the container (`data_folder`). The choice is disabled with the reason. Outside apps' threads in a project of their own are isolated |
 
 **Known limits**: the [network's](#a-bots-network), and these. The sandbox holds the bot's own processes, so what it asks others to
-do happens outside: the computer's screen tools, [its browser](../plans/bot-browser.md#security), tools on another computer (`remote_copy` is checked here), connectors, and messages to a bot that
+do happens outside: the computer's screen tools, [its browser](bot-browser.md#security), tools on another computer (`remote_copy` is checked here), connectors, and messages to a bot that
 isn't sandboxed. `git init` in a listed folder's top is refused, since `.git/config` and `.git/hooks` are locked there.
 Hooks of a repository nested below a listed folder's top aren't locked. The threads of outside apps without a bot have no
 settings page, and keep the default. On Linux a sandboxed agent stops with the host, mid-turn too, since the host puts

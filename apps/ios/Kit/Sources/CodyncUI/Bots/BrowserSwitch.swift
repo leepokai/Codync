@@ -2,13 +2,15 @@ import CodyncKit
 import SwiftUI
 
 /// Whether a bot has a browser of its own, and while it is on how the browser's download goes. With `bot` (a saved one) it
-/// also offers to delete what the bot keeps in it.
+/// also offers to open it, to sign in before the bot needs it, and to delete what the bot keeps in it.
 struct BrowserSwitch: View {
     let browser: BrowserState
     var bot: Bot?
     @Binding var isOn: Bool
     @Environment(BotStore.self) private var model
     @State private var confirming = false
+    @State private var opening = false
+    @State private var viewing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
@@ -28,6 +30,11 @@ struct BrowserSwitch: View {
             }
         } else if let bot {
             line(L10n.tr("Browser data")) {
+                if opening {
+                    Spinner(size: 12).frame(width: 36, height: 36)
+                } else {
+                    IconButton("Open the browser", systemImage: "globe") { open(bot) }
+                }
                 IconButton("Delete browser data", systemImage: "trash") { confirming = true }
             }
             .confirmation("Delete browser data?", isPresented: $confirming, message: L10n.fill(
@@ -35,6 +42,15 @@ struct BrowserSwitch: View {
             )) {
                 [DialogAction("Delete", destructive: true) { model.deleteBrowserData(bot) }]
             }
+            .codyncSheet(isPresented: $viewing) { BrowserView(id: bot.id, name: bot.name) }
+        }
+    }
+
+    private func open(_ bot: Bot) {
+        opening = true
+        Task {
+            if await model.startBrowser(bot.id) { viewing = true }
+            opening = false
         }
     }
 

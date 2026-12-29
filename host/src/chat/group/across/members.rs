@@ -2,17 +2,17 @@
 //! ([`invited`]), and what goes there when one is taken out ([`changed`], [`disbanded`]). Every call goes to the key the
 //! member was added with, and only while that computer is one of the user's own.
 
-use super::{AGENT, Op, is_gone};
+use super::{NOT_OWN, Op, ask, is_gone};
 use crate::LockExt;
 use crate::analytics::{self, GroupMember};
 use crate::hub::Hub;
-use crate::network::calls::{self, Ask};
-use crate::network::{Recipient, Slot};
+use crate::network::Recipient;
+use crate::network::calls;
 use crate::remote::own_computers;
 use crate::remote_work::requests::visible;
 use crate::store::{BotConfig, EntryKind, Invited, Lane, PeerRule, RemoteMember, Store};
 use anyhow::{Result, anyhow, ensure};
-use codync_network::{AgentKind, CallError, Caller, Peer};
+use codync_network::{AgentKind, CallError};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -66,8 +66,6 @@ fn found(hub: &Hub, address: &str) -> Result<RemoteMember> {
         state: Invited::Asking,
     })
 }
-
-const NOT_OWN: &str = "Only computers in your Codync account can share a group: sign in to the same account on both.";
 
 /// Another computer's words about its bot, as this one shows them.
 fn shown(words: &str) -> String {
@@ -293,21 +291,7 @@ pub fn prune(hub: &Hub) {
     }
 }
 
-/// The other computer of `slot`'s network with `key`.
-fn peer(slot: &Slot, key: &str) -> Option<Peer> {
-    slot.node.directory().into_iter().find(|peer| !peer.me && peer.id.to_string() == key)
-}
-
-/// Asks `member`'s computer `op`. That computer is found by its key, whatever it is called now, and hears nothing once it
-/// isn't the user's own any more.
+/// Asks `member`'s computer `op`.
 pub async fn call(hub: &Hub, member: &RemoteMember, op: Op, args: Value) -> Result<Value, CallError> {
-    let away = || CallError::Away(member.computer.clone());
-    let slot = hub.network.slot(Some(&member.network)).map_err(|_| away())?;
-    let peer = peer(&slot, &member.key).ok_or_else(away)?;
-    if !own_computers::is_own(hub, &member.key) {
-        return Err(CallError::Refused(NOT_OWN.to_owned()));
-    }
-    let computer = format!("{}.{}", peer.name, slot.name);
-    let caller = Caller { agent: AGENT.to_owned(), session: String::new() };
-    calls::ask(hub, &computer, Ask::new(caller, calls::Op::Group(op), args)).await.map(|(answer, _)| answer)
+    ask(hub, member, op, args).await
 }

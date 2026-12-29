@@ -298,6 +298,10 @@ async fn a_script_notifies_and_a_graph_save_cannot_add_a_step() {
 
 /// Runs the one step of a new workflow by itself, an agent step on `bot`: the step as it starts.
 async fn run_step(host: &common::host::Host, bot: &str) -> Value {
+    start_solo(host, bot).await.1
+}
+
+async fn start_solo(host: &common::host::Host, bot: &str) -> (String, Value) {
     let created = host.call("createWorkflow", json!({"title": "Solo"})).await;
     let id = created["workflow"]["id"].as_str().expect("id is a string");
     let graph = json!({
@@ -305,7 +309,8 @@ async fn run_step(host: &common::host::Host, bot: &str) -> Value {
         "edges": []
     });
     host.call("saveWorkflowGraph", json!({"id": id, "baseRevision": 1, "graph": graph})).await;
-    host.call("runWorkflowStep", json!({"id": id, "nodeId": "a", "requestId": "solo-1"})).await["step"].clone()
+    let step = host.call("runWorkflowStep", json!({"id": id, "nodeId": "a", "requestId": "solo-1"})).await;
+    (id.to_owned(), step["step"].clone())
 }
 
 /// Step `id` once it no longer runs.
@@ -704,4 +709,28 @@ async fn returning_does_not_wait_for_an_unused_timer() {
             .unwrap(),
         "skipped"
     );
+}
+
+#[tokio::test]
+async fn deleting_active_and_waiting_solo_steps_frees_the_only_place() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    host.call("setWorkflowStepsAtOnce", json!({"stepsAtOnce":1})).await;
+    let first = host.fixture_bot("First", "relay_agent.py", "first").await;
+    let next = host.fixture_bot("Next", "relay_agent.py", "next").await;
+    std::fs::write(host.workspace(&first).join("first.stuck"), "").unwrap();
+    let (active, _) = start_solo(&host, &first).await;
+    common::eventually("the active step starts", Duration::from_secs(20), async || {
+        host.log(&first, "first.jsonl").iter().any(|v| v["method"] == "session/prompt")
+    })
+    .await;
+    let (waiting, _) = start_solo(&host, &next).await;
+    host.call("deleteWorkflow", json!({"id":waiting})).await;
+    let step = run_step(&host, &next).await;
+    host.call("deleteWorkflow", json!({"id":active})).await;
+    let done = ended_step(&host, &step["id"]).await;
+    assert_eq!(done["status"], "done", "{done}");
+    assert_eq!(host.log(&next, "next.jsonl").iter().filter(|v| v["method"] == "session/prompt").count(), 1);
 }

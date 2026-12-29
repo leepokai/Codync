@@ -5,7 +5,7 @@ import { headless } from './headless'
 // counts as shown: its test is the one looking), and the computer is in use (unlocked, input in the last 10 minutes). The window keeps its cloud computers connected only then, as a phone
 // does in the foreground, since a connected device keeps a cloud computer awake (and billed).
 
-const AWAY_SECONDS = 600
+export const AWAY_SECONDS = 600
 const CHECK_MS = 30_000
 
 let attended = false

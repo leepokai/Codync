@@ -27,12 +27,13 @@ export const OpenBot = createContext<((ref: BotRef) => void) | null>(null)
 /** Opens the Network page, from deep in a view (a bot's Other computers, while this computer is in no network). */
 export const OpenNetwork = createContext<(() => void) | null>(null)
 
-export type AppPage = 'bots' | 'threads' | 'workflows' | 'computers' | 'network' | 'extensions' | 'usage' | 'settings'
+export type AppPage = 'bots' | 'threads' | 'workflows' | 'browser' | 'computers' | 'network' | 'extensions' | 'usage' | 'settings'
 
 const ENTRIES: { id: AppPage; title: string; icon: string }[] = [
   { id: 'bots', title: 'Bots', icon: 'bot' },
   { id: 'threads', title: 'Threads', icon: 'checklist' },
   { id: 'workflows', title: 'Workflows', icon: 'flowchart' },
+  { id: 'browser', title: 'Browser', icon: 'globe' },
   { id: 'computers', title: 'Computers', icon: 'desktopcomputer' },
   { id: 'network', title: 'Network', icon: 'codync.network' },
   { id: 'extensions', title: 'Extensions', icon: 'square.grid.2x2' },

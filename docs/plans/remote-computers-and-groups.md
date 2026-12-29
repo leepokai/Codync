@@ -413,7 +413,7 @@ Feature use only, never paths, commands or content ([analytics](../features/anal
 # B. Groups across computers
 
 **Built** (2026-12-28), with one copy of the messages on the owner. How it works now:
-[groups across computers](../features/groups-across-computers.md).
+[groups across computers](../features/groups-across-computers.md), and [its files](../features/group-files.md).
 
 # Phases
 

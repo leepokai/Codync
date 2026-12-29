@@ -458,3 +458,26 @@ async fn files_go_both_ways() {
         assert_eq!(data, b"forty-two");
     }
 }
+
+/// A turn that only shares a file or speaks has said all it says there: the group has each once, the voice note as one.
+#[tokio::test]
+async fn a_file_or_a_voice_note_alone_is_in_the_group_once() {
+    let two = Two::new().await;
+    let shares = json!(["chat", "send_file", {"path": "answer.txt"}]);
+    let speaks = json!(["chat", "send_file", {"path": "note.m4a", "text": "All is well."}]);
+    let rules = json!([{"when": "Send it", "calls": [shares], "say": ""}, {"when": "Tell me", "calls": [speaks]}]);
+    script(&two.desk, &two.reviewer, &rules);
+    let workspace = two.desk.workspace(&two.reviewer);
+    std::fs::write(workspace.join("answer.txt"), "forty-two").expect("write the file");
+    std::fs::write(workspace.join("note.m4a"), b"\0\0\0\x18ftypM4A voice").expect("write the voice note");
+    for (asked, says) in [("@Reviewer Send it", "answer.txt (9 bytes)"), ("@Reviewer Tell me", "All is well.")] {
+        two.say(asked).await;
+        two.hears(REVIEWER, says).await;
+        two.settles().await;
+    }
+    let entries = two.entries().await;
+    let said: Vec<_> = entries.iter().filter(|e| e["kind"] == "agent").map(|e| &e["data"]).collect();
+    let has = |data: &&Value| (data["files"][0]["name"].clone(), data["voiceNote"] == true);
+    let all = [(json!("answer.txt"), false), (json!("note.m4a"), true)];
+    assert_eq!(said.iter().map(has).collect::<Vec<_>>(), all, "{said:#?}");
+}

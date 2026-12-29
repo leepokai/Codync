@@ -305,6 +305,7 @@ impl App {
         }
         let v = match r {
             Ok(v) => v,
+            Err(_) if matches!(after, After::BrowserDetails(_)) => json!({"open": false}),
             Err(e) => {
                 match after {
                     After::Hello => self.error = Some(e),
@@ -410,6 +411,14 @@ impl App {
                 // A thread's entries aren't in a connection's catch-up: the open transcripts ask for what they
                 // missed, now that the host's version says which name `threadEntries` goes by.
                 self.reload_thread_details();
+            }
+            After::BrowserDetails(id) => {
+                if let Some(Overlay::Browsers { details: Some((selected, value)), .. }) = self.overlays.last_mut()
+                    && self.online
+                    && *selected == id
+                {
+                    *value = v;
+                }
             }
             After::Analytics => self.analytics_set(&v),
             After::AutoOrder => self.auto_order_set(&v),

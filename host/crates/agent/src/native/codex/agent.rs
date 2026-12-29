@@ -108,7 +108,9 @@ impl CodexAgent {
                 session.stop().await;
                 archived.map(|()| json!({}))
             }
-            "session/prompt" => self.session(&params).await?.prompt(&params["prompt"]).await,
+            "session/prompt" => {
+                self.session(&params).await?.prompt(&params["prompt"], &params["_meta"]["outputSchema"]).await
+            }
             "_session/steering" => self.session(&params).await?.steer(&params["prompt"]).await,
             "session/set_mode" => {
                 let mode = params["modeId"].as_str().unwrap_or_default();

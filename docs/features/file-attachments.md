@@ -138,14 +138,14 @@ Only a call whose MCP server got no answer at all is unsure, and says to check t
 chat before sending again.
 
 Snapshots remain available after the original is edited, removed, or its workspace
-changes, and after a host restart. Storage follows the host data directory rather
-than the bot working directory. Generated files are separate from input uploads;
-`attachments` and `readUpload` retain their existing meaning. Older clients show
-the entry's filename/size text fallback.
+changes, and after a host restart. They are in the host's data
+directory, not the bot's working directory, and separate from input uploads
+(`attachments`, `readUpload`). Older clients show the entry's filename/size text fallback.
 
 The authenticated `readFile {entryId, fileId, offset}` API requires a nonnegative
 integer offset within the saved size and a file belonging to that final agent entry
-in an undeleted bot's own chat, or in a group it posted there. Existing caller permissions apply: paired
+in an undeleted bot's own chat, or in a group it posted there ([across
+computers](group-files.md) too). Existing caller permissions apply: paired
 clients need Control access. It returns `{data: <base64>, size}` in chunks of at most
 384 KiB over loopback, SSH, direct encrypted and relay transports.
 
@@ -246,5 +246,5 @@ Analytics: each app sends `file_preview_opened {kind, outcome, error?}` once per
 file or its name.
 
 This feature adds no previews of other file types, folder packaging, background
-transfers, persistent resume or Watch UI. Existing bots do not publish workspace files
-automatically: they must call `send_file`.
+transfers, persistent resume or Watch UI. Bots publish no workspace file by themselves:
+they call `send_file`.

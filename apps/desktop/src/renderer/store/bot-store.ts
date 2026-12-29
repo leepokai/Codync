@@ -1,4 +1,5 @@
 import {
+  type BrowserDetails,
   type BrowserFrame,
   type BrowserInput,
   isGroup,
@@ -819,6 +820,11 @@ export class BotStore extends BotSync {
   /** The tabs chat or thread `id` has open in its bot's browser. */
   openBrowser(id: string) {
     return this.browser?.open?.find((open) => open.botId === id) ?? null
+  }
+
+  async inspectBrowser(id: string) {
+    const client = await this.ready()
+    return client.call<BrowserDetails>('browserSession', { botId: id })
   }
 
   /** The next picture of `id`'s tab after picture `after`: the computer answers once there is one, or after a while. */

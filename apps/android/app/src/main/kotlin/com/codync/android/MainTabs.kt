@@ -42,7 +42,7 @@ import com.codync.android.core.highestDot
 import com.codync.android.core.threadsDot
 import com.codync.android.design.*
 
-internal enum class AppTab { Bots, Threads, Workflows, Settings }
+internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
 
 /**
  * The system tab bar over Bots, Threads, Workflows and Settings, as iOS `RootView.tabs`: every tab stays alive, the bar
@@ -106,6 +106,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
         AppTab.Bots -> AnalyticsScreen.Bots
         AppTab.Threads -> AnalyticsScreen.AllWork
         AppTab.Workflows -> AnalyticsScreen.Workflows
+        AppTab.Browser -> AnalyticsScreen.BrowserSessions
         AppTab.Settings -> AnalyticsScreen.Settings
     }))
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -133,7 +134,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
                 val botsDot = listed.filter { it.computer.id in shownIds }.flatMap { roster(it.bots) }.highestDot { it.dot }
                 val threadDot = threadsDot(threads) { it.bot }
                 GlassTabBar(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot", tabDot(botsDot)), TabItem(AppTab.Threads, "Threads", "checklist", tabDot(threadDot)),
-                    TabItem(AppTab.Workflows, "Workflows", "workflow"), TabItem(AppTab.Settings, "Settings", "gearshape")),
+                    TabItem(AppTab.Workflows, "Workflows", "workflow"), TabItem(AppTab.Browser, "Browser", "globe"), TabItem(AppTab.Settings, "Settings", "gearshape")),
                     onTab, Modifier.padding(bottom = maxOf(bottom - Space.s4, Space.s12)))
             }
         }
@@ -172,6 +173,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
             if (shown != null && store != null) WorkflowsView(app, account, shown, store, listed, barSpace) { accounts.focusWorkflows(it) }
             else EmptyState("workflow", "No computer yet", Modifier.fillMaxSize().statusBarsPadding())
         }
+        if (tab == AppTab.Browser) BrowserManager(states, accounts, barSpace)
         TabLayer(tab == AppTab.Settings) { SettingsView(app, listed, accounts, barSpace, status, usage) }
     }
 }

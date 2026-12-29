@@ -83,12 +83,17 @@ impl Line {
             .quotes
             .as_ref()
             .map(|words| Element::new(Tag::ReplyingTo).ours("This replies to:").data(&truncate(words, QUOTE_BYTES)));
-        let here: Vec<_> = self.files.iter().filter_map(|file| file.at(root)).collect();
+        let (mut here, mut away) = (Vec::new(), Vec::new());
+        for file in &self.files {
+            match file.at(root) {
+                Some(path) => here.push(path),
+                None => away.push(&file.name),
+            }
+        }
         let attached = (!here.is_empty()).then(|| uploads::files(&here));
         let message = message.children(quoted.as_ref()).data(&truncate(&self.text, LINE_BYTES));
-        let away = self.files.iter().filter(|file| file.at(root).is_none());
-        away.fold(message.children(attached.as_ref()), |message, file| {
-            message.ours("A file that isn't on this computer:").data(&truncate(&file.name, QUOTE_BYTES))
+        away.into_iter().fold(message.children(attached.as_ref()), |message, name| {
+            message.ours("A file that isn't on this computer:").data(&truncate(name, QUOTE_BYTES))
         })
     }
 }

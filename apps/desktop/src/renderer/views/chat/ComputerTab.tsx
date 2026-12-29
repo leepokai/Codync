@@ -119,7 +119,7 @@ function OwnBrowser({ bot }: { bot: Bot }) {
         </HStack>
       </div>
       <Reveal show={bot.browser}>
-        <BrowserLine bot={bot} browser={browser} className="computer-tab-browser-line" />
+        <BrowserLine bot={bot} browser={browser} opens className="computer-tab-browser-line" />
       </Reveal>
     </div>
   )

@@ -122,6 +122,7 @@ pub(super) fn version(c: &Connection) -> Result<i64> {
 /// ([`Store::take_over`]).
 pub(super) fn bring_up(c: &Connection) -> Result<()> {
     migrate(c)?;
+    c.execute_batch(crate::workflows::script_journal::TABLES)?;
     drop_room_threads(c)?;
     ensure_ticket_level(c)?;
     codync_mem::schema::migrate(c)?;

@@ -215,8 +215,15 @@ mod tests {
     impl Host {
         /// A session of an adapter that `can_tell`, asked for what `asks` says.
         async fn open(can_tell: bool, asks: Value) -> Self {
+            Self::open_with_catalog(can_tell, asks, true).await
+        }
+
+        async fn open_with_catalog(can_tell: bool, asks: Value, available: bool) -> Self {
             let folder = std::env::temp_dir().join(format!("codync-codex-shell-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&folder).unwrap();
+            if !available {
+                std::fs::write(folder.join("catalog-offline"), "").unwrap();
+            }
             let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex_shell.py");
             let agent = CodexAgent::telling(crate::shell::python_bin(&script, &folder), can_tell);
             let ((to, input), (output, from)) = (duplex(1 << 16), duplex(1 << 16));
@@ -275,6 +282,34 @@ mod tests {
     /// What `session/prompt` takes to say `text`.
     fn saying(text: &str) -> Value {
         json!({"sessionId": "t1", "prompt": [{"type": "text", "text": text}]})
+    }
+
+    #[tokio::test]
+    async fn a_failed_catalog_does_not_drop_the_open_model_or_claim_another_is_missing() {
+        let mut host = Host::open_with_catalog(false, json!({}), false).await;
+        let method = "session/set_model";
+        host.write(json!({"id":1,"method":method,"params":{"sessionId":"t1","modelId":"other"}})).await;
+        let refused = host.until(|line| line["id"] == 1).await;
+        assert_eq!(refused["error"]["data"]["errorKind"], crate::acp::NO_ANSWER);
+        host.write(json!({"id":2,"method":method,"params":{"sessionId":"t1","modelId":"gpt"}})).await;
+        assert!(host.until(|line| line["id"] == 2).await.get("error").is_none());
+        check_effort_default(host).await;
+    }
+
+    #[tokio::test]
+    async fn unavailable_effort_keeps_the_session_and_sends_the_turn_once() {
+        check_effort_default(Host::open(false, json!({})).await).await;
+    }
+
+    async fn check_effort_default(mut host: Host) {
+        let options = host
+            .call("session/set_config_option", json!({"sessionId":"t1","configId":"reasoning_effort","value":"medium"}))
+            .await;
+        assert!(options["configOptions"].is_array());
+        assert_eq!(options["codyncEffortSkipped"], true);
+        host.prompt("record effort").await;
+        let log = std::fs::read_to_string(host.folder.join("effort.jsonl")).unwrap();
+        assert_eq!(log.lines().collect::<Vec<_>>(), ["null"]);
     }
 
     #[tokio::test]

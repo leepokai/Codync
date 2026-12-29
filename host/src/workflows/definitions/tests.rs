@@ -496,3 +496,21 @@ fn upgrade_changes_only_approved_project_files_in_place() {
         assert!(!home.folder().join(format!("{id}.js")).exists());
     }
 }
+
+#[test]
+fn an_unassigned_agent_can_be_saved_and_reopened_but_cannot_run() {
+    use crate::workflows::script;
+    let home = Home::new();
+    let mut graph = script::tests::canvas("t>a a>o");
+    graph.nodes[1].fields.insert("botId".into(), serde_json::json!(""));
+    let db = home.open();
+    let id = store::create(&db, "Draft", Some(graph.clone()), None, None).unwrap();
+    store::save(&db, &id, 1, &graph).unwrap();
+    drop(db);
+    let (saved, restored) = store::load(&home.open(), &id).unwrap().unwrap();
+    assert_eq!(restored, graph);
+    let source = saved["script"].as_str().unwrap();
+    script::prepare(source, &graph, "", &|_| panic!("empty bot lookup")).unwrap();
+    assert!(script::agent_ids(source).is_err());
+    assert!(script::requests(source).unwrap()[0].check().is_err());
+}

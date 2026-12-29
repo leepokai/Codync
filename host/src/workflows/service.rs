@@ -206,7 +206,10 @@ impl Workflows {
         while let Some(run_id) = run::open_run(&hub.store, id)? {
             stop_locked(hub, &run_id)?;
         }
+        // A canvas step can run without a run. Keep its reservation if deletion rolls back.
+        let agents = running_agents(hub, None, id)?;
         store::remove(&hub.store, id)?;
+        stop_agents(hub, agents);
         self.changed();
         emit(hub, "deleted", id, &json!({}));
         Ok(json!({}))
@@ -330,6 +333,26 @@ impl Workflows {
     }
 }
 
+fn running_agents(hub: &Hub, run: Option<&str>, workflow: &str) -> Result<Vec<(String, String)>> {
+    hub.store.with_immediate(|tx| {
+        let mut st = tx.prepare(
+            "SELECT bot_id, id FROM workflow_steps WHERE workflow_id = ?1 AND run_id IS ?2
+            AND status = 'running' AND kind = 'agent' AND bot_id IS NOT NULL",
+        )?;
+        let rows = st.query_map(params![workflow, run], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    })
+}
+
+fn stop_agents(hub: &Hub, agents: Vec<(String, String)>) {
+    for (bot, step) in agents {
+        super::slots::release(hub, &step);
+        if let Err(error) = hub.send_cmd(&bot, crate::agent::bot::Cmd::WorkflowStop { step_id: step }) {
+            tracing::warn!(bot, error = format!("{error:#}"), "workflow actor already unavailable during stop");
+        }
+    }
+}
+
 fn stop_locked(hub: &Hub, run_id: &str) -> Result<()> {
     hub.workflows.children.forget(run_id);
     let workflow: Option<String> = hub.store.with_immediate(|tx| {
@@ -337,15 +360,7 @@ fn stop_locked(hub: &Hub, run_id: &str) -> Result<()> {
         tx.query_row("SELECT workflow_id FROM workflow_runs WHERE id = ?1", [run_id], |r| r.get(0)).optional().map_err(anyhow::Error::from)
     })?;
     let Some(workflow) = workflow else { bail!("This run was deleted") };
-    let agents = hub.store.with_immediate(|tx| {
-        let mut st = tx.prepare("SELECT bot_id, id FROM workflow_steps WHERE run_id = ?1 AND status = 'running' AND kind = 'agent' AND bot_id IS NOT NULL")?;
-        let rows = st.query_map([run_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
-    })?;
-    for (bot, step) in agents {
-        super::slots::release(hub, &step);
-        let _ = hub.send_cmd(&bot, crate::agent::bot::Cmd::WorkflowStop { step_id: step });
-    }
+    stop_agents(hub, running_agents(hub, Some(run_id), &workflow)?);
     let effects = run::advance(hub, run_id)?;
     run::dispatch_agents(hub, &effects);
     run::dispatch_pushes(hub, &effects);

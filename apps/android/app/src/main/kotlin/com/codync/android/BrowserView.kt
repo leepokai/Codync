@@ -74,7 +74,7 @@ import com.kyant.shapes.RoundedRectangle
             }
             PageQuestion(frame?.dialog.takeIf { open }, mine) { session.send(listOf(it)) }
         }
-        if (frame?.open != false) BrowserFooter(session, BrowserState.controlNote(control, name, ::tr), open, mine, keyboard, { keyboard = !keyboard }) { store.controlBrowser(id, take = !mine) }
+        if (frame?.open != false) BrowserFooter(session, BrowserState.controlNote(control, name, translator()), open, mine, keyboard, { keyboard = !keyboard }) { store.controlBrowser(id, take = !mine) }
     }
 }
 

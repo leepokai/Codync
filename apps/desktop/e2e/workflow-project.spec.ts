@@ -7,7 +7,7 @@ import { api, attach } from './sandbox.ts'
 
 test('linking and moving back keep one workflow and require confirmation', async () => {
   const { browser, page } = await attach()
-  const project = realpathSync(mkdtempSync(join(tmpdir(), 'workflow-project-')))
+  const project = realpathSync.native(mkdtempSync(join(tmpdir(), 'workflow-project-')))
   const title = basename(project)
   let botId = ''
   let id = ''

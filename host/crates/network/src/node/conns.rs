@@ -113,7 +113,7 @@ impl Inner {
             .as_ref()
             .and_then(|r| r.members().get(&id).map(|m| m.addr.clone()))
             .unwrap_or_else(|| EndpointAddr::new(id));
-        let conn = dial(&self.endpoint, addr).await?;
+        let conn = dial(&self.endpoint, self.by_own_relay(addr)).await?;
         locked(&self.conns).insert(id, conn.clone());
         // The other computer asks over it too.
         tokio::spawn(inbound::take_requests(Arc::downgrade(self), conn.clone()));

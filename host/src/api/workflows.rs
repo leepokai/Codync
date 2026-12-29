@@ -30,6 +30,8 @@ pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<Contr
 
 fn dispatch(hub: &Arc<Hub>, method: &str, b: Value) -> Result<ControlFlow<Value, Value>> {
     let answer = match method {
+        "workflowSettings" => crate::workflows::slots::settings(hub, None)?,
+        "setWorkflowStepsAtOnce" => crate::workflows::slots::settings(hub, Some(&b["stepsAtOnce"]))?,
         "workflowProjects" => crate::workflows::definitions::location::choices(&hub.store)?,
         "moveWorkflowFile" => hub.workflows.move_file(
             hub,
@@ -85,12 +87,12 @@ fn dispatch(hub: &Arc<Hub>, method: &str, b: Value) -> Result<ControlFlow<Value,
         "restoreWorkflowVersion" => {
             crate::workflows::restore(&hub.workflows, hub, str_arg(&b, "id")?, str_arg(&b, "versionId")?)?
         }
-        "startWorkflowRun" => crate::workflows::start_run(
+        "startWorkflowRun" => crate::workflows::start_request(
             hub,
             str_arg(&b, "id")?,
             str_arg(&b, "requestId")?,
             b["fromNodeId"].as_str(),
-            b["input"].as_str().unwrap_or(""),
+            &b,
         )?,
         "stopWorkflowRun" => hub.workflows.stop_run(hub, str_arg(&b, "runId")?)?,
         "decideWorkflowStep" => hub.workflows.decide(

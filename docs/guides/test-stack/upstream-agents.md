@@ -28,6 +28,7 @@ Every agent runs:
 
 | Scenario | Passes when |
 | --- | --- |
+| `workflow` | Claude Code and the host return the same result for pipeline arguments, a failed parallel branch, JSON input and available JavaScript globals. The model is scripted. |
 | `turn` | `printf beta > notes.txt` through the agent's own shell tool: the tool call is in the transcript, its permission card was answered, the file reads `beta`, and the reply came after the command's result reached the model |
 | `call` | two replies on a voice call in Speech mode, streamed in pieces: both stay the call's, so neither shows in the chat |
 | `deny` | the card refused: the file still reads `alpha` and the turn ends |

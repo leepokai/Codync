@@ -29,6 +29,7 @@ test('linking and moving back keep one workflow and require confirmation', async
     await trigger.click()
     await page.getByText(project, { exact: true }).click()
     await expect(page.getByText('Only this file moves. Codync won’t commit it to Git.')).toBeVisible()
+    await expect(page.getByText(file, { exact: true })).toBeVisible()
     expect(existsSync(file)).toBe(false)
     const move = page.getByRole('button', { name: 'Move workflow', exact: true })
     await move.click()

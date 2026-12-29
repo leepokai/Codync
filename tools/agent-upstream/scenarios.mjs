@@ -13,6 +13,7 @@ import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, openCodeConfig, put, SKILL
 import { completed, sleep } from "./driver.mjs";
 import { markOf, mcpCall, namedBridge, readCall, shellCall, textOf, toolCall, toolResult, writeCall } from "./model.mjs";
 import { processTable } from "./processes.mjs";
+import { workflow } from "./workflow.mjs";
 
 // A long answer streamed slowly (about 40 s), which only a Stop ends sooner.
 const SLOW = { latency: 200, chunkSize: 4 };
@@ -1583,6 +1584,7 @@ function completedReply(answer, entries) {
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly). One a line: changes that each add
 // one merge.
 export const SCENARIOS = [
+  workflow,
   turn,
   call,
   deny,

@@ -125,6 +125,9 @@ for raw in sys.stdin:
     elif method in ("thread/start", "thread/resume", "thread/fork"):
         result = {"thread": {"id": "t1", "turns": []}, "model": "gpt", "approvalPolicy": "on-request"}
     elif method == "model/list":
+        if os.path.exists("catalog-offline"):
+            write({"id": rid, "error": {"code": -32000, "message": "model list timed out"}})
+            continue
         result = {"data": [{"id": "gpt", "model": "gpt", "displayName": "GPT",
                             "serviceTiers": [{"id": "priority", "name": "Fast"}]}]}
     elif method == "skills/list":
@@ -138,6 +141,9 @@ for raw in sys.stdin:
             continue
         result = terminals(method.removeprefix(TERMINALS), params)
     elif method == "turn/start":
+        if params["input"][0].get("text") == "record effort":
+            with open("effort.jsonl", "a", encoding="utf-8") as log:
+                print(json.dumps(params.get("effort")), file=log)
         if params["input"][0].get("text") == "record speed":
             with open("speed.json", "w", encoding="utf-8") as speed:
                 json.dump(params.get("serviceTierForTurn"), speed)

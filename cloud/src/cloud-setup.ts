@@ -3,7 +3,7 @@
 // release channel (`host-releases.ts`; on test clouds, a host build under test and its service's environment:
 // docs/guides/cloud-computer-testing.md); the keeper, the same binary under its own system user `codync`, which holds
 // the secrets; and the user Codync's host and agents run as, `codync-agent`, which never has sudo or any group that is
-// root by another name, so its agents can't reach them (docs/plans/codync-cloud.md, "Agents and the host's secrets").
+// root by another name, so its agents can't reach them (docs/features/codync-cloud/agents-and-secrets.md).
 
 import type { Setup } from "../machines/src";
 import { DESKTOP_GUARD_PACKAGES, desktopGuardLines, desktopGuardStart } from "./desktop-guard";

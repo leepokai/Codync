@@ -2,6 +2,7 @@
 
 #[path = "script_draw.rs"]
 mod draw;
+pub(super) use draw::returned_agents;
 #[path = "script_format.rs"]
 pub(super) mod format;
 #[path = "script_parse.rs"]

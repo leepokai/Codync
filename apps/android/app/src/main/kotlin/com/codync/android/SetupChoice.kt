@@ -28,6 +28,6 @@ import com.codync.android.design.*
 }
 
 /** First run, signed in with Codync Cloud open to the account: start a cloud computer instead of installing Codync
- * (New cloud computer, docs/plans/codync-cloud.md; iOS `StartCloudButton`). */
+ * (New cloud computer, docs/features/codync-cloud.md; iOS `StartCloudButton`). */
 @Composable internal fun StartCloudButton(action: () -> Unit) =
     SetupChoiceButton("cloud", "Start a cloud computer", "No computer? Run one on your own cloud provider account.", action)

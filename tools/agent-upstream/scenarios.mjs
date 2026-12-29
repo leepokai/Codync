@@ -378,7 +378,7 @@ const openings = new Map();
 const opening = (request) => JSON.stringify([request.messages.filter((m) => m.role === "system"), (request.tools ?? []).map((t) => t.function.name)]);
 
 /** A profile change while the cache is warm reaches the agent as a warm patch with the next message, and the opening
- * the cache holds (system prompt, tools) stays as it was ([warm patch](docs/plans/cold-rebase.md#warm-patch)). */
+ * the cache holds (system prompt, tools) stays as it was ([warm patch](docs/architecture/agent-prompt-and-cache.md#5-warm-patch)). */
 const warmPatch = {
   name: "warm-patch",
   model: (request, { mark }) => {
@@ -400,7 +400,7 @@ const warmPatch = {
 
 /** The rebase (the user's `/compact`): the agent compacts, stops, and reopens the session with its instructions
  * rendered anew, so the next request carries the changed profile in its opening, not as a warm patch, and the earlier
- * conversation goes on ([the rebase](docs/plans/cold-rebase.md#the-rebase)). */
+ * conversation goes on ([the rebase](docs/architecture/agent-prompt-and-cache.md#6-the-rebase)). */
 const rebase = {
   name: "rebase",
   agents: ["claude", "codex"],

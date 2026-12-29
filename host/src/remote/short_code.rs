@@ -1,5 +1,5 @@
-//! Short pairing codes (docs/plans/require-sign-in.md, phase 3): the QR's link registered with the Codync cloud
-//! under a code people type where scanning a terminal is awkward, like `QRTX-4821`.
+//! Short pairing codes (docs/architecture/connections/sign-in-and-pairing.md): the QR's link registered with the Codync
+//! cloud under a code people type where scanning a terminal is awkward, like `QRTX-4821`.
 
 use super::cloud::{call, codync_url};
 use crate::hub::Hub;

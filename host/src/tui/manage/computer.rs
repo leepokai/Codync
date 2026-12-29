@@ -89,7 +89,7 @@ impl App {
                 return Some(Overlay::Computer(page));
             }
             KeyCode::Char(' ' | 'u') if line == Line::Own => self.switch_own(&page.bot),
-            KeyCode::Char(c @ ('b' | 't' | 'd' | 'h' | 'c')) if line == Line::Own => {
+            KeyCode::Char(c @ ('b' | 't' | 'd' | 'c')) if line == Line::Own => {
                 if let Some(confirm) = self.browser_key(&page.bot, c) {
                     self.overlays.push(Overlay::Computer(page));
                     self.overlays.push(Overlay::Confirm(confirm));
@@ -118,7 +118,7 @@ impl App {
     }
 
     /// The bot's own browser: `b` turns it on or off, `t` tries its download again, `d` asks to delete what it
-    /// keeps, `h` gives it back to the bot, `c` closes it.
+    /// keeps and `c` closes it.
     fn browser_key(&self, id: &str, key: char) -> Option<Confirm> {
         let on = self.bots.get(id).is_some_and(|b| b.browser);
         match key {
@@ -126,9 +126,6 @@ impl App {
                 self.call("updateBot", json!({"id": id, "browser": !on}), After::Nothing);
             }
             't' if on && browser::failed(&self.browser) => self.call("browserInstall", json!({}), After::Nothing),
-            'h' if browser::yours(&self.browser, id) => {
-                self.call("browserControl", json!({"botId": id, "take": false}), After::Nothing);
-            }
             'c' if browser::open(&self.browser, id).is_some() => {
                 self.call("browserStop", json!({"botId": id}), After::Nothing);
             }

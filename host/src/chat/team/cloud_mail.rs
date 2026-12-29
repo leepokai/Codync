@@ -1,6 +1,6 @@
 //! Letters from this computer's bots and sessions to the account's cloud assistants (`chatgpt@cloud`): they wait in
 //! the assistant's mailbox here (`remote::assistants::mailbox`) until it reads them through Codync's cloud
-//! (docs/plans/cloud-assistant-addresses.md §2). Nothing crosses to the user's other computers: a bot elsewhere can't
+//! (docs/features/cloud-assistants.md#mailboxes). Nothing crosses to the user's other computers: a bot elsewhere can't
 //! write here, and a letter written here waits here.
 
 use crate::hub::Hub;

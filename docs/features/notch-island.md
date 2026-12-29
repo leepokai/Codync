@@ -67,6 +67,11 @@ slide to their new places.
   app's own windows, so the window is shaped to the island instead (`setShape`, kept at the old
   outline until a shrink's animation ends) and the renderer's own mouseenter/mouseleave is the
   hover.
+- **Nothing is drawn while the window is hidden** (screen off or locked: `document.hidden`). The island
+  keeps taking the summaries, and goes straight to the newest once it shows (`useShownModel`); no motion
+  starts there either (`reduceMotion`). A hidden page has no frames, and Chromium keeps an element removed
+  with a CSS animation until the next one, so a night of bots swapping places filled the page's memory
+  every hour or two. A view that swaps animated elements by itself, with nobody there, needs the same.
 - **Notch size**: Electron has no notch API, so `osascript -l JavaScript` reads each
   `NSScreen`'s `safeAreaInsets.top` and `auxiliaryTopLeftArea` / `auxiliaryTopRightArea`; the
   notch is the width between them (a 14" MacBook Pro: 185 × 32 pt). It is read again when

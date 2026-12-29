@@ -388,7 +388,7 @@ pub async fn ask(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     let page = crate::chat::team::conversation::at(hub, &cfg.id);
     let here = page.as_ref().map_or(cfg.id.as_str(), |page| page.id.as_str());
     ensure!(
-        rt.lane.is_some_and(|lane| lane.chat == here),
+        rt.lane.is_some_and(|lane| lane.chat == here || (page.is_none() && lane.workflow_log())),
         "request_decision works only in your own chat, or on a page you take part in"
     );
     let started_at = rt.started_at.ok_or_else(|| anyhow!("no running turn to ask from"))?;

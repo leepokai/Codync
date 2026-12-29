@@ -51,6 +51,10 @@ pub(crate) fn prompt(hub: &Hub, run: &str, home: &str) -> Result<Option<String>>
 }
 
 pub(super) fn deliver(hub: &Hub) -> Result<()> {
+    // A fork queued before restore would be replaced by the restored pages.
+    if hub.rounds.is_held() {
+        return Ok(());
+    }
     let pending = hub.store.with_immediate(|tx| {
         let mut query = tx.prepare(
             "SELECT w.run_id,w.home,w.title FROM workflow_returns w
@@ -79,4 +83,20 @@ pub(super) fn deliver(hub: &Hub) -> Result<()> {
         crate::chat::team::conclusion::workflow(hub, &home, &id, &title, reply.as_ref())?;
     }
     Ok(())
+}
+
+#[test]
+fn a_settled_run_waits_for_conversations_to_restore() {
+    crate::analytics::tests::queued(|hub| {
+        hub.rounds.hold();
+        hub.store.with_immediate(|tx| {
+            tx.execute_batch("INSERT INTO workflows(id,title,created_at,updated_at) VALUES('w','Test',1,1);
+                INSERT INTO workflow_runs(id,workflow_id,number,source,idempotency_key,revision,graph_json,status,started_at,updated_at)
+                VALUES('r','w',1,'manual','test',1,'{}','done',1,2);
+                INSERT INTO workflow_returns(run_id,home,title) VALUES('r','missing','Test');")?;
+            Ok(())
+        }).unwrap();
+        deliver(hub).unwrap();
+        assert!(hub.store.with_immediate(|tx| Ok(tx.prepare("SELECT 1 FROM workflow_returns")?.exists([])?)).unwrap());
+    });
 }

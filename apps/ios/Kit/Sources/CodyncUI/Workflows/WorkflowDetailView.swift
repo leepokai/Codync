@@ -1,7 +1,7 @@
 import CodyncKit
 import SwiftUI
 
-/// A workflow, read only: its steps, triggers and runs. Workflows are made and changed on the computer.
+/// A workflow, its steps, triggers and runs. Workflows are made and changed on the computer.
 public struct WorkflowDetailView: View {
     let workflowId: String
     var pendingRunId: String?
@@ -17,6 +17,7 @@ public struct WorkflowDetailView: View {
     @State private var openedRun: WorkflowRunRoute?
     @State private var didOpenPendingRun = false
     @State private var showingDisplay = false
+    @State private var starting = false
     @AppStorage("workflowStepDisplay") private var displayRaw = WorkflowStepDisplay.labels.rawValue
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -42,6 +43,9 @@ public struct WorkflowDetailView: View {
                     if let location = detail.location {
                         Text(location.project ?? L10n.tr("This computer")).font(.caption).foregroundStyle(Palette.secondary)
                     }
+                    Button(L10n.tr("Run now")) { Task { await start() } }
+                        .buttonStyle(.primary)
+                        .disabled(starting || model.isOffline || runs.contains(where: \.isOpen))
                     steps(detail)
                     triggers(detail)
                     runHistory
@@ -171,6 +175,20 @@ public struct WorkflowDetailView: View {
     }
 
     /// The whole row opens the run. The card's padding sits inside the button, so the gray area is part of the tap.
+    private func start() async {
+        guard !starting, let client = model.client else { return }
+        let computer = model.hostId
+        starting = true
+        defer { starting = false }
+        do {
+            let started = try await client.startWorkflowRun(workflowId)
+            guard computer == model.hostId else { return }
+            openedRun = WorkflowRunRoute(.run(started.id))
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
     private func runButton(_ run: WorkflowRunSummary) -> some View {
         Button { openedRun = WorkflowRunRoute(.run(run.id)) } label: {
             runLine(run)

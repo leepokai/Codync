@@ -171,9 +171,12 @@ impl Hub {
         codync_agent::acp::truncate(&line, 280)
     }
 
-    /// Full refreshes retain cached client state, so they need deletion records too.
+    /// Full refreshes retain cached client state, so they need deletion records too. A group another computer has is in
+    /// every one: an app keeps its row without what was said there.
     pub fn bots_json(&self, since: i64) -> Result<Vec<Value>> {
-        Ok(self.store.bots()?.iter().filter(|b| b.rev > since).map(|b| self.bot_json(b)).collect())
+        let bots = self.store.bots()?;
+        let is_told = |b: &&BotRow| b.rev > since || (!b.deleted && b.config.owned_by.is_some());
+        Ok(bots.iter().filter(is_told).map(|b| self.bot_json(b)).collect())
     }
 }
 

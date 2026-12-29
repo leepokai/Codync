@@ -37,7 +37,7 @@ A group's members are bots of one computer today ([groups and replies](../../fea
 | Owner | The computer the group was made on |
 | Member's computer | One whose bot is in a group another computer owns |
 | Remote member | That bot, as the owner sees it: `reviewer@desk` |
-| Its row | The group in the lists of the member's computer: a name, the owner and what waits to be sent; no messages |
+| Its row | The group in the lists of the member's computer: a name, the owner, how the group stands while the owner can be read, and what waits to be sent; no messages are kept in it |
 
 ## How it works
 
@@ -61,11 +61,13 @@ The owner asks the member's computer (`group_join`), which puts an Allow card in
 
 While such a bot is in a group, the owner's own bots there work at the level this computer's access rules give the other computer (Auto unless a rule says else), as they do when that bot writes to them directly: they read its words.
 
-Each turn starts from the newest messages, as a local member's first turn in a round does. For older ones the bot has `search_history` with the group's address, which reads them from the owner (not before part 4: no call asks for them yet).
+Each turn starts from the newest messages, as a local member's first turn in a round does. For older ones the bot has `search_history` with the group's address, which reads them from the owner.
 
 ### Reading on a member's computer
 
-The member's host keeps one call open to the owner for each group (`group_follow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row and forgets them. `history` for that row is a call too. Nothing is written to the database, and the apps keep these messages out of their own saved copy.
+The member's host keeps one call open to the owner for each group (`group_follow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row, keeps the newest 200 in memory for an app that comes back, and drops them once the owner is away. `history` for that row, and a bot's `search_history` there, are calls too (`group_history`). Nothing is written to the database, and the apps are to keep these messages out of their own saved copy ([not yet](#limits-of-part-4)).
+
+Only what a chat shows travels: a message's words, who said it, what it quotes, its reactions and the level it is held to. Cards that wait on the user, `/side` questions, file paths and links into chats stay on the owner. So does what a bot there does or asks, which names files and commands: the row says only who works, and who waits for an approval and where. The bots go by the names the member's computer knows: its own by itself, the others by their address. Between the owner's messages that computer shows a line for each turn its own bot took, right after what it answered, which opens that bot's work. Reading the group marks it read on the owner (`group_seen`), where that is kept.
 
 ### Writing from a member's computer
 
@@ -73,7 +75,7 @@ What the user or the bot writes there goes into a queue in that host's database,
 
 ## Safety
 
-- The caller is the computer whose key the connection proved, never a name it writes. Every call checks that it is the user's own, and that this group and bot were allowed.
+- The caller is the computer whose key the connection proved, never a name it writes. Every call checks that it is the user's own, and that the group has a bot there: on the member's computer one that was allowed, on the owner also one whose Allow it hasn't heard of yet.
 - The member's computer builds the prompt and marks the group's words as a conversation it was given. What the owner sends is data.
 - A turn runs at the stricter of the member's computer's rule for the owner and the level the owner's round is held to. The answer carries that level back.
 - An owner that is a cloud computer, or a member on one, is said to be one where it is allowed: its provider can read what is said there.
@@ -103,7 +105,7 @@ The same on the desktop, iPhone, Android and in the terminal UI:
 
 ## Analytics
 
-On the owner: `group_remote_member` (`added`, `allowed`, `declined`, `failed`, `removed`) and `group_remote_turn` (`answered`, `passed`, `failed`, `away`, `limited`, `refused`, `stopped`). On the member's computer: `group_remote_turn_served`, `group_remote_post` (`from`: `user`, `bot`; `outcome`: `delivered`, `queued`, `deleted`, `refused`) and `group_remote_read` (`ok`, `owner_away`, `failed`). Never names or words.
+On the owner: `group_remote_member` (`added`, `allowed`, `declined`, `failed`, `removed`) and `group_remote_turn` (`answered`, `passed`, `failed`, `away`, `limited`, `refused`, `stopped`). On the member's computer: `group_remote_turn_served`, `group_remote_post` (`from`: `user`, `bot`; `outcome`: `delivered`, `queued`, `deleted`, `refused`) and `group_remote_read` (`ok`, `owner_away`, `failed`, each time that changes). Never names or words.
 
 ## The parts
 
@@ -112,7 +114,7 @@ Each is a pull request of at most 1,500 lines of code that works alone. Nothing 
 1. **Own computers** (**Built**): the cloud and the host know which computers of a network are in the account ([network keys](../../reference/remote-relay/network-keys.md), with its [limits](../../reference/remote-relay/network-keys.md#limits)). `networkStatus` says it as `own`.
 2. **The member's computer** (**Built**): joining with its Allow card, the group's row, turns and their limit.
 3. **The owner** (**Built**): remote members in the rounds, waiting for them, away and restarts.
-4. **Reading** on a member's computer, through the owner.
+4. **Reading** on a member's computer (**Built**), through the owner.
 5. **Writing** from a member's computer, with its queue.
 6. **Files and pictures** in such a group, both ways.
 7. **Desktop and terminal UI**.
@@ -138,12 +140,20 @@ The code is `host/src/chat/group/across/members.rs` (who they are, joining, leav
 - **With *Reach from anywhere* off on the group's computer**, or its own relay in use, the bots of other computers stay in the group but get no turn, and the group says why at each.
 - **With it off on the member's computer**, the same: its bot stays in the group, let in or still asked for, and gets no turn until that switch is on again.
 - **What a bot says after its turn ended is lost**: the result of work it handed out, and an answer after its computer was away for over 2 minutes.
-- **A computer that is away as its bot is taken out, or as the group is deleted, isn't told again.** Its row of the group stays until the user deletes it there.
+- **A computer that is away as its bot is taken out, or as the group is deleted, isn't told again.** It learns it once it next reads the group: with none of its bots left there, the row goes.
 - **A bot renamed on its computer keeps its old name in the group** until its computer is asked again: when the group is renamed, or a turn is refused.
 - **Once a bot is taken out, the access rule for its computer no longer holds the owner's bots that read what it said.** Its messages keep the level its computer gave them.
 - **A group can be left with nobody**: it may have bots of other computers alone, and the last one can be declined or its computer leave.
 - **A Stop in the moment a turn is on its way out** may not reach the other computer. The bot there works on, and its answer isn't written.
 - **An export of the bots leaves them out**: the group's file names only the bots here, and a group with none here isn't in it.
+
+### Limits of part 4
+
+The code is `host/src/chat/group/across/telling.rs` (what the owner tells) and `reading.rs` (what the member's computer keeps and shows). The group's row there has `ownedBy`: `computer`, and `reach`: `connecting`, `here`, `away` (the owner doesn't answer; asked again every 10 seconds) or `refused` (it answers no or can't be understood, or *Reach from anywhere* is off on either; asked again every 5 minutes).
+
+- **After `refused`, new messages can take 5 minutes to come**, also once the switch is on again or the owner was updated. Older pages and a bot's search ask the owner at once.
+- **No app knows such a row yet** ([parts 7 and 8](#the-parts)). They save its messages in their own copy like any chat's, and go on showing them while the owner is away.
+- **Files and pictures don't come along** before part 6: a message with some has its words alone, and one of the user's without words is empty there. The row's last message still names the files of that one.
 
 ## What changed since the first plan
 

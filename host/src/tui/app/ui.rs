@@ -638,6 +638,10 @@ pub enum Overlay {
     Network(Box<NetworkSheet>),
     Mcp(Box<super::super::manage::McpSheet>),
     WhatsNew(WhatsNew),
+    Browsers {
+        row: usize,
+        details: Option<(String, serde_json::Value)>,
+    },
     Workflows(Box<WorkflowSheet>),
     Kofi(KofiSheet),
 }

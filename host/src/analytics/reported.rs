@@ -956,6 +956,7 @@ pub enum Screen {
     BotBrowser,
     /// The live view of a bot's own browser.
     OwnBrowser,
+    BrowserSessions,
     Memory,
     Routines,
     Marketplace,

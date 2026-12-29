@@ -1185,6 +1185,17 @@ export interface OpenBrowser {
   asks: boolean
 }
 
+export type BrowserDetails = { open: false } | {
+  open: true
+  instance: string
+  ownerId: string
+  botId: string
+  control: BrowserControl
+  asks: boolean
+  inactiveSeconds: number
+  tabs: { id: string; site: string | null }[]
+}
+
 /** What `browserFrame` answers: the tab in front, with a picture when it isn't the one asked from. */
 export type BrowserFrame =
   | { open: false }

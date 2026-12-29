@@ -1,6 +1,13 @@
 {
   "Use the agent's MCP servers": "使用 Agent 的 MCP 伺服器",
   "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.": "關閉後，Agent 會在支援的範圍內略過帳號、外掛與設定中的伺服器。Codync 連接器仍可使用。",
+  "Unavailable": "無法使用",
+  "No open browsers": "沒有開啟的瀏覽器",
+  "Select a browser": "選擇瀏覽器",
+  "Watch": "觀看",
+  "In another conversation": "在其他對話中",
+  "Current": "目前分頁",
+  "Watch on a phone or desktop": "請在手機或桌面版觀看",
   "Link to project…": "連結到專案…",
   "Move back to this computer": "移回這台電腦",
   "No projects": "沒有專案",

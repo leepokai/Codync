@@ -28,7 +28,7 @@ impl Actor {
         let (bot, lane) = match &mark {
             Some(mark) => (mark.bot.as_str(), Lane::main(&mark.bot)),
             // A group chat asks in its room, as its bot.
-            None => (self.author(), self.lane.clone()),
+            None => (self.author(), self.lane.for_user(&self.cfg.id)),
         };
         let backend = self.cfg.backend.clone();
         let asked = crate::market::folder_trust::invite(&self.hub, bot, &lane, &backend, &folder, &held, mark.as_ref());

@@ -163,7 +163,7 @@ pub(super) fn starter(store: &Store, id: &str) -> Result<BotConfig> {
     let row = store.bot(id)?.context("workflow starter is missing")?;
     ensure!(
         !row.deleted && !row.config.is_thread() && !row.config.is_group() && !row.config.plain,
-        "Choose a bot for this step"
+        "Choose a workflow starter that is still available"
     );
     Ok(row.config)
 }

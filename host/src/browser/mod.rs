@@ -9,6 +9,7 @@ pub(crate) mod user;
 
 use crate::LockExt;
 use crate::analytics::Event;
+use crate::environment::Environment;
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::{Result, bail};
@@ -137,9 +138,18 @@ impl Browsers {
     /// What apps show: whether this computer can have the browser, how its download goes, and which conversations have
     /// theirs open.
     pub fn state(&self) -> Value {
+        self.state_in(Environment::current())
+    }
+
+    /// A released build leaves out which are open until the phones can show one too (part 6 of the plan): the apps and
+    /// the terminal UI offer the live view only where a computer says it.
+    fn state_in(&self, environment: Environment) -> Value {
         let open: Vec<Value> = self.open.locked().values().flatten().cloned().collect();
         let setup = *self.setup.locked();
-        let mut state = json!({"supported": codync_browser::install::supported(), "setup": setup, "open": open});
+        let mut state = json!({"supported": codync_browser::install::supported(), "setup": setup});
+        if environment == Environment::Dev {
+            state["open"] = open.into();
+        }
         if let Setup::Failed { reason } = setup {
             state["setup"]["text"] = reason.sentence().into();
         }

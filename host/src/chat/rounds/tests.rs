@@ -75,7 +75,7 @@ pub fn turn_for_test(hub: &Arc<Hub>, asked: bool) -> String {
     if asked {
         talk.asks("q", "a", "b", &With::default());
     } else {
-        user_says(hub, &setup(hub, &page), &json!({"text": "@b look"})).unwrap();
+        user_says(hub, &setup(hub, &page), &json!({"text": "@b look"}), None).unwrap();
     }
     assert_eq!(talk.begins(&page).0, "b");
     page
@@ -431,9 +431,9 @@ async fn the_users_words_wake_whom_they_name_and_one_when_they_name_nobody() {
     let talk = Talk::new();
     let page = &talk.page;
     let row = conversation::get(&talk.hub.store, page).unwrap();
-    user_says(&talk.hub, &row, &json!({"text": "@Bo is it ready?"})).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "@Bo is it ready?"}), None).unwrap();
     assert_eq!(talk.due(page), ["b User"]);
-    user_says(&talk.hub, &row, &json!({"text": "What do you both think?"})).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "What do you both think?"}), None).unwrap();
     assert_eq!(talk.due(page), ["b User", "a User"], "Bo's turn reads both");
     assert_eq!(talk.round(page).opener, USER);
     let (_, prompt) = talk.runs(page, Ok(Some("Yes.")));
@@ -901,7 +901,7 @@ async fn a_chat_told_that_no_answer_came_hears_the_question_at_its_level() {
     let talk = Talk::new();
     let page = &talk.page;
     let row = conversation::get(&talk.hub.store, page).unwrap();
-    user_says(&talk.hub, &row, &json!({"text": "@Ada is it done?"})).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "@Ada is it done?"}), None).unwrap();
     let (side, turn) = talk.begins(page);
     let asked = With { level: Some(Access::Ask), ..With::from(page, None) };
     let ac = talk.asks("HELD WORDS", "a", "c", &asked).page;
@@ -1247,7 +1247,7 @@ async fn both_sides_conclusions_stand_in_the_order_of_the_page() {
     let talk = Talk::new();
     let page = &page_of(&talk.hub, "d", "c");
     let row = conversation::get(&talk.hub.store, page).unwrap();
-    user_says(&talk.hub, &row, &json!({"text": "@all Agree on a day."})).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "@all Agree on a day."}), None).unwrap();
     for _ in ["Cy", "Dee"] {
         let (side, turn) = talk.begins(page);
         talk.hands_on(page, &side, "Friday.").unwrap();
@@ -1330,7 +1330,7 @@ async fn what_is_kept_for_a_chat_is_held_by_the_question_it_quotes_also_when_no_
     let talk = Talk::new();
     let page = &talk.page;
     let row = conversation::get(&talk.hub.store, page).unwrap();
-    user_says(&talk.hub, &row, &json!({"text": "@Ada is it done?"})).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "@Ada is it done?"}), None).unwrap();
     let (side, turn) = talk.begins(page);
     let ac = talk.asks("done?", "a", "c", &With { via: Some(Via::OwnThread), ..With::from(page, None) }).page;
     talk.ends(&side, &turn, Ok(None), false);
@@ -1604,7 +1604,7 @@ async fn what_the_user_writes_is_for_the_side_it_names() {
     let page = page_of(&talk.hub, "a", "t");
     let users = conversation::get(&talk.hub.store, &page).unwrap();
     for (text, whose) in [("@Ada go on", vec!["a"]), ("@Shop page go on", vec!["t"]), ("Go on", vec!["a", "t"])] {
-        user_says(&talk.hub, &users, &json!({"text": text})).unwrap();
+        user_says(&talk.hub, &users, &json!({"text": text}), None).unwrap();
         let mut speak: Vec<String> = whose.iter().map(|_| talk.runs(&page, Ok(None)).0).collect();
         speak.sort();
         assert_eq!(
@@ -1720,14 +1720,14 @@ async fn what_was_asked_from_a_page_the_user_stopped_holds_up_nothing_asked_late
     let talk = Talk::new();
     let (ab, bc, bd) = (&talk.page, page_of(&talk.hub, "b", "c"), page_of(&talk.hub, "b", "d"));
     let row = conversation::get(&talk.hub.store, ab).unwrap();
-    user_says(&talk.hub, &row, &json!({"text": "@Bo what size is it?"})).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "@Bo what size is it?"}), None).unwrap();
     let (side, turn) = talk.begins(ab);
     talk.asks("size", "b", "d", &With::from(ab, None));
     stop(&talk.hub, ab);
     talk.ends(&side, &turn, Err("cancelled"), false);
     assert!(talk.question("size").waits(), "Dee is asked on another page, which goes on");
 
-    user_says(&talk.hub, &row, &json!({"text": "@Bo what colour, then?"})).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "@Bo what colour, then?"}), None).unwrap();
     let (side, turn) = talk.begins(ab);
     talk.asks("colour", "b", "c", &With::from(ab, None));
     talk.ends(&side, &turn, Ok(Some("I asked Cy.")), false);
@@ -1963,7 +1963,7 @@ async fn an_answer_holds_the_round_it_opens_by_what_others_had_said() {
     assert!(took(&talk.hub, "size", true), "that computer is away");
     assert!(talk.settles(&page));
     let row = conversation::get(&talk.hub.store, &page).unwrap();
-    user_says(&talk.hub, &row, &json!({"text": "Any news?"})).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "Any news?"}), None).unwrap();
     talk.runs(&page, Ok(None));
     assert!(talk.settles(&page));
     assert!(end(
@@ -2007,7 +2007,7 @@ async fn this_computers_own_row_holds_a_fork_until_the_round_it_read_under_it_is
         talk.has_thread("t");
         let page = page_of(hub, "a", "t");
         let users = conversation::get(&hub.store, &page).unwrap();
-        let writes = |text: &str| user_says(hub, &users, &json!({"text": text})).unwrap();
+        let writes = |text: &str| user_says(hub, &users, &json!({"text": text}), None).unwrap();
         if answers {
             writes("@Ada which colour?");
             let (side, turn) = talk.begins(&page);
@@ -2091,7 +2091,7 @@ async fn a_rule_the_user_changes_holds_from_the_next_turn_of_the_same_round() {
             Ok(())
         })
         .unwrap();
-        user_says(hub, &page, &json!({"text": "Go on."})).unwrap();
+        user_says(hub, &page, &json!({"text": "Go on."}), None).unwrap();
         let (side, turn) = talk.begins(&page.id);
         assert_eq!((turn.asked.hold.access(), talk.round(&page.id).n), (level.ceiling(), 1));
         talk.ends(&side, &turn, Ok(Some("Done.")), false);
@@ -2130,7 +2130,7 @@ async fn the_user_is_told_when_their_turn_was_cut_off_twice() {
     let talk = Talk::new();
     let page = &talk.page;
     let row = conversation::get(&talk.hub.store, page).unwrap();
-    user_says(&talk.hub, &row, &json!({"text": "@Bo is it ready?"})).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "@Bo is it ready?"}), None).unwrap();
     talk.begins(page);
     talk.has_session(page, "b");
     let told = || {
@@ -2255,7 +2255,7 @@ async fn what_comes_in_as_the_host_starts_is_taken_up_once() {
     let page = &talk.page;
     talk.asks("q", "a", "b", &With::default());
     let row = conversation::get(&talk.hub.store, page).unwrap();
-    user_says(&talk.hub, &row, &json!({"text": "@Ada look at this"})).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "@Ada look at this"}), None).unwrap();
     take_up(&talk.hub).unwrap();
     assert_eq!(talk.due(page), ["b Question", "a User"]);
 }
@@ -2291,7 +2291,7 @@ async fn the_next_host_takes_up_unread_answers_unread_words_and_what_ran_in_the_
     let talk = Talk::new();
     let page = &talk.page;
     let row = conversation::get(&talk.hub.store, page).unwrap();
-    user_says(&talk.hub, &row, &json!({"text": "@all what do you think?"})).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "@all what do you think?"}), None).unwrap();
     assert_eq!(talk.runs(page, Ok(Some("Fine."))).0, "b");
     talk.restarts();
     assert_eq!(talk.due(page), ["a User"], "Bo answered them");
@@ -2383,7 +2383,7 @@ async fn a_side_reads_of_the_other_by_the_name_it_may_see() {
             talk.says(page, side, &format!("words of {side}"), Access::Allow);
         }
         let row = conversation::get(&hub.store, page).unwrap();
-        user_says(hub, &row, &json!({"text": "@all words of the user"})).unwrap();
+        user_says(hub, &row, &json!({"text": "@all words of the user"}), None).unwrap();
         for _ in sides {
             let (me, prompt) = talk.runs(page, Ok(None));
             let (name, title) = match me.as_str() {
@@ -2413,7 +2413,7 @@ async fn a_side_the_user_closed_the_way_to_reads_none_of_the_others_lines() {
         hub.store.kv_set(crate::access::KV, &rows.to_string()).unwrap();
         talk.says(&page, "x", "words of x", Access::Allow);
         talk.says(&page, "y", "words of y", Access::Allow);
-        user_says(hub, &row, &json!({"text": "@all words of the user"})).unwrap();
+        user_says(hub, &row, &json!({"text": "@all words of the user"}), None).unwrap();
         let prompts = HashMap::from([talk.runs(&page, Ok(None)), talk.runs(&page, Ok(None))]);
         assert_eq!(prompts["x"].contains("words of y"), reads, "{access}: {}", prompts["x"]);
         assert!(prompts["x"].contains("words of the user"), "{}", prompts["x"]);
@@ -2446,7 +2446,7 @@ async fn a_side_the_user_closed_the_way_to_reads_none_of_the_others_words_in_a_r
     assert!(talk.settles(&page));
     for (access, reads) in [("allow", true), ("deny", false)] {
         open_to_x(access);
-        user_says(hub, &row, &json!({"text": "@all And now?"})).unwrap();
+        user_says(hub, &row, &json!({"text": "@all And now?"}), None).unwrap();
         let (side, prompt) = talk.runs(&page, Ok(None));
         assert_eq!(side, "x");
         assert!(prompt.contains("<record") && prompt.contains("asked by x"), "{access}: {prompt}");

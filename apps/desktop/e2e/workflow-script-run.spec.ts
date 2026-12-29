@@ -59,7 +59,7 @@ test('review a local workflow and grant the selected starter one run only', asyn
       name, backend: 'custom', command: fixtureCommand(echoAgent), connectors: [], skills: [], notify: false,
     })
     botId = bot.id
-    const script = 'export const meta = {name:"Review run"}\nreturn await agent(args.input, {label:"Inspect changes",required:true})'
+    const script = 'export const meta = {name:' + JSON.stringify(title) + '}\nreturn await agent(args.input, {label:"Inspect changes",required:true})'
     const { workflow } = await api<{ workflow: { id: string } }>(page, 'createWorkflow', { title, script })
     workflowId = workflow.id
     await page.locator('.nav-rail [data-page="workflows"]').click()

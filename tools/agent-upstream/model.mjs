@@ -18,6 +18,12 @@ export function turnOf(request) {
   const marked = request.messages.findLastIndex((m) => m.role === "user" && textOf(m.content).includes("CODYNC-"));
   const last = marked >= 0 ? marked : request.messages.findLastIndex((m) => m.role === "user");
   const prompt = textOf(request.messages[last]?.content);
+  // OpenCode 2.7 also quotes the marked message in a concurrent, tool-free title request.
+  // Let the mock's default reply handle it, even when it arrives after the real opening.
+  if (!request.tools?.length && prompt.startsWith("Here is the first message of the conversation:\n\n<message>\n")
+      && prompt.endsWith("\n</message>\n\nReply with only the title.")) {
+    return { mark: null, prompt, after: [] };
+  }
   // The last mark: a reopened session's first message may quote earlier ones before it.
   const mark = [...prompt.matchAll(/CODYNC-[A-Z0-9-]+/gu)].at(-1)?.[0] ?? null;
   return { mark, prompt, after: request.messages.slice(last + 1) };

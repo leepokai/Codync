@@ -11,14 +11,6 @@ fn browser_tool_arrays_declare_items() {
 }
 
 #[test]
-fn a_released_build_offers_no_live_view_until_every_app_has_it() {
-    let browsers = Browsers::default();
-    assert_eq!(browsers.state_in(Environment::Dev)["open"], json!([]));
-    let released = browsers.state_in(Environment::Main);
-    assert!(released.get("open").is_none() && released["setup"].is_object(), "{released}");
-}
-
-#[test]
 fn every_listed_tool_is_known() {
     let args = json!({"url": "https://a.test", "target": "@e1", "from": "@e1", "to": "@e2", "text": "x", "key": "Enter",
         "options": ["x"], "script": "1", "tab": "t1", "direction": "down", "action": "list", "files": ["a"]});

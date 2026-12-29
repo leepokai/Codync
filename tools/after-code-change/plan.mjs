@@ -35,6 +35,7 @@ export const RULES = [
   // Programs of their own: no app to walk, but a large change still counts as standard.
   { area: 'tools', test: /^tools\// },
   { area: 'workers', test: /^(relay|private-relay|discord)\// },
+  { area: 'marketing', test: /^marketing\// },
   // Lint settings: the lint run is their check.
   { area: 'lint', test: /((eslint|stylelint)\.config\.[cm]?js|\.swiftlint\.yml|detekt[^/]*\.yml|clippy\.toml)$/, inert: true },
   // The full tier: packaging, the desktop main process, platform code and the wire every client speaks.

@@ -173,8 +173,16 @@ impl Config {
         self.models.iter().find(|m| m["model"] == self.model.as_str() || m["id"] == self.model.as_str())
     }
 
+    /// An empty listing cannot establish that a saved model disappeared.
+    pub fn has_catalog(&self) -> bool {
+        self.models.iter().any(|m| m["model"].as_str().is_some_and(|name| !name.is_empty()))
+    }
+
     /// The model `id` names, by its id or model name.
     pub fn knows(&self, id: &str) -> Option<String> {
+        if !id.is_empty() && id == self.model {
+            return Some(self.model.clone());
+        }
         let model = self.models.iter().find(|m| m["id"] == id || m["model"] == id)?;
         model["model"].as_str().map(str::to_owned)
     }
@@ -367,6 +375,14 @@ mod tests {
             Some(json!({"approvalPolicy": "untrusted", "approvalsReviewer": "user", "sandboxPolicy": sandbox}))
         );
         assert_eq!(config.session_fields()["modes"]["currentModeId"], CUSTOM);
+    }
+
+    #[test]
+    fn a_missing_catalog_still_knows_the_opened_model_only() {
+        let config = Config::new(&json!({"model":"gpt"}), vec![]);
+        assert_eq!(config.knows("gpt").as_deref(), Some("gpt"));
+        assert_eq!(config.knows("missing"), None);
+        assert_eq!(Config::new(&json!({}), models()).knows("missing"), None);
     }
 
     #[test]

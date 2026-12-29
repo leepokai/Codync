@@ -5,17 +5,20 @@ pub(crate) mod call;
 mod files;
 mod setup;
 pub(crate) mod tools;
+pub(crate) mod user;
 
 use crate::LockExt;
 use crate::analytics::Event;
+use crate::environment::Environment;
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::{Result, bail};
 use codync_browser::chrome::Chrome;
 use codync_browser::command::Session;
 use codync_browser::install::{Failure, Installed};
+use codync_browser::view::View;
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -46,6 +49,8 @@ pub struct Browsers {
     setup: Mutex<Setup>,
     /// Each bot's browser, by the bot's id. The outer lock is held only to find it.
     bots: Mutex<HashMap<String, Arc<Slot>>>,
+    /// What apps show of each open browser, by the bot's id: one for each conversation with tabs.
+    open: Mutex<BTreeMap<String, Vec<Value>>>,
 }
 
 /// One bot's browser, open or not. Its lock is held while it opens or closes, so one profile never has two.
@@ -58,6 +63,7 @@ struct Open {
     conversations: HashMap<String, Arc<Conversation>>,
     since: Instant,
     counts: Arc<Counts>,
+    control: Option<user::Control>,
 }
 
 impl Open {
@@ -86,6 +92,13 @@ struct Conversation {
     turn: tokio::sync::Mutex<Instant>,
     downloads: Arc<codync_browser::downloads::Downloads>,
     counts: Arc<Counts>,
+    view: Arc<View>,
+    /// When the user last looked at it.
+    looked: Mutex<Option<Instant>>,
+    /// Held while what the user did is done, so it stays in order.
+    typing: tokio::sync::Mutex<()>,
+    /// What asks the user to do something here.
+    card: Mutex<Option<user::Card>>,
 }
 
 /// Why a browser closed; the `reason` of `browser_closed`.
@@ -97,6 +110,8 @@ pub(crate) enum Closed {
     Shutdown,
     /// The bot closed it.
     ByBot,
+    /// The user closed it.
+    ByUser,
     /// It ended by itself.
     Crashed,
 }
@@ -109,6 +124,7 @@ impl Closed {
             Self::Deleted => "deleted",
             Self::Shutdown => "shutdown",
             Self::ByBot => "bot",
+            Self::ByUser => "user",
             Self::Crashed => "crashed",
         }
     }
@@ -119,14 +135,47 @@ impl Browsers {
         self.bots.locked().entry(bot.to_owned()).or_default().clone()
     }
 
-    /// What apps show: whether this computer can have the browser, and how its download goes.
+    /// What apps show: whether this computer can have the browser, how its download goes, and which conversations have
+    /// theirs open.
     pub fn state(&self) -> Value {
+        self.state_in(Environment::current())
+    }
+
+    /// A released build leaves out which are open until the phones can show one too (part 6 of the plan): the apps and
+    /// the terminal UI offer the live view only where a computer says it.
+    fn state_in(&self, environment: Environment) -> Value {
+        let open: Vec<Value> = self.open.locked().values().flatten().cloned().collect();
         let setup = *self.setup.locked();
         let mut state = json!({"supported": codync_browser::install::supported(), "setup": setup});
+        if environment == Environment::Dev {
+            state["open"] = open.into();
+        }
         if let Setup::Failed { reason } = setup {
             state["setup"]["text"] = reason.sentence().into();
         }
         state
+    }
+}
+
+/// Tells apps what bot `bot`'s browser shows now; none when it is closed.
+fn show(hub: &Hub, bot: &str, open: Option<&Open>) {
+    let tabs_of = |open: &Open| -> Vec<Value> {
+        let tab = |(id, on): (&String, &Arc<Conversation>)| {
+            let (_, url) = open.chrome.board().front(&on.address)?;
+            let site = reqwest::Url::parse(&url).ok().and_then(|url| url.host_str().map(str::to_owned));
+            let asks = user::asks(hub, on);
+            Some(json!({"botId": id, "site": site, "control": user::holder(open, id), "asks": asks}))
+        };
+        open.conversations.iter().filter_map(tab).collect()
+    };
+    let mut shown = open.map(tabs_of).unwrap_or_default();
+    shown.sort_by(|a, b| a["botId"].as_str().cmp(&b["botId"].as_str()));
+    let before = {
+        let mut all = hub.browsers.open.locked();
+        if shown.is_empty() { all.remove(bot) } else { all.insert(bot.to_owned(), shown.clone()) }
+    };
+    if before.unwrap_or_default() != shown {
+        let _ = hub.events.send(json!({"type": "browser", "browser": hub.browsers.state()}));
     }
 }
 
@@ -135,16 +184,16 @@ async fn conversation(hub: &Arc<Hub>, caller: &BotConfig, program: &Installed) -
     let bot = caller.owner();
     let slot = hub.browsers.slot(bot);
     let mut open = slot.0.lock().await;
-    if open.as_mut().is_some_and(|open| !open.chrome.running())
-        && let Some(gone) = open.take()
-    {
-        close(hub, gone, Closed::Crashed).await;
+    if let Some(gone) = crashed(&mut open) {
+        close(hub, bot, gone, Closed::Crashed).await;
     }
     // Turned off or deleted while this waited: what closed it won't look again.
     allowed(hub, &caller.id)?;
     if open.is_none() {
-        *open = Some(start(hub, bot, program).await?);
-        tokio::spawn(sweep(Arc::downgrade(hub), bot.to_owned()));
+        let started = start(hub, bot, program).await?;
+        let changes = started.chrome.board().changes();
+        *open = Some(started);
+        tokio::spawn(sweep(Arc::downgrade(hub), bot.to_owned(), changes));
     }
     let Some(open) = open.as_mut() else { bail!("the browser didn't open") };
     if let Some(conversation) = open.conversations.get(&caller.id) {
@@ -154,7 +203,11 @@ async fn conversation(hub: &Arc<Hub>, caller: &BotConfig, program: &Installed) -
     let session = Session::open(&program.agent_browser, &root().join("s"), &session_name(&caller.id), &address).await?;
     let conversation = Arc::new(Conversation {
         session,
+        view: View::new(open.chrome.board().clone(), address.clone()),
         address,
+        looked: Mutex::default(),
+        typing: tokio::sync::Mutex::default(),
+        card: Mutex::default(),
         turn: tokio::sync::Mutex::new(Instant::now()),
         downloads: open.chrome.downloads().clone(),
         counts: open.counts.clone(),
@@ -182,11 +235,12 @@ async fn start(hub: &Hub, bot: &str, program: &Installed) -> Result<Open> {
     crate::analytics::capture(hub, Event::BrowserStarted, p);
     let chrome = started?;
     setup::works(hub);
-    Ok(Open { chrome, conversations: HashMap::new(), since: Instant::now(), counts: Arc::default() })
+    Ok(Open { chrome, conversations: HashMap::new(), since: Instant::now(), counts: Arc::default(), control: None })
 }
 
-/// Closes `open`, its sign-ins kept.
-async fn close(hub: &Hub, open: Open, why: Closed) {
+/// Closes `open`, bot `bot`'s, its sign-ins kept.
+async fn close(hub: &Hub, bot: &str, open: Open, why: Closed) {
+    show(hub, bot, None);
     for conversation in open.conversations.values() {
         conversation.session.close().await;
     }
@@ -199,24 +253,49 @@ async fn close(hub: &Hub, open: Open, why: Closed) {
     crate::analytics::capture(hub, Event::BrowserClosed, p);
 }
 
+/// The browser of a slot, taken out of it when it ended by itself.
+fn crashed(open: &mut Option<Open>) -> Option<Open> {
+    if open.as_mut().is_some_and(|open| !open.chrome.running()) { open.take() } else { None }
+}
+
 /// Closes bot `bot`'s browser, when it is open.
 async fn close_of(hub: &Hub, bot: &str, why: Closed) {
     let slot = hub.browsers.slot(bot);
     let mut open = slot.0.lock().await;
     if let Some(open) = open.take() {
-        close(hub, open, why).await;
+        close(hub, bot, open, why).await;
     }
 }
 
-/// Watches one open browser: closes the tabs of conversations that rest, then the browser itself.
-async fn sweep(hub: Weak<Hub>, bot: String) {
+/// Watches one open browser: tells apps where it is, takes it back from a user who went away, closes the tabs of
+/// conversations that rest, then the browser itself.
+async fn sweep(hub: Weak<Hub>, bot: String, mut changes: tokio::sync::watch::Receiver<u64>) {
+    let mut due = tokio::time::Instant::now() + SWEEP;
     loop {
-        tokio::time::sleep(SWEEP).await;
+        if let Ok(Err(_)) = tokio::time::timeout_at(due, changes.changed()).await {
+            // That browser is gone; another one has a watch of its own.
+            return;
+        }
         let Some(hub) = hub.upgrade() else { return };
         let slot = hub.browsers.slot(&bot);
         let mut open = slot.0.lock().await;
+        if let Some(gone) = crashed(&mut open) {
+            close(&hub, &bot, gone, Closed::Crashed).await;
+        }
         let Some(now) = open.as_mut() else { return };
-        let resting = |c: &Conversation| c.turn.try_lock().is_ok_and(|last| last.elapsed() > IDLE);
+        show(&hub, &bot, Some(now));
+        if tokio::time::Instant::now() < due {
+            continue;
+        }
+        due = tokio::time::Instant::now() + SWEEP;
+        let unseen = |c: &Conversation, long| c.looked.locked().is_none_or(|last| last.elapsed() > long);
+        if let Some(control) = &now.control
+            && now.conversations.get(&control.conversation).is_none_or(|c| unseen(c, user::AWAY))
+        {
+            // Tried again at the next look; the tabs close when they rest too long.
+            let _ = user::hand_back(&hub, &bot, now, user::HandedBack::Away).await;
+        }
+        let resting = |c: &Conversation| c.turn.try_lock().is_ok_and(|last| last.elapsed() > IDLE) && unseen(c, IDLE);
         let rested: Vec<String> =
             now.conversations.iter().filter(|(_, c)| resting(c)).map(|(id, _)| id.clone()).collect();
         for id in rested {
@@ -225,7 +304,7 @@ async fn sweep(hub: Weak<Hub>, bot: String) {
         if now.conversations.is_empty()
             && let Some(resting) = open.take()
         {
-            close(&hub, resting, Closed::Idle).await;
+            close(&hub, &bot, resting, Closed::Idle).await;
             return;
         }
     }
@@ -297,7 +376,7 @@ pub(crate) async fn delete_data(hub: &Hub, id: &str) -> Result<()> {
     let slot = hub.browsers.slot(&row.config.id);
     let mut open = slot.0.lock().await;
     if let Some(open) = open.take() {
-        close(hub, open, Closed::Deleted).await;
+        close(hub, id, open, Closed::Deleted).await;
     }
     let deleted = files::remove(&bot_root(id)).await;
     let p = Map::from_iter([("ok".to_owned(), deleted.is_ok().into())]);

@@ -380,7 +380,10 @@
   text-align: center;
 }
 
-.workflow-title-wrap { display: flex; min-width: 0; }
+.workflow-title-wrap, .workflow-list-title { display: flex; flex-direction: column; min-width: 0; }
+.workflow-list-title { flex: 1; }
+.workflow-location { display: flex; min-width: 0; padding: 0 var(--space-10); background: transparent; }
+.workflow-location:hover { text-decoration: underline; }
 
 .workflow-enabled {
   width: auto;

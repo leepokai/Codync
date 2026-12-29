@@ -10,8 +10,7 @@
 //! - A grant is a loopback URL (`proxy`): requests through it go to the record's upstream with its headers added.
 //! - It updates itself when the host asks (`update`), from a signed release.
 //!
-//! The host itself runs as its agents' user: a secret on its way to the keeper is only as safe as that process (the
-//! plan's "Limit").
+//! The host, which runs as its agents' user, receives new secrets from the apps and passes them on to it.
 //!
 //! A computer of the user's own never runs it: everything that talks to it is gated on `remote::managed::is_managed`.
 

@@ -14,6 +14,8 @@ const MAX_LINES: usize = 24;
 const MAX_PARTIES: usize = 50;
 /// How much of one message it reads.
 const LINE_BYTES: usize = 8_000;
+/// How much of one that is quoted.
+const QUOTE_BYTES: usize = 1_000;
 
 /// A turn as the group's owner describes it.
 #[derive(Deserialize)]
@@ -59,6 +61,8 @@ struct Line {
     /// Who said it: a name, or `user`.
     from: String,
     text: String,
+    /// The words of the message it answers.
+    quotes: Option<String>,
     /// It is what the turn answers.
     #[serde(default)]
     asks: bool,
@@ -68,7 +72,11 @@ impl Line {
     fn element(&self) -> Element {
         let message = Element::new(Tag::RoomMessage).attr("from", &self.from);
         let message = if self.asks { message.attr("for_you", "yes") } else { message };
-        message.data(&truncate(&self.text, LINE_BYTES))
+        let quoted = self
+            .quotes
+            .as_ref()
+            .map(|words| Element::new(Tag::ReplyingTo).ours("This replies to:").data(&truncate(words, QUOTE_BYTES)));
+        message.children(quoted.as_ref()).data(&truncate(&self.text, LINE_BYTES))
     }
 }
 
@@ -78,8 +86,9 @@ impl Wanted {
     }
 
     /// The prompt of `me`'s turn in `group` on `computer`, held to `access`.
+    /// `at`: what `search_history` finds the group by.
     // interface-text-ok: the bot reads it
-    pub fn prompt(&self, me: &str, group: &str, computer: &str, access: Access) -> String {
+    pub fn prompt(&self, me: &str, group: &str, at: &str, computer: &str, access: Access) -> String {
         let intro = format!(
             "It's your turn in the group below, which the user has on another of their computers and takes part in. You \
              see its newest messages each time. Your final message goes into the group as yours, and nothing else you \
@@ -91,8 +100,15 @@ impl Wanted {
         let room = room.ours("Taking part:").data(&format!("- {me} (you)"));
         let room = self.with.iter().take(MAX_PARTIES).fold(room, |room, party| room.data(&party.line()));
         let room = room.ours("- the user").ours("The newest messages there (oldest first):");
-        let room =
-            if self.earlier > 0 { room.ours(format!("{} earlier ones aren't shown.", self.earlier)) } else { room };
+        let room = if self.earlier > 0 {
+            room.ours(format!(
+                "{} earlier ones aren't shown: search_history with where \"{at}\" \
+                 reads them.",
+                self.earlier
+            ))
+        } else {
+            room
+        };
         let newest = &self.messages[self.messages.len().saturating_sub(MAX_LINES)..];
         let room = newest.iter().fold(room, |room, line| room.child(&line.element()));
         let mut then = vec!["Answer what is marked for_you.".to_owned()];

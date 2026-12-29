@@ -32,6 +32,6 @@ const console = Object.freeze({
 function setTimeout(callback, delay, ...args) {
   if (typeof callback !== "function") throw "Expected a timer callback"
   const [id, ready] = __timer(delay)
-  ready.then(() => callback(...args))
+  ready.then(() => callback(...args)).catch(__timerFailed)
   return id
 }

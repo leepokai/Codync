@@ -1494,6 +1494,7 @@
   "This run was deleted": "这次运行已删除",
   "This step can't run on its own": "这个步骤不能单独运行",
   "This step was deleted": "这个步骤已删除",
+  "Start a new run to retry an optional step": "要重试可选步骤，请重新运行整个工作流",
   "This step is still running": "这个步骤还在运行",
   "This script is too long": "这段脚本太长",
   "This script is nested too deeply": "这段脚本的嵌套太深",

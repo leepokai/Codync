@@ -176,9 +176,16 @@ pub(super) struct Engine {
     result: Option<JsPromise>,
 }
 
+impl Drop for Engine {
+    fn drop(&mut self) {
+        // Promise resolvers are Boa GC roots. Release them before the realm
+        // and its thread-local collector, including on replay drift.
+        HOST.with(|host| *host.borrow_mut() = Host::default());
+    }
+}
+
 impl Engine {
     pub(super) fn start(script: &str, payload: &str) -> Result<Self> {
-        HOST.with(|host| *host.borrow_mut() = Host::default());
         let mut context = Context::builder().build().map_err(|e| anyhow::anyhow!("{e}"))?;
         let mut limits = RuntimeLimits::default();
 
@@ -195,10 +202,11 @@ impl Engine {
         context
             .register_global_property(js_string!("args"), args, Attribute::all())
             .map_err(|e| anyhow::anyhow!("{e}"))?;
-        let value = context.eval(Source::from_bytes(script.as_bytes())).map_err(|e| message_of(&e))?;
+        let mut engine = Self { context, result: None };
+        let value = engine.context.eval(Source::from_bytes(script.as_bytes())).map_err(|e| message_of(&e))?;
 
-        let result = value.as_object().and_then(|object| JsPromise::from_object(object.clone()).ok());
-        Ok(Self { context, result })
+        engine.result = value.as_object().and_then(|object| JsPromise::from_object(object.clone()).ok());
+        Ok(engine)
     }
 
     fn settle(&mut self, call: WorkerCall) -> Result<()> {
@@ -235,10 +243,23 @@ impl Engine {
                 None
             }
             Some(PromiseState::Fulfilled(value)) => Some(returned(&value, &mut self.context)),
+            Some(PromiseState::Pending) if HOST.with(|host| host.borrow().pending.is_empty()) => {
+                // No outstanding host call can wake this promise.
+                note_fatal("This workflow's script didn't finish");
+                None
+            }
             _ => None,
         };
         Ok(HOST.with(|host| {
             let mut host = host.borrow_mut();
+            if output.is_some() || host.fatal.is_some() {
+                // A returned script has no continuation left to wake.
+                let timers: Vec<_> = host.pending.iter().filter(|(_, p)| p.timer).map(|(i, _)| *i).collect();
+                for index in timers {
+                    host.pending.remove(&index);
+                    host.cancelled.push(index);
+                }
+            }
             WorkerReply {
                 cancelled: host.cancelled.clone(),
                 fresh: std::mem::take(&mut host.fresh),
@@ -289,6 +310,7 @@ fn seal(context: &mut Context) -> Result<()> {
 
 fn register(context: &mut Context) -> Result<()> {
     for (name, length, function) in [
+        ("__timerFailed", 1, NativeFunction::from_fn_ptr(js_timer_failed)),
         ("__timer", 1, NativeFunction::from_fn_ptr(js_timer)),
         ("clearTimeout", 1, NativeFunction::from_fn_ptr(js_cancel)),
         ("agent", 2, NativeFunction::from_fn_ptr(js_agent)),
@@ -434,6 +456,13 @@ fn js_match(_this: &JsValue, args: &[JsValue], _context: &mut Context) -> JsResu
     Ok(JsValue::from(matched))
 }
 
+#[expect(clippy::unnecessary_wraps, reason = "boa's native callbacks return a JsResult")]
+fn js_timer_failed(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
+    let message = args.first().and_then(|value| value.to_string(context).ok()).map(|s| s.to_std_string_lossy());
+    note_fatal(message.as_deref().unwrap_or_default());
+    Ok(JsValue::undefined())
+}
+
 fn js_timer(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
     let delay = args.first().map(|v| v.to_i32(context)).transpose()?.unwrap_or_default();
     let wait = host_call(
@@ -505,6 +534,7 @@ fn host_call(context: &mut Context, request: HostRequest) -> JsResult<JsValue> {
         host.borrow_mut().fresh.push(Fresh {
             index,
             worker: request.worker,
+            optional: request.optional,
             kind: request.kind,
             bot: request.bot,
             prompt: request.prompt,
@@ -1075,6 +1105,16 @@ return String(n + got[0]);"#;
         let mut engine = Engine::start(&rewrite(script).unwrap(), "").unwrap();
         let answer = engine.slice(vec![]).unwrap();
         assert_eq!(answer.output.as_deref(), Some("11009"));
+    }
+
+    #[test]
+    fn unfinished_promises_are_released_before_the_engine_goes_away() {
+        let engine = Engine::start("approval('wait')", "").unwrap();
+        assert_eq!(super::HOST.with(|host| host.borrow().pending.len()), 1);
+        drop(engine);
+        assert_eq!(super::HOST.with(|host| host.borrow().pending.len()), 0);
+        assert!(Engine::start("approval('wait'); throw 'failed'", "").is_err());
+        assert_eq!(super::HOST.with(|host| host.borrow().pending.len()), 0);
     }
 
     #[test]

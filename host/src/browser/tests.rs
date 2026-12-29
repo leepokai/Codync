@@ -11,6 +11,14 @@ fn browser_tool_arrays_declare_items() {
 }
 
 #[test]
+fn a_released_build_offers_no_live_view_until_every_app_has_it() {
+    let browsers = Browsers::default();
+    assert_eq!(browsers.state_in(Environment::Dev)["open"], json!([]));
+    let released = browsers.state_in(Environment::Main);
+    assert!(released.get("open").is_none() && released["setup"].is_object(), "{released}");
+}
+
+#[test]
 fn every_listed_tool_is_known() {
     let args = json!({"url": "https://a.test", "target": "@e1", "from": "@e1", "to": "@e2", "text": "x", "key": "Enter",
         "options": ["x"], "script": "1", "tab": "t1", "direction": "down", "action": "list", "files": ["a"]});
@@ -92,6 +100,15 @@ async fn a_bot_without_the_switch_or_with_a_held_network_has_no_browser() {
     let held = json!({"sandbox": {"hold": "codync", "network": "modelOnly"}});
     assert!(refusal(held, "navigate").await.contains("sandbox limits"));
     assert!(refusal(json!({"plan": true}), "click").await.starts_with("A plan thread may open and read pages"));
+}
+
+#[test]
+fn a_card_the_user_went_away_from_is_still_there_to_answer() {
+    let asked = ("card".to_owned(), "Done".to_owned());
+    let mut card = Some(asked.clone());
+    assert_eq!(user::settled(&mut card, user::HandedBack::Away), None);
+    assert_eq!(user::settled(&mut card, user::HandedBack::User), Some(asked));
+    assert_eq!(card, None);
 }
 
 /// Links are followed before the sandbox is asked, on the way in and on the way out.

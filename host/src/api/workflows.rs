@@ -9,18 +9,47 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 
 pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<ControlFlow<Value, Value>> {
+    if method == "workflowCall" {
+        return crate::workflows::tool_call(
+            &hub.workflows,
+            hub,
+            str_arg(&b, "botId")?,
+            str_arg(&b, "name")?,
+            &b["arguments"],
+        )
+        .await
+        .map(ControlFlow::Break);
+    }
+    if !method.contains("Workflow") && !method.starts_with("workflow") {
+        return Ok(ControlFlow::Continue(b));
+    }
+    let hub = hub.clone();
+    let method = method.to_owned();
+    tokio::task::spawn_blocking(move || dispatch(&hub, &method, b)).await?
+}
+
+fn dispatch(hub: &Arc<Hub>, method: &str, b: Value) -> Result<ControlFlow<Value, Value>> {
     let answer = match method {
+        "workflowSettings" => crate::workflows::slots::settings(hub, None)?,
+        "setWorkflowStepsAtOnce" => crate::workflows::slots::settings(hub, Some(&b["stepsAtOnce"]))?,
+        "workflowProjects" => crate::workflows::definitions::location::choices(&hub.store)?,
+        "moveWorkflowFile" => hub.workflows.move_file(
+            hub,
+            str_arg(&b, "id")?,
+            b["baseRevision"].as_i64().context("baseRevision is required")?,
+            match b.get("project") {
+                Some(Value::Null) => None,
+                Some(Value::String(path)) => Some(path.as_str()),
+                _ => anyhow::bail!("project is required"),
+            },
+        )?,
+        "previewWorkflowFile" => hub.workflows.review_file(hub, str_arg(&b, "id")?, None)?,
+        "approveWorkflowFile" => hub.workflows.review_file(
+            hub,
+            str_arg(&b, "id")?,
+            Some((str_arg(&b, "digest")?, b["baseRevision"].as_i64().context("baseRevision is required")?)),
+        )?,
         "workflows" => hub.workflows.list(hub)?,
-        "workflowCall" => {
-            crate::workflows::tool_call(
-                &hub.workflows,
-                hub,
-                str_arg(&b, "botId")?,
-                str_arg(&b, "name")?,
-                &b["arguments"],
-            )
-            .await?
-        }
         "workflow" => hub.workflows.workflow(hub, str_arg(&b, "id")?, b["reveal"].as_bool().unwrap_or(false))?,
         "createWorkflow" => hub.workflows.create(
             hub,
@@ -58,12 +87,12 @@ pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<Contr
         "restoreWorkflowVersion" => {
             crate::workflows::restore(&hub.workflows, hub, str_arg(&b, "id")?, str_arg(&b, "versionId")?)?
         }
-        "startWorkflowRun" => crate::workflows::start_run(
+        "startWorkflowRun" => crate::workflows::start_request(
             hub,
             str_arg(&b, "id")?,
             str_arg(&b, "requestId")?,
             b["fromNodeId"].as_str(),
-            b["input"].as_str().unwrap_or(""),
+            &b,
         )?,
         "stopWorkflowRun" => hub.workflows.stop_run(hub, str_arg(&b, "runId")?)?,
         "decideWorkflowStep" => hub.workflows.decide(

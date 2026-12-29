@@ -31,10 +31,12 @@ pub fn tick(hub: &Hub) -> Result<()> {
             let _gate = hub.workflows.enter();
             hub.store.with_immediate(|tx| claim_due(tx, &workflow, &node, &raw, when, next, now))?
         };
-        if !claimed || run::open_run(&hub.store, &workflow)?.is_some() {
+        if !claimed {
             continue;
         }
-        if let Err(error) = run::start(hub, &workflow, &node, Some(&node), RunSource::Schedule, "", Some(when)) {
+        if let Err(error) =
+            run::start(hub, &workflow, &node, Some(&node), RunSource::Schedule, run::Input::Text(""), Some(when))
+        {
             tracing::info!(workflow, error = format!("{error:#}"), "a scheduled workflow didn't start");
         }
     }

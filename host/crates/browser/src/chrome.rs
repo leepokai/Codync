@@ -68,6 +68,7 @@ impl Chrome {
             return Err(fail(why(&said), anyhow!("Chrome didn't answer")));
         }
         let downloads = Downloads::follow(&board, downloads).await?;
+        board.follow_tabs().await?;
         let chrome = Self { child, board, downloads, profile: profile.to_owned() };
         if let Err(e) = chrome.restore_session_cookies().await {
             tracing::warn!("browser: couldn't bring back session cookies: {e:#}");

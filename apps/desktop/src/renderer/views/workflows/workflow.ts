@@ -101,6 +101,8 @@ export interface RunSummary {
 }
 
 export interface WorkflowStep {
+  phase?: string | null
+  agents?: string[]
   id: string
   nodeId: string
   attempt: number

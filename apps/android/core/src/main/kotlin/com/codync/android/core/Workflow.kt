@@ -188,6 +188,7 @@ fun WorkflowSummary.statusLabel(): String? {
         "approval" -> "Needs you"
         "done" -> "Done"
         "failed" -> "Failed"
+        "lost" -> "Interrupted"
         "stopped" -> "Stopped"
         else -> null
     }
@@ -199,6 +200,7 @@ fun stepStatusLabel(status: String): String = when (status) {
     "approval" -> "Needs you"
     "done" -> "Done"
     "failed" -> "Failed"
+    "lost" -> "Interrupted"
     "stopped" -> "Stopped"
     "skipped" -> "Skipped"
     else -> status.replaceFirstChar { it.uppercase() }

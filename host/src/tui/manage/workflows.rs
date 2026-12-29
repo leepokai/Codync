@@ -115,7 +115,7 @@ impl App {
             self.flash("Update Codync on this computer to edit this workflow.");
             return;
         }
-        self.sheet("workflows", json!({}), Reply::Workflow(WorkflowReply::List));
+        self.sheet("workflows", json!({"includeNative":true}), Reply::Workflow(WorkflowReply::List));
         self.overlays.push(Overlay::Workflows(Box::default()));
     }
 
@@ -136,12 +136,16 @@ impl App {
         if !self.overlays.iter().any(|o| matches!(o, Overlay::Workflows(_))) {
             return;
         }
-        self.sheet("workflows", json!({}), Reply::Workflow(WorkflowReply::List));
+        self.sheet("workflows", json!({"includeNative":true}), Reply::Workflow(WorkflowReply::List));
         let open = self.overlays.iter().find_map(|o| match o {
             Overlay::Workflows(s) => s.open_id(),
             _ => None,
         });
         if let Some((id, run)) = open {
+            if id.starts_with("claude:") {
+                self.sheet("workflowRun", json!({"runId":id}), Reply::Workflow(WorkflowReply::Run(id)));
+                return;
+            }
             self.sheet(
                 "workflow",
                 json!({"id": id, "reveal": false}),
@@ -247,6 +251,18 @@ impl App {
 
     fn workflow_list_key(&mut self, mut sheet: WorkflowSheet, k: KeyEvent) -> Option<Overlay> {
         let n = sheet.list.items.as_ref().map_or(0, Vec::len);
+        if let Some(id) = selected_id(&sheet).filter(|id| id.starts_with("claude:")) {
+            match k.code {
+                KeyCode::Enter => {
+                    sheet.page =
+                        WorkflowPage::Run(Box::new(WorkflowRun { workflow: id.clone(), ..WorkflowRun::default() }));
+                    self.sheet("workflowRun", json!({"runId":id}), Reply::Workflow(WorkflowReply::Run(id)));
+                    return Some(Overlay::Workflows(Box::new(sheet)));
+                }
+                KeyCode::Char('e' | 'p' | 'r' | 'd') => return Some(Overlay::Workflows(Box::new(sheet))),
+                _ => {}
+            }
+        }
         match k.code {
             KeyCode::Esc | KeyCode::Char('q') => return None,
             KeyCode::Char('j') | KeyCode::Down => sheet.list.cursor = (sheet.list.cursor + 1).min(n.saturating_sub(1)),
@@ -340,6 +356,17 @@ impl App {
 
     fn workflow_run_key(&mut self, mut sheet: WorkflowSheet, k: KeyEvent) -> Option<Overlay> {
         let Some(snap) = run_snapshot(&sheet) else { return Some(Overlay::Workflows(Box::new(sheet))) };
+        if snap.workflow.starts_with("claude:") {
+            match k.code {
+                KeyCode::Esc | KeyCode::Char('q') => sheet.page = WorkflowPage::List,
+                _ => {
+                    if let WorkflowPage::Run(run) = &mut sheet.page {
+                        run.scroll.rows_key(&mut run.cursor, snap.steps, k);
+                    }
+                }
+            }
+            return Some(Overlay::Workflows(Box::new(sheet)));
+        }
         match k.code {
             KeyCode::Esc | KeyCode::Char('q') => {
                 sheet.page = WorkflowPage::Detail(Box::new(WorkflowDetail::pending(snap.workflow.clone())));

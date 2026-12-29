@@ -62,8 +62,12 @@ public struct WorkflowsView: View {
         // The Bots tab's top edge: the list fades softly under the bar.
         .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationDestination(item: $opened) { item in
-            WorkflowDetailView(workflowId: item.id, pendingRunId: item.runId, pendingStepId: item.stepId)
-                .environment(model)
+            if item.id.hasPrefix("claude:") {
+                WorkflowRunView(target: .run(item.id)).environment(model)
+            } else {
+                WorkflowDetailView(workflowId: item.id, pendingRunId: item.runId, pendingStepId: item.stepId)
+                    .environment(model)
+            }
         }
         .task(id: pendingToken) {
             let pending = pendingWorkflowId
@@ -89,7 +93,7 @@ public struct WorkflowsView: View {
             WorkflowSummaryLine(workflow: workflow, onCard: true)
         }
         .buttonStyle(.plain)
-        .contextActions { [pinItem(workflow)] }
+        .contextActions { workflow.id.hasPrefix("claude:") ? [] : [pinItem(workflow)] }
     }
 
     private func pinItem(_ workflow: WorkflowSummary) -> MenuItem {

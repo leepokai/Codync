@@ -182,6 +182,39 @@ test('a refused card ends the turn of an agent that says nothing more', async ()
   }
 })
 
+// Kilo doesn't tell that its turn ended: a message that waits goes once it was quiet for a moment.
+test('a message sent while the agent says something by itself goes after its last words', async () => {
+  const { browser, page } = await attach()
+  const name = `Goal e2e talk ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const { bot } = await api<{ bot: Bot }>(page, 'createBot', {
+      name, backend: 'custom', command: `${fixtureCommand(agent)} kilo`, connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    await rosterRow(page, name).click()
+    const replies = page.locator('.transcript .message.agent')
+    await typeMessage(page, 'go')
+    await expect(replies.filter({ hasText: 'Started.' })).toHaveCount(1)
+    await expect.poll(() => status(page, bot.id)).toBe('idle')
+    wake(bot, 'talk')
+    await expect.poll(() => status(page, bot.id)).toBe('working')
+    await typeMessage(page, 'and now?')
+    await expect(page.locator('.queued-row').filter({ hasText: 'and now?' })).toBeVisible()
+    await test.info().attach('it waits', { body: await page.screenshot(), contentType: 'image/png' })
+    await expect(replies).toContainText(['Started.', 'word 1 word 2 word 3 word 4 word 5 word 6 word 7 word 8', 'Started.'], { timeout: 30_000 })
+    await expect(replies).toHaveCount(3)
+    await expect(page.locator('.queued-row')).toHaveCount(0)
+    await test.info().attach('it went after the last words', { body: await page.screenshot(), contentType: 'image/png' })
+  } finally {
+    if (botId) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})
+
 test('out of usage, a turn the agent began by itself goes on with the fallback in the chat', async () => {
   const { browser, page } = await attach()
   const name = `Own turn fallback e2e ${Date.now()}`

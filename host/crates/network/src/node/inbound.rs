@@ -189,14 +189,20 @@ impl Inner {
         let said = digest(&[&envelope.body, &meta, envelope.reply_to.as_deref().unwrap_or_default()]);
         // An answer that says how the request ended (`meta`) is the last one past the rules.
         let ended = envelope.reply_to.clone().filter(|_| answers && envelope.meta.is_some());
-        // One such answer comes for each request sent, so it isn't held to its computer's budget.
-        let counted = (peer != self.me() && ended.is_none()).then_some(peer);
+        // One such answer comes for each request sent, so it isn't held to its computer's budget: the first, not those
+        // that come while it is handed over.
+        let ending = |now: bool| ended.as_deref().is_some_and(|request| locked(&self.asked).ending(request, peer, now));
+        let free = ending(true);
+        let counted = (peer != self.me() && !free).then_some(peer);
         {
             let (mut guard, now) = (locked(&self.guard), Instant::now());
             if let Some(Err(reason)) = counted.map(|computer| guard.room(computer, now)) {
                 return Response::Later { reason };
             }
             if let Err(reason) = guard.admit(pair.clone(), said, now) {
+                if free {
+                    ending(false);
+                }
                 return refuse(reason);
             }
             if let Some(computer) = counted {
@@ -218,6 +224,9 @@ impl Inner {
             Err(e) => {
                 // Not delivered, so the same words may come again.
                 locked(&self.guard).forget(&pair);
+                if free {
+                    ending(false);
+                }
                 refuse(format!("{e:#}"))
             }
         }

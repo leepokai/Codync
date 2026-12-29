@@ -156,7 +156,7 @@ private struct BrowserQuestion: View {
             Text(L10n.tr("The page asks")).font(.footnote).foregroundStyle(Palette.secondary)
             Text(verbatim: question.text).font(.body).foregroundStyle(Palette.text)
             if question.kind == "prompt" {
-                TextField(L10n.tr("Answer"), text: $answer).textFieldStyle(.plain).fieldBox()
+                TextField(L10n.tr("Answer"), text: $answer).fieldBox()
             }
             HStack(spacing: Space.s8) {
                 Spacer(minLength: 0)

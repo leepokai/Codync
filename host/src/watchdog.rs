@@ -164,6 +164,12 @@ fn restart(data: &Path, now: i64, stalled_ms: i64) -> ! {
         // Restarted all the same: the next start just won't report it, nor hold back a second stall soon after.
         tracing::error!(error = format!("{error:#}"), "couldn't leave the watchdog's mark");
     }
+    #[cfg(target_os = "macos")]
+    if hangs_for_test() {
+        // Ends as suddenly as an abort, but macOS keeps no crash report of it, nor shows its "quit unexpectedly" window.
+        // SAFETY: only sends a signal, to this process.
+        unsafe { libc::kill(libc::getpid(), libc::SIGKILL) };
+    }
     std::process::abort();
 }
 

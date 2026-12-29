@@ -26,27 +26,34 @@ fn named(hub: &Hub, page: &BotConfig) -> Vec<(String, String)> {
     sides.map(|side| (work::side_name(&hub.store, &side), side.id)).map(|(name, id)| (id, name)).collect()
 }
 
-/// Ways to tag whoever goes by `name`: all of it, without spaces, or its first word (lowercased).
-fn handles(name: &str) -> Vec<String> {
+/// Ways to tag the side `id` that goes by `name`: all of it, without spaces, or its first word (lowercased).
+fn handles((id, name): &(String, String)) -> Vec<String> {
     let lower = name.trim().to_lowercase();
     let first = lower.split_whitespace().next().unwrap_or_default().to_owned();
     let mut out = vec![lower.split_whitespace().collect::<String>(), first, lower];
+    // One of another computer also by its address, which tells it from one here of the same name.
+    out.extend(id.contains('@').then(|| id.to_lowercase()));
     out.retain(|handle| !handle.is_empty());
     out
 }
 
 /// Whom each `@` in `text` names, in order. The longest name that fits counts, so `@Ada Two` is not Ada One too; one that
 /// several go by names them all.
-fn tags(text: &str, names: &[String]) -> Vec<Tag> {
+fn tags(text: &str, sides: &[(String, String)]) -> Vec<Tag> {
     let text = text.to_lowercase();
-    let handles: Vec<(Tag, String)> = names
+    let handles: Vec<(Tag, String)> = sides
         .iter()
         .enumerate()
-        .flat_map(|(at, name)| handles(name).into_iter().map(move |handle| (Tag::Side(at), handle)))
+        .flat_map(|(at, side)| handles(side).into_iter().map(move |handle| (Tag::Side(at), handle)))
         .chain(["all", "everyone"].map(|handle| (Tag::Everyone, handle.to_owned())))
         .collect();
     let mut found = Vec::new();
+    let mut read = 0;
     for (at, _) in text.match_indices('@') {
+        // The one within an address (`al@desk`) that was just read.
+        if at < read {
+            continue;
+        }
         let rest = &text[at + 1..];
         // A CJK name is often followed straight by the message, so only more of a Latin word ends a match early.
         let ends = |handle: &str| {
@@ -55,6 +62,7 @@ fn tags(text: &str, names: &[String]) -> Vec<Tag> {
         };
         let fits: Vec<&(Tag, String)> = handles.iter().filter(|(_, handle)| ends(handle)).collect();
         let longest = fits.iter().map(|(_, handle)| handle.len()).max().unwrap_or_default();
+        read = at + 1 + longest;
         for (tag, _) in fits.into_iter().filter(|(_, handle)| handle.len() == longest) {
             if found.last() != Some(tag) {
                 found.push(*tag);
@@ -73,12 +81,11 @@ fn answerers(
     spoke: Option<&str>,
 ) -> (Picked, Vec<String>, Vec<String>) {
     let ids: Vec<&str> = sides.iter().map(|(id, _)| id.as_str()).collect();
-    let names: Vec<String> = sides.iter().map(|(_, name)| name.clone()).collect();
     let there = |id: Option<&str>| id.filter(|id| ids.contains(id)).map(str::to_owned);
     // Answering a message of a side's tags it, before anything typed.
     let mut tagged: Vec<String> = there(data["replyTo"]["author"].as_str()).into_iter().collect();
     let mut everyone = false;
-    for tag in tags(data["text"].as_str().unwrap_or_default(), &names) {
+    for tag in tags(data["text"].as_str().unwrap_or_default(), sides) {
         match tag {
             Tag::Everyone => everyone = true,
             // Tagged twice, the later one says where it goes.
@@ -134,7 +141,7 @@ pub(super) fn due(panel: &Panel) -> impl Iterator<Item = Due> {
 
 /// Who takes part in `page` now.
 pub(super) fn members(hub: &Hub, page: &str) -> Vec<String> {
-    conversation::get(&hub.store, page).map(|page| page.members).unwrap_or_default()
+    conversation::get(&hub.store, page).map(|page| page.sides().cloned().collect()).unwrap_or_default()
 }
 
 /// Says on `page` that nobody had anything to add, where all of those asked passed.
@@ -198,8 +205,7 @@ pub(super) fn strays(hub: &Hub, page: &BotConfig, side: &str, text: &str) -> boo
         return false;
     }
     let sides = named(hub, page);
-    let names: Vec<String> = sides.iter().map(|(_, name)| name.clone()).collect();
-    tags(text, &names).into_iter().any(|tag| match tag {
+    tags(text, &sides).into_iter().any(|tag| match tag {
         Tag::Everyone => true,
         Tag::Side(at) => sides[at].0 != side,
     })
@@ -255,9 +261,15 @@ mod tests {
 
     #[test]
     fn a_tag_names_the_longest_name_that_fits() {
-        let names = ["Ada One", "Ada Two", "Al"].map(str::to_owned);
-        assert_eq!(tags("@Ada Two and @alice", &names), [Tag::Side(1)]);
-        assert_eq!(tags("@adaone", &names), [Tag::Side(0)]);
-        assert_eq!(tags("@ada", &names), [Tag::Side(0), Tag::Side(1)], "both go by it");
+        let sides = [("a", "Ada One"), ("b", "Ada Two"), ("al@desk", "Al"), ("d", "Al")];
+        let sides = sides.map(|(id, name)| (id.to_owned(), name.to_owned()));
+        assert_eq!(tags("@Ada Two and @alice", &sides), [Tag::Side(1)]);
+        assert_eq!(tags("@adaone", &sides), [Tag::Side(0)]);
+        assert_eq!(tags("@ada", &sides), [Tag::Side(0), Tag::Side(1)], "both go by it");
+        assert_eq!(tags("@al", &sides), [Tag::Side(2), Tag::Side(3)]);
+        assert_eq!(tags("@al@desk", &sides), [Tag::Side(2)], "by its address, one of them");
+        let and_desk = [sides.as_slice(), &[("e".to_owned(), "Desk".to_owned())]].concat();
+        assert_eq!(tags("@al@desk", &and_desk), [Tag::Side(2)], "an address tags nobody by its computer's name");
+        assert_eq!(tags("@al@desk @desk", &and_desk), [Tag::Side(2), Tag::Side(4)]);
     }
 }

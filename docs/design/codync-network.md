@@ -67,7 +67,8 @@ the bill (the 2026-10-17 incident).
    computers; iroh can start on the relay and move to a direct path once one opens.
 3. **Later**: a letter for a computer that's off waits in the sender's outbox for up to 24 hours, retried every
    30 seconds; a computer that comes back says hello and gets it, in the order they were sent (a new letter goes after
-   the ones still waiting for that computer). Letters that carry a level keep an order of their own: a computer from before
+   the ones still waiting for that computer). A letter past that computer's budget waits the same way, so about two go at each
+   retry; only the answer that ends a request goes past those. At most 200 letters wait in a network's outbox. Letters that carry a level keep an order of their own: a computer from before
    0.6 takes none of them, and they never hold up the others (`Inner::waits_before`). The app can take a waiting letter back (`Node::forget`). Rosters are
    compared every 6 hours.
 
@@ -88,7 +89,7 @@ The connector picks the relay (`codync-host network create|join --connector …`
 | Connector | Paths | Relay |
 |---|---|---|
 | `public` (default) | direct, then relay | iroh's public relays, run by n0 (free, shared, rate-limited) |
-| `https://…` | direct, then relay | an `iroh-relay` the user runs |
+| `https://…` | direct, then relay | an `iroh-relay` the user runs, and no other (`node/relay.rs`) |
 | `private` | direct only | none: same network, Tailscale or a VPN |
 
 Codync's Cloudflare relay isn't on this path: it carries the phone ↔ computer channel and the cloud assistant.
@@ -96,8 +97,8 @@ Codync's Cloudflare relay isn't on this path: it carries the phone ↔ computer 
 Each computer signs where it is into the roster (`Locate`) when the host starts and again whenever its addresses
 change (iroh's address watcher, 2 s after a burst settles), then says hello to everyone, so a laptop that moved to
 another network is found without a restart, even with the `private` connector. The roster keeps only each
-computer's newest location, so moving doesn't grow the log. With a relay, a computer that moved is also found
-through its relay and iroh's address lookup.
+computer's newest location, so moving doesn't grow the log. With `public`, a computer that moved is also found
+through its relay and iroh's address lookup; with the user's own relay, through that relay only.
 
 The host builds iroh on aws-lc-rs, the TLS library reqwest and tokio-tungstenite use: with ring built in as well,
 rustls has no default provider and the relay connection panicked (found in end-to-end testing, 2026-10-26). `main`
@@ -181,9 +182,13 @@ A computer in several networks runs one node per network, each with its own key,
   `op` does and who may. A computer from before calls can't read one and closes the stream with no answer, which
   the caller reads as "too old". A connection a letter finds stale stays open while calls run on it.
 - The receiving computer enforces the budget: a burst of 5 letters per pair of agents then one every 2 minutes, the
-  same words twice within 10 minutes refused. A chain's handoffs are counted, not capped (the 8-handoff cap went in
+  same words twice within 10 minutes refused. Another computer gets 100 over all its agents, then one every 15 seconds;
+  the rest wait in its outbox (`Later`, whose reason the sending bot is told). An answer that says how a request ended
+  isn't counted and goes past them. A chain's handoffs are counted, not capped (the 8-handoff cap went in
   0.6): the receiving app holds its own brake on rounds. Notices don't wake anyone. Letter ids make
   retries arrive once.
+- An answer to a request this computer sent passes its rules for 8 days (an app waits a week), or until one says how the
+  request ended. A computer that isn't a member may only ask to join, in at most 4 KiB; calls keep their own limits.
 - `reply_to` and `meta` carry collaboration modes (hand-off, review, broadcast) without changing the protocol.
 - Who can take a letter (`Reach`): a Codync bot (the host starts its turn), a Claude Code session (its inbox
   socket), a Codex thread (`codex queue`).

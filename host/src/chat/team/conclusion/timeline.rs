@@ -17,6 +17,9 @@ fn long(text: &str) -> bool {
 /// The same for history, a reconnect and live updates.
 pub fn wire(store: &Store, e: &Entry) -> Value {
     let mut v = json!(e);
+    if let Some(after) = e.data["conversation"]["after"].as_i64() {
+        v["seq"] = crate::chat::group::across::reading::place(after, e.seq).into();
+    }
     let read = OnceCell::new();
     let page = || read.get_or_init(|| conversation::get(store, &e.bot_id)).as_ref();
     if e.kind == EntryKind::Notice.as_str() && e.data["exchange"].is_string() {

@@ -9,13 +9,15 @@ import { fixtureCommand } from './fixture-command.ts'
 
 const PAGE = `<title>Shop</title><body style="font:28px sans-serif;margin:60px"><h1>Sign in to the shop</h1>
   <input id=n autofocus placeholder=Name style="font:inherit;padding:12px"><button style="font:inherit;padding:12px"
-  onclick="if (confirm('Sign in as ' + n.value + '?')) document.body.textContent = 'Welcome ' + n.value">Sign in</button>`
+  onclick="if (confirm('Sign in as ' + n.value + '?')) document.body.innerHTML = '<a href=/offer target=_blank>Offer</a>'">Sign in</button>`
+/** A tab that asks before it has shown anything. */
+const OFFER = `<title>Offer</title><script>confirm('Take the offer?')</script>`
 
 // docs/plans/bot-browser.md: the real browser, which only a sandbox that was given one has (a test's host never
 // downloads it): `<data>/browser/app` as crates/browser/tests/real.rs leaves it.
 test('the user signs in on the page a bot asks them to, and the bot goes on', async () => {
   const { browser, page } = await attach()
-  const site = createServer((_, answer) => answer.setHeader('content-type', 'text/html').end(PAGE)).listen(0, '127.0.0.1')
+  const site = createServer((request, answer) => answer.setHeader('content-type', 'text/html').end(request.url === '/offer' ? OFFER : PAGE)).listen(0, '127.0.0.1')
   const name = `Shopper ${Date.now() % 1e6}`
   let botId: string | undefined
   try {
@@ -53,6 +55,13 @@ test('the user signs in on the page a bot asks them to, and the bot goes on', as
     await expect(view.getByText('Sign in as Ann?')).toBeVisible()
     await view.getByRole('button', { name: 'OK' }).click()
     await expect(view.getByText('Sign in as Ann?')).toBeHidden()
+    // Behind the question of a tab with no picture yet, the page before it is gone.
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await expect(view.getByText('Take the offer?')).toBeVisible()
+    await expect(picture).toHaveCount(0)
+    await view.getByRole('button', { name: 'OK' }).click()
+    await expect(picture).toBeVisible()
     await view.getByRole('button', { name: 'Hand back' }).click()
     await view.getByRole('button', { name: 'Close', exact: true }).click()
 

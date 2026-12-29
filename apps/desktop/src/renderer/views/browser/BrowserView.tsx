@@ -30,6 +30,11 @@ export function BrowserView({ id, name }: { id: string; name: string }) {
   const stage = useRef<HTMLDivElement>(null)
   const keys = useRef<HTMLTextAreaElement>(null)
   useBrowserInput({ stage, keys, picture, enabled: mine, send })
+  // The answer to a page's question was given on a button of the view: the keyboard goes back to the page.
+  const asked = !!open?.dialog
+  useEffect(() => {
+    if (mine && !asked) keys.current?.focus({ preventScroll: true })
+  }, [mine, asked])
   const has = useRef(mine)
   has.current = mine
   useEffect(() => () => {

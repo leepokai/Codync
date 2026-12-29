@@ -86,8 +86,9 @@ impl Wanted {
     }
 
     /// The prompt of `me`'s turn in `group` on `computer`, held to `access`.
+    /// `at`: what `search_history` finds the group by.
     // interface-text-ok: the bot reads it
-    pub fn prompt(&self, me: &str, group: &str, computer: &str, access: Access) -> String {
+    pub fn prompt(&self, me: &str, group: &str, at: &str, computer: &str, access: Access) -> String {
         let intro = format!(
             "It's your turn in the group below, which the user has on another of their computers and takes part in. You \
              see its newest messages each time. Your final message goes into the group as yours, and nothing else you \
@@ -99,8 +100,15 @@ impl Wanted {
         let room = room.ours("Taking part:").data(&format!("- {me} (you)"));
         let room = self.with.iter().take(MAX_PARTIES).fold(room, |room, party| room.data(&party.line()));
         let room = room.ours("- the user").ours("The newest messages there (oldest first):");
-        let room =
-            if self.earlier > 0 { room.ours(format!("{} earlier ones aren't shown.", self.earlier)) } else { room };
+        let room = if self.earlier > 0 {
+            room.ours(format!(
+                "{} earlier ones aren't shown: search_history with where \"{at}\" \
+                 reads them.",
+                self.earlier
+            ))
+        } else {
+            room
+        };
         let newest = &self.messages[self.messages.len().saturating_sub(MAX_LINES)..];
         let room = newest.iter().fold(room, |room, line| room.child(&line.element()));
         let mut then = vec!["Answer what is marked for_you.".to_owned()];

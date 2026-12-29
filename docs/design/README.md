@@ -10,7 +10,7 @@ description: Read to find the UI rules, or the design write-up behind a larger f
 | Show that something is new | [Notification dots](notification-dots.md) |
 | Change widgets, Live Activities or onboarding | [Mobile widgets](mobile-widgets.md) |
 | Change notifications or background Live Activity updates | [Push and Live Activity](push-and-live-activity.md) |
-| Change workflows (canvas graph and script) | [Workflows spec](workflows.md), beside the [feature](../features/workflows.md) |
+| Change workflows (canvas graph and script) | [Workflows spec](workflows.md) and [script format](workflow-script-format.md), beside the [feature](../features/workflows.md) |
 | Change bot memory, dreaming or compaction | [Bot memory](bot-memory.md) (storage, gate, dreaming and compaction are built) |
 | Ask why memory is files and not a database or embeddings | [Bot memory research](bot-memory-research.md) |
 | Ask why codync-network uses iroh, connectors and relays, or how trust, addresses and quiet letters were chosen | [codync-network design](codync-network.md) |

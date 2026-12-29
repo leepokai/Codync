@@ -456,6 +456,21 @@ impl Store {
         Ok(st.query_map(params![bot_id, rev, limit], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The entries of `bot_id`, a group of another computer, that stand after the messages `from` to `to` there
+    /// (`data.conversation.after`), oldest first. What waits to go there stands after `last`, once refused after the
+    /// message in its `data.after`.
+    pub fn standing_after(&self, bot_id: &str, from: i64, to: i64, last: i64) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND {NOT_REMOVED}
+               AND CASE WHEN json_extract(data, '$.waitsFor') IS NULL
+                     THEN COALESCE(json_extract(data, '$.conversation.after'), 0)
+                     ELSE COALESCE(json_extract(data, '$.after'), ?4) END BETWEEN ?2 AND ?3
+             ORDER BY seq"
+        ))?;
+        Ok(st.query_map(params![bot_id, from, to, last], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// When `bot_id`'s chat last gained or changed an entry, however far back the changed one is. None: it has none.
     pub fn last_change(&self, bot_id: &str) -> Result<Option<i64>> {
         Ok(self

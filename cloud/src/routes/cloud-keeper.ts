@@ -2,8 +2,7 @@
 // under its own system user, that holds the machine's secrets so its agents (another user, without sudo) can use them
 // but never read them. Its vault is sealed with a key only this Worker keeps (`cloud_machines.vault_sealed`, made at
 // create): the keeper fetches it at each start and keeps it in memory, so the disk holds ciphertext. The claim names the
-// keeper's Ed25519 key once (`hostClaim`), and only a request that key signed gets the vault key. That key is on the
-// disk too, so a copy of the disk (a snapshot, a backup) can fetch the vault key until the machine is deleted, which
+// keeper's Ed25519 key once (`hostClaim`), and only a request that key signed gets the vault key. Deleting the machine
 // erases it.
 
 import { machineByKeeper, vaultKeyOf } from "../cloud-machines";

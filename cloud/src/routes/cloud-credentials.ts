@@ -1,4 +1,4 @@
-// The provider key a user gives Codync Cloud (docs/plans/codync-cloud.md, "Bring your own cloud"): write-only. Saving
+// The provider key a user gives Codync Cloud (docs/features/codync-cloud/provider-keys.md): write-only. Saving
 // checks it with the provider first and refuses one that can do more than Codync needs; the key is then sealed and
 // never comes back out (`GET /v1/cloud-computers` shows its hint).
 

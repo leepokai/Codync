@@ -1,4 +1,4 @@
-//! Codync Cloud: a cloud computer Codync runs for its user (docs/plans/codync-cloud.md).
+//! Codync Cloud: a cloud computer Codync runs for its user (docs/features/codync-cloud.md).
 //!
 //! It sleeps while nobody needs it: the host decides it is idle and asks the cloud to stop the machine, naming
 //! when to wake it (its next routine). The relay wakes it earlier when a device connects or a mailbox message or

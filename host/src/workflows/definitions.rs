@@ -12,6 +12,7 @@ use std::io::{Read as _, Write as _};
 use std::path::Path;
 
 pub(crate) const TABLES: &str = "
+CREATE TABLE IF NOT EXISTS workflow_upgrades(workflow_id TEXT PRIMARY KEY,problem TEXT);
 CREATE TABLE IF NOT EXISTS workflow_files(
     workflow_id TEXT PRIMARY KEY, digest TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS workflow_published(workflow_id TEXT PRIMARY KEY);
@@ -35,7 +36,12 @@ struct Canvas {
 }
 
 fn projected(script: &str, graph: &Graph) -> Option<Graph> {
-    script::prepare(script, graph, "", &|_| BotState::Ok).ok().map(|v| v.graph)
+    let prepare = |source: &str| script::prepare(source, graph, "", &|_| BotState::Ok).ok().map(|v| v.graph);
+    prepare(script).or_else(|| {
+        // The previous file format projects its canvas from the old call syntax.
+        let converted = script::upgrade::convert(script).ok()?;
+        (converted != script).then(|| prepare(&converted)).flatten()
+    })
 }
 
 impl Definition {

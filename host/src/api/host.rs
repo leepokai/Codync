@@ -430,6 +430,26 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             crate::browser::delete_data(hub, str_arg(&b, "botId")?).await?;
             json!({})
         }
+        "browserFrame" => {
+            crate::browser::user::frame(hub, str_arg(&b, "botId")?, b["after"].as_u64().unwrap_or(0)).await?
+        }
+        "browserInput" => {
+            crate::browser::user::input(hub, str_arg(&b, "botId")?, &b["inputs"]).await?;
+            json!({})
+        }
+        "browserControl" => {
+            let take = b["take"].as_bool().context("take must be a boolean")?;
+            crate::browser::user::control(hub, str_arg(&b, "botId")?, take).await?;
+            json!({})
+        }
+        "browserOpen" => {
+            crate::browser::user::open(hub, str_arg(&b, "botId")?).await?;
+            json!({})
+        }
+        "browserStop" => {
+            crate::browser::user::stop(hub, str_arg(&b, "botId")?).await?;
+            json!({})
+        }
         "browserCall" => {
             let args = b.get("arguments").filter(|a| a.is_object()).cloned().unwrap_or_else(|| json!({}));
             crate::browser::call::browser(hub, str_arg(&b, "botId")?, str_arg(&b, "name")?, &args).await?

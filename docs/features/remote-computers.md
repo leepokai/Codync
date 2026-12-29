@@ -42,7 +42,7 @@ design](../design/codync-network.md#letters-quiet-by-design).
 
 On a host, `host/src/network/calls.rs` takes each network's incoming calls and routes them by `op` (`Op`); a feature
 adds its ops there and answers them in its own module. `network::calls::ask` makes a call and reports it
-(`remote_call`). The calling computer is known by its network key, never by the name it goes by.
+(`remote_call`, not a wait for news). The calling computer is known by its network key, never by the name it goes by.
 
 | Op | Answered by | Does |
 |---|---|---|

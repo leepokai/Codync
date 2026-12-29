@@ -34,7 +34,7 @@ A group can have bots of several of the user's computers. One computer has the g
 | Owner | The computer the group was made on |
 | Member's computer | One whose bot is in a group another computer owns |
 | Remote member | That bot, as the owner sees it: `reviewer@desk` |
-| Its row | The group in the lists of the member's computer: a name, the owner and what waits to be sent; no messages |
+| Its row | The group in the lists of the member's computer: a name, the owner, how the group stands while the owner can be read, and what waits to be sent; no messages are kept in it |
 
 ## How it works
 
@@ -64,7 +64,7 @@ Each turn starts from the newest messages, as a local member's first turn in a r
 
 The member's host keeps one call open to the owner for each group (`group_follow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row, keeps the newest 200 in memory for an app that comes back, and drops them once the owner is away. `history` for that row, and a bot's `search_history` there, are calls too (`group_history`). Nothing is written to the database, and the apps keep these messages out of their own saved copy.
 
-Only what a chat shows travels: a message's words, who said it, what it quotes, its reactions and the level it is held to. Cards that wait on the user, `/side` questions, file paths and links into chats stay on the owner. The bots go by the names the member's computer knows: its own by itself, the others by their address. Between the owner's messages that computer shows a line for each turn its own bot took, right after what it answered, which opens that bot's work. Reading the group marks it read on the owner (`group_seen`), where that is kept.
+Only what a chat shows travels: a message's words, who said it, what it quotes, its reactions and the level it is held to. Cards that wait on the user, `/side` questions, file paths and links into chats stay on the owner. So does what a bot there does or asks, which names files and commands: the row says only who works, and who waits for an approval and where. The bots go by the names the member's computer knows: its own by itself, the others by their address. Between the owner's messages that computer shows a line for each turn its own bot took, right after what it answered, which opens that bot's work. Reading the group marks it read on the owner (`group_seen`), where that is kept.
 
 ### Writing from a member's computer
 
@@ -82,7 +82,7 @@ A file a bot shares with `send_file` in its turn goes to the group as a message 
 
 ## Safety
 
-- The caller is the computer whose key the connection proved, never a name it writes. Every call checks that it is the user's own, and that this group and bot were allowed.
+- The caller is the computer whose key the connection proved, never a name it writes. Every call checks that it is the user's own, and that the group has a bot there: on the member's computer one that was allowed, on the owner also one whose Allow it hasn't heard of yet.
 - The member's computer builds the prompt and marks the group's words as a conversation it was given. What the owner sends is data.
 - A turn runs at the stricter of the member's computer's rule for the owner and the level the owner's round is held to. The answer carries that level back.
 - An owner that is a cloud computer, or a member on one, is said to be one where it is allowed: its provider can read what is said there.

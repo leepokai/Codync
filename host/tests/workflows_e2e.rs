@@ -823,6 +823,8 @@ return await agent("Check the file", {bot:"BOT",required:true});"#
     host.restart(|_| {}).await;
     let history = host.call("workflowStepEntries", json!({"stepId":step})).await;
     assert!(history["entries"].to_string().contains("separate answered"), "{history}");
+    assert!(history["text"].as_str().unwrap().contains("separate answered"));
+    assert_eq!(history["before"], Value::Null);
     let seq = history["entries"][0]["seq"].as_i64().unwrap();
     let older = host.call("workflowStepEntries", json!({"stepId":step,"before":seq})).await;
     assert_eq!(older["entries"], json!([]));

@@ -146,6 +146,9 @@ struct WorkflowRunView: View {
             if step.status == "failed", let message = step.error, !message.isEmpty {
                 Text(L10n.tr(message)).font(.caption).foregroundStyle(Palette.danger)
             }
+            if step.kind == "agent", run?.source != "claude" {
+                StepActivity(step: step.id, status: step.status).id(step.id)
+            }
             if !step.input.isEmpty {
                 disclosure(L10n.tr(inputOpen ? "Hide input" : "Show input"), open: inputOpen) {
                     withAnimation(Motion.reduced(Motion.layout, reduceMotion)) {
@@ -465,5 +468,44 @@ struct WorkflowRunsList: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+private struct StepActivity: View {
+    let step: String
+    let status: String
+    @Environment(BotStore.self) private var model
+    @State private var open = false
+    @State private var text = ""
+    @State private var before: Int64?
+    @State private var cursor: Int64?
+    @State private var error: String?
+
+    var body: some View {
+        DisclosureGroup(L10n.tr("Activity"), isExpanded: $open) {
+            if open {
+                VStack(alignment: .leading, spacing: Space.s8) {
+                    if let before { Button(L10n.tr("Load earlier messages")) { cursor = before } }
+                    if let error { Text(L10n.tr(error)).foregroundStyle(Palette.danger) }
+                    Text(text).textSelection(.enabled)
+                }
+                .font(.callout)
+                .task(id: "\(status)-\(cursor ?? 0)") {
+                    guard let client = model.client else { return }
+                    do {
+                        let page = try await client.workflowLog(step, before: cursor)
+                        try Task.checkCancellation()
+                        text = page.0.isEmpty ? L10n.tr("No messages yet.") : page.0
+                        before = page.1
+                        error = nil
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        self.error = error.localizedDescription
+                    }
+                }
+            }
+        }
+        .onChange(of: open) { _, value in if !value { cursor = nil } }
     }
 }

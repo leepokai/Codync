@@ -389,7 +389,10 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
             let output = step["output"].as_str();
             if chosen && page.output {
                 let whole = output.map(Cow::Borrowed).or_else(|| step["error"].as_str().map(tr)).unwrap_or_default();
-                y = put_under(buf, r, y, whole.trim());
+                let activity =
+                    page.activity.as_ref().filter(|(id, body)| step["id"] == id.as_str() && !body.is_empty());
+                // interface-text-ok: the agent transcript is verbatim and the fallback error is translated above
+                y = put_under(buf, r, y, activity.map_or(whole.trim(), |(_, body)| body.as_str()));
             } else if let Some(first) =
                 output.and_then(|text| text.lines().next()).map(str::trim).filter(|l| !l.is_empty())
             {

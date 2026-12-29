@@ -214,6 +214,7 @@ pub enum WorkflowReply {
     Saved(String),
     Started,
     Run(String),
+    Activity(String),
     Deleted,
     Versions(String),
 }

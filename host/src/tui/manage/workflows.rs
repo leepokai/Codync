@@ -61,6 +61,7 @@ pub struct WorkflowRun {
     pub run: Option<Value>,
     pub cursor: usize,
     pub output: bool,
+    pub activity: Option<(String, String)>,
     pub scroll: Scroll,
 }
 
@@ -181,6 +182,18 @@ impl App {
             WorkflowReply::Saved(id) => self.workflow_saved(&id, v),
             WorkflowReply::Started => self.workflow_started(v),
             WorkflowReply::Run(id) => self.workflow_run_loaded(&id, v),
+            WorkflowReply::Activity(step) => {
+                for overlay in &mut self.overlays {
+                    if let Overlay::Workflows(sheet) = overlay
+                        && let WorkflowPage::Run(page) = &mut sheet.page
+                        && page.output
+                        && page.run.as_ref().is_some_and(|r| r["steps"][page.cursor]["id"] == step)
+                    {
+                        page.activity = Some((step, text(v, "text")));
+                        break;
+                    }
+                }
+            }
             WorkflowReply::Deleted => self.workflow_deleted(""),
             WorkflowReply::Versions(id) => self.workflow_versions_loaded(&id, v),
         }
@@ -375,7 +388,18 @@ impl App {
             KeyCode::Enter => {
                 if let WorkflowPage::Run(run) = &mut sheet.page {
                     run.output = !run.output;
+                    run.activity = None;
                     run.scroll.top = None;
+                    if run.output
+                        && let Some(step) = snap.step_id
+                        && run.run.as_ref().is_some_and(|r| r["steps"][run.cursor]["kind"] == "agent")
+                    {
+                        self.sheet(
+                            "workflowStepEntries",
+                            json!({"stepId":step}),
+                            Reply::Workflow(WorkflowReply::Activity(step)),
+                        );
+                    }
                 }
             }
             KeyCode::Char('s') => {

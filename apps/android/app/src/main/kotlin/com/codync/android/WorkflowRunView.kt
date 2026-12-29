@@ -134,6 +134,7 @@ import kotlinx.coroutines.launch
                     }, onDecide = { approved ->
                         scope.decideStep(store, step.id, approved, { busy = it }, { error = it })
                     })
+                    if (shown.source != "claude" && step.kind == "agent") StepActivity(store, step.id, step.status)
                     if (shown.source != "claude" && shown.status in setOf("failed", "stopped") && step.status == "failed" &&
                         '#' !in step.nodeId && shown.steps.lastOrNull { it.nodeId == step.nodeId }?.id == step.id) {
                         PrimaryButton("Retry", enabled = !busy) { control(step.id) }
@@ -287,4 +288,25 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
     val ended = step.endedAt
     if (open || started == null || ended == null) return verb
     return "$verb · ${appFormat().dateTime(ended)} · ${workflowDuration(started, ended)}"
+}
+
+@Composable private fun StepActivity(store: AppStore, id: String, status: String) {
+    var open by remember(id) { mutableStateOf(false) }
+    Disclosure(tr("Activity"), open) { open = !open }
+    if (!open) return
+    var cursor by remember(id) { mutableStateOf<Long?>(null) }
+    var page by remember(id) { mutableStateOf<Pair<String, Long?>?>(null) }
+    var error by remember(id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(id, status, cursor) {
+        try {
+            page = store.workflowLog(id, cursor)
+            error = null
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { error = failure.message }
+    }
+    error?.let { Text(tr(it), style = Type.caption, color = Palette.danger) }
+    page?.let { (text, before) ->
+        if (before != null) LinkButton("Load earlier messages") { cursor = before }
+        Quote(if (text.isEmpty()) tr("No messages yet.") else text)
+    }
 }

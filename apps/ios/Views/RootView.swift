@@ -181,6 +181,10 @@ struct RootView: View {
                 WorkflowsTab()
                     .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
             }
+            Tab(L10n.tr("Browser"), systemImage: "globe", value: AppTab.browser) {
+                BrowserManager()
+                    .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
+            }
             Tab(L10n.tr("Settings"), systemImage: "gearshape", value: AppTab.settings) {
                 SettingsView()
                     .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
@@ -206,6 +210,7 @@ struct RootView: View {
         case .bots: .bots
         case .threads: .allWork
         case .workflows: .workflows
+        case .browser: .browserSessions
         case .settings: .settings
         }
     }

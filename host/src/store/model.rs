@@ -680,6 +680,15 @@ pub struct Lane {
 }
 
 impl Lane {
+    pub(crate) fn workflow_log(&self) -> bool {
+        self.chat.starts_with("thread-workflow-log-")
+    }
+
+    /// A workflow keeps its messages separate. Actions still belong in the bot's chat.
+    pub(crate) fn for_user(&self, bot: &str) -> Self {
+        if self.workflow_log() { Self::main(bot) } else { self.clone() }
+    }
+
     pub fn main(chat: &str) -> Self {
         Self { chat: chat.to_owned() }
     }

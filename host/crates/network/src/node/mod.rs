@@ -1,5 +1,6 @@
 //! One computer on the network: its iroh endpoint, its roster and the agents it offers.
 
+mod asked;
 mod calls;
 mod conns;
 mod directory;
@@ -87,11 +88,11 @@ struct Inner {
     rules: Mutex<Vec<Rule>>,
     /// What a sender no rule matches gets ([`Node::set_default_access`]).
     default_access: Mutex<rules::Access>,
-    /// Requests this computer sent, newest kept, those of the node before it among them ([`Node::still_asks`]): the
-    /// letter's id, the computer it went to and the agent here that sent it. That computer's answer to that agent
-    /// passes the rules.
-    asked: Mutex<VecDeque<(String, EndpointId, String)>>,
+    /// Requests this computer sent. That computer's answer to the agent that asked passes the rules.
+    asked: Mutex<asked::Requests>,
     outbox: Mutex<Vec<outbox::Queued>>,
+    /// Why a computer that answers put off the last letter it was sent ([`Node::puts_off`]).
+    put_off: Mutex<HashMap<EndpointId, String>>,
     /// How the letters that waited went, newest kept ([`outbox`]).
     went: Mutex<VecDeque<(String, Went)>>,
     inbox: mpsc::Sender<Message>,
@@ -159,6 +160,7 @@ impl Node {
             default_access: Mutex::new(rules::Access::Allow),
             asked: Mutex::default(),
             outbox: Mutex::default(),
+            put_off: Mutex::default(),
             went: Mutex::default(),
             inbox: tx,
             conns: Mutex::default(),
@@ -441,7 +443,7 @@ impl Node {
         wire::check(&envelope)?;
         // A request, which an answer may come back to past the other computer's rules.
         if !local && envelope.wake && envelope.reply_to.is_none() {
-            remember(&mut locked(&self.inner.asked), (envelope.id.clone(), id, envelope.from.clone()), HEARD_MAX);
+            locked(&self.inner.asked).add(&envelope.id, id, &envelope.from, wire::now_ms());
         }
         let name = |id: &EndpointId| roster.as_ref().map_or_else(|| "this computer".into(), |r| r.name(id));
         let refused = |reason: String| Err(Refused { computer: name(&id), reason }.into());
@@ -466,24 +468,27 @@ impl Node {
             } else {
                 None
             };
-            self.inner.queue(id, envelope)?;
-            let _in_order = match early {
-                Some(turn) => turn,
-                None => lane.lock_owned().await,
-            };
-            self.inner.drain(id).await;
-            return match self.inner.went(&letter) {
-                Some(Went::Taken) => Ok(Sent::Delivered),
-                Some(Went::Refused(reason)) => refused(reason),
-                // Still waiting (that computer is away again, or still starting), or taken back.
-                Some(Went::Expired) | None => Ok(Sent::Queued),
-            };
+            // Still full: an answer that ends a request needs no room where only the others have to wait.
+            if early.is_none() || !envelope.ends_request() || !self.inner.full() {
+                self.inner.queue(id, envelope)?;
+                let _in_order = match early {
+                    Some(turn) => turn,
+                    None => lane.lock_owned().await,
+                };
+                self.inner.drain(id).await;
+                return match self.inner.went(&letter) {
+                    Some(Went::Taken) => Ok(Sent::Delivered),
+                    Some(Went::Refused(reason)) => refused(reason),
+                    // Still waiting (that computer is away again, or puts it off), or taken back.
+                    Some(Went::Expired) | None => Ok(Sent::Queued),
+                };
+            }
         }
-        match self.inner.call(id, &Request::deliver(envelope.clone())).await {
+        match self.inner.deliver(id, envelope.clone()).await {
             Ok(Response::Stored) => Ok(Sent::Delivered),
             Ok(Response::Refused { reason }) => refused(reason),
             Ok(Response::Later { reason }) => {
-                tracing::debug!(to = %name(&id), reason, "queued for a computer that is starting");
+                tracing::debug!(to = %name(&id), reason, "queued for a computer that puts it off");
                 self.inner.queue(id, envelope)?;
                 Ok(Sent::Queued)
             }
@@ -502,7 +507,7 @@ impl Node {
     pub fn still_asks(&self, id: &str, from: &str, computer: &str) {
         // One that left the network answers nothing.
         if let Ok(peer) = self.inner.member(computer) {
-            remember(&mut locked(&self.inner.asked), (id.to_owned(), peer, from.to_owned()), HEARD_MAX);
+            locked(&self.inner.asked).add(id, peer, from, wire::now_ms());
         }
     }
 
@@ -519,16 +524,23 @@ impl Node {
         self.inner.older.store(true, Ordering::Relaxed);
     }
 
-    /// Takes back letter `id` while it still waits for a computer that is away: what it asked was given up. False when
+    /// Takes back letter `id` while it still waits ([`Sent::Queued`]): what it asked was given up. False when
     /// it isn't waiting (it went). One being sent at this moment, as that computer answers again, may still arrive.
     pub fn forget(&self, id: &str) -> bool {
         self.inner.unqueue(id)
     }
 
-    /// How letter `id` went, which waited for a computer that was away ([`Sent::Queued`]), told once: none while it
+    /// How letter `id` went, which waited ([`Sent::Queued`]), told once: none while it
     /// still waits, or once it was taken back ([`Node::forget`]).
     pub fn went(&self, id: &str) -> Option<Went> {
         self.inner.went(id)
+    }
+
+    /// Why the computer called `computer` put off the last letter it was sent, though it answers: too many came from here,
+    /// or it is still starting. None when it is away. Says why a letter waits right after it was [`Sent::Queued`].
+    pub fn puts_off(&self, computer: &str) -> Option<String> {
+        let id = self.inner.member(computer).ok()?;
+        locked(&self.inner.put_off).get(&id).cloned()
     }
 
     /// Stops answering and closes the endpoint (leaving a network, or quitting).
@@ -550,7 +562,7 @@ impl Inner {
     /// the letter is for.
     pub(super) fn answers(&self, peer: EndpointId, envelope: &wire::Envelope) -> bool {
         let Some(id) = envelope.reply_to.as_deref() else { return false };
-        locked(&self.asked).iter().any(|(sent, to, by)| sent == id && *to == peer && *by == envelope.to)
+        locked(&self.asked).answers(id, peer, &envelope.to, wire::now_ms())
     }
 
     fn hops_of(&self, letter: &str) -> Option<u8> {

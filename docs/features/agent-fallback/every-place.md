@@ -50,3 +50,19 @@ Each has a reason; a new one needs its own here:
 - **A live voice call's voice** is a provider's realtime model on a key of its own, not a bot's agent. What it hands
   to the bot is a turn like any other.
 - **Reading an agent's usage, sign-in and models** asks about that one agent; another's answer would be wrong.
+
+## Saved model and permissions
+
+Codex can open a thread even when its model list times out. The open model remains usable.
+Without a usable list, another selection is unanswered (`notStarting`). Only a confirmed
+model refusal can clear a saved model. Codex skips an unavailable saved reasoning effort
+before the first prompt, keeps the session default and says so in chat. No prompt is resent.
+Other refused options report `option_refused` and move to the next step with reason
+`optionRefused`. The login stays available. Sign-in, quota and transport errors keep
+their own categories.
+
+On handoff, Codex Full access, Gemini YOLO and Claude Code Bypass permissions can use Antigravity Turbo
+on the official CLI. The launch still requires an unrestricted turn, a non-plan bot and
+no custom command. A permission ceiling only limits the selected mode. Codync's own
+Approve automatically does not opt into the CLI flag. An agent request still goes to the user
+if Turbo asks for permission.

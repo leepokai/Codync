@@ -40,7 +40,7 @@ async fn a_message_quoted_from_an_earlier_round_is_still_whoever_said_it() {
     talk.asks("another", "a", "b", &held(&With::from(&ad, Some("second"))));
     let row = conversation::get(&talk.hub.store, ab).unwrap();
     let quote = crate::chat::replies::quote(&talk.hub.store, ab, &old, None).unwrap();
-    user_says(&talk.hub, &row, &json!({"text": "@Bo and this?", "replyTo": quote})).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "@Bo and this?", "replyTo": quote}), None).unwrap();
     let (_, turn) = talk.begins(ab);
     assert!(turn.prompt.contains("OLD QUESTION"), "{}", turn.prompt);
     assert_eq!(talk.round(ab).levels, Levels::from(&ac, Access::Ask).with(&Levels::from(&ad, Access::Ask)));
@@ -98,7 +98,7 @@ async fn a_stopped_turns_last_words_are_held_as_its_own_round_was() {
     let (side, stopped) = talk.begins(&ac);
     stop(hub, &ac);
     let page = conversation::get(&hub.store, &ac).unwrap();
-    user_says(hub, &page, &json!({"text": "@Cy what now?"})).unwrap();
+    user_says(hub, &page, &json!({"text": "@Cy what now?"}), None).unwrap();
     assert_eq!((talk.round(&ac).n, talk.round(&ac).levels), (2, Levels::default()));
 
     assert!(talk.hands_on(&ac, &side, "LATE").is_err());
@@ -221,7 +221,7 @@ async fn how_a_task_ended_is_held_on_its_page_as_its_report_is() {
         }
         crate::access::set_local(&talk.hub.store, Level::Ask).unwrap();
         let row = conversation::get(&talk.hub.store, page).unwrap();
-        user_says(&talk.hub, &row, &json!({"text": "What came of it?"})).unwrap();
+        user_says(&talk.hub, &row, &json!({"text": "What came of it?"}), None).unwrap();
         assert_eq!(shows(&talk.begins(page).1.prompt), (true, false), "the user asks {held:?}");
     }
 }

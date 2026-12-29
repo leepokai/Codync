@@ -151,7 +151,9 @@ pub(super) fn dispatch(hub: &Hub) -> Result<()> {
     for (bot, step) in steps {
         if let Err(error) = super::isolation::dispatch(hub, &bot, &step) {
             tracing::warn!(bot, step, error = format!("{error:#}"), "couldn't start a workflow step");
-            super::run::fail_step(hub, &step, "Choose a bot for this step")?;
+            let reason =
+                if super::worker::private(&bot) { error.to_string() } else { "Choose a bot for this step".into() };
+            super::run::fail_step(hub, &step, &reason)?;
         }
     }
     Ok(())

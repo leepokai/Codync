@@ -59,7 +59,7 @@ impl Actor {
 
     pub(super) async fn begin_untold(&mut self) {
         let session = self.session_id.clone();
-        self.agent_turn_began(OwnTurn::of("untold", session.as_deref())).await;
+        self.agent_turn_began(OwnTurn::goal("untold", session.as_deref())).await;
     }
 
     /// The running turn's agent begins to say something, not recorded yet: in a turn of its own that it doesn't tell of,

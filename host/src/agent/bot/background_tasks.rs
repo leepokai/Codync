@@ -32,8 +32,8 @@ pub(super) fn own_turn_wait() -> Duration {
     *SET
 }
 
-/// How long after a turn of its own an agent has to begin the next for both to be one turn of the chat's: one that goes
-/// on towards a goal begins one after another, with no more between them than it takes to save the last.
+/// How long after a turn towards a goal an agent has to begin the next for both to be one turn of the chat's: it begins
+/// one after another, with no more between them than it takes to save the last.
 const OWN_TURN_REST: Duration = Duration::from_secs(1);
 
 /// The end of the agent's own turn, held until the agent began no other ([`OWN_TURN_REST`]).
@@ -59,7 +59,12 @@ pub(super) enum AgentTurn {
 impl AgentTurn {
     fn is(&self, turn: &OwnTurn) -> bool {
         let (Self::Own(this) | Self::Joined(this)) = self;
-        this == turn
+        (&this.id, &this.session) == (&turn.id, &turn.session)
+    }
+
+    fn towards_goal(&self) -> bool {
+        let (Self::Own(this) | Self::Joined(this)) = self;
+        this.towards_goal
     }
 
     /// The agent began `next` as this one had ended: the chat's turn goes on with it.
@@ -70,15 +75,20 @@ impl AgentTurn {
 }
 
 /// Which turn it is: the adapter's id for it, which each session of the agent's counts for itself, and its session.
-#[derive(PartialEq, Eq)]
 pub(super) struct OwnTurn {
     id: String,
     session: Option<String>,
+    /// The agent goes on towards a goal, so it may begin the next as this one ends.
+    towards_goal: bool,
 }
 
 impl OwnTurn {
     pub(super) fn of(id: &str, session: Option<&str>) -> Self {
-        Self { id: id.to_owned(), session: session.map(str::to_owned) }
+        Self { id: id.to_owned(), session: session.map(str::to_owned), towards_goal: false }
+    }
+
+    pub(super) fn goal(id: &str, session: Option<&str>) -> Self {
+        Self { towards_goal: true, ..Self::of(id, session) }
     }
 }
 
@@ -89,6 +99,9 @@ impl Actor {
         let Task { id, change, .. } = task;
         match change {
             TaskChange::Started { kind: TaskKind::Turn, .. } => self.agent_turn_began(OwnTurn::of(&id, session)).await,
+            TaskChange::Started { kind: TaskKind::Goal, .. } => {
+                self.agent_turn_began(OwnTurn::goal(&id, session)).await;
+            }
             TaskChange::Started { kind, name, description, .. } => {
                 let kind = kind_of(kind);
                 let activity = description.filter(|d| *d != name);
@@ -357,7 +370,8 @@ impl Actor {
         };
         // One that joined a prompt which still runs is over: the prompt goes on.
         let alone = matches!(self.agent_turn, Some(AgentTurn::Own(_))) || self.held_done.is_some();
-        if end == TaskEnd::Completed && alone && !self.stop_requested && self.queue.is_empty() {
+        let goes_on = self.agent_turn.as_ref().is_some_and(AgentTurn::towards_goal);
+        if end == TaskEnd::Completed && goes_on && alone && !self.stop_requested && self.queue.is_empty() {
             self.own_turn_rest = Some(Rest::new(OWN_TURN_REST, ended));
         } else {
             self.end_agent_turn(ended);

@@ -155,6 +155,7 @@ fn task_type(kind: TaskKind) -> &'static str {
         TaskKind::Workflow => "workflow",
         TaskKind::Monitor => "monitor",
         TaskKind::Turn => "turn",
+        TaskKind::Goal => "goal",
         TaskKind::Other => "other",
     }
 }

@@ -42,7 +42,7 @@ def say(session, text):
     update(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
 
 
-def began(session):
+def began(session, kind="turn"):
     turn = f"turn-{next(turns)}"
     log({"began": turn})
     if speaks == "qwen":
@@ -51,7 +51,7 @@ def began(session):
         goal(session, "active")
     elif speaks == "codync":
         update(session, {"sessionUpdate": "async_task_spawned", "asyncTaskId": turn, "name": "Claude is working",
-                         "taskType": "turn"})
+                         "taskType": kind})
     return turn
 
 
@@ -72,7 +72,7 @@ def goal(session, status):
 
 def go_on(session, steps):
     for step in range(1, steps + 1):
-        turn = began(session)
+        turn = began(session, "goal")
         say(session, f"step {step}")
         cancelled.wait(0.05)
         if speaks != "opencode" or step == steps or cancelled.is_set():

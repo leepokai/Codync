@@ -1,5 +1,5 @@
 //! Turns Codex begins by itself, with no prompt that waits for them (it goes on towards a goal of the thread's). Each is
-//! told to a client that asks as a task of kind [`TaskKind::Turn`], as Claude Code's adapter tells its own, and a
+//! told to a client that asks as a task of kind [`TaskKind::Goal`], as Claude Code's adapter tells its own, and a
 //! `session/cancel` interrupts it as it does a prompt's.
 
 use super::{CANCEL_CROSSING, INTERNAL_ERROR, Session, failure};
@@ -30,7 +30,7 @@ impl Session {
         };
         *self.own.lock().await = Some(own);
         let change = TaskChange::Started {
-            kind: TaskKind::Turn,
+            kind: TaskKind::Goal,
             name: "Codex is working".to_owned(),
             description: None,
             tool_call: None,

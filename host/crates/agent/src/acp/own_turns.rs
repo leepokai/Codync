@@ -1,6 +1,6 @@
 //! The turns an agent begins by itself (it goes on towards a goal of its session's, or answers what its background work
 //! said), read from what agents other than Codync's adapters say of them, as the same [`Task`]s of kind
-//! [`TaskKind::Turn`] those adapters tell.
+//! [`TaskKind::Goal`] those adapters tell.
 
 use super::Writer;
 use crate::events::{Event, Task, TaskChange, TaskEnd, TaskKind, ToolCall, ToolContent, Update};
@@ -64,7 +64,7 @@ pub(super) fn admit(method: &str, id: &Value, writer: &Weak<Writer>) -> bool {
 
 fn began() -> TaskChange {
     // Named for the logs alone: a turn shows as the bot's work, not in its list of tasks.
-    TaskChange::Started { kind: TaskKind::Turn, name: "goal".to_owned(), description: None, tool_call: None }
+    TaskChange::Started { kind: TaskKind::Goal, name: "goal".to_owned(), description: None, tool_call: None }
 }
 
 fn turn(session: &str, id: &str, change: TaskChange) -> Update {

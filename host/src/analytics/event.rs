@@ -375,6 +375,12 @@ pub enum Event {
     /// `workflows::script_child::ChildEnd::code`; `signal` on a crash). `crashed` with `signal` 6 is the child
     /// aborting under its memory cap as the async runtime's threads started (fixed in #784).
     WorkflowScriptFailed,
+    /// Reconstruct a script after restart or idle eviction (outcome only).
+    WorkflowReplayed,
+    /// Final result of one scripted agent call, excluding schema retries.
+    WorkflowStepRan,
+    /// Computer-wide workflow agent limit: saved, invalid or failed.
+    WorkflowLimitChanged,
     /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
     /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
     WorkflowScriptSaveFailed,
@@ -893,6 +899,9 @@ pub enum Event {
     GroupRemoteMember,
     /// The turn of a bot of another computer in a group here ended (`chat::rounds::away`): `outcome`.
     GroupRemoteTurn,
+    /// A group another of the user's computers has can be read here, or not any more (`chat::group::across::reading`):
+    /// `outcome`.
+    GroupRemoteRead,
     /// The user turned the sandbox of a bot's commands here off or back on (`remote_work`): `sandbox`, `allBots`.
     RemoteSandboxChanged,
     /// A `remote` tool call mixed up the two computers (`remote_work::home`): `kind`.
@@ -1128,6 +1137,9 @@ impl Event {
             Self::RoutineReportFailed => "routine_report_failed",
             Self::RoutineScheduleUnreadable => "routine_schedule_unreadable",
             Self::RoutineSetupResumed => "routine_setup_resumed",
+            Self::WorkflowReplayed => "workflow_replayed",
+            Self::WorkflowStepRan => "workflow_step_ran",
+            Self::WorkflowLimitChanged => "workflow_limit_changed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::WorkflowFileMoved => "workflow_file_moved",
             Self::WorkflowFileCreated => "workflow_file_created",
@@ -1362,6 +1374,7 @@ impl Event {
             Self::GroupRemoteTurnServed => "group_remote_turn_served",
             Self::GroupRemoteMember => "group_remote_member",
             Self::GroupRemoteTurn => "group_remote_turn",
+            Self::GroupRemoteRead => "group_remote_read",
             Self::RemoteSandboxChanged => "remote_sandbox_changed",
             Self::RemotePathMixed => "remote_path_mixed",
             Self::RemoteCopyHeld => "remote_copy_held",

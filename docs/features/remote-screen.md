@@ -147,14 +147,7 @@ as `bot_computer`; each session's outcome is the host's `remote_screen_finished`
 
 ## Cloud computers
 
-A cloud computer's screen is a desktop of its own: Xvfb on `:20` (1920×1080) with an Xfce session, user units
-`codync-display` and `codync-desktop` of the agents' user `codync-agent`, which the first-boot setup installs with
-GStreamer (x264, libnice) and puts `DISPLAY=:20` in the host's service (`cloud/src/cloud-setup.ts`). The session runs
-on that user's own bus, with the display in its user manager's environment, so the screen helper and the computer-use
-driver read the apps' accessibility tree on the same accessibility bus as the apps. Phones, the
-desktop app and bots all see that desktop. It is never the provider's own desktop (InstaBox's Xvnc on `:1`, Boat's
-Xorg on `:0`, boxd's xpra on port 14500): those run as the provider's user, which has passwordless sudo, so handing them to the agents would hand
-them root. Computers made before this have no desktop until they are made again.
+A cloud computer's screen is a desktop of its own, never the provider's: [cloud computers' desktops](remote-screen/cloud-computers.md).
 
 ## Cloud setup
 

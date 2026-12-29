@@ -66,7 +66,7 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         }
     } else if b.group {
         let names: Vec<String> = b.everyone().map(|m| app.author_name(Some(m))).collect();
-        let kind = App::place(&b).unwrap_or_else(|| tr("Group chat").into_owned());
+        let kind = b.place().unwrap_or_else(|| tr("Group chat").into_owned());
         put(buf, x, r.y, room, &format!("{kind} · {}", names.join(", ")), t.secondary);
     } else if !narrow {
         let (agent_id, profile) = b

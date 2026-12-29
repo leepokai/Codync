@@ -1000,7 +1000,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
 pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm) {
     let t = theme();
     let bots = app.group_candidates(g);
-    // The bot under the cursor, when it is of another computer.
+    // The bot on row `i`, when it is of another computer.
     let elsewhere = |i: usize| bots.get(i).and_then(|b| app.elsewhere_in(g, &b.id));
     // A new group gets its About afterwards, in the editor.
     let about = g.group_id.is_some();

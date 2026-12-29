@@ -40,23 +40,17 @@ impl OwnedBy {
 
     /// Why the group can't be read now; `None` while it can.
     pub fn unreadable(&self) -> Option<String> {
-        let (words, name) = match self.reach {
+        let words = match self.reach {
             Reach::Here => return None,
-            Reach::Connecting => (tr("Connecting to {name}…"), "name"),
-            Reach::Away => (
-                tr(
-                    "{computer} has this group and is away. Its messages show again once it's back, and what you write goes then.",
-                ),
-                "computer",
+            Reach::Connecting => tr("Connecting to {name}…"),
+            Reach::Away => tr(
+                "{computer} has this group and is away. Its messages show again once it's back, and what you write goes then.",
             ),
-            Reach::Refused => (
-                tr(
-                    "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.",
-                ),
-                "computer",
+            Reach::Refused => tr(
+                "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.",
             ),
         };
-        Some(fill(&words, &[(name, &self.computer)]))
+        Some(fill(&words, &[("name", &self.computer), ("computer", &self.computer)]))
     }
 }
 
@@ -119,6 +113,11 @@ impl Bot {
     /// The group's messages can be read from here.
     fn readable(&self) -> bool {
         self.owned_by.as_ref().is_some_and(|owner| owner.reach == Reach::Here)
+    }
+
+    /// Where it is, beside its name: only a group of another computer's says so.
+    pub fn place(&self) -> Option<String> {
+        self.owned_by.as_ref().map(|owner| fill(&tr("on {computer}"), &[("computer", &owner.computer)]))
     }
 }
 
@@ -230,11 +229,6 @@ impl App {
         } else {
             self.history_done.remove(&id);
         }
-    }
-
-    /// Where the bot on row `b` is, beside its name: only a group of another computer's says so.
-    pub fn place(b: &Bot) -> Option<String> {
-        b.owned_by.as_ref().map(|owner| fill(&tr("on {computer}"), &[("computer", &owner.computer)]))
     }
 }
 

@@ -25,6 +25,7 @@ import {
 } from '@shared/models'
 import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
+import { everyone } from '@shared/groups-across'
 import { localEntryId } from '@shared/threads'
 import { OLD_MAX_THREADS, type ThreadModel, type ThreadOptions, type ThreadSetup, type WorkTask } from '@shared/work'
 import { normalizePlanText, type PlanText } from '@shared/plans'
@@ -986,8 +987,7 @@ export class BotStore extends BotSync {
     const members = group.members.filter((m) => m !== memberId)
     const remoteMembers = group.remoteMembers.filter((m) => m.id !== memberId)
     const autoName = (ids: string[]) => ids.map((id) => this.side(id)?.name).join(', ')
-    const all = (of: Pick<Bot, 'members' | 'remoteMembers'>) => [...of.members, ...of.remoteMembers.map((m) => m.id)]
-    const name = group.name === autoName(all(group)) ? autoName(all({ members, remoteMembers })) : group.name
+    const name = group.name === autoName(everyone(group)) ? autoName(everyone({ members, remoteMembers })) : group.name
     this.bots.set(group.id, { ...group, name, members, remoteMembers })
     this.changed()
     const draft: GroupDraft = {

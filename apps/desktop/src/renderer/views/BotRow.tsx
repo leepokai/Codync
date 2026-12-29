@@ -1,6 +1,7 @@
 import { memo } from 'react'
 import { runningAgent } from '@shared/fallbacks'
 import { fill } from '@shared/fill'
+import { everyone } from '@shared/groups-across'
 import { folderName, isGroup, type Bot } from '@shared/models'
 import { lastLine, rosterLine } from '@shared/work'
 import { AvatarWithStatus, type AvatarFace } from '../components/Avatar'
@@ -68,7 +69,7 @@ function Preview({ bot, store }: { bot: Bot; store: BotStore }) {
   }
   if (line) return <Text size="callout" tone="secondary" truncate>{line.text}</Text>
   if (bot.status === 'failed') return <Text size="callout" tone="danger" truncate>{messagePreview(lastLine(bot, tr) ?? tr(`Something went wrong`))}</Text>
-  return <Text size="callout" tone="secondary" truncate>{messagePreview(lastLine(bot, tr) ?? (isGroup(bot) ? fill(tr('{count} bots'), { count: String(bot.members.length + bot.remoteMembers.length) }) : `${store.backendName(bot.backend)} · ${place}`))}</Text>
+  return <Text size="callout" tone="secondary" truncate>{messagePreview(lastLine(bot, tr) ?? (isGroup(bot) ? fill(tr('{count} bots'), { count: String(everyone(bot).length) }) : `${store.backendName(bot.backend)} · ${place}`))}</Text>
 }
 
 /** The row's avatar face: the agent's picture with `portrait`, its logo as a badge otherwise, or the character. */

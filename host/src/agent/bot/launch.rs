@@ -132,7 +132,7 @@ pub(crate) async fn select_model(acp: &Acp, res: &Value, sid: &str, cfg: &BotCon
     }
     let mut effort_skipped = false;
     for (id, value) in options {
-        let answer = set(id, value).await.map_err(|e| option_error(model, id, value, &e))?;
+        let answer = set(id, value).await.map_err(|e| option_error(model, id, value, e))?;
         effort_skipped |= answer["codyncEffortSkipped"] == true;
         if answer["configOptions"].is_array() {
             current = answer;
@@ -180,12 +180,17 @@ fn model_error(model: &str, e: anyhow::Error) -> anyhow::Error {
 }
 
 /// The agent refused option `id`=`value` of `model` (an effort level that model doesn't have).
-fn option_error(model: &str, id: &str, value: &str, e: &anyhow::Error) -> anyhow::Error {
+fn option_error(model: &str, id: &str, value: &str, e: anyhow::Error) -> anyhow::Error {
     tracing::warn!(model, option = id, error = format!("{e:#}"), "couldn't set a model option");
-    super::StartFailure::error(
-        super::StartKind::OptionRefused,
-        format!("Couldn't select model {model} with {id}={value}: {e:#}"),
-    )
+    let message = format!("Couldn't select model {model} with {id}={value}");
+    if e.downcast_ref::<acp::RpcError>().is_some_and(|rpc| rpc.kind.as_deref() == Some(acp::NO_ANSWER)) {
+        return acp::Failure::error(acp::FailureKind::Timeout, format!("{message}: {e:#}"));
+    }
+    // Keep transport failures and typed provider errors (sign-in, quota, overload) intact.
+    if e.downcast_ref::<acp::RpcError>().is_none() || crate::agent::fallback::reason::of(&e).is_some() {
+        return e.context(message);
+    }
+    super::StartFailure::error(super::StartKind::OptionRefused, format!("{message}: {e:#}"))
 }
 
 /// A Cursor model variant ([`cursor_variant`](acp::models::cursor_variant)): when the agent lists plain

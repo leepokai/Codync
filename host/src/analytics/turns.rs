@@ -1193,7 +1193,7 @@ mod tests {
         assert_eq!(kind(&StartFailure::error(StartKind::NoneStarted, "agent failed to start")), "none_started");
         let option = StartFailure::error(StartKind::OptionRefused, "Couldn't select model o3 with effort=max");
         assert_eq!(kind(&option), "option_refused");
-        assert_eq!(reason::of(&option), None, "a rejected option does not mean the model is missing");
+        assert_eq!(serde_json::to_value(reason::of(&option)).unwrap(), "optionRefused");
     }
 
     #[test]

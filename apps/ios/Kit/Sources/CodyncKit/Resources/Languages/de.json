@@ -3858,6 +3858,8 @@
   "On a fallback": "Auf einem Ersatzagenten",
   "Recovered": "Wieder verfügbar",
   "Provider refused": "Anbieter hat abgelehnt",
+  "Model option unavailable": "Modelloption nicht verfügbar",
+  "Codex couldn't confirm the saved reasoning effort. This session keeps its default. Your saved setting hasn't changed.": "Codex konnte die gespeicherte Denkintensität nicht bestätigen. Diese Sitzung verwendet den Standardwert. Die gespeicherte Einstellung bleibt erhalten.",
   "Model unavailable": "Modell nicht verfügbar",
   "Mode unavailable": "Modus nicht verfügbar",
   "Switched back": "Zurückgewechselt",

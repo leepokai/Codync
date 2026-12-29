@@ -148,6 +148,16 @@ use crate::chat::team::ceiling_of as ceiling;
 impl Actor {
     /// Records the session's modes from an agent answer or a `config_option_update`; the one it opened in stays.
     pub(super) fn note_modes(&mut self, sid: &str, options: &Value, listing: Listing) {
+        let skipped = self.cfg.backend == "codex" && options["codyncEffortSkipped"] == true;
+        if skipped
+            && listing == Listing::Session
+            && self.conn.as_ref().is_some_and(|conn| !conn.modes.contains_key(sid))
+        {
+            self.notice(
+                "Codex couldn't confirm the saved reasoning effort. This session keeps its default. Your saved setting hasn't changed.",
+                super::NoticeStyle::Info,
+            );
+        }
         let Some(conn) = self.conn.as_mut() else { return };
         if let Some(mut modes) = Modes::from_session(options, &self.cfg.backend) {
             if let Some(known) = conn.modes.get(sid) {
@@ -156,7 +166,7 @@ impl Actor {
             } else if self.cfg.backend == "codex" {
                 // Codex's own ids (Codync's adapter): `read-only`, `workspace`, `agent`, `agent-full-access`, `custom`.
                 let properties = json!({
-                    "mode": modes.opening, "plan": self.cfg.plan, "effort_skipped": options["codyncEffortSkipped"] == true,
+                    "mode": modes.opening, "plan": self.cfg.plan, "effort_skipped": skipped,
                 });
                 let properties = properties.as_object().cloned().unwrap_or_default();
                 crate::analytics::capture(&self.hub, crate::analytics::Event::CodexSessionOpened, properties);

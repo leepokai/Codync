@@ -40,18 +40,18 @@ behavior on desktop, iPhone, Android and terminal. See the [personal agent integ
 Landed since 2026-11-13 (on `dev`; the plan holds the acceptance evidence):
 
 - A bot lives in its own folder and sends work to its projects ([bot workspaces](features/bot-workspaces.md),
-  [bots, projects and threads](plans/bots-projects-threads.md)); its chat reads its default project's agent settings
+  [bots, projects and threads](archive/bots-projects-threads.md)); its chat reads its default project's agent settings
   ([project agent settings](features/project-agent-settings.md)).
 - Long work runs as tasks taken by the bot's threads, so the chat stays free; threads can also start without a bot,
-  carry files, show their pull request, and report back ([work](features/work.md), [event box](plans/event-box.md)).
+  carry files, show their pull request, and report back ([work](features/work.md), [event box](archive/event-box.md)).
 - Recovery: bots, long turns and thread tasks keep working through a host restart
   ([agent shim](architecture/agent-shim.md)); a watchdog catches stuck tasks; [rewind](features/rewind.md) takes a
   chat back to one of the user's messages.
 - Continuity across agents: [fallbacks](features/agent-fallback.md) carry a turn on when an agent runs out of usage,
   switching agent or [login profile](features/login-profiles.md) carries the conversation over.
 
-In progress: the plan's audit and design (step A) is largely answered by threads and projects; the open decisions of
-[bots, projects and threads](plans/bots-projects-threads.md#open) remain.
+In progress: the plan's audit and design (step A) is answered by threads and projects
+([bots, projects and threads](archive/bots-projects-threads.md)).
 Next: walk the acceptance scenarios end to end on every client and record the evidence in the plan; then step C
 (harden across the agent capability matrix).
 
@@ -122,11 +122,11 @@ without exposing unrelated project knowledge. Storage and harness details remain
 Landed since 2026-11-13: every bot uses the shared memory layer ("yours") unless the user turns it off; the prompt Codync adds
 was trimmed; compaction size is set from the model panel ([context and memory](features/context-and-memory.md)); Codync's memory
 can go off beside the harness's own, remembering the person is a switch, and dreaming's agent, model rule, quiet time and batch
-are the user's (2.58.3, [harness memory](plans/harness-memory.md)).
+are the user's (2.58.3, [harness memory](archive/harness-memory.md)).
 Next: the repeatable memory fixtures.
 
 References: [context and memory](features/context-and-memory.md), [bot memory](design/bot-memory.md),
-[harness memory](plans/harness-memory.md).
+[harness memory](archive/harness-memory.md).
 
 ### 3. Agent network and coding agent support
 
@@ -142,7 +142,7 @@ Acceptance: documented supported combinations pass two-host scenarios and expose
 Landed since 2026-11-13: coding agent sessions on the Network (address, mailbox, letters through their hooks);
 cloud assistant addresses and mailboxes, stages A to C ([plan](plans/cloud-assistant-addresses.md)); relayed replies
 survive a host restart and arrive once; MCP access for outside apps ([MCP access](features/mcp-access.md)).
-In progress: cloud assistant cleanup (D) waits on its gates. Next: the open packages of
+Open: cloud assistant cleanup (D), whose removal of old names can start and whose `read_replies` waits on its use. Next: the open packages of
 [remaining network work](plans/codync-network-next.md) that block stage 2.
 
 References: [codync-network](features/codync-network.md), [remaining network work](plans/codync-network-next.md),
@@ -173,9 +173,9 @@ cloud computers and makes them one destination of stage 2, so the product order 
 - **Providers**: another adapter only after the above works on Boat and a concrete need asks for it.
 
 Exists today: bring-your-own-cloud on Boat and InstaBox (released in 2.43.1) E2B (2.59.0, with machines already in the
-provider account added as they are: [providers](plans/codync-cloud-providers.md)) and boxd (2026-12-25), the host's own idle decision with
+provider account added as they are: [providers](features/codync-cloud/providers.md)) and boxd (2026-12-25), the host's own idle decision with
 relay wakes, day-10 backups and restore, the keeper with proxied secrets, cloud-owned soft and hard updates, `cloud_*`
-analytics events, and isolated cloud e2e runs ([Codync Cloud](plans/codync-cloud.md),
+analytics events, and isolated cloud e2e runs ([Codync Cloud](features/codync-cloud.md),
 [cloud computer testing](guides/cloud-computer-testing.md)). Since 2026-11-13: step-by-step setup in one sheet and a
 cloud computer started from the phone's first setup. Open design questions (workspace model, idle definition, wake
 budget, headless sign-in, host isolation from agents, operation state, rollout, fleet health) and the detail are in
@@ -188,8 +188,8 @@ restore ends in a visible state with a recovery path and no orphaned machine; si
 sleep, a restore and an update; agents can't read proxied secrets; each operation has an outcome and duration in
 analytics.
 
-References: [cloud agent infra plan](plans/cloud-agent-infra.md), [Codync Cloud](plans/codync-cloud.md) (current
-BYOC implementation and its remaining delivery work), [remote relay](reference/remote-relay.md). Codync remains free;
+References: [cloud agent infra plan](plans/cloud-agent-infra.md), [Codync Cloud](features/codync-cloud.md) (what is
+built; its [plan](plans/codync-cloud.md) has the remaining delivery work), [remote relay](reference/remote-relay.md). Codync remains free;
 users bring their own provider account. Cloud changes follow the
 [manual deployment rules](guides/environments-and-deployment.md#releasing-cloud-changes).
 

@@ -78,7 +78,8 @@ When a client needs data or behavior the host doesn't offer, add a host method o
 Codync follows [The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html): methods that lean on growing model capability win over hand-built human knowledge, and every model release makes rigid rules more of an obstacle than a help. So what Codync wants from an agent (when to reply, how to hand work over, how to end a bot-to-bot exchange, what to remember) reaches it as guidance in the prompt (`host/src/prompt`), and the agent decides.
 
 - Don't add hard limits on agent behavior: round or turn caps, forced workflows, steps the host runs in the agent's place, or blocks on what it may say or try. Describe the goal and the reason, and let the model apply it.
-- Hard checks stay only for safety boundaries: permission levels and approvals, data isolation between chats, computers and accounts, and security (secrets, untrusted input, sandboxes). A user's own setting (a limit they chose) is theirs to set, not a default Codync imposes.
+- Hard checks stay only for safety boundaries: permission levels and approvals, data isolation between chats, computers and accounts, and security (input validation, the keeper, cloud agents without sudo and sandboxes). A user's own setting (a limit they chose) is theirs to set, not a default Codync imposes.
+- The harness and model decide how to handle misleading instructions in web pages, issues and packages. Codync adds no separate content filter. The [checks for external issues and pull requests](../guides/issue-pr-review.md) still apply.
 - When an agent keeps getting something wrong, improve the guidance first; a hard rule needs a safety reason.
 
 ## Host execution

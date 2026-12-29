@@ -270,6 +270,10 @@ pub enum Event {
     BrowserStarted,
     BrowserClosed,
     BrowserRefused,
+    BrowserWatched,
+    BrowserTakenOver,
+    BrowserHandedBack,
+    BrowserUserAsked,
     BrowserDataDeleted,
     /// An agent that runs either on its own CLI or on the registry build started for a bot, a one-shot, the model
     /// list or a sign-in (Antigravity: `agy acp` or the `antigravity-acp` build): `agent`, `server`
@@ -371,9 +375,14 @@ pub enum Event {
     /// `workflows::script_child::ChildEnd::code`; `signal` on a crash). `crashed` with `signal` 6 is the child
     /// aborting under its memory cap as the async runtime's threads started (fixed in #784).
     WorkflowScriptFailed,
+    /// Reconstruct a script after restart or idle eviction (outcome only).
+    WorkflowReplayed,
+    /// Final result of one scripted agent call, excluding schema retries.
+    WorkflowStepRan,
     /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
     /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
     WorkflowScriptSaveFailed,
+    WorkflowScriptSubmitted,
     /// Creation of a workflow file (outcome only).
     WorkflowFileCreated,
     WorkflowFileMoved,
@@ -1085,6 +1094,10 @@ impl Event {
             Self::BrowserStarted => "browser_started",
             Self::BrowserClosed => "browser_closed",
             Self::BrowserRefused => "browser_refused",
+            Self::BrowserWatched => "browser_watched",
+            Self::BrowserTakenOver => "browser_taken_over",
+            Self::BrowserHandedBack => "browser_handed_back",
+            Self::BrowserUserAsked => "browser_user_asked",
             Self::BrowserDataDeleted => "browser_data_deleted",
             Self::AgentServerStarted => "agent_server_started",
             Self::MemoryNotice => "memory_notice",
@@ -1125,9 +1138,12 @@ impl Event {
             Self::RoutineReportFailed => "routine_report_failed",
             Self::RoutineScheduleUnreadable => "routine_schedule_unreadable",
             Self::RoutineSetupResumed => "routine_setup_resumed",
+            Self::WorkflowReplayed => "workflow_replayed",
+            Self::WorkflowStepRan => "workflow_step_ran",
             Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::WorkflowFileMoved => "workflow_file_moved",
             Self::WorkflowFileCreated => "workflow_file_created",
+            Self::WorkflowScriptSubmitted => "workflow_script_submitted",
             Self::WorkflowScriptSaveFailed => "workflow_script_save_failed",
             Self::WorkflowStepMismatched => "workflow_step_mismatched",
             Self::WorkflowRunEmpty => "workflow_run_empty",

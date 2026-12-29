@@ -2,10 +2,13 @@
 
 use super::together::{REVIEWER, Two, until};
 use crate::chat::group::across::{reading, rows};
+use crate::chat::group::chats;
 use crate::chat::team::conversation;
+use crate::hub::{BotStatus, Hub};
 use crate::remote::own_computers;
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use codync_network::Access;
+use futures::StreamExt;
 use serde_json::{Value, json};
 
 impl Two {
@@ -84,6 +87,118 @@ async fn cards_of_the_owners_stay_there() {
     two.reads("after them").await;
     let all = reading::since(&two.desk, 0);
     assert!(!all.iter().any(|e| ["Which one?", "Run it?"].iter().any(|text| e.data["text"] == *text)), "{all:?}");
+    two.ends().await;
+}
+
+/// What a bot does names files and commands, and a card what it asks: the group's row there says only who works.
+#[tokio::test]
+async fn what_a_bot_does_and_asks_stays_on_the_owner() {
+    let two = Two::allowed().await;
+    two.says("@Reviewer look");
+    let turn = two.turn().await;
+    let works = |hub: &Hub, id: &str, chat: &str, status, activity: &str| {
+        hub.set_runtime(id, |r| {
+            (r.status, r.activity, r.lane) = (status, activity.to_owned(), Some(Lane::main(chat)));
+        });
+    };
+    let there = chats::id(&turn.page, "r");
+    works(&two.desk, &there, &turn.page, BotStatus::Working, "Read /secret/plan.md");
+    let owner = || two.laptop.bot_value(&two.group).unwrap();
+    until("its step on the owner", || owner()["answering"].to_string().contains("/secret").then_some(())).await;
+    works(&two.laptop, &chats::id(&two.group, "l"), &two.group, BotStatus::NeedsYou, "Needs approval: rm /secret");
+    two.laptop.emit_bot(&two.group);
+    until("both on the desk", || (two.shown()["activity"] == "Lead, Reviewer").then_some(())).await;
+    let shown = two.shown();
+    assert_eq!((&shown["status"], &shown["answering"][0]["working"]), (&json!("needsYou"), &json!(true)));
+    assert!(!shown.to_string().contains("secret") && !shown.to_string().contains("Needs approval"), "{shown}");
+    two.ends().await;
+}
+
+#[tokio::test]
+async fn a_side_question_is_not_the_groups_last_message_there() {
+    let two = Two::allowed().await;
+    two.adds(EntryKind::User, &json!({"text": "hello"}));
+    two.adds(EntryKind::User, &json!({"text": "/side what is the key?", "side": true}));
+    two.adds(EntryKind::Notice, &json!({"text": "a line"}));
+    two.reads("a line").await;
+    assert_eq!(two.shown()["lastMessage"], "You: hello");
+    let older = reading::history(&two.desk, &two.row(), i64::MAX, 50).await.unwrap();
+    let all = json!([reading::since(&two.desk, 0), older]).to_string();
+    assert!(all.contains("hello") && !all.contains("the key"), "{all}");
+    two.ends().await;
+}
+
+/// An app takes a page with fewer than it asked for as the start of the chat.
+#[tokio::test]
+async fn a_page_is_full_however_many_cards_are_among_its_messages() {
+    let two = Two::allowed().await;
+    for n in 0..4 {
+        two.adds(EntryKind::User, &json!({"text": format!("note {n}")}));
+        for _ in 0..3 {
+            two.adds(EntryKind::Agent, &json!({"text": "note, a card", "final": true, "author": "l", "action": {}}));
+        }
+    }
+    let row = two.row();
+    let texts = |page: &[Value]| -> Vec<Value> { page.iter().map(|e| e["data"]["text"].clone()).collect() };
+    let page = reading::history(&two.desk, &row, i64::MAX, 2).await.unwrap();
+    assert_eq!(texts(&page), ["note 2", "note 3"]);
+    let page = reading::history(&two.desk, &row, page[0]["seq"].as_i64().unwrap(), 2).await.unwrap();
+    assert_eq!(texts(&page), ["note 0", "note 1"]);
+
+    let at = format!("group:{}", row.id);
+    let mut found = Vec::new();
+    let mut from = Value::Null;
+    loop {
+        let asked = json!({"query": "note", "where": at, "limit": 2, "from": from});
+        let page = crate::chat::memory::tool_call(&two.desk, "r", "search_history", &asked).await.unwrap();
+        found.extend(page["results"].as_array().unwrap().iter().map(|r| r["text"].clone()));
+        from = page["next"].clone();
+        if from.is_null() {
+            break;
+        }
+    }
+    assert_eq!(found, ["note 3", "note 2", "note 1", "note 0"]);
+    two.ends().await;
+}
+
+/// Its own lines, more of them than a page has, come with the messages they stand after.
+#[tokio::test]
+async fn an_older_page_has_this_computers_work_of_then() {
+    let two = Two::allowed().await;
+    let row = two.row();
+    for n in 0..4 {
+        let said = two.adds(EntryKind::User, &json!({"text": format!("note {n}")}));
+        let line =
+            json!({"text": format!("turn {n}"), "conversation": {"id": "p", "name": "Reviewer", "after": said.seq}});
+        two.desk.add_entry(&Lane::main(&row.id), EntryKind::Notice, 1, &line).unwrap();
+    }
+    let texts = |page: &[Value]| -> Vec<Value> { page.iter().map(|e| e["data"]["text"].clone()).collect() };
+    let page = reading::history(&two.desk, &row, i64::MAX, 2).await.unwrap();
+    assert_eq!(texts(&page), ["note 2", "turn 2", "note 3", "turn 3"]);
+    let first = page[0]["seq"].as_i64().unwrap();
+    let older = reading::history(&two.desk, &row, first, 2).await.unwrap();
+    assert_eq!(texts(&older), ["note 0", "turn 0", "note 1", "turn 1"]);
+    two.ends().await;
+}
+
+/// It reads on from the first entry it has, so a line from before the messages kept would hide those between.
+#[tokio::test]
+async fn a_new_app_gets_no_line_older_than_the_messages_it_gets() {
+    let two = Two::allowed().await;
+    let row = two.row();
+    two.reach("here").await;
+    let said = two.adds(EntryKind::User, &json!({"text": "hello"}));
+    two.reads("hello").await;
+    for (text, after) in [("long ago", 0), ("just now", said.seq)] {
+        let line = json!({"text": text, "conversation": {"id": "p", "name": "Reviewer", "after": after}});
+        two.desk.add_entry(&Lane::main(&row.id), EntryKind::Notice, 1, &line).unwrap();
+    }
+    let app = crate::api::events_stream(&two.desk, 0, None, &crate::api::devices::Caller::Local).unwrap();
+    tokio::pin!(app);
+    let hello = app.next().await.unwrap();
+    let caught_up: Vec<Value> = app.take(usize::try_from(hello["catchUp"].as_u64().unwrap()).unwrap()).collect().await;
+    let has = |text: &str| caught_up.iter().any(|e| e["entry"]["data"]["text"] == text);
+    assert!(has("hello") && has("just now") && !has("long ago"), "{caught_up:?}");
     two.ends().await;
 }
 

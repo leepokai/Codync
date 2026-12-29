@@ -1,13 +1,13 @@
 //! Another computer's group as this one shows it: its owner has what is said there, and tells it for as long as a bot of
 //! this computer takes part ([`super::telling`]). It is kept in memory alone, and only while the owner can be reached.
 
-use super::telling::HERE;
+use super::telling::{HERE, MOST, ROW, is_said};
 use super::{Op, ask, remove, rows};
 use crate::LockExt;
 use crate::analytics::{self, GroupRead};
 use crate::chat::team::conclusion::timeline;
 use crate::hub::Hub;
-use crate::store::{BotConfig, Entry, EntryKind, Face, GroupOwner};
+use crate::store::{BotConfig, Entry, Face, GroupOwner};
 use anyhow::{Context, Result, anyhow};
 use codync_network::CallError;
 use serde::{Deserialize, Serialize};
@@ -169,9 +169,9 @@ fn side(row: &BotConfig, owner: &GroupOwner, id: &str) -> String {
 impl Said {
     /// It as `row` shows it at `rev`, where it is a message or a line of the group's.
     fn here(self, row: &BotConfig, owner: &GroupOwner, rev: i64) -> Option<Entry> {
-        let shows =
-            [EntryKind::User, EntryKind::Agent, EntryKind::Notice].iter().any(|kind| kind.as_str() == self.kind);
-        shows.then_some(())?;
+        if !is_said(&self.kind) {
+            return None;
+        }
         let mut data = self.data;
         let names = |by: &mut Value| {
             if let Some(id) = by.as_str().filter(|id| *id != "user") {
@@ -237,8 +237,9 @@ fn takes(hub: &Arc<Hub>, row: &BotConfig, owner: &GroupOwner, news: News) {
             group.messages.pop_first();
         }
         group.rev = news.rev;
-        let moved = group.reach != Reach::Here || group.state != news.state;
-        if group.reach != Reach::Here {
+        let is_back = group.reach != Reach::Here;
+        let moved = is_back || group.state != news.state;
+        if is_back {
             analytics::group_remote_read(hub, GroupRead::Ok);
         }
         (group.reach, group.state) = (Reach::Here, news.state);
@@ -319,6 +320,14 @@ pub fn since(hub: &Hub, since: i64) -> Vec<Entry> {
     messages.filter(|e| e.rev > since).cloned().collect()
 }
 
+/// Whether place `seq` in the group with row `id` is before the oldest message kept: a new app, which reads on from the
+/// first entry it has, gets it with that page.
+pub fn is_older(hub: &Hub, id: &str, seq: i64) -> bool {
+    let all = hub.groups_elsewhere.0.locked();
+    let oldest = all.get(id).and_then(|group| group.messages.keys().next());
+    oldest.is_some_and(|oldest| seq < *oldest)
+}
+
 /// Puts how `cfg`, a group of another computer, stands into its row `v`.
 // interface-text-ok: a line the apps translate, and the user's names
 pub fn show(hub: &Hub, cfg: &BotConfig, v: &mut Value) {
@@ -328,9 +337,7 @@ pub fn show(hub: &Hub, cfg: &BotConfig, v: &mut Value) {
         all.get(&cfg.id).map(|group| (group.reach, group.state.clone())).unwrap_or_default()
     };
     v["ownedBy"] = json!({"computer": owner.computer, "reach": reach, "group": owner.group});
-    for field in
-        ["description", "status", "activity", "startedAt", "unread", "dot", "lastMessage", "lastMine", "lastAt"]
-    {
+    for field in ROW {
         if !state[field].is_null() {
             v[field] = state[field].clone();
         }
@@ -357,6 +364,7 @@ pub fn show(hub: &Hub, cfg: &BotConfig, v: &mut Value) {
 /// own between them. While that one is away, what waits for it is all there is.
 pub async fn history(hub: &Hub, cfg: &BotConfig, before: i64, limit: i64) -> Result<Vec<Value>> {
     let owner = cfg.owned_by.as_ref().context("that group is this computer's own")?;
+    let limit = limit.min(MOST);
     // The first of the owner's places that is not before it.
     let at = before.checked_add(PLACES - 1).map(|before| before / PLACES);
     let messages = match look(hub, cfg, owner, json!({"before": at, "limit": limit})).await {
@@ -367,8 +375,10 @@ pub async fn history(hub: &Hub, cfg: &BotConfig, before: i64, limit: i64) -> Res
         }
         Err(error) => return Err(error),
     };
-    let from = messages.first().map_or(i64::MIN, |e| e.seq);
-    let own = hub.store.history(&cfg.id, i64::MAX, limit)?;
+    // Fewer than asked for: the group begins there, and this computer's first lines with it.
+    let is_full = i64::try_from(messages.len())? >= limit;
+    let from = messages.first().filter(|_| is_full).map_or(0, |e| e.seq);
+    let own = hub.store.standing_after(&cfg.id, from / PLACES, before / PLACES, LAST)?;
     let own = own.iter().map(|e| timeline::wire(&hub.store, e));
     let own = own.filter(|e| e["seq"].as_i64().is_some_and(|seq| seq < before && seq >= from));
     let mut all: Vec<Value> = messages.iter().map(|e| json!(e)).chain(own).collect();
@@ -377,8 +387,7 @@ pub async fn history(hub: &Hub, cfg: &BotConfig, before: i64, limit: i64) -> Res
 }
 
 /// The owner's messages of `cfg` that `what` asks for ([`super::telling::history`]).
-async fn look(hub: &Hub, cfg: &BotConfig, owner: &GroupOwner, what: Value) -> Result<Vec<Entry>> {
-    let mut what = what;
+async fn look(hub: &Hub, cfg: &BotConfig, owner: &GroupOwner, mut what: Value) -> Result<Vec<Entry>> {
     what["group"] = owner.group.clone().into();
     let answer = ask(hub, owner, Op::History, what).await.map_err(|error| anyhow!("{error}"))?;
     let messages: Vec<Told> = Vec::deserialize(&answer["messages"]).context("couldn't read the answer")?;

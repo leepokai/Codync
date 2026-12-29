@@ -277,12 +277,19 @@ pub fn rename(store: &Store, id: &str, title: &str) -> Result<()> {
 }
 
 pub fn set_enabled(store: &Store, id: &str, enabled: bool) -> Result<()> {
-    let changed = store.with_immediate(|tx| {
-        Ok(tx.execute(
-            "UPDATE workflows SET enabled = ?2, updated_at = ?3 WHERE id = ?1",
-            params![id, i64::from(enabled), now_ms()],
-        )?)
-    })?;
+    let changed =
+        store.with_immediate(|tx| {
+            if enabled && let Some(reason) = tx.query_row(
+            "SELECT COALESCE(problem, 'This workflow is paused') FROM workflow_upgrades WHERE workflow_id=?1",
+            [id], |r| r.get::<_,String>(0)
+        ).optional()? {
+            bail!("{reason}");
+        }
+            Ok(tx.execute(
+                "UPDATE workflows SET enabled = ?2, updated_at = ?3 WHERE id = ?1",
+                params![id, i64::from(enabled), now_ms()],
+            )?)
+        })?;
     if changed == 0 {
         bail!("This workflow was deleted");
     }
@@ -303,6 +310,7 @@ pub fn remove(store: &Store, id: &str) -> Result<()> {
         tx.execute("DELETE FROM workflow_triggers WHERE workflow_id = ?1", [id])?;
         tx.execute("DELETE FROM workflow_edges WHERE workflow_id = ?1", [id])?;
         tx.execute("DELETE FROM workflow_nodes WHERE workflow_id = ?1", [id])?;
+        tx.execute("DELETE FROM workflow_upgrades WHERE workflow_id=?1", [id])?;
         definitions::retire(tx, id)?;
         tx.execute("DELETE FROM workflows WHERE id = ?1", [id])?;
         Ok(())
@@ -390,6 +398,14 @@ pub(super) fn metadata(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<Optio
     if !tx.prepare("SELECT 1 FROM workflow_files WHERE workflow_id=?1")?.exists([id])? {
         summary["fileProblem"] = "migration".into();
     }
+    if let Some(problem) = tx
+        .query_row("SELECT problem FROM workflow_upgrades WHERE workflow_id=?1 AND problem IS NOT NULL", [id], |r| {
+            r.get::<_, String>(0)
+        })
+        .optional()?
+    {
+        summary["fileProblem"] = problem.into();
+    }
     Ok(Some(summary))
 }
 
@@ -457,6 +473,8 @@ pub fn version_graph(store: &Store, id: &str, version: &str) -> Result<Graph> {
 pub fn restore_saved(store: &Store, id: &str, base: i64, graph: &Graph, script: &str, source: &str) -> Result<Saved> {
     let Some((summary, _)) = load(store, id)? else { bail!("This workflow was deleted") };
     let title = summary["title"].as_str().unwrap_or("Workflow");
+    let converted = if script.is_empty() { String::new() } else { super::script::upgrade::convert(script)? };
+    let script = converted.as_str();
     let applied = if restores_graph(source, script, graph, title) {
         super::script::Applied {
             source: "graph",
@@ -566,6 +584,11 @@ fn write_graph(
     script: &str,
 ) -> Result<()> {
     let source = tx.query_row("SELECT source FROM workflows WHERE id=?1", [id], |r| r.get(0))?;
+    if tx.prepare("SELECT 1 FROM workflow_upgrades WHERE workflow_id=?1")?.exists([id])? {
+        // Saving only the triggers must not authorize an unconverted script.
+        super::script::draws(script)?;
+        tx.execute("DELETE FROM workflow_upgrades WHERE workflow_id=?1", [id])?;
+    }
     definitions::write(tx, id, &Definition { graph: graph.clone(), script: script.to_owned(), source })?;
     let keep = serde_json::to_string(&graph.nodes.iter().map(|n| &n.id).collect::<Vec<_>>())?;
     tx.execute("DELETE FROM workflow_webhook_secrets WHERE workflow_id = ?1 AND node_id NOT IN (SELECT value FROM json_each(?2))", params![id, keep])?;

@@ -1,7 +1,7 @@
 use codync_agent::{events::Event, native::claude::Reader};
 use serde_json::{Value, json};
 
-fn invoke(reader: &mut Reader, id: &str, name: &str, input: Value, result: Value) -> Vec<Value> {
+fn invoke(reader: &mut Reader, id: &str, name: &str, input: &Value, result: &Value) -> Vec<Value> {
     let call =
         json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":id,"name":name,"input":input}]}});
     let reply = json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":id,"content":"ok"}]},"tool_use_result":result});
@@ -21,8 +21,8 @@ fn claude_task_list_shows_the_current_plan() {
         &mut Reader::new(),
         "call",
         "TaskList",
-        json!({}),
-        json!({"tasks":[{"id":"1","subject":"Verify","status":"in_progress","blockedBy":[]}]}),
+        &json!({}),
+        &json!({"tasks":[{"id":"1","subject":"Verify","status":"in_progress","blockedBy":[]}]}),
     );
     assert_eq!(plans, [json!([{"content":"Verify","status":"in_progress","priority":"medium"}])]);
 }
@@ -31,25 +31,25 @@ fn claude_task_list_shows_the_current_plan() {
 fn changes_apply_only_to_confirmed_tasks_and_survive_a_bad_snapshot() {
     let mut r = Reader::new();
     let created =
-        invoke(&mut r, "a", "TaskCreate", json!({"subject":"Check"}), json!({"task":{"id":"1","subject":"Check"}}));
+        invoke(&mut r, "a", "TaskCreate", &json!({"subject":"Check"}), &json!({"task":{"id":"1","subject":"Check"}}));
     assert_eq!(created[0][0]["status"], "pending");
-    assert!(
+    assert_eq!(
         invoke(
             &mut r,
             "b",
             "TaskUpdate",
-            json!({"taskId":"1","status":"deleted"}),
-            json!({"success":false,"taskId":"1"})
-        )
-        .is_empty()
+            &json!({"taskId":"1","status":"deleted"}),
+            &json!({"success":false,"taskId":"1"})
+        ),
+        Vec::<Value>::new()
     );
-    assert!(invoke(&mut r, "c", "TaskList", json!({}), json!({"tasks":[{}]})).is_empty());
+    assert_eq!(invoke(&mut r, "c", "TaskList", &json!({}), &json!({"tasks":[{}]})), Vec::<Value>::new());
     let changed = invoke(
         &mut r,
         "d",
         "TaskUpdate",
-        json!({"taskId":"1","status":"completed"}),
-        json!({"success":true,"taskId":"1","updatedFields":["status"]}),
+        &json!({"taskId":"1","status":"completed"}),
+        &json!({"success":true,"taskId":"1","updatedFields":["status"]}),
     );
     assert_eq!(changed[0][0]["content"], "Check");
     assert_eq!(changed[0][0]["status"], "completed");
@@ -57,8 +57,8 @@ fn changes_apply_only_to_confirmed_tasks_and_survive_a_bad_snapshot() {
         &mut r,
         "e",
         "TaskUpdate",
-        json!({"taskId":"1","status":"deleted"}),
-        json!({"success":true,"taskId":"1","updatedFields":["status"]}),
+        &json!({"taskId":"1","status":"deleted"}),
+        &json!({"success":true,"taskId":"1","updatedFields":["status"]}),
     );
     assert_eq!(deleted, [json!([])]);
 }

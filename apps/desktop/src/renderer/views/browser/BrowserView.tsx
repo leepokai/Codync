@@ -17,7 +17,7 @@ import './browser-view.css'
  * A bot's own browser in a sheet over the window: the tab of chat or thread `id` as the bot works in it, and the mouse
  * and keyboard over it once the user takes over. Closing the sheet gives it back.
  */
-export function BrowserView({ id, name }: { id: string; name: string }) {
+export function BrowserView({ id, name, watching = false }: { id: string; name: string; watching?: boolean }) {
   const tr = useTr()
   const store = useStore()
   useScreenViewed('own_browser')
@@ -26,7 +26,7 @@ export function BrowserView({ id, name }: { id: string; name: string }) {
   const open = frame?.open ? frame : null
   // The event tells of a change before the next picture does.
   const control = store.openBrowser(id)?.control ?? open?.control ?? 'bot'
-  const mine = control === 'user' && open !== null
+  const mine = !watching && control === 'user' && open !== null
   const stage = useRef<HTMLDivElement>(null)
   const keys = useRef<HTMLTextAreaElement>(null)
   useBrowserInput({ stage, keys, picture, enabled: mine, send })
@@ -38,7 +38,7 @@ export function BrowserView({ id, name }: { id: string; name: string }) {
   // Closing gives the browser back: the user has it (also before the first picture: opening the browser takes it over),
   // or asked for it and the computer hasn't answered yet.
   const givesBack = useRef(false)
-  useEffect(() => { givesBack.current = control === 'user' }, [control])
+  useEffect(() => { givesBack.current = !watching && control === 'user' }, [control, watching])
   useEffect(() => () => {
     if (givesBack.current) void store.controlBrowser(id, false)
   }, [store, id])
@@ -49,7 +49,7 @@ export function BrowserView({ id, name }: { id: string; name: string }) {
   const note = error ?? (lost ? 'The connection to the browser was lost. Trying again…' : null)
   return (
     <SheetPage className="browser-view">
-      <ModalHeader
+      {!watching && <ModalHeader
         icon="globe"
         title={tr('Browser')}
         subtitle={frame?.open === false ? undefined : browserControlNote(control, name, tr)}
@@ -59,7 +59,7 @@ export function BrowserView({ id, name }: { id: string; name: string }) {
             <IconButton title="Close the browser" icon="power" onClick={() => store.stopBrowser(id)} />
           </>
         ) : null}
-      />
+      />}
       <BrowserBar url={open?.url ?? ''} mine={mine} send={send} />
       <div ref={stage} className="browser-view-stage">
         {open && picture ? <img className="browser-view-picture" src={`data:image/jpeg;base64,${picture.jpeg}`} alt={tr('The page in the browser')} draggable={false} /> : null}

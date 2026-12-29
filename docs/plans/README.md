@@ -11,8 +11,8 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 
 | Plan | Updated | When to read it |
 |---|---|---|
+| [Browser sessions across computers](browser-sessions.md) | 2026-12-30 | Read before adding a Browser page that manages bot sessions across computers or sharing a private preview address with a bot. |
 | [Bot messaging limits](bot-messaging-limits.md) | 2026-12-29 | Read before you add or change a limit on bots messaging each other, or when you ask what a limit protects against. |
-| [Browser sessions across computers](browser-sessions.md) | 2026-12-29 | Read before adding a Browser page that manages bot sessions across computers or sharing a private preview address with a bot. |
 | [Codync Cloud](codync-cloud.md) | 2026-12-29 | Read before you decide something about Codync Cloud, or when you ask why cloud computers work as they do and what is still missing. |
 | [codync-network and cloud assistants: what's left](codync-network-next.md) | 2026-12-29 | Read before you build what is left of the codync-network: our own relays, account networks, the roster cap or Windows. |
 | [Android parity and acceptance](android-app.md) | 2026-12-28 | Read before you change the Android app's parity with the iPhone's, or check the app on a real phone. |

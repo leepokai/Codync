@@ -75,9 +75,9 @@ impl Request {
     }
 }
 
-type Names = BTreeMap<String, Harness>;
+pub(super) type Names = BTreeMap<String, Harness>;
 
-fn names(store: &Store) -> Result<Names> {
+pub(super) fn names(store: &Store) -> Result<Names> {
     let mut table = ALIASES
         .into_iter()
         .map(|name| (name.to_owned(), Harness { id: "claude".into(), model: Some(name.into()), effort: None }))
@@ -146,11 +146,11 @@ fn selected(base: &BotConfig, pick: &Harness) -> Result<BotConfig> {
     Ok(current)
 }
 
-fn starter(store: &Store, id: &str) -> Result<BotConfig> {
+pub(super) fn starter(store: &Store, id: &str) -> Result<BotConfig> {
     let row = store.bot(id)?.context("workflow starter is missing")?;
     ensure!(
         !row.deleted && !row.config.is_thread() && !row.config.is_group() && !row.config.plain,
-        "Choose a bot for this step"
+        "Choose a workflow starter that is still available"
     );
     Ok(row.config)
 }
@@ -168,18 +168,39 @@ fn effort_key<'a>(catalog: &Value, entry: &'a Value, effort: &str) -> Option<&'a
     })
 }
 
-fn preview(store: &Store, request: &Request, base: Option<&BotConfig>, table: &Names) -> Result<Value> {
+fn login(store: &Store, cfg: &BotConfig) -> Result<Option<bool>> {
+    let backend = codync_agent::backends::agent_id(&cfg.backend);
+    if let Some(id) = &cfg.login_profile {
+        let profile = crate::agent::login_profiles::find(store, id)?;
+        ensure!(profile.account.agent == backend, "review the workflow login profile");
+        return Ok(Some(profile.account.signed_in));
+    }
+    Ok(codync_agent::backends::signed_in(backend))
+}
+
+pub(super) fn resolve(
+    store: &Store,
+    request: &Request,
+    base: Option<&BotConfig>,
+    table: &Names,
+) -> Result<(BotConfig, &'static str, bool)> {
     request.check()?;
     let (mut cfg, source) = if let Some(bot) = &request.bot {
         (starter(store, bot)?, "bot")
     } else {
         let base = base.context("choose a workflow starter first")?;
         if let Some((pick, source)) = selection(request, table) {
-            (selected(base, &pick)?, source)
+            let chosen = selected(base, &pick)?;
+            if login(store, &chosen)? == Some(false) && request.model.is_some() && pick.id == "claude" {
+                (base.clone(), "starterFallback")
+            } else {
+                (chosen, source)
+            }
         } else {
             (base.clone(), "default")
         }
     };
+    ensure!(login(store, &cfg)? != Some(false), "sign in to the workflow agent first");
     let effort = request
         .harness
         .as_ref()
@@ -200,6 +221,11 @@ fn preview(store: &Store, request: &Request, base: Option<&BotConfig>, table: &N
             default_effort = true;
         }
     }
+    Ok((cfg, source, default_effort))
+}
+
+fn preview(store: &Store, request: &Request, base: Option<&BotConfig>, table: &Names) -> Result<Value> {
+    let (cfg, source, default_effort) = resolve(store, request, base, table)?;
     let chain = (0..fallback::steps(&cfg))
         .map(|n| fallback::effective(&cfg, n))
         .map(|step| json!({"harness":step.backend,"model":step.model,"options":step.model_options}))
@@ -225,11 +251,17 @@ fn inspect(hub: &Hub, body: &Value) -> Result<Value> {
     let requests = super::script::requests(script)?;
     let base = body["starter"].as_str().map(|id| starter(&hub.store, id)).transpose()?;
     let table = names(&hub.store)?;
+    let overrides = super::worker::Overrides::checked(body.get("overrides"), &requests)?;
     let steps = requests
         .iter()
         .map(|r| {
-            preview(&hub.store, r, base.as_ref(), &table)
-                .unwrap_or_else(|e| json!({"label":r.label,"problem":e.to_string()}))
+            let (request, source) = overrides.apply(r);
+            let mut step = preview(&hub.store, &request, base.as_ref(), &table)
+                .unwrap_or_else(|e| json!({"label":r.label,"problem":e.to_string()}));
+            if let Some(source) = source {
+                step["source"] = source.into();
+            }
+            step
         })
         .collect::<Vec<_>>();
     Ok(json!({"steps":steps}))
@@ -270,6 +302,14 @@ mod tests {
             let script = format!("export const meta = {{name:'Test'}}\nreturn await agent('read', {options})");
             assert!(crate::workflows::script::requests(&script).is_err(), "{options}");
         }
+    }
+
+    #[test]
+    fn a_missing_login_profile_does_not_use_the_default_account() {
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let starter: BotConfig =
+            serde_json::from_value(json!({"id":"a","name":"A","backend":"codex","loginProfile":"removed"})).unwrap();
+        assert!(resolve(&store, &Request::default(), Some(&starter), &Names::new()).is_err());
     }
 
     #[test]

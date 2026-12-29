@@ -67,10 +67,10 @@ data class CapsuleState(val label: String?, val attention: Boolean, val waiting:
  *  all of them only what none of them says. */
 fun ConversationLink.capsuleState(page: Bot?): CapsuleState {
     val waiting = state == RoundState.Waiting
-    val attention = waiting && (page?.waiting ?: 0) > 0
+    val attention = (waiting || work) && (page?.waiting ?: 0) > 0
     val said = with.isNotEmpty() && state != RoundState.Stopped
     return CapsuleState(if (attention) "Waiting for you" else state?.label.takeUnless { said }, attention, waiting && !attention && !said,
-        failed = state == RoundState.Failed)
+        failed = !attention && state == RoundState.Failed)
 }
 
 /** The mark a capsule shows for its other side. */

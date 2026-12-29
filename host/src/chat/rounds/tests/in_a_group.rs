@@ -7,7 +7,7 @@ use super::*;
 /// Bo's build came back while Ada answers the user, and Bo's look at it is due too.
 fn waits_behind_ada(talk: &Talk) -> GroupTurn {
     let page = &talk.page;
-    user_says(&talk.hub, &setup(&talk.hub, page), &json!({"text": "@Ada Friday?"})).unwrap();
+    user_says(&talk.hub, &setup(&talk.hub, page), &json!({"text": "@Ada Friday?"}), None).unwrap();
     let (side, turn) = talk.begins(page);
     assert_eq!(side, "a");
     talk.has_session(page, "a");

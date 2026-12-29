@@ -75,7 +75,7 @@ ChatGPT / Claude ──MCP over HTTPS──▶ mcp.codync.dev (cloud/ Cloudflare
 ## One address per assistant app
 
 Each OAuth client of the account (ChatGPT, Claude, Grok, …) is one assistant with its own address on the account,
-never one per conversation ([plan](../plans/cloud-assistant-addresses.md) §1):
+never one per conversation ([why](../plans/cloud-assistant-addresses.md#decided)):
 
 - **Key**: the client id Clerk puts in the token, which for a CIMD client is its metadata document's URL (checked
   2026-11-29 with Claude Code's document: `https://claude.ai/oauth/claude-code-client-metadata`, the same for every
@@ -100,7 +100,7 @@ never one per conversation ([plan](../plans/cloud-assistant-addresses.md) §1):
 
 ## Mailboxes
 
-Each assistant app has a mailbox on every computer of the account ([plan](../plans/cloud-assistant-addresses.md) §2):
+Each assistant app has a mailbox on every computer of the account ([why](../plans/cloud-assistant-addresses.md#decided)):
 a session-like record of kind `cloud` (`AgentKind::Cloud`) keyed `cloud:<clientId>` in `network_sessions`, under
 its account address, with its letters in `network_mail` beside the sessions' (`host/src/network/sessions/cloud.rs`).
 It is made from the pulled list and from each call (which may come before the pull), follows a rename and goes, with
@@ -198,8 +198,7 @@ pass on both instances. A local check of a deployment:
 
 ## Current limits
 
-What lifts them, and in what order: [what's left](../plans/codync-network-next.md); an address and mailbox per
-assistant: [plan](../plans/cloud-assistant-addresses.md).
+What lifts them, and in what order: [what's left](../plans/codync-network-next.md).
 
 | Limit | Why, and what lifts it |
 |---|---|
@@ -207,7 +206,7 @@ assistant: [plan](../plans/cloud-assistant-addresses.md).
 | Only computers in the account that use the Codync relay; a private relay has no accounts | by design: the account is how the cloud knows whose computer it is |
 | No hidden bots or groups | the same visibility rule as `list_bots` for bots |
 | No callback when a reply is ready, except to a client that listens to its task | MCP can't wake a hosted assistant; it calls `check_inbox`, polls `tasks/get`, or holds a `subscriptions/listen` stream ([tasks](mcp-access.md#tasks)) |
-| Letters and replies on the host's disk in plain text (100 per assistant, 30 days), and read through the cloud | the cost of replies that survive a restart ([plan](../plans/cloud-assistant-addresses.md) §2) |
+| Letters and replies on the host's disk in plain text (100 per assistant, 30 days), and read through the cloud | the cost of replies that survive a restart ([why](../plans/cloud-assistant-addresses.md#decided)) |
 | A bot on another computer can't write to an assistant | by design: a letter waits where it was written |
 | A session's letter to an assistant can be answered only until the host restarts | the link is kept in memory; persist it if that loses answers in practice |
 | 120 requests per account per minute (`ASSISTANT_LIMITER`) | Cloudflare Worker rate limit |

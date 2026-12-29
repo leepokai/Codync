@@ -1062,6 +1062,27 @@ return args.answer;"#;
 }
 
 #[tokio::test]
+async fn a_drawable_script_returns_the_named_answer_even_when_another_agent_finishes_last() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let first = host.fixture_bot("First", "relay_agent.py", "first").await;
+    let last = host.fixture_bot("Last", "relay_agent.py", "last").await;
+    let script = format!(
+        r#"export const meta = {{name:"Choose"}}
+const answer = await agent("first", {{bot:"{first}",required:true}});
+await agent(answer, {{bot:"{last}",required:true}});
+return answer;"#
+    );
+    let made = host.call("createWorkflow", json!({"title":"Choose","script":script})).await;
+    let started = host.call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"choose"})).await;
+    let done = wait_done(&host, started["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["exec"], "graph", "{done}");
+    assert_eq!(done["run"]["output"], "first answered", "{done}");
+}
+
+#[tokio::test]
 async fn a_workflow_chat_card_and_run_view_decide_the_same_step_after_restart() {
     let mut host = common::host::Host::start().await;
     let home = host.bot("Origin", "echo").await;

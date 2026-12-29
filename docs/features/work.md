@@ -1125,7 +1125,8 @@ git repository it works in the folder, logged), `here` keeps the folder even in 
 thread. The rest holds whatever the task asks: a routine's run and a request never get one, a task that follows
 another stays in that one's folder, and the bot's own folder never gets one.
 
-- `~/.codync/worktrees/<bot id>/<task id>`, on a new branch `codync/<title in lowercase, dashes>` (`-2`, `-3`… when
+- [Branch and folder names](work/worktree-names.md): a bot may supply `worktreeName` on `add_task`. Otherwise
+  `~/.codync/worktrees/<bot id>/<task id>`, on a new branch `codync/<title in lowercase, dashes>` (`-2`, `-3`… when
   taken), from the commit the thread's folder is on. The thread's agent starts there (in the same place of the
   repository as its folder, when that is a folder inside it), is told so with its task, and starts from a
   brief. Uncommitted changes of the user's checkout aren't in it.
@@ -1184,8 +1185,8 @@ another stays in that one's folder, and the bot's own folder never gets one.
   hears the earlier task's brief and report before the task (`work::went_on`), unless a fallback's recap of the
   conversation already told it.
 - **Codync never merges, rebases, resets, forces or deletes a branch that has work on it**, and never touches a
-  worktree it didn't make: what a box says is checked first (the folder is `~/.codync/worktrees/<id>/<id>`, the
-  branch `codync/…`). Git runs with an argument list, never through a shell, each command for at most a minute.
+  worktree it didn't make: what a box says is checked first (the folder is under the bot’s worktree root and
+  follows the naming rules above). Git runs with an argument list, never through a shell, each command for at most a minute.
 - Dev servers, `send_file` and `publish_artifact` of a thread in a worktree start from the worktree.
 
 ### Filling a new worktree

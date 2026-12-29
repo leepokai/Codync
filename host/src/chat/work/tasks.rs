@@ -245,6 +245,9 @@ pub struct Setup {
     /// `place`); none: the bot's worktree mode decides (`worktree::wanted`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<PlaceChoice>,
+    /// Optional project branch proposed by the dispatching agent. Checked by the creating host.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktree_name: Option<String>,
     /// A folder on another computer it works in with the remote tools (`crate::remote_work::folder`); its thread
     /// still runs here, in `cwd` or the bot's folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -1,7 +1,7 @@
 # codync-cloud
 
 Long-lived, sleepable personal machines on interchangeable providers: the machine layer behind
-[Codync Cloud](../../docs/plans/codync-cloud.md), as a standalone package.
+[Codync Cloud](../../docs/features/codync-cloud.md), as a standalone package.
 
 Most sandbox SDKs assume a machine is used once and thrown away. This package is for the other case: one
 machine per person that lives for months, sleeps when idle, wakes when it's needed and keeps its disk.

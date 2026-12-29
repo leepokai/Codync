@@ -819,7 +819,7 @@ const AGENT_TEXT_KEPT: usize = 1024;
 const LATER: &str = "(a result of earlier background work: send it again once this turn ends)";
 
 /// A held turn's approval card never offers "Always allow" (which could persist beyond this turn) and records its
-/// ceiling for clients (`docs/plans/trust-domains.md`).
+/// ceiling for clients (`docs/architecture/permissions.md#message-levels`).
 fn hold_permission_card(data: &mut Value, held: codync_network::Access) {
     if let Some(options) = data["options"].as_array_mut() {
         options.retain(|o| o["kind"] != "allow_always");

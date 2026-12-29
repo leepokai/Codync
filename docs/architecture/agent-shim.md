@@ -57,15 +57,11 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
   `expired`). Clients still read `askedAgain` ("Asked again below") from a host before 2.65.0, which made a new card
   beside the old one. Nothing of the agent's own ties an idle agent to its host:
   outside a turn its requests are answered at once (`answer_background`) and a turn's end expires its cards. Codync's
-  own approval cards don't either: they are stored actions (`host/src/actions/`, [host handoff
-  state](../plans/host-handoff-state.md#approval-cards-as-stored-actions)), rows that outlive the host. One a kept
-  agent's call waits on stays open at start (its bridge asks `awaitAction` with the call's `callId` and gets the
-  result once the user answers); one whose agent went with the host (a crash, a failed take-over) expires; one approved
-  but not run runs once; one cut off while it ran is checked by its key, else fails "interrupted by a host restart;
-  check before retrying". The shim puts back what the agent said of a tool call before into each tool call update and
+  own approval cards don't either: they are [stored actions](agent-shim/stored-actions.md) (`host/src/actions/`), rows
+  that outlive the host. The shim puts back what the agent said of a tool call before into each tool call update and
   permission request it holds (`acp::calls`), so a host that never read the call's start still shows its kind and
   diff.
-- **However the connection ends, the agent stays** ([decision 1](../plans/host-handoff-state.md#decisions)): a
+- **However the connection ends, the agent stays** ([why](../plans/host-handoff-state.md#decided)): a
   `Detach`, or a host that crashed, hung until the watchdog aborted it, or was killed. Only `Kill` stops it at once.
   A host that lets an agent go without detaching sends `Kill`: `Acp`'s link does as it is dropped (a panic in a bot's
   actor too), unless the shim already said the agent ended.
@@ -115,9 +111,9 @@ Windows the agent's job ends with the host, so there is no record.
 
 ## The actor row, written as it changes
 
-`agent/bot/adopt.rs` `keep_row`. The actor row (`Kept`, `Durable` kind `actor`, version 6: `running` marks a row written
+`agent/bot/adopt.rs` `keep_row`. The actor row (`Kept`, `Durable` kind `actor`, version 7: `running` marks a row written
 while the host ran; version 1 upgrades with `running: false`, version 2 with no limit notice held back, version 3 with
-no model, and version 4 with no sandbox, so an agent that needs one starts again) is written while the host runs, not
+no model, version 4 with no sandbox, so an agent that needs one starts again, and version 6 with a side's turn named by its round) is written while the host runs, not
 only as it stops, so the next host takes the agent over however this one ended:
 
 - at every flush point (each 300 ms tick, when something changed), when a prompt is sent or a turn finishes (before the
@@ -173,7 +169,7 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   turn of the agent's own, no stop the user (or a rewind) asked for that the agent hasn't answered yet (`cancel`: the
   next host wouldn't know of it and would let the turn go on, so the agent stops with this host), no prompt still to go out (`opening`), no switch waiting for the turn to end (`restart_after_turn`: another agent, model or
   folder, or a stale process that can't reopen its session), and no keeper grants. The actor flushes what it streamed, detaches (`ack`: the line before
-  the first message still unread in its inbox) and saves a record (the actor row: `Durable` kind `actor` in the `durable` table, `store/durable.rs`) with the socket, the
+  the first message still unread in its inbox) and saves a record (the actor row: [`Durable`](agent-shim/handoff-state.md) kind `actor` in the `durable` table, `store/durable.rs`) with the socket, the
   turn's `session/prompt` id and its number in the chat (messages queued meanwhile hold the ones after it), the
   `initialize` answer, the login profile it runs on (held again by the next host, so it isn't removed under the
   agent) and what the turn has shown so far (tool entries, plan, sent

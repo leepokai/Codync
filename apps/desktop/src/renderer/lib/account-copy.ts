@@ -1,4 +1,7 @@
-/** What the interface says when a computer joins or leaves an account (docs/plans/optional-sign-in.md). */
+/**
+ * What the interface says when a computer joins or leaves an account
+ * (docs/architecture/connections/sign-in-and-pairing.md).
+ */
 import type { PairingRequest } from '@shared/models'
 import { fill } from '../../shared/fill.ts'
 
@@ -7,7 +10,9 @@ type Tr = (text: string) => string
 /** "123 456" for a 6-digit code. */
 export const spacedCode = (code: string) => (code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code)
 
-/** The phones a join removes (docs/plans/optional-sign-in.md), or nothing when it removes none. */
+/**
+ * The phones a join removes (docs/architecture/connections/sign-in-and-pairing.md), or nothing when it removes none.
+ */
 export function joinRemovesText(tr: Tr, names: readonly string[] | null | undefined) {
   return names?.length ? fill(tr('These phones lose access and must pair again: {names}.'), { names: names.join(', ') }) : ''
 }

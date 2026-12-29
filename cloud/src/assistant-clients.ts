@@ -1,6 +1,6 @@
-// The account's cloud assistant apps (docs/plans/cloud-assistant-addresses.md §1): one address per OAuth client,
-// never per conversation. Clerk names a client by its Client ID Metadata Document's URL, which it fetched from that
-// URL's domain, so the name comes from the domain and never from what the client calls itself.
+// The account's cloud assistant apps (docs/features/cloud-assistants.md#one-address-per-assistant-app): one address per
+// OAuth client, never per conversation. Clerk names a client by its Client ID Metadata Document's URL, which it fetched
+// from that URL's domain, so the name comes from the domain and never from what the client calls itself.
 
 import type { Env } from "./index";
 import { notifyAccount } from "./routes/common";

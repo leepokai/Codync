@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// What the row holds: when the turn started, for a follow-up's turn its place in its chain, for a held turn its
-/// ceiling so a restart resumes it under the same hold (`docs/plans/trust-domains.md`), and how far into its chain it
-/// is.
+/// ceiling so a restart resumes it under the same hold (`docs/architecture/permissions.md#message-levels`), and how far
+/// into its chain it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(into = "Stored", try_from = "Stored")]
 pub(super) struct Inflight {

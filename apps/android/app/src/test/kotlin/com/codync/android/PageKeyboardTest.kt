@@ -33,7 +33,7 @@ import org.robolectric.annotation.ConscryptMode
 
 /** The keyboard of a browser's page, and the address above it (`BrowserView`). */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = Application::class)
+@Config(sdk = [37], application = Application::class)
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class PageKeyboardTest {
     /** The empty activity the content is shown in, which no manifest names. */

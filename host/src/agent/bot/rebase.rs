@@ -1,4 +1,4 @@
-//! The rebase ([warm patch and rebase](../../../../docs/plans/cold-rebase.md#the-rebase)): the one action that folds
+//! The rebase ([why](../../../../docs/architecture/agent-prompt-and-cache.md#6-the-rebase)): the one action that folds
 //! what changed since a session opened back into its opening, the same for every agent. The agent's own compact
 //! command runs first, in the session as it opened (its recorded servers and frozen prompt, so the summary reads the
 //! cache), as a hidden turn with dreaming first; then the agent stops, always, and its next start takes the current
@@ -96,14 +96,15 @@ impl Actor {
         }
     }
 
-    /// The rebase condition ([the rule](../../../../docs/plans/cold-rebase.md#the-rule)): the bot at rest, *Compact
-    /// while idle* on and not already tried on these inputs, and either the conversation past its size once its time is
-    /// up, or changes to fold and the cache about to expire or gone. When it holds, the rebase goes first in the queue
-    /// (a waiting turn runs behind it) and the attempt is recorded before it starts; when only the bot's work holds it,
-    /// `rebase` says so once. One due for its size that only work the agent runs holds is a compaction in place, right
-    /// away. A rollover that is due goes first: its new session is rendered fresh. Nobody asked for one that comes with
-    /// time alone (`IdleTick`, `Wake`), so a test's host starts none (`Hub::built_in_schedules`). Whether it queued one, or
-    /// began one in place.
+    /// The rebase condition ([the
+    /// rule](../../../../docs/architecture/agent-prompt-and-cache.md#7-when-the-rebase-runs-one-condition)): the bot at
+    /// rest, *Compact while idle* on and not already tried on these inputs, and either the conversation past its size
+    /// once its time is up, or changes to fold and the cache about to expire or gone. When it holds, the rebase goes
+    /// first in the queue (a waiting turn runs behind it) and the attempt is recorded before it starts; when only the
+    /// bot's work holds it, `rebase` says so once. One due for its size that only work the agent runs holds is a
+    /// compaction in place, right away. A rollover that is due goes first: its new session is rendered fresh. Nobody
+    /// asked for one that comes with time alone (`IdleTick`, `Wake`), so a test's host starts none
+    /// (`Hub::built_in_schedules`). Whether it queued one, or began one in place.
     pub(super) async fn check_rebase(&mut self, cause: RebaseCause) -> bool {
         if matches!(cause, RebaseCause::IdleTick | RebaseCause::Wake) && !self.hub.built_in_schedules() {
             return false;

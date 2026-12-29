@@ -1200,6 +1200,7 @@ export type BrowserFrame =
   | {
       open: true
       number: number
+      instance?: string
       control: BrowserControl
       url: string | null
       dialog: BrowserDialog | null

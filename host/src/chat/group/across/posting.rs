@@ -2,19 +2,22 @@
 //! that take part ([`super::writing`]). It is held to what this computer's rules let that one do, and never counts as
 //! typed here: it runs no command and answers no card that waits here, which that computer doesn't show either.
 
+use super::files::{self, Arrived, Named, Which};
 use super::telling::{shared, told};
 use super::{AGENT, Caller, done, members, read};
 use crate::LockExt;
 use crate::access::stricter;
 use crate::agent::bot::NoticeStyle;
 use crate::analytics::{self, GroupTurned};
+use crate::chat::files::{SharedFile, Snapshot};
 use crate::chat::rounds;
 use crate::chat::team::conversation;
+use crate::chat::uploads;
 use crate::hub::Hub;
 use crate::remote_work::requests::visible;
 use crate::store::rounds::Levels;
 use crate::store::{BotConfig, Entry, EntryKind, Invited, Lane, PeerRule, RemoteMember};
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use codync_agent::acp;
 use codync_network::Access;
 use serde::Deserialize;
@@ -48,33 +51,113 @@ struct Posted {
     late: bool,
     #[serde(default)]
     failed: bool,
+    /// Its files, which that computer has, in the message it knows as `waits`.
+    #[serde(default)]
+    files: Vec<Named>,
+    waits: Option<String>,
+    #[serde(default)]
+    voice: bool,
+}
+
+/// What a message brought, now here. It goes again unless that message is in the group.
+#[derive(Default)]
+struct Came {
+    attachments: Vec<Value>,
+    uploads: Vec<Arrived>,
+    files: Vec<Snapshot>,
+}
+
+impl Came {
+    fn commit(&mut self) {
+        self.uploads.iter_mut().for_each(Arrived::commit);
+        self.files.iter_mut().for_each(Snapshot::commit);
+    }
+}
+
+/// Whose words a message is, where they may write in the group.
+enum Writer<'a> {
+    /// The user, held to this.
+    User(Access),
+    Bot(&'a RemoteMember),
 }
 
 /// Puts the message in the group: `{message}`, as that computer reads it.
-pub fn post(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Value> {
+pub async fn post(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Value> {
     let posted: Posted = read(args)?;
-    let group = shared(hub, caller, &posted.group).ok_or_else(|| anyhow!("no such group here"))?;
     ensure!((1..=MAX_ID).contains(&posted.id.len()), "a message has an id");
-    ensure!(!posted.text.trim().is_empty(), "empty message");
-    let allowed = members::of(&group, caller).filter(|member| member.state == Invited::Allowed).collect::<Vec<_>>();
-    ensure!(!allowed.is_empty(), "no bot of {} takes part in that group yet", caller.computer);
+    ensure!(!posted.text.trim().is_empty() || !posted.files.is_empty(), "empty message");
+    let group = written_in(hub, caller, &posted)?;
+    let mut came = Came::default();
+    if hub.store.with_nonce(&group.id, &posted.id)?.is_none() {
+        // Nothing is fetched for one that is refused.
+        writer(hub, caller, &group, &posted)?;
+        came = brings(hub, caller, &group, &posted).await?;
+    }
+    // Read again: the user may have changed meanwhile who takes part.
+    let group = written_in(hub, caller, &posted)?;
     let _one = WRITING.locked();
-    let entry = match (hub.store.with_nonce(&group.id, &posted.id)?, &posted.bot) {
-        (Some(entry), _) => entry,
-        (None, None) => of_user(hub, caller, &group, &posted)?,
-        (None, Some(bot)) => {
-            let member = allowed.into_iter().find(|member| member.bot == *bot);
-            let member = member.ok_or_else(|| anyhow!("that bot takes no part in the group"))?;
-            of_bot(hub, &group, member, &posted)?
+    let entry = if let Some(entry) = hub.store.with_nonce(&group.id, &posted.id)? {
+        entry
+    } else {
+        let written = match writer(hub, caller, &group, &posted)? {
+            Writer::User(held) => of_user(hub, caller, &group, &posted, &came, held),
+            Writer::Bot(member) => of_bot(hub, &group, member, &posted, &came),
+        };
+        // Also where something failed once it was there.
+        if !matches!(hub.store.with_nonce(&group.id, &posted.id), Ok(None)) {
+            came.commit();
         }
+        written?
     };
     Ok(json!({"message": told(hub, &group, caller, &entry)}))
 }
 
+/// The group `posted` is for, where a bot of `caller`'s computer takes part.
+fn written_in(hub: &Hub, caller: &Caller, posted: &Posted) -> Result<BotConfig> {
+    let group = shared(hub, caller, &posted.group).ok_or_else(|| anyhow!("no such group here"))?;
+    let takes_part = members::of(&group, caller).any(|member| member.state == Invited::Allowed);
+    ensure!(takes_part, "no bot of {} takes part in that group yet", caller.computer);
+    Ok(group)
+}
+
+/// Who wrote `posted`, refused where they may not write in `group`.
+fn writer<'a>(hub: &Hub, caller: &'a Caller, group: &'a BotConfig, posted: &Posted) -> Result<Writer<'a>> {
+    let Some(bot) = &posted.bot else { return Ok(Writer::User(lets(hub, caller, group)?)) };
+    let member = members::of(group, caller).find(|member| member.state == Invited::Allowed && member.bot == *bot);
+    member.map(Writer::Bot).ok_or_else(|| anyhow!("that bot takes no part in the group"))
+}
+
+/// Fetches the files of the message from `caller`'s computer.
+async fn brings(hub: &Hub, caller: &Caller, group: &BotConfig, posted: &Posted) -> Result<Came> {
+    let mut came = Came::default();
+    if posted.files.is_empty() {
+        return Ok(came);
+    }
+    ensure!(posted.files.len() <= files::MOST, "a message brings at most {} files", files::MOST);
+    if posted.bot.is_some() {
+        let message = posted.waits.as_ref().context("a bot's files are in a message of its")?;
+        came.files = files::keep(hub, caller.into(), group, message, &posted.files).await?;
+        return Ok(came);
+    }
+    for file in &posted.files {
+        let which = Which::Upload(&file.id);
+        came.uploads.push(files::arrive(hub, caller.into(), group, file, which, &file.name).await?);
+    }
+    let ids: Vec<&str> = came.uploads.iter().map(Arrived::id).collect();
+    came.attachments = uploads::resolve_all(&uploads::root(group), &ids)?;
+    Ok(came)
+}
+
 /// The user wrote on `caller`'s computer: the group answers it as one written here.
-fn of_user(hub: &Arc<Hub>, caller: &Caller, group: &BotConfig, posted: &Posted) -> Result<Entry> {
-    let held = lets(hub, caller, group)?;
-    let mut data = json!({"text": posted.text, "clientNonce": posted.id, "attachments": [], "status": "sent",
+fn of_user(
+    hub: &Arc<Hub>,
+    caller: &Caller,
+    group: &BotConfig,
+    posted: &Posted,
+    came: &Came,
+    held: Access,
+) -> Result<Entry> {
+    let mut data = json!({"text": posted.text, "clientNonce": posted.id, "attachments": came.attachments, "status": "sent",
         "fromComputer": caller.computer});
     let pasted = posted.pasted.iter().flatten().filter(|pasted| posted.text.contains(*pasted));
     let pasted: Vec<&String> = pasted.collect();
@@ -109,7 +192,7 @@ fn lets(hub: &Hub, caller: &Caller, group: &BotConfig) -> Result<Access> {
 }
 
 /// `member` wrote it, or ended a turn late.
-fn of_bot(hub: &Hub, group: &BotConfig, member: &RemoteMember, posted: &Posted) -> Result<Entry> {
+fn of_bot(hub: &Hub, group: &BotConfig, member: &RemoteMember, posted: &Posted, came: &Came) -> Result<Entry> {
     if posted.late {
         analytics::group_remote_turn(hub, GroupTurned::Late);
     }
@@ -123,6 +206,7 @@ fn of_bot(hub: &Hub, group: &BotConfig, member: &RemoteMember, posted: &Posted) 
     }
     // Denied is no level words can have.
     let levels = Levels::of_others(posted.level.min(Access::Ask));
+    let files: Vec<SharedFile> = came.files.iter().map(|file| file.meta.clone()).collect();
     let post = rounds::Post {
         page: &group.id,
         from: &member.id,
@@ -131,6 +215,8 @@ fn of_bot(hub: &Hub, group: &BotConfig, member: &RemoteMember, posted: &Posted) 
         home: None,
         levels: &levels,
         nonce: Some(&posted.id),
+        files: &files,
+        voice: posted.voice,
     };
     rounds::post(hub, &post)?;
     hub.store.with_nonce(&group.id, &posted.id)?.ok_or_else(|| anyhow!("couldn't save the message"))

@@ -4479,7 +4479,7 @@
   "Apply permissions now": "Rechte jetzt anwenden",
   "You have it. {name} waits until you hand it back.": "Du steuerst ihn. {name} wartet, bis du ihn zurückgibst.",
   "{name} is using it. Take over to click and type.": "{name} benutzt ihn. Übernimm, um zu klicken und zu tippen.",
-  "You have it in another chat or thread of {name}. Take over to use it here.": "Du steuerst ihn in einem anderen Chat oder Thread von {name}. Übernimm, um ihn hier zu benutzen.",
+  "{name} is controlled elsewhere. Hand back there first or wait five minutes after leaving.": "{name} wird woanders gesteuert. Gib dort die Steuerung zurück oder warte nach dem Verlassen fünf Minuten.",
   "A terminal can't show the page. Open it in the Codync app.": "Ein Terminal kann die Seite nicht zeigen. Öffne sie in der Codync-App.",
   "Hand back": "Zurückgeben",
   "Close the browser": "Browser schließen",
@@ -4490,7 +4490,7 @@
   "The browser is closed.": "Der Browser ist geschlossen.",
   "The page asks": "Die Seite fragt",
   "Blank page": "Leere Seite",
-  "You have it": "Du steuerst",
+  "Taken over": "Übernommen",
   "The browser isn't open.": "Der Browser ist nicht geöffnet.",
   "Only http and https addresses can be opened": "Nur http- und https-Adressen können geöffnet werden",
   "Next field": "Nächstes Feld"

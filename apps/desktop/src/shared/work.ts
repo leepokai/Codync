@@ -163,7 +163,7 @@ export interface TaskCard {
   title?: string
 }
 
-/** What a working task's thread does (docs/plans/thread-lifecycle-and-mailbox.md): a turn runs, work its turn left
+/** What a working task's thread does (docs/features/work.md#phases-and-whose-move-it-is): a turn runs, work its turn left
  * runs in the background (never taken for stuck), it waits on someone, or the host asked it for its report. */
 export type ThreadPhase = 'turn' | 'background' | 'awaiting' | 'settling'
 /** Whom a thread in the `awaiting` phase waits on. */

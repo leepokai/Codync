@@ -1,4 +1,4 @@
-//! Voice calls, owned by the host (`docs/plans/voice-architecture.md`, stage 1). A client starts a call
+//! Voice calls, owned by the host (`docs/features/voice-call.md#the-call-on-the-host`). A client starts a call
 //! (`startCall`): the host hands it the provider's credential, the voice's instructions and its tools, runs the
 //! voice's tool calls (`callTool`, [`tools`]), keeps the transcript as it is spoken (`callLines`, and whatever lines
 //! the app still holds ride along with `callTool` and `endCall`) and writes the call's line when it ends (`endCall`).

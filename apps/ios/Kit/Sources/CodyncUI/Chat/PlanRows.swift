@@ -1,7 +1,7 @@
 import CodyncKit
 import SwiftUI
 
-// The pieces a plan thread adds to the chat and to the thread page (docs/plans/plan-threads.md, "The plan thread").
+// The pieces a plan thread adds to the chat and to the thread page (docs/features/plan-threads.md, "The plan thread").
 
 /// A notice that opens something of a plan's: in the bot's chat `Planning · …` and `Working from plan · …` (the plan
 /// thread), in a plan thread `Plan saved · v3 · …` (that version of the plan); or the bot a `Created bot …` notice names.

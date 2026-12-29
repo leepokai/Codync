@@ -2,6 +2,7 @@
 use super::Actor;
 use crate::analytics::{self, Event, Refused};
 use crate::chat::files::{self, Snapshot};
+use crate::chat::group::across;
 use crate::chat::replies::with_quote;
 use crate::store::EntryKind;
 use anyhow::{Result, anyhow, ensure};
@@ -191,7 +192,9 @@ impl Actor {
         // interface-text-ok: a file by its name and size, for a reader without its card
         let text = format!("{} ({} bytes)", snapshot.meta.name, snapshot.meta.size);
         let data = with_quote(json!({"text": text, "final": true, "files": [snapshot.meta]}), quote);
-        self.add_for_user(EntryKind::Agent, data).ok_or_else(|| anyhow!("couldn't save the file message"))?;
+        let shared = self.add_for_user(EntryKind::Agent, data);
+        let shared = shared.ok_or_else(|| anyhow!("couldn't save the file message"))?;
+        across::writing::shares(&self.hub, &self.cfg.id, &shared);
         Ok(text)
     }
 
@@ -200,6 +203,9 @@ impl Actor {
         let text = self.cited(text);
         let data = with_quote(json!({"text": text, "final": true, "files": [snapshot.meta], "voiceNote": true}), quote);
         let saved = self.add_for_user(EntryKind::Agent, data);
+        if let Some(shared) = &saved {
+            across::writing::shares(&self.hub, &self.cfg.id, shared);
+        }
         self.record_sent(saved, text.clone())?;
         Ok(text)
     }

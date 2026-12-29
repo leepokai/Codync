@@ -90,7 +90,7 @@ For [outside sources](codync-sandbox/outside-sources.md):
 - **D31, D32.** A private `TMPDIR` per thread, and no-bot folders out of the data folder on every OS? Recommended: yes to both.
 - **D34.** The allowlist's defaults. Recommended: the agent's API, registries the user turns on and `github.com`; built without them, since the card adds what a bot needs and `github.com` can also send data out.
 
-D2, D8 and D9 became decided 11, 9 and 13. D5 is settled by decided 14, D18 by [trust domains](trust-domains.md#the-one-rule) (#1116).
+D2, D8 and D9 became decided 11, 9 and 13. D5 is settled by decided 14, D18 by [trust domains](../archive/trust-domains.md#the-one-rule) (#1116).
 
 ## Not doing
 

@@ -187,7 +187,7 @@ rather than being blocked by `Ceilings::check_tool`.
 ## Who talks to whom
 
 A message carries its source's level, and the turn that handles it is
-held to `min(source level, recipient mode)`. The fields that say so: [message fields](permissions/message-fields.md). Why: [trust domains](../plans/trust-domains.md).
+held to `min(source level, recipient mode)`. The fields that say so: [message fields](permissions/message-fields.md). Why: [trust domains](../archive/trust-domains.md).
 
 Between threads of one bot (`work::asks`, [details](../features/work.md#who-talks-to-whom)):
 

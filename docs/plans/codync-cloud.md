@@ -6,7 +6,7 @@ updated: 2026-12-29
 
 # Codync Cloud
 
-How it works today is on [Codync Cloud](../features/codync-cloud.md) and its detail pages. This page keeps what was decided and what is left. Which provider and why is a plan of its own: [providers](codync-cloud-providers.md).
+How it works today is on [Codync Cloud](../features/codync-cloud.md) and its detail pages. This page keeps what was decided and what is left. Which provider and why is a plan of its own: [providers](../archive/codync-cloud-providers.md).
 
 ## Contents
 
@@ -32,7 +32,7 @@ Done when this works end to end: start a cloud computer on a real iPhone, its bo
 **Who and what**
 
 - 2026-10-24: Codync Cloud is for people signed in to a Codync account, and the computer is claimed to that account. Why: it keeps every machine tied to a person.
-- 2026-10-24: Boat is the first provider, with Fly Machines and Asian VPSs next and InstaBox and Cloudflare on hold. Why: it has the cheapest sleeping machine with the clearest terms ([why Boat first](codync-cloud-providers.md)). InstaBox came second all the same on 2026-11-08.
+- 2026-10-24: Boat is the first provider, with Fly Machines and Asian VPSs next and InstaBox and Cloudflare on hold. Why: it has the cheapest sleeping machine with the clearest terms ([why Boat first](../archive/codync-cloud-providers/why-boat.md)). InstaBox came second all the same on 2026-11-08.
 - 2026-10-24: A cloud computer approves its account's own devices by itself, with no QR code or six digits. Why: its owner's devices are signed in to the same account. The price is that whoever controls the account can add a device, which is why MFA is among the open parts.
 - 2026-10-24: No part of a cloud computer needs a public port. Why: a published port reaches the host from `127.0.0.1`, which would defeat its loopback check.
 - 2026-11-06: Codync Cloud is free, and users bring their own account with a provider. It replaces a machine for each user on Codync's own provider account. Why: not recorded.
@@ -59,7 +59,7 @@ Done when this works end to end: start a cloud computer on a real iPhone, its bo
 
 **Versions**
 
-- 2026-10-24: The cloud owns the host's version instead of the host's own updater, and picks the newest release every device of the last 30 days can use. Why: a cloud host that updates itself must never outrun the apps on its owner's phone. [Always following the latest](codync-cloud-updates.md) was not adopted.
+- 2026-10-24: The cloud owns the host's version instead of the host's own updater, and picks the newest release every device of the last 30 days can use. Why: a cloud host that updates itself must never outrun the apps on its owner's phone. [Always following the latest](../archive/codync-cloud-updates.md) was not adopted.
 - 2026-10-24: An app that needs a newer host updates the cloud computer first, at once and to the oldest release that satisfies it. Why: the account's older apps keep working.
 - 2026-10-24: Emergencies have floors that an operator sets, for hosts and for apps. An app floor is raised only when the app itself is affected or the fix can't be compatible. Why: a fix that keeps compatibility moves only hosts.
 - 2026-10-31: The owner can also update it to the latest release from any device. Why: it is a computer of theirs like any other.

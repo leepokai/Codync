@@ -3,7 +3,7 @@ description: Read before you change a cloud provider's driver (Boat, InstaBox, E
 ---
 # Codync Cloud: providers
 
-Part of [Codync Cloud](../codync-cloud.md). Each provider is a `Driver` in `cloud/machines/src/`, a package that builds requests and reads answers but sends nothing and holds no key. boxd has a [page of its own](boxd.md). Why these four, and the ones looked at: the [providers plan](../../plans/codync-cloud-providers.md).
+Part of [Codync Cloud](../codync-cloud.md). Each provider is a `Driver` in `cloud/machines/src/`, a package that builds requests and reads answers but sends nothing and holds no key. boxd has a [page of its own](boxd.md). Why these four, and the ones looked at: the [providers plan](../../archive/codync-cloud-providers.md).
 
 ## Contents
 

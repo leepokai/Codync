@@ -23,13 +23,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
 /** An audit or a log of one day in the archive: no plan, so it has no status. */
 const DATED_RECORD = /-\d{4}-\d{2}-\d{2}\.md$/
 /** The plans still in their old shape: the pull requests that convert them empty this, and the last one deletes it. */
-const NOT_CONVERTED = new Set([
-  'agent-sessions', 'bot-browser', 'bots-projects-threads', 'callkit', 'codync-cloud-boat-trial',
-  'codync-cloud-providers', 'codync-cloud-updates', 'cold-rebase', 'error-tracking-detail', 'event-box',
-  'harness-memory', 'plan-threads', 'remote-computers-and-groups', 'require-sign-in', 'roster-sections',
-  'superagent-lessons', 'thread-lifecycle-and-mailbox', 'threads-for-teams', 'trust-domains', 'voice-architecture',
-  'voice-call-transcripts',
-])
+const NOT_CONVERTED = new Set(['bot-browser', 'remote-computers-and-groups'])
 const [INDEX_START, INDEX_END] = ['<!-- plans: written by node tools/docs-plans.mjs --index -->', '<!-- /plans -->']
 
 const field = (text, name) => text.match(/^---\n([\s\S]*?)\n---\n/)?.[1].match(new RegExp(`^${name}:[ \\t]*(.*)$`, 'm'))?.[1].trim().replace(/^(["'])(.*)\1$/, '$2')
@@ -217,7 +211,8 @@ None yet.
 `
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 << 20 })
-const tracked = (...paths) => git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...paths).split('\0').filter((file) => file && existsSync(file))
+/** `--deduplicate`: a file in a merge conflict is in git's index once for each side. */
+const tracked = (...paths) => git('ls-files', '-z', '--deduplicate', '--cached', '--others', '--exclude-standard', '--', ...paths).split('\0').filter((file) => file && existsSync(file))
 /** The files that name `text`; git answers no match with exit 1. */
 const naming = (text) => {
   try {

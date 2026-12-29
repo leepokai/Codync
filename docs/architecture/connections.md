@@ -4,7 +4,7 @@ description: Read before you change who may reach a computer, pairing, the accou
 
 # Connections and accounts
 
-Who may reach a computer, how, and what each state is called. How the code does it: [sign-in and pairing](connections/sign-in-and-pairing.md). Why: [require sign-in](../plans/require-sign-in.md) (2026-11-02), and [optional sign-in](../plans/optional-sign-in.md), which changed rules 2 and 3 on 2026-11-06. Wire details stay in [remote relay](../reference/remote-relay.md).
+Who may reach a computer, how, and what each state is called. How the code does it: [sign-in and pairing](connections/sign-in-and-pairing.md). Why: [require sign-in](../archive/require-sign-in.md) (2026-11-02), and [optional sign-in](../plans/optional-sign-in.md), which changed rules 2 and 3 on 2026-11-06. Wire details stay in [remote relay](../reference/remote-relay.md).
 
 **People sign in; computers join an account.** An app someone uses (iPhone, Android, desktop) may sign in. A host never signs in: it may be *in* an account, which the cloud records as the computer's owner. The computer keeps no account credentials, so a compromised server gives up its own bots, never the account.
 

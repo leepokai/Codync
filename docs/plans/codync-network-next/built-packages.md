@@ -157,7 +157,7 @@ the ACL from package 2: the assistant is a sender like any other.
 Built as `codync-host mcp network`: the cloud assistant's tools, backed by the host (`agentCall`), plus a Network
 address and a mailbox per agent session (`whoami`, `set_name`, `check_inbox`), each session its own replies; bots'
 answers and letters both wait for `check_inbox`, instead of knocking into the session.
-[Feature](../../features/codync-network.md#coding-agents-sessions). Next phases: [agent sessions](../agent-sessions.md).
+[Feature](../../features/codync-network.md#coding-agents-sessions). Next phases: [agent sessions](../../archive/agent-sessions.md).
 
 Before:
 

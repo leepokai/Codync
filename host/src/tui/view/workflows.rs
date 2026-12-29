@@ -21,6 +21,42 @@ use ratatui::layout::Rect;
 const NAME: u16 = 24;
 
 pub(in crate::tui::view) fn workflows(buf: &mut Buffer, area: Rect, app: &App, sheet: &WorkflowSheet) {
+    if let Some(files) = &sheet.files {
+        let inner = frame(buf, area, &tr("Files"));
+        let path =
+            |item: &serde_json::Value| item["path"].as_str().or(item["file"].as_str()).unwrap_or_default().to_owned();
+        if let Some(preview) = &files.preview {
+            let keys = if preview["changed"] == false {
+                "↑↓ scroll · ↵ open · esc back"
+            } else {
+                "↑↓ scroll · a approve · esc back"
+            };
+            let inner = foot(buf, inner, sheet, None, keys);
+            let mut text = path(&files.items[files.cursor]);
+            text.push('\n');
+            text.push_str(preview["script"].as_str().unwrap_or_default());
+            if !preview["graph"].is_null() {
+                text.push('\n');
+                text.push_str(&preview["graph"].to_string());
+            }
+            let rows: Vec<_> = text.lines().flat_map(|line| text_lines(line, inner.width, usize::MAX)).collect();
+            let skip = files.offset.min(rows.len().saturating_sub(usize::from(inner.height)));
+            for (y, line) in (inner.y..inner.bottom()).zip(rows.iter().skip(skip)) {
+                put(buf, inner.x, y, inner.width, line, theme().panel);
+            }
+        } else {
+            let inner = foot(buf, inner, sheet, None, "↑↓ move · ↵ review · esc back");
+            let skip = window(files.cursor, usize::from(inner.height));
+            for (y, (i, item)) in (inner.y..inner.bottom()).zip(files.items.iter().enumerate().skip(skip)) {
+                let style = hilite(buf, inner, y, i == files.cursor);
+                put(buf, inner.x, y, inner.width, &path(item), style);
+            }
+            if files.items.is_empty() && files.pending.is_none() && inner.height > 0 {
+                put(buf, inner.x, inner.y, inner.width, &tr("No workflows yet"), theme().panel);
+            }
+        }
+        return;
+    }
     if let Some(r) = &sheet.review {
         let t = theme();
         if let Some((field, editor)) = &r.setting {
@@ -142,7 +178,7 @@ fn list(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet) {
     let keys = if picked.is_some_and(|r| r["id"].as_str().is_some_and(|id| id.starts_with("claude:"))) {
         "Read only"
     } else {
-        "j/k move · ↵ open · n new · r run · e edit · d delete · p pause · esc close"
+        "j/k move · ↵ open · f files · n new · r run · e edit · d delete · p pause · esc close"
     };
     let inner = foot(buf, inner, sheet, cut.as_deref(), keys);
     match &sheet.list.items {

@@ -138,7 +138,7 @@ fn bytes(dir: &Dir, file: &str) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-fn approved(tx: &Transaction<'_>, id: &str) -> Result<Option<String>> {
+pub(super) fn approved(tx: &Transaction<'_>, id: &str) -> Result<Option<String>> {
     Ok(tx.query_row("SELECT digest FROM workflow_files WHERE workflow_id=?1", [id], |r| r.get(0)).optional()?)
 }
 

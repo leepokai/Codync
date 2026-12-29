@@ -40,6 +40,11 @@ Declare bot, agent type and permission options directly. The host verifies dispa
 
 ## Project scripts
 
+The local file chooser lists project files and registered workflow locations. A preview identifies the exact source path.
+The host reports whether an existing file changed. The clients open unchanged versions without writing a new revision.
+For externally edited files they show the script and graph before approving the digest. An approval does not start a run.
+
+
 The local client lists plain JavaScript files in registered projects with `workflowProjectFiles`.
 A file at `.claude/workflows/<name>.js` stays read-only. The name accepts ASCII letters, digits, dashes,
 underscores and internal dots. A link cannot supply the directory or the script.

@@ -129,7 +129,7 @@ pub(crate) fn list(db: &Store) -> Result<Value> {
                 continue;
             }
             let id = ids.get(&file);
-            rows.push(json!({"root":root,"file":file,"workflowId":id}));
+            rows.push(json!({"root":root,"file":file,"path":Path::new(root).join(DIR).join(&file),"workflowId":id}));
             ensure!(rows.len() <= 1024, "too many project workflows");
         }
     }

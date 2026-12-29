@@ -134,6 +134,7 @@ pub fn tools() -> Vec<Value> {
                 "brief": {"type": "string", "description": "Everything needed to do the work, standing alone (a thread on another agent sees nothing of this chat): the goal, what you already know, the user's words that matter, what done looks like (with the steps the user's own instructions require for it where they set any, like a workflow to run after a change)."},
                 "after": {"type": "string", "description": "The id of a task that is working or waiting: this one is done after it, in the same thread, knowing what that one did. For more of the same work."},
                 "folder": {"type": "string", "description": "The full path of the folder the thread works in: one of your projects, or another folder the user named. On another of the user's computers that lets you work there, write it computer:/path (vps:/srv/app): the thread works there with the remote tools. Leave out for your default project (your own folder when you have none). With after, it works where that task does."},
+                "worktreeName": {"type":"string", "description":"Propose a short Git branch for project tasks before dispatch, following the project's AGENTS.md conventions. Use lowercase ASCII words with dashes and one slash, e.g. fix/login or feat/browser-manager, at most 64 characters. Never include secrets. Only used when creating a new worktree."},
                 "place": {"type": "string", "enum": ["here", "worktree"], "description": "Where in a git repository it works. here: in the folder itself, e.g. to build on what the task before it left there. worktree: in a git worktree of its own from the last commit, away from the user's checkout, e.g. when it edits code the user may be touching. Leave out for your worktree mode's choice. Your own folder never gets a worktree."},
             }, "required": ["title", "brief"]},
             "annotations": {"readOnlyHint": false, "idempotentHint": false},
@@ -225,8 +226,13 @@ fn add(hub: &Arc<Hub>, chat: &str, args: &Value) -> Result<Value> {
     let folder = added.as_ref().ok().map(|i| i.folder);
     let place = added.as_ref().ok().and_then(|i| i.place);
     let source = if crate::store::is_group_chat_id(chat) { "group" } else { "bot" };
+    let naming = match args["worktreeName"].as_str().map(str::trim) {
+        Some(name) if super::worktree::valid_name(name) => "proposed",
+        Some(_) => "invalid",
+        None => "automatic",
+    };
     let properties = json!({"outcome": outcome, "after": args["after"].is_string(), "source": source, "folder": folder,
-        "place": place});
+        "place": place, "worktreeNaming": naming});
     analytics::capture(hub, Event::WorkAdded, properties.as_object().cloned().unwrap_or_default());
     let Admitted { id, owner, group, title, place_note, .. } = added.map_err(|(_, error)| error)?;
     // The group's Started line comes first: a dispatch that fails at once ends the task, and the room hears that too.
@@ -395,6 +401,7 @@ fn admit(hub: &Hub, chat: &str, args: &Value) -> Result<Admitted, Refusal> {
     let kind = FolderKind::of(&cfg, &folder);
     let (place, place_note) = placed(asked, kind, &folder, task.after.is_some());
     task.setup.place = place;
+    task.setup.worktree_name = text("worktreeName").filter(|name| super::worktree::valid_name(name)).map(str::to_owned);
     let cap = cfg.limits.count(crate::store::LimitKey::WaitingTasks);
     let owner = cfg.id;
     let id = tasks::change(hub, &owner, |tasks| {

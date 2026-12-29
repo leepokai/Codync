@@ -765,7 +765,8 @@ impl Actor {
             let timed_out = self.routine_timed_out;
             let stopped_step = !timed_out && (stopped || self.stop_requested);
             let failed_step = timed_out || (!stopped_step && (failed || stop_reason != "end_turn"));
-            let output = if stopped_step || failed_step {
+            let output = if stopped_step || failed_step || done.as_ref().is_ok_and(|v| v["_meta"]["schemaMiss"] == true)
+            {
                 None
             } else {
                 done.as_ref()

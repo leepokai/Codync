@@ -141,7 +141,7 @@ internal fun previewItems(preview: (() -> Unit)?) = listOfNotNull(preview?.let {
     }
     val seekTo = { x: Float, width: Int -> audio.seek(audio.duration * (x / width).coerceIn(0f, 1f)) }
     Box(modifier.height(4.dp), contentAlignment = Alignment.CenterStart) {
-        Box(Modifier.fillMaxWidth().requiredHeight(48.dp)
+        Box(Modifier.fillMaxWidth().requiredHeight(48.dp).keepsSwipes()
             .pointerInput(audio) { detectTapGestures { seekTo(it.x, size.width) } }
             .pointerInput(audio) { detectHorizontalDragGestures { change, _ -> seekTo(change.position.x, size.width) } },
             contentAlignment = Alignment.CenterStart) {

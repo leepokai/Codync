@@ -467,6 +467,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class ComputerHeadingTapped(val target: ComputerHeadingTarget) : AnalyticsEvent("computer_heading_tapped") {
         override val properties get() = mapOf("target" to target.json)
     }
+    /** The drawer with the bot list closed again (iOS `drawerUsed`): what had opened it, and what closed it. */
+    data class DrawerUsed(val by: DrawerOpening, val ended: DrawerEnd) : AnalyticsEvent("drawer_used") {
+        override val properties get() = mapOf("by" to by.json, "ended" to ended.json)
+    }
     /** A search on the Extensions tab ended (iOS `extensionsSearched`): a result was opened from it, or it was closed with
      *  words in it and nothing opened. Never the words. */
     data class ExtensionsSearched(val outcome: ExtensionSearch) : AnalyticsEvent("extensions_searched") {
@@ -484,6 +488,13 @@ internal interface CatalogValue { val wire: String }
 
 /** What a tap on a computer's heading did (`computer_heading_tapped`'s `target`). */
 internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Reconnect("reconnect") }
+
+/** What had opened the drawer (`drawer_used`'s `by`). */
+internal enum class DrawerOpening(override val wire: String) : CatalogValue { Swipe("swipe"), Button("button") }
+
+/** What closed the drawer (`drawer_used`'s `ended`): a tapped row, the page taken back without one, or something else that a link, an
+ *  alert or a shortcut opened. */
+internal enum class DrawerEnd(override val wire: String) : CatalogValue { Row("row"), Closed("closed"), Left("left") }
 
 /** How a search on the Extensions tab ended (`extensions_searched`'s `outcome`): the kind of result opened, or closed over
  *  results or over none. */

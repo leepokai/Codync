@@ -11,7 +11,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -237,7 +236,7 @@ import kotlin.math.roundToInt
 /** Tabs as text, the chosen one on a filled pill (a details sheet's pages): `TabChoice`. */
 @Composable fun <T> TabChoice(selection: T, options: List<Pair<T, String>>, select: (T) -> Unit, modifier: Modifier = Modifier) {
     // Four long labels (German) on a narrow phone scroll rather than cut a label short.
-    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+    Row(modifier.scrollsAcross(), horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
         for ((id, label) in options) {
             val on = id == selection
             val fill by animateColorAsState(if (on) Palette.bubbleAgent else Color.Transparent, Motion.morph(), label = "Tab")
@@ -436,7 +435,7 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
     singleLine: Boolean = false, style: TextStyle = Type.body, minLines: Int = 1, maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     imeAction: ImeAction = ImeAction.Default, enabled: Boolean = true, keyboard: KeyboardOptions = KeyboardOptions(imeAction = imeAction),
     actions: KeyboardActions = KeyboardActions.Default) {
-    BasicTextField(text, onChange, modifier, enabled = enabled, singleLine = singleLine, minLines = minLines, maxLines = maxLines,
+    BasicTextField(text, onChange, modifier.keepsSwipesWhileTyping(), enabled = enabled, singleLine = singleLine, minLines = minLines, maxLines = maxLines,
         textStyle = style.copy(color = Palette.text), cursorBrush = SolidColor(Palette.accent), keyboardOptions = keyboard, keyboardActions = actions,
         decorationBox = plainDecoration(text.isEmpty(), prompt, style, singleLine))
 }
@@ -445,7 +444,7 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
 @Composable fun PlainTextField(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, modifier: Modifier = Modifier, prompt: String = "",
     singleLine: Boolean = false, style: TextStyle = Type.body, imeAction: ImeAction = ImeAction.Default,
     keyboard: KeyboardOptions = KeyboardOptions(imeAction = imeAction), actions: KeyboardActions = KeyboardActions.Default) {
-    BasicTextField(value, onChange, modifier, singleLine = singleLine, textStyle = style.copy(color = Palette.text),
+    BasicTextField(value, onChange, modifier.keepsSwipesWhileTyping(), singleLine = singleLine, textStyle = style.copy(color = Palette.text),
         cursorBrush = SolidColor(Palette.accent), keyboardOptions = keyboard, keyboardActions = actions,
         decorationBox = plainDecoration(value.text.isEmpty(), prompt, style, singleLine))
 }

@@ -716,6 +716,7 @@ fn agent_request(options: &Expression, interner: &Interner) -> Result<Request> {
         match key {
             "bot" => request.bot = Some(text()?),
             "model" => request.model = Some(text()?),
+            "isolation" => request.isolation = Some(text()?),
             "effort" => request.effort = Some(text()?),
             "harness" => {
                 request.harness = Some(serde_json::from_value(

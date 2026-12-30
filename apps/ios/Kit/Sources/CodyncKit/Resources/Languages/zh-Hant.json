@@ -32,6 +32,7 @@
   "Workflow transfer needs attention": "請檢查工作流程檔案的移動狀態",
   "Only this file moves. Codync won’t commit it to Git.": "只會移動這個檔案。Codync 不會自動提交到 Git。",
   "Here": "這裡",
+  "Could not create a worktree": "無法建立 Git 工作樹",
   "New worktree": "新的 worktree",
   "About usage analytics": "關於用量分析",
   "Access": "訪問",

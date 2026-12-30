@@ -60,7 +60,6 @@ Not in this version:
 | A canvas, or editing, on the phone | The phone views and approves; building is the desktop's and the terminal's. |
 | One graph across computers | The product is one computer. Bots on another computer are not in the agent picker. |
 | A script calling another workflow | One run freezes one script. Nesting would open another workflow's run. |
-| A git worktree per step | Steps still use the configured folder. |
 | Running the script with Node or a bot's shell | The host runs it with `boa_engine`, in a child process. The editable script lives in a computer file or a linked project. |
 
 ## Architecture
@@ -313,5 +312,5 @@ The implementation order that used to live here is done. What is left:
 
 - Walk the changed flow on the desktop app, the iPhone simulator, and the Android emulator, and record the result. The Android SDK is not on every machine; say so when that pass cannot run.
 - Confirm a webhook `ping` does not start a run, and that a delivery with no id can run again, against a live host.
-- A phone canvas or phone editing, a model node, image nodes, message triggers, output beyond a notification or a chat, condition `ask`, a script calling another workflow, and worktree isolation. Those stay in the table above.
+- A phone canvas or phone editing, a model node, image nodes, message triggers, output beyond a notification or a chat, condition `ask`, and a script calling another workflow. Those stay in the table above.
 - Keep the user manual (`web/content/docs/workflows.mdx`) aligned when a person can see the change. This design file stays the spec.

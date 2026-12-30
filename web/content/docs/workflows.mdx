@@ -43,6 +43,13 @@ If an optional agent failed and the script continued, start a new run to try tha
 
 An agent with a JSON Schema has up to five attempts to answer. Every agent gets the schema in its instructions. Codex and Claude Code can also enforce simple object schemas up to 8 KiB when every field is required and extra fields are forbidden. Claude Code launched through a Windows batch file uses the instructions alone. Codync checks the answer even if the agent changes. Keep references inside the schema file.
 
+## Work in a separate checkout
+
+Use `await agent("Check the patch", { isolation: "worktree" })` for a one-off agent.
+Codync starts from the current commit, without uncommitted edits. It uses the workflow’s linked project
+or the starter’s default Git project. The starter must have access to that project.
+If Codync restarts during setup, it checks that the checkout belongs to the same project and step before using it again. A clean checkout is removed. If the agent leaves changes or unmerged commits, the run keeps the folder and branch. Find both at the top of the step’s output.
+
 ## Limit token use for one run
 
 You can give the bot a token limit to pass as `budget` to `run_workflow` for scripts that run outside the canvas. If the canvas can draw the script, the bot gets an explanation before you see an approval card. Retrying a step keeps the tokens already used.

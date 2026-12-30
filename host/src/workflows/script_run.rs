@@ -358,6 +358,7 @@ fn one_off(options: Option<&JsValue>, context: &mut Context) -> JsResult<super::
             );
         }
         let mut field = |key| Some(object_string(options, key, context)).filter(|s| !s.is_empty());
+        request.isolation = field("isolation");
         request.model = field("model");
         request.effort = field("effort");
     }
@@ -651,6 +652,9 @@ fn apply(hub: &Hub, run: &RunInfo, host: &WorkerReply) -> Result<Lifetime> {
                 ],
             )?;
             if let Some(worker) = &fresh.worker {
+                if worker.isolation.is_some() && status=="running" {
+                    tx.execute("INSERT INTO workflow_worktrees(step_id,run_id) VALUES(?1,?2)",params![step,run.id])?;
+                }
                 tx.execute("INSERT INTO workflow_workers(step_id,request) VALUES(?1,?2)",params![step,serde_json::to_string(worker)?])?;
             }
             script_journal::record(tx, &step, fresh, status)

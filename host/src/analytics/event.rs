@@ -383,6 +383,7 @@ pub enum Event {
     WorkflowScriptFailed,
     /// Reconstruct a script after restart or idle eviction (outcome only).
     WorkflowBudget,
+    WorkflowWorktree,
     WorkflowReplayed,
     /// Final result of one scripted agent call, excluding schema retries.
     WorkflowStepRan,
@@ -1157,6 +1158,7 @@ impl Event {
             Self::RoutineScheduleUnreadable => "routine_schedule_unreadable",
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowBudget => "workflow_budget",
+            Self::WorkflowWorktree => "workflow_worktree",
             Self::WorkflowReplayed => "workflow_replayed",
             Self::WorkflowStepRan => "workflow_step_ran",
             Self::WorkflowModelsChecked => "workflow_models_checked",

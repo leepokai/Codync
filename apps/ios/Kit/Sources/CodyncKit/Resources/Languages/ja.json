@@ -32,6 +32,7 @@
   "Workflow transfer needs attention": "ワークフローファイルの移動状況を確認してください",
   "Only this file moves. Codync won’t commit it to Git.": "このファイルだけを移動します。Codync は Git にコミットしません。",
   "Here": "ここ",
+  "Could not create a worktree": "Git ワークツリーを作成できませんでした",
   "New worktree": "新しい worktree",
   "About usage analytics": "使用状況分析について",
   "Access": "アクセス",

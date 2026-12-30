@@ -32,6 +32,7 @@
   "Workflow transfer needs attention": "Revisa el traslado del flujo",
   "Only this file moves. Codync won’t commit it to Git.": "Solo se mueve este archivo. Codync no hará un commit en Git.",
   "Here": "Aquí",
+  "Could not create a worktree": "No se pudo crear el árbol de trabajo de Git",
   "New worktree": "Nuevo worktree",
   "About usage analytics": "Acerca del análisis de uso",
   "Access": "Acceso",

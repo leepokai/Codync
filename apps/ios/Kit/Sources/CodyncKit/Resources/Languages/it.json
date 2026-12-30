@@ -32,6 +32,7 @@
   "Workflow transfer needs attention": "Controlla il trasferimento del flusso",
   "Only this file moves. Codync won’t commit it to Git.": "Viene spostato solo questo file. Codync non esegue il commit in Git.",
   "Here": "Qui",
+  "Could not create a worktree": "Impossibile creare un albero di lavoro Git",
   "New worktree": "Nuovo worktree",
   " (optional)": " (opzionale)",
   " Sections: {list}": " Sezioni: {list}",

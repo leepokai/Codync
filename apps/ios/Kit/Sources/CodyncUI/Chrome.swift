@@ -80,7 +80,7 @@ public enum TitleLine {
 }
 
 /// Drawn as the system draws a title with a line under it.
-struct ListTitle: View {
+private struct ListTitle: View {
     let title: String
     let line: TitleLine
 

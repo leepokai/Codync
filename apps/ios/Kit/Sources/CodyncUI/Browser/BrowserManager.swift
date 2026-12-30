@@ -29,16 +29,12 @@ extension BotStore {
 }
 
 /// Only the selected conversation is inspected. Watching it requires a separate tap.
-public struct BrowserManager<AccountButton: View>: View {
+public struct BrowserManager: View {
     @Environment(AccountStore.self) private var accounts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var place: BotReference?
 
-    private let accountButton: AccountButton
-
-    public init(@ViewBuilder accountButton: () -> AccountButton) {
-        self.accountButton = accountButton()
-    }
+    public init() {}
 
     public var body: some View {
         VStack(spacing: 0) {
@@ -46,15 +42,9 @@ public struct BrowserManager<AccountButton: View>: View {
                store.shownConnection == .online, let row = store.openBrowser(place.botId) {
                 BrowserInspector(store: store, row: row) { self.place = nil }
                     .id(place).id(row.instance)
+                    .toolbarVisibility(.hidden, for: .navigationBar)
                     .transition(.move(edge: .trailing))
             } else {
-                ScreenHeader {
-                    accountButton
-                } title: {
-                    ListTitle(title: L10n.tr("Browser"), line: .words(accounts.connectionSummary(hidden: "")))
-                } trailing: {
-                    EmptyView()
-                }
                 ScrollView {
                     VStack(alignment: .leading, spacing: Space.s16) {
                         if accounts.computers.isEmpty { Text(L10n.tr("No computer yet")) }

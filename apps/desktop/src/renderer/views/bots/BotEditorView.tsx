@@ -341,6 +341,14 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
               onChange={(on) => set('reachableByAssistants', on)}
             />
           ) : null}
+          {draft.harnessMcp !== undefined ? (
+            <SwitchRow
+              title="Use the agent's MCP servers"
+              detail="Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available."
+              on={draft.harnessMcp}
+              onChange={(on) => set('harnessMcp', on)}
+            />
+          ) : null}
         </CardSection>
         {/* Beside Use the computer, the other computers it may work on; in the inspector the Computer tab has them.
             They change at once, on each computer, not with Save. */}

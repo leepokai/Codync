@@ -218,6 +218,10 @@ impl Engine {
     }
 
     fn settle(&mut self, call: WorkerCall) -> Result<()> {
+        if call.status == "superseded" {
+            HOST.with(|host| host.borrow_mut().spent += call.tokens);
+            return Ok(());
+        }
         let Some(Pending { pair, optional, .. }) = HOST.with(|host| host.borrow_mut().pending.remove(&call.index))
         else {
             if HOST.with(|host| host.borrow().cancelled.contains(&call.index)) {

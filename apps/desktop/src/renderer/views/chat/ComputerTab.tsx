@@ -120,6 +120,22 @@ function OwnBrowser({ bot }: { bot: Bot }) {
       </div>
       <Reveal show={bot.browser}>
         <BrowserLine bot={bot} browser={browser} opens className="computer-tab-browser-line" />
+        {browser.preferences && <>
+          <div className="details-switch">
+            <RowLabel grow label="Sign-in reminders" />
+            <HStack as="span" align="stretch" className="details-switch-control">
+              <Switch label="Sign-in reminders" on={!browser.preferences.mutedBots.includes(bot.id)} disabled={store.isOffline}
+                onChange={(reminders) => store.setBrowserPreference({ botId: bot.id, reminders })} />
+            </HStack>
+          </div>
+          <div className="details-switch">
+            <RowLabel grow label="Keep idle tabs for 30 minutes" detail="Applies to all bots on this computer. When off, idle tabs close after 10 minutes." />
+            <HStack as="span" align="stretch" className="details-switch-control">
+              <Switch label="Keep idle tabs for 30 minutes" on={browser.preferences.idleMinutes === 30} disabled={store.isOffline}
+                onChange={(on) => store.setBrowserPreference({ idleMinutes: on ? 30 : 10 })} />
+            </HStack>
+          </div>
+        </>}
       </Reveal>
     </div>
   )

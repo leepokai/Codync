@@ -32,6 +32,7 @@ spec.loader.exec_module(host_tests)
 TOOLS = pathlib.Path(__file__).resolve().parent
 host_tests.ROOT = TOOLS.parent
 git = host_tests.git
+shown = host_tests.shown
 
 REPO = "leepokai/Codync"
 CONTEXT = "walk on a Mac"
@@ -120,7 +121,7 @@ def main():
     if not own:
         print(f"mac-walk: pull request #{a.pr} changes no code only a Mac builds: nothing to walk")
         return
-    print(f"Pull request #{a.pr} changes code only a Mac builds: {host_tests.shown(own)}." + (f" {OUTSIDE}" if view["isCrossRepository"] else ""))
+    print(f"Pull request #{a.pr} changes code only a Mac builds: {shown(own)}." + (f" {OUTSIDE}" if view["isCrossRepository"] else ""))
     if not host_tests.MAC:
         if a.passed:
             sys.exit("mac-walk: only a Mac can walk it")
@@ -132,7 +133,7 @@ def main():
         print(steps(a.pr, own))
         return
     if left := host_tests.untested(head, "origin/dev"):
-        sys.exit(f"mac-walk: the tests of {host_tests.shown(left)} haven't passed here: {host_tests.ON_A_MAC}")
+        sys.exit(f"mac-walk: the tests of {shown(left)} haven't passed here: {host_tests.ON_A_MAC}")
     say(head, "success", a.passed)
     print(f"mac-walk: recorded on {head[:7]}; the merge gate asks again only when that code changes")
 

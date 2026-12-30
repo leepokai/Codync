@@ -719,7 +719,7 @@ def state(pr, expected, require_proven=False, require_score=False, final=False):
         out = out_of_credits(comments, threads, since, now, greptile_checks(view["statusCheckRollup"]))
         s["greptile"].update(out_of_credits=out, note=skip_note(out, head) if out else None)
     if s["mac"] and expected == head and head not in walked:
-        mac_walk.say(head, "pending", f"Waits for a Mac: {mac_walk.host_tests.shown(s['mac'])}")
+        mac_walk.say(head, "pending", f"Waits for a Mac: {mac_walk.shown(s['mac'])}")
     judge(s)
     if final and s["final_due"] and s["deferred"] and not s["labeled"]:
         start_final(pr)
@@ -880,7 +880,7 @@ def gate_line(s, code, details, rerun):
         if s["deferred"]:
             parts.append(f"deferred={quoted(','.join(s['deferred']))}")
         if s["mac"]:
-            parts.append(f"mac={quoted(mac_walk.host_tests.shown(s['mac']))}")
+            parts.append(f"mac={quoted(mac_walk.shown(s['mac']))}")
         if s.get("pictures"):
             parts.append(f"pictures=unexplained:{','.join(s['pictures'])}")
     parts.append(f"details={details}")

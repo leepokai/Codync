@@ -30,6 +30,13 @@ class GroupsAcrossTest {
         assertEquals("Asked once studio is back", odd.remoteMembers.single().line(same))
     }
 
+    @Test fun `a bot only just picked for a group says where it is, and one in it how it stands now`() {
+        val picked = groupCandidates(WireJson.parseToJsonElement("""{"bots":[{"id":"bo@studio","name":"Bo","computer":"studio","online":true}]}""")).single()
+        assertEquals("On studio", picked.standing(group.remoteMembers, same))
+        val asTheFormOpened = group.remoteMembers[1].copy(state = "asking")
+        assertEquals("Allow it on desk", asTheFormOpened.standing(group.remoteMembers, same))
+    }
+
     @Test fun `a bot elsewhere is mentioned by its address where another has its name`() {
         val rex = group.remoteMembers[1].face
         assertEquals("rex@desk", listOf(here, rex).mention(rex))

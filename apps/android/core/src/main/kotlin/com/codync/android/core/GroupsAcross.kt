@@ -51,6 +51,11 @@ import kotlinx.serialization.json.jsonObject
         "pending" -> "Allow it on {computer}"
         else -> "Asked once {computer} is back"
     }), "computer" to computer)
+
+    /** What its row says in a group's form: how it stands among [members], the group's as its computer has them now. One
+     *  only just picked, which nobody was asked about yet, says where it is. */
+    fun standing(members: List<RemoteBot>, tr: (String) -> String): String =
+        (members.firstOrNull { it.id == id } ?: copy(state = "allowed")).line(tr)
 }
 
 /** The bots in a `groupBots` answer. */

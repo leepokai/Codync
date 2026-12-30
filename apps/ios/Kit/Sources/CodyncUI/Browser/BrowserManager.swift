@@ -45,7 +45,8 @@ public struct BrowserManager: View {
     }
 
     private func section(_ store: BotStore) -> some View {
-        let browser = store.shownConnection == .online ? store.hello?.browser : nil
+        let online = store.shownConnection == .online
+        let browser = online ? store.hello?.browser : nil
         let rows = browser?.supported == true ? browser?.open : nil
         return CardSection(store.hostName, footer: rows == nil ? nil : browser?.stateLine) {
             if let rows {
@@ -58,24 +59,34 @@ public struct BrowserManager: View {
                 if rows.isEmpty { Text(L10n.tr("No open browsers")).foregroundStyle(Palette.secondary) }
                 ForEach(rows, id: \.botId) { row in
                     Button { open(BotReference(accountId: nil, computerId: store.computer.id, botId: row.botId)) } label: {
-                        HStack(spacing: Space.s12) {
-                            Image(systemName: "globe").font(.system(size: 17)).frame(width: 26)
-                            VStack(alignment: .leading, spacing: Space.s2) {
-                                Text(store.browserTitle(row.botId))
-                                Text(row.label).font(.footnote).foregroundStyle(row.needsYou ? Palette.attention : Palette.secondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.tertiary)
-                        }
-                        .foregroundStyle(Palette.text)
-                        .contentShape(Rectangle())
+                        BrowserRow(title: store.browserTitle(row.botId), browser: row)
                     }
                     .buttonStyle(.plain)
                 }
             } else {
-                Text(L10n.tr(store.shownConnection == .online ? "Unavailable" : "Offline")).foregroundStyle(Palette.secondary)
+                Text(L10n.tr(online ? "Unavailable" : "Offline")).foregroundStyle(Palette.secondary)
             }
         }
+    }
+}
+
+/// An open browser in its computer's card: whose it is, over the site it is on and who has it.
+private struct BrowserRow: View {
+    let title: String
+    let browser: BrowserState.Open
+
+    var body: some View {
+        HStack(spacing: Space.s12) {
+            Image(systemName: "globe").font(.system(size: 17)).frame(width: 26)
+            VStack(alignment: .leading, spacing: Space.s2) {
+                Text(title)
+                Text(browser.label).font(.footnote).foregroundStyle(browser.needsYou ? Palette.attention : Palette.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.tertiary)
+        }
+        .foregroundStyle(Palette.text)
+        .contentShape(Rectangle())
     }
 }
 

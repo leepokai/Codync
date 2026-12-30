@@ -58,7 +58,7 @@ The machines that share a run each build for themselves from the `host-test` cac
 - **The sandbox under bubblewrap, and the real browser**, also when the change is in `crates/sandbox/` or `crates/browser/`: a push tests the sandbox under Landlock only, and the tests that need the real browser pass without running.
 - **A file outside `host/` that host tests read** (the ones `paths:` in `host.yml` names: shared fixtures, the interface catalogs, `apps/project.yml`): the pick looks only under `host/`, so it starts no test.
 
-**By hand, on a pushed branch**: `gh api -X POST repos/leepokai/Codync/actions/workflows/host.yml/dispatches -f ref=<branch> -f 'inputs[since]=<full sha>'` runs the pick for what came after that commit; without `since`, the whole suite. It publishes nothing, and a newer one on the branch takes its place.
+**By hand, on a pushed branch**: `node tools/cloud-tests.mjs --rust` ([in the cloud](in-the-cloud.md)) runs the pick for what the branch changed since it left `dev`, and waits for the result. For what came after another commit: `gh api -X POST repos/leepokai/Codync/actions/workflows/host.yml/dispatches -f ref=<branch> -f 'inputs[since]=<full sha>'`; without `since`, the whole suite. It publishes nothing, and a newer one on the branch takes its place.
 
 **Decision (2026-12-30, the maintainer): the cloud runs the host's tests, on each push those of what changed and at the final gate the whole suite, split over four machines.** It replaces the decision of 2026-12-20, by which a round's tests ran only on the writer's computer.
 

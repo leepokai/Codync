@@ -204,8 +204,11 @@ pub(super) fn project<'a>(cfg: &'a BotConfig, file: &str) -> Result<&'a str> {
         cfg.projects
             .iter()
             .find(|folder| {
-                dunce::canonicalize(folder)
-                    .is_ok_and(|root| file.parent() == Some(root.join(".codync/workflows").as_path()))
+                dunce::canonicalize(folder).is_ok_and(|root| {
+                    [".codync/workflows", ".claude/workflows"]
+                        .iter()
+                        .any(|d| file.parent() == Some(root.join(d).as_path()))
+                })
             })
             .map(String::as_str)
     } else {

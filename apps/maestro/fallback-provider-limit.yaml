@@ -1,0 +1,42 @@
+# A bot on OpenCode whose model's provider is out of quota (#1690): its chat says it moved on for a usage limit, past a
+# second OpenCode as used up as the first, and its settings say that OpenCode reached its limit and when each of the two
+# resets. The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot there:
+#   node tools/maestro-run.mjs --flows fallback-provider-limit.yaml
+# maestro-run: -e FIXTURE_AGENT="$PWD/host/tests/fixtures/relay_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - fallbacks
+onFlowComplete:
+  - runScript:
+      file: fallback-provider-limit.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: fallback-provider-limit.js
+- runFlow: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
+# Each by itself: Android gives the line's agents and its reason as texts of their own.
+- extendedWaitUntil:
+    visible: ".*Usage limit.*"
+    timeout: 10000
+- assertVisible: ".*Codex.*"
+- takeScreenshot: fallback-provider-limit
+- tapOn: "${output.bot.name}, view details"
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Using Codex: OpenCode reached its usage limit, resets .*"
+    timeout: 10000
+- takeScreenshot: fallback-provider-limit-settings
+# The fallbacks, down to the last: the second OpenCode rests like the bot's own.
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "Codex.*"
+      LAST: "Codex.*"
+- runFlow:
+    when:
+      platform: iOS # Android gives a row's state to TalkBack alone, which Maestro doesn't read.
+    commands:
+      - assertVisible: "Usage resets .*"
+- takeScreenshot: fallback-provider-limit-rows

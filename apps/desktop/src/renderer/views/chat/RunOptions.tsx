@@ -163,7 +163,8 @@ function restNote(resting: Resting[], login: Login, now: number, tr: (text: stri
   const rest = seatRest(resting, login, now)
   if (!rest) return null
   const text = fill(tr(rest.key), rest.values)
-  return rest.model ? `${rest.model} · ${text}` : text
+  const model = rest.model === 'default' ? tr('Default') : rest.model
+  return model ? `${model} · ${text}` : text
 }
 
 /** The panel's status row on a fallback: the head as the rail draws a seat (its agent's icon, its login profile's

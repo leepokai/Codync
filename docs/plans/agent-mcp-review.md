@@ -15,18 +15,19 @@ whether a fallback might still load them. Each bot keeps its own selection of Co
 
 - 2026-12-30: Give each bot its own preference and keep existing behavior by default. Why: one bot may need an account that another should leave alone.
 - 2026-12-30: Apply only the agent's supported launch options. Why: editing shared files would change unrelated bots and sessions.
+- 2026-12-30: Keep one switch next to Connectors and skills. Why: agents cannot consistently control individual sources.
+- 2026-12-30: Show the selected agent's limits only when off and refresh the hint when the agent changes. Why: a fallback can load tools the previous agent skipped.
 
 ## Parts
 
 | Part | State | Pull request |
 |---|---|---|
 | Save a preference, apply it on launch and show a switch on all four clients | built | #1835 |
-| Confirm the control and how to explain partial support on agent changes | open | |
+| Show the agent’s limits when the switch is off | open | |
 
 ## Open decisions
 
-- Keep one switch beside Connectors and skills, or show separate controls? Recommended: keep one because most agents do not offer independent controls for every source.
-- Should the form name the active agent's limits? Recommended: add one sentence under the switch when off because a fallback can restore tools the previous agent skipped.
+None.
 
 ## Not doing
 
@@ -34,7 +35,7 @@ whether a fallback might still load them. Each bot keeps its own selection of Co
 - A live tool list needs evidence from the running session. The configuration inventory cannot supply that evidence.
 - The preference cannot guarantee account isolation or predict a token saving.
 
-## Try the proposed explanation
+## Try the explanation
 
 The switch in [the current implementation](../features/marketplace/agent-mcp.md) has a general hint. The
 interactive design adds an example of the next turn and a simulated fallback. Neither is a new product control.
@@ -47,7 +48,7 @@ interactive design adds an example of the next turn and a simulated fallback. Ne
 3. Restore the preference. Show that the agent uses its normal settings, without claiming that a server
    started successfully.
 
-## Implementation and acceptance if approved
+## Implementation and acceptance
 
 Have the host describe support for the active agent using the [agent matrix](../features/codync-agent.md#the-agents-own-mcp-servers).
 Clients render the explanation beside the same switch. An older host without support information keeps

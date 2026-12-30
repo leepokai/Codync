@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { clockTime } from './clock-time.ts'
-import { addChoices, chatFallback, chatRun, dreamLogin, familyName, fallbackPhrase, fallbackShort, firstLogin, freeLogins, mixesAgents, modelFallbackPhrase, plainLogin, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, sameStep, seatRest, stepBannerPhrase, freeStep, type Login, stepLogins, stepOn, threadsOptions, withThreadSettings, withBackend, withThreadBackend } from './fallbacks.ts'
+import { addChoices, chatFallback, chatRun, dreamLogin, fallbackPhrase, fallbackShort, firstLogin, freeLogins, mixesAgents, modelFallbackPhrase, plainLogin, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, sameStep, seatRest, stepBannerPhrase, freeStep, type Login, stepLogins, stepOn, threadsOptions, withThreadSettings, withBackend, withThreadBackend } from './fallbacks.ts'
 import { fill } from './fill.ts'
 import { draftOf, normalizeBot, type Backend, type Bot } from './models.ts'
 import type { AgentModels } from './agent-models.ts'
@@ -312,7 +312,12 @@ test("a model's own rest leaves its login free, and the seat says when that mode
   assert.equal(seatRest([{ ...whole, reason: 'signedOut' }], login, now)?.key, 'Resting until {time}')
   assert.equal(seatRest([fable], { backend: 'claude', loginProfile: 'w' }, now), null, "another login's")
   assert.equal(seatRest([fable], login, at3 + 1), null, 'once it reset')
-  assert.equal(familyName('opus'), 'Opus')
+})
+
+test("a seat names a resting model by Claude Code's family, or by any other agent's id as it is written", () => {
+  const said = (agent: string, model: string) => seatRest([{ agent, until: at3, reason: 'usageLimit', model }], { backend: agent }, now)?.model
+  assert.equal(said('claude', 'opus'), 'Opus')
+  assert.equal(said('opencode', 'gateway/glm'), 'gateway/glm')
 })
 
 test('a resend notice says when it goes out, then that it went or was cancelled; a model fallback names both models', () => {

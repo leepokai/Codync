@@ -32,18 +32,19 @@ const restsModel = (rest: Resting, model?: string | null) => {
 }
 
 /** What a seat of the model panel says while its login rests: when its usage resets (or its rest ends), or, while only
- *  some of its models rest, when the first of them resets (`model` its name: "Fable · Resets 3:00 PM"). Null while
- *  nothing of it rests. */
+ *  some of its models rest, when the first of them resets (`model` its name, `modelName`: "Fable · Resets 3:00 PM").
+ *  Null while nothing of it rests. */
 export function seatRest(resting: Resting[], login: Login, now: number): (FallbackPhrase & { model?: string }) | null {
   const rests = resting.filter((r) => sameLogin({ backend: r.agent, loginProfile: r.loginProfile }, login) && r.until > now)
   const whole = rests.find((r) => !r.model)
   if (whole) return { key: whole.reason === 'usageLimit' ? 'Resets {time}' : 'Resting until {time}', values: { time: clockTime(whole.until, now) } }
   const first = rests.reduce<Resting | undefined>((a, r) => (a && a.until <= r.until ? a : r), undefined)
-  return first?.model ? { key: 'Resets {time}', values: { time: clockTime(first.until, now) }, model: familyName(first.model) } : null
+  return first?.model ? { key: 'Resets {time}', values: { time: clockTime(first.until, now) }, model: modelName(first.agent, first.model) } : null
 }
 
-/** A model family as the user reads it: "fable" → "Fable". */
-export const familyName = (family: string) => family.charAt(0).toUpperCase() + family.slice(1)
+/** A resting model as the user reads it: Claude Code's by its family ("fable" → "Fable"), any other agent's by its id, as
+ *  its provider writes it (`default`: the agent's own, for the view to translate). */
+const modelName = (agent: string, model: string) => (agent === 'claude' ? model.charAt(0).toUpperCase() + model.slice(1) : model)
 
 /** The logins of agent `backend` a step can run on: its login profiles that are signed in and, first as `null`, the
  *  computer's own while it's there (`hasDefaultLogin`). Empty: nothing to run the agent on, so no picker lists it. */

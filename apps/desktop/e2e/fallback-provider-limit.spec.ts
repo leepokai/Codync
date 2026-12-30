@@ -145,6 +145,8 @@ test('a used-up model that answers again, or is picked in the message box, is pa
     await limit()
     await open('Picks the model e2e')
     await page.locator('.composer-dock .thread-option[title="Model"]').click()
+    // Its login's seat names a model that rests there by its id, as the provider writes it (the first test's may too).
+    await expect(picker.locator('.model-picker-agent.resting[title^="OpenCode"]')).toHaveAttribute('title', /· gateway\/[a-z]+-\d+ · Resets /)
     await picker.getByRole('combobox', { name: 'Search models' }).fill(model)
     await picker.getByRole('option', { name: model }).click()
     await page.keyboard.press('Escape')

@@ -110,8 +110,13 @@ fun fallbackShort(on: Login, head: Login, headModel: String?, rest: HeadRest?, b
     }
 }
 
-/** A model family as a sentence names it: "fable" → "Fable". */
-fun modelFamilyName(family: String): String = family.replaceFirstChar { it.uppercase() }
+/** The model resting alone, as a sentence names it: Claude Code's by its family ("fable" → "Fable"), any other agent's by
+ *  its id, as its provider writes it, and the agent's own as [default]; null when the whole login rests. */
+fun Resting.modelName(default: String): String? = when {
+    model == "default" -> default
+    agent == "claude" -> model?.replaceFirstChar { it.uppercase() }
+    else -> model
+}
 
 /**
  * A sentence before it's translated: the phrase, and the names to put in once it's read in the app's language.

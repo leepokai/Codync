@@ -62,6 +62,14 @@ class FallbacksTest {
         assertNull(bot.seatRest(Login("claude"), now = 2500))
     }
 
+    @Test fun `a resting model is named by its family on Claude Code, and by its id as it is written on any other agent`() {
+        fun named(agent: String, model: String?) = Resting(agent = agent, until = 2000, reason = "usageLimit", model = model).modelName(default = "Default")
+        assertEquals("Fable", named("claude", "fable"))
+        assertEquals("gateway/glm", named("opencode", "gateway/glm"))
+        assertEquals("Default", named("kimi", "default"))
+        assertNull("the whole login rests", named("codex", null))
+    }
+
     @Test fun `a model menu on a fallback says why, until when, and once its own login is back`() {
         val clock = { _: Long -> "3:00 PM" }
         fun line(rest: HeadRest?, back: Boolean = false) = fallbackStatusPhrase("Codex", "Claude Code", rest, back, clock).let { fill(it.key, it.values) }

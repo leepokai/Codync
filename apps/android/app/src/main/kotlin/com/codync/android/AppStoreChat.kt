@@ -276,12 +276,19 @@ private suspend fun AppStore.fetchHistoryPage(id: String, before: Long): Boolean
     return entries.isNotEmpty()
 }
 
-/** Reads the newest messages of the group [id], which another computer has: this phone keeps none on disk, and more may have
- *  been said there than the catch-up holds. */
-internal fun AppStore.readGroup(id: String) = action("group:$id") {
+/** Reads the newest messages of the group [id], which another computer has, as [owner] says it stands: this phone keeps none
+ *  on disk, and more may have been said there than the catch-up holds. While that one can't be read, what waits for it, or
+ *  what it refused, is all there is. */
+internal fun AppStore.readGroup(id: String, owner: GroupOwner) = action("group:$id:${owner.reach}") {
     val mirror = requireNotNull(database)
     val asked = withContext(Dispatchers.IO) { mirror.revision() }
     val page = entriesOf(hostCall("history", buildJsonObject { put("botId", id); put("beforeSeq", Long.MAX_VALUE); put("limit", MirrorDatabase.HISTORY_PAGE) }))
+    // It stands otherwise by now: it is read again for that.
+    if (state.value.bots.firstOrNull { it.id == id }?.ownedBy?.reach != owner.reach) return@action
+    if (!owner.isHere) {
+        withContext(Dispatchers.IO) { mirror.receive(page) }
+        return@action refresh()
+    }
     withContext(Dispatchers.IO) { mirror.replaceGroup(id, page, since = asked) }
     mutableState.update { it.copy(historyEnd = if (page.size < MirrorDatabase.HISTORY_PAGE) it.historyEnd + (id to HistoryEnd.Complete) else it.historyEnd - id) }
     refresh()

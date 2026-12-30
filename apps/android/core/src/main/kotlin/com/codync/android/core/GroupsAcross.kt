@@ -17,6 +17,8 @@ import kotlinx.serialization.json.jsonObject
     val group: String = "",
 ) {
     val isHere: Boolean get() = reach == "here"
+    /** Not known yet: any other word than those three reads as this one. */
+    val isConnecting: Boolean get() = reach !in setOf("here", "away", "refused")
 
     /** Why the group can't be read now; null while it can. */
     fun unreadable(tr: (String) -> String): String? = when (reach) {

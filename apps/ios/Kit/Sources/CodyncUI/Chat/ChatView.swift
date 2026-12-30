@@ -169,7 +169,7 @@ public struct ChatView: View {
     var conversation: some View {
         chrome(chat)
             .readingConversation(botId)
-            .task(id: model.needsRead(botId)) { await model.readGroup(botId) }
+            .task(id: model.reachToRead(botId)) { await model.readGroup(botId) }
             .onChange(of: model.detailsRequest?.botId, initial: true) { _, _ in
                 if let tab = model.takeDetailsRequest(for: botId) { details = DetailsRequest(tab: tab) }
             }

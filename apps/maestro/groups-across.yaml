@@ -98,6 +98,17 @@ tags:
     visible: "Waits for laptop"
     timeout: 20000
 - takeScreenshot: groups-across-away
+
+# The phone saves nothing of that group, and shows what waits again when it is opened anew.
+- runFlow: subflows/bot-list.yaml
+- extendedWaitUntil:
+    visible: "(?s)Team ${RUN}.*"
+    timeout: 60000
+- tapOn: "(?s)Team ${RUN}.*"
+- extendedWaitUntil:
+    visible: "Waits for laptop"
+    timeout: 20000
+- takeScreenshot: groups-across-away-reopened
 - runScript:
     file: groups-across.js
     env:

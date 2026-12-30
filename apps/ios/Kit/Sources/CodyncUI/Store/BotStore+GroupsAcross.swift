@@ -18,18 +18,22 @@ extension BotStore {
     /// The groups other computers have, by their ids here.
     var groupsElsewhere: Set<String> { Set(bots.values.filter { $0.ownedBy != nil }.map(\.id)) }
 
-    /// Whether the newest messages of the group `botId`, which another computer has, are to be read now (`readGroup`).
-    func needsRead(_ botId: String) -> Bool {
-        streamCaughtUp && groupsToRead.contains(botId) && bot(botId)?.ownedBy?.reach == .here
+    /// How the group `botId`, which another computer has, stands, where its newest messages are to be read for that now
+    /// (`readGroup`).
+    func reachToRead(_ botId: String) -> GroupOwner.Reach? {
+        guard streamCaughtUp, groupsToRead.contains(botId), let reach = bot(botId)?.ownedBy?.reach, reach != .connecting else { return nil }
+        return reach
     }
 
-    /// Reads them: after each catch-up, and once that computer is back. One that failed waits for the next of those.
+    /// Reads them: after each catch-up, and once that computer is back. One that failed waits for the next of those. While
+    /// it can't be read, what waits for it, or what it refused, is all there is, and the rest is read once it is back.
     func readGroup(_ botId: String) async {
-        guard needsRead(botId), let client else { return }
+        guard let reach = reachToRead(botId), let client else { return }
         let asked = rev
         do {
             let page = try await client.history(botId: botId, beforeSeq: .max, limit: 100)
-            guard !Task.isCancelled, !retired else { return }
+            guard !Task.isCancelled, !retired, reach == bot(botId)?.ownedBy?.reach else { return }
+            guard reach == .here else { return upsert(page, of: botId) }
             groupsToRead.remove(botId)
             // Taken in while it was asked, or not there yet.
             entries[botId]?.removeAll { !($0.rev > asked || $0.id.hasPrefix("local-") || $0.isUndelivered) }

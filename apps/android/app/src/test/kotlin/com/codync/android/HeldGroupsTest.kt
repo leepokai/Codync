@@ -17,7 +17,8 @@ class HeldGroupsTest {
     private fun entry(id: String, seq: Long, rev: Long, text: String = id, vararg data: Pair<String, String>) = Entry(id, seq, "g", rev = rev, kind = "user",
         data = JsonObject((mapOf("text" to text) + data).mapValues { JsonPrimitive(it.value) }))
     private val held = HeldGroups()
-    private fun texts() = held.entries().sortedBy(Entry::seq).map { it.text }
+    private val open = Residency(setOf("g"))
+    private fun texts(residency: Residency = open) = held.entries(residency).sortedBy(Entry::seq).map { it.text }
 
     @Test fun `what is stored of another computer's group says nothing said there, and the list still shows it`() {
         val stored = held.keep(group)
@@ -43,6 +44,32 @@ class HeldGroupsTest {
         assertFalse(held.hasOlder("g", 50))
         held.write(entry("old", 2, rev = 0), live = false)
         assertTrue(held.hasOlder("g", 50))
+    }
+
+    @Test fun `a group nobody opens holds a preview, however much is said there`() {
+        held.keep(group)
+        held.finish("g")
+        for (n in 1L..500) {
+            held.write(entry("m$n", n, rev = 5 + n), live = true)
+            held.entries(Residency(emptySet()))
+        }
+        assertEquals((471L..500).map { "m$it" }, texts())
+        assertFalse("what went is asked of its computer again", held.isComplete("g") || held.hasOlder("g", 471))
+        held.write(entry("long", 501, rev = 506, text = "x".repeat(200_000)), live = true)
+        assertEquals("its newest always", 1, texts(Residency(emptySet())).size)
+    }
+
+    @Test fun `an open group holds its window, and the page asked for before the window grows over it`() {
+        held.keep(group)
+        for (n in 401L..900) held.write(entry("m$n", n, rev = 5 + n), live = true)
+        assertEquals("m601", texts().first())
+        assertTrue(held.hasOlder("g", 601))
+        val wider = Residency(setOf("g"), windows = mapOf("g" to open.widened("g")))
+        assertEquals("m401", texts(wider).first())
+        for (n in 301L..400) held.write(entry("m$n", n, rev = 0), live = false)
+        assertEquals("a message that comes meanwhile", "m401", texts(wider).first())
+        assertEquals("m301", texts(wider.copy(windows = mapOf("g" to wider.widened("g")))).first())
+        assertEquals("the chat was left", 30, texts(Residency(emptySet())).size)
     }
 
     @Test fun `two computers that show one group list it once, as the one that has it does`() {

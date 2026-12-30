@@ -30,10 +30,10 @@ public struct RosterSectionOrder: Codable, Sendable {
 }
 
 public extension AccountStore {
-    /// `computer`'s bots in the order the Bots tab has them (`RosterSection.onScreen`), the ones named like `query` when
-    /// there is one.
-    func onScreen(_ computer: ComputerID, order: RosterSectionOrder, matching query: String = "") -> [RosterItem] {
-        RosterSection.onScreen(roster.filter { $0.ref.computerId == computer }, order: order.saved(on: computer), matching: query) { $0.bot }
+    /// `computer`'s bots in the order the Bots tab, which lists the computers in `shown`, has them
+    /// (`RosterSection.onScreen`), the ones named like `query` when there is one.
+    func onScreen(_ computer: ComputerID, of shown: Set<ComputerID>, order: RosterSectionOrder, matching query: String = "") -> [RosterItem] {
+        RosterSection.onScreen(roster(of: shown).filter { $0.ref.computerId == computer }, order: order.saved(on: computer), matching: query) { $0.bot }
     }
 
     /// Every bot on the computers the Bots tab shows (`hidden`: the ones left out), in its order, folded computers and
@@ -47,7 +47,7 @@ public extension AccountStore {
         let bots = if let merged, computers.count > 1 {
             RosterSection.onScreen(mergedRoster(Set(shown), stored: merged), order: sectionOrder.saved(on: MergedRoster.scope)) { $0.bot }
         } else {
-            computers.flatMap { onScreen($0.id, order: sectionOrder) }
+            computers.flatMap { onScreen($0.id, of: Set(shown), order: sectionOrder) }
         }
         return (bots + boxes).map { item in
             // Older threads (`olderThreads`) join their bot's work as ended ones.

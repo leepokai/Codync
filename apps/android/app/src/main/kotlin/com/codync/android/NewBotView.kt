@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.BotDraft
 import com.codync.android.core.GroupDraft
+import com.codync.android.core.RemoteBot
 import com.codync.android.core.LinkState
 import com.codync.android.design.*
 
@@ -62,14 +63,24 @@ import com.codync.android.design.*
     var members by remember { mutableStateOf(emptyList<String>()) }
     val dismiss = LocalDismissModal.current
     val bots = roster(state.bots).filter { it.kind != "group" }
-    val picked = members.mapNotNull { id -> bots.firstOrNull { it.id == id } }
+    val offered = rememberGroupCandidates(state, store)
+    var remote by remember { mutableStateOf(emptyList<RemoteBot>()) }
+    val here = members.mapNotNull { id -> bots.firstOrNull { it.id == id } }
+    val picked = here + remote.map(RemoteBot::face)
     CreateLayout(state, "New group chat", name, { name = it }, picked.joinToString(", ") { it.name }.ifEmpty { "Name your group" }, picked.isNotEmpty(),
-        { store.saveGroup(GroupDraft(name = name, members = picked.map(Bot::id))) { dismiss() } },
+        { store.saveGroup(GroupDraft(name = name, members = here.map(Bot::id), remote = remote.ifEmpty { null })) { dismiss() } },
         { GroupAvatar(picked.map { AvatarFace(it.avatarShape, it.avatarColor, it.status) }, 96.dp) }) {
-        if (bots.isEmpty()) Text(tr("No bots yet. Create a bot first."), style = Type.subheadline, color = Palette.secondary)
+        if (bots.isEmpty() && offered.isEmpty()) Text(tr("No bots yet. Create a bot first."), style = Type.subheadline, color = Palette.secondary)
         else ChoiceGrid(8.dp) {
             for (bot in bots) MemberTile(bot, state.bots, bot.id in members) { members = if (bot.id in members) members - bot.id else members + bot.id }
         }
+        for ((computer, others) in offered.groupBy(RemoteBot::computer)) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
+            CandidatesHeading(computer, others)
+            ChoiceGrid(8.dp) {
+                for (bot in others) MemberTile(bot.face, state.bots, bot in remote) { remote = if (bot in remote) remote - bot else remote + bot }
+            }
+        }
+        if (offered.isNotEmpty()) Text(tr("A bot on another computer takes part once you allow it there."), style = Type.caption, color = Palette.tertiary)
         Text(tr("The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up."), style = Type.caption, color = Palette.tertiary)
     }
 }

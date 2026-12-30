@@ -199,18 +199,31 @@ pub fn launch_env(
     Ok((env, grants))
 }
 
-/// `error`, which `bot`'s agent answered a prompt on `model` with, as its chat says it: a provider's refusal names the
+/// The `result` of a prompt to `bot`'s agent on `model`, an error as its chat says it: a provider's refusal names the
 /// provider, and the variables its settings read that [`launch_env`] doesn't set (`acp::provider_auth`).
-pub(crate) fn prompt_error(store: &Store, bot: &BotConfig, error: anyhow::Error, model: Option<&str>) -> anyhow::Error {
-    acp::provider_auth::prompt_error(error, &bot.backend, model, |provider| {
-        match launch_env(store, &bot.backend, bot.login_profile.as_deref()) {
-            Ok((env, _grants)) => acp::provider_auth::unset_variables(provider, &env, Path::new(&bot.cwd)),
-            Err(e) => {
-                tracing::info!(error = format!("{e:#}"), "can't tell which variables the refused provider lacks");
-                Vec::new()
+pub(crate) async fn prompt_result<T>(
+    hub: &Arc<Hub>,
+    bot: &BotConfig,
+    result: Result<T>,
+    model: Option<&str>,
+) -> Result<T> {
+    let error = match result {
+        Err(e) if acp::provider_auth::on_a_providers_account(&bot.backend, model) => e,
+        result => return result,
+    };
+    let (hub, bot, model) = (hub.clone(), bot.clone(), model.map(str::to_owned));
+    let named = move || {
+        acp::provider_auth::prompt_error(error, &bot.backend, model.as_deref(), |provider| {
+            match launch_env(&hub.store, &bot.backend, bot.login_profile.as_deref()) {
+                Ok((env, _grants)) => acp::provider_auth::unset_variables(provider, &env, Path::new(&bot.cwd)),
+                Err(e) => {
+                    tracing::info!(error = format!("{e:#}"), "can't tell which variables the refused provider lacks");
+                    Vec::new()
+                }
             }
-        }
-    })
+        })
+    };
+    Err(tokio::task::spawn_blocking(named).await?)
 }
 
 /// Whether [`launch_env`] reads the vault, which has to be open then: keys are saved for the agent, or it runs on

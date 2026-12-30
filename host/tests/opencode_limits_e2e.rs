@@ -60,6 +60,17 @@ fn fails(host: &Host, bot: &str, name: &str, kind: &str, status: u16) {
         .expect("write the test file");
 }
 
+/// Every prompt to `name`'s fixture in `bot`'s folder fails with the JSON-RPC `error`.
+fn fails_with(host: &Host, bot: &str, name: &str, error: &Value) {
+    std::fs::write(host.workspace(bot).join(format!("{name}.error.json")), error.to_string())
+        .expect("write the test file");
+}
+
+/// What `OpenCode` answers when a provider refuses the key it got, or that it got none.
+fn refused() -> Value {
+    json!({"code": -32000, "message": "Authentication required: provider authentication required"})
+}
+
 async fn resting(host: &Host, bot: &str) -> Vec<Value> {
     common::bot(&host.snapshot().await, bot)["resting"].as_array().expect("resting is a list").clone()
 }
@@ -203,10 +214,8 @@ async fn a_model_its_provider_lacks_moves_the_bot_on_and_rests_nothing() {
 async fn a_refusal_names_the_variable_its_login_lacks() {
     let host = opencode_host().await;
     let bot = create(&host, "gateway/glm", json!([])).await;
-    let refused = json!({"code": -32000, "message": "Authentication required: provider authentication required"});
     for name in ["own", "second"] {
-        std::fs::write(host.workspace(&bot).join(format!("{name}.error.json")), refused.to_string())
-            .expect("write the test file");
+        fails_with(&host, &bot, name, &refused());
     }
     let unset = failure(&host, &bot, "Hello").await;
     assert!(unset.contains("The request to the provider gateway failed.") && unset.contains(" LOGIN,"), "{unset}");
@@ -228,8 +237,7 @@ async fn claude_code_signed_out_inside_opencode_says_so_and_moves_the_bot_on() {
     let signed_out =
         json!({"code": -32603, "message": words, "data": {"service": "session", "errorName": "provider.unknown"}});
     for bot in [&alone, &with_next] {
-        std::fs::write(host.workspace(bot).join("own.error.json"), signed_out.to_string())
-            .expect("write the test file");
+        fails_with(&host, bot, "own", &signed_out);
     }
     let failure = failure(&host, &alone, "Hello").await;
     assert!(failure.contains("Claude Code is not logged in. Run `claude auth login`"), "{failure}");
@@ -243,8 +251,7 @@ async fn a_refusal_names_the_bots_provider_whatever_model_its_session_opened_on(
     let host = opencode_host().await;
     let bot = create(&host, "gateway/glm", json!([])).await;
     std::fs::write(host.workspace(&bot).join("own.models"), "other/mini gateway/glm").expect("write the test file");
-    let refused = json!({"code": -32000, "message": "Authentication required: provider authentication required"});
-    std::fs::write(host.workspace(&bot).join("own.error.json"), refused.to_string()).expect("write the test file");
+    fails_with(&host, &bot, "own", &refused());
     let failure = failure(&host, &bot, "Hello").await;
     assert!(failure.contains("The request to the provider gateway failed."), "{failure}");
 }

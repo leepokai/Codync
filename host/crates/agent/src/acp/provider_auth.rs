@@ -44,8 +44,8 @@ pub fn unset_variables(provider: &str, env: &[(String, String)], cwd: &Path) -> 
             let listed: Vec<&str> =
                 settings["env"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
             // The key is in whichever of its `env` list is set.
-            if let Some(first) = listed.first().filter(|_| listed.iter().all(is_unset)) {
-                unset.insert((*first).to_owned());
+            if listed.iter().all(is_unset) {
+                unset.extend(listed.first().map(|&name| name.to_owned()));
             }
         }
     }
@@ -64,7 +64,7 @@ pub fn prompt_error(
 ) -> anyhow::Error {
     let Some(failure) = error.downcast_ref::<RpcError>() else { return error };
     let refused = failure.kind.is_none() && failure.code == AUTH_REQUIRED;
-    let says_why = failure.kind.is_none() && !refused && says_auth(&failure.message);
+    let says_why = failure.kind.is_none() && says_auth(&failure.message);
     if !(refused || says_why || never_asked(failure)) || !on_a_providers_account(backend, model) {
         return error;
     }

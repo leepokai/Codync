@@ -281,8 +281,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         while let Ok(inc) = conn.rx.try_recv() {
             collect(Some(inc), &cfg.backend, adapter_name.as_deref(), &mut out, &mut pending_limit);
         }
-        reply(answer, out, pending_limit)
-            .map_err(|e| crate::agent::auth::prompt_error(&hub.store, cfg, e, on.as_deref()))
+        crate::agent::auth::prompt_result(hub, cfg, reply(answer, out, pending_limit), on.as_deref()).await
     };
     // The ceiling first: once a stricter one came, the agent is given nothing more.
     let result = tokio::select! {

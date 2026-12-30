@@ -16,6 +16,11 @@ onFlowComplete:
 - runScript: computer-tab.js
 - runFlow:
     file: subflows/bot-list.yaml
+- tapOn: "Browser"
+- assertVisible: "Switch account.*"
+- assertVisible: ".*[0-9]+ connected.*"
+- takeScreenshot: ${maestro.platform}-browser-header
+- tapOn: "Bots"
 - longPressOn: ${output.bot.name}
 - tapOn: "Edit profile"
 # Near the end of a long page.

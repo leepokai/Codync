@@ -27,6 +27,8 @@ pub enum Event {
     RelayConnectionDead,
     /// The relay closed a device's link for sending more than it allows in 10 s (`relay`).
     RelayLinkRateLimited,
+    /// A webhook snapshot could not be read. Count the first deferral until sync succeeds.
+    RelayHookSyncDeferred,
     /// `host.log` passed its 10 MB while the host ran and moved to `host.log.1` (`logging::rotate_loop`).
     HostLogRotated,
     /// The host answered its own probe over 5 s late, once per run: it can't keep up with its bots
@@ -972,6 +974,7 @@ impl Event {
             Self::HostRestartedStuck => "host_restarted_stuck",
             Self::RelayConnectionDead => "relay_connection_dead",
             Self::RelayLinkRateLimited => "relay_link_rate_limited",
+            Self::RelayHookSyncDeferred => "relay_hook_sync_deferred",
             Self::HostLogRotated => "host_log_rotated",
             Self::HostFellBehind => "host_fell_behind",
             Self::DatabaseUpgraded => "database_upgraded",

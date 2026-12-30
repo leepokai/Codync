@@ -189,9 +189,10 @@ test('an unrestricted bot saves and runs its workflow with notices in its chat',
     await api(page, 'send', { botId, text: 'Save and run the report.' })
     await expect.poll(async () => (await api<{ bot: { status: string } }>(page, 'updateBot', { id: botId })).bot.status).toBe('working')
     const { workflow } = await api<{ workflow: Workflow }>(page, 'workflowCall', {
-      botId, name: 'save_workflow', arguments: { title: name, script: scriptOf(name, 'return args.input;') },
+      botId, name: 'save_workflow', arguments: { title: name, script: scriptOf(name, 'return args.input;'), triggers: [trigger('webhook')] },
     })
     await api(page, 'workflowCall', { botId, name: 'run_workflow', arguments: { id: workflow.id } })
+    await expect(page.locator('.chat-notice', { hasText: `Save workflow: ${name}` })).toContainText('Triggers: Webhook')
     for (const action of ['Save', 'Run']) {
       await expect(page.locator('.chat-notice', { hasText: `${action} workflow: ${name}` })).toContainText('Approved')
     }

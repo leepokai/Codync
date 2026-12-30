@@ -450,7 +450,7 @@ impl Actor {
     /// Has the agent end the running turn: its open cards go, its process too when it doesn't end in time.
     pub(super) async fn wind_down(&mut self) {
         self.keep_row().await;
-        self.cancel_deadline.get_or_insert_with(|| Instant::now() + CANCEL_GRACE);
+        let deadline = *self.cancel_deadline.get_or_insert_with(|| Instant::now() + CANCEL_GRACE);
         self.files.cancel();
         let ids: Vec<String> = self.perms.keys().cloned().collect();
         for id in ids {
@@ -475,9 +475,7 @@ impl Actor {
                 self.kill_agent().await;
             }
         }
-        // Between two turns of the agent's own none runs whose end would come.
-        self.end_rested_turn();
-        self.stop_unanswered().await;
+        self.stop_unanswered(deadline).await;
     }
 
     /// A new agent, model, command, folder or memory: the agent starts again with a fresh context.

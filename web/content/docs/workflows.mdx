@@ -71,7 +71,7 @@ On the desktop, a chat sits beside the canvas (the button at the top right of th
 
 ### From a bot's chat
 
-You can also ask any bot in its own chat to make a workflow or run one. If you set the bot to skip approvals, it can create, save and run its own workflows without waiting for you. You’ll see a notice in the chat. This includes saving a schedule or a webhook that can start the workflow later.
+You can also ask any bot in its own chat to make a workflow or run one. If you set the bot to skip approvals, it can create, save and run its own workflows without waiting for you. The chat notice lists any triggers the bot sets, including when a schedule runs or whether a webhook can start the workflow.
 
 Other modes, network restrictions and the chat beside the canvas still require approval. A step that asks for your approval still waits for you. The card for a new workflow says what starts it: a time, a webhook or only you (Manual). A bot sees and changes only the workflows it made; the ones you made in the apps stay out of its reach. To use another bot's workflow, ask that bot.
 
@@ -98,6 +98,8 @@ A trigger can be manual, a schedule, or a webhook. The schedule uses the same ti
 A schedule or a webhook runs the steps its trigger leads to. A workflow made in a chat or from a script has a line from the trigger to its first step; on the canvas, you draw it. If a scheduled run ends without doing anything, that line is missing.
 
 A schedule skips a time if the workflow is already running. Someone calling a workflow’s webhook while a run is already going gets a busy response and can try again later. A paused workflow refuses the call.
+
+If your computer temporarily can’t read the webhook secret, Codync Cloud retries the delivery automatically. If you use the local URL, your sender gets HTTP 503 and should try again later with the same delivery ID.
 
 ## Versions
 

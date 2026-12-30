@@ -57,8 +57,8 @@ bot of ours finishes each one like [a change of our own](after-code-change.md) a
 ## Security updates
 
 Dependabot security updates are on (*Settings → Advanced Security → Dependabot security updates*): when a Dependabot
-alert has a fixed version, Dependabot opens a pull request for it right away, outside the weekly schedule and with no
-cooldown. GitHub always opens these on the default branch, `main`: `target-branch: dev` applies to version updates
+alert has a fixed version it can install, Dependabot opens a pull request for it right away, outside the weekly schedule
+and with no cooldown; [when it can't](dependency-updates/alerts.md), it opens nothing. GitHub always opens these on the default branch, `main`: `target-branch: dev` applies to version updates
 only, and for a security update of a folder with a `target-branch` the folder's other options (`commit-message`,
 `groups`) don't apply either, so its title is Dependabot's own (`Bump <package> from <a> to <b> in /<folder>`).
 

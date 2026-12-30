@@ -20,6 +20,7 @@ import Testing
         let key = try DeviceIdentity.load(context: local)
         local.computers = [v.computer]
         local.composerDrafts = [v.computer.id: ["b1": "draft"]]
+        local.lastBot = BotReference(accountId: nil, computerId: v.computer.id, botId: "b1")
         let cache = URL.cachesDirectory.appending(path: "codync-mirror-tests-\(local.id)-\(v.computer.id).json")
         try Data("unsent".utf8).write(to: cache)
         let movedCache = URL.cachesDirectory.appending(path: "codync-mirror-tests-\(account.id)-\(v.computer.id).json")
@@ -28,6 +29,7 @@ import Testing
         #expect(account.adopt(from: local) == .init(computers: 1, keys: .moved))
         #expect(account.computers == [v.computer])
         #expect(account.composerDrafts[v.computer.id]?["b1"] == "draft")
+        #expect(account.lastBot == BotReference(accountId: account.accountID, computerId: v.computer.id, botId: "b1"))
         #expect(try Data(contentsOf: movedCache) == Data("unsent".utf8), "unsent messages come along, over a stale cache")
         #expect(!FileManager.default.fileExists(atPath: cache.path()))
         let moved = try DeviceIdentity.load(context: account)

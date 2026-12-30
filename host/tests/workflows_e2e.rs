@@ -1079,3 +1079,107 @@ return answer;"#
     assert_eq!(done["run"]["exec"], "graph", "{done}");
     assert_eq!(done["run"]["output"], "first answered", "{done}");
 }
+
+#[tokio::test]
+async fn a_workflow_chat_card_and_run_view_decide_the_same_step_after_restart() {
+    let mut host = common::host::Host::start().await;
+    let home = host.bot("Origin", "echo").await;
+    let script = r#"export const meta = {name:"Publish"}
+await approval(args.input);
+return "finished";"#;
+    let made = host.call("createWorkflow", json!({"title":"Publish","script":script})).await;
+    let started = host
+        .call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"card","input":"Publish now?"}))
+        .await;
+    let run = started["run"]["id"].as_str().unwrap();
+    let waiting = wait_status(&host, run, "approval").await;
+    let step = waiting["run"]["steps"][0]["id"].as_str().unwrap();
+    host.restart(|dir| {
+        let db = rusqlite::Connection::open(dir.join("codync.db")).unwrap();
+        db.execute("INSERT INTO workflow_returns(run_id,home,title) VALUES(?1,?2,'Publish')", [run, &home]).unwrap();
+    })
+    .await;
+    common::eventually("a card in the starting chat", Duration::from_secs(15), async || {
+        common::steer::entries(&host, &home).await.iter().any(|e| e["data"]["workflowApproval"] == step)
+    })
+    .await;
+    host.restart(|_| {}).await;
+    let entries = common::steer::entries(&host, &home).await;
+    let cards: Vec<_> = entries.iter().filter(|e| e["data"]["workflowApproval"] == step).collect();
+    assert_eq!(cards.len(), 1);
+    let card = cards[0];
+    assert_eq!(card["data"]["status"], "pending");
+    assert_eq!(card["data"]["detail"], "Publish now?");
+    host.call("respondPermission", json!({"entryId":card["id"],"optionId":"allow"})).await;
+    host.call("decideWorkflowStep", json!({"stepId":step,"approved":false})).await;
+    let done = wait_done(&host, run).await;
+    assert_eq!(done["run"]["output"], "finished");
+    assert_eq!(common::steer::entry(&host, &home, card["id"].as_str().unwrap()).await["data"]["status"], "answered");
+}
+
+#[tokio::test]
+async fn an_executors_permission_returns_from_the_originating_chat() {
+    route_permission(false).await;
+}
+
+#[tokio::test]
+async fn an_executors_permission_stays_with_the_executor_after_the_origin_is_deleted() {
+    route_permission(true).await;
+}
+
+async fn route_permission(delete_origin: bool) {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    let home = host.bot("Origin", "echo").await;
+    let bot = host
+        .call(
+            "createBot",
+            json!({"name":"Runner","backend":"custom",
+        "command":common::fixture_command("turbo_agent.py","acp"),"connectors":[],"notify":false}),
+        )
+        .await;
+    let actor = bot["bot"]["id"].as_str().expect("executor id");
+    let script = r#"export const meta = {name:"Check"}
+await approval(args.input);
+const answer = await agent("Check", { bot:"BOT" });
+return answer;"#
+        .replace("BOT", actor);
+    let made = host.call("createWorkflow", json!({"title":"Check","script":script})).await;
+    let started = host
+        .call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"route","input":"Continue?"}))
+        .await;
+    let run = started["run"]["id"].as_str().expect("run id");
+    let waiting = wait_status(&host, run, "approval").await;
+    host.restart(|dir| {
+        let db = rusqlite::Connection::open(dir.join("codync.db")).expect("sandbox database");
+        db.execute("INSERT INTO workflow_returns(run_id,home,title) VALUES(?1,?2,'Check')", [run, &home])
+            .expect("record the origin");
+    })
+    .await;
+    let destination = if delete_origin {
+        host.call("deleteBot", json!({"botId":home})).await;
+        actor
+    } else {
+        &home
+    };
+    host.call("decideWorkflowStep", json!({"stepId":waiting["run"]["steps"][0]["id"],"approved":true})).await;
+    let mut card = None;
+    common::eventually("the permission reaches the live chat", Duration::from_secs(15), async || {
+        card = common::steer::entries(&host, destination)
+            .await
+            .into_iter()
+            .find(|e| e["kind"] == "permission" && e["data"]["workflowStepId"].is_string());
+        card.is_some()
+    })
+    .await;
+    let card = card.expect("pending permission in the live chat");
+    if !delete_origin {
+        assert_eq!(card["data"]["workflowActor"], actor);
+        assert!(!common::steer::entries(&host, actor).await.iter().any(|e| e["kind"] == "permission"));
+    }
+    host.call("respondPermission", json!({"entryId":card["id"],"optionId":"allow"})).await;
+    let done = wait_done(&host, run).await;
+    assert_eq!(done["run"]["output"], "turbo: False, asked: allow");
+}

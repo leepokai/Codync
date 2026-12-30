@@ -816,7 +816,8 @@ impl Store {
             let c = self.db.locked();
             // Codync's own actions' cards are rows of theirs, which outlive the host (`crate::actions::restore`).
             let mut st = c.prepare(&format!(
-                "SELECT id FROM entries WHERE (({OPEN_CARD}) AND json_extract(data, '$.action') IS NULL)
+                "SELECT id FROM entries WHERE (({OPEN_CARD}) AND json_extract(data, '$.action') IS NULL
+                    AND json_extract(data, '$.workflowApproval') IS NULL)
                   OR (kind = 'notice' AND json_extract(data, '$.delegationId') IS NOT NULL
                       AND json_extract(data, '$.status') IN ('queued', 'sent'))"
             ))?;

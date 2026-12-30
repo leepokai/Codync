@@ -503,6 +503,18 @@ impl Actor {
         if let Some(step) = &self.active_workflow {
             // A card still has to reach the actor which holds its answer.
             data["workflowStepId"] = step.as_str().into();
+            match crate::workflows::cards::destination(&self.hub, step, kind) {
+                Ok(Some(home)) => {
+                    data["workflowActor"] = self.cfg.id.as_str().into();
+                    data["author"] = home.as_str().into();
+                    return self.hub.add_entry(&Lane::main(&home), kind, self.hub.store.max_turn(&home), &data);
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(error = format!("{error:#}"), "could not find the workflow chat");
+                    return None;
+                }
+            }
             if !self.cfg.in_box() {
                 self.sign(kind, &mut data);
                 return self.hub.add_entry(
@@ -817,7 +829,7 @@ fn hold_permission_card(data: &mut Value, held: codync_network::Access) {
 
 /// The card of a Codync action that asks first (`Cmd::Approve`). Its options have no names, so every client labels
 /// them with its standard words for their kinds, in the app's language (an agent's card keeps the agent's words).
-fn approval_card(title: &str, detail: &str) -> Value {
+pub(crate) fn approval_card(title: &str, detail: &str) -> Value {
     json!({
         "title": title, "toolKind": "other", "command": Value::Null, "detail": detail, "diffs": [],
         "options": [{"optionId": "allow", "name": "", "kind": "allow_once"},

@@ -72,6 +72,8 @@ A workflow a person creates has no owner bot. The workflows tools do not list, r
 
 A run a chat starts with `run_workflow` pins the revision and file path at the approval card. The host saves that chat and title with the run. A conversation fork reads the terminal result at Ask and can send a conclusion to the starting chat. If it sends none, the host delivers the original result. The record key belongs to the run. Delivery waits for conversation restoration on restart. For a graph run, the snapshot pins the agent nodes named by the script's return, so an unrelated later step cannot replace the answer. A client starting a run directly cannot choose a destination chat. Inputs and intermediate answers stay out of the result unless the script returns them explicitly.
 
+A chat-launched run also shows its approval steps in the starting chat. The card id includes the step attempt id. A chat press and `decideWorkflowStep` both decide that same step under the workflow lock. The host reconciles unanswered cards with step status after restart. Agent permission requests follow the starting chat too, with the executing actor retained for routing the answer. If the starting chat was deleted, permission requests stay with the executor. Choices, notices and files always stay with the executor. Runs without a starting chat continue to use the run view for approval steps.
+
 ## Saving
 
 `saveWorkflowGraph` is compare-and-swap on `baseRevision`. A conflict is a successful response (`ok: false`, `conflict: true`) whose `workflow` is the current detail. The editor replaces its graph from that and drops the unsaved edit.

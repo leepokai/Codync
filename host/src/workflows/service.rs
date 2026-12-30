@@ -224,7 +224,11 @@ impl Workflows {
     pub fn decide(&self, hub: &Hub, step_id: &str, approved: bool) -> Result<Value> {
         let replay = {
             let _gate = self.gate.locked();
-            decide_locked(hub, step_id, approved)?
+            let replay = decide_locked(hub, step_id, approved)?;
+            if let Err(error) = super::cards::sync(hub) {
+                tracing::warn!(error = format!("{error:#}"), "could not settle workflow cards");
+            }
+            replay
         };
         if let Some(run_id) = replay {
             super::script_run::replay(hub, &run_id)?;
@@ -399,6 +403,9 @@ pub fn start(hub: &Arc<Hub>) {
             }
             {
                 let _gate = running.workflows.enter();
+                if let Err(error) = super::cards::sync(&running) {
+                    tracing::warn!(error = format!("{error:#}"), "could not refresh workflow cards");
+                }
                 if let Err(error) = super::worker::reap(&running) {
                     tracing::warn!(error = format!("{error:#}"), "could not close a workflow worker");
                 }

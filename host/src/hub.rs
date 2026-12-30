@@ -754,6 +754,9 @@ impl Hub {
         };
         if added {
             self.order_on_message(&entry);
+            if entry.waits_on_user() {
+                self.cards_changed(&entry.bot_id);
+            }
         }
         Ok((entry, added))
     }
@@ -925,6 +928,28 @@ impl Hub {
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
+
+    #[tokio::test]
+    async fn inserting_a_pending_card_once_broadcasts_one_waiting_badge() {
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Ada", "/tmp")).unwrap();
+        let mut events = hub.events.subscribe();
+        for _ in 0..2 {
+            hub.add_entry_once(
+                "workflow-approval-step",
+                &Lane::main("b1"),
+                EntryKind::Permission,
+                1,
+                &json!({"status":"pending"}),
+            )
+            .unwrap();
+        }
+        let badges: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
+            .filter(|e| e["type"] == "bot")
+            .map(|e| e["bot"]["waiting"].clone())
+            .collect();
+        assert_eq!(badges, [json!(1)]);
+    }
 
     #[tokio::test]
     async fn only_a_threads_background_work_is_told_to_the_clients() {

@@ -6,7 +6,7 @@ import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, d1, hostBinary, hostStore, openPage, rosterRow, sandbox, typeMessage, withPrefs } from './sandbox.ts'
 import { secondHost } from './second-host.ts'
 
-// A group with a bot of another of the user's computers (docs/plans/remote-computers-and-groups/groups.md), from both
+// A group with a bot of another of the user's computers (docs/features/groups-across-computers.md), from both
 // sides: the sandbox and a second host in one network and one account on the sandbox's own local cloud. Each bot follows
 // the rules the test writes in its folder (`script.json` of host/tests/fixtures/team_agent.py).
 const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/team_agent.py')
@@ -41,7 +41,7 @@ async function twoComputers(run: (sides: Sides) => Promise<void>) {
     undo.push(here.restore)
     const computers = () => d1('SELECT id FROM computers').map((row) => (row as { id: string }).id)
     const known = computers()
-    const laptop = await secondHost(hostBinary(), { CODYNC_CLOUD_URL: url, CODYNC_DEVICE_CERT_KEY: certPub, CODYNC_GROUPS_ACROSS: '1' })
+    const laptop = await secondHost(hostBinary(), { CODYNC_CLOUD_URL: url, CODYNC_DEVICE_CERT_KEY: certPub })
     undo.push(laptop.stop)
     await expect.poll(laptop.answers, { timeout: 30_000 }).toBe(true)
     const enrolled = () => computers().find((id) => !known.includes(id))
@@ -85,7 +85,7 @@ async function twoComputers(run: (sides: Sides) => Promise<void>) {
 }
 
 test.beforeEach(() => {
-  test.skip(!existsSync(join(sandbox().home, 'cloud/local-cloud.json')), "Needs the sandbox's own local cloud (CODYNC_GROUPS_ACROSS=1 npm run dev -- --cdp --local-cloud).")
+  test.skip(!existsSync(join(sandbox().home, 'cloud/local-cloud.json')), "Needs the sandbox's own local cloud (npm run dev -- --cdp --local-cloud).")
   test.setTimeout(180_000)
 })
 
@@ -148,6 +148,16 @@ test("another computer's group shows here once its bot is let in, and what is wr
     const waiting = page.locator('.queued-row', { hasText: 'Anyone home?' })
     await expect(waiting).toContainText(`Waits for ${LAPTOP}`)
     await picture(page, 'away')
+    // The form for a new group says so too, asked for anew each time it opens.
+    await expect(async () => {
+      await page.locator('.sidebar-header').getByRole('button', { name: 'New', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'New group chat' }).click()
+      const form = page.locator('.create-sheet')
+      const said = await form.getByRole('group', { name: LAPTOP }).getByText(`Asked once ${LAPTOP} is back`).waitFor({ timeout: 5_000 }).then(() => true, () => false)
+      if (said) await picture(page, 'new-group-away')
+      await form.getByRole('button', { name: 'Cancel' }).click()
+      expect(said).toBe(true)
+    }).toPass({ timeout: 60_000 })
 
     laptop.restart()
     await expect(says(page, 'Back again.')).toBeVisible({ timeout: 90_000 })

@@ -1,4 +1,4 @@
-# A group with bots of two of the user's computers (docs/plans/remote-computers-and-groups/groups.md). First one made on the phone
+# A group with bots of two of the user's computers (docs/features/groups-across-computers.md). First one made on the phone
 # for its computer: it takes in Rex of `laptop`, whose user allows it there, and Rex answers here. Then one that laptop
 # has: Ada is let in from the phone, the group shows as "on laptop", its page only shows who is in it, and what is written
 # while laptop is off waits for it.
@@ -118,6 +118,17 @@ tags:
     visible: "Waits for laptop"
     timeout: 20000
 - takeScreenshot: groups-across-away-reopened
+
+# A new group's form says so too.
+- runFlow: subflows/bot-list.yaml
+- tapOn: "New"
+- tapOn: "New group chat"
+- extendedWaitUntil:
+    visible: "Asked once laptop is back"
+    timeout: 20000
+- takeScreenshot: groups-across-new-away
+- tapOn: "Close"
+- tapOn: "(?s)Team ${RUN}.*"
 - runScript:
     file: groups-across.js
     env:

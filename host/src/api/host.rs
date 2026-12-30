@@ -173,6 +173,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // A thread's permissions, Fast mode and compaction change in its model panel (`setThreadOptions`), and
             // Thread settings have their own (`threadMode`, `threadFastMode`, `threadCompaction`).
             hello["threadOptions"] = true.into();
+            // A group here takes bots of the user's other computers (`groupBots`, a bot's `remoteMembers`).
+            hello["groupsAcross"] = crate::chat::group::across::offered().into();
             hello
         }
         "refreshBackends" => {

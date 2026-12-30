@@ -100,8 +100,34 @@ pub struct RemoteMember {
     pub name: String,
     #[serde(default)]
     pub about: String,
+    #[serde(flatten, default)]
+    pub face: Face,
     #[serde(default)]
     pub state: Invited,
+}
+
+/// How a bot of another computer is drawn: as it is there, or until that one said, as [`Face::of`] picks.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Face {
+    pub avatar_color: String,
+    pub avatar_shape: String,
+}
+
+impl Face {
+    /// One for whatever goes by `address`, always the same.
+    pub fn of(address: &str) -> Self {
+        let sum: usize = address.bytes().map(usize::from).sum();
+        let (color, shape) = (AVATAR_COLORS[sum % AVATAR_COLORS.len()], AVATAR_SHAPES[sum % AVATAR_SHAPES.len()]);
+        Self { avatar_color: color.to_owned(), avatar_shape: shape.to_owned() }
+    }
+
+    /// This one, where another computer sent one that can be drawn; else `other`.
+    pub fn or(self, other: Self) -> Self {
+        let known =
+            AVATAR_COLORS.contains(&self.avatar_color.as_str()) && AVATAR_SHAPES.contains(&self.avatar_shape.as_str());
+        if known { self } else { other }
+    }
 }
 
 /// How far a [`RemoteMember`] is from taking part.
@@ -119,7 +145,9 @@ pub enum Invited {
 impl RemoteMember {
     /// It as a side of the group's rounds, which know a side by its bot's setup. It has no agent here.
     pub fn as_side(&self) -> BotConfig {
-        let side = serde_json::json!({"id": self.id, "name": self.name, "description": self.about});
+        let Face { avatar_color, avatar_shape } = &self.face;
+        let side = serde_json::json!({"id": self.id, "name": self.name, "description": self.about,
+            "avatarColor": avatar_color, "avatarShape": avatar_shape});
         serde_json::from_value(side).expect("a bot needs an id and a name")
     }
 

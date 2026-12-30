@@ -60,7 +60,8 @@ impl App {
     /// the newest).
     pub fn next_out(&self, bot: &str) -> Option<&Entry> {
         let cards = || self.lane(bot).into_iter().filter(|e| e.answer_waits());
-        self.queued(bot).first().copied().or_else(|| card_to_answer(cards(), self.pick.as_ref()))
+        let next = self.queued(bot).into_iter().find(|e| !e.undelivered());
+        next.or_else(|| card_to_answer(cards(), self.pick.as_ref()))
     }
 
     /// `S`: it goes out now ([`App::next_out`]), into the running turn when the agent can take it.
@@ -83,8 +84,8 @@ impl App {
     }
 
     /// Whether ↑ in `bot`'s empty box recalls: a message waits there and the host takes it back to the box.
-    pub(super) fn recalls(&self, bot: &str) -> bool {
-        !self.queued(bot).is_empty() && self.recalls_queued()
+    pub(in crate::tui) fn recalls(&self, bot: &str) -> bool {
+        self.queued(bot).iter().any(|e| e.kind == Kind::User) && self.recalls_queued()
     }
 
     /// Whether ↑ in `bot`'s empty box brings back the message a Stop just interrupted: no turn runs, the chat's last
@@ -108,7 +109,7 @@ impl App {
     /// `Y` or ↑: the last queued message comes back to the box; again, the one before it.
     pub(super) fn recall_last(&mut self) {
         let Some(bot) = self.selected.clone() else { return };
-        let last = self.queued(&bot).last().map(|e| e.id.clone());
+        let last = self.queued(&bot).into_iter().rfind(|e| e.kind == Kind::User).map(|e| e.id.clone());
         let draft = self.has_draft(&bot);
         self.recall(json!({"botId": bot}), last, draft);
     }

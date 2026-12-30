@@ -65,7 +65,7 @@ Each turn starts from the newest messages, as a local member's first turn in a r
 
 ### Reading on a member's computer
 
-The member's host keeps one call open to the owner for each group (`group_follow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row, keeps the newest 200 in memory for an app that comes back, and drops them once the owner is away. `history` for that row, and a bot's `search_history` there, are calls too (`group_history`). Nothing is written to the database, and the apps are to keep these messages out of their own saved copy ([not yet](#limits-of-part-4)).
+The member's host keeps one call open to the owner for each group (`group_follow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row, keeps the newest 200 in memory for an app that comes back, and drops them once the owner is away. `history` for that row, and a bot's `search_history` there, are calls too (`group_history`). Nothing is written to the database, and the apps keep these messages, and the last one its row shows, out of their own saved copy ([the phones not yet](group-limits.md#limits-of-part-4)).
 
 Only what a chat shows travels: a message's words, the ids and names of its files, who said it, what it quotes, its reactions and the level it is held to. Cards that wait on the user, `/side` questions, file paths and links into chats stay on the owner. So does what a bot there does or asks, which names files and commands: the row says only who works, and who waits for an approval and where. The bots go by the names the member's computer knows: its own by itself, the others by their address. Between the owner's messages that computer shows a line for each turn its own bot took, right after what it answered, which opens that bot's work. Reading the group marks it read on the owner (`group_seen`), where that is kept.
 
@@ -108,10 +108,11 @@ A file a bot shares with `send_file` in its turn goes to the group as a message 
 
 The same on the desktop, iPhone, Android and in the terminal UI:
 
-- The group editor lists the bots of the user's other computers under each computer's name. One that has to be allowed yet, or whose computer is away, says so on its row.
-- On a member's computer the group stands in the list as "Launch · on laptop". Its name and members are changed on the owner.
-- While the owner is away the chat shows that instead of the messages, and what waits to be sent, each with Delete.
-- An app that reaches the owner too shows the group once, as the owner has it.
+- The group editor lists the bots of the user's other computers (`groupBots`) with their computer's name, where the host offers them (`hello.groupsAcross`; until part 9 only one started with `CODYNC_GROUPS_ACROSS=1`). One that has to be allowed yet, or whose computer is away, says so on its row.
+- On a member's computer the group stands in the list with "on laptop" beside its name. Its name and members are changed on the owner.
+- While the owner is away the chat shows that instead of the messages, and what waits to be sent, each with Remove and the user's own with Edit.
+- An app that reaches the owner too shows the group once, as the owner has it (`ownedBy.group` is its id there), unless the list leaves the owner out.
+- A bot of another computer has the avatar it has there, which its computer tells once it is asked. Until then, in the form too, it has one picked by its address.
 
 ## Analytics
 
@@ -127,50 +128,11 @@ Each is a pull request of at most 1,500 lines of code that works alone. Nothing 
 4. **Reading** on a member's computer (**Built**), through the owner.
 5. **Writing** from a member's computer (**Built**), with its queue.
 6. **Files and pictures** in such a group (**Built**), both ways.
-7. **Desktop and terminal UI**.
+7. **Desktop and terminal UI** (**Built**).
 8. **iPhone and Android**.
 9. **Turned on**: site, manual, dashboards, the walk on two hosts, and this page moved to `docs/features/`.
 
-### Limits of part 2
-
-The code is `host/src/chat/group/across.rs` and `across/`; the calls are `group_join`, `group_turn`, `group_wait`, `group_stop` and `group_left` (the bot was taken out, or the group is gone).
-
-- **Rules for one bot don't count.** A group is no bot of the owner's computer, so only a rule for all of that computer's agents, or for every computer, sets the level of its turns; with none, the network's default does.
-- **With *Reach from anywhere* off** on the member's computer, it refuses every call of a group, but says why when it is asked how a bot stands. The rows and waiting cards stay there and work again once it is on, and the owner keeps the bot in the group ([part 3](#limits-of-part-3)); an Allow pressed meanwhile lets nothing in.
-- **The 60 turns an hour are counted in memory**: a restart of the member's host starts the count again. A turn counts before it starts, so one that then fails to start uses one up.
-- **An old declined card still counts**: a bot that was declined, then allowed, then taken out reads as `declined` to the owner, not `out`, while that card is kept. Asking again puts up a new card either way.
-- **`group_left` answers that it is done also when the row couldn't be read**, so the owner may take a bot for removed that is still in the group there.
-- The group's id, which the owner makes, has no length limit, unlike its name (cut at 80 characters) and a turn's id (64 bytes).
-
-### Limits of part 3
-
-The code is `host/src/chat/group/across/members.rs` (who they are, joining, leaving), `host/src/chat/rounds/away.rs` (their turns) and `host/src/chat/rounds/opening/elsewhere.rs` (what goes there). A group's bots of other computers are its `remoteMembers`, beside `members`: `createBot` and `updateBot` take each by its address (`{id: "reviewer@desk"}`), at most 20, and the host fills in the rest. No app sends them yet, and no switch stands in front of them. The user tags one by its name, or by its address where a bot here has the same name.
-
-- **With *Reach from anywhere* off on the group's computer**, or its own relay in use, the bots of other computers stay in the group but get no turn, and the group says why at each.
-- **With it off on the member's computer**, the same: its bot stays in the group, let in or still asked for, and gets no turn until that switch is on again.
-- **A computer that is away as its bot is taken out, or as the group is deleted, isn't told again.** It learns it once it next reads the group: with none of its bots left there, the row goes.
-- **A bot renamed on its computer keeps its old name in the group** until its computer is asked again: when the group is renamed, or a turn is refused.
-- **Once a bot is taken out, the access rule for its computer no longer holds the owner's bots that read what it said.** Its messages keep the level its computer gave them.
-- **A group can be left with nobody**: it may have bots of other computers alone, and the last one can be declined or its computer leave.
-- **A Stop in the moment a turn is on its way out** may not reach the other computer. The bot there works on, and its answer isn't written.
-- **An export of the bots leaves them out**: the group's file names only the bots here, and a group with none here isn't in it.
-
-### Limits of part 4
-
-The code is `host/src/chat/group/across/telling.rs` (what the owner tells) and `reading.rs` (what the member's computer keeps and shows). The group's row there has `ownedBy`: `computer`, and `reach`: `connecting`, `here`, `away` (the owner doesn't answer; asked again every 10 seconds) or `refused` (it answers no or can't be understood, or *Reach from anywhere* is off on either; asked again every 5 minutes).
-
-- **After `refused`, new messages can take 5 minutes to come**, also once the switch is on again or the owner was updated. Older pages and a bot's search ask the owner at once.
-- **No app knows such a row yet** ([parts 7 and 8](#the-parts)). They save its messages in their own copy like any chat's, and go on showing them while the owner is away.
-
-### Limits of part 5
-
-The code is `host/src/chat/group/across/writing.rs` (the member's computer) and `posting.rs` (the owner).
-
-- **A message waits after 5 seconds without an answer.** It goes with the next answer to `group_follow`, so after `refused` that can take 5 minutes more.
-- **A reaction and a Stop are never kept for later**: while the owner is away they fail, which can take 30 seconds to show. The owner takes them from a computer that has a bot in the group, whatever its access rules say.
-- **A group or bot deleted while the owner is away isn't told again.** The owner learns it when that computer refuses the bot's next turn.
-- **From its own chat a bot only posts there**: naming a member beside the group's address is refused.
-- **A message there is at most 100,000 bytes long**, without its files. One with files always waits a moment, as the owner fetches them.
+What each part leaves open, and where its code is: [limits](group-limits.md), and those of [files](group-files.md#limits).
 
 ## What changed since the first plan
 

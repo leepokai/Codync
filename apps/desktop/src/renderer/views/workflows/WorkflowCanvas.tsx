@@ -14,7 +14,7 @@ import { WorkflowMinimap } from './WorkflowMinimap'
 import { WorkflowNodes } from './WorkflowNodes'
 import { WorkflowTools } from './WorkflowTools'
 import { WorkflowZoom } from './WorkflowZoom'
-import { fitCamera, previewCamera, fitDuration, lerpCamera, SNAP, snap, viewBounds, wheelCamera, worldPoint, zoomAt, zoomStep, type Camera } from './camera'
+import { fitCamera, fitDuration, lerpCamera, SNAP, snap, viewBounds, wheelCamera, worldPoint, zoomAt, zoomStep, type Camera } from './camera'
 import { pasteClip, rememberClip } from './clipboard'
 import { edgePath } from './edges'
 import { addConnection, addNode, addStroke, deleteSelection, duplicateNodes, eraseStrokes, moveNodes, nudgeNodes, replaceNode, spreadOverlaps } from './edit'
@@ -115,7 +115,7 @@ export function WorkflowCanvas({ onTrigger, onSource, workflowId, graph, readOnl
     const timer = window.setTimeout(() => {
       if (moved.current || settled.current) return
       const bounds = graphRef.current.nodes.map((node) => nodeBox(node, heights.current.get(node.id)))
-      glide(onSource ? previewCamera(bounds, size) : fitCamera(bounds, size), setCamera, cameraRef)
+      glide(onSource ? fitCamera(bounds, size, 32, 'start') : fitCamera(bounds, size), setCamera, cameraRef)
       settled.current = true
     }, pending ? 200 : 32)
     return () => window.clearTimeout(timer)
@@ -165,7 +165,7 @@ export function WorkflowCanvas({ onTrigger, onSource, workflowId, graph, readOnl
     const action = keyAction(event)
     if (!action) return
     event.preventDefault()
-    if (readOnly && action.type !== 'zoom' && action.type !== 'fit' && action.type !== 'search' && action.type !== 'tool' && action.type !== 'chrome') return
+    if (readOnly && !(onSource && action.type === 'run') && action.type !== 'zoom' && action.type !== 'fit' && action.type !== 'search' && action.type !== 'tool' && action.type !== 'chrome') return
     if (action.type === 'tool' && (!readOnly || action.tool === 'select' || action.tool === 'pan')) setTool(action.tool)
     if (action.type === 'search') { reveal(); setQuery('') }
     if (action.type === 'chrome') toggleChrome()
@@ -221,7 +221,7 @@ export function WorkflowCanvas({ onTrigger, onSource, workflowId, graph, readOnl
   }
   function fit() {
     moved.current = true
-    glide(onSource ? previewCamera([...boxes.values()], size, true) : fitCamera([...boxes.values()], size), setCamera, cameraRef)
+    glide(onSource ? fitCamera([...boxes.values()], size, 32, 'overview') : fitCamera([...boxes.values()], size), setCamera, cameraRef)
   }
   function copySelection(cut: boolean) {
     const nodes = graph.nodes.filter((node) => selected.has(node.id))

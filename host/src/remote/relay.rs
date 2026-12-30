@@ -292,7 +292,6 @@ async fn session(hub: &Arc<Hub>, address: &cloud::Address, outage: &mut Option<O
         hooks.mark_changed();
         let mut deferred = false;
         let mut workflow_hooks = hub.workflows.subscribe_hooks();
-        workflow_hooks.mark_unchanged();
         // What this computer pushes for the cloud's task streams (§7.9): lost while no connection is up, which the
         // cloud's renewal makes up for.
         let mut task_pushes = hub.control.listens.pushes.subscribe();
@@ -478,7 +477,7 @@ impl Session {
                     crate::analytics::capture(
                         &self.hub,
                         crate::analytics::Event::RelayHookSyncDeferred,
-                        Default::default(),
+                        serde_json::Map::new(),
                     );
                     *deferred = true;
                 }

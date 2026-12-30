@@ -33,10 +33,10 @@ import kotlinx.serialization.json.jsonPrimitive
 /** A group on this computer takes bots of the user's other computers (`hello.groupsAcross`). */
 internal val AppState.groupsAcross: Boolean get() = hello?.get("groupsAcross")?.jsonPrimitive?.booleanOrNull == true
 
-/** The computers with a group that two of them show listed once, as the one that has it does. */
-internal fun List<AppState>.withEachGroupOnce(): List<AppState> {
+/** The computers with a group that two of the [shown] ones have listed once, as the one it belongs to does. */
+internal fun List<AppState>.withEachGroupOnce(shown: List<String> = map { it.computer.id }): List<AppState> {
     if (size < 2 || none { state -> state.bots.any { it.ownedBy != null } }) return this
-    val ids = flatMapTo(HashSet()) { state -> state.bots.filterNot(Bot::deleted).map(Bot::id) }
+    val ids = filter { it.computer.id in shown }.flatMapTo(HashSet()) { state -> state.bots.filterNot(Bot::deleted).map(Bot::id) }
     return map { state -> state.copy(bots = state.bots.filterNot { it.ownedBy?.group in ids }) }
 }
 

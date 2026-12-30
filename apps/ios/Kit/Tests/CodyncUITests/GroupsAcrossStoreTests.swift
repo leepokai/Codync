@@ -56,3 +56,24 @@ private func said(_ id: String, rev: Int, _ data: String = "") -> String {
     #expect(reopened.bot("g")?.lastMessage == nil)
     #expect(reopened.chat("g").isEmpty)
 }
+
+/// The computer that has the group may be left out of the list: then the other one's row is the only way to it.
+@MainActor @Test func aGroupTwoComputersShowIsListedOnceAndStaysWithItsOwnerFilteredOut() async throws {
+    let (storage, suite) = context()
+    defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let (member, owner) = (randomComputer("Mac"), randomComputer("laptop"))
+    storage.computers = [member, owner]
+    let fakes = [member.id: FakeRemote(.ready(.direct)), owner.id: FakeRemote(.ready(.direct))]
+    let account = AccountStore(storage: storage, cloud: nil) { computer in
+        BotStore(computer: computer, storage: storage) { _ in fakes[computer.id]! }
+    }
+    for fake in fakes.values { #expect(await until { await fake.subscribed }) }
+    await fakes[member.id]!.emit(row("here", rev: 1))
+    await fakes[owner.id]!.emit(#"{"type":"bot","bot":{"id":"g1","kind":"group","rev":1,"members":["a"]}}"#)
+    #expect(await until { account.store(for: member.id)?.bot("g") != nil && account.store(for: owner.id)?.bot("g1") != nil })
+
+    #expect(account.roster.map(\.bot.id) == ["g1"])
+    #expect(account.mergedRoster([member.id, owner.id], stored: "").map(\.bot.id) == ["g1"])
+    #expect(account.roster(of: [member.id]).map(\.bot.id) == ["g"])
+    #expect(account.mergedRoster([member.id], stored: "").map(\.bot.id) == ["g"])
+}

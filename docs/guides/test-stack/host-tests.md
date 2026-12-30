@@ -1,5 +1,5 @@
 ---
-description: Read before you write or run a Rust host test or a test of `tools/`, or when one reads the real home folder or repository, or times out.
+description: Read before you write or run a Rust host test or a test of `tools/`, when one reads the real home folder or repository or times out, or when you ask which host tests run on a push.
 ---
 
 # Host tests
@@ -17,10 +17,48 @@ description: Read before you write or run a Rust host test or a test of `tools/`
 
 | When you | Read |
 |---|---|
+| Ask which host tests run here, on a push and at the final gate, or run them in the cloud by hand | [What runs, and when](#what-runs-and-when) |
 | Need where a test's home folder is, or the guard failed | [Temporary home](#tests-never-see-the-real-home) |
 | Repeat a test, restart its host or give it a time limit | [Timing](#timing-in-host-tests) |
 | Write a tool test that uses git | [Scratch repositories](#tests-never-touch-the-real-repository) |
 | Change how the iPhone catches up after a host restart | [iPhone reconnect test](#the-iphone-reconnect-test) |
+
+## Contents
+
+- [What runs, and when](#what-runs-and-when)
+- [Tests never see the real home](#tests-never-see-the-real-home)
+- [Tests never touch the real repository](#tests-never-touch-the-real-repository)
+- [Timing in host tests](#timing-in-host-tests)
+- [The iPhone reconnect test](#the-iphone-reconnect-test)
+
+## What runs, and when
+
+`tools/host-tests.py` picks a change's tests from its diff, here and in CI, so both run the same ones (`--print` shows the command and runs nothing):
+
+| Changed under `host/` | Runs |
+|---|---|
+| A crate, `crates/<name>/` | the whole crate |
+| A top-level module, `src/chat/…` or `src/hub.rs` | its unit tests |
+| A file under `tests/` | that binary |
+| The version lines a bump changes, an `AGENTS.md` | nothing |
+| Anything else: the manifests, `src/main.rs`, `tests/common/`, `tests/fixtures/`, `vendor/` | the whole suite |
+
+| When | Where | What |
+|---|---|---|
+| Before a push that changes `host/` | this computer ([the rule](../pr-loops.md#host-tests-before-each-push)) | the pick, for the branch's diff since it left `dev` |
+| Every push of a pull request into `dev` | `codync-host / changed`, Linux | the pick, for the pull request's diff: on one machine, on four when it is the whole suite |
+| The [final run](../pr-loops.md#the-outer-loop-final-gate) | `codync-host / test`, Linux and Windows | the whole suite, on four machines each |
+| Every push of a release pull request into `main` | the same, and macOS | the whole suite; macOS on one machine, since the account has [five at once](ci-jobs.md#keeping-the-five-macos-runners-busy) |
+
+The machines that share a run each build for themselves from the `host-test` cache, and nextest's `--partition slice:<i>/4` gives every test to exactly one of them. clippy on Windows and macOS, the sandbox's tests under bubblewrap and the real browser have a machine of their own per OS (`clippy, sandbox and browser`).
+
+**By hand, on a pushed branch**: `gh api -X POST repos/leepokai/Codync/actions/workflows/host.yml/dispatches -f ref=<branch> -f 'inputs[since]=<full sha>'` runs the pick for what came after that commit; without `since`, the whole suite. It publishes nothing, and a newer one on the branch takes its place.
+
+**Decision (2026-12-30, the maintainer): the cloud runs the host's tests, on each push those of what changed and at the final gate the whole suite, split over four machines.** It replaces the decision of 2026-12-20, by which a round's tests ran only on the writer's computer.
+
+- **Why the pick on each push**: it takes 10 minutes ([run](https://github.com/leepokai/Codync/actions/runs/52749856950): three modules and one binary, half of it building), and 17 when it is the whole suite, as for 104 of the 229 host changes merged in the ten days before. The other fast checks of a push that changes `host/` take 22 (the median), so no round gets longer, and every pull request shows its host tests' result, whatever computer it was written on.
+- **Why the whole suite only at the end, and split**: on each push it would hold eight machines for up to 25 minutes a round. At the final gate one machine per system took 41 minutes on Linux and 43 on Windows (medians of 17 and 15 runs), longer than anything there but `agent-upstream`; four take 17 and 25 ([run](https://github.com/leepokai/Codync/actions/runs/52745630000)), less than `Android e2e` and `Desktop e2e` (26 each). More machines would win little: each builds for itself first.
+- **The trade-off**: a test that breaks where the change's own parts pass shows only at the final gate and costs one more pass of the outer loop. Running each changed crate and module whole keeps that rare.
 
 ## Tests never see the real home
 

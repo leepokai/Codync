@@ -127,7 +127,7 @@ jobs:
         run: python3 tools/host-tests.py --since "$SINCE" --machine "$MACHINE"
 
   # The whole suite on each OS, on a pull request's final run (every push of a release PR into main). Four machines
-  # share it: one took 41 minutes on Linux and 43 on Windows (docs/guides/pr-loops.md#the-host-tests-at-the-final-gate).
+  # share it: one took 41 minutes on Linux and 43 on Windows (docs/guides/test-stack/host-tests.md#what-runs-and-when).
   test:
     name: test (${{ matrix.os }}) · ${{ matrix.machine }} of ${{ matrix.of || 4 }}
     needs: final

@@ -101,7 +101,11 @@ To run an agent that isn't listed, open the bot's settings, set **Agent** to **C
 
 ## How Codync finds installed agents
 
-The host looks for each agent's command on the same `PATH` your login shell uses, plus the usual install folders (Homebrew, `~/.local/bin`, nvm, bun, volta, asdf, mise, pnpm and others). Claude Code and Codex run through Codync's own adapter, built into the host, which speaks each CLI's own protocol: there's nothing extra to install. When another installed agent has its own ACP mode, Codync runs it directly. Otherwise it runs the agent's ACP adapter from the registry. OpenCode older than 2 is the exception: it keeps retrying a model that refused it, so a reply never comes, and Codync runs the registry's OpenCode instead, downloaded into `~/.codync/agents`. That copy uses your OpenCode sign-in but keeps its sessions apart from yours, and a plugin written for OpenCode 1 may not work in it, such as one that switches between your accounts. On the desktop, the agent's page says when this happens, under **Where it comes from**. Update OpenCode to 2 or later and Codync runs yours again.
+The host looks for each agent's command on the same `PATH` your login shell uses, plus the usual install folders (Homebrew, `~/.local/bin`, nvm, bun, volta, asdf, mise, pnpm and others). Claude Code and Codex run through Codync's own adapter, built into the host, which speaks each CLI's own protocol: there's nothing extra to install. When another installed agent has its own ACP mode, Codync runs it directly. Otherwise it runs the agent's ACP adapter from the registry.
+
+OpenCode older than 2 is the exception: it keeps retrying a model that refused it, so a reply never comes, and Codync runs the registry's OpenCode instead, downloaded into `~/.codync/agents`. That copy uses your OpenCode sign-in but keeps its sessions apart from yours, and a plugin written for OpenCode 1 may not work in it, such as one that switches between your accounts. Codync runs your own OpenCode only if the copy can't start, or once you update it to 2 or later; a plugin written for OpenCode 1 may then need its version for OpenCode 2.
+
+On the desktop, the agent's setup sheet in **Extensions** says when a build from the registry runs in place of yours, under **Where it comes from**: for an OpenCode older than 2, or an `agy` older than 1.5.5. It goes by the version, so it says so even when that build couldn't start.
 
 Opening **Extensions** checks again, so an agent you installed or signed in to outside Codync shows up without restarting anything.
 

@@ -52,6 +52,9 @@ public struct DrawerHeader<Account: View, Buttons: View>: View {
                 .foregroundStyle(Palette.text)
                 .frame(minWidth: 132, maxWidth: 157)
                 .glass(in: Capsule())
+                // Else a lone button among menus takes the whole glass for its place, and a tap on it by its name lands on
+                // the first menu.
+                .accessibilityElement(children: .contain)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
         // As far as the system's own bars grow.

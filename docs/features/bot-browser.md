@@ -140,7 +140,7 @@ A test's host never downloads the browser, so the walks through the real one run
 
 ## Decisions
 
-- **The binary, not its source.** agent-browser has no library, and a copy would fall behind on browser fixes.
+- **Chrome stays the engine, driven by agent-browser**: [why, and when to look again](bot-browser/engine.md).
 - **Chrome for Testing, not the user's Chrome.** Never their profile, and the same version for everyone.
 - **A switchboard instead of the ports it comes with.** They have no password; closing them is what lets the bot stay signed in to anything.
 - **Off keeps the sign-ins**, so turning it on again goes on where it was. *Delete browser data* in the same place removes them.

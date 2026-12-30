@@ -136,6 +136,18 @@ public final class AccountStore {
         return store.rosterIsCurrent && store.bot(selection.botId) == nil
     }
 
+    /// A computer is sending its bots for the first time: which one leads the list isn't known yet.
+    public var awaitsBots: Bool { stores.values.contains(where: \.awaitsBots) }
+
+    /// The bot at the top of a list of the computers in `shown`, a pinned one if there is any; with every bot hidden, the
+    /// first of those. Nil while it isn't known (`awaitsBots`).
+    public func firstBot(of shown: Set<ComputerID>) -> BotReference? {
+        guard !awaitsBots else { return nil }
+        let bots = roster(of: shown)
+        let listed = computers.filter { shown.contains($0.id) }.compactMap { stores[$0.id] }
+        return (bots.first(where: \.bot.pinned) ?? bots.first ?? HiddenRoster.items(listed, listed: listed, accountId: accountId).first)?.ref
+    }
+
     /// Computers whose roster may still trail the host: the icon badge goes by their latest alert instead.
     public var computersBehind: Set<ComputerID> { Set(stores.filter { !$0.value.rosterIsCurrent }.keys) }
 

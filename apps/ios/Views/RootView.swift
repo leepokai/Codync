@@ -157,7 +157,7 @@ struct RootView: View {
         .tracked(screen.map { .screenViewed($0) })
         .createsBots()
         // Without a chat to show, or once its bot is gone, the Bots tab goes on with the list's first one.
-        .onChange(of: accounts.selectionIsGone ? firstBot(of: bots) : nil, initial: true) { _, first in
+        .onChange(of: accounts.selectionIsGone ? accounts.firstBot(of: shownComputers) : nil, initial: true) { _, first in
             if let first { accounts.selection = first }
         }
         // Over the tabs once the launch splash is gone, never over welcome or setup.
@@ -170,12 +170,6 @@ struct RootView: View {
 
     private var shownComputers: Set<ComputerID> {
         Set(ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown)
-    }
-
-    /// A pinned one leads the list; with every bot hidden, the first of those.
-    private func firstBot(of bots: [RosterItem]) -> BotReference? {
-        let stores = accounts.computers.filter { shownComputers.contains($0.id) }.compactMap { accounts.store(for: $0.id) }
-        return (bots.first(where: \.bot.pinned) ?? bots.first ?? HiddenRoster.items(stores, listed: stores, accountId: accounts.accountId).first)?.ref
     }
 
     /// The tabs' dots, no counts: what waits on a tab behind the one in front. On the Extensions tab the button that opens

@@ -47,6 +47,12 @@ public final class BotStore {
     /// The first catch-up has arrived: everything up to the host's rev when this app connected.
     public internal(set) var caughtUp = false
     var catchUpRev = Int64.max
+    /// Bots were kept from an earlier launch: they show before the computer says which it has now.
+    var keepsBots = false
+    /// Its bots are on their way for the first time. A computer that doesn't answer isn't waited for.
+    var awaitsBots: Bool {
+        !caughtUp && !keepsBots && mismatch == nil && (connection == .connecting || connection == .online)
+    }
     /// This events stream has delivered its whole catch-up; false again as soon as the stream stops or is replaced.
     var streamCaughtUp = false
     /// Online and caught up on this stream: the roster matches the host, so the icon badge stops using

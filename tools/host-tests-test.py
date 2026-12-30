@@ -38,13 +38,14 @@ for path in ht.git("ls-files", "host/*.rs", ":!host/vendor").splitlines():
 # In CI the first machine runs all of what a change picks, and all of them share the whole suite.
 picked, whole = ["host/src/hub.rs", "host/tests/turns_e2e.rs"], ["host/src/hub.rs", "host/Cargo.toml"]
 assert ht.command(picked, "1/4") == ht.command(picked) and ht.command(picked, "2/4") is None and ht.command([], "1/4") is None
-assert [ht.command(whole, f"{n}/4")[-2:] for n in (1, 4)] == [["--partition", "slice:1/4"], ["--partition", "slice:4/4"]]
+for machine in ("1/4", "4/4"):
+    assert ht.command(whole, machine) == [*ht.command(whole), "--partition", f"slice:{machine}"], machine
 # In host.yml every machine of a push (`changed`) and of the final run (`test`) has a share of its own, and no share is missing.
 workflows = pathlib.Path(__file__).parents[1] / ".github/workflows"
 host = (workflows / "host.yml").read_text()
-machines = [("machine: [1, 2, 3, 4]\n    runs-on: ubuntu-latest", "MACHINE: ${{ matrix.machine }}/${{ strategy.job-total }}\n"),
-            ("machine: [1, 2, 3, 4]\n        of: [4]\n", "--partition slice:${{ matrix.machine }}/${{ matrix.of }}\n")]
-assert all(host.count(line) == 1 for pair in machines for line in pair), "host.yml shares the suite otherwise than this test knows"
+for lines in ("machine: [1, 2, 3, 4]\n    runs-on: ubuntu-latest", "MACHINE: ${{ matrix.machine }}/${{ strategy.job-total }}\n",
+              "machine: [1, 2, 3, 4]\n        of: [4]\n", "--partition slice:${{ matrix.machine }}/${{ matrix.of }}\n"):
+    assert host.count(lines) == 1, f"host.yml shares the suite otherwise than this test knows: {lines}"
 # `changed` runs wherever the whole suite waits for the final run, or a push would show none of its host tests.
 deferrable = re.search(r"DEFERRABLE: \$\{\{ (.+) \}\}\n", (workflows / "final-run.yml").read_text())[1]
 assert f"if: inputs.since || github.event.action != 'labeled' && {deferrable}\n" in host, "host.yml's `changed` and final-run.yml's DEFERRABLE differ"

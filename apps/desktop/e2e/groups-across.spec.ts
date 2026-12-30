@@ -148,6 +148,15 @@ test("another computer's group shows here once its bot is let in, and what is wr
     const waiting = page.locator('.queued-row', { hasText: 'Anyone home?' })
     await expect(waiting).toContainText(`Waits for ${LAPTOP}`)
     await picture(page, 'away')
+    // The form for a new group says so too, asked for anew each time it opens.
+    await expect(async () => {
+      await page.locator('.sidebar-header').getByRole('button', { name: 'New', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'New group chat' }).click()
+      const form = page.locator('.create-sheet')
+      const said = await form.getByRole('group', { name: LAPTOP }).getByText(`Asked once ${LAPTOP} is back`).waitFor({ timeout: 5_000 }).then(() => true, () => false)
+      await form.getByRole('button', { name: 'Cancel' }).click()
+      expect(said).toBe(true)
+    }).toPass({ timeout: 60_000 })
 
     laptop.restart()
     await expect(says(page, 'Back again.')).toBeVisible({ timeout: 90_000 })

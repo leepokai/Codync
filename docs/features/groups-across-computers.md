@@ -116,7 +116,6 @@ A file a bot shares with `send_file` in its turn goes to the group as a message 
 - **A reaction and a Stop are never kept for later**: while the owner is away they fail, which can take 30 seconds to show. The owner takes them from a computer that has a bot in the group, whatever its access rules say.
 - **A group or bot deleted while the owner is away isn't told again.** The owner learns it when that computer refuses the bot's next turn.
 - **From its own chat a bot only posts in such a group**: naming a member beside the group's address is refused. A message there is at most 100,000 bytes long.
-- **The desktop's New group chat sheet doesn't say which computers are away**; its group editor does, and so does the terminal UI's form.
 
 ## In the apps
 

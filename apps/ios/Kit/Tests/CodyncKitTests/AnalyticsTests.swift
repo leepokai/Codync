@@ -116,6 +116,8 @@ import Testing
     #expect(AnalyticsEvent.chatScrollUndone.name == "chat_scroll_undone")
     #expect(try json(.agentBrowsed(.left)) == #"{"outcome":"left"}"#)
     #expect(AnalyticsEvent.agentBrowsed(.left).name == "agent_browsed")
+    #expect(AnalyticsEvent.drawerUsed(.swipe, .row).name == "drawer_used")
+    #expect(try json(.drawerUsed(.swipe, .row)) == #"{"by":"swipe","ended":"row"}"#)
     // Only what kind of thing the search led to, never the words.
     #expect(AnalyticsEvent.extensionsSearched(.skill).name == "extensions_searched")
     #expect(try json(.extensionsSearched(.skill)) == #"{"outcome":"skill"}"#)

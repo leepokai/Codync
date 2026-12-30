@@ -44,11 +44,13 @@ public final class AccountStore {
     public internal(set) var pairingCheck: String?
     /// A pairing link opened from outside the app, waiting for the user's answer.
     public internal(set) var pairingLink: Pairing?
+    /// The chat the Bots tab shows, which it opens with the next time.
     public var selection: BotReference? {
         didSet {
             guard !retired else { return }
             if selection != oldValue {
                 for store in stores.values { store.cancelVoiceCallRequest() }
+                storage.lastBot = selection
             }
             if let id = selection?.computerId { storage.lastComputerId = id }
         }
@@ -95,6 +97,8 @@ public final class AccountStore {
         computerOrder = ComputerOrderStore(storage: storage)
         self.makeStore = makeStore
         cloudMachine = cloud.map(CloudMachineStore.init)
+        // Not through `selection`, which makes its computer the last active one.
+        _selection = storage.lastBot
         saved = storage.computers.filter(\.isConsistent)
         for computer in saved { open(computer) }
         computerOrder.onChanged = { [weak self] in self?.refreshList() }
@@ -124,6 +128,12 @@ public final class AccountStore {
                 RosterItem(ref: BotReference(accountId: accountId, computerId: store.computer.id, botId: $0.id), bot: $0, computer: store.computer)
             }
         }
+    }
+
+    /// No chat is chosen, or its bot is no more, as far as its computer has said.
+    public var selectionIsGone: Bool {
+        guard let selection, let store = stores[selection.computerId] else { return true }
+        return store.rosterIsCurrent && store.bot(selection.botId) == nil
     }
 
     /// Computers whose roster may still trail the host: the icon badge goes by their latest alert instead.
@@ -497,7 +507,7 @@ public final class AccountStore {
         rosterChanged()
     }
 
-    /// The open chat's bot is gone: back to the list, as Android does, not an empty page with no name.
+    /// The open chat's bot is gone: the Bots tab goes on to another, not an empty page with no name.
     private func botDeleted(_ botId: String, on computerId: ComputerID, elsewhere: Bool) {
         guard !retired, let open = selection, open.computerId == computerId, open.botId == botId else { return }
         selection = nil

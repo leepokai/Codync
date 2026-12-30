@@ -17,6 +17,8 @@ enum ExtensionsPage: Hashable {
 /// Network and Marketplace are one computer's, picked at the top right for all three; Browser lists every computer's. The
 /// box at the bottom searches that computer's workflows and what Marketplace has for it, in place of the cards.
 struct ExtensionsTab: View {
+    /// The highest dot of the bots the Bots tab doesn't show.
+    let others: NotificationDot?
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
     @State private var query = ""
@@ -37,9 +39,11 @@ struct ExtensionsTab: View {
                         ExtensionResults(query: words, found: $found, opened: opened(from:)) { app.extensions = [.workflow($0.id)] }
                     }
                 }
-                .overTabRow { SearchBox(text: $query, typing: $typing, close: closeSearch) }
+                .overTabRow {
+                    SearchBox(text: $query, typing: $typing, close: closeSearch).padding(.horizontal, Space.s16).padding(.bottom, Space.s8)
+                }
             }
-            .toolbar { ToolbarItem(placement: .topBarLeading) { AccountSwitcherButton() } }
+            .toolbar { ToolbarItem(placement: .topBarLeading) { BotListButton(others: others) } }
             .navigationDestination(for: ExtensionsPage.self) { page in
                 // A link to another run of the page shown is another page.
                 destination(page).overTabRow().id(page)

@@ -10,13 +10,22 @@ public struct ChatView: View {
     /// From a conversation pushed over the bot's own chat back to it.
     let conversationAnchor: String?
     let goHome: (() -> Void)?
+    /// Nil where another page opened it.
+    let tabs: ChatOnTabs?
 
-    public init(botId: String) { self.init(botId: botId, goHome: nil) }
+    /// The Bots tab's chat.
+    public init(botId: String, tabs: ChatOnTabs) {
+        self.botId = botId
+        self.tabs = tabs
+        conversationAnchor = nil
+        goHome = nil
+    }
 
-    init(botId: String, goHome: (() -> Void)?, conversationAnchor: String? = nil) {
+    init(botId: String, goHome: (() -> Void)?, conversationAnchor: String?) {
         self.conversationAnchor = conversationAnchor
         self.botId = botId
         self.goHome = goHome
+        tabs = nil
     }
 
     @Environment(BotStore.self) var model
@@ -85,13 +94,15 @@ public struct ChatView: View {
                         Composer(botId: botId, replyingTo: $replyingTo,
                                  queued: model.messages(botId).hidingCalls().queue(working: busy),
                                  onCall: !calling && bot != nil && bot?.ownedBy == nil ? { calling = true } : nil,
-                                 onInterrupt: callSpeaking ? interruptCall : nil)
+                                 onInterrupt: callSpeaking ? interruptCall : nil,
+                                 bottom: tabs == nil ? Space.s16 : Space.s8)
                     }
                     ConversationHeldCaption(conversation: bot, home: goHome ?? ownChat)
                 }
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: model.mismatch)
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: work.isIdle)
+            .overTabs(room: tabs?.room)
         }
         // Grok Bot's call: a bar floating over the chat, which stays readable and usable.
         .overlay(alignment: .top) {
@@ -166,8 +177,15 @@ public struct ChatView: View {
         if let event = find?.searched(found: found) { Analytics.shared.capture(event) }
     }
 
+    private var isCovered: Bool { pushedChat != nil || pushedThread != nil }
+
     var conversation: some View {
         chrome(chat)
+            .onChange(of: isCovered, initial: true) { tabs?.covered.wrappedValue = isCovered }
+            .onChange(of: tabs?.covered.wrappedValue) { _, covered in
+                if covered == false, isCovered { (pushedChat, pushedThread) = (nil, nil) }
+            }
+            .onChange(of: tabs?.returns) { following = true }
             .readingConversation(botId)
             .task(id: model.reachToRead(botId)) { await model.readGroup(botId) }
             .onChange(of: model.detailsRequest?.botId, initial: true) { _, _ in
@@ -446,7 +464,7 @@ public struct ChatView: View {
 
     /// From a conversation opened on its own (a notification) to the bot's own chat; nil when another page opened it.
     private var ownChat: (() -> Void)? {
-        guard model.selection == botId, let home = bot?.members.first(where: { model.bot($0) != nil }) else { return nil }
+        guard tabs != nil, let home = bot?.members.first(where: { model.bot($0) != nil }) else { return nil }
         return { model.selection = home }
     }
 
@@ -454,6 +472,22 @@ public struct ChatView: View {
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) {
             details = DetailsRequest(tab: .details, routineId: id)
         }
+    }
+}
+
+/// What a chat has from the tabs it is the first page of.
+public struct ChatOnTabs {
+    /// Whether a page opened from the chat stands over it, for the tabs' row to give way. Set to false, that page closes.
+    let covered: Binding<Bool>
+    /// Counts the taps on the chat's own tab, which bring it to its newest message.
+    let returns: Int
+    /// What the tabs' row takes over the chat's end.
+    let room: CGFloat
+
+    public init(covered: Binding<Bool>, returns: Int, room: CGFloat) {
+        self.covered = covered
+        self.returns = returns
+        self.room = room
     }
 }
 

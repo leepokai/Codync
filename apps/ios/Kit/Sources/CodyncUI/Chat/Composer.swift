@@ -24,6 +24,8 @@ struct Composer: View {
     var stopThread: (() -> Void)?
     /// A new thread's box: its own draft, what it runs on in the row, and its send.
     var start: ComposerStart?
+    /// What stays free under it.
+    var bottom = Space.s16
     @Environment(BotStore.self) private var model
     @Environment(\.workThread) private var thread
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -161,7 +163,7 @@ struct Composer: View {
                 CameraCard(attach: { append([$0]) == 1 }, close: { showCamera(false) })
                     .padding(.horizontal, Space.s16)
                     .padding(.top, Space.s6)
-                    .padding(.bottom, Space.s16)
+                    .padding(.bottom, bottom)
                     .transition(.scale(scale: 0.6, anchor: .bottomLeading).combined(with: .opacity))
             } else {
                 field.transition(.opacity)
@@ -213,7 +215,7 @@ struct Composer: View {
             }
         .padding(.horizontal, Space.s16)
         .padding(.top, Space.s6)
-        .padding(.bottom, Space.s16)
+        .padding(.bottom, bottom)
     }
 
     private var trailing: ComposerButton {

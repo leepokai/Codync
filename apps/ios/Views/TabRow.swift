@@ -78,7 +78,8 @@ extension View {
     func overTabRow(@ViewBuilder box: () -> some View = { EmptyView() }) -> some View { modifier(OverTabRow(box: box())) }
 }
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
+    /// How far the row reaches over the page's end.
     @Entry var tabRowRoom: CGFloat = 0
 }
 
@@ -118,22 +119,9 @@ private struct OverTabRow<Box: View>: ViewModifier {
             VStack(spacing: 0) {
                 AccessBanners()
                 box
-                Color.clear.frame(height: room)
             }
-            .frame(maxWidth: .infinity)
-            .background(alignment: .bottom) { ground }
+            .overTabs(room: room)
         }
-    }
-
-    /// The page ends in its own color under the row, and fades into it behind the lower half of a box over the row, so
-    /// nothing runs under an icon. A wash and no blur: it is drawn with every step of a scroll.
-    private var ground: some View {
-        VStack(spacing: 0) {
-            LinearGradient(colors: [Palette.background.opacity(0), Palette.background], startPoint: .top, endPoint: .bottom)
-                .frame(height: Space.s32)
-            Palette.background.frame(height: room).background(Palette.background, ignoresSafeAreaEdges: .bottom)
-        }
-        .allowsHitTesting(false)
     }
 }
 

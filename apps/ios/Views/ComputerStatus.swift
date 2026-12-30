@@ -21,6 +21,14 @@ extension BotStore {
         case .unpaired: "Not paired"
         }
     }
+
+    /// What the bot list says beside the computer's name: nothing while it answers, or is asked for the first time.
+    var trouble: String? {
+        switch connection {
+        case .online where !isCloudUpdating && mismatch == nil, .connecting where !isUpdating && !isWaking: nil
+        default: statusText
+        }
+    }
 }
 
 extension AccountStore {

@@ -29,8 +29,9 @@ const flows = [
   { name: 'thread-pr.yaml', tags: ['thread-pr'] },
   { name: 'remote-screen.yaml', tags: ['remote-screen'] },
 ]
+// As on a Mac, whatever this test runs on: only a Mac walks the iPhone. The checks of another computer name it.
 const run = (paths, extra = {}) =>
-  plan({ files: paths.map((p) => (typeof p === 'string' ? { path: p, lines: 5 } : p)), specs, flows, ...extra })
+  plan({ files: paths.map((p) => (typeof p === 'string' ? { path: p, lines: 5 } : p)), specs, flows, os: 'darwin', ...extra })
 
 check(words('apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx').join() === 'marketplace,connector,detail', 'words split a path')
 
@@ -157,26 +158,29 @@ try {
 const src = readFileSync(new URL('../../.claude/workflows/after-code-change.js', import.meta.url), 'utf8').replace('export const meta', 'const meta')
 const AsyncFunction = (async () => {}).constructor
 const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', src)
-// The phone and desktop walked here follow the computer's OS; CI covers the other phone.
-p = run(['apps/maestro/welcome.yaml'], { os: 'darwin' })
-check(p.e2e.phone === 'ios' && p.e2e.desktop === 'macos', `a Mac walks the iPhone and the macOS app: ${p.e2e.phone} ${p.e2e.desktop}`)
-// Android on a Mac: the cloud run the walk starts, picked from what reaches Android alone.
+// A computer walks its own app, a Mac the iPhone too; Android is the cloud's, the same pick whatever the computer.
 const classes = ['ConnectorDetailTest', 'ChatLayoutTest']
-const cloud = (paths, extra = {}) => run(paths, { os: 'darwin', classes, ...extra }).e2e.android
-let android = cloud(['apps/android/app/src/main/kotlin/com/codync/android/ConnectorDetail.kt'])
-check(android === 'node tools/android-cloud.mjs --tags extensions --instrumented ConnectorDetailTest --gradle all', `an Android view's flows, tests and build run in the cloud: ${android}`)
-android = cloud(['apps/android/app/src/androidTest/kotlin/com/codync/android/ChatLayoutTest.kt'])
-check(android === 'node tools/android-cloud.mjs --instrumented ChatLayoutTest --gradle all', `a changed instrumented test runs itself: ${android}`)
-android = cloud(['host/src/chat/thread_pr.rs', 'apps/ios/Kit/Sources/CodyncUI/ConnectorDetail.swift'])
-check(android === 'node tools/android-cloud.mjs --tags smoke,thread-pr', `a host change runs Android's flows, an iPhone view beside it adds none: ${android}`)
+const on = (os, paths, extra = {}) => run(paths, { os, classes, ...extra }).e2e
+const view = ['apps/android/app/src/main/kotlin/com/codync/android/ConnectorDetail.kt']
+for (const [os, app, tags] of [['darwin', 'macos', 'extensions'], ['linux', 'linux', ''], ['win32', 'windows', '']]) {
+  const there = on(os, view)
+  check(there.app === app && there.maestro.join() === tags, `${os} walks its own app, and phone flows only on a Mac: ${there.app} ${there.maestro}`)
+  check(there.cloud === 'node tools/cloud-tests.mjs --tags extensions --instrumented ConnectorDetailTest --gradle all', `an Android view's flows, tests and build run in the cloud: ${there.cloud}`)
+}
+const cloud = (paths, extra) => on('linux', paths, extra).cloud
+const instrumented = ['apps/android/app/src/androidTest/kotlin/com/codync/android/ChatLayoutTest.kt']
+let command = cloud(instrumented)
+check(command === 'node tools/cloud-tests.mjs --instrumented ChatLayoutTest --gradle all' && on('linux', instrumented).walk, `a changed instrumented test runs itself, in a walk of its own: ${command}`)
+const unitTest = on('linux', ['apps/android/app/src/test/kotlin/com/codync/android/RosterTest.kt'])
+check(!unitTest.walk && unitTest.cloud === '', `a unit test alone is left to the pull request's push: ${unitTest.cloud}`)
+command = cloud(['host/src/chat/thread_pr.rs', 'apps/ios/Kit/Sources/CodyncUI/ConnectorDetail.swift'])
+check(command === 'node tools/cloud-tests.mjs --tags smoke,thread-pr', `a host change runs Android's flows, an iPhone view beside it adds none: ${command}`)
 check(cloud(['apps/ios/Kit/Sources/CodyncUI/ConnectorDetail.swift']) === '' && cloud(['host/src/tui/app.rs']) === '', 'a change that reaches no Android code starts no run')
-android = cloud(['apps/maestro/thread-pr.yaml'], { flows: [{ name: 'thread-pr.yaml', tags: ['thread-pr'], notInCI: true }] })
-check(android === '', `a flow CI can't run starts no run: ${android}`)
-check(run(['apps/android/app/src/main/kotlin/com/codync/android/ConnectorDetail.kt'], { os: 'linux', classes }).e2e.android === '', 'Linux walks its own emulator')
-p = run(['apps/maestro/welcome.yaml'], { os: 'linux' })
-check(p.e2e.phone === 'android' && p.e2e.desktop === 'linux', `Linux walks Android and the Linux app: ${p.e2e.phone} ${p.e2e.desktop}`)
-p = run(['apps/maestro/welcome.yaml'], { os: 'win32' })
-check(p.e2e.phone === 'android' && p.e2e.desktop === 'windows', `Windows walks Android and the Windows app: ${p.e2e.phone} ${p.e2e.desktop}`)
+command = cloud(['apps/maestro/thread-pr.yaml'], { flows: [{ name: 'thread-pr.yaml', tags: ['thread-pr'], notInCI: true }] })
+check(command === '', `a flow CI can't run starts no run: ${command}`)
+// What a computer lacks for its own app is said with the specs that need it, and only then.
+check(on('linux', ['apps/desktop/src/main/window.ts'], { lacks: 'no display' }).lacks === 'no display', 'a change with specs says what the computer lacks to run them')
+check(on('linux', ['docs/guides/clean-code.md'], { lacks: 'no display' }).lacks === '', 'one without specs needs none of it')
 
 const head = 'a'.repeat(40)
 const passed = { checks: [{ platform: 'macOS', flow: 'x', result: 'pass', detail: '', evidence: 'npm test: ok @abc' }], fixes: [], head }
@@ -222,9 +226,9 @@ check(w.prompts['e2e:1'].includes('connector-detail.spec.ts') && !w.prompts['e2e
 check(/web\/content\/docs/.test(w.prompts.docs) && /WhatsNew/.test(w.prompts.docs) && /--no-verify/.test(w.prompts.docs), 'the docs step covers the manual and What\'s New')
 check([w.prompts.docs, w.r.next].every((text) => /manual-behind/.test(text) && /Manual: N\/A: </.test(text)), `whoever opens the pull request or writes its docs knows what repo-lint asks: ${w.r.next}`)
 w = await flow({ change: 'fix' }, run(['apps/maestro/welcome.yaml'], { os: 'linux' }))
-check(/only the Android emulator/.test(w.prompts['e2e:1']) && !/only the iPhone simulator/.test(w.prompts['e2e:1']), 'a Linux walk names only the emulator')
-w = await flow({ change: 'fix' }, { ...small, e2e: { ...small.e2e, phone: undefined, maestro: ['smoke'] } })
-check(/uname/.test(w.prompts['e2e:1']) && !/only the iPhone simulator,/.test(w.prompts['e2e:1']), 'with no phone from the plan, the walker reads its own OS')
+check(/Phones: no Maestro run here/.test(w.prompts['e2e:1']) && !/maestro-run\.mjs/.test(w.prompts['e2e:1']), 'a Linux walk runs no phone')
+w = await flow({ change: 'fix' }, { ...small, e2e: { ...small.e2e, app: undefined, maestro: ['smoke'] } })
+check(/only on a Mac \(check `uname`\)/.test(w.prompts['e2e:1']), 'without the plan\'s answer the walker reads its own OS')
 w = await flow({ change: 'fix' }, small, { 'e2e:1': failing })
 check(w.calls.join() === 'plan,e2e:1' && w.r.blocked.includes('macOS: f') && w.r.docs.status === 'skipped', `an e2e still failing stops there: ${w.calls} ${w.r.blocked}`)
 w = await flow({ change: 'x' }, run(['tools/native-host.mjs']))

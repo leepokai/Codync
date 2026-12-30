@@ -7,6 +7,7 @@ description: Read to find the page of a feature, for what it does now and where 
 
 - [Chat messages](chat-messages.md), [file attachments](file-attachments.md), [rewind](rewind.md)
 - [Group chats and replies](groups-and-replies.md)
+- [Groups across computers](groups-across-computers.md): bots of several of your computers in one group; [their files](group-files.md)
 - [Conversations](conversations.md): every exchange between two sessions; [bot-to-bot collaboration](bot-collaboration.md)
 - [Lead bot](lead-bot.md): every computer's own bot
 - [Context and memory](context-and-memory.md)

@@ -233,7 +233,7 @@ public struct AgentRest: Codable, Hashable, Sendable {
     public var loginProfile: String?
     public var until: Int64
     public var reason: String
-    /// A model family ("opus") resting on that login alone, after its own weekly limit; nil: the whole login rests.
+    /// The one model resting on that login (Claude Code's family, "opus", else its id); nil: the whole login rests.
     public var model: String?
 
     public init(agent: String, loginProfile: String? = nil, until: Int64, reason: String, model: String? = nil) {

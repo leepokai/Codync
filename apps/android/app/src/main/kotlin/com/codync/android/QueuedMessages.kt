@@ -33,9 +33,10 @@ import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 
 /** While the bot works (anywhere: a room, a routine), the user's waiting messages show above the composer instead of in
- *  the chat (iOS `queue(working:)`), oldest first. A bot that isn't working starts them at once. */
+ *  the chat (iOS `queue(working:)`), oldest first. A bot that isn't working starts them at once. One for a group on another
+ *  computer shows there whatever the bots do, until that computer has it. */
 internal fun queuedMessages(chat: List<Entry>, working: Boolean): List<Entry> =
-    if (working) chat.filter(Entry::isQueued).sortedBy(Entry::seq) else emptyList()
+    chat.filter { working && it.isQueued || it.isUndelivered }.sortedBy(Entry::seq)
 
 /** A queued message is sent now (`steer`) or taken back (`unqueue`) on a computer that works with this app ([hostSupported]); before its `hello` (offline) it only shows. */
 internal val AppState.supportsQueueActions: Boolean
@@ -44,7 +45,8 @@ internal val AppState.supportsQueueActions: Boolean
 /**
  * The user's messages waiting behind the bot's work, as iOS `QueuedMessages`: each one line, brought back to the box to
  * edit ([edit], on a host that does), sent now into the running turn ([steer]) or taken back ([remove]): the chat's own
- * unless said (a thread's go by its task).
+ * unless said (a thread's go by its task). One for a group on another computer goes once that one answers, a bot's of this
+ * computer too, which isn't the user's to edit.
  */
 @Composable internal fun QueuedMessages(entries: List<Entry>, state: AppState, store: AppStore, modifier: Modifier = Modifier,
     steer: (Entry) -> Unit = { store.steer(it) }, remove: (Entry) -> Unit = { store.unqueue(it) }, edit: ((Entry) -> Unit)? = null) {
@@ -74,15 +76,15 @@ internal val AppState.supportsQueueActions: Boolean
             }
             Column(Modifier.heightIn(max = 190.dp).verticalScroll(scroll).padding(vertical = Space.s2)) {
                 for (entry in shown) key(entry.id) {
-                    QueuedRow(entry, actions, steering = queuedKey(entry) in state.busy || entry.isSteering, steer = { steer(entry) }, remove = { remove(entry) },
-                        edit = edits?.let { { it(entry) } })
+                    QueuedRow(entry, state, actions, steering = queuedKey(entry) in state.busy || entry.isSteering, steer = { steer(entry) }, remove = { remove(entry) },
+                        edit = edits?.takeIf { entry.kind == "user" }?.let { { it(entry) } })
                 }
             }
         }
     }
 }
 
-@Composable private fun QueuedRow(entry: Entry, actions: Boolean, steering: Boolean, steer: () -> Unit, remove: () -> Unit,
+@Composable private fun QueuedRow(entry: Entry, state: AppState, actions: Boolean, steering: Boolean, steer: () -> Unit, remove: () -> Unit,
     edit: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth().padding(start = Space.s14, end = Space.s4), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
@@ -91,11 +93,18 @@ internal val AppState.supportsQueueActions: Boolean
         if (files.isNotEmpty()) Symbol(if (files.all { it.isImage }) "photo" else "doc", size = 13.dp, tint = Palette.secondary,
             modifier = Modifier.padding(end = Space.s4))
         val text = entry.replyQuote.text.ifEmpty { files.joinToString(", ") { it.name } }
-        Text(messagePreview(text), Modifier.weight(1f).padding(vertical = if (actions) 0.dp else Space.s8),
-            style = Type.subheadline, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val author = if (entry.kind == "agent") "${state.authorName(entry.data.text("author")) ?: tr("A deleted bot")}: " else ""
+        Column(Modifier.weight(1f).padding(vertical = if (actions) 0.dp else Space.s8)) {
+            Text(author + messagePreview(text), style = Type.subheadline, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (entry.isUndelivered) {
+                val error = entry.data.text("error")
+                Text(error?.let { tr(it) } ?: fill(tr("Waits for {computer}"), "computer" to entry.waitsFor.orEmpty()), style = Type.caption,
+                    color = if (error == null) Palette.tertiary else Palette.danger, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
         if (actions) {
             if (edit != null) IconButton("Edit", "pencil", enabled = !steering, action = edit)
-            IconButton("Send now", "arrow.turn.down.right", enabled = !steering, action = steer)
+            if (!entry.isUndelivered) IconButton("Send now", "arrow.turn.down.right", enabled = !steering, action = steer)
             IconButton("Remove", "trash", enabled = !steering, action = remove)
         }
     }

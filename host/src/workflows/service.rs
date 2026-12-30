@@ -416,9 +416,6 @@ fn stop_locked(hub: &Hub, run_id: &str) -> Result<()> {
 }
 
 pub fn start(hub: &Arc<Hub>) {
-    if let Err(e) = super::native::recover(&hub.store) {
-        tracing::warn!(error = format!("{e:#}"), "could not close interrupted native runs");
-    }
     hub.workflows.hub.get_or_init(|| Arc::downgrade(hub));
     let running = hub.clone();
     let task = tokio::spawn(async move {
@@ -658,9 +655,8 @@ fn detail(hub: &Hub, id: &str, reveal: bool) -> Result<Value> {
 pub fn restore(workflows: &Workflows, hub: &Hub, id: &str, version: &str) -> Result<Value> {
     let _gate = workflows.gate.locked();
     let saved = store::version_snapshot(&hub.store, id, version)?;
-    let Some((summary, current)) = store::load(&hub.store, id)? else { bail!("This workflow was deleted") };
+    let Some((summary, _)) = store::load(&hub.store, id)? else { bail!("This workflow was deleted") };
     let revision = summary["revision"].as_i64().unwrap_or(0);
-    store::record_version(&hub.store, id, revision, super::model::VersionKind::Restore, &current)?;
     match store::restore_saved(&hub.store, id, revision, &saved.graph, &saved.script, &saved.source) {
         Ok(Saved::Ok { .. }) => {
             workflows.changed();

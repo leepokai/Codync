@@ -308,15 +308,40 @@ impl Forbid<'_> {
     fn items(&mut self, items: &[StatementListItem]) -> Result<()> {
         // A closure may read a lexical binding declared later in this block.
         // Boa still enforces the temporal dead zone when the script runs.
+        let mut names = Vec::new();
         for item in items {
             if let StatementListItem::Declaration(decl) = item
                 && let Declaration::Lexical(lex) = decl.as_ref()
             {
                 for variable in lex.variable_list().as_ref() {
-                    self.declare(bound_names(variable));
+                    names.extend(bound_names(variable));
                 }
             }
         }
+        self.with_bindings(names, |this| this.visit_items(items))
+    }
+
+    fn with_bindings(&mut self, names: Vec<Sym>, visit: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
+        let mut previous = Vec::new();
+        for name in names {
+            let fresh = self.declared.insert(self.text(name));
+            previous.push((name, fresh, self.constants.remove(&name)));
+        }
+        let result = visit(self);
+        for (name, fresh, value) in previous.into_iter().rev() {
+            if fresh {
+                self.declared.remove(&self.text(name));
+            }
+            if let Some(value) = value {
+                self.constants.insert(name, value);
+            } else {
+                self.constants.remove(&name);
+            }
+        }
+        result
+    }
+
+    fn visit_items(&mut self, items: &[StatementListItem]) -> Result<()> {
         for item in items {
             match item {
                 StatementListItem::Statement(statement) => self.stmt(statement)?,
@@ -355,17 +380,17 @@ impl Forbid<'_> {
         }
     }
 
-    /// The variable of a `for...of` or `for...in`, when the loop makes it itself.
-    fn loop_variable(&mut self, initializer: &IterableLoopInitializer) {
+    fn loop_body(&mut self, initializer: &IterableLoopInitializer, body: &Statement) -> Result<()> {
         match initializer {
-            IterableLoopInitializer::Var(var) => self.declare(bound_names(var)),
             IterableLoopInitializer::Let(name) | IterableLoopInitializer::Const(name) => {
-                self.declare(bound_names(name));
+                return self.with_bindings(bound_names(name), |this| this.stmt(body));
             }
+            IterableLoopInitializer::Var(var) => self.declare(bound_names(var)),
             IterableLoopInitializer::Identifier(_)
             | IterableLoopInitializer::Access(_)
             | IterableLoopInitializer::Pattern(_) => {}
         }
+        self.stmt(body)
     }
 
     fn stmt(&mut self, statement: &Statement) -> Result<()> {
@@ -387,22 +412,27 @@ impl Forbid<'_> {
             }
             Statement::Expression(expr) => self.expr(expr),
             Statement::Empty => Ok(()),
-            Statement::ForLoop(loop_) => self.for_loop(loop_),
+            Statement::ForLoop(loop_) => {
+                if let Some(ForLoopInitializer::Lexical(lex)) = loop_.init() {
+                    self.with_bindings(bound_names(lex.declaration()), |this| this.for_loop(loop_))
+                } else {
+                    self.for_loop(loop_)
+                }
+            }
             Statement::ForInLoop(loop_) => {
                 self.expr(loop_.target())?;
-                self.loop_variable(loop_.initializer());
-                self.stmt(loop_.body())
+                self.loop_body(loop_.initializer(), loop_.body())
             }
             Statement::ForOfLoop(loop_) => {
                 self.expr(loop_.iterable())?;
-                self.loop_variable(loop_.initializer());
-                self.stmt(loop_.body())
+                self.loop_body(loop_.initializer(), loop_.body())
             }
             Statement::Try(node) => {
                 self.items(node.block().statement_list().statements())?;
                 if let Some(catch) = node.catch() {
-                    self.declare(catch.parameter().map(bound_names).unwrap_or_default());
-                    self.items(catch.block().statement_list().statements())?;
+                    self.with_bindings(catch.parameter().map(bound_names).unwrap_or_default(), |this| {
+                        this.items(catch.block().statement_list().statements())
+                    })?;
                 }
                 if let Some(finally) = node.finally() {
                     self.items(finally.block().statement_list().statements())?;
@@ -510,11 +540,7 @@ impl Forbid<'_> {
     }
 
     fn fn_body(&mut self, params: &FormalParameterList, body: &[StatementListItem]) -> Result<()> {
-        let saved = self.declared.clone();
-        self.declare(bound_names(params));
-        self.items(body)?;
-        self.declared = saved;
-        Ok(())
+        self.with_bindings(bound_names(params), |this| this.items(body))
     }
 
     fn object(&mut self, object: &ObjectLiteral) -> Result<()> {
@@ -551,8 +577,10 @@ impl Forbid<'_> {
                     [_] => self.agents.push((Request::default(), None)),
                     [_, options] => {
                         let variants = variants(options, &self.constants, self.interner)?;
+                        let mut labels = HashSet::new();
                         for variant in variants {
-                            let request = agent_request(&variant, self.interner)?;
+                            let mut request = agent_request(&variant, self.interner)?;
+                            request.repeated_label_in_call = !labels.insert(request.label.clone());
                             self.agents.push((request, object_schema(&variant, self.interner)));
                         }
                     }
@@ -978,4 +1006,25 @@ mod project_scripts {
         }
         assert_eq!(errors, Vec::<String>::new());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn an_inner_model_binding_never_changes_a_later_outer_agent() {
+    let script = r#"export const meta={name:"Scope"}
+const MODEL = "sonnet"
+if (args.alt) {
+  const MODEL = "opus"
+  await agent("inner", {model:MODEL})
+}
+return await agent("outer", {model:MODEL})"#;
+    let checked = inspect(script).unwrap();
+    let models: Vec<_> = checked.agents.iter().map(|r| r.model.as_deref()).collect();
+    assert_eq!(models, [Some("opus"), Some("sonnet")]);
+    let shadowed = script.replace("const MODEL = \"opus\"", "let MODEL = args.model");
+    assert!(inspect(&shadowed).is_err());
+    let loop_shadow = r#"export const meta={name:"Scope"}
+const MODEL = "sonnet"
+for (const MODEL of args.models) await agent("inner", {model: MODEL})"#;
+    assert!(inspect(loop_shadow).is_err());
 }

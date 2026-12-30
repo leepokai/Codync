@@ -5,6 +5,7 @@ pub(crate) mod agent_type;
 mod budget;
 pub(crate) use budget::Usage;
 pub(crate) mod cards;
+mod composition;
 pub(crate) mod definitions;
 pub(crate) use store::migrate_files;
 pub(crate) mod executor;

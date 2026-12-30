@@ -10,6 +10,13 @@ Use the Codync editor for changes. The apps cannot yet approve outside edits. If
 new runs stop, including schedules and webhooks. Save any outside edits separately and restore the original file
 from your backup. Back up the Codync data folder and any linked files together.
 
+## Call another workflow
+
+Use `await workflow("review", { change: "Check these edits" })` to call one approved workflow from another.
+Codync looks in the project first, then on this computer. Give each workflow a distinct name.
+The called workflow shares the caller’s run and token limit. It can’t call a third workflow.
+Changing a project branch or a called script requires a new review before the next run.
+
 ## Existing Claude workflows
 
 The local host can open an existing `.claude/workflows/*.js` file after you review its contents.
@@ -37,7 +44,7 @@ keeps the order you supplied.
 If an agent fails, its step shows the error and the script receives `null`. Use `required: true` to stop on failure.
 Steps drawn on the canvas already use this setting. Declining an approval still stops the run.
 
-Opening a workflow lets Codync inspect its script without starting a run or changing the file. Only a run can tell you which branches it takes and how many times a loop repeats.
+Opening a workflow lets Codync inspect its script without starting a run or changing the file. On the desktop, select a step with a line number on the read-only canvas to open its source. You can pan, search, zoom and use the minimap. The phone and terminal show possible steps in the workflow details. “Determined at runtime” marks steps the script decides as it runs. Only a run can tell you which branches it takes and how many times a loop repeats.
 
 In the script editor, name the bot for each agent step. A script without a named bot needs a starter approved on this computer through the local API before it can run.
 
@@ -93,7 +100,7 @@ When upgrading, retry any run interrupted by the upgrade. Codync converts older 
 
 Start with `export const meta = { name: "Review" }`, then write the steps directly. For example, `return await agent(args.input, { bot: "bot-id", required: true })` sends the input to the bot you specify. Replace `bot-id` with its ID.
 
-A workflow is also a script. On the desktop, the script button opens it. A script the canvas can draw stays a graph, a condition with several steps on a side included. A script it can't draw, such as one that decides its steps while it runs, keeps its trigger on the canvas, and the steps show up on the run. Saving the script changes the next run. If it was saved somewhere else, the message is "This workflow was edited somewhere else".
+A workflow is also a script. On the desktop, the script button opens it. A script the canvas can draw stays a graph, a condition with several steps on a side included. For a dynamic script, you can still change the trigger. The inferred steps are read-only and the run shows which ones actually ran. Saving the script changes the next run. If it was saved somewhere else, the message is "This workflow was edited somewhere else".
 
 ## Build it by talking
 

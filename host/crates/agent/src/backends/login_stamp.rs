@@ -12,7 +12,7 @@ const KEYCHAIN_TIMEOUT: Duration = Duration::from_secs(5);
 /// A login's saved sign-in as it was at one moment.
 #[derive(Clone, Debug, Default)]
 pub(super) struct LoginStamp {
-    files: Vec<Option<(SystemTime, u64)>>,
+    files: Vec<(PathBuf, Option<(SystemTime, u64)>)>,
     /// The Keychain item's date (`None`: no such item). Unset: not read, or not yet.
     keychain: Arc<OnceLock<Option<String>>>,
 }
@@ -42,7 +42,19 @@ impl LoginStamp {
             let meta = std::fs::metadata(file).ok()?;
             Some((meta.modified().ok()?, meta.len()))
         };
-        Self { files: files.iter().map(time).collect(), keychain: Arc::default() }
+        Self { files: files.iter().map(|file| (file.clone(), time(file))).collect(), keychain: Arc::default() }
+    }
+
+    /// Whether the two are of logins kept in different places.
+    pub(super) fn elsewhere(&self, other: &Self) -> bool {
+        !self.files.iter().map(|(file, _)| file).eq(other.files.iter().map(|(file, _)| file))
+    }
+
+    /// Whether the login was saved after `at`. A Keychain that didn't answer tells nothing.
+    pub(super) fn saved_since(&self, at: SystemTime) -> bool {
+        let in_file = self.files.iter().filter_map(|(_, saved)| *saved).any(|(time, _)| time > at);
+        let in_keychain = self.keychain.get().and_then(|date| time_of(date.as_deref()?));
+        in_file || in_keychain.is_some_and(|time| time > at)
     }
 
     /// Whether somebody signed in, out or renewed the login between the two. A Keychain that didn't answer tells
@@ -93,9 +105,22 @@ fn modified(attributes: &str) -> Option<String> {
     attributes.lines().map(str::trim).find(|line| line.starts_with("\"mdat\"")).map(str::to_owned)
 }
 
+/// When a line of [`modified`] says the item changed: its last quoted text, `20261227000000Z` and maybe a `\000`.
+fn time_of(line: &str) -> Option<SystemTime> {
+    let date = line.rsplit('"').nth(1)?.split_once('Z')?.0;
+    Some(chrono::NaiveDateTime::parse_from_str(date, "%Y%m%d%H%M%S").ok()?.and_utc().into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_keychain_items_date_is_read_as_a_time() {
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_798_333_323);
+        assert_eq!(time_of("\"mdat\"<timedate>=0x33  \"20261227010203Z\\000\""), Some(at));
+        assert_eq!(time_of("\"mdat\"<timedate>=<NULL>"), None);
+    }
 
     #[test]
     fn a_keychain_item_is_dated_by_its_last_change() {

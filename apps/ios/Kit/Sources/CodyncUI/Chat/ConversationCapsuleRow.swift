@@ -19,7 +19,7 @@ struct ConversationCapsuleRow: View {
     var body: some View {
         let page = link.id.flatMap(model.bot)
         let inPlace = page == nil ? link.words : nil
-        VStack(alignment: .leading, spacing: Space.s10) {
+        VStack(spacing: Space.s10) {
             Button { tap(page) } label: { label(ConversationCapsule(link, page: page), opensPage: page != nil, unfolds: inPlace != nil) }
                 .buttonStyle(PressScale())
                 .disabled(page == nil && inPlace == nil)
@@ -31,8 +31,8 @@ struct ConversationCapsuleRow: View {
                     .transition(.opacity)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        // On the left edge and at the step of the requests' lines around it.
+        .frame(maxWidth: .infinity)
+        // Center the whole record, including the status and chevron.
         .padding(.top, Space.s6)
         .padding(.bottom, Space.s2)
     }
@@ -161,16 +161,17 @@ struct AnswerMark: View {
     }
 }
 
-/// Talks in a row that are over and brought nothing here: one line, which opens to their capsules.
-struct MoreTalks: View {
+/// Rounds in a row that are over and brought nothing here: one line, which opens to their capsules.
+struct MoreRounds: View {
     let owner: String
     let entries: [Entry]
     let open: (PushedChat) -> Void
 
     var body: some View {
         let count = entries.count
-        FoldLine(label: count == 1 ? L10n.tr("1 more talk") : L10n.fill(L10n.tr("{count} more talks"), ["count": "\(count)"]),
-                 opened: .conversationUnfolded(.talks, count: count), leading: true) {
+        FoldLine(label: count == 1 ? L10n.tr("1 more round") : L10n.fill(L10n.tr("{count} more rounds"), ["count": "\(count)"]),
+                 opened: .conversationUnfolded(.talks, count: count),
+                 expandedLabel: count == 1 ? L10n.tr("Collapse 1 round") : L10n.fill(L10n.tr("Collapse {count} rounds"), ["count": "\(count)"])) {
             ForEach(entries) { entry in
                 if let link = entry.conversationLink {
                     ConversationCapsuleRow(owner: owner, link: link, anchor: entry.data.conversationAnchor, open: open)
@@ -187,7 +188,7 @@ struct PartyMark: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        if let bot = model.bot(bot) { CharacterAvatar(bot: bot, size: 18, animated: false).accessibilityHidden(true) }
+        if let bot = model.side(bot) { CharacterAvatar(bot: bot, size: 18, animated: false).accessibilityHidden(true) }
     }
 }
 

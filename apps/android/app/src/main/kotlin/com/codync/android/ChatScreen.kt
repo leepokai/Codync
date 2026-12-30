@@ -119,6 +119,9 @@ import kotlinx.coroutines.delay
     val rewind = { entry: Entry -> rewinding = RewindTarget(entry, bot.id, taskId = null, draftKey = bot.id) }.takeIf {
         bot.kind != "group" && state.rewinds
     }
+    // The messages of another computer's group are read as the chat opens, and again once either link is back or gone.
+    val owner = bot.ownedBy?.takeIf { state.actualConnection is LinkState.Ready && !it.isConnecting }
+    LaunchedEffect(owner?.reach) { if (owner != null) store.readGroup(bot.id, owner) }
     // Find in the conversation: null while its bar is closed; each step bumps `findStep` to bring the match into view.
     var find by remember(bot.id) { mutableStateOf<ConversationFind?>(null) }
     var findStep by remember(bot.id) { mutableIntStateOf(0) }
@@ -180,11 +183,12 @@ import kotlinx.coroutines.delay
             // A bot's own chat only: a group has no work of its own.
             if (bot.kind != "group") WorkCapsule(bot, stopping = workKey(bot.id) in state.busy, open = { details = DetailsRequest() },
                 stop = { store.stopWork(bot.id, it.id) })
+            BrowserCapsule(bot.id, bot.name, state, store)
             // Nothing sent now could be read on the other side.
             val mismatch = state.mismatch
             if (mismatch != null) UpdateNeededCard(state, mismatch, store::requestHostUpdate, Modifier.padding(start = Space.s16, end = Space.s16, bottom = Space.s8))
             // An artifact's viewer has its own box for the same draft; two would overwrite each other.
-            else if (viewing == null) MessageComposer(bot, state, store, onCall = if (state.voice == null && state.actualConnection is LinkState.Ready) startCall else null,
+            else if (viewing == null) MessageComposer(bot, state, store, onCall = if (state.voice == null && bot.ownedBy == null && state.actualConnection is LinkState.Ready) startCall else null,
                 onInterrupt = if (state.voice?.botId == bot.id && state.voice.state.phase == VoicePhase.Speaking) store::interruptVoice else null,
                 replyTo = replyTo, cancelReply = { replyId = null; replyPart = null },
                 queued = queuedMessages(state.chatEntries(), bot.isWorking),
@@ -244,6 +248,7 @@ import kotlinx.coroutines.delay
                     else {
                         BotAvatar(bot, state.bots, 22.dp)
                         Text(bot.name, Modifier.weight(1f, fill = false), style = Type.footnote.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        bot.ownedBy?.let { OnComputer(it) }
                     }
                     HeldLevel.of(bot.conversation?.level)?.let { HeldLevelMark(it) }
                 }
@@ -320,7 +325,8 @@ private fun AppState.chatEntries() = entries.filter { it.isChat }.hidingCalls()
  *  work show above the composer instead; routines' run lines only while [routineRuns] (Show routine runs). With thinking
  *  [details] on, what led to each answer is a line under it where several bots answer. */
 private fun AppState.chatItems(bot: Bot, routineRuns: Boolean, details: Boolean = false) =
-    chatItems(chatEntries().filter { routineRuns || !it.isRoutineStatus }, pending.filter { it.botId == bot.id && (it.call == null || it.status == SendStatus.Failed) }, busy = bot.isWorking,
+    // Another computer's group shows only while that one can be read.
+    chatItems(chatEntries().filter { bot.ownedBy?.isHere != false }.filter { routineRuns || !it.isRoutineStatus }, pending.filter { it.botId == bot.id && (it.call == null || it.status == SendStatus.Failed) }, busy = bot.isWorking,
         steps = if (details && bot.kind == "group") stepsByAnswer(entries) else emptyMap())
 
 /** The messages: all this phone has, earlier ones from the computer near the top, following the newest. */
@@ -352,7 +358,8 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean, details: Boolean 
     // and neither do routines' run lines while Show routine runs is off: a page of them keeps the earlier row paging.
     val shown = entries.count { routineRuns || !it.isRoutineStatus }
     val floor = state.entries.minOfOrNull { it.seq } ?: Long.MAX_VALUE
-    val more = Residency.needsEarlier(shown, bot.id in state.historyEnd)
+    val away = bot.ownedBy?.unreadable(translator())
+    val more = away == null && Residency.needsEarlier(shown, bot.id in state.historyEnd)
     val list = rememberLazyListState()
     var settled by remember { mutableStateOf(false) }
     val paging = remember { EarlierPaging() }
@@ -384,7 +391,8 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean, details: Boolean 
             DisposableEffect(paging) { onDispose(paging::left) }
         }
         // Shown while earlier messages may still load, as on the iPhone.
-        if (items.isEmpty() && bot.conversation == null) item("intro") { IntroCard(bot, state) }
+        if (away != null) item("intro") { GroupAwayCard(bot, state, away) }
+        else if (items.isEmpty() && bot.conversation == null) item("intro") { IntroCard(bot, state) }
         items(items, key = { it.id }) { item ->
             // The message holding find's shown match is highlighted.
             RowIn(arrivals, item.id, item.mine) { Box(Modifier.background(if (item.id == found) Palette.findMatch else Color.Transparent)) {
@@ -394,9 +402,15 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean, details: Boolean 
                     val routine = item.entry.data.text("routineId").takeIf { item.entry.kind == "notice" }
                     // `Planning · …` and `Working from plan · …` open the plan thread, in the bot's details.
                     val plan = item.entry.planLink.takeIf { item.entry.kind == "notice" && bot.kind != "group" }
+                    // `Created bot …` opens the new bot's chat, while that bot is still here.
+                    val made = item.entry.createdBotId?.let { id -> around.bots.firstOrNull { it.id == id && !it.deleted } }
                     if (plan != null) PlanNotice(item.entry.text, "list.bullet.clipboard") { openThread(plan.id, null) }
                     else if (routine != null) RoutineNotice(item.entry, item.runs, retrying = "retry:" + item.entry.id in around.busy,
                         retry = { store.retryRoutineRun(item.entry) }) { openRoutine(routine) }
+                    else if (made != null) PlanNotice(item.entry.text, "text.bubble", "created-bot-notice") {
+                        Analytics.capture(AnalyticsEvent.CreatedBotOpened)
+                        store.openBot(made.id)
+                    }
                     else if (item.entry.kind == "notice" && item.entry.call != null) Box(Modifier.padding(top = Space.s6)) {
                         CallLineRow(item.entry) { openCall(item.entry.id) }
                     }
@@ -421,13 +435,13 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean, details: Boolean 
                 }
                 is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, around, store)
                 is ChatItem.Conversation -> ConversationCapsuleRow(bot.id, item.entry, item.link, around, store)
-                is ChatItem.Talks -> MoreTalks(bot.id, item.entries, around, store)
+                is ChatItem.Talks -> MoreRounds(bot.id, item.entries, around, store)
                 is ChatItem.Steps -> StepsLine(item.entries)
                 is ChatItem.Requests -> RequestRun(item.entries, state.hostName)
             }
             } }
         }
-        if (working) item("working") {
+        if (working && away == null) item("working") {
             if (bot.answering.isEmpty()) WorkingIndicator(bot, workingSteps(state.entries), details) else AnsweringRows(bot, state.entries, details, around)
         }
     }

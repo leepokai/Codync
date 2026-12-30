@@ -5,7 +5,7 @@ for plan threads, `/side` questions, outside apps' threads below Allow and, sinc
 it on ([a bot's Sandbox setting](#a-bots-sandbox-setting), Beta), its [network](#a-bots-network) included. What isn't built
 yet (outside sources at every level) and every decision about it, decided or open, is in
 the [plan](../plans/codync-sandbox.md); how Codex, Gemini CLI and Antigravity sandbox their agents is in
-[the study](../plans/codync-sandbox-upstream.md).
+[the study](../plans/codync-sandbox/upstream.md).
 
 This page is about the **OS sandbox around an agent's process tree**. Other things are also called a sandbox in
 these docs and are unrelated: a worktree's dev sandbox (its own Codync Dev, host and port:
@@ -17,7 +17,7 @@ The same OS sandbox keeps plan threads read-only across agents. The design study
 Cowork sandbox agents, and measured each option on this Mac mini and Ubuntu 24.04. The principles it was built on are
 the plan's [decided](../plans/codync-sandbox.md#decided) list.
 
-Sources of truth: [plan threads](../plans/plan-threads.md) (read-only enforcement, what each agent gets),
+Sources of truth: [plan threads](plan-threads/read-only.md) (what holds them, what each agent gets),
 [native adapters](../architecture/native-adapters.md), [agent shim](../architecture/agent-shim.md),
 [permissions](../architecture/permissions.md) (levels, ceilings, outside apps' threads),
 [upstream agents](../upstream-agents/README.md) (Antigravity, Claude Code, Codex), [analytics](analytics.md),
@@ -233,8 +233,8 @@ the bus, so it needs no proxy. `busctl` (sd-bus) can't talk through the proxy; l
 **The MCP token.** Codync's MCP servers run inside, so they can't read `~/.codync/token` (it is hidden). The host
 gives each sandboxed plan thread's servers a token of their own (`CODYNC_TOKEN`, an HMAC of the host's token, so it
 survives a restart and nothing is stored), bound to that thread and allowed only `chatCall`, `memoryCall`,
-`computerCall`, `computerTools` and `awaitAction`, always as that thread (`api::http`, `scoped`). The host refuses a plan thread the
-writes among them itself (its `chat` tools are the plan tools, `edit_memory`, the computer's actions). With it an
+`computerCall`, `computerTools`, `browserCall` and `awaitAction`, always as that thread (`api::http`, `scoped`). The host refuses a plan thread the
+writes among them itself (its `chat` tools are the plan tools, `edit_memory`, the computer's and the browser's actions). With it an
 agent can't call `updateBot` or act as another bot.
 
 **Outside apps' threads** (built 2026-12-15): a thread an app starts below Allow runs under `Profile::AppThread`, the
@@ -284,7 +284,7 @@ above it is denied, even one revealed for reading, and starts in `C:\`); and for
 writes, such as a `CODEX_HOME` above it, read from the agent's launch variables on its login profile (`agent_folder`). Every
 client shows Plan as unavailable with the host's words (`planUnavailable` on the bot: "Plan mode isn't available
 here: bubblewrap isn't installed (`sudo apt install bubblewrap`)", …), and the host refuses a plan thread there, a
-turn of one opened before included ([plan threads](../plans/plan-threads.md#read-only-enforcement)). The row's `hold` is
+turn of one opened before included ([plan threads](plan-threads/read-only.md#read-only-enforcement)). The row's `hold` is
 always `sandbox`.
 
 **Which agents it holds.** The upstream check's `plan` scenario (`tools/agent-upstream`, [upstream
@@ -331,7 +331,7 @@ mode and its `save_plan` goes through as in any thread; where the sandbox can't 
 
 **Analytics** ([events](../reference/analytics-events.md)): `sandbox_started` (`kind`: `plan`; `agent`, `backend`,
 `support`), `sandbox_start_failed` (`failure`), `sandbox_lock_restored` (`count`, `failed`; Linux and Windows), `plan_unavailable`
-(`reason`, and where: [plan threads](../plans/plan-threads.md#analytics)); the Antigravity `save_plan`
+(`reason`, and where: [plan threads](plan-threads/host.md#analytics)); the Antigravity `save_plan`
 bug: `plan_saved` by agent, and its *Bug fixes* insight.
 
 **Tests**: unit tests for the policy builder, the scoped token and which plan threads the sandbox holds; the crate's
@@ -433,7 +433,7 @@ without the host. `hello.sandbox` says what this computer holds (`support`, `gap
 | Windows | No: a bot's own folder is in Codync's data folder, where PowerShell can't start inside the container (`data_folder`). The choice is disabled with the reason. Outside apps' threads in a project of their own are isolated |
 
 **Known limits**: the [network's](#a-bots-network), and these. The sandbox holds the bot's own processes, so what it asks others to
-do happens outside: the computer's screen tools, tools on another computer (`remote_copy` is checked here), connectors, and messages to a bot that
+do happens outside: the computer's screen tools, [its browser](bot-browser.md#security), tools on another computer (`remote_copy` is checked here), connectors, and messages to a bot that
 isn't sandboxed. `git init` in a listed folder's top is refused, since `.git/config` and `.git/hooks` are locked there.
 Hooks of a repository nested below a listed folder's top aren't locked. The threads of outside apps without a bot have no
 settings page, and keep the default. On Linux a sandboxed agent stops with the host, mid-turn too, since the host puts
@@ -505,7 +505,7 @@ their documentation and code.
 
 `src/windows.rs` (MXC request, probe, `exec`), `src/mxc_rules.rs` (`Policy` → MXC's path lists),
 `src/restore_windows.rs` (locked paths put back), ported from Codex's `codex-rs/mxc-sandbox` at `6837a0f9`
-(`vendor/codex/UPSTREAM.md`) on the published `mxc-sdk` 1.2.0 (MIT; MXC's docs read at `microsoft/mxc` `3652dae`).
+(`vendor/codex/UPSTREAM.md`) on the published `mxc-sdk` 1.3.0 (MIT; MXC's docs read at `microsoft/mxc` `3652dae`).
 
 **How it starts.** MXC starts the tree inside its own process and keeps the job object (kill-on-close) there, so
 there is no command line to prefix: `wrap` fails on Windows, and the helper calls `exec`, which starts the program

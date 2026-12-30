@@ -146,6 +146,14 @@ internal fun projectSettingsKey(bot: Bot) = "projectSettings:" + bot.id
 fun AppStore.switchBack(botId: String, taskId: String? = null) =
     command("switchBack", body("botId" to botId, "taskId" to taskId), switchBackKey(botId, taskId))
 
+/** The mode that waits for the next turn of the bot's chat, or with [taskId] of that task's thread, applies now: the running
+ *  turn stops and goes on in it. */
+fun AppStore.applyModeNow(botId: String, taskId: String? = null) =
+    command("applyModeNow", body("botId" to botId, "taskId" to taskId), applyModeKey(botId, taskId))
+
+/** Busy while the bot's chat's mode, or its task [taskId]'s thread's, is applied. */
+internal fun applyModeKey(botId: String, taskId: String? = null) = "applyMode:" + botId + (taskId?.let { "/$it" } ?: "")
+
 /** Busy while the bot's chat, or its task [taskId]'s thread, is switched back. */
 internal fun switchBackKey(botId: String, taskId: String? = null) = "switchBack:" + botId + (taskId?.let { "/$it" } ?: "")
 
@@ -357,6 +365,83 @@ internal fun AppStore.setAutoOrder(on: Boolean) {
 /** The automatic order switch as the computer has it: switched here, or its `autoOrder` event (switched from another device). */
 internal fun AppStore.showAutoOrder(on: Boolean) =
     mutableState.update { state -> state.hello?.let { state.copy(hello = JsonObject(it + ("autoOrder" to JsonPrimitive(on)))) } ?: state }
+
+/** The browser this computer's bots can get (iOS `hello.browser`); missing from older hosts, which have none. */
+internal fun browserState(hello: JsonObject?): BrowserState? = BrowserState.decode(hello?.get("browser"))
+
+internal fun AppStore.showBrowser(browser: BrowserState) = mutableState.update { state ->
+    state.hello?.let { state.copy(hello = JsonObject(it + ("browser" to WireJson.encodeToJsonElement(BrowserState.serializer(), browser)))) } ?: state
+}
+
+internal fun AppStore.setBrowserReminders(id: String, on: Boolean) = command("browserPreferences",
+    buildJsonObject { put("botId", id); put("reminders", on) }, "browserReminders:$id")
+
+internal fun AppStore.setBrowserIdle(minutes: Int) = command("browserPreferences",
+    buildJsonObject { put("idleMinutes", minutes) }, "browserIdle")
+
+/** Tries the browser's download again. */
+internal fun AppStore.installBrowser() = command("browserInstall")
+
+/** Deletes what [bot] kept in its browser: sign-ins, cookies, downloads. */
+internal fun AppStore.deleteBrowserData(bot: Bot) = command("browserDeleteData", body("botId" to bot.id), "browserData:" + bot.id)
+
+/** The tabs chat or thread [id] has open in its bot's browser. */
+internal fun AppState.openBrowser(id: String): BrowserState.Open? = browserState(hello)?.open?.firstOrNull { it.botId == id }
+
+/** Opens [botId]'s browser for the user, who has it from the start, then [done] with whether it did. */
+internal fun AppStore.startBrowser(botId: String, done: (Boolean) -> Unit) = action("browserOpen:$botId") {
+    try {
+        val reply = callHost("browserOpen", buildJsonObject {
+            put("botId", botId)
+            put("leased", true)
+            (browserGrants[botId] ?: interruptedBrowsers[botId])?.takeIf { it.isNotEmpty() }?.let { put("lease", it) }
+        }, 60_000)
+        interruptedBrowsers.remove(botId)
+        browserGrants[botId] = reply.jsonObject["lease"]?.jsonPrimitive?.content.orEmpty()
+    }
+    catch (cancelled: CancellationException) { throw cancelled }
+    catch (failure: Exception) { done(false); throw failure }
+    done(true)
+}
+
+/** The user takes the browser over in chat or thread [id], or gives it back. */
+internal fun AppStore.controlBrowser(id: String, take: Boolean, instance: String? = null) {
+    val active = channel?.takeIf { it.state.value is LinkState.Ready } ?: return
+    if (id in browserTaking) {
+        if (!take) browserLeaving.add(id)
+        return
+    }
+    val grant = browserGrants[id]
+    if (take != (grant == null)) return
+    browserTaking.add(id)
+    val started = action("browserControl:$id:$take") {
+        try {
+            val reply = active.call("browserControl", buildJsonObject {
+                put("botId", id)
+                put("take", take)
+                instance?.let { put("instance", it) }
+                (grant ?: interruptedBrowsers[id])?.takeIf { it.isNotEmpty() }?.let { put("lease", it) }
+            }, 20_000)
+            interruptedBrowsers.remove(id)
+            if (take) browserGrants[id] = reply.jsonObject["lease"]?.jsonPrimitive?.content.orEmpty()
+            else browserGrants.remove(id)
+        } finally {
+            browserTaking.remove(id)
+            if (browserLeaving.remove(id) && take && id in browserGrants) controlBrowser(id, false)
+        }
+    }
+    if (!started) browserTaking.remove(id)
+}
+
+internal fun AppStore.stopBrowser(id: String, rows: List<BrowserState.Open>) = command("browserStop", buildJsonObject {
+    put("botId", id)
+    if (rows.firstOrNull()?.instance != null) putJsonObject("instances") {
+        for (row in rows) put(row.botId, row.instance.orEmpty())
+    }
+}, "browserStop:$id")
+
+internal fun AppStore.closeBrowserTab(id: String, instance: String, tab: String, refresh: () -> Unit) =
+    command("browserCloseTab", body("botId" to id, "instance" to instance, "tab" to tab), "browserCloseTab:$id", onSuccess = refresh)
 
 /** *Show bot threads' status* as this computer keeps it for the account (iOS `hello.botThreadStatus`); missing from older hosts. */
 internal fun botThreadStatus(hello: JsonObject?): Boolean? = hello?.get("botThreadStatus")?.jsonPrimitive?.booleanOrNull

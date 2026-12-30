@@ -18,7 +18,11 @@ struct Hook {
 pub fn receive(hub: &Hub, hook_id: &str, headers: &Headers, body: &[u8]) -> Result<serde_json::Value, Refused> {
     // The secret is checked before the workflow gate, and before a paused workflow is told apart
     // from an unknown one. `run::start` takes that gate itself and drops it before a script runs.
-    let Some(hook) = lookup(&hub.store, hook_id).map_err(|_| Refused::Invalid("couldn't read the webhook".into()))?
+    // The relay can already be delivering from the last complete set while registration is deferred.
+    let Some(hook) = lookup(&hub.store, hook_id).map_err(|error| {
+        tracing::warn!(error = format!("{error:#}"), "couldn't read a workflow webhook");
+        Refused::Unavailable
+    })?
     else {
         return Err(Refused::Unauthorized);
     };
@@ -37,7 +41,15 @@ pub fn receive(hub: &Hub, hook_id: &str, headers: &Headers, body: &[u8]) -> Resu
     }
     let request = delivery.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let payload = serde_json::to_string(&event).unwrap_or_else(|_| "{}".into());
-    match run::start(hub, &hook.workflow, &request, Some(&hook.node), RunSource::Webhook, &payload, None) {
+    match run::start(
+        hub,
+        &hook.workflow,
+        &request,
+        Some(&hook.node),
+        RunSource::Webhook,
+        run::Input::Text(&payload),
+        None,
+    ) {
         Ok(detail) => {
             let run_id = detail["run"]["id"].as_str().unwrap_or("").to_owned();
             if let Some(id) = delivery.as_deref() {

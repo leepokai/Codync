@@ -854,7 +854,10 @@ async fn thread_switched(host: &Host, bot: &str, title: &str, to: &[(&str, bool)
 async fn a_threads_mode_follows_its_bots_approvals_set_while_it_works() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "modes").await;
-    host.call("updateBot", json!({"id": bot, "maxThreads": 2, "mode": "default"})).await;
+    // As Claude Code: an agent whose running turn takes another mode.
+    let command = common::fixture_command("work_agent.py", "modes");
+    let fields = json!({"id": bot, "backend": "claude", "command": command, "maxThreads": 2, "mode": "default"});
+    host.call("updateBot", fields).await;
     let card = async || {
         history(&host, &bot).await.into_iter().find(|e| e["kind"] == "permission" && e["data"]["status"] == "pending")
     };
@@ -879,6 +882,51 @@ async fn a_threads_mode_follows_its_bots_approvals_set_while_it_works() {
     host.call("respondPermission", json!({"entryId": asked["id"], "optionId": "allow"})).await;
     let asks = task(&host, &bot, "Asks", "done").await;
     assert!(asks["result"].as_str().unwrap().ends_with("approved"), "{asks}");
+}
+
+/// Where the thread's agent takes no other mode mid-turn, its row says the mode the turn still works in and that the
+/// one picked waits, for its bot or (`own`) for the thread alone; *Stop and apply now* has the thread go on in it, its
+/// task still its own.
+async fn thread_goes_on_in_a_picked_mode(own: bool) {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "modes keeps-mode").await;
+    host.call("updateBot", json!({"id": bot, "mode": "default"})).await;
+    host.reply(&bot, "ADD Kept|COMMAND HOLD:kept").await;
+    let row = task(&host, &bot, "Kept", "working").await;
+    thread_switched(&host, &bot, "Kept", &[("default", false)]).await;
+    let permissions = async |expected: Value| {
+        wait(&format!("the row to say {expected}"), async || {
+            (task(&host, &bot, "Kept", "working").await["permissions"] == expected).then_some(())
+        })
+        .await;
+    };
+    permissions(json!({"mode": "default"})).await;
+    let mut waiting = json!({"mode": "default", "waits": {"name": "Default", "next": "bypassPermissions"}});
+    if own {
+        let picked = json!({"botId": bot, "taskId": id(&row), "mode": "bypassPermissions"});
+        host.call("setThreadOptions", picked).await;
+        waiting["own"] = true.into();
+    } else {
+        host.call("updateBot", json!({"id": bot, "mode": "bypassPermissions"})).await;
+    }
+    permissions(waiting).await;
+
+    host.call("applyModeNow", json!({"botId": bot, "taskId": id(&row)})).await;
+    let kept = task(&host, &bot, "Kept", "done").await;
+    assert_eq!(kept["result"], "Went on in bypassPermissions", "{kept}");
+    let switched = [("default", false), ("bypassPermissions", false)];
+    thread_switched(&host, &bot, "Kept", &switched).await;
+    assert_eq!(all_reports(&host, &bot, 1).await.len(), 1, "one report");
+}
+
+#[tokio::test]
+async fn a_thread_goes_on_in_its_bots_mode_its_turn_couldnt_take() {
+    thread_goes_on_in_a_picked_mode(false).await;
+}
+
+#[tokio::test]
+async fn a_thread_goes_on_in_a_mode_of_its_own_its_turn_couldnt_take() {
+    thread_goes_on_in_a_picked_mode(true).await;
 }
 
 /// A follow-up set while one of the bot's tasks works is still set (the user may have asked for it), and its answer
@@ -2327,9 +2375,13 @@ async fn a_bot_lives_at_home_and_sends_work_to_its_projects_by_its_worktree_mode
     assert_eq!(row(&host, &bot).await["worktreeMode"], "always");
     std::fs::write(a.join("release-a"), "").unwrap();
     task(&host, &bot, "In A", "done").await;
-    host.reply(&bot, "ADD First in A|HOLD:c").await;
+    host.reply(&bot, "ADD First in A|HOLD:c|worktreeName=feat/browser-manager").await;
     let first = in_worktree(&host, &bot, "First in A").await;
-    assert_eq!(first["worktree"]["branch"], "codync/first-in-a");
+    assert_eq!(first["worktree"]["branch"], "feat/browser-manager");
+    assert!(
+        PathBuf::from(first["worktree"]["path"].as_str().unwrap())
+            .ends_with(format!("feat-browser-manager--{}", id(&first)))
+    );
     assert!(task_prompts_in(&a, "First in A").is_empty(), "not in the user's checkout");
     host.call("updateBot", json!({"id": bot, "threadWorktrees": false})).await;
     assert_eq!(row(&host, &bot).await["worktreeMode"], "off");
@@ -4514,4 +4566,63 @@ async fn a_queued_question_survives_restart_without_restarting_work() {
     let thread = done["thread"].as_str().unwrap();
     assert_eq!(concluded(&host, thread).await.len(), 0);
     assert!(!json!(history(&host, thread).await).to_string().contains("status please queued"));
+}
+
+#[tokio::test]
+async fn workflow_steps_keep_changed_worktrees_and_remove_clean_ones() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let starter = host.fixture_bot("Isolated", "instructions_agent.py", "standard").await;
+    for dirty in [false, true] {
+        let repo = host.home.join(format!("project-{dirty}"));
+        std::fs::create_dir_all(&repo).unwrap();
+        if !git_repo(&repo) {
+            return;
+        }
+        if dirty {
+            std::fs::write(repo.join(".gitignore"), "").unwrap();
+            assert!(
+                git_in(&repo)
+                    .args(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "keep changes"])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+        host.call("updateBot", json!({"id":starter,"projects":[repo]})).await;
+        let script = "export const meta = {name:'Separate'}\nreturn await agent('check', { isolation:'worktree',required:true });";
+        let created = host.call("createWorkflow", json!({"title":"Separate","script":script})).await;
+        let id = &created["workflow"]["id"];
+        host.call(
+            "setWorkflowStarter",
+            json!({"id":id,"starter":starter,"baseRevision":created["workflow"]["revision"]}),
+        )
+        .await;
+        let made = host.call("startWorkflowRun", json!({"id":id,"requestId":format!("isolate-{dirty}")})).await;
+        let run = &made["run"]["id"];
+        let done = wait("settled workflow checkout", async || {
+            let current = host.call("workflowRun", json!({"runId":run})).await;
+            let data = &current["run"];
+            assert_ne!(data["status"], "failed", "{current}");
+            (data["status"] == "done"
+                && data["worktrees"].as_array().unwrap().iter().all(|tree| tree["status"] == "kept"))
+            .then_some(current)
+        })
+        .await;
+        let step = done["run"]["steps"][0]["id"].as_str().unwrap();
+        let path = host.home.join("worktrees").join(run.as_str().unwrap()).join(step);
+        assert_eq!(path.exists(), dirty, "{done}");
+        assert!(!repo.join("requests.jsonl").exists());
+        assert_eq!(done["run"]["worktrees"].as_array().unwrap().len(), usize::from(dirty));
+        let shown = done["run"]["steps"][0]["output"].as_str().unwrap();
+        assert_eq!(shown.contains(path.to_str().unwrap()), dirty);
+        assert!(!done["run"]["output"].to_string().contains(path.to_str().unwrap()));
+        if dirty {
+            assert!(shown.starts_with(done["run"]["worktrees"][0]["branch"].as_str().unwrap()));
+            assert!(path.join("requests.jsonl").exists());
+            assert_eq!(done["run"]["worktrees"][0]["path"], path.to_string_lossy().as_ref());
+        }
+    }
 }

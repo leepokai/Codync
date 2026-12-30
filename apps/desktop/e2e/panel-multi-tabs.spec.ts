@@ -19,6 +19,12 @@ test('picking Browser or Terminal again opens another tab', async () => {
       await panel.getByRole('button', { name: 'Open a view', exact: true }).first().click()
       await panel.locator('.panel-choice', { hasText: view }).click()
     }
+    const expectClearEdges = async () => {
+      const body = panel.locator('.details-scroll').first()
+      for (const edge of ['::before', '::after']) {
+        expect(await body.evaluate((el, edge) => getComputedStyle(el, edge).content, edge)).toBe('none')
+      }
+    }
     await pick('Terminal')
     await expect(panel.locator('.terminal-tab .xterm')).toBeVisible({ timeout: 15_000 })
     // On a busy computer it shows before it has the caret, and the first letters typed were lost.
@@ -29,6 +35,8 @@ test('picking Browser or Terminal again opens another tab', async () => {
     await pick('Browser')
     await pick('Browser')
     await expect(tabs).toHaveText(['Terminal', 'Terminal 2', 'Browser', 'Browser 2'])
+    await expect(tabs.nth(2).locator('[data-symbol="globe"]')).toBeVisible()
+    await expect(tabs.nth(3).locator('[data-symbol="globe"]')).toBeVisible()
     // The second terminal is a shell of its own.
     await tabs.nth(1).click()
     await expect(panel.locator('.terminal-tab .xterm')).toBeVisible({ timeout: 15_000 })
@@ -36,14 +44,20 @@ test('picking Browser or Terminal again opens another tab', async () => {
     // The first one is still as it was.
     await tabs.nth(0).click()
     await expect(panel.locator('.terminal-tab')).toContainText('first-shell', { timeout: 15_000 })
+    await expectClearEdges()
     // Each browser keeps its own address.
     await tabs.nth(2).click()
-    await panel.getByLabel('Web address').fill('example.com')
-    await panel.getByLabel('Web address').press('Enter')
+    await expectClearEdges()
+    const address = panel.getByLabel('Web address')
+    await address.focus()
+    expect(await address.evaluate((el) => getComputedStyle(el, '::placeholder').maskImage)).toBe('none')
+    await address.fill('example.com')
+    await address.press('Enter')
     await tabs.nth(3).click()
-    await expect(panel.getByLabel('Web address')).toHaveValue('')
+    await expect(address).toHaveValue('')
     await tabs.nth(2).click()
-    await expect(panel.getByLabel('Web address')).toHaveValue('https://example.com/')
+    await expect(address).toHaveValue('https://example.com/')
+    await expectClearEdges()
     // Closing a terminal's tab ends its shell.
     const [, second] = (await page.evaluate(() => JSON.parse(localStorage.getItem('panelLayout') ?? '[]')) as { tabs: string[] }[])[0]!.tabs
     const { term } = await api<{ term: string }>(page, 'botTerminal', { botId, tab: second })

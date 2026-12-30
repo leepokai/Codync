@@ -193,6 +193,8 @@ extension BotStore {
             keepModels(list, for: AgentLogin(backend: backend, loginProfile: loginProfile))
         case let .screen(s):
             screen = s
+        case let .browser(state):
+            hello?.browser = state
         case let .network(view):
             network = view
         case let .agentSetups(setups):
@@ -294,6 +296,8 @@ extension BotStore {
     /// This stream's catch-up is over: what was cut short is dropped, and the roster matches the host.
     private func finishCatchUp() {
         finishRefetch()
+        // More may have been said in another computer's group than its catch-up holds.
+        groupsToRead.formUnion(groupsElsewhere)
         streamCaughtUp = true
         // `rosterIsCurrent` turned true even if no bot changed.
         onRosterChanged?()

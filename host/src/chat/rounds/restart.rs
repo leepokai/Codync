@@ -75,7 +75,7 @@ pub(super) fn take_up(hub: &Arc<Hub>) -> Result<()> {
             // That only work is left, where the turn that was to hear so never began.
             question.under_way.as_ref().is_some_and(|so_far| !so_far.told)
         } else {
-            !matches!(question.back, Back::Computer { .. })
+            !matches!(question.back, Back::Computer { .. } | Back::Group { .. })
         };
         if news {
             ask::tell(hub, question);
@@ -100,7 +100,8 @@ fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
             return;
         }
         page.has_read(side, &running.why);
-        if session && !running.cut {
+        // One on another computer goes on there, however often this one restarts.
+        if session && !running.cut || is_elsewhere(hub, &round.page, side) {
             // What came in while it ran waits for it.
             let mut due = Due::again(side, running, round);
             due.apart = due.apart.or_else(|| asked_beside(hub, round, running));
@@ -131,6 +132,11 @@ fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
     let end = End::failed(Reason::Restart, INTERRUPTED);
     turn::comes_to_nothing(hub, &round.page, side, &running.why, running.question.as_deref(), true, &end);
     panel::never_went(hub, &round.page, side, &running.words, Stands::Failed);
+}
+
+/// Whether `side` of `page` is a bot of another computer.
+fn is_elsewhere(hub: &Hub, page: &str, side: &str) -> bool {
+    conversation::get(&hub.store, page).is_some_and(|page| page.remote(side).is_some())
 }
 
 /// The message that asked others too what `running` answers, who answer at the same time.
@@ -176,8 +182,9 @@ fn ask_again(hub: &Hub, question: &Question) {
     }
     let row = hub.store.bot(&question.recipient).ok().flatten();
     let in_group = || conversation::get(&hub.store, &question.page).is_some_and(|page| conversation::is_group(&page));
-    let there = row.is_some_and(|row| !row.deleted && (!row.config.hidden || in_group()))
-        && chats::member_of(hub, &question.page, &question.recipient);
+    let runs = row.is_some_and(|row| !row.deleted && (!row.config.hidden || in_group()))
+        || is_elsewhere(hub, &question.page, &question.recipient);
+    let there = runs && chats::member_of(hub, &question.page, &question.recipient);
     if !there {
         end(Reason::Gone, RECIPIENT_GONE);
     } else if is_closed(hub, question) {
@@ -197,7 +204,7 @@ fn is_closed(hub: &Hub, question: &Question) -> bool {
         row.is_some_and(|row| work::external::of_thread(&hub.store, &row.config).is_some())
     };
     let asked_by_app = match &question.back {
-        Back::Computer { .. } | Back::Mailbox { .. } => return false,
+        Back::Computer { .. } | Back::Mailbox { .. } | Back::Group { .. } => return false,
         Back::Home { home, .. } => of_app(home),
     };
     question.via != Via::OwnThread

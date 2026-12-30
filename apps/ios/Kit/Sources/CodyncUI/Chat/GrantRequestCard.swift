@@ -1,10 +1,10 @@
 import CodyncKit
 import SwiftUI
 
-/// The Allow card on this computer for another computer's bot asking to use it (a `remoteGrant` action): who asks for
-/// what ("lead on laptop asks to use this computer: Files, Shell"), what each grant gives, then Allow and Decline.
-/// Allow is confirmed with the system action sheet first, since it lets that bot read files, run commands or use the
-/// screen here; Decline answers at once.
+/// The Allow card on this computer for another computer's bot asking to use it (a `remoteGrant` action), or its group
+/// asking for a bot here (`groupJoin`): who asks for what ("lead on laptop asks to use this computer: Files, Shell"), what
+/// each grant gives, then Allow and Decline. Allowing the first is confirmed with the system action sheet, since it lets
+/// that bot read files, run commands or use the screen here; the rest answers at once.
 struct GrantRequestCard: View {
     let data: EntryData
     /// The option whose answer is on its way to the computer, if any.
@@ -26,7 +26,7 @@ struct GrantRequestCard: View {
                 }
             }
             VStack(spacing: Space.s2) {
-                if let allow { row(1, "Allow", option: allow) { confirming = true } }
+                if let allow { row(1, "Allow", option: allow) { if data.isGroupJoin { respond(allow.optionId) } else { confirming = true } } }
                 if let decline { row(2, "Decline", option: decline) { respond(decline.optionId) } }
             }
             .padding(.horizontal, -Space.s8)

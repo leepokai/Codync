@@ -186,7 +186,7 @@ impl Actor {
     pub(super) fn mcp_servers(&self) -> Result<SessionServers> {
         let (cfg, source) = self.home();
         // An agent on its own (`BotConfig::plain`) has its own tools only, and a thread building a workflow its tools.
-        if cfg.plain && cfg.workflow.is_none() {
+        if cfg.plain && cfg.workflow.is_none() && !crate::workflows::worker::private(&cfg.id) {
             return Ok(SessionServers::default());
         }
         let Ok(exe) = std::env::current_exe() else {
@@ -195,7 +195,7 @@ impl Actor {
         };
         let port = self.hub.port;
         let mut session = SessionServers::default();
-        if cfg.plain {
+        if cfg.plain && !crate::workflows::worker::private(&cfg.id) {
             session.servers.push(crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &cfg.id], port));
             return Ok(session);
         }
@@ -235,7 +235,7 @@ impl Actor {
     /// answer with their listing alone (`sandbox::listed_only`).
     pub(super) fn connectors_enabled(&self) -> Vec<String> {
         let (cfg, _) = self.home();
-        if cfg.plain { Vec::new() } else { cfg.connectors }
+        if cfg.plain && !crate::workflows::worker::private(&cfg.id) { Vec::new() } else { cfg.connectors }
     }
 
     /// Makes `servers` ready for a session under `sandbox`: Codync's run inside the agent's sandbox, where the data
@@ -360,7 +360,7 @@ impl Actor {
         env.push((crate::mcp::BOT_ENV.into(), self.cfg.id.clone()));
         self.hub.set_runtime(&self.id(), |r| r.activity = "Starting agent…".into());
         own_memory::apply(&self.cfg, &mut env, &mut command).await;
-        own_servers::apply(&self.cfg.backend, &self.cfg.cwd, &mut env, &mut command).await?;
+        own_servers::apply(&self.cfg, &self.cfg.cwd, &mut env, &mut command).await?;
         crate::agent::session_messaging::apply(&self.cfg, &mut env).await?;
         crate::agent::warming::apply(&self.hub, &self.cfg, &mut env).await;
         crate::agent::idle_compaction::apply(&self.hub, &self.cfg, &mut env).await;
@@ -469,7 +469,13 @@ impl Actor {
                 let msg = msg.to_owned();
                 hub.set_runtime(&id, |r| r.activity = msg);
             };
-            let candidates = launch_commands(&self.cfg).await?;
+            let mut candidates = launch_commands(&self.cfg).await?;
+            // A workflow can choose another harness, including on fallback. Never
+            // let an unattended script install it on this computer.
+            if crate::workflows::worker::private(&self.cfg.id) {
+                candidates.candidates = crate::agent::auth::on_computer(candidates.candidates).await;
+                anyhow::ensure!(!candidates.candidates.is_empty(), "workflow agent is not installed");
+            }
             // Keys saved from an "environment variable" sign-in, and what the harness needs to start.
             let profile = self.cfg.login_profile.as_deref();
             let on_profile = crate::agent::login_profiles::prepare(&self.hub, &self.cfg.backend, profile).await?;
@@ -806,7 +812,14 @@ impl Actor {
 
     /// A session request the agent doesn't answer in time stops the agent: a hung one
     /// would otherwise hold the bot, and its Stop, forever.
-    pub(super) async fn session_request(&mut self, method: &str, params: Value) -> Result<Value> {
+    pub(super) async fn session_request(&mut self, method: &str, mut params: Value) -> Result<Value> {
+        if let Some(step) = &self.active_workflow
+            && self.conn.as_ref().is_some_and(|c| c.adapter() == Adapter::Claude)
+            && acp::opens_session(method)
+            && let Some(schema) = crate::workflows::output_schema(&self.hub, step)?
+        {
+            params["_meta"]["claudeCode"]["options"]["outputSchema"] = schema;
+        }
         let conn = self.conn.as_mut().ok_or_else(super::StartFailure::not_running)?;
         conn.opening = acp::opens_session(method);
         let answered = tokio::time::timeout(SESSION_TIMEOUT, conn.acp.request(method, params)).await;
@@ -871,10 +884,14 @@ impl Actor {
 /// Whether a session of `cfg` gets Codync's built-in server `name`: `bots_own` for the bot's own routines, `composio`
 /// when the bot has its connector on, `memory` whether Codync's memory is on.
 fn gets_server(name: &str, cfg: &BotConfig, bots_own: bool, composio: bool, memory: impl FnOnce() -> bool) -> bool {
+    if cfg.plain {
+        return name == "composio" && composio;
+    }
     match name {
         "routines" => bots_own,
         "manage" => cfg.manage_team,
         "computer" => cfg.computer,
+        "browser" => cfg.browser,
         "composio" => composio,
         "memory" => memory(),
         _ => true,
@@ -915,6 +932,20 @@ fn not_history(event: &Event) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_one_off_only_gets_the_enabled_app_connector_among_builtin_servers() {
+        let mut cfg: BotConfig =
+            serde_json::from_value(json!({"id":"thread-workflow-step","name":"Worker","backend":"claude"})).unwrap();
+        cfg.plain = true;
+        for enabled in [false, true] {
+            let names: Vec<_> = crate::mcp::BUILTIN_SERVERS
+                .into_iter()
+                .filter(|name| gets_server(name, &cfg, true, enabled, || true))
+                .collect();
+            assert_eq!(names, if enabled { vec!["composio"] } else { vec![] });
+        }
+    }
 
     /// A thread in a worktree is never given the main checkout as a folder its agent may edit (#803).
     #[test]

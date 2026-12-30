@@ -1,75 +1,49 @@
-//! Replay a frozen script. Each replay is a new realm. A finished call is not sent again.
-
+//! One isolated script realm for a run. The host checks its calls before dispatch.
 use super::graph::BotState;
 use super::limits::{
-    MAX_ERROR_CHARS, MAX_INPUT, MAX_PARALLEL, MAX_SCRIPT_CALLS, MAX_STAGES, MAX_TEXT, SCRIPT_JSON_DEPTH,
-    SCRIPT_LOOP_LIMIT, SCRIPT_RECURSION_LIMIT, SCRIPT_STACK_LIMIT,
+    MAX_ERROR_CHARS, MAX_INPUT, MAX_PARALLEL, MAX_SCRIPT_CALLS, MAX_TEXT, SCRIPT_JSON_DEPTH, SCRIPT_RECURSION_LIMIT,
+    SCRIPT_STACK_LIMIT,
 };
 use super::model::{OutputTarget, new_id};
 use super::run::{self, Effects, Push};
-use super::script_child::{self, ChildEnd, WorkerCall, WorkerFresh, WorkerNote, WorkerReply, WorkerRequest};
+use super::script_child::{ChildEnd, WorkerCall, WorkerFresh as Fresh, WorkerNote as Note, WorkerReply, WorkerRequest};
 use super::store;
+use super::{script_journal, script_live};
 use crate::hub::Hub;
 use crate::remote::push::AlertKind;
 use crate::store::{EntryKind, Lane, now_ms};
 use anyhow::{Result, bail};
+use boa_engine::builtins::promise::PromiseState;
 use boa_engine::object::builtins::JsPromise;
 use boa_engine::property::Attribute;
 use boa_engine::vm::RuntimeLimits;
-use boa_engine::{Context, JsError, JsNativeError, JsResult, JsValue, NativeFunction, Source, js_string};
+use boa_engine::{Context, JsError, JsResult, JsValue, NativeFunction, Source, js_string};
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-struct Call {
-    status: String,
-    output: Option<String>,
-    error: Option<String>,
-    schema: Option<String>,
+struct Pending {
+    pair: boa_engine::builtins::promise::ResolvingFunctions,
+    optional: bool,
+    timer: bool,
 }
 
-struct Note {
-    kind: String,
-    text: String,
-}
-
-struct Fresh {
-    index: i64,
-    kind: String,
-    bot: String,
-    prompt: String,
-    label: String,
-    phase: String,
-    schema: Option<String>,
-    target: String,
-    text: String,
-    fail: Option<String>,
-}
-
+#[derive(Default)]
 struct Host {
+    total: Option<i64>,
+    spent: i64,
     index: i64,
-    calls: HashMap<i64, Call>,
+    cancelled: Vec<i64>,
+    pending: HashMap<i64, Pending>,
     fresh: Vec<Fresh>,
     notes: Vec<Note>,
     fatal: Option<String>,
     phase: Option<String>,
-    output: Option<String>,
-    /// While a parallel or pipeline stage is starting, a cached failure must not stop the other calls.
-    defer_fatal: bool,
 }
 
 thread_local! {
-    static HOST: RefCell<Host> = RefCell::new(Host {
-        index: 0,
-        calls: HashMap::new(),
-        fresh: Vec::new(),
-        notes: Vec::new(),
-        fatal: None,
-        phase: None,
-        output: None,
-        defer_fatal: false,
-    });
+    static HOST: RefCell<Host> = RefCell::new(Host::default());
 }
 
 pub fn replay(hub: &Hub, run_id: &str) -> Result<()> {
@@ -79,8 +53,11 @@ pub fn replay(hub: &Hub, run_id: &str) -> Result<()> {
         let _gate = hub.workflows.enter();
         replay_commit(hub, run_id, outcome)
     };
+    if !matches!(committed, Ok(Lifetime::Keep)) {
+        hub.workflows.children.forget(run_id);
+    }
     drop(claim);
-    committed
+    committed.map(|_| ())
 }
 
 /// One replay at a time. Dropping this releases the run so the next replay can start.
@@ -113,7 +90,7 @@ fn run_open(status: &str) -> bool {
 enum ReplayBody {
     Idle,
     Failed(String),
-    Ready(Host),
+    Ready(WorkerReply),
 }
 
 fn replay_child(hub: &Hub, run_id: &str) -> Result<ReplayBody> {
@@ -121,9 +98,18 @@ fn replay_child(hub: &Hub, run_id: &str) -> Result<ReplayBody> {
     if !run_open(&row.status) {
         return Ok(ReplayBody::Idle);
     }
-    let calls = load_calls(&hub.store, run_id)?;
-    let script = rewrite(&row.script);
-    match interpret(script, row.payload, calls) {
+    let history = script_journal::history(&hub.store, run_id)?;
+    let script = rewrite(&row.script)?;
+    let interpreted = script_live::advance(hub, run_id, script, row.payload, history).and_then(|host| {
+        if host.fresh.iter().any(|f| f.kind == "agent") {
+            let declared = super::script::requests(&row.script)?;
+            if host.fresh.iter().any(|f| f.kind == "agent" && !super::worker::declared(&declared, f)) {
+                bail!("Choose a bot for this step");
+            }
+        }
+        Ok(host)
+    });
+    match interpreted {
         Ok(host) => Ok(ReplayBody::Ready(host)),
         Err(error) => {
             if let Some(end) = error.downcast_ref::<ChildEnd>() {
@@ -134,26 +120,32 @@ fn replay_child(hub: &Hub, run_id: &str) -> Result<ReplayBody> {
     }
 }
 
-fn replay_commit(hub: &Hub, run_id: &str, outcome: Result<ReplayBody>) -> Result<()> {
+enum Lifetime {
+    Keep,
+    Release,
+}
+
+fn replay_commit(hub: &Hub, run_id: &str, outcome: Result<ReplayBody>) -> Result<Lifetime> {
     let body = outcome?;
-    let Some(row) = load_run(&hub.store, run_id)? else { return Ok(()) };
+    let Some(row) = load_run(&hub.store, run_id)? else { return Ok(Lifetime::Release) };
     if !run_open(&row.status) {
-        return Ok(());
+        return Ok(Lifetime::Release);
     }
     match body {
-        ReplayBody::Idle => Ok(()),
+        ReplayBody::Idle => Ok(Lifetime::Release),
         ReplayBody::Failed(error) => {
             finish(hub, &row, "failed", Some(&error), None)?;
             hub.emit_workflow(
                 json!({"type": "workflow", "change": "run", "workflowId": row.workflow, "runId": run_id}),
             );
-            Ok(())
+            Ok(Lifetime::Release)
         }
         ReplayBody::Ready(host) => apply(hub, &row, &host),
     }
 }
 
 struct RunInfo {
+    graph: super::model::Graph,
     id: String,
     workflow: String,
     title: String,
@@ -166,223 +158,138 @@ fn load_run(store: &crate::store::Store, id: &str) -> Result<Option<RunInfo>> {
     store.with_immediate(|tx| {
         let row = tx
             .query_row(
-                "SELECT r.workflow_id, w.title, r.script_text, COALESCE(r.payload, ''), r.status, COALESCE(r.exec, 'graph')
+                "SELECT r.workflow_id, w.title, r.script_text, CASE WHEN EXISTS(SELECT 1 FROM workflow_json_args WHERE run_id=r.id)
+                    THEN r.payload ELSE json_object('input',COALESCE(r.payload,'')) END, r.status, COALESCE(r.exec, 'graph'), r.graph_json
                  FROM workflow_runs r JOIN workflows w ON w.id = r.workflow_id WHERE r.id = ?1",
                 [id],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?)),
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, String>(6)?)),
             )
             .optional()?;
-        let Some((workflow, title, script, payload, status, exec)) = row else { return Ok(None) };
+        let Some((workflow, title, script, payload, status, exec, graph)) = row else { return Ok(None) };
         if exec != "script" {
             return Ok(None);
         }
-        Ok(Some(RunInfo { id: id.to_owned(), workflow, title, script, payload, status }))
+        Ok(Some(RunInfo { graph: serde_json::from_str(&graph)?, id: id.to_owned(), workflow, title, script, payload, status }))
     })
 }
 
-fn load_calls(store: &crate::store::Store, run_id: &str) -> Result<HashMap<i64, Call>> {
-    store.with_immediate(|tx| {
-        let mut st = tx.prepare(
-            "SELECT node_id, status, output, error, schema_json, attempt FROM workflow_steps WHERE run_id = ?1 ORDER BY attempt",
-        )?;
-        let rows = st.query_map([run_id], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, Option<String>>(2)?,
-                r.get::<_, Option<String>>(3)?,
-                r.get::<_, Option<String>>(4)?,
-                r.get::<_, i64>(5)?,
-            ))
-        })?;
-        let mut calls = HashMap::new();
-        for row in rows {
-            let (node, status, output, error, schema, _) = row?;
-            let Some(index) = node.strip_prefix("call-").and_then(|n| n.parse().ok()) else { continue };
-            calls.insert(index, Call { status, output, error, schema });
-        }
-        Ok(calls)
-    })
+pub(super) struct Engine {
+    context: Context,
+    result: Option<JsPromise>,
 }
 
-fn interpret_local(script: &str, payload: String, calls: HashMap<i64, Call>) -> Result<Host> {
-    let run = || {
-        HOST.with(|host| {
-            *host.borrow_mut() = Host {
-                index: 0,
-                calls,
-                fresh: Vec::new(),
-                notes: Vec::new(),
-                fatal: None,
-                phase: None,
-                output: None,
-                defer_fatal: false,
-            };
-        });
+impl Drop for Engine {
+    fn drop(&mut self) {
+        // Promise resolvers are Boa GC roots. Release them before the realm
+        // and its thread-local collector, including on replay drift.
+        HOST.with(|host| *host.borrow_mut() = Host::default());
+    }
+}
+
+impl Engine {
+    pub(super) fn start(script: &str, payload: &str, total: Option<i64>) -> Result<Self> {
         let mut context = Context::builder().build().map_err(|e| anyhow::anyhow!("{e}"))?;
         let mut limits = RuntimeLimits::default();
-        limits.set_loop_iteration_limit(SCRIPT_LOOP_LIMIT);
+
         limits.set_recursion_limit(SCRIPT_RECURSION_LIMIT);
         limits.set_stack_size_limit(SCRIPT_STACK_LIMIT);
         context.set_runtime_limits(limits);
         seal(&mut context)?;
-        register(&mut context)?;
-        let args = boa_engine::object::JsObject::with_null_proto();
-        args.set(js_string!("input"), js_string!(payload), false, &mut context).map_err(|e| anyhow::anyhow!("{e}"))?;
+        register(&mut context, total)?;
+        let args = if payload.is_empty() {
+            JsValue::undefined()
+        } else {
+            JsValue::from_json(&serde_json::from_str(payload)?, &mut context).map_err(|e| anyhow::anyhow!("{e}"))?
+        };
         context
             .register_global_property(js_string!("args"), args, Attribute::all())
             .map_err(|e| anyhow::anyhow!("{e}"))?;
-        let value = context.eval(Source::from_bytes(script.as_bytes())).map_err(|e| message_of(&e))?;
-        context.run_jobs().map_err(|e| message_of(&e))?;
-        if let Some(object) = value.as_object()
-            && let Ok(promise) = JsPromise::from_object(object.clone())
-        {
-            match promise.state() {
-                boa_engine::builtins::promise::PromiseState::Rejected(error) => {
-                    note_fatal(&error.to_string(&mut context).map(|s| s.to_std_string_lossy()).unwrap_or_default());
-                }
-                boa_engine::builtins::promise::PromiseState::Fulfilled(value) => {
-                    let text = returned(&value, &mut context);
-                    HOST.with(|host| host.borrow_mut().output = Some(text));
-                }
-                boa_engine::builtins::promise::PromiseState::Pending => {}
+        let mut engine = Self { context, result: None };
+        HOST.with(|host| host.borrow_mut().total = total);
+        let value = engine.context.eval(Source::from_bytes(script.as_bytes())).map_err(|e| message_of(&e))?;
+
+        engine.result = value.as_object().and_then(|object| JsPromise::from_object(object.clone()).ok());
+        Ok(engine)
+    }
+
+    fn settle(&mut self, call: WorkerCall) -> Result<()> {
+        if call.status == "superseded" {
+            HOST.with(|host| host.borrow_mut().spent += call.tokens);
+            return Ok(());
+        }
+        let Some(Pending { pair, optional, .. }) = HOST.with(|host| host.borrow_mut().pending.remove(&call.index))
+        else {
+            if HOST.with(|host| host.borrow().cancelled.contains(&call.index)) {
+                return Ok(());
             }
+            bail!(script_live::DRIFT);
+        };
+        HOST.with(|host| host.borrow_mut().spent += call.tokens);
+        let context = &mut self.context;
+        let (function, value) = if call.status == "done" {
+            (pair.resolve, typed_value(context, &call.output.unwrap_or_default(), call.schema.as_deref()))
+        } else if optional && matches!(call.status.as_str(), "failed" | "skipped") {
+            (pair.resolve, JsValue::null())
+        } else {
+            let message = call.error.unwrap_or_else(|| "This workflow's script didn't finish".into());
+            note_fatal(&message);
+            (pair.reject, js_string!(message).into())
+        };
+        function.call(&JsValue::undefined(), &[value], context).map_err(|e| message_of(&e))?;
+        Ok(())
+    }
+
+    pub(super) fn slice(&mut self, calls: Vec<WorkerCall>) -> Result<WorkerReply> {
+        self.context.run_jobs().map_err(|e| message_of(&e))?;
+        for call in calls {
+            self.settle(call)?;
+            self.context.run_jobs().map_err(|e| message_of(&e))?;
         }
-        Ok::<_, anyhow::Error>(HOST.with(|host| host.borrow().snapshot()))
-    };
-    run()
-}
-
-/// One replay, in this process. The host command runs this in a child so a script cannot hold the
-/// async runtime or the workflow gate. Tests call it directly.
-fn interpret_here(script: &str, payload: String, calls: HashMap<i64, Call>) -> Result<Host> {
-    interpret_local(script, payload, calls)
-}
-
-fn interpret(script: String, payload: String, calls: HashMap<i64, Call>) -> Result<Host> {
-    if cfg!(test) {
-        return interpret_here(&script, payload, calls);
-    }
-    let request = WorkerRequest {
-        script,
-        payload,
-        calls: calls
-            .into_iter()
-            .map(|(index, call)| WorkerCall {
-                index,
-                status: call.status,
-                output: call.output,
-                error: call.error,
-                schema: call.schema,
-            })
-            .collect(),
-    };
-    let reply = script_child::run(&request)?;
-    if let Some(error) = reply.error {
-        bail!(error);
-    }
-    Ok(Host {
-        index: 0,
-        calls: HashMap::new(),
-        fresh: reply.fresh.into_iter().map(WorkerFresh::into_fresh).collect(),
-        notes: reply.notes.into_iter().map(|note| Note { kind: note.kind, text: note.text }).collect(),
-        fatal: reply.fatal,
-        phase: reply.phase,
-        output: reply.output,
-        defer_fatal: false,
-    })
-}
-
-/// The `workflow-script` child's side of `interpret`: one replay of `request`, as its reply.
-pub(super) fn answer(request: WorkerRequest) -> WorkerReply {
-    let calls = request
-        .calls
-        .into_iter()
-        .map(|call| {
-            (call.index, Call { status: call.status, output: call.output, error: call.error, schema: call.schema })
-        })
-        .collect();
-    match interpret_here(&request.script, request.payload, calls) {
-        Ok(host) => WorkerReply {
-            fresh: host.fresh.into_iter().map(WorkerFresh::from_fresh).collect(),
-            notes: host.notes.into_iter().map(|note| WorkerNote { kind: note.kind, text: note.text }).collect(),
-            fatal: host.fatal,
-            phase: host.phase,
-            output: host.output,
-            error: None,
-        },
-        Err(error) => WorkerReply {
-            fresh: Vec::new(),
-            notes: Vec::new(),
-            fatal: None,
-            phase: None,
-            output: None,
-            error: Some(error.to_string()),
-        },
+        let output = match self.result.as_ref().map(JsPromise::state) {
+            Some(PromiseState::Rejected(error)) => {
+                note_fatal(&error.to_string(&mut self.context).map(|s| s.to_std_string_lossy()).unwrap_or_default());
+                None
+            }
+            Some(PromiseState::Fulfilled(value)) => Some(returned(&value, &mut self.context)),
+            Some(PromiseState::Pending) if HOST.with(|host| host.borrow().pending.is_empty()) => {
+                // No outstanding host call can wake this promise.
+                note_fatal("This workflow's script didn't finish");
+                None
+            }
+            _ => None,
+        };
+        Ok(HOST.with(|host| {
+            let mut host = host.borrow_mut();
+            if output.is_some() || host.fatal.is_some() {
+                // A returned script has no continuation left to wake.
+                let timers: Vec<_> = host.pending.iter().filter(|(_, p)| p.timer).map(|(i, _)| *i).collect();
+                for index in timers {
+                    host.pending.remove(&index);
+                    host.cancelled.push(index);
+                }
+            }
+            WorkerReply {
+                cancelled: host.cancelled.clone(),
+                fresh: std::mem::take(&mut host.fresh),
+                notes: host.notes.clone(),
+                pending: !host.pending.is_empty(),
+                phase: host.phase.clone(),
+                fatal: host.fatal.clone(),
+                output,
+                error: None,
+            }
+        }))
     }
 }
 
-impl WorkerFresh {
-    fn from_fresh(fresh: Fresh) -> Self {
-        Self {
-            index: fresh.index,
-            kind: fresh.kind,
-            bot: fresh.bot,
-            prompt: fresh.prompt,
-            label: fresh.label,
-            phase: fresh.phase,
-            schema: fresh.schema,
-            target: fresh.target,
-            text: fresh.text,
-            fail: fresh.fail,
-        }
-    }
-
-    fn into_fresh(self) -> Fresh {
-        Fresh {
-            index: self.index,
-            kind: self.kind,
-            bot: self.bot,
-            prompt: self.prompt,
-            label: self.label,
-            phase: self.phase,
-            schema: self.schema,
-            target: self.target,
-            text: self.text,
-            fail: self.fail,
-        }
-    }
-}
-
-impl Host {
-    fn snapshot(&self) -> Host {
-        Host {
-            index: self.index,
-            calls: HashMap::new(),
-            fresh: self.fresh.iter().map(Fresh::copy).collect(),
-            notes: self.notes.iter().map(|n| Note { kind: n.kind.clone(), text: n.text.clone() }).collect(),
-            fatal: self.fatal.clone(),
-            phase: self.phase.clone(),
-            output: self.output.clone(),
-            defer_fatal: false,
-        }
-    }
-}
-
-impl Fresh {
-    fn copy(&self) -> Fresh {
-        Fresh {
-            index: self.index,
-            kind: self.kind.clone(),
-            bot: self.bot.clone(),
-            prompt: self.prompt.clone(),
-            label: self.label.clone(),
-            phase: self.phase.clone(),
-            schema: self.schema.clone(),
-            target: self.target.clone(),
-            text: self.text.clone(),
-            fail: self.fail.clone(),
-        }
+pub(super) fn answer(engine: &mut Option<Engine>, request: WorkerRequest) -> Result<WorkerReply> {
+    if let Some(engine) = engine {
+        engine.slice(request.calls)
+    } else {
+        let mut start = Engine::start(&request.script, &request.payload, request.total)?;
+        let reply = start.slice(request.calls)?;
+        *engine = Some(start);
+        Ok(reply)
     }
 }
 
@@ -399,23 +306,8 @@ fn note_fatal(message: &str) {
 
 fn seal(context: &mut Context) -> Result<()> {
     let global = context.global_object().clone();
-    for name in
-        ["Date", "eval", "Function", "setTimeout", "setInterval", "queueMicrotask", "fetch", "WebSocket", "RegExp"]
-    {
+    for name in ["Date", "eval", "Function", "setTimeout", "setInterval", "queueMicrotask", "fetch", "WebSocket"] {
         let _ = global.delete_property_or_throw(js_string!(name), context);
-    }
-    if let Ok(string) = global.get(js_string!("String"), context)
-        && let Some(string) = string.as_object()
-        && let Ok(proto) = string.get(js_string!("prototype"), context)
-        && let Some(proto) = proto.as_object()
-    {
-        let thrower = NativeFunction::from_fn_ptr(|_this, _args, _context| {
-            Err(JsNativeError::typ().with_message("This script uses \"RegExp\", which isn't available").into())
-        });
-        for name in ["match", "matchAll", "replace", "replaceAll", "search"] {
-            let function = JsValue::from(thrower.clone().to_js_function(context.realm()));
-            let _ = proto.set(js_string!(name), function, false, context);
-        }
     }
     let math = global.get(js_string!("Math"), context).map_err(|e| anyhow::anyhow!("{e}"))?;
     if let Some(math) = math.as_object() {
@@ -424,19 +316,29 @@ fn seal(context: &mut Context) -> Result<()> {
     Ok(())
 }
 
-fn register(context: &mut Context) -> Result<()> {
+fn register(context: &mut Context, total: Option<i64>) -> Result<()> {
     for (name, length, function) in [
+        (
+            "__spent",
+            0,
+            NativeFunction::from_fn_ptr(|_, _, _| Ok(HOST.with(|host| JsValue::from(host.borrow().spent as f64)))),
+        ),
+        ("__timerFailed", 1, NativeFunction::from_fn_ptr(js_timer_failed)),
+        ("__timer", 1, NativeFunction::from_fn_ptr(js_timer)),
+        ("clearTimeout", 1, NativeFunction::from_fn_ptr(js_cancel)),
         ("agent", 2, NativeFunction::from_fn_ptr(js_agent)),
         ("approval", 1, NativeFunction::from_fn_ptr(js_approval)),
         ("output", 1, NativeFunction::from_fn_ptr(js_output)),
         ("phase", 1, NativeFunction::from_fn_ptr(js_phase)),
         ("log", 1, NativeFunction::from_fn_ptr(js_log)),
-        ("parallel", 1, NativeFunction::from_fn_ptr(js_parallel)),
-        ("pipeline", 2, NativeFunction::from_fn_ptr(js_pipeline)),
         ("match", 2, NativeFunction::from_fn_ptr(js_match)),
     ] {
         context.register_global_callable(js_string!(name), length, function).map_err(|e| anyhow::anyhow!("{e}"))?;
     }
+    let helpers = include_str!("script_helpers.js")
+        .replace("TOKEN_LIMIT", &serde_json::to_string(&total)?)
+        .replace("MAX_PARALLEL", &MAX_PARALLEL.to_string());
+    context.eval(Source::from_bytes(helpers.as_bytes())).map_err(|e| anyhow::anyhow!("{e}"))?;
     let bound = format!(
         "function __codync_json(value, depth) {{ if (depth > {SCRIPT_JSON_DEPTH}) {{ throw new RangeError('too deep'); }} if (value === null || typeof value !== 'object') {{ return value; }} if (Array.isArray(value)) {{ var out = []; for (var i = 0; i < value.length; i++) {{ out.push(__codync_json(value[i], depth + 1)); }} return out; }} var out = {{}}; var keys = Object.keys(value); for (var i = 0; i < keys.length; i++) {{ out[keys[i]] = __codync_json(value[keys[i]], depth + 1); }} return out; }}"
     );
@@ -444,15 +346,58 @@ fn register(context: &mut Context) -> Result<()> {
     Ok(())
 }
 
+fn one_off(options: Option<&JsValue>, context: &mut Context) -> JsResult<super::executor::Request> {
+    let mut request = super::executor::Request::default();
+    if let Some(object) = options.and_then(JsValue::as_object) {
+        let value = object.get(js_string!("harness"), context)?;
+        if !value.is_undefined() {
+            request.harness = Some(
+                bounded_json(&value, context)
+                    .and_then(|v| serde_json::from_value(v).ok())
+                    .ok_or_else(|| JsError::from_opaque(js_string!("Invalid harness").into()))?,
+            );
+        }
+        let mut field = |key| Some(object_string(options, key, context)).filter(|s| !s.is_empty());
+        request.isolation = field("isolation");
+        request.model = field("model");
+        request.effort = field("effort");
+    }
+    Ok(request)
+}
+
 fn js_agent(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
-    let bot = arg_string(args, 0);
-    let prompt = arg_string(args, 1);
-    let label = object_string(args.get(2), "label", context);
-    let schema = object_json(args.get(2), "schema", context);
-    let phase = HOST.with(|host| host.borrow().phase.clone().unwrap_or_default());
+    if HOST.with(|host| {
+        let state = host.borrow();
+        state.total.is_some_and(|total| state.spent >= total)
+    }) {
+        return Err(JsError::from_opaque(js_string!("Workflow token budget exhausted").into()));
+    }
+    let bot = object_string(args.get(1), "bot", context);
+    let prompt = arg_string(args, 0);
+    let label = object_string(args.get(1), "label", context);
+    let schema = agent_schema(args.get(1), context)?;
+    let mut phase = object_string(args.get(1), "phase", context);
+    if phase.is_empty() {
+        phase = HOST.with(|host| host.borrow().phase.clone().unwrap_or_default());
+    }
+    let worker = if bot.is_empty() {
+        let mut request = one_off(args.get(1), context)?;
+        request.label = (!label.is_empty()).then(|| label.clone());
+        Some(request)
+    } else {
+        None
+    };
+    let required = args
+        .get(1)
+        .and_then(JsValue::as_object)
+        .map(|o| o.get(js_string!("required"), context))
+        .transpose()?
+        .is_some_and(|v| v.to_boolean());
     host_call(
         context,
         HostRequest {
+            worker,
+            optional: !required,
             kind: "agent".into(),
             bot,
             prompt,
@@ -471,6 +416,8 @@ fn js_approval(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsRe
     host_call(
         context,
         HostRequest {
+            worker: None,
+            optional: false,
             kind: "approval".into(),
             bot: String::new(),
             prompt: question,
@@ -486,11 +433,13 @@ fn js_approval(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsRe
 fn js_output(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
     let target = object_string(args.first(), "target", context);
     let text = object_string(args.first(), "text", context);
-    let bot = object_string(args.first(), "botId", context);
+    let bot = object_string(args.first(), "bot", context);
     let phase = HOST.with(|host| host.borrow().phase.clone().unwrap_or_default());
     host_call(
         context,
         HostRequest {
+            worker: None,
+            optional: false,
             kind: "output".into(),
             bot,
             prompt: String::new(),
@@ -529,98 +478,41 @@ fn js_match(_this: &JsValue, args: &[JsValue], _context: &mut Context) -> JsResu
     Ok(JsValue::from(matched))
 }
 
-fn js_parallel(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
-    let Some(object) = args.first().and_then(JsValue::as_object) else {
-        note_fatal("This parallel didn't get a list of steps");
-        return Err(JsNativeError::typ().with_message("This parallel didn't get a list of steps").into());
-    };
-    let length = js_len(object.get(js_string!("length"), context)?.as_number().unwrap_or(0.0));
-    if length > MAX_PARALLEL {
-        note_fatal("Too many steps at once");
-        return Err(JsNativeError::typ().with_message("Too many steps at once").into());
-    }
-    if HOST.with(|host| host.borrow().fatal.is_some()) {
-        return Ok(pending_promise(context));
-    }
-    let mut called = Vec::new();
-    let defer = DeferFatal::start();
-    for index in 0..length {
-        let item = object.get(index, context)?;
-        let Some(func) = item.as_object() else {
-            note_fatal("This parallel didn't get a list of steps");
-            break;
-        };
-        called.push(func.call(&JsValue::undefined(), &[], context)?);
-        context.run_jobs()?;
-    }
-    drop(defer);
-    let mut values = Vec::new();
-    let mut pending = false;
-    for value in called {
-        let Some(value) = await_settled(value, context) else {
-            pending = true;
-            continue;
-        };
-        values.push(value);
-    }
-    if pending {
-        return Ok(pending_promise(context));
-    }
-    Ok(boa_engine::object::builtins::JsArray::from_iter(values, context).into())
+#[expect(clippy::unnecessary_wraps, reason = "boa's native callbacks return a JsResult")]
+fn js_timer_failed(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
+    let message = args.first().and_then(|value| value.to_string(context).ok()).map(|s| s.to_std_string_lossy());
+    note_fatal(message.as_deref().unwrap_or_default());
+    Ok(JsValue::undefined())
 }
 
-fn js_pipeline(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
-    let Some(items) = args.first().and_then(JsValue::as_object) else {
-        note_fatal("The pipeline didn't get a list");
-        return Err(JsNativeError::typ().with_message("The pipeline didn't get a list").into());
-    };
-    let stages: Vec<JsValue> = args.iter().skip(1).cloned().collect();
-    if stages.is_empty() || stages.len() > MAX_STAGES {
-        note_fatal("Too many stages");
-        return Err(JsNativeError::typ().with_message("Too many stages").into());
-    }
-    let count = js_len(items.get(js_string!("length"), context)?.as_number().unwrap_or(0.0));
-    if count > MAX_PARALLEL {
-        note_fatal("Too many steps at once");
-        return Err(JsNativeError::typ().with_message("Too many steps at once").into());
-    }
-    let mut current = Vec::new();
-    for index in 0..count {
-        current.push(items.get(index, context)?);
-    }
-    for stage in &stages {
-        let Some(func) = stage.as_object() else {
-            note_fatal("Too many stages");
-            break;
-        };
-        if HOST.with(|host| host.borrow().fatal.is_some()) {
-            break;
-        }
-        let mut called = Vec::new();
-        let defer = DeferFatal::start();
-        for (index, value) in current.iter().enumerate() {
-            called.push(func.call(&JsValue::undefined(), &[value.clone(), JsValue::from(index)], context)?);
-            context.run_jobs()?;
-        }
-        drop(defer);
-        let mut next = Vec::new();
-        let mut pending = false;
-        for value in called {
-            let Some(settled) = await_settled(value, context) else {
-                pending = true;
-                continue;
-            };
-            next.push(settled);
-        }
-        if pending {
-            return Ok(pending_promise(context));
-        }
-        current = next;
-    }
-    Ok(boa_engine::object::builtins::JsArray::from_iter(current, context).into())
+fn js_timer(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
+    let delay = args.first().map(|v| v.to_i32(context)).transpose()?.unwrap_or_default();
+    let wait = host_call(
+        context,
+        HostRequest { kind: "timer".into(), prompt: delay.max(0).to_string(), ..HostRequest::default() },
+    )?;
+    let index = HOST.with(|host| host.borrow().index);
+    Ok(boa_engine::object::builtins::JsArray::from_iter([JsValue::from(index), wait], context).into())
 }
 
+fn js_cancel(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
+    let Some(id) = args.first() else { return Ok(JsValue::undefined()) };
+    let index = id.to_i32(context)?;
+    HOST.with(|host| {
+        let mut host = host.borrow_mut();
+        let index = i64::from(index);
+        if host.pending.get(&index).is_some_and(|p| p.timer) {
+            host.pending.remove(&index);
+            host.cancelled.push(index);
+        }
+    });
+    Ok(JsValue::undefined())
+}
+
+#[derive(Default)]
 struct HostRequest {
+    worker: Option<super::executor::Request>,
+    optional: bool,
     kind: String,
     bot: String,
     prompt: String,
@@ -635,7 +527,7 @@ fn host_call(context: &mut Context, request: HostRequest) -> JsResult<JsValue> {
     let (promise, resolvers) = JsPromise::new_pending(context);
     let index = HOST.with(|host| {
         let mut host = host.borrow_mut();
-        if host.fatal.is_some() && !host.defer_fatal {
+        if host.fatal.is_some() {
             return Err("stop");
         }
         host.index += 1;
@@ -643,16 +535,9 @@ fn host_call(context: &mut Context, request: HostRequest) -> JsResult<JsValue> {
             host.fatal = Some("This run called for too many steps".into());
             return Err("cap");
         }
-        let index = host.index;
-        if let Some(call) = host.calls.get(&index) {
-            return Ok((
-                index,
-                Some((call.status.clone(), call.output.clone(), call.error.clone(), call.schema.clone())),
-            ));
-        }
-        Ok((index, None))
+        Ok(host.index)
     });
-    let Ok((index, cached)) = index else {
+    let Ok(index) = index else {
         resolvers.reject.call(
             &JsValue::undefined(),
             &[js_string!("This workflow's script didn't finish").into()],
@@ -660,20 +545,6 @@ fn host_call(context: &mut Context, request: HostRequest) -> JsResult<JsValue> {
         )?;
         return Ok(promise.into());
     };
-    if let Some((status, output, error, schema)) = cached {
-        if status == "done" {
-            let value = typed_value(context, &output.unwrap_or_default(), schema.as_deref());
-            resolvers.resolve.call(&JsValue::undefined(), &[value], context)?;
-        } else if status == "failed" || status == "stopped" {
-            let message = error.unwrap_or_else(|| "This workflow's script didn't finish".into());
-            let defer = HOST.with(|host| host.borrow().defer_fatal);
-            if !defer {
-                note_fatal(&message);
-            }
-            resolvers.reject.call(&JsValue::undefined(), &[js_string!(message).into()], context)?;
-        }
-        return Ok(promise.into());
-    }
     let mut fail = None;
     if request.kind == "agent" && request.prompt.trim().is_empty() {
         fail = Some("The step didn't include a prompt".into());
@@ -684,6 +555,8 @@ fn host_call(context: &mut Context, request: HostRequest) -> JsResult<JsValue> {
     HOST.with(|host| {
         host.borrow_mut().fresh.push(Fresh {
             index,
+            worker: request.worker,
+            optional: request.optional,
             kind: request.kind,
             bot: request.bot,
             prompt: request.prompt,
@@ -698,6 +571,13 @@ fn host_call(context: &mut Context, request: HostRequest) -> JsResult<JsValue> {
     if kind == "output" {
         resolvers.resolve.call(&JsValue::undefined(), &[js_string!(text).into()], context)?;
     }
+    if kind != "output" {
+        HOST.with(|host| {
+            host.borrow_mut()
+                .pending
+                .insert(index, Pending { pair: resolvers, optional: request.optional, timer: kind == "timer" })
+        });
+    }
     Ok(promise.into())
 }
 
@@ -711,65 +591,31 @@ fn typed_value(context: &mut Context, output: &str, schema: Option<&str>) -> JsV
     js_string!(output).into()
 }
 
-/// Keeps a cached failure from stopping the other calls in the same parallel or pipeline stage.
-struct DeferFatal;
-
-impl DeferFatal {
-    fn start() -> Self {
-        HOST.with(|host| host.borrow_mut().defer_fatal = true);
-        Self
-    }
-}
-
-impl Drop for DeferFatal {
-    fn drop(&mut self) {
-        HOST.with(|host| host.borrow_mut().defer_fatal = false);
-    }
-}
-
-fn await_settled(value: JsValue, context: &mut Context) -> Option<JsValue> {
-    let Some(object) = value.as_object() else { return Some(value) };
-    let Ok(promise) = JsPromise::from_object(object.clone()) else { return Some(value) };
-    match promise.state() {
-        boa_engine::builtins::promise::PromiseState::Fulfilled(value) => Some(value),
-        boa_engine::builtins::promise::PromiseState::Rejected(error) => {
-            let message = error.to_string(context).map(|text| text.to_std_string_lossy()).unwrap_or_default();
-            note_fatal(&message);
-            None
-        }
-        boa_engine::builtins::promise::PromiseState::Pending => None,
-    }
-}
-
-fn pending_promise(context: &mut Context) -> JsValue {
-    JsPromise::new_pending(context).0.into()
-}
-
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "float to integer, which std can't check: `value` is clamped to 0..=u32::MAX first"
-)]
-fn js_len(value: f64) -> usize {
-    if !value.is_finite() || value <= 0.0 {
-        return 0;
-    }
-    value.min(f64::from(u32::MAX)) as usize
-}
-
 /// The first attempt uses `script:{run}:{index}`. A retry leaves that row in place, so it
 /// takes a new id and the failed attempt stays findable.
 fn script_request(canonical: &str, step: &str, taken: bool) -> String {
     if taken { format!("{canonical}:{step}") } else { canonical.to_owned() }
 }
 
-fn apply(hub: &Hub, run: &RunInfo, host: &Host) -> Result<()> {
+fn apply(hub: &Hub, run: &RunInfo, host: &WorkerReply) -> Result<Lifetime> {
     let mut effects = Effects { agents: Vec::new(), pushes: Vec::new() };
     let now = now_ms();
     let mut output_error: Option<String> = None;
     for fresh in &host.fresh {
         let step = new_id();
+        if fresh.kind == "timer" {
+            let due = now.saturating_add(fresh.prompt.parse::<i64>()?);
+            hub.store.with_immediate(|tx| {
+                tx.execute(
+                    "INSERT INTO workflow_timers(id,run_id,call,due,status) VALUES(?1,?2,?3,?4,'running')",
+                    params![step, run.id, fresh.index, due],
+                )?;
+                script_journal::record(tx, &step, fresh, "running")
+            })?;
+            continue;
+        }
         let node = format!("call-{}", fresh.index);
+        let actor = if fresh.worker.is_some() { super::worker::actor(&step) } else { fresh.bot.trim().to_owned() };
         let missing_chat = fresh.kind == "output"
             && fresh.fail.is_none()
             && OutputTarget::parse(Some(&fresh.target)).is_chat()
@@ -802,16 +648,22 @@ fn apply(hub: &Hub, run: &RunInfo, host: &Host) -> Result<()> {
                  VALUES(?1,?2,?3,?4,?5,?6,1,?7,?8,?9,?10,?11,1,?12,?13,?14,?15,?16,?16)",
                 params![
                     step, run.workflow, run.id, node, fresh.kind, status, request, prompt, output, error,
-                    fresh.bot.trim(), truncated, clip(&fresh.label, 80), clip(&fresh.phase, 80), fresh.schema, now
+                    actor, truncated, clip(&fresh.label, 80), clip(&fresh.phase, 80), fresh.schema, now
                 ],
             )?;
-            Ok(())
+            if let Some(worker) = &fresh.worker {
+                if worker.isolation.is_some() && status=="running" {
+                    tx.execute("INSERT INTO workflow_worktrees(step_id,run_id) VALUES(?1,?2)",params![step,run.id])?;
+                }
+                tx.execute("INSERT INTO workflow_workers(step_id,request) VALUES(?1,?2)",params![step,serde_json::to_string(worker)?])?;
+            }
+            script_journal::record(tx, &step, fresh, status)
         })?;
         if fresh.kind == "agent" && status == "running" {
-            effects.agents.push((fresh.bot.clone(), step.clone()));
+            effects.agents.push((actor, step.clone()));
         }
         if fresh.kind == "approval"
-            && let Some(bot) = anchor(hub, &run.workflow)
+            && let Some(bot) = anchor(hub, &run.graph)
         {
             effects.pushes.push(Push {
                 bot,
@@ -828,6 +680,17 @@ fn apply(hub: &Hub, run: &RunInfo, host: &Host) -> Result<()> {
             deliver_output(hub, run, &step, &fresh.bot, &fresh.target, &prompt, &mut effects)?;
         }
     }
+    if !host.cancelled.is_empty() {
+        hub.store.with_immediate(|tx| {
+            for index in &host.cancelled {
+                tx.execute(
+                    "UPDATE workflow_timers SET status='skipped' WHERE run_id=?1 AND call=?2 AND status='running'",
+                    params![run.id, index],
+                )?;
+            }
+            Ok(())
+        })?;
+    }
     replace_notes(hub, &run.id, &host.notes, now)?;
     if let Some(phase) = &host.phase {
         hub.emit_workflow(
@@ -835,36 +698,33 @@ fn apply(hub: &Hub, run: &RunInfo, host: &Host) -> Result<()> {
         );
     }
     let failed = host.fatal.clone().or(output_error);
-    let busy =
-        host.fresh.iter().any(|fresh| fresh.fail.is_none() && (fresh.kind == "agent" || fresh.kind == "approval"))
-            || waiting(&hub.store, &run.id)?;
-    if let Some(message) = failed {
-        if busy {
-            set_status(hub, &run.id, "running")?;
-        } else {
-            finish(hub, run, "failed", Some(&message), None)?;
-        }
-    } else if host.fresh.iter().any(|f| f.kind == "approval" && f.fail.is_none()) {
-        set_status(hub, &run.id, "approval")?;
-    } else if host.fresh.iter().any(|f| f.kind == "agent" && f.fail.is_none()) || waiting(&hub.store, &run.id)? {
+    let lifetime = if let Some(status) = waiting(&hub.store, &run.id)? {
+        set_status(hub, &run.id, &status)?;
+        Lifetime::Keep
+    } else if let Some(message) = failed {
+        finish(hub, run, "failed", Some(&message), None)?;
+        Lifetime::Release
+    } else if host.pending {
+        // Another step settled while the child ran. Its replay owns the next slice.
         set_status(hub, &run.id, "running")?;
+        Lifetime::Keep
     } else {
         finish(hub, run, "done", None, host.output.as_deref())?;
-    }
+        Lifetime::Release
+    };
     run::dispatch_agents(hub, &effects);
     run::dispatch_pushes(hub, &effects);
     hub.emit_workflow(json!({"type": "workflow", "change": "run", "workflowId": run.workflow, "runId": run.id}));
-    Ok(())
+    Ok(lifetime)
 }
 
-fn waiting(store: &crate::store::Store, run_id: &str) -> Result<bool> {
+fn waiting(store: &crate::store::Store, run_id: &str) -> Result<Option<String>> {
     store.with_immediate(|tx| {
-        let count: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM workflow_steps WHERE run_id = ?1 AND status IN ('running','approval')",
+        Ok(tx.query_row(
+            "SELECT MIN(status) FROM workflow_steps WHERE run_id = ?1 AND status IN ('running','approval')",
             [run_id],
             |r| r.get(0),
-        )?;
-        Ok(count > 0)
+        )?)
     })
 }
 
@@ -886,12 +746,7 @@ fn deliver_output(
         hub.add_entry_once(&format!("workflow-output-{step}"), &Lane::main(bot), EntryKind::Notice, turn, &data)?;
         return Ok(());
     }
-    if let Some(anchor) =
-        anchor(hub, &run.workflow).or_else(|| bot.trim().is_empty().then(String::new).filter(|id| !id.is_empty()))
-    {
-        let _ = anchor;
-    }
-    if let Some(bot) = anchor(hub, &run.workflow) {
+    if let Some(bot) = anchor(hub, &run.graph) {
         effects.pushes.push(Push {
             bot,
             title: run.title.clone(),
@@ -906,8 +761,7 @@ fn deliver_output(
     Ok(())
 }
 
-fn anchor(hub: &Hub, workflow: &str) -> Option<String> {
-    let graph = store::load(&hub.store, workflow).ok().flatten().map(|(_, graph)| graph)?;
+fn anchor(hub: &Hub, graph: &super::model::Graph) -> Option<String> {
     graph
         .nodes
         .iter()
@@ -955,7 +809,13 @@ fn finish(hub: &Hub, run: &RunInfo, status: &str, error: Option<&str>, output: O
             params![run.id, status, error, output, now_ms()],
         )?;
         Ok(())
-    })
+    })?;
+    if let Ok(Some(_)) = super::budget::total(&hub.store, &run.id) {
+        let outcome = if error == Some("Workflow token budget exhausted") { "exhausted" } else { status };
+        let props = serde_json::Map::from_iter([("outcome".to_owned(), outcome.into())]);
+        crate::analytics::capture(hub, crate::analytics::Event::WorkflowBudget, props);
+    }
+    Ok(())
 }
 
 fn returned(value: &JsValue, context: &mut Context) -> String {
@@ -981,41 +841,9 @@ fn bounded_json(value: &JsValue, context: &mut Context) -> Option<Value> {
     walked.to_json(context).ok().flatten()
 }
 
-fn rewrite(src: &str) -> String {
-    let body = strip_export(src, "export const meta", "const meta");
-    let body = strip_export(&body, "export default async function", "const __codync_main = async function");
-    format!("{body}\n__codync_main({{ agent, parallel, pipeline, phase, log, args, approval, output }})\n")
-}
-
-fn strip_export(src: &str, from: &str, to: &str) -> String {
-    let mut i = 0;
-    let mut quote: Option<char> = None;
-    let mut escaped = false;
-    while i < src.len() {
-        let Some(ch) = src[i..].chars().next() else { break };
-        let width = ch.len_utf8();
-        if let Some(open) = quote {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == open {
-                quote = None;
-            }
-            i += width;
-            continue;
-        }
-        if ch == '"' || ch == '\'' || ch == '`' {
-            quote = Some(ch);
-            i += width;
-            continue;
-        }
-        if src[i..].starts_with(from) {
-            return format!("{}{}{}", &src[..i], to, &src[i + from.len()..]);
-        }
-        i += width;
-    }
-    src.to_owned()
+fn rewrite(src: &str) -> Result<String> {
+    let (_, body) = super::script::format::parts(src)?;
+    Ok(format!("(async function () {{\n{body}\n}})()\n"))
 }
 
 fn arg_string(args: &[JsValue], index: usize) -> String {
@@ -1031,13 +859,18 @@ fn object_string(value: Option<&JsValue>, key: &str, context: &mut Context) -> S
         .unwrap_or_default()
 }
 
-fn object_json(value: Option<&JsValue>, key: &str, context: &mut Context) -> Option<String> {
-    let object = value.and_then(JsValue::as_object)?;
-    let value = object.get(js_string!(key), context).ok()?;
-    if value.is_undefined() || value.is_null() {
-        return None;
+fn agent_schema(options: Option<&JsValue>, context: &mut Context) -> JsResult<Option<String>> {
+    let Some(object) = options.and_then(JsValue::as_object) else { return Ok(None) };
+    let value = object.get(js_string!("schema"), context)?;
+    if value.is_undefined() {
+        return Ok(None);
     }
-    Some(bounded_json(&value, context)?.to_string())
+    // A computed schema must be checked before dispatch too. Never drop an unreadable constraint.
+    let Some(schema) = bounded_json(&value, context).filter(|schema| validator(schema).is_ok()) else {
+        note_fatal("The step didn't match the expected shape");
+        return Err(JsError::from_opaque(js_string!("Invalid schema").into()));
+    };
+    Ok(Some(schema.to_string()))
 }
 
 fn clip(text: &str, max: usize) -> String {
@@ -1066,60 +899,20 @@ pub fn schema_miss(schema: &str, output: &str) -> Option<String> {
     let Ok(schema) = serde_json::from_str::<Value>(schema) else {
         return Some("The schema itself can't be read".into());
     };
+    let Ok(check) = validator(&schema) else { return Some("The schema itself can't be read".into()) };
     match serde_json::from_str::<Value>(output) {
-        Ok(value) => {
-            let mut why = value_miss(&schema, &value, "the value")?;
-            why[..1].make_ascii_uppercase();
-            Some(why)
-        }
+        Ok(value) => check.validate(&value).err().map(|error| clip(&error.to_string(), MAX_ERROR_CHARS)),
         Err(error) => Some(format!("It isn't JSON alone ({error})")),
     }
 }
 
-/// Why `value`, which the reader knows as `at`, doesn't match `schema`: the first thing found, opening with `at`.
-fn value_miss(schema: &Value, value: &Value, at: &str) -> Option<String> {
-    let obj = schema.as_object()?;
-    if let Some(kind) = obj.get("type").and_then(Value::as_str) {
-        let ok = match kind {
-            "object" => value.is_object(),
-            "array" => value.is_array(),
-            "string" => value.is_string(),
-            "number" => value.is_number(),
-            "boolean" => value.is_boolean(),
-            "null" => value.is_null(),
-            _ => false,
-        };
-        if !ok {
-            return Some(format!("{at} isn't of type {kind}"));
-        }
-    }
-    if let Some(choices) = obj.get("enum").and_then(Value::as_array)
-        && !choices.contains(value)
-    {
-        return Some(format!("{at} isn't one of {}", Value::from(choices.clone())));
-    }
-    if let Some(items) = obj.get("items") {
-        let Some(array) = value.as_array() else { return Some(format!("{at} isn't of type array")) };
-        let miss = |(i, item)| value_miss(items, item, &format!("item {i} of {at}"));
-        if let Some(why) = (1..).zip(array).find_map(miss) {
-            return Some(why);
-        }
-    }
-    let required = obj.get("required").and_then(Value::as_array);
-    let props = obj.get("properties").and_then(Value::as_object);
-    if required.is_none() && props.is_none() {
-        return None;
-    }
-    let Some(object) = value.as_object() else { return Some(format!("{at} isn't of type object")) };
-    let missing = required.into_iter().flatten().filter_map(Value::as_str).find(|key| !object.contains_key(*key));
-    if let Some(key) = missing {
-        return Some(format!("{at} has no \"{key}\""));
-    }
-    let props = props?;
-    if let Some(key) = object.keys().find(|key| !props.contains_key(*key)) {
-        return Some(format!("{at} has \"{key}\", which the schema doesn't"));
-    }
-    props.iter().find_map(|(key, prop)| value_miss(prop, object.get(key)?, &format!("\"{key}\" in {at}")))
+/// The crate's network and filesystem resolvers are disabled in Cargo.toml.
+/// Bound pattern backtracking even when validation runs outside the script realm.
+pub(super) fn validator(schema: &Value) -> Result<jsonschema::Validator> {
+    jsonschema::options()
+        .with_pattern_options(jsonschema::PatternOptions::fancy_regex().backtrack_limit(10_000))
+        .build(schema)
+        .map_err(|_| anyhow::anyhow!("this step's schema isn't supported"))
 }
 
 pub fn start_script(
@@ -1127,13 +920,16 @@ pub fn start_script(
     new: &run::NewRun<'_>,
     summary: &Value,
     snapshot: &super::model::Graph,
+    json_args: bool,
+    total: Option<i64>,
 ) -> Result<String> {
-    let run::NewRun { workflow: id, from, source, payload, scheduled_for, key } = *new;
+    let run::NewRun { workflow: id, from, source, payload, scheduled_for, key, home } = *new;
     if let Some(node) = from
         && !snapshot.nodes.iter().any(|n| n.id == node && n.kind == super::model::NodeKind::Trigger)
     {
         bail!("That step is not in this workflow");
     }
+    let plan = super::worker::preflight(hub, id, summary)?;
     let run_id = new_id();
     let now = now_ms();
     hub.store.with_immediate(|tx| {
@@ -1148,6 +944,16 @@ pub fn start_script(
                 summary["script"].as_str().unwrap_or("")
             ],
         )?;
+        super::results::remember(tx, &run_id, home, summary)?;
+        if let Some(plan) = plan {
+            tx.execute("INSERT INTO workflow_run_workers(run_id,plan) VALUES(?1,?2)",params![run_id,plan])?;
+        }
+        if let Some(total)=total {
+            tx.execute("INSERT INTO workflow_budgets(run_id,tokens) VALUES(?1,?2)",params![run_id,total])?;
+        }
+        if json_args {
+            tx.execute("INSERT INTO workflow_json_args(run_id) VALUES(?1)", [&run_id])?;
+        }
         Ok(())
     })?;
     Ok(run_id)
@@ -1155,26 +961,28 @@ pub fn start_script(
 
 #[cfg(test)]
 mod tests {
-    use super::{Call, interpret, rewrite, run_open, script_request};
+    use super::{Engine, WorkerCall, rewrite, run_open, script_request};
     use crate::workflows::model::NodeKind;
     use crate::workflows::script::generate;
     use crate::workflows::script::tests::{DRAWN, NOT_DRAWN, canvas, saved, saved_over};
     use crate::workflows::walk::tests::calls;
-    use std::collections::HashMap;
+
+    #[test]
+    fn the_lead_gets_notifications_even_without_a_current_definition() {
+        crate::analytics::tests::queued(|hub| {
+            let lead = serde_json::json!({"id":"lead","name":"Lead","backend":"claude","cwd":"/tmp","lead":true});
+            hub.store.save_bot(&serde_json::from_value(lead).unwrap()).unwrap();
+            assert_eq!(super::anchor(hub, &crate::workflows::default_graph()).as_deref(), Some("lead"));
+        });
+    }
 
     /// The calls `script` makes when it runs as a script, as `walk::tests::calls` writes them.
     fn scripted(script: &str, said: &str) -> Vec<String> {
         let mut made = Vec::new();
-        let mut replies: Vec<(i64, String)> = Vec::new();
+        let mut engine = Engine::start(&rewrite(script).unwrap(), r#"{"input":"go"}"#, None).unwrap();
+        let mut replies = Vec::new();
         for _ in 0..20 {
-            let call = |output: &String| Call {
-                status: "done".into(),
-                output: Some(output.clone()),
-                error: None,
-                schema: None,
-            };
-            let done = replies.iter().map(|(index, output)| (*index, call(output))).collect();
-            let host = interpret(rewrite(script), "go".into(), done).unwrap();
+            let host = engine.slice(std::mem::take(&mut replies)).unwrap();
             assert_eq!(host.fatal, None, "{script}");
             if host.fresh.is_empty() {
                 return made;
@@ -1187,7 +995,16 @@ mod tests {
                     _ => (fresh.target.as_str(), fresh.text, String::new()),
                 };
                 made.push(format!("{whose}: {given}"));
-                replies.push((fresh.index, reply));
+                if fresh.kind != "output" {
+                    replies.push(WorkerCall {
+                        index: fresh.index,
+                        tokens: 0,
+                        status: "done".into(),
+                        output: Some(reply),
+                        error: None,
+                        schema: None,
+                    });
+                }
             }
         }
         panic!("the script doesn't end: {script}");
@@ -1197,43 +1014,43 @@ mod tests {
     fn a_script_the_canvas_draws_makes_the_same_calls_there() {
         for statements in [
             r#"
-  const s = await agent("s", "Sum up.");
-  const a = await agent("a", args.input);
+  const s = await agent("Sum up.", { bot: "s", required: true });
+  const a = await agent(args.input, { bot: "a", required: true });
   if (a.includes("ship")) {
-    const b = await agent("b", "Fix it.\n\nInput 1:\n" + a + "\n\nInput 2:\n" + s);
+    const b = await agent("Fix it.\n\nInput 1:\n" + a + "\n\nInput 2:\n" + s, { bot: "b", required: true });
     await output({ target: "notify", text: b });
   } else {
     await approval("Drop it?");
     await output({ target: "notify", text: s });
   }"#,
             r#"
-  const a = await agent("a", args.input);
+  const a = await agent(args.input, { bot: "a", required: true });
   let r;
   if (a === "ship") {
-    const b = await agent("b", a);
+    const b = await agent(a, { bot: "b", required: true });
     r = b;
   } else if (a.trim() === "") {
-    const n = await agent("n", "Ask again.");
+    const n = await agent("Ask again.", { bot: "n", required: true });
     await output({ target: "notify", text: n });
     r = n;
   } else {
     r = a;
   }
-  const x = await agent("x", "Wrap up.\n\n" + r);
+  const x = await agent("Wrap up.\n\n" + r, { bot: "x", required: true });
   if (match(x, "from x")) { await output({ target: "notify", text: x }); }"#,
             r#"
   const tone = "Be brief.";
   let r;
   if (args.input.includes("go")) {
-    const a = await agent("a", "Input 1:\n" + args.input + "\n\nInput 2:\n" + tone);
+    const a = await agent("Input 1:\n" + args.input + "\n\nInput 2:\n" + tone, { bot: "a", required: true });
     r = a;
   } else {
     r = args.input;
   }
   if (r.includes("ship")) {
-    const b = await agent("b", r);
+    const b = await agent(r, { bot: "b", required: true });
     await approval("Send it?");
-    await output({ target: "chat", botId: "b", text: b });
+    await output({ target: "chat", bot: "b", text: b });
     r = b;
   }
   await output({ target: "notify", text: r });"#,
@@ -1249,11 +1066,13 @@ mod tests {
     #[test]
     fn a_script_that_returns_a_call_it_does_not_await_still_makes_it() {
         for (returned, made) in [
-            (r#"agent("b", a)"#, "b: ship"),
+            (r#"agent(a, { bot: "b", required: true })"#, "b: ship"),
             (r#"approval("Send it?")"#, "approval: Send it?"),
             (r#"output({ target: "notify", text: a })"#, "notify: ship"),
         ] {
-            let applied = saved(&format!(r#"const a = await agent("a", args.input); return {returned};"#));
+            let applied = saved(&format!(
+                r#"const a = await agent(args.input, {{ bot: "a", required: true }}); return {returned};"#
+            ));
             assert_eq!(applied.source, "script", "{returned}");
             assert_eq!(scripted(&applied.script, "ship"), ["a: go", made], "{returned}");
         }
@@ -1264,8 +1083,8 @@ mod tests {
         let applied = saved(
             r#"
   const replies = [];
-  for (const word of ["x", "y"]) { replies.push(await agent("b", word)); }
-  for (let i = 0; i < replies.length; i++) { await agent("c", i + " " + replies[i]); }
+  for (const word of ["x", "y"]) { replies.push(await agent(word, { bot: "b", required: true })); }
+  for (let i = 0; i < replies.length; i++) { await agent(i + " " + replies[i], { bot: "c", required: true }); }
   try { JSON.parse("{"); } catch (e) { await output({ target: "notify", text: e.name }); }"#,
         );
         assert_eq!(
@@ -1291,13 +1110,59 @@ mod tests {
     }
 
     #[test]
-    fn a_tight_loop_stops() {
-        let started = std::time::Instant::now();
-        let Err(error) = interpret("while (true) {}".into(), String::new(), HashMap::new()) else {
-            panic!("a tight loop should fail");
-        };
-        assert!(started.elapsed() < std::time::Duration::from_secs(2), "{error}");
-        assert!(error.to_string().contains("didn't finish"), "{error}");
+    fn an_invalid_computed_schema_never_dispatches_an_unconstrained_step() {
+        let script = r#"export const meta = { name: "Schema" }
+            const shape = { type: "nonexistent" };
+            await parallel([() => agent("Read", { bot: "a", schema: shape })]);"#;
+        let mut engine = Engine::start(&rewrite(script).unwrap(), "{}", None).unwrap();
+        let reply = engine.slice(Vec::new()).unwrap();
+        assert!(reply.fresh.is_empty());
+        assert_eq!(reply.fatal.as_deref(), Some("The step didn't match the expected shape"));
+    }
+
+    #[test]
+    fn local_schema_references_are_checked_without_external_resolution() {
+        let schema = r##"{"$defs":{"score":{"type":"integer","minimum":1}},"oneOf":[{"$ref":"#/$defs/score"},{"type":"null"}]}"##;
+        assert!(super::schema_miss(schema, "4").is_none());
+        assert!(super::schema_miss(schema, "0").is_some());
+        assert!(super::schema_miss(schema, "null").is_none());
+        for reference in ["file:///does-not-exist.json", "https://example.invalid/schema"] {
+            assert!(super::validator(&serde_json::json!({"$ref":reference})).is_err());
+        }
+    }
+
+    #[test]
+    fn a_long_finite_loop_completes_and_pipeline_stages_keep_the_original_item() {
+        let script = r#"export const meta = {name: "Many"}
+let n = 0;
+for (let i = 0; i < 11000; i++) n++;
+const got = await pipeline([4], a => a + 1, (v, item, i) => v + item + i);
+return String(n + got[0]);"#;
+        let mut engine = Engine::start(&rewrite(script).unwrap(), "", None).unwrap();
+        let answer = engine.slice(vec![]).unwrap();
+        assert_eq!(answer.output.as_deref(), Some("11009"));
+    }
+
+    #[test]
+    fn unfinished_promises_are_released_before_the_engine_goes_away() {
+        let engine = Engine::start("approval('wait')", "", None).unwrap();
+        assert_eq!(super::HOST.with(|host| host.borrow().pending.len()), 1);
+        drop(engine);
+        assert_eq!(super::HOST.with(|host| host.borrow().pending.len()), 0);
+        assert!(Engine::start("approval('wait'); throw 'failed'", "", None).is_err());
+        assert_eq!(super::HOST.with(|host| host.borrow().pending.len()), 0);
+    }
+
+    #[test]
+    fn orchestration_errors_keep_the_translation_key() {
+        for (call, expected) in [
+            ("await parallel(null)", "This parallel didn't get a list of steps"),
+            ("await pipeline(null)", "The pipeline didn't get a list"),
+        ] {
+            let script = format!("export const meta = {{ name: 'Check' }}\n{call}");
+            let mut engine = Engine::start(&rewrite(&script).unwrap(), "", None).unwrap();
+            assert_eq!(engine.slice(Vec::new()).unwrap().fatal.as_deref(), Some(expected));
+        }
     }
 
     #[test]
@@ -1329,11 +1194,24 @@ mod tests {
     }
 
     #[test]
-    fn a_catastrophic_match_is_rejected() {
-        let started = std::time::Instant::now();
-        let Err(error) = interpret("\"aaaaaaaa\".match(/(a+)+$/)".into(), String::new(), HashMap::new()) else {
-            panic!("a catastrophic match should fail");
-        };
-        assert!(started.elapsed() < std::time::Duration::from_secs(2), "{error}");
+    fn ordinary_regexes_and_collections_work_without_access_to_the_clock() {
+        let script = r#"(async () => {
+            const words = new Set("red red blue".match(/[a-z]+/g));
+            const index = new Map([["red", 2]]);
+            return [words.size, index.get("red"), typeof Date, typeof Math.random].join(",");
+        })()"#;
+        let mut engine = Engine::start(script, "", None).unwrap();
+        assert_eq!(engine.slice(vec![]).unwrap().output.as_deref(), Some("2,2,undefined,undefined"));
+    }
+
+    #[test]
+    fn only_a_required_agent_can_be_drawn_as_a_graph_step() {
+        for (option, draws) in [("", false), (", required: false", false), (", required: true", true)] {
+            let script = format!(
+                r#"export const meta = {{name: "Optional"}}
+await agent("Read", {{bot: "a"{option}}});"#
+            );
+            assert_eq!(crate::workflows::script::draws(&script).unwrap(), draws);
+        }
     }
 }

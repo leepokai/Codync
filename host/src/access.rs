@@ -435,8 +435,8 @@ fn closed(store: &Store) -> Vec<Row> {
     rows
 }
 
-/// How far this computer's own threads and bots go with each other (docs/plans/trust-domains.md#default-rules): the user's
-/// level for them, Allow until they set one, Deny when it can't be read.
+/// How far this computer's own threads and bots go with each other (docs/features/codync-network.md#access-rules): the
+/// user's level for them, Allow until they set one, Deny when it can't be read.
 pub fn local_level(store: &Store) -> Level {
     match store.kv_read(LOCAL_KV) {
         Ok(None) => LOCAL_DEFAULT,

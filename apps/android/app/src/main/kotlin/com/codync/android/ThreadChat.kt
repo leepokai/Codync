@@ -250,7 +250,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                             is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, around, store, retry = { store.deliverToThread(taskId, item.send) },
                                 discard = { store.discardThreadSend(taskId, item.send.nonce) })
                             is ChatItem.Conversation -> ConversationCapsuleRow(bot.id, item.entry, item.link, around, store)
-                            is ChatItem.Talks -> MoreTalks(bot.id, item.entries, around, store)
+                            is ChatItem.Talks -> MoreRounds(bot.id, item.entries, around, store)
                             is ChatItem.Steps -> StepsLine(item.entries)
                             is ChatItem.Requests -> RequestRun(item.entries, state.hostName)
                         }
@@ -285,6 +285,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
 @Composable private fun ThreadFooter(bot: Bot, task: WorkTask, state: AppState, store: AppStore, talks: Boolean, queued: List<Entry>,
     online: Boolean, stop: () -> Unit) = Column {
     BackgroundCapsule(task)
+    task.thread?.let { BrowserCapsule(it, bot.name, state, store) }
     ThreadBox(bot, task, state, store, talks, queued, online, stop)
 }
 

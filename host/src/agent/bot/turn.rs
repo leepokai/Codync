@@ -195,6 +195,9 @@ impl Actor {
         let mut rebuilt = None;
         loop {
             self.ensure_turn_session(slot.as_deref()).await?;
+            if self.leave_fixed_mode() {
+                continue;
+            }
             rebuilt = self.room_prompt_for_new_session().or(rebuilt);
             let before = self.hub.ceilings.held(&self.cfg.id);
             self.hold_turn();
@@ -261,11 +264,11 @@ impl Actor {
         // What holds the turn is known now: a privileged process goes before any of its setup or prompt.
         self.enforce_turn_turbo_boundary().await;
         self.check_main_chat_unheld();
-        let turn = entry_ids.last().and_then(|id| self.hub.store.entry(id)).map_or_else(
+        let goes_on = self.goes_on.take();
+        let turn = goes_on.or_else(|| Some(self.hub.store.entry(entry_ids.last()?)?.turn)).unwrap_or_else(|| {
             // A resumed turn (hidden) carries on in the one that was cut off.
-            || self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User),
-            |e| e.turn,
-        );
+            self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User)
+        });
         for id in entry_ids {
             // Bot-message notices belong to `chat::team`; writing them here would race its final status.
             if let Some(mut e) = self.hub.store.entry(id).filter(|e| e.kind == EntryKind::User.as_str()) {
@@ -312,6 +315,7 @@ impl Actor {
             r.started_at = Some(now_ms());
             r.lane = Some(lane.clone());
             r.message = message;
+            r.mode_waits = None;
         });
 
         self.leave_gone_folder().await;
@@ -337,6 +341,9 @@ impl Actor {
         }
         if hidden && self.session_fresh {
             // A new session must never silently repeat an interrupted turn, and has nothing to compact.
+            if goes_on.is_some() {
+                self.tell_lost();
+            }
             self.rebase_dropped();
             self.raw_prompt = false;
             self.complete_group(Err(anyhow!(crate::store::INTERRUPTED)), false);
@@ -352,6 +359,7 @@ impl Actor {
                 r.lane = None;
                 r.message = None;
                 r.session = None;
+                r.mode_waits = None;
             });
             return Ok(());
         }
@@ -429,7 +437,14 @@ impl Actor {
         // Written before this returns, so a Stop right after is sent after the prompt.
         let sent = SystemTime::now();
         self.network.turn_began();
-        let answer = acp.session(&sid).prompt(prompt).await?;
+        let schema = if self.conn.as_ref().is_some_and(|c| c.adapter() == acp::Adapter::Codex)
+            && let Some(step) = &self.active_workflow
+        {
+            crate::workflows::output_schema(&self.hub, step)?
+        } else {
+            None
+        };
+        let answer = acp.session(&sid).prompt_with_schema(prompt, schema).await?;
         work::round_started(&self.hub, &self.cfg);
         self.prompt_id = Some(answer.id());
         if !self.records.is_empty() {
@@ -738,7 +753,16 @@ impl Actor {
             let timed_out = self.routine_timed_out;
             let stopped_step = !timed_out && (stopped || self.stop_requested);
             let failed_step = timed_out || (!stopped_step && (failed || stop_reason != "end_turn"));
-            let output = (!stopped_step && !failed_step).then(|| final_text.clone()).flatten();
+            let output = if stopped_step || failed_step || done.as_ref().is_ok_and(|v| v["_meta"]["schemaMiss"] == true)
+            {
+                None
+            } else {
+                done.as_ref()
+                    .ok()
+                    .and_then(|v| v["_meta"].get("structuredOutput"))
+                    .map(Value::to_string)
+                    .or_else(|| final_text.clone())
+            };
             let error = if timed_out {
                 Some("This step took too long".into())
             } else {
@@ -747,7 +771,12 @@ impl Actor {
                     Ok(_) => cut_short(&stop_reason).unwrap_or("The agent didn't finish.").into(),
                 })
             };
-            self.settle_step(output.as_deref(), error.as_deref(), stopped_step);
+            self.settle_step(
+                output.as_deref(),
+                error.as_deref(),
+                stopped_step,
+                done.as_ref().ok().and_then(|a| a.get("usage")),
+            );
         }
         if stopped || failed || stop_reason != "end_turn" {
             self.complete_group(Err(anyhow!("turn did not complete ({stop_reason})")), false);
@@ -826,6 +855,7 @@ impl Actor {
             r.lane = None;
             r.message = None;
             r.session = None;
+            r.mode_waits = None;
         });
         self.wait_for_sign_in(goes_on.as_ref());
         self.hub.end_turn(&self.cfg.id);
@@ -961,11 +991,21 @@ impl Actor {
 
     /// The workflow step this turn ran is over: its run goes on from the `output`, or from the `error` that kept it from
     /// one. The step's session goes too, unless the run asks in it again.
-    pub(super) fn settle_step(&mut self, output: Option<&str>, error: Option<&str>, stopped: bool) {
+    pub(super) fn settle_step(
+        &mut self,
+        output: Option<&str>,
+        error: Option<&str>,
+        stopped: bool,
+        usage: Option<&Value>,
+    ) {
         let Some(step) = self.active_workflow.take() else { return };
         self.routine_deadline = None;
         self.routine_timed_out = false;
-        if !self.hub.workflows.finish(&self.hub, &step, output, error, stopped) {
+        let usage = usage.map(|report| crate::workflows::Usage {
+            report,
+            cumulative_session: self.turn_session.as_deref().filter(|_| self.cfg.backend == "copilot"),
+        });
+        if !self.hub.workflows.finish(&self.hub, &step, output, error, stopped, usage) {
             let slot = crate::workflows::session_slot(&step);
             self.set_session(Some(&slot), None);
         }

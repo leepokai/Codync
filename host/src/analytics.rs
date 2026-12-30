@@ -21,6 +21,7 @@ pub mod errors;
 mod event;
 mod lifecycle;
 mod link_failure;
+mod mode_switch;
 mod observe;
 mod refused;
 mod remote_work;
@@ -47,11 +48,14 @@ pub use lifecycle::{
     login_path_checked, login_typed, phone_connected, push_trimmed, remote_screen_finished,
 };
 pub use link_failure::LinkFailure;
+pub use mode_switch::{MidTurn, ModeApplied, mode_applied_now, mode_switched_in_turn};
 pub use observe::{answered, failed, observe_call};
 pub use refused::{Refused, category};
 pub use remote_work::{
-    GrantRefused, remote_call, remote_call_served, remote_copy_held, remote_folder_used, remote_folders_dropped,
-    remote_grant_changed, remote_grant_refused, remote_path_mixed, remote_sandbox_changed,
+    GrantRefused, GroupMember, GroupPost, GroupRead, GroupTurned, group_remote_member, group_remote_post,
+    group_remote_read, group_remote_turn, group_remote_turn_served, remote_call, remote_call_served, remote_copy_held,
+    remote_folder_used, remote_folders_dropped, remote_grant_changed, remote_grant_refused, remote_path_mixed,
+    remote_sandbox_changed,
 };
 pub use reported::track;
 pub use sandbox::{
@@ -71,9 +75,9 @@ pub use turns::{
     chat_model_picked, compact_size_raised, context_compacted, context_compaction_failed, context_rolled_over,
     decision_answer_waited, fallback_flapped, fallback_missed, fallback_reason_missing, handoff_carried, job_fell_back,
     memory_notice, message_steered, model_fell_back, network_wait, opencode_logins_imported, parting_pass_cut,
-    plugin_skills_checked, project_folder_withheld, queued_message_recalled, rebase, resend, session_started,
-    skill_command_sent, stop_crossed_message, stop_forced, subagent_steps_closed, thread_fallbacks_stale,
-    thread_phase_invalid, turn_finished, warm_patch, work_started_late,
+    plugin_skills_checked, project_folder_withheld, queued_message_recalled, rebase, resend, saved_login_settled,
+    session_started, skill_command_sent, stop_crossed_message, stop_forced, subagent_steps_closed,
+    thread_fallbacks_stale, thread_phase_invalid, turn_finished, warm_patch, work_started_late,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";
@@ -115,6 +119,9 @@ pub enum NetworkStage {
     /// *Add to the network* for a cloud computer: the sealed invite didn't go, or the cloud computer couldn't open
     /// or use it (`remote::network_invites`).
     CloudInvite,
+    /// The cloud didn't hear this computer's keys, by which the account's others know it for the user's own
+    /// (`remote::own_computers`); the next pull sends them again.
+    OwnKeys,
     /// Which members are cloud computers couldn't be kept for the next start (`network::cloud`).
     KeepClouds,
 }
@@ -136,6 +143,7 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
         NetworkStage::Ceiling => "ceiling",
         NetworkStage::Migrate => "migrate",
         NetworkStage::CloudInvite => "cloud_invite",
+        NetworkStage::OwnKeys => "own_keys",
         NetworkStage::KeepClouds => "keep_clouds",
     };
     capture(hub, Event::NetworkFailed, Map::from_iter([("stage".into(), stage.into())]));
@@ -284,6 +292,7 @@ pub fn own_action_approval(hub: &Hub, action: OwnAction, how: Approved) {
     let action = match action {
         OwnAction::DevServer => "dev_server",
         OwnAction::Team => "team",
+        OwnAction::Workflow => "workflow",
     };
     let how = match how {
         Approved::Mode => "mode",

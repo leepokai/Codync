@@ -6,12 +6,16 @@ use serde_json::{Value, json};
 
 pub const MODE: &str = "mode";
 pub const MODEL: &str = "model";
+pub const SPEED: &str = "codex_service_tier";
 pub const EFFORT: &str = "reasoning_effort";
 
 /// The mode a thread is in when Codex's config opened it in no preset (another approval policy, say): listed only on
 /// such a session, so it shows the mode it really runs in and can go back to it (Ask me, or after a ceiling's turn).
 /// Clients don't offer it ([`crate::modes::Modes::catalog`]): Ask me is that choice on every session.
 pub const CUSTOM: &str = crate::modes::CODEX_CUSTOM;
+
+/// The `approvalsReviewer` with which Codex asks the user, not a reviewer of its own.
+pub const ASKS_USER: &str = "user";
 
 /// One approval preset: how Codex asks, who reviews what it asks, and its sandbox.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,7 +37,7 @@ pub const PRESETS: [Preset; 4] = [
         name: "Read-only",
         description: "Codex can read files in the workspace; editing or going online asks first",
         approval: "on-request",
-        reviewer: "user",
+        reviewer: ASKS_USER,
         sandbox: "read-only",
     },
     Preset {
@@ -41,7 +45,7 @@ pub const PRESETS: [Preset; 4] = [
         name: "Default",
         description: "Codex edits files in the workspace and runs commands; going online or editing other files asks first",
         approval: "on-request",
-        reviewer: "user",
+        reviewer: ASKS_USER,
         sandbox: "workspace-write",
     },
     Preset {
@@ -57,7 +61,7 @@ pub const PRESETS: [Preset; 4] = [
         name: "Full access",
         description: "Codex edits files anywhere and goes online without asking",
         approval: "never",
-        reviewer: "user",
+        reviewer: ASKS_USER,
         sandbox: "danger-full-access",
     },
 ];
@@ -77,6 +81,11 @@ impl Preset {
                 // Codex asks nobody under `never`, so whoever would review doesn't matter.
                 && (p.approval == "never" || opened["approvalsReviewer"] == p.reviewer)
         })
+    }
+
+    /// Whether `other` differs from it in who reviews what Codex asks, at most.
+    pub fn differs_in_reviewer_only(self, other: Self) -> bool {
+        self.approval == other.approval && self.sandbox == other.sandbox
     }
 
     /// The `type` of its `sandboxPolicy`.
@@ -113,6 +122,8 @@ pub struct Config {
     models: Vec<Value>,
     pub model: String,
     pub effort: Option<String>,
+    pub speed: Option<String>,
+    inherited_speed: Option<String>,
     /// `None`: the thread is in the [`CUSTOM`] mode it opened in.
     pub mode: Option<Preset>,
     /// The sandbox policy the thread opened with.
@@ -128,6 +139,8 @@ impl Config {
         Self {
             models,
             model: opened["model"].as_str().unwrap_or_default().to_owned(),
+            speed: None,
+            inherited_speed: opened["serviceTier"].as_str().map(str::to_owned),
             effort: opened["reasoningEffort"].as_str().map(str::to_owned),
             mode: Preset::of(opened),
             opened_sandbox: opened["sandbox"].clone(),
@@ -168,10 +181,42 @@ impl Config {
         self.models.iter().find(|m| m["model"] == self.model.as_str() || m["id"] == self.model.as_str())
     }
 
+    /// An empty listing cannot establish that a saved model disappeared.
+    pub fn has_catalog(&self) -> bool {
+        self.models.iter().any(|m| m["model"].as_str().is_some_and(|name| !name.is_empty()))
+    }
+
     /// The model `id` names, by its id or model name.
     pub fn knows(&self, id: &str) -> Option<String> {
+        if !id.is_empty() && id == self.model {
+            return Some(self.model.clone());
+        }
         let model = self.models.iter().find(|m| m["id"] == id || m["model"] == id)?;
         model["model"].as_str().map(str::to_owned)
+    }
+
+    fn tiers(model: &Value) -> impl Iterator<Item = (&str, &Value)> {
+        model["serviceTiers"].as_array().into_iter().flatten().filter_map(|tier| {
+            let id = tier["id"].as_str()?;
+            (!id.is_empty() && id != "default").then_some((id, tier))
+        })
+    }
+
+    /// Only the current account's advertised tiers. Standard is the protocol's explicit reset.
+    fn speeds(&self) -> Vec<Value> {
+        let mut choices = vec![json!({"value":"default","name":"Standard"})];
+        for (id, tier) in self.current().into_iter().flat_map(Self::tiers) {
+            if choices.iter().any(|c| c["value"] == id) {
+                continue;
+            }
+            choices.push(json!({"value":id,"name":tier["name"].as_str().unwrap_or(id),
+                "description":tier["description"]}));
+        }
+        choices
+    }
+
+    pub fn takes_speed(&self, id: &str) -> bool {
+        id == "default" || self.current().into_iter().flat_map(Self::tiers).any(|(value, _)| value == id)
     }
 
     fn efforts(&self) -> Vec<&Value> {
@@ -187,6 +232,7 @@ impl Config {
         json!({
             "modes": {"currentModeId": self.mode_id(), "availableModes": self.modes()},
             "configOptions": self.options(),
+            "codyncHasSpeedTiers": self.models.iter().any(|m| m["hidden"] != true && Self::tiers(m).next().is_some()),
         })
     }
 
@@ -224,6 +270,20 @@ impl Config {
                 .push(json!({"id": EFFORT, "name": "Reasoning Effort", "category": "thought_level", "type": "select",
                 "currentValue": self.effort.as_deref().unwrap_or(default), "options": levels}));
         }
+        let speeds = self.speeds();
+        if speeds.len() > 1 {
+            let default = self.current().and_then(|m| m["defaultServiceTier"].as_str());
+            let selected = self
+                .speed
+                .as_deref()
+                .into_iter()
+                .chain(self.inherited_speed.as_deref())
+                .chain(default)
+                .find(|id| speeds.iter().any(|c| c["value"] == *id))
+                .unwrap_or("default");
+            options.push(json!({"id": SPEED, "name":"Speed", "category":"model_config", "type":"select",
+                "currentValue":selected, "options":speeds}));
+        }
         options
     }
 }
@@ -242,6 +302,33 @@ mod tests {
             "defaultReasoningEffort": "medium", "supportedReasoningEfforts": [
                 {"reasoningEffort": "low", "description": ""}, {"reasoningEffort": "medium", "description": ""},
                 {"reasoningEffort": "high", "description": ""}]})]
+    }
+
+    #[test]
+    fn speed_shows_the_thread_tier_without_overriding_it() {
+        let mut list = models();
+        list[0]["serviceTiers"] = json!([{"id":"priority","name":"Fast"}]);
+        list[0]["defaultServiceTier"] = json!("default");
+        let config = Config::new(&json!({"model":"sol","serviceTier":"priority"}), list);
+        assert_eq!(config.options().last().unwrap()["currentValue"], "priority");
+        assert!(config.speed.is_none());
+    }
+
+    #[test]
+    fn speed_follows_the_models_tiers_independently_of_effort() {
+        let mut list = models();
+        list[0]["serviceTiers"] = json!([{"id":"priority","name":"Fast"},{"id":"future","name":"Ultra"}]);
+        list[0]["defaultServiceTier"] = json!("priority");
+        let mut config = Config::new(&json!({"model":"sol","reasoningEffort":"low"}), list);
+        assert_eq!(config.options().last().unwrap()["currentValue"], "priority");
+        assert!(config.takes_speed("future"));
+        assert!(!config.takes_speed("unknown"));
+        config.speed = Some("default".into());
+        assert_eq!(config.options().last().unwrap()["currentValue"], "default");
+        assert_eq!(config.effort.as_deref(), Some("low"));
+        config.model = "other".into();
+        assert!(!config.takes_speed("priority"));
+        assert!(config.options().iter().all(|o| o["id"] != SPEED));
     }
 
     #[test]
@@ -296,6 +383,14 @@ mod tests {
             Some(json!({"approvalPolicy": "untrusted", "approvalsReviewer": "user", "sandboxPolicy": sandbox}))
         );
         assert_eq!(config.session_fields()["modes"]["currentModeId"], CUSTOM);
+    }
+
+    #[test]
+    fn a_missing_catalog_still_knows_the_opened_model_only() {
+        let config = Config::new(&json!({"model":"gpt"}), vec![]);
+        assert_eq!(config.knows("gpt").as_deref(), Some("gpt"));
+        assert_eq!(config.knows("missing"), None);
+        assert_eq!(Config::new(&json!({}), models()).knows("missing"), None);
     }
 
     #[test]

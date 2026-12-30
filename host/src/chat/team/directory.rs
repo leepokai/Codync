@@ -52,8 +52,13 @@ pub(super) fn groups(hub: &Hub, from: &str, args: &Value) -> Result<Vec<Value>> 
         filter.words.iter().all(|word| words.contains(word))
     };
     let listed = |group: BotConfig| {
-        let members: Vec<String> = group.members.iter().map(|member| hub.bot_name(member)).collect();
-        json!({"id": group.id, "name": group.name, "about": group.description, "members": members})
+        let members: Vec<String> = crate::chat::group::members(hub, &group).into_iter().map(|side| side.name).collect();
+        let mut listed = json!({"id": group.id, "name": group.name, "about": group.description, "members": members});
+        if let Some(owner) = &group.owned_by {
+            // It has the other members too.
+            listed["computer"] = owner.computer.as_str().into();
+        }
+        listed
     };
     Ok(groups.filter(named).map(listed).collect())
 }

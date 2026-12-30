@@ -2,7 +2,7 @@
 
 use super::Hub;
 use crate::LockExt;
-use crate::store::BotRow;
+use crate::store::{BotConfig, BotRow, LastMessage};
 use anyhow::Result;
 use serde_json::{Value, json};
 
@@ -104,7 +104,17 @@ impl Hub {
         v["activity"] = rt.activity.clone().into();
         v["startedAt"] = rt.started_at.into();
         v["workingChat"] = rt.lane.as_ref().map(|l| l.chat.clone()).into();
-        v["fastModeSupport"] = rt.fast_mode.as_str().into();
+        // Native Codex lists Speed on the model. Until the first session, don't also offer
+        // the provisional session-wide Fast switch that other adapters can announce later.
+        v["fastModeSupport"] = if cfg.backend == "codex"
+            && cfg.command.is_none()
+            && rt.fast_mode == codync_agent::config::FastModeSupport::Unknown
+        {
+            "unsupported"
+        } else {
+            rt.fast_mode.as_str()
+        }
+        .into();
         if !cfg.is_group() {
             // The commands of the agent the bot runs on now: a fallback's while it answers.
             v["agentCommands"] = json!(crate::agent::bot::agent_commands(&self.store, cfg, rt.agent(cfg)));
@@ -116,18 +126,22 @@ impl Hub {
             let (status, started_at) = crate::chat::work::outside(self, cfg, &rt);
             v["outside"] = json!({"status": status, "startedAt": started_at});
             v["agentStep"] = json!(rt.agent_step);
+            // While `modeWaits` is set, `runningMode` is what the running turn works in, and the bot's own mode waits for
+            // the next one: clients offer to stop and apply it now (`applyModeNow`).
             if let Some(step) = &rt.agent_step {
                 // The step's model settings, for the message box's model panel; how the agent heading the chain rests
                 // (`headRest`: its login, or its own model on it), and whether it stopped (`headBack`): its next turn
                 // goes back to it.
                 let on = crate::agent::fallback::effective(cfg, step.step);
                 v["runningMode"] = crate::agent::bot::running_mode(self, &on).into();
+                v["modeWaits"] = crate::agent::bot::mode_waits(self, &on);
                 v["agentStep"]["modelOptions"] = json!(on.model_options);
                 let head_rest = crate::agent::fallback::head_rest(&self.store, cfg, crate::store::now_ms());
                 v["agentStep"]["headRest"] = head_rest.map(|r| json!({"until": r.until, "reason": r.reason})).into();
                 v["agentStep"]["headBack"] = head_rest.is_none().into();
             } else {
                 v["runningMode"] = crate::agent::bot::running_mode(self, cfg).into();
+                v["modeWaits"] = crate::agent::bot::mode_waits(self, cfg);
             }
             v["resting"] = json!(crate::agent::fallback::resting(&self.store, cfg, crate::store::now_ms()));
         }
@@ -140,20 +154,29 @@ impl Hub {
         v["dot"] = json!(crate::hub::Dot::of_chat(badge));
         // Apps since `lastMine` say "You" in their own language, and drop the one here.
         v["lastMine"] = last.as_ref().is_some_and(|l| l.author.is_none()).into();
-        let preview = last.as_ref().map(|l| match &l.author {
-            // A group names who spoke.
-            Some(author) if cfg.is_group() => format!("{}: {}", self.bot_name(author), l.text),
-            Some(_) => l.text.clone(),
-            None => format!("You: {}", l.text),
-        });
-        v["lastMessage"] = preview.map(|p| codync_agent::acp::truncate(&p, 280)).into();
+        v["lastMessage"] = last.as_ref().map(|last| self.preview(cfg, last)).into();
         v["lastAt"] = last.map_or(cfg.created_at, |l| l.at).into();
+        crate::chat::group::across::reading::show(self, cfg, &mut v);
         v
     }
 
-    /// Full refreshes retain cached client state, so they need deletion records too.
+    /// `last` as the row of `cfg` shows it.
+    pub fn preview(&self, cfg: &BotConfig, last: &LastMessage) -> String {
+        let line = match &last.author {
+            // A group names who spoke.
+            Some(author) if cfg.is_group() => format!("{}: {}", self.bot_name(author), last.text),
+            Some(_) => last.text.clone(),
+            None => format!("You: {}", last.text),
+        };
+        codync_agent::acp::truncate(&line, 280)
+    }
+
+    /// Full refreshes retain cached client state, so they need deletion records too. A group another computer has is in
+    /// every one: an app keeps its row without what was said there.
     pub fn bots_json(&self, since: i64) -> Result<Vec<Value>> {
-        Ok(self.store.bots()?.iter().filter(|b| b.rev > since).map(|b| self.bot_json(b)).collect())
+        let bots = self.store.bots()?;
+        let is_told = |b: &&BotRow| b.rev > since || (!b.deleted && b.config.owned_by.is_some());
+        Ok(bots.iter().filter(is_told).map(|b| self.bot_json(b)).collect())
     }
 }
 
@@ -163,6 +186,19 @@ mod tests {
     use crate::remote::identity::Identity;
     use crate::store::{EntryKind, Lane, Store};
     use serde_json::json;
+
+    #[test]
+    fn native_codex_does_not_offer_a_second_fast_switch_before_its_first_session() {
+        let dir = std::env::temp_dir().join(format!("codync-speed-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(&dir.join("t.db")).unwrap();
+        let bot = json!({"id":"c","name":"c","backend":"codex","cwd":"/tmp"});
+        store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
+        let hub = Hub::new(store, "test".into(), Identity::load_or_create(&dir).unwrap(), "token".into(), 0);
+        assert_eq!(hub.bot_value_for_test("c")["fastModeSupport"], "unsupported");
+        drop(hub);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_bot_offers_compaction_sizes_once_its_agent_tells_the_window() {

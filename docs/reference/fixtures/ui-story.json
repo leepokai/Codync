@@ -30,6 +30,20 @@
     "threadKeepDays": 30,
     "botThreadStatus": false,
     "autoResend": true,
+    "browser": {
+     "supported": true,
+     "setup": {
+      "state": "ready"
+     },
+     "open": [
+      {
+       "botId": "thread-flaky",
+       "site": "ci.pace.example.com",
+       "control": "bot",
+       "asks": false
+      }
+     ]
+    },
     "urls": [],
     "backends": [
      {
@@ -436,6 +450,20 @@
      "notificationLevels": true,
      "credentialsReset": true,
      "mcpAccess": true,
+     "browser": {
+      "supported": true,
+      "setup": {
+       "state": "ready"
+      },
+      "open": [
+       {
+        "botId": "thread-flaky",
+        "site": "ci.pace.example.com",
+        "control": "bot",
+        "asks": false
+       }
+      ]
+     },
      "minApp": "0.0.0",
      "catchUp": 97
     },
@@ -2467,6 +2495,8 @@
       "id": "pacer",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Pacer",
       "description": "Owns the pace math",
@@ -2491,6 +2521,7 @@
       "threadFastMode": null,
       "threadCompaction": null,
       "runningMode": null,
+      "modeWaits": null,
       "agentStep": null,
       "agentCommands": [],
       "sideUnavailable": null,
@@ -2506,6 +2537,7 @@
       "connectors": [],
       "skills": [],
       "computer": false,
+      "browser": false,
       "manageTeam": null,
       "offeredToNetwork": null,
       "reachableByAssistants": null,
@@ -2592,6 +2624,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -2694,6 +2727,8 @@
       "id": "scout",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Scout",
       "description": "Finds things in the repo and builds them",
@@ -2718,6 +2753,7 @@
       "threadFastMode": null,
       "threadCompaction": null,
       "runningMode": null,
+      "modeWaits": null,
       "agentStep": null,
       "agentCommands": [],
       "sideUnavailable": null,
@@ -2733,6 +2769,7 @@
       "connectors": [],
       "skills": [],
       "computer": false,
+      "browser": true,
       "manageTeam": null,
       "offeredToNetwork": null,
       "reachableByAssistants": null,
@@ -2873,6 +2910,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -2976,6 +3014,8 @@
       "id": "reviewer",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Reviewer",
       "description": "Reviews every change before it ships",
@@ -3000,6 +3040,7 @@
       "threadFastMode": null,
       "threadCompaction": null,
       "runningMode": null,
+      "modeWaits": null,
       "agentStep": null,
       "agentCommands": [],
       "sideUnavailable": null,
@@ -3015,6 +3056,7 @@
       "connectors": [],
       "skills": [],
       "computer": false,
+      "browser": false,
       "manageTeam": null,
       "offeredToNetwork": null,
       "reachableByAssistants": null,
@@ -3059,6 +3101,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -3197,6 +3240,8 @@
       "id": "relay",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Relay",
       "description": "Writes the release notes",
@@ -3221,6 +3266,7 @@
       "threadFastMode": null,
       "threadCompaction": null,
       "runningMode": null,
+      "modeWaits": null,
       "agentStep": null,
       "agentCommands": [],
       "sideUnavailable": null,
@@ -3236,6 +3282,7 @@
       "connectors": [],
       "skills": [],
       "computer": false,
+      "browser": false,
       "manageTeam": null,
       "offeredToNetwork": null,
       "reachableByAssistants": null,
@@ -3337,6 +3384,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -3444,6 +3492,8 @@
        "scout",
        "reviewer"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Ship room",
       "description": "Getting weeklyTotals out",
@@ -3468,6 +3518,7 @@
       "threadFastMode": null,
       "threadCompaction": null,
       "runningMode": null,
+      "modeWaits": null,
       "agentStep": null,
       "agentCommands": [],
       "sideUnavailable": null,
@@ -3483,6 +3534,7 @@
       "connectors": [],
       "skills": [],
       "computer": false,
+      "browser": false,
       "manageTeam": null,
       "offeredToNetwork": null,
       "reachableByAssistants": null,
@@ -3526,6 +3578,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -3604,6 +3657,8 @@
        "scout",
        "pacer"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": {
        "sides": [
         {
@@ -3644,6 +3699,7 @@
       "threadFastMode": null,
       "threadCompaction": null,
       "runningMode": null,
+      "modeWaits": null,
       "agentStep": null,
       "agentCommands": [],
       "sideUnavailable": null,
@@ -3659,6 +3715,7 @@
       "connectors": [],
       "skills": [],
       "computer": false,
+      "browser": false,
       "manageTeam": null,
       "offeredToNetwork": null,
       "reachableByAssistants": null,
@@ -3702,6 +3759,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -3780,6 +3838,8 @@
        "relay",
        "thread-notes"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": {
        "topic": "Release 1.4",
        "sides": [
@@ -3828,6 +3888,7 @@
       "threadFastMode": null,
       "threadCompaction": null,
       "runningMode": null,
+      "modeWaits": null,
       "agentStep": null,
       "agentCommands": [],
       "sideUnavailable": null,
@@ -3843,6 +3904,7 @@
       "connectors": [],
       "skills": [],
       "computer": false,
+      "browser": false,
       "manageTeam": null,
       "offeredToNetwork": null,
       "reachableByAssistants": null,
@@ -3886,6 +3948,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -3964,6 +4027,8 @@
        "thread-chart",
        "thread-plan-sync"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": {
        "topic": "Sync and chart units",
        "sides": [
@@ -4018,6 +4083,7 @@
       "threadFastMode": null,
       "threadCompaction": null,
       "runningMode": null,
+      "modeWaits": null,
       "agentStep": null,
       "agentCommands": [],
       "sideUnavailable": null,
@@ -4033,6 +4099,7 @@
       "connectors": [],
       "skills": [],
       "computer": false,
+      "browser": false,
       "manageTeam": null,
       "offeredToNetwork": null,
       "reachableByAssistants": null,
@@ -4076,6 +4143,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -4155,6 +4223,8 @@
        "scout",
        "pacer"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": {
        "topic": "What goes into 1.4",
        "sides": [
@@ -4203,6 +4273,7 @@
       "threadFastMode": null,
       "threadCompaction": null,
       "runningMode": null,
+      "modeWaits": null,
       "agentStep": null,
       "agentCommands": [],
       "sideUnavailable": null,
@@ -4218,6 +4289,7 @@
       "connectors": [],
       "skills": [],
       "computer": false,
+      "browser": false,
       "manageTeam": null,
       "offeredToNetwork": null,
       "reachableByAssistants": null,
@@ -4261,6 +4333,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -4336,6 +4409,8 @@
       "id": "atlas",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Atlas",
       "description": "Keeps the docs",
@@ -4360,6 +4435,7 @@
       "threadFastMode": null,
       "threadCompaction": null,
       "runningMode": null,
+      "modeWaits": null,
       "agentStep": null,
       "agentCommands": [],
       "sideUnavailable": null,
@@ -4375,6 +4451,7 @@
       "connectors": [],
       "skills": [],
       "computer": false,
+      "browser": false,
       "manageTeam": null,
       "offeredToNetwork": null,
       "reachableByAssistants": null,
@@ -4419,6 +4496,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -4521,6 +4599,8 @@
       "id": "quill",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Quill",
       "description": "Tries every card",
@@ -4556,6 +4636,7 @@
       "threadFastMode": null,
       "threadCompaction": null,
       "runningMode": null,
+      "modeWaits": null,
       "agentStep": null,
       "agentCommands": [],
       "sideUnavailable": null,
@@ -4571,6 +4652,7 @@
       "connectors": [],
       "skills": [],
       "computer": false,
+      "browser": false,
       "manageTeam": null,
       "offeredToNetwork": null,
       "reachableByAssistants": null,
@@ -4615,6 +4697,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -4717,6 +4800,8 @@
       "id": "pilot",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Pilot",
       "description": "Runs the long jobs",
@@ -4741,6 +4826,7 @@
       "threadFastMode": null,
       "threadCompaction": null,
       "runningMode": null,
+      "modeWaits": null,
       "agentStep": null,
       "agentCommands": [],
       "sideUnavailable": null,
@@ -4756,6 +4842,7 @@
       "connectors": [],
       "skills": [],
       "computer": false,
+      "browser": false,
       "manageTeam": null,
       "offeredToNetwork": null,
       "reachableByAssistants": null,
@@ -4912,6 +4999,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -5019,6 +5107,8 @@
        "pacer",
        "reviewer"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Release room",
       "description": "What is left before 1.4",
@@ -5043,6 +5133,7 @@
       "threadFastMode": null,
       "threadCompaction": null,
       "runningMode": null,
+      "modeWaits": null,
       "agentStep": null,
       "agentCommands": [],
       "sideUnavailable": null,
@@ -5058,6 +5149,7 @@
       "connectors": [],
       "skills": [],
       "computer": false,
+      "browser": false,
       "manageTeam": null,
       "offeredToNetwork": null,
       "reachableByAssistants": null,
@@ -5127,6 +5219,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -6158,6 +6251,8 @@
        "id": "pacer",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Pacer",
        "description": "Owns the pace math",
@@ -6182,6 +6277,7 @@
        "threadFastMode": null,
        "threadCompaction": null,
        "runningMode": null,
+       "modeWaits": null,
        "agentStep": null,
        "agentCommands": [],
        "sideUnavailable": null,
@@ -6197,6 +6293,7 @@
        "connectors": [],
        "skills": [],
        "computer": false,
+       "browser": false,
        "manageTeam": null,
        "offeredToNetwork": null,
        "reachableByAssistants": null,
@@ -6283,6 +6380,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -6458,6 +6556,8 @@
        "id": "scout",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Scout",
        "description": "Finds things in the repo and builds them",
@@ -6482,6 +6582,7 @@
        "threadFastMode": null,
        "threadCompaction": null,
        "runningMode": null,
+       "modeWaits": null,
        "agentStep": null,
        "agentCommands": [],
        "sideUnavailable": null,
@@ -6497,6 +6598,7 @@
        "connectors": [],
        "skills": [],
        "computer": false,
+       "browser": true,
        "manageTeam": null,
        "offeredToNetwork": null,
        "reachableByAssistants": null,
@@ -6637,6 +6739,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -6906,6 +7009,8 @@
        "id": "reviewer",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Reviewer",
        "description": "Reviews every change before it ships",
@@ -6930,6 +7035,7 @@
        "threadFastMode": null,
        "threadCompaction": null,
        "runningMode": null,
+       "modeWaits": null,
        "agentStep": null,
        "agentCommands": [],
        "sideUnavailable": null,
@@ -6945,6 +7051,7 @@
        "connectors": [],
        "skills": [],
        "computer": false,
+       "browser": false,
        "manageTeam": null,
        "offeredToNetwork": null,
        "reachableByAssistants": null,
@@ -6989,6 +7096,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -7200,6 +7308,8 @@
        "id": "relay",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Relay",
        "description": "Writes the release notes",
@@ -7224,6 +7334,7 @@
        "threadFastMode": null,
        "threadCompaction": null,
        "runningMode": null,
+       "modeWaits": null,
        "agentStep": null,
        "agentCommands": [],
        "sideUnavailable": null,
@@ -7239,6 +7350,7 @@
        "connectors": [],
        "skills": [],
        "computer": false,
+       "browser": false,
        "manageTeam": null,
        "offeredToNetwork": null,
        "reachableByAssistants": null,
@@ -7340,6 +7452,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -7516,6 +7629,8 @@
        "id": "atlas",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Atlas",
        "description": "Keeps the docs",
@@ -7540,6 +7655,7 @@
        "threadFastMode": null,
        "threadCompaction": null,
        "runningMode": null,
+       "modeWaits": null,
        "agentStep": null,
        "agentCommands": [],
        "sideUnavailable": null,
@@ -7555,6 +7671,7 @@
        "connectors": [],
        "skills": [],
        "computer": false,
+       "browser": false,
        "manageTeam": null,
        "offeredToNetwork": null,
        "reachableByAssistants": null,
@@ -7599,6 +7716,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -7774,6 +7892,8 @@
        "id": "quill",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Quill",
        "description": "Tries every card",
@@ -7809,6 +7929,7 @@
        "threadFastMode": null,
        "threadCompaction": null,
        "runningMode": null,
+       "modeWaits": null,
        "agentStep": null,
        "agentCommands": [],
        "sideUnavailable": null,
@@ -7824,6 +7945,7 @@
        "connectors": [],
        "skills": [],
        "computer": false,
+       "browser": false,
        "manageTeam": null,
        "offeredToNetwork": null,
        "reachableByAssistants": null,
@@ -7868,6 +7990,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -8095,6 +8218,8 @@
        "id": "pilot",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Pilot",
        "description": "Runs the long jobs",
@@ -8119,6 +8244,7 @@
        "threadFastMode": null,
        "threadCompaction": null,
        "runningMode": null,
+       "modeWaits": null,
        "agentStep": null,
        "agentCommands": [],
        "sideUnavailable": null,
@@ -8134,6 +8260,7 @@
        "connectors": [],
        "skills": [],
        "computer": false,
+       "browser": false,
        "manageTeam": null,
        "offeredToNetwork": null,
        "reachableByAssistants": null,
@@ -8290,6 +8417,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -9103,6 +9231,38 @@
       "at": 1781687460000,
       "brief": "Watch the error rate",
       "later": []
+     }
+    },
+    {
+     "method": "browserFrame",
+     "body": {
+      "botId": "thread-flaky",
+      "after": 0
+     },
+     "result": {
+      "open": true,
+      "number": 1,
+      "control": "bot",
+      "url": "https://ci.pace.example.com/runs",
+      "dialog": null,
+      "picture": {
+       "jpeg": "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j60un29rfajClho5hjUgySSlxtwc8c4+leo0UXFY8t1iNW1KcaxprsCf3c1sCCw7E9QTip9G03VB4e1GF43CyqfJjb73Q5wPfivS6KLhY82sJdRPhl7CKwLyW5+ZJlOHViSdo4ORxXOyWX2qWH+x7K5t7oEbs52A+oJ5HPqa9rop3Cw1AwRQ5ywAyfenUUVIwooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigD//V9UooooAKKKQnAzQAtFR7z6Ubz6UCuSUVHvPpRvPpQFySio959KN59KAuSUVHvPpRvPpQFySio959KN59KAuSUVHvPpRvPpQFySio959KN59KAuSUVHvPpRvPpQFySio959KN59KAuSUVHvPpRvPpQFySio959KN59KAuSUVHvPpRvPpQFySio959KN59KAuSUVHvPpRvPpQFySio959KN59KAuSUVHvPpRvPpQFySio959KN59KAuSUVHvPpRvPpQFySio959KN59KAuSUVHvPpRvPpQFySio959KN59KAuSUVHvPpRvPpQFySio959KN59KAuSUVHvPpRvPpQFySio959KN59KAuSUVHvPpRvPpQFySio959KN59KAuSUVHvPpRvPpQFySio959KN59KAuSUVHvPpRvPpQFySio959KN59KAuSUVHvPpRvPpQFySio959KN59KAuSUVHvPpRvPpQFySio959KN59KAuSUVHvPpRvPpQFySikByM0tAwooooA//W9UooooAKRvumlpG+6aAIaKKy9auZrTS57mBtjoBhsZxlgOhpEmpRXKQ6q0d4I47o3kYikkkDIEKhBkYOBnPTFalxrENvEJWjYgwG4wMZwMcfXmnYDXorPtL83M8lvLC0MiKr4Yg5Vs4PBPpyKpXGpTHU7e1tgPJ83y5WPdtpbaPpjn8qVgN2isiO7vDq0tpMqLEsPmJg5J+bGScDH0rL0fV7m8u4opZA4ljZ2XZs2EEDCt/GPcZ9adgOroorFm1pYZZ1NvI0Vs4WWQEYG4A5xnJxnmkBtUVjvrCR3q2kkTKHk8pWLLkse+3O7b71DFr0Mscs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jkVSuNSmOp29tbY8kSmOVj3baTtH0xyfwpWA3qKxRe3aapNBcBBDHAZVCnJOGxkkgYPtVHSNTubueEzy8TozhGjKDjn9238WO+fqKdgOooorEn1kwyzj7O7RWzhZZARgZAOQOpxnmkBt0VjPrKx3y2ckWA8gjViy7iT0Ozrt96hh1+OVJZvJby4ldsqwZvk7Mo5UntmnYDforBGvRi2NxJFjLKiYdWVi3T5s4GO+elEeupPiKCEyXBcp5aspHygMTv6YwRRYDeorM0i5mu7Rpp8hvNkXBxkBWIA49K06QBRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQBMv3RS0i/dFLTKCiiigD//1fVKKKKACkb7ppaRvumgCGql9aLfWr2rsVD45HXgg/0q3RSJKN5YR3k0UsjEeWHXA7iRdpFZv9g7kKT3LyfufIXIUYXIPbvxXQUUXAqraqt494GO541jx2wpJz+tU5tE06aeO48pVZJPMOAPmOD1/E5rWooAqGzja8a8YklovKK9sZzVO00n7NLEzztKlupWFSANoIxyRyeOBWvRRcArnf7JuLi5vPOlaOCaVSUAB3qFXv1GSMGuiooAwDoQE3mpOygTeeBtXO7OcFupHp6Uo0PM3nSXLllVlRgArjd3LDlsds1vUU7gc/8A8I/G2+SSXMzMjB1RVAKZwdo4OcnOalGjlNksdwy3CMzCQKuMMMFdvTGB+dbdFFwKdjZixt/IDtJlmcs2Mkscnp9auUUUgCiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigCZfuilpF+6KWmUFFFFAH//1vVKKKKACgjPFFFADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FADdi0bFp1FAABjiiiigAooooA//1/VKKKKACsbxBPNbaPcTwOUdVGGHUfMK2awfE/8AyArr/dH/AKEKcd0J7Hl39va1/wA/cv50f29rX/P3L+dZNFddkc92a39va1/z9y/nR/b2tf8AP3L+dWW0BxM1ol1C1wBnygWDHjdgZXGce9YflS9Njcjd0PT1+nvSVh6mn/b2tf8AP3L+dH9va1/z9y/nWe1vcInmPG6p03FSB+dJFBPOSII2kI5O0E4/KnZCuzR/t7Wv+fuX86P7e1r/AJ+5fzrOSCeUExxswXg4UnH1xSi3uDG0ojcovBbacD6miyC7ND+3ta/5+5fzo/t7Wv8An7l/OqjWU4ZViUy7lVvkVjjcM46daqkFSVYYI4INFkF2av8Ab2tf8/cv513ng2+vL2G5a7laUqygbjnGQa8tr0jwH/qLv/fX+RqKiXKXB6ne0UUVzGwUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAf//Q9UooooAKwfE//ICuv90f+hCt6sHxP/yArr/dH/oQpx3QnseMUUUV2HMdqdbt21pwTCLZ1K+cEw4ymM7gN3XioI57Iol21yilbE2/l87t+0j0xj3rkaKnlK5jq7vVIpjexGfdE9tGka5ONy7cgD161HolxawWrGSZUcTKxV2ZRtA+8NnLHPbOK5iijl0sHMeixSCe9t2s7nyo/tUjEDdiXcwIxgYPHBz0qvbXlgiKrXCYKTId7sCrOW4CAbcc53HNcZDfXlvE0EEzoj9VUkA1Vpcg+Y6y71SNNPeO0nxIUt1+UkH5FO7n2OKxtaniudUnngYOjkEEd+Bn9azKKpRsJu4V6R4D/wBRd/76/wAjXm9ekeA/9Rd/76/yNTU+EcNzvaKKK5TcKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKAP/R9UooooAKrXlpDfWz2lwCY5BggHHfPWrNFAHMf8Ifof8Azzf/AL7aj/hD9D/55v8A99tXT0VXO+4uVHMf8Ifof/PN/wDvtqP+EP0P/nm//fbV09FHO+4cqOY/4Q/Q/wDnm/8A321H/CH6H/zzf/vtq6eijnfcOVHMf8Ifof8Azzf/AL7aj/hD9D/55v8A99tXT0Uc77hyo5j/AIQ/Q/8Anm//AH21H/CH6H/zzf8A77aunoo533DlRzH/AAh+h/8APN/++2rV03SbLSldLJSokILZJPT61pUUnJvcLIKKKKQwooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooA//S9UooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooA//9P1SiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigD//1PVKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKAP//V9UooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooA//9k=",
+       "width": 1280,
+       "height": 720
+      }
+     }
+    },
+    {
+     "method": "browserFrame",
+     "body": {
+      "botId": "thread-flaky"
+     },
+     "result": {
+      "open": true,
+      "number": 1,
+      "control": "bot",
+      "url": "https://ci.pace.example.com/runs",
+      "dialog": null
      }
     },
     {
@@ -10287,6 +10447,20 @@
     "threadKeepDays": 30,
     "botThreadStatus": false,
     "autoResend": true,
+    "browser": {
+     "supported": true,
+     "setup": {
+      "state": "ready"
+     },
+     "open": [
+      {
+       "botId": "thread-flaky",
+       "site": "ci.pace.example.com",
+       "control": "bot",
+       "asks": false
+      }
+     ]
+    },
     "urls": [],
     "backends": [
      {
@@ -10693,6 +10867,20 @@
      "notificationLevels": true,
      "credentialsReset": true,
      "mcpAccess": true,
+     "browser": {
+      "supported": true,
+      "setup": {
+       "state": "ready"
+      },
+      "open": [
+       {
+        "botId": "thread-flaky",
+        "site": "ci.pace.example.com",
+        "control": "bot",
+        "asks": false
+       }
+      ]
+     },
      "minApp": "0.0.0",
      "catchUp": 14
     },
@@ -10935,6 +11123,8 @@
       "id": "tester",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Tester",
       "description": "Runs the full e2e suite",
@@ -10959,6 +11149,7 @@
       "threadFastMode": null,
       "threadCompaction": null,
       "runningMode": null,
+      "modeWaits": null,
       "agentStep": null,
       "agentCommands": [],
       "sideUnavailable": null,
@@ -10974,6 +11165,7 @@
       "connectors": [],
       "skills": [],
       "computer": false,
+      "browser": false,
       "manageTeam": null,
       "offeredToNetwork": null,
       "reachableByAssistants": null,
@@ -11018,6 +11210,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -11122,6 +11315,8 @@
       "members": [
        "tester"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": {
        "sides": [
         {
@@ -11166,6 +11361,7 @@
       "threadFastMode": null,
       "threadCompaction": null,
       "runningMode": null,
+      "modeWaits": null,
       "agentStep": null,
       "agentCommands": [],
       "sideUnavailable": null,
@@ -11181,6 +11377,7 @@
       "connectors": [],
       "skills": [],
       "computer": false,
+      "browser": false,
       "manageTeam": null,
       "offeredToNetwork": null,
       "reachableByAssistants": null,
@@ -11224,6 +11421,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -11299,6 +11497,8 @@
       "id": "harbor",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Harbor",
       "description": "Deploys pace to staging",
@@ -11323,6 +11523,7 @@
       "threadFastMode": null,
       "threadCompaction": null,
       "runningMode": null,
+      "modeWaits": null,
       "agentStep": null,
       "agentCommands": [],
       "sideUnavailable": null,
@@ -11338,6 +11539,7 @@
       "connectors": [],
       "skills": [],
       "computer": false,
+      "browser": false,
       "manageTeam": null,
       "offeredToNetwork": null,
       "reachableByAssistants": null,
@@ -11382,6 +11584,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -12414,6 +12617,8 @@
        "id": "tester",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Tester",
        "description": "Runs the full e2e suite",
@@ -12438,6 +12643,7 @@
        "threadFastMode": null,
        "threadCompaction": null,
        "runningMode": null,
+       "modeWaits": null,
        "agentStep": null,
        "agentCommands": [],
        "sideUnavailable": null,
@@ -12453,6 +12659,7 @@
        "connectors": [],
        "skills": [],
        "computer": false,
+       "browser": false,
        "manageTeam": null,
        "offeredToNetwork": null,
        "reachableByAssistants": null,
@@ -12497,6 +12704,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -12672,6 +12880,8 @@
        "id": "harbor",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Harbor",
        "description": "Deploys pace to staging",
@@ -12696,6 +12906,7 @@
        "threadFastMode": null,
        "threadCompaction": null,
        "runningMode": null,
+       "modeWaits": null,
        "agentStep": null,
        "agentCommands": [],
        "sideUnavailable": null,
@@ -12711,6 +12922,7 @@
        "connectors": [],
        "skills": [],
        "computer": false,
+       "browser": false,
        "manageTeam": null,
        "offeredToNetwork": null,
        "reachableByAssistants": null,
@@ -12755,6 +12967,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,

@@ -5,6 +5,7 @@
 //! ([`chats`]). Whose turn it is on either is up to the rounds (`chat::rounds`); here is what a turn there is
 //! ([`GroupTurn`]), how a message reads to a member ([`line`]), and when a reply is a pass ([`is_pass`]).
 
+pub mod across;
 pub mod chats;
 pub mod work;
 
@@ -13,7 +14,7 @@ use crate::chat::team::Hold;
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
 use crate::remote::push::{self, AlertKind, AlertSource, Words};
-use crate::store::{BotConfig, BotKind, Entry, EntryKind, Lane, Store};
+use crate::store::{BotConfig, BotKind, Entry, EntryKind, Lane, RemoteMember, Store};
 use anyhow::{Result, bail};
 use tokio::sync::oneshot;
 
@@ -79,8 +80,9 @@ pub struct GroupTurn {
     pub page: crate::chat::rounds::Turn,
 }
 
-/// Existing, distinct agent bots (not groups, not the group itself).
-pub fn valid_members(store: &Store, group_id: &str, ids: &[String]) -> Result<Vec<String>> {
+/// Existing, distinct agent bots (not groups, not the group itself), none where the group has some of other computers
+/// (`beside_others`).
+pub fn valid_members(store: &Store, group_id: &str, ids: &[String], beside_others: bool) -> Result<Vec<String>> {
     let mut out: Vec<String> = vec![];
     for id in ids.iter().map(|i| i.trim()) {
         if id.is_empty() || id == group_id || out.iter().any(|o| o == id) {
@@ -92,21 +94,24 @@ pub fn valid_members(store: &Store, group_id: &str, ids: &[String]) -> Result<Ve
             _ => {}
         }
     }
-    if out.is_empty() {
+    if out.is_empty() && !beside_others {
         bail!("a group needs at least one bot");
     }
     Ok(out)
 }
 
-/// A group the user made whose members are exactly `members`.
-pub fn with_members(store: &Store, members: &[String]) -> Result<Option<String>> {
-    let mut wanted = members.to_vec();
-    wanted.sort();
+/// A group the user made whose members are exactly `members` and, of other computers, `others`.
+pub fn with_members(store: &Store, members: &[String], others: &[RemoteMember]) -> Result<Option<String>> {
+    let all = |members: &[String], others: &[RemoteMember]| {
+        let mut all: Vec<String> = members.iter().chain(others.iter().map(|other| &other.id)).cloned().collect();
+        all.sort();
+        all
+    };
+    let wanted = all(members, others);
     Ok(store.bots()?.into_iter().find_map(|row| {
-        let mut have = row.config.members.clone();
-        have.sort();
-        (!row.deleted && row.config.is_group() && row.config.conversation.is_none() && have == wanted)
-            .then_some(row.config.id)
+        let cfg = row.config;
+        let is_users = !row.deleted && cfg.is_group_here() && cfg.conversation.is_none();
+        (is_users && all(&cfg.members, &cfg.remote_members) == wanted).then_some(cfg.id)
     }))
 }
 
@@ -145,13 +150,15 @@ pub(crate) fn members_skills(hub: &Hub, group: &BotConfig) -> Vec<String> {
     members(hub, group).into_iter().flat_map(|m| m.skills).collect()
 }
 
-pub(super) fn members(hub: &Hub, group: &BotConfig) -> Vec<BotConfig> {
+/// Whoever takes part in `group`, the bots of other computers last.
+pub(in crate::chat) fn members(hub: &Hub, group: &BotConfig) -> Vec<BotConfig> {
     group
         .members
         .iter()
         .filter_map(|id| hub.store.bot(id).ok().flatten())
         .filter(|r| !r.deleted)
         .map(|r| r.config)
+        .chain(group.others().map(RemoteMember::as_side))
         .collect()
 }
 

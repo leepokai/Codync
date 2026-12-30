@@ -13,7 +13,7 @@ Every key agreement in this protocol (channel handshake, mailbox, push) is **X-W
 | D1 | **Cloudflare 中繼是離家連線的主要路徑**；LAN／Tailscale 直連是替代：client 先平行試直連（1.5 秒內完成握手就用），否則走中繼。Tailscale 永遠不是必要條件。 | 使用者不用裝 VPN、不用開 port。 |
 | D2 | **端對端加密（locked box）**。直連和中繼**用同一套 channel 協定**：Ed25519 簽章的臨時 X-Wing（ML-KEM-768 + X25519）金鑰封裝 → HKDF-SHA256 → ChaCha20-Poly1305。Cloudflare Worker／DO 只看得到密文與路由 metadata。 | 一套協定、一份測試向量；LAN 上也不再有明文 token。 |
 | D3 | 每台 computer 一個 Durable Object（SQLite storage、WebSocket Hibernation）：presence、轉送密文、離線 mailbox（手機→電腦，24h TTL，可取消，依序投遞，ack 後刪除）。電腦→手機的補送仍由 host 的 `rev`／events 語意負責。 | 符合產品決策；DO 不保存聊天。 |
-| D4 | **Host 是授權的唯一權威**（中繼本身只給帳號內的電腦與同帳號手機用，見 [optional sign-in](../plans/optional-sign-in.md)）。host 在本機 SQLite 保存「已授權裝置」表；**只有兩條路能新增列**：本機 QR 配對（§4.1）與 host 自己的核准動作（`decideAccessRequest` approve，§4.2 B）。雲端 state **只能縮短**授權（刪除列、延長既有列的 lease），永遠不能新增。host 把此表簽成 **ACL** 發佈到自己的 DO，DO 據此放行 WebSocket；E2E 握手時 host 再驗一次。 | host 以機器金鑰向雲端註冊，不需帳號；雲端被攻破也無法新增可解密的裝置（新增要 host 本機的使用者動作、ACL 要 host 簽、握手要 host 私鑰）；撤權有兩道即時關卡（DO 封鎖 + host 關 channel）。 |
+| D4 | **Host 是授權的唯一權威**（中繼本身只給帳號內的電腦與同帳號手機用，見 [sign-in](../architecture/connections/sign-in-and-pairing.md)）。host 在本機 SQLite 保存「已授權裝置」表；**只有兩條路能新增列**：本機 QR 配對（§4.1）與 host 自己的核准動作（`decideAccessRequest` approve，§4.2 B）。雲端 state **只能縮短**授權（刪除列、延長既有列的 lease），永遠不能新增。host 把此表簽成 **ACL** 發佈到自己的 DO，DO 據此放行 WebSocket；E2E 握手時 host 再驗一次。 | host 以機器金鑰向雲端註冊，不需帳號；雲端被攻破也無法新增可解密的裝置（新增要 host 本機的使用者動作、ACL 要 host 簽、握手要 host 私鑰）；撤權有兩道即時關卡（DO 封鎖 + host 關 channel）。 |
 | D5 | **Computer ID 由 host 簽章公鑰推導**：`computerId = b64url(SHA-256(hostSignPub)[0..16])`。不由雲端分配。 | 自我驗證、離線可得、無法被搶註；DO 名稱可直接推導。代價：換 host 金鑰 = 新 computer（見 §3.5）。 |
 | D6 | 帳號 → Computers → Bots：`AccountStore`（`[ComputerID: BotStore]`），`BotReference = accountId + computerId + botId`。 | 依帳號與電腦隔離狀態。 |
 | D7 | 共用 bearer token（`~/.codync/token`）**只接受 loopback 連線**（桌面 App 本機、SSH tunnel、statusline、MCP、TUI）。手機與其他遠端 client 一律走 E2E channel。 | 移除「一個 token 開所有手機」的舊模型；不留相容路徑。 |
@@ -93,7 +93,7 @@ See [architecture](../architecture/overview.md) and [file structure](../architec
 - iOS App、Widgets、NotificationService 共用 access group `$(AppIdentifierPrefix)com.pokai.Codync`（`project.yml` 對這三個 target 加 `keychain-access-groups` entitlement；`CodyncKit` 從 Info.plist `CodyncKeychainGroup` 讀 group，缺值則不設 group）。
 - 私鑰永不離開 Keychain／process；雲端只存公鑰。
 - 帳號登出：先在 Clerk 登出（失敗就什麼都不變）。成功後只停通知、保留金鑰：連得到的電腦呼叫 `unregisterDevice` 刪掉 push tickets；雲端 `POST /v1/devices/sign-out`（用登出前先取的 session token）標記這台裝置已登出，帳號的其他電腦下次拉 `/v1/host/state` 時依 `signedOutDevices` 刪掉它在登出前登記的 push tickets。各自最多數秒、失敗不擋登出。該 context 的 device key、computers、草稿都留著，同一帳號登回來直接連上（`POST /v1/devices` 清掉標記）。**Start over**／刪除帳號才交還金鑰：連得到的電腦呼叫 `forgetDevice`（舊版 host 改呼叫 `unregisterDevice`），雲端 `DELETE /v1/devices/{id}`（刪除帳號由 `user.deleted` webhook 處理），再刪除 device key、computers 快取、mailbox 草稿、widget snapshot；Start over 連這支手機上登出過的帳號一起刪。刪除帳號先在 Clerk 刪除使用者，成功後才交還給電腦。
-- 有 Clerk 的 build 可以不登入（[optional sign-in](../plans/optional-sign-in.md)）：`local` context 是未登入空間，只走直連、配對不帶憑證。某個帳號 context 第一次使用時，若 `local` 有電腦或金鑰：該 context 在這支手機上是新的（沒有金鑰、沒有電腦）就整包搬過去，金鑰一起搬，電腦不用重新掃；已有自己的金鑰就只合併電腦清單，那些電腦會顯示需要重新配對。之後清掉 `local`（iOS `SharedStore.Context.adopt(from:)`、Android `LocalStore.adopt`）。
+- 有 Clerk 的 build 可以不登入（[sign-in](../architecture/connections/sign-in-and-pairing.md)）：`local` context 是未登入空間，只走直連、配對不帶憑證。某個帳號 context 第一次使用時，若 `local` 有電腦或金鑰：該 context 在這支手機上是新的（沒有金鑰、沒有電腦）就整包搬過去，金鑰一起搬，電腦不用重新掃；已有自己的金鑰就只合併電腦清單，那些電腦會顯示需要重新配對。之後清掉 `local`（iOS `SharedStore.Context.adopt(from:)`、Android `LocalStore.adopt`）。
 
 ### 3.3 Per-(device, host) E2E 金鑰
 
@@ -156,7 +156,7 @@ codync://pair?v=4&name=<pct>&id=<computerId>&sk=<signPub>&code=<pairing code>&ur
      "certificate":{"payload":"…","sig":"…"},"claim":{"claimId":"clm_…","nonce":"…"}}}
    ```
    `certificate` 是雲端簽的裝置憑證（`POST /v1/devices/certificate`，payload `{v:1, deviceKey, userId, email, exp}`，簽 `"codync/device-cert/v1\n" + payload`，host 用編譯進去的公鑰離線驗證，`host/src/remote/certificate.rs`）。`claim` 是手機先向雲端要的 claim（`POST /v1/claims`），選填。
-4. host 先驗憑證與帳號，再花掉 code（[optional sign-in](../plans/optional-sign-in.md)）：沒有憑證的是未登入手機：經 Codync 中繼 → 403；電腦在帳號裡 → 403；電腦不在帳號 → 在電腦上問。憑證不是這把 device key 的 → 403，絕不當成沒有憑證。電腦在別的帳號 → 403，訊息帶 owner 遮罩過的 email；電腦在手機的帳號 → 直接放行；電腦不在任何帳號 → 在電腦上問（loopback 的 `pairingRequests` 事件／方法、`decidePairing {requestId, approve, join?}`，最多 2 分鐘，兩邊顯示同一組 6 位數 `sha256("codync/pair-check/v1" ‖ dk ‖ hostSignKey)`；問題帶 `canJoin`、`phoneOnly`、`removes`）。回答加入帳號時 host 簽手機的 claim，回應帶 `claim`，手機自己 `POST /v1/claims/{id}/complete`；回答只讓手機連時不簽，電腦留在帳號外，手機只能直連。問之前：經 Codync 中繼、又沒帶 claim 的已登入手機 → 403（加入帳號是它唯一的路，不問也不花 code）；直連而沒帶 claim 的是 `canJoin: false`。claim 簽不了 → 403，不花 code。
+4. host 先驗憑證與帳號，再花掉 code（[sign-in](../architecture/connections/sign-in-and-pairing.md)）：沒有憑證的是未登入手機：經 Codync 中繼 → 403；電腦在帳號裡 → 403；電腦不在帳號 → 在電腦上問。憑證不是這把 device key 的 → 403，絕不當成沒有憑證。電腦在別的帳號 → 403，訊息帶 owner 遮罩過的 email；電腦在手機的帳號 → 直接放行；電腦不在任何帳號 → 在電腦上問（loopback 的 `pairingRequests` 事件／方法、`decidePairing {requestId, approve, join?}`，最多 90 秒，兩邊顯示同一組 6 位數 `sha256("codync/pair-check/v1" ‖ dk ‖ hostSignKey)`；問題帶 `canJoin`、`phoneOnly`、`removes`）。回答加入帳號時 host 簽手機的 claim，回應帶 `claim`，手機自己 `POST /v1/claims/{id}/complete`；回答只讓手機連時不簽，電腦留在帳號外，手機只能直連。問之前：經 Codync 中繼、又沒帶 claim 的已登入手機 → 403（加入帳號是它唯一的路，不問也不花 code）；直連而沒帶 claim 的是 `canJoin: false`。claim 簽不了 → 403，不花 code。
 5. client 收到 `4100` 立即以一般模式重連（§7.5，不帶 `pair`）。直連與中繼行為相同；DO 不需要「升級」pairing socket。
 
 **之後加入帳號**：`hello` 帶 `canJoinAccount`（用 Codync 雲端、電腦不在任何帳號）時，已登入的手機顯示 **Add to account**。手機 `POST /v1/claims`，呼叫 control scope 的 `joinAccount {claimId, nonce, certificate}`；host 驗憑證後在電腦上問（`canJoin: true, phoneOnly: false`），同意才記下這台裝置的帳號並簽 claim（`owner::join_from_phone`），手機完成 claim。host 不再自己要求加入。
@@ -183,7 +183,7 @@ codync://pair?v=4&name=<pct>&id=<computerId>&sk=<signPub>&code=<pairing code>&ur
 
 手機也會讓 host 簽 claim：配對時（§4.1 第 4 步），以及配對沒加入帳號時之後的 control scope `joinAccount`（§4.1「之後加入帳號」）。
 
-雲端電腦（Codync Cloud，`docs/plans/codync-cloud.md`）由 host 自己 claim：Cloudflare Worker 建 claim（30 分鐘），把認主卡 `{claimId, nonce, userId, approval:"auto"}` 寫進 `~/.codync/managed.json`：建立時就收檔案的供應商（Boat）在開機前寫入；建立時什麼都不收的（InstaBox、E2B、boxd）等機器跑起來後由 app 的 `GET /v1/cloud-computers` 或 cron 觸發（`setUp`），以 `exec` 寫入，當下另建一張新的 claim（30 分鐘）；host 註冊後以 Sig(host) `POST /v1/host/claim`（同上的簽章內容加 `claimId`），成功或被最終拒絕後刪除該檔。`approval:"auto"` 讓 B 流程的 SAS 交換照跑（commit 必須相符），只省略使用者比對代碼。
+雲端電腦（Codync Cloud，`docs/features/codync-cloud.md`）由 host 自己 claim：Cloudflare Worker 建 claim（30 分鐘），把認主卡 `{claimId, nonce, userId, approval:"auto"}` 寫進 `~/.codync/managed.json`：建立時就收檔案的供應商（Boat）在開機前寫入；建立時什麼都不收的（InstaBox、E2B、boxd）等機器跑起來後由 app 的 `GET /v1/cloud-computers` 或 cron 觸發（`setUp`），以 `exec` 寫入，當下另建一張新的 claim（30 分鐘）；host 註冊後以 Sig(host) `POST /v1/host/claim`（同上的簽章內容加 `claimId`），成功或被最終拒絕後刪除該檔。`approval:"auto"` 讓 B 流程的 SAS 交換照跑（commit 必須相符），只省略使用者比對代碼。
 
 **B. 手機取得存取權**（commit-then-reveal SAS，ZRTP／BLE numeric comparison 同型）：
 1. 手機登入後 `POST /v1/devices`（Clerk + 該 device key 的 `Codync-Sig`）。
@@ -335,10 +335,10 @@ blob = kct(1120) ‖ sig(64) ‖ ct
 
 | 類別 | 方法 | 允許的 caller |
 |---|---|---|
-| loopback 專用 | `setScreenEnabled`, `pairing`, `computerCall`, `computerTools`, `chatCall`, `teamCall`, `manageCall`, `memoryCall`, `agentCall`, `networkHook`, `routineCall`, `workflowCall`, `awaitAction`, `composioCall`, `claimSign`, `unclaim`, `devices`, `revokeDevice`, `accessRequests`, `decideAccessRequest`, `pairingRequests`, `decidePairing`, `pairingCodeOpen`, `cloudStatus`, `setCloud`, `setCloudUrl`, `setAssistants`, `mcpClientCreate`, `mcpClientUpdate`, `setAccessRules` | `Caller::Local`（loopback + token）；`pairingRequests` 事件也只送給 loopback |
+| loopback 專用 | `setScreenEnabled`, `pairing`, `computerCall`, `computerTools`, `browserCall`, `chatCall`, `teamCall`, `manageCall`, `memoryCall`, `agentCall`, `networkHook`, `routineCall`, `workflowCall`, `awaitAction`, `composioCall`, `claimSign`, `unclaim`, `devices`, `revokeDevice`, `accessRequests`, `decideAccessRequest`, `pairingRequests`, `decidePairing`, `pairingCodeOpen`, `cloudStatus`, `setCloud`, `setCloudUrl`, `setAssistants`, `mcpClientCreate`, `mcpClientUpdate`, `setAccessRules` | `Caller::Local`（loopback + token）；`pairingRequests` 事件也只送給 loopback |
 | 配對中 | `pair` | 只在 pairing 狀態的 channel；配對完成後不可再呼叫 |
 | screen scope | `screenPrepare`, `screenOffer`, `screenCandidate`, `screenClose`, `screenTakeover` | Local，或 scopes 含 `screen` 的裝置 |
-| control scope | 其餘所有既有方法（`hello`, `joinAccount`, `history`, `createBot`, `updateBot`, `renameSection`, `deleteBot`, `markRead`, `send`, `stop`, `newSession`, `respondPermission`, `registerDevice`, `unregisterDevice`, `forgetDevice`, `registerActivity`, `refreshBackends`, `usage`, `listDirs`, market／skills／connectors、`agentSetup`, `agentAuth`, `agentAuthenticate`, `setAgentEnv`, `addLoginProfile`, `renameLoginProfile`, `removeLoginProfile`, `setLoginProfileKeys`, `loginShellVariables`, `botTerminal`, `termInput`, `termResize`, `termClose`, `screenStatus`, `mcpClients`, `mcpClientRevoke`） | Local，或 scopes 含 `control` 的裝置 |
+| control scope | 其餘所有既有方法（`hello`, `joinAccount`, `history`, `createBot`, `updateBot`, `renameSection`, `deleteBot`, `markRead`, `send`, `stop`, `newSession`, `respondPermission`, `registerDevice`, `unregisterDevice`, `forgetDevice`, `registerActivity`, `refreshBackends`, `usage`, `listDirs`, market／skills／connectors、`agentSetup`, `agentAuth`, `agentAuthenticate`, `setAgentEnv`, `addLoginProfile`, `renameLoginProfile`, `removeLoginProfile`, `setLoginProfileKeys`, `loginShellVariables`, `botTerminal`, `termInput`, `termResize`, `termClose`, `screenStatus`, `mcpClients`, `mcpClientRevoke`, [Browser RPC](../features/bot-browser.md)） | Local，或 scopes 含 `control` 的裝置 |
 
 The `screenCandidates` subscription also requires `screen` scope and belongs to its device’s screen session. It carries ordered candidates and completion separately from chat events; see [remote screen](../features/remote-screen.md).
 
@@ -412,7 +412,7 @@ DO → Host：
 |---|---|
 | `open` | `link`, `dk`, `pair`（bool） |
 | `data` | `link`, `m`（device 送來的 channel 訊息物件） |
-| `close` | `link`（device 斷線） |
+| `close` | `link`（device 斷線）, `code`（中繼關的；host 關的、配對則數用完不帶） |
 | `mbox.item` | `seq`, `from`（dk）, `nonce`（clientNonce）, `d`（blob b64url）, `exp` |
 | `hook.item` | `seq`, `hook`（routine id）, `delivery`, `headers`（白名單，小寫名）, `body`（b64url）, `at` |
 | `assistant.call` | `id`, `user`（Clerk user id）, `client`（OAuth client id，可能沒有）, `address`、`label`（帳號給這個助理 app 的地址與名稱，舊 Cloudflare Worker 沒有）, `tool`（`list_bots`／`send_message`／`check_inbox`／`read_replies`，或 [MCP access](../features/mcp-access.md) 的 worker 工具與 `tasks_*`）, `args`, `tasks`（client 宣告了 Tasks extension，§7.9） |
@@ -458,7 +458,7 @@ Channel 訊息與 DO 訊息的 `t` 值不重疊：channel 只有 `hello`/`welcom
 - 重連退避：host 1 s 起倍增至 60 s、device 1 s 起倍增至 30 s，皆 full jitter；穩定 60 秒後重置。
 - `4100 paired` → 立即以一般模式重連（§4.1）。
 - 不重試的 close code：`4001 unauthorized`、`4003 revoked`、`4410 pairingExpired`（device 顯示需重新授權）；`4009 replaced` → host 等 5 分鐘再試並記錄 `error`（可能有人複製了 `identity.json`）；`4400 unsupportedVersion` → 顯示需要更新。
-- 限流（DO 記憶體 token bucket，休眠後重置可接受）：**只計 device → DO 方向**，每條 device socket 每 10 秒 ≤ 200 則、≤ 8 MiB；超過 `4008 rateLimited`。host → device（含 `sync` 補送）不限。
+- 限流（DO 記憶體，休眠後重置可接受）：**只計 device → DO 方向**，每條 device socket 每 10 秒 ≤ 1200 則、≤ 256 MiB（100 MB 檔案為 801 則、178 MiB；自架 5000 則、1280 MiB）；超過 `4008 rateLimited`。host → device（含 `sync` 補送）不限。
 - 單則 WebSocket 訊息 ≤ 1 MiB（Cloudflare 限制）；§6.3 的 256 KiB chunk 保證不超過。
 
 Close code 總表：`1000` 正常、`1011` 內部錯誤／逾時、`4001 unauthorized`、`4002 protocolError`、`4003 revoked`、`4004 unknownComputer`、`4008 rateLimited`、`4009 replaced`、`4011 rekey`、`4013 tooLarge`、`4100 paired`、`4400 unsupportedVersion`、`4410 pairingExpired`。
@@ -476,11 +476,11 @@ Close code 總表：`1000` 正常、`1011` 內部錯誤／逾時、`4001 unautho
 讓外部服務（GitHub、監控、腳本）觸發 routine，不需要公網 IP、開 port 或使用者自己的 tunnel：沿用 host 主動連出的 relay socket。只給帳號內的電腦：host 對不在帳號的電腦不給網址（`needsAccount`），`RELAY_NEEDS_ACCOUNT=1` 時 Cloudflare Worker 回 `403 needsAccount`。
 
 - **網址**：`POST {cloud}/v1/hooks/{computerId}/{routineId}`。Cloudflare Worker 檢查兩個 id 的格式、body ≤ 64 KiB（否則 `413 tooLarge`）、`HOOK_LIMITER`（每「來源 IP + hook」每分鐘 60 次 → `429`）、computer 存在且 `active`（否則 `404`，不為隨機 id 建 DO），再把原 request 轉給該 computer 的 DO `/internal/hook`。
-- **註冊**：host 在 `ready` 後送 `hooks`，之後每當集合改變（新增／刪除 webhook routine、暫停／恢復、換 key）就重送整個集合。只含有 `webhook` 或 `event` trigger 的 routine。
+- **註冊**：`ready` 後和每次變更時，host 用 `hooks` 全量同步 routine 的 webhook／event 和 workflow webhook。讀取失敗就等心跳或變更重試；空集合照送。
 - **驗證（DO 一次、host 再一次）**：`Authorization: Bearer <key>`（常數時間比較），或 `X-Hub-Signature-256: sha256=<hex HMAC-SHA256(key, 原始 body)>`（GitHub 與相容服務）。未知 hook 與錯誤 key 一律 `401 unauthorized`，無法探測 id。已暫停 → `409 paused`。host 是最終權威：DO 的集合過期或被竄改時，host 仍會拒絕。
 - **去重**：delivery id 取 `X-Delivery-Id`、`X-GitHub-Delivery` 或 `Idempotency-Key`（可列印 ASCII、≤ 200；不合法 → `400 badDeliveryId`；都沒有 → DO 產生 UUID）。DO 以 `(hook, delivery)` 唯一；佇列中的重送回 `202 {"duplicate":true}`。已投遞後的重送由 host 以保留中的 run 紀錄去重。
 - **佇列（DO `hookbox`）**：每 hook ≤ 100、每 computer ≤ 1000 則、總計 ≤ 16 MiB（滿 → `429 full`，`Retry-After: 60`）；TTL 72 小時。成功入列 → `202 {"delivery","queued":true}`。
-- **投遞**：host `ready` 時，DO 依 `seq` 一次送一則 `hook.item`（狀態 `delivering`），跳過 `not_before` 未到的；host 斷線時退回 `queued`。alarm 清除過期項目，並在最早的 `not_before` 喚醒。
+- **投遞**：host `ready` 時，DO 依 `seq` 一次送一則 `hook.item`（狀態 `delivering`），跳過 `not_before` 未到的；斷線退回 `queued`，workflow 金鑰讀取失敗回 `retry:true`。alarm 清除過期項目，並在最早的 `not_before` 喚醒。
 - **轉給 host 的 header 白名單**：`authorization`、`content-type`、`user-agent`、`x-delivery-id`、`idempotency-key`、`x-github-event`、`x-github-delivery`、`x-github-hook-id`、`x-hub-signature-256`。
 - **Host 處理**（`routines::hooks`）：驗證 → GitHub `ping` 回 ok 不執行 → 暫停回 `paused` → 轉成 event（JSON 物件原樣；GitHub → `{source:"github", event:"<event>.<action>", repo, sender, text, url, payload}`；其他 → `{text}`）→ trigger 不符回 ok（忽略）→ 排入 run。routine 已有 16 個 run 在排隊 → `retry:true`（正在執行的 run 不會擋，新 delivery 排在它後面）。
 - **信任邊界**：webhook 內容在 Cloudflare 以 HTTPS 解開，雲端看得到明文，也存著 key（用來驗 HMAC）。這不是 §6 的端對端加密；App 與文件都需明講。
@@ -539,7 +539,7 @@ The route table below summarizes the contract. Executable schema and validation 
 - `GET /v1/cloud-computers/importable?provider=` → `{"machines":[{"providerId","name","state"}]}`：使用者在該供應商帳號裡、還不是他雲端電腦的機器（driver 能列出機器又能在機器上執行指令的供應商才有：Boat、InstaBox、E2B、boxd 都有；Boat 的 key 要有 `exec` 權限、能碰到那台的 environment 才加得進來，否則下發 setup 時被拒，電腦留著等下次再試）；`POST /v1/cloud-computers` 帶 `{"provider","providerId","name"}` 時不建新機器、把那台加進來（同樣算進 3 台上限；已加過 → `409`；driver 沒有 list 或 setup 的供應商 → `400`），回傳的 `cloudComputer` 多 `"imported": true`：`DELETE` 它只把它移出 Codync（電腦移出帳號），機器留在供應商。
 - `PATCH /v1/cloud-computers/{cloudComputerId}` `{"name"}` → `{"cloudComputer":…}`：改名（空的 → `400`）；已 claim 的電腦在帳號裡一起改名，並通知 host（`cloud.changed`），host 從 `/v1/host/state` 的 `name` 拿到新名字，送 `{"type":"name","name"}` 事件給已連上的 app（它們把它寫進自己的 `hello`），其他 app 從下一次 `hello` 起看到。
 - `DELETE /v1/cloud-computers/{cloudComputerId}` → `{}`：刪除機器、所有快照與備份，並把電腦移出帳號；它 keeper 保險箱的鑰匙一起刪掉，留在別處的快照從此打不開。備份先刪（留下的備份永不過期）：刪不掉時請求失敗（供應商忙或連不上 → `503 providerUnavailable`；key 被拒 → `422 keyRefused`；其他 → `500`），電腦留在列表上，可以再刪一次。
-- `PUT /v1/cloud-credentials/:provider`（`boat`、`instabox`、`e2b`、`boxd`，其他 → `404`） `{"key"}` → `{"credential":…}`（同 `GET` 裡該供應商的 `credential`）：存下使用者自己在該供應商的 key（[bring your own cloud](../plans/codync-cloud.md#bring-your-own-cloud)），sealed 存進 D1、只寫不讀。每個登入的帳號都能存，只要 Cloudflare Worker 設了 `CLOUD_SECRET_KEYS`，否則 `403 forbidden`；每帳號每分鐘最多 5 次（`429 rateLimited`）。先跟供應商檢查：格式不對、供應商不接受、能管理整個帳號的 admin key（Boat：讀得到 webhooks；InstaBox：讀得到 workspace 的 invites）、已有這個供應商上的雲端電腦卻碰不到它（新 key 找不到電腦時，只有舊 key 也碰不到才收下）→ `422 keyRefused`，訊息是要修什麼；供應商忙或連不上（含 admin 檢查沒有明確答案）→ `503 providerUnavailable`，不存。
+- `PUT /v1/cloud-credentials/:provider`（`boat`、`instabox`、`e2b`、`boxd`，其他 → `404`） `{"key"}` → `{"credential":…}`（同 `GET` 裡該供應商的 `credential`）：存下使用者自己在該供應商的 key（[provider keys](../features/codync-cloud/provider-keys.md)），sealed 存進 D1、只寫不讀。每個登入的帳號都能存，只要 Cloudflare Worker 設了 `CLOUD_SECRET_KEYS`，否則 `403 forbidden`；每帳號每分鐘最多 5 次（`429 rateLimited`）。先跟供應商檢查：格式不對、供應商不接受、能管理整個帳號的 admin key（Boat：讀得到 webhooks；InstaBox：讀得到 workspace 的 invites）、已有這個供應商上的雲端電腦卻碰不到它（新 key 找不到電腦時，只有舊 key 也碰不到才收下）→ `422 keyRefused`，訊息是要修什麼；供應商忙或連不上（含 admin 檢查沒有明確答案）→ `503 providerUnavailable`，不存。
 - `DELETE /v1/cloud-credentials/:provider` → `{}`：忘掉 key；還有雲端電腦在這個供應商上時 `409 conflict`（沒有 key 就沒辦法讓它們睡、也刪不掉它們）。
 - `DELETE /v1/cloud-computers/{cloudComputerId}/snapshots` → `{}`：刪除這台雲端電腦保存的歷史（較早的快照與備份），電腦保留；保存歷史的供應商（Boat）睡著時 `409 conflict`（那時快照就是電腦本身）；不保存歷史的供應商（InstaBox）只刪備份（若有），不檢查是否睡著。
 - `GET /v1/computers` 的每台電腦多一個 `cloud`：`{"provider","providerName","region","state"}`，自己的電腦是 `null`。
@@ -560,8 +560,9 @@ The route table below summarizes the contract. Executable schema and validation 
 - `POST /v1/host/access-requests/{id}/decision` `{"decision":"approve"|"deny"}` → `{"status","grantId"?}`（`cloud/src/routes/host.ts` 的原子更新；request 過期 → `410 requestExpired`；approve 要求 `device_nonce IS NOT NULL`，否則 `409`）
 - `POST /v1/host/unclaim` `{}` → `{}`（在電腦上移出帳號；同 `DELETE /v1/computers/{id}` 的效果）
 - `POST /v1/host/network-invites` `{"computerId","network","sealed"}` → `{"sent":bool}`：同帳號的電腦把 codync-network 邀請封給帳號裡一台雲端電腦的 box key（Cloudflare Worker 讀不到），每台電腦每個 network 同時一張（還有一張沒用 → `sent:false`），一小時後過期；不是同帳號的雲端電腦 → `404`。只收你自己電腦送來的：雲端電腦自己送 → `403`。雲端電腦在 `/v1/host/state` 的 `networkInvites:[{"inviteId","sealed"}]` 拿到，加入後 `POST /v1/host/network-invites/{inviteId}` `{"outcome":"joined"|"already"|"failed"}` → `{}`，邀請隨即刪除（[codync-network](../features/codync-network.md)）。
+- `POST /v1/host/network-keys`、state 的 `networkKeys`：[network keys](remote-relay/network-keys.md)。
 - `POST /v1/host/claim` `{"claimId", …claim 的 complete 欄位, "keeperKey"?}` → `{"computer":<Computer>}`：雲端電腦用認主卡自己 claim（§4.2 A 末段）；`signKey` 必須等於簽章的 kid，帳號取自該 claim。`keeperKey`（32 bytes，base64url）是這台機器 keeper 的 Ed25519 公鑰，只在第一次 claim 時記下（之後不能換）。
-- `GET /v1/keeper/vault-key`（Sig(keeper)：用 claim 記下的 `keeperKey` 簽）→ `{"key"}`（32 bytes，base64url）：雲端電腦 keeper 保險箱的鑰匙，Cloudflare Worker 在建立機器時產生並封存（`CLOUD_SECRET_KEYS`），只交給這把 keeper key；還沒有 claim 記下它、或機器已刪除 → `404`。keeper 每次啟動來拿，只放記憶體（[Agents and the host's secrets](../plans/codync-cloud.md#agents-and-the-hosts-secrets)）。
+- `GET /v1/keeper/vault-key`（Sig(keeper)：用 claim 記下的 `keeperKey` 簽）→ `{"key"}`（32 bytes，base64url）：雲端電腦 keeper 保險箱的鑰匙，Cloudflare Worker 在建立機器時產生並封存（`CLOUD_SECRET_KEYS`），只交給這把 keeper key；還沒有 claim 記下它、或機器已刪除 → `404`。keeper 每次啟動來拿，只放記憶體（[the vault key](../features/codync-cloud/agents-and-secrets.md#the-vault-key)）。
 - `POST /v1/host/sleep` `{"wakeAt": ms | null, "analytics": bool}` → `{}`：閒置的雲端電腦請求睡眠。`analytics` 是電腦主人的使用分析開關，Cloudflare Worker 最先把它記在機器上（`cloud_machines.analytics`，所以之後被拒的請求也算；沒帶這個欄位就維持原值），只有記下的值是 1 時才回報這台電腦的喚醒（`cloud/src/analytics.ts`）。Cloudflare Worker 接著把機器記成 `stopping`（之後讀到它的喚醒都會等停機生效；更早讀到 `running` 的喚醒，若 DO 在它進行中收到睡眠請求，也改成稍後重試，不收回 host），再問 DO：有裝置連線時 `409 conflict`，DO 連不上或回其他錯誤時 `500 internal`，兩者都把記錄改回原狀；否則 DO 記下 `wakeAt`（alarm）、立刻把 host 視為離線（停機後的 socket 不會乾淨關閉），Cloudflare Worker 再用電腦主人的 key 讓供應商停機（Boat：stop；InstaBox：pause，記憶體保留）；供應商明確拒絕停機（key 被拒 → `422 keyRefused`；忙碌 → `503 providerUnavailable`；其他拒絕）時記錄改回 `running`（機器沒停，下一次喚醒就把 host 收回），key 被拒時還請 DO 立刻把 host 標回上線（`/internal/awake`：喚醒讀不到機器）；供應商本身出錯（5xx）時可能還是停了，記錄維持 `stopping`。DO 在 host 離線時，遇到裝置連線、mailbox 訊息、routine webhook 或 `wakeAt` 到期，就請供應商 resume（每分鐘最多一次；機器還在停止中或達到啟動上限時 20 秒後重試；請求睡眠後 2 分鐘內供應商仍回報機器在執行，視為停機還沒生效：記錄維持 `stopping`，20 秒後重試；過了 2 分鐘仍在執行才算停機失敗，記成 `running` 並把原本的 host socket 收回）。非雲端電腦沒有影響。
 - `POST /v1/host/sleep` 在有更新的 release 適合帳號所有近期裝置時（`minApp` ≤ 最舊的 app、版本 ≥ 需要的 `minHost`，release 清單由 cron 從該 cloud 的 release channel 最新的 `codync-host-compat.json` 讀入 `host_releases`），回 `{"update": {"version", "force": false}}` 而不停機；host 安裝後重啟，下次閒置再睡。
 - `POST /v1/host/analytics` `{"analytics": bool}` → `{}`：雲端電腦的主人切換使用分析開關時，host 立刻告訴 Cloudflare Worker（記到 `cloud_machines.analytics`，關掉後 Cloudflare Worker 馬上停止回報它的喚醒）；沒送到的話，下一次睡眠請求會再帶上。不是布林值 → `400 badRequest`。
@@ -585,7 +586,7 @@ The route table below summarizes the contract. Executable schema and validation 
 
 ## 11. Apps and SSH
 
-The iOS app (ClerkKit) and the desktop app (Clerk Frontend API) sign in to the same Clerk instance. Signing in is optional ([optional sign-in](../plans/optional-sign-in.md)); QR pairing works without the cloud for a computer in no account, and account access requires host-approved device access. The desktop app uses OpenSSH forwarding for SSH computers, not a mobile SSH gateway. See [accounts and SSH](../guides/accounts-and-ssh.md).
+The iOS app (ClerkKit) and the desktop app (Clerk Frontend API) sign in to the same Clerk instance. Signing in is optional ([sign-in](../architecture/connections/sign-in-and-pairing.md)); QR pairing works without the cloud for a computer in no account, and account access requires host-approved device access. The desktop app uses OpenSSH forwarding for SSH computers, not a mobile SSH gateway. See [accounts and SSH](../guides/accounts-and-ssh.md).
 
 ## 12. Verification
 

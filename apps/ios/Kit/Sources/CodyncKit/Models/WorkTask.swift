@@ -314,20 +314,26 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public struct Permissions: Codable, Hashable, Sendable {
         public var mode: String?
         public var own: Bool
+        /// Its running turn works in `mode` while another one, picked since, waits for the next.
+        public var waits: ModeWaits?
+        /// The mode picked for it: the one that waits, else the one it works in.
+        public var picked: String? { waits.map(\.next) ?? mode }
 
-        public init(mode: String?, own: Bool = false) {
+        public init(mode: String?, own: Bool = false, waits: ModeWaits? = nil) {
             self.mode = mode
             self.own = own
+            self.waits = waits
         }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             mode = (try? c.decodeIfPresent(String.self, forKey: .mode)).flatMap { $0?.isEmpty == false ? $0 : nil }
             own = (try? c.decodeIfPresent(Bool.self, forKey: .own)).flatMap { $0 } ?? false
+            waits = try? c.decodeIfPresent(ModeWaits.self, forKey: .waits)
         }
     }
 
-    /// What a working task's thread does (docs/plans/thread-lifecycle-and-mailbox.md): whose move it is.
+    /// What a working task's thread does (docs/features/work.md#phases-and-whose-move-it-is): whose move it is.
     public enum Phase: String, Codable, Hashable, Sendable {
         /// A turn runs.
         case turn

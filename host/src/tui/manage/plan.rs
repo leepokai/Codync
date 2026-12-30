@@ -1,4 +1,4 @@
-//! Plan threads (`docs/plans/plan-threads.md`): the plan a plan thread keeps, read over its thread sheet (`P`, one
+//! Plan threads (`docs/features/plan-threads.md`): the plan a plan thread keeps, read over its thread sheet (`P`, one
 //! version at a time, `readPlan`), and the links between a plan and the working threads started from it, which the
 //! thread's heading lists and `l` / `↵` open. A chat's notice of a plan opens its thread too.
 

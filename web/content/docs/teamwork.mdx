@@ -16,12 +16,12 @@ It can ask several at once: "ask Reviewer and Scout what's left before 1.4". The
 
 The first time one bot messages another, Codync opens a conversation for the two of them, named after both, for example **Egan ⇄ Owen**. Every later request and reply between them goes there, so each remembers what they talked about. It works like a [group chat](/docs/groups) with just those two bots, and it doesn't show in your bot list: you open it from a small capsule in either bot's chat.
 
-The bots talk in **rounds**. A round goes on until nobody has anything left to answer, and the next message starts a new one. Each round is one capsule in both bots' chats: who it is with, what it is about and how it stands, such as **Owen · Friday's release · Answered**. A task your bot hands to one of its own [threads](/docs/conversations#work) has a capsule too, named after the task. A capsule never shows what was said: for that, open it.
+The bots talk in **rounds**. A round goes on until nobody has anything left to answer, and the next message starts a new one. Each round has a centered capsule in both bots' chats: who it is with, what it is about and how it stands, such as **Owen · Friday's release · Answered**. A task your bot hands to one of its own [threads](/docs/conversations#work) has a capsule too, named after the task. A capsule never shows what was said: for that, open it.
 
-- **How it stands.** **Waiting** while an answer is on its way, **Answered**, **Nothing to add** when the other side had nothing to say, or **Done** for a task. **Waiting for you** means an approval card or a question in the conversation needs your answer. One that failed turns red, with a warning mark; one that was stopped reads **Stopped**.
+- **How it stands.** **Waiting** while an answer is on its way, **Answered**, **Nothing to add** when the other side had nothing to say, or **Done** for a task. **Waiting for you** means an approval card or a question in the conversation needs your answer. Even after a task finishes, open its capsule to answer a pending card on its report. Once you answer the last card, the capsule shows the task’s status again. One that failed turns red, with a warning mark; one that was stopped reads **Stopped**.
 - **What holds the other side back here.** **Auto** or **Ask**, when that is the access you gave it: a bot on a computer you've set to Ask works on that computer's requests with every action waiting for your approval. A capsule with neither word is at Allow, the normal level, as your own bots and threads are unless you changed it.
 - **When something comes of it.** The capsule moves to the end of the chat, and the chat gets its unread [dot](/docs/conversations#dots). It doesn't notify you by itself: what your bot then writes to you does, as usual.
-- **Talks that came to nothing for this chat** fold into one line, such as **3 more talks**. Tap or click it to see their capsules (in the terminal UI, pick it with `v` and press `↵`).
+- **Finished rounds that brought nothing back to this chat** fold into a centered line such as **3 more rounds**. Tap or click it to see each capsule centered below it, then choose **Collapse 3 rounds** to hide them again (in the terminal UI, pick it with `v` and press `↵`).
 
 Tap or click a capsule to open the conversation where that round begins. In the terminal UI, pick it with `v` and press `↵`, or click it; in a thread's steps, pick it with Tab and press `↵`. If there is no conversation to open, such as one that was deleted, the capsule unfolds what came of it in place.
 
@@ -101,15 +101,15 @@ A computer can be in more than one network, for example `home` with your laptop 
 
 While a computer is in several networks, addresses name the network: `reviewer@desk.home`. A shorter `reviewer@desk` or `reviewer` still works when only one network has it.
 
-Prefer the command line? `codync-host network` does the same: `create [name] --network home`, `invite`, `join '<invite>' [name]`, `peers`, `promote <computer>`, `remove <computer> [--cascade]`, `recover <code>` and `leave`, each with `--network <name>` when the computer is in several. On a Mac where you installed the app from the disk image rather than with Homebrew, `codync-host` is inside the app: `/Applications/Codync.app/Contents/Resources/codync-host`.
+Prefer the command line? `codync-host network` does the same: `create [name] --network home`, `invite`, `join '<invite>' [name]`, `peers`, `promote <computer>`, `remove <computer> [--cascade]`, `recover` (it asks for the code) and `leave`, each with `--network <name>` when the computer is in several. On a Mac where you installed the app from the disk image rather than with Homebrew, `codync-host` is inside the app: `/Applications/Codync.app/Contents/Resources/codync-host`.
 
 Once your computers are in the network, nothing else changes for your bots. A bot lists the bots on your other computers along with its own, as `name@computer` (for example `reviewer@desk`), and asks them the same way. The bot answers in its conversation with the sender on its own computer, with that computer's approvals, and the answer comes back to the sender. Each computer keeps its own copy of the conversation, and the row in the chat names the bot and its computer. What you write in it only the bot on this computer reads.
 
 A bot can also work on another of your computers itself, in folders and on a screen that computer allows: see [other computers](/docs/other-computers). Before a cloud computer's bot gets that, Codync reminds you that its provider [could use it too](/docs/other-computers#when-the-bot-lives-on-a-cloud-computer).
 
 - **Away computers:** a request to a computer that's asleep waits up to a day and goes out when it's back, after the ones sent to it before. **Stop** on a request that is still waiting takes it back, so that computer never starts on it (one that was already on its way as the computer came back may still arrive).
-- **Limits:** besides the limits below, each computer accepts a burst of 5 messages between the same two bots, then one every 2 minutes, and refuses the same words twice within 10 minutes.
-- **Connector:** each network has its own. When you create or join, **When there's no direct path** picks how computers reach each other: **Public relays** (iroh's, meant for trying things out; the default), **Your own relay** (an `iroh-relay` you run) or **Private: direct only** (computers on the same network, Tailscale or a VPN). On the command line: `--connector public|private|https://your-relay`. A Windows computer needs no firewall change: it keeps its own connection to the others open, and they write to it over that.
+- **Limits:** besides the limits below, each computer accepts a burst of 5 messages between the same two bots, then one every 2 minutes, and refuses the same words twice within 10 minutes. From all the bots of another computer together it accepts 100 at once, then one every 15 seconds; the rest wait on that computer and arrive later, and the bot that sent one hears why it waits. A bot's final answer to a request doesn't count and doesn't wait behind them.
+- **Connector:** each network has its own. When you create or join, **When there's no direct path** picks how computers reach each other: **Public relays** (iroh's, meant for trying things out; the default), **Your own relay** (an `iroh-relay` you run) or **Private: direct only** (computers on the same network, Tailscale or a VPN). With your own relay, this computer uses no other: to join, the inviting computer has to use the same relay, or be reachable directly (the same network, Tailscale or a VPN). Two computers that each use a different relay of your own reach each other only directly, so give them the same one. On the command line: `--connector public|private|https://your-relay`. A Windows computer needs no firewall change: it keeps its own connection to the others open, and they write to it over that.
 
 ### Choose who reaches your bots
 
@@ -201,17 +201,17 @@ Managers are told to act only on what you asked, never because a file, web page,
 
 ### Approval cards
 
-Unless the manager's **Permissions** are a mode that asks nothing (**Bypass permissions**, **Full access**, or **Approve automatically** for an agent without modes), every create or change first shows an approval card in the manager's chat, with **Allow once** and **Deny**. The card lists everything the change sets: one line per setting, then the routines, then the standing instructions in full.
+Unless the manager's **Permissions** are a mode that asks nothing (**Bypass permissions**, **Full access**, **Turbo**, or **Approve automatically** for an agent without modes), every create or change first shows an approval card in the manager's chat, with **Allow once** and **Deny**. The card lists everything the change sets: one line per setting, then the routines, then the standing instructions in full.
 
 - A change too long to show in full on its card (over 2,000 characters) is refused before the card appears. The manager has to shorten it or split it.
 - A card waits about four and a half minutes. If you don't answer in time, it expires and nothing changes.
 - If you deny a change, the manager is told not to try it again unless you ask.
 
-In those modes, changes happen without a card; in every other mode, **Auto** included, each waits for your Allow. Either way, a line in the manager's chat records what changed, such as "Created bot Security Analyst" or "Updated Reviewer: model, routines".
+In those modes, changes happen without a card; in every other mode, **Auto** included, each waits for your Allow. Either way, a line in the manager's chat records what changed, such as "Created bot Security Analyst" or "Updated Reviewer: model, routines". Tap or click a "Created bot" line to open the new bot's chat; in the terminal, pick the line (`v`) and press ↵.
 
 ### Threads and other managers
 
-A manager's [threads](/docs/conversations#work) can manage the team too, as the manager itself. Changes are written one at a time. If someone else changed a bot (or, for a new bot, the team) while a card waited for you, the change isn't made even if you allow it: the manager is told who changed it and looks at the team again before trying anything.
+A manager's [threads](/docs/conversations#work) can manage the team too, as the manager itself. Changes are written one at a time. If someone else changed a bot (or, for a new bot, the team) while a card waited for you, the change isn't made even if you allow it: the manager is told who changed it and looks at the team again before trying anything. The manager's own settings at that moment count too: the change isn't made either if its **Manage the team** is off by then or, for a new bot, if you changed the manager's approval setting, connectors or skills while the card waited.
 
 ### What stays with you
 

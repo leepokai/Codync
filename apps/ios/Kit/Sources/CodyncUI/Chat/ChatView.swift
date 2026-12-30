@@ -81,10 +81,12 @@ public struct ChatView: View {
                         WorkCapsule(botId: botId, work: work) { details = DetailsRequest() }
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
-                    Composer(botId: botId, replyingTo: $replyingTo,
-                             queued: model.messages(botId).hidingCalls().queue(working: busy),
-                             onCall: !calling && bot != nil ? { calling = true } : nil,
-                             onInterrupt: callSpeaking ? interruptCall : nil)
+                    BrowserCapsuleSlot(id: botId, name: bot?.name ?? "") {
+                        Composer(botId: botId, replyingTo: $replyingTo,
+                                 queued: model.messages(botId).hidingCalls().queue(working: busy),
+                                 onCall: !calling && bot != nil && bot?.ownedBy == nil ? { calling = true } : nil,
+                                 onInterrupt: callSpeaking ? interruptCall : nil)
+                    }
                     ConversationHeldCaption(conversation: bot, home: goHome ?? ownChat)
                 }
             }
@@ -167,6 +169,7 @@ public struct ChatView: View {
     var conversation: some View {
         chrome(chat)
             .readingConversation(botId)
+            .task(id: model.reachToRead(botId)) { await model.readGroup(botId) }
             .onChange(of: model.detailsRequest?.botId, initial: true) { _, _ in
                 if let tab = model.takeDetailsRequest(for: botId) { details = DetailsRequest(tab: tab) }
             }
@@ -193,7 +196,7 @@ public struct ChatView: View {
                 }
             }
             .codyncSheet(isPresented: $editingGroup) {
-                if let bot { GroupEditorView(group: bot) }
+                if let bot { GroupSheet(group: bot) }
             }
             .conversationDestination($pushedChat, model: model, overChat: bot?.isGroup != true)
             // The stack's root carries no store: the pushed thread gets this chat's.
@@ -293,12 +296,15 @@ public struct ChatView: View {
         case .steps(let steps):
             StepsLine(steps: steps)
         case .talks(let entries):
-            MoreTalks(owner: botId, entries: entries) { pushedChat = $0 }
+            MoreRounds(owner: botId, entries: entries) { pushedChat = $0 }
         case .routineRuns(let e, let routine, let count):
             RoutineNoticeRow(entry: e, count: count) { openRoutine(routine) }
         case .entry(let e, let groupStart):
             if e.kind == "notice", let id = e.data.routineId {
                 RoutineNoticeRow(entry: e) { openRoutine(id) }
+            } else if let made = createdBot(e) {
+                PlanNoticeRow(text: L10n.tr(e.data.text ?? ""), icon: "text.bubble", identifier: "created-bot-notice") { openCreated(made) }
+                    .padding(.top, Space.s10)
             } else {
                 ChatRow(entry: e, groupStart: groupStart, chat: bot,
                         // An update card takes the composer's place, so there's nothing to reply with.
@@ -316,6 +322,16 @@ public struct ChatView: View {
                     .equatable()
             }
         }
+    }
+
+    /// The new bot a manager's `Created bot …` line opens, while it is still here.
+    private func createdBot(_ e: Entry) -> Bot? {
+        e.kind == "notice" ? e.data.createdBotId.flatMap(model.bot) : nil
+    }
+
+    private func openCreated(_ made: Bot) {
+        Analytics.shared.capture(.createdBotOpened)
+        model.selection = made.id
     }
 
     /// A bot's own chat on a computer that rewinds: the user's messages offer going back to them.
@@ -416,6 +432,7 @@ public struct ChatView: View {
                         if bot.isGroup { GroupAvatar(members: model.members(of: bot), size: size) } else { CharacterAvatar(bot: bot, size: size) }
                     }
                     Text(bot?.name ?? "").lineLimit(1)
+                    if let owner = bot?.ownedBy { OnComputer(owner: owner).font(.footnote) }
                 }
             }
             .font(.footnote.weight(.semibold))
@@ -676,6 +693,9 @@ extension ChatView {
     /// The bot works anywhere (a room, a routine): the user's messages here wait above the composer.
     private var busy: Bool { bot?.isWorking == true }
 
+    /// Why the messages of a group another computer has can't be read now.
+    private var away: String? { bot?.ownedBy?.unreadable() }
+
     /// iPhone's messages: all this device has, earlier ones from the computer as the reader
     /// scrolls up; the chat follows the newest message until they scroll away, and a reply is
     /// revealed steadily as it's written.
@@ -685,7 +705,9 @@ extension ChatView {
     var chatItems: [ChatItem] {
         // Only what led to an answer needs the steps, which come in far more often than messages.
         let steps = thinkingDetails && bot?.isGroup == true
-        return ChatItem.build((steps ? model.chat(botId) : model.messages(botId)).hidingCalls().hidingQueue(working: busy).showingRoutineRuns(routineRuns),
+        let chat = steps ? model.chat(botId) : model.messages(botId)
+        // While the computer that has the group can't be read, only what this device has yet to send shows.
+        return ChatItem.build((away == nil ? chat : chat.filter { $0.id.hasPrefix("local-") }).hidingCalls().hidingQueue(working: busy).showingRoutineRuns(routineRuns),
                               steps: steps)
     }
 
@@ -701,9 +723,18 @@ extension ChatView {
                     .onDisappear { earlierInSight = false }
             })
         }
-        if items.isEmpty, let bot, !bot.isConversation {
+        if items.isEmpty || away != nil, let bot, !bot.isConversation {
             rows.append(ConversationRow("intro") {
-                if bot.isGroup { GroupIntroCard(group: bot).padding(.top, Space.s40) } else { IntroCard(bot: bot).padding(.top, Space.s40) }
+                Group {
+                    if let away {
+                        GroupAwayCard(group: bot, words: away)
+                    } else if bot.isGroup {
+                        GroupIntroCard(group: bot)
+                    } else {
+                        IntroCard(bot: bot)
+                    }
+                }
+                .padding(.top, Space.s40)
             })
         }
         rows += items.map { item in
@@ -714,7 +745,7 @@ extension ChatView {
             }
         }
         // Offline, "working" is only what the computer last said; don't show it as live.
-        if working {
+        if working, away == nil {
             rows.append(ConversationRow("working", isStatus: true) { ChatWorkingRow(botId: botId).padding(.top, Space.s6) })
         }
         // Pull to refresh reconnects, like Reconnect in the computer menu, until the link is back.
@@ -726,7 +757,7 @@ extension ChatView {
     }
 
     private var moreOnComputer: Bool {
-        model.canLoadOlder(botId)
+        away == nil && model.canLoadOlder(botId)
     }
 
     /// The reader scrolled up to the top: fetch earlier messages from the computer.

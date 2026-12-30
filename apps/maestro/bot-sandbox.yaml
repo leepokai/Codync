@@ -46,20 +46,22 @@ onFlowComplete:
           when:
             true: ${output.bot.network}
           commands:
-            - scrollUntilVisible:
-                element: "Allowlist"
-                centerElement: true
-                speed: 20
+            - runFlow:
+                file: subflows/show-rows.yaml
+                env:
+                  FIRST: "Allowlist"
+                  LAST: "It can connect anywhere."
             - waitForAnimationToEnd
             - tapOn: "Allowlist"
             - runScript:
                 file: bot-sandbox.js
                 env:
                   WANT_NETWORK: "allowlist"
-            - scrollUntilVisible:
-                element: "Add domain"
-                centerElement: true
-                speed: 20
+            - runFlow:
+                file: subflows/show-rows.yaml
+                env:
+                  FIRST: "Add domain"
+                  LAST: "Add domain"
             - waitForAnimationToEnd
             - tapOn: "Add domain"
             - runFlow:
@@ -119,10 +121,11 @@ onFlowComplete:
             - waitForAnimationToEnd
             - tapOn: "Cancel"
             - waitForAnimationToEnd
-      - scrollUntilVisible:
-          element: ".*so they always are too.*"
-          centerElement: true
-          speed: 20
+      - runFlow:
+          file: subflows/show-rows.yaml
+          env:
+            FIRST: ".*so they always are too.*"
+            LAST: ".*so they always are too.*"
       - waitForAnimationToEnd
       - takeScreenshot: bot-sandbox-on
       - scrollUntilVisible:
@@ -136,10 +139,11 @@ onFlowComplete:
           file: bot-sandbox.js
           env:
             WANT_HOLD: "off"
-- scrollUntilVisible:
-    element: ".*Run in a sandbox.*"
-    centerElement: true
-    speed: 20
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: ".*Run in a sandbox.*"
+      LAST: ".*Run in a sandbox.*"
 - waitForAnimationToEnd
 - tapOn: ".*Run in a sandbox.*"
 - assertVisible: "Run outside apps' threads without a sandbox\\?"

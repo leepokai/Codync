@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -26,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -41,10 +43,13 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import com.codync.android.core.MarkdownBlocks
 import com.codync.android.core.MarkdownBlocks.Block
+import com.codync.android.core.ReadingDirection
+import com.codync.android.core.isRightToLeft
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 import org.commonmark.ext.autolink.AutolinkExtension
@@ -72,12 +77,25 @@ val LocalNetworkImages = staticCompositionLocalOf<ImageLoader> { error("Missing 
  * the phone fetch an address.
  */
 @Composable fun MarkdownText(source: String, selectable: Boolean = true, color: Color = Palette.text) {
-    val blocks = remember(source) { MarkdownBlocks.parse(source) }
+    val blocks = remember(source) { MarkdownBlocks.parse(source).map { it to it.isRightToLeft } }
+    val fromRight = remember(source) { ReadingDirection.isRightToLeft(source) }
     val content: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) { for (block in blocks) MarkdownBlock(block, color) }
+        Reading(fromRight) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
+                for ((block, blockFromRight) in blocks) Reading(blockFromRight) {
+                    // One that reads the other way than the message takes the width, to start at its own edge.
+                    if (blockFromRight == fromRight) MarkdownBlock(block, color)
+                    else Box(Modifier.fillMaxWidth()) { MarkdownBlock(block, color) }
+                }
+            }
+        }
     }
     if (selectable) SelectionContainer(content = content) else content()
 }
+
+/** Lays [content] out for text read from the right, or from the left, whatever the phone's own language. */
+@Composable private fun Reading(fromRight: Boolean, content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalLayoutDirection provides if (fromRight) LayoutDirection.Rtl else LayoutDirection.Ltr, content = content)
 
 @Composable private fun MarkdownBlock(block: Block, ink: Color) {
     val code = Palette.field

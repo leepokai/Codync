@@ -19,20 +19,16 @@ pub const MAX_STEPS: i64 = 2000;
 pub const MAX_PASSES: i64 = 20;
 pub const VERSION_GAP_MS: i64 = 5 * 60 * 1000;
 pub const STEP_TIMEOUT: std::time::Duration = std::time::Duration::from_hours(1);
-pub const MAX_SCRIPT_BYTES: usize = 65_536;
-pub const MAX_SCRIPT_CALLS: i64 = 100;
-pub const MAX_PARALLEL: usize = 64;
-pub const MAX_STAGES: usize = 8;
-pub const MAX_PHASES: usize = 20;
+pub const MAX_SCRIPT_CHARS: usize = 524_288;
+pub const MAX_SCRIPT_CALLS: i64 = 1_000;
+pub const MAX_PARALLEL: usize = 4_096;
 pub const MAX_PHASE_TITLE: usize = 80;
 pub const MAX_DESCRIPTION: usize = 2_000;
-/// JavaScript loop iterations in one replay. Native calls are not counted here.
-pub const SCRIPT_LOOP_LIMIT: u64 = 10_000;
-/// Nested calls in one replay, including the host's own depth walk.
-pub const SCRIPT_RECURSION_LIMIT: usize = 64;
+/// Nested calls in one slice, including the host's own depth walk.
+pub const SCRIPT_RECURSION_LIMIT: usize = 512;
 /// Boa's operand stack, not the operating-system stack.
-pub const SCRIPT_STACK_LIMIT: usize = 1_024;
-/// Wall clock for one replay. The script runs in its own process and is killed after this.
+pub const SCRIPT_STACK_LIMIT: usize = 10_240;
+/// Wall clock for one slice. The script runs in its own process and is killed after this.
 pub const SCRIPT_WALL: std::time::Duration = std::time::Duration::from_secs(2);
 /// Reply bytes read from that process. Past this, the rest is discarded and the replay fails.
 pub const SCRIPT_REPLY_CAP: usize = 2 * 1024 * 1024;

@@ -40,6 +40,8 @@ Files go both ways: users attach them, and bots share what they made.
   of order is refused. Then `send {…, attachments: [uploadId]}`; the text may be empty. With `taskId` both go to
   the thread of that task of the bot's. A new thread's files go with `startThread {…, attachments}` instead; without
   `botId` they go to the computer's box of threads without a bot ([its files](work.md#other-sources)).
+- The Codync relay's budget per link and 10 s (`cloud/src/relay-wire.ts`) fits one 100 MB file at any speed: check a new
+  size limit against it. Several files of one message, over about 140 MB within 10 s, still close the link (4008).
 - Storage (`host/src/chat/uploads.rs`): `<workspace>/uploads/<uploadId>/<name>` for a personal
   workspace (so reading needs no extra approval), otherwise
   `~/.codync/bots/<bot>/uploads/<uploadId>/<name>`; a thread's files are there under the thread's id, and go
@@ -102,8 +104,7 @@ state and photo handoff in CodyncKit's `ComposerCamera.swift`; Android: `CameraC
 - Permission: choosing Camera asks the first time (iPhone `NSCameraUsageDescription`, Android `CAMERA` at runtime).
   Refused, the card says camera access is off and its **Camera settings** opens the app's settings; allowed there,
   Android starts the camera on return. A device with no camera says so.
-- Video isn't recorded. Adding it later is mostly capture code (an `AVCaptureMovieFileOutput`, CameraX `VideoCapture`
-  and the microphone permission) behind the same card; the upload path already takes any file up to 100 MB.
+- Video isn't recorded.
 - Desktop and terminal: none. The desktop's + opens the file panel in one click, and a webcam photo there would add a
   menu step to the common path and a camera entitlement and usage description to the packaged app; a terminal can't
   show a camera.
@@ -137,14 +138,14 @@ Only a call whose MCP server got no answer at all is unsure, and says to check t
 chat before sending again.
 
 Snapshots remain available after the original is edited, removed, or its workspace
-changes, and after a host restart. Storage follows the host data directory rather
-than the bot working directory. Generated files are separate from input uploads;
-`attachments` and `readUpload` retain their existing meaning. Older clients show
-the entry's filename/size text fallback. No version or compatibility floor changes.
+changes, and after a host restart. They are in the host's data
+directory, not the bot's working directory, and separate from input uploads
+(`attachments`, `readUpload`). Older clients show the entry's filename/size text fallback.
 
 The authenticated `readFile {entryId, fileId, offset}` API requires a nonnegative
 integer offset within the saved size and a file belonging to that final agent entry
-in an undeleted bot's own chat, or in a group it posted there. Existing caller permissions apply: paired
+in an undeleted bot's own chat, or in a group it posted there ([across
+computers](../plans/remote-computers-and-groups/group-files.md) too). Existing caller permissions apply: paired
 clients need Control access. It returns `{data: <base64>, size}` in chunks of at most
 384 KiB over loopback, SSH, direct encrypted and relay transports.
 
@@ -245,5 +246,5 @@ Analytics: each app sends `file_preview_opened {kind, outcome, error?}` once per
 file or its name.
 
 This feature adds no previews of other file types, folder packaging, background
-transfers, persistent resume or Watch UI. Existing bots do not publish workspace files
-automatically: they must call `send_file`.
+transfers, persistent resume or Watch UI. Bots publish no workspace file by themselves:
+they call `send_file`.

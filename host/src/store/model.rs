@@ -66,6 +66,98 @@ pub struct Conversation {
     pub origin: Option<String>,
 }
 
+/// The computer that owns a group which bots of this one take part in: it has the transcript and says whose turn it is.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct GroupOwner {
+    /// This computer's id for the network the two share.
+    pub network: String,
+    /// That computer's key, which its connection proves.
+    pub key: String,
+    /// What the network calls it.
+    pub computer: String,
+    /// The group's id there.
+    pub group: String,
+}
+
+/// A bot of another of the user's computers in a group of this one (`chat::group::across::members`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct RemoteMember {
+    /// What it goes by in the group, also as its messages' `author`: its address when it was added (`reviewer@desk`).
+    pub id: String,
+    /// This computer's id for the network the two share.
+    #[serde(default)]
+    pub network: String,
+    /// Its computer's key, which that one's connection proves.
+    #[serde(default)]
+    pub key: String,
+    /// What the network calls that computer.
+    #[serde(default)]
+    pub computer: String,
+    /// What its computer knows it by: its address name, then the id that one answered with.
+    #[serde(default)]
+    pub bot: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub about: String,
+    #[serde(flatten, default)]
+    pub face: Face,
+    #[serde(default)]
+    pub state: Invited,
+}
+
+/// How a bot of another computer is drawn: as it is there, or until that one said, as [`Face::of`] picks.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Face {
+    pub avatar_color: String,
+    pub avatar_shape: String,
+}
+
+impl Face {
+    /// One for whatever goes by `address`, always the same.
+    pub fn of(address: &str) -> Self {
+        let sum: usize = address.bytes().map(usize::from).sum();
+        let (color, shape) = (AVATAR_COLORS[sum % AVATAR_COLORS.len()], AVATAR_SHAPES[sum % AVATAR_SHAPES.len()]);
+        Self { avatar_color: color.to_owned(), avatar_shape: shape.to_owned() }
+    }
+
+    /// This one, where another computer sent one that can be drawn; else `other`.
+    pub fn or(self, other: Self) -> Self {
+        let known =
+            AVATAR_COLORS.contains(&self.avatar_color.as_str()) && AVATAR_SHAPES.contains(&self.avatar_shape.as_str());
+        if known { self } else { other }
+    }
+}
+
+/// How far a [`RemoteMember`] is from taking part.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Invited {
+    /// Its computer hasn't heard of it yet: it was away.
+    #[default]
+    Asking,
+    /// The user has to allow it there.
+    Pending,
+    Allowed,
+}
+
+impl RemoteMember {
+    /// It as a side of the group's rounds, which know a side by its bot's setup. It has no agent here.
+    pub fn as_side(&self) -> BotConfig {
+        let Face { avatar_color, avatar_shape } = &self.face;
+        let side = serde_json::json!({"id": self.id, "name": self.name, "description": self.about,
+            "avatarColor": avatar_color, "avatarShape": avatar_shape});
+        serde_json::from_value(side).expect("a bot needs an id and a name")
+    }
+
+    /// The bot and where it is, as another side reads of it.
+    // interface-text-ok: a name, which only an agent reads
+    pub fn named(&self) -> String {
+        format!("{} on {}", self.name, self.computer)
+    }
+}
+
 /// An agent elsewhere, as a conversation names it: its entries' `author` is `id`.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Peer {
@@ -118,6 +210,13 @@ pub struct BotConfig {
     /// A group that is two bots' conversation; only the host makes one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation: Option<Conversation>,
+    /// A group another of the user's computers owns, whose `members` are this one's bots in it
+    /// (`chat::group::across`); only the host makes one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owned_by: Option<GroupOwner>,
+    /// A group's bots of other computers of the user's, beside `members`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remote_members: Vec<RemoteMember>,
     pub name: String,
     #[serde(default)]
     pub description: String,
@@ -237,6 +336,9 @@ pub struct BotConfig {
     /// The bot gets the built-in `computer` MCP server (see `screen`).
     #[serde(default)]
     pub computer: bool,
+    /// The bot gets a browser of its own, the built-in `browser` MCP server (see `browser`).
+    #[serde(default)]
+    pub browser: bool,
     /// The bot gets the built-in `manage` MCP server: it creates bots and changes any bot's setup
     /// (see `chat::manage`). The user turns it on; the bots such a bot creates have it too.
     #[serde(default)]
@@ -248,6 +350,9 @@ pub struct BotConfig {
     /// without a bot keeps it, as the agent has it on its own.
     #[serde(default, deserialize_with = "null_as_false")]
     pub agent_messaging: bool,
+    /// Keep MCP servers the agent loads itself. Off uses its per-launch switches where available.
+    #[serde(default = "yes")]
+    pub harness_mcp: bool,
     /// Other computers in the user's network list this bot and may message it (`network::publish`).
     #[serde(default = "yes")]
     pub offered_to_network: bool,
@@ -446,6 +551,26 @@ impl BotConfig {
         self.kind == BotKind::Group
     }
 
+    /// Whether it is a group with its transcript and its rounds on this computer ([`Self::owned_by`]).
+    pub fn is_group_here(&self) -> bool {
+        self.is_group() && self.owned_by.is_none()
+    }
+
+    /// The bot of another computer that takes part in this group as `id` ([`Self::others`]).
+    pub fn remote(&self, id: &str) -> Option<&RemoteMember> {
+        self.others().find(|member| member.id == id)
+    }
+
+    /// The bots of other computers that take part in this group: those their computers let in.
+    pub fn others(&self) -> impl Iterator<Item = &RemoteMember> {
+        self.remote_members.iter().filter(|member| member.state == Invited::Allowed)
+    }
+
+    /// Whoever takes part in this group or page: `members`, then the bots of other computers ([`Self::others`]).
+    pub fn sides(&self) -> impl Iterator<Item = &String> {
+        self.members.iter().chain(self.others().map(|member| &member.id))
+    }
+
     /// *Compact while idle* as the user set it: on, after how many minutes and from how many tokens on.
     pub fn idle_choice(&self) -> (bool, Option<u32>, Option<u64>) {
         (self.idle_compaction, self.idle_compaction_after, self.idle_compaction_size)
@@ -586,6 +711,15 @@ pub struct Lane {
 }
 
 impl Lane {
+    pub(crate) fn workflow_log(&self) -> bool {
+        self.chat.starts_with("thread-workflow-log-")
+    }
+
+    /// A workflow keeps its messages separate. Actions still belong in the bot's chat.
+    pub(crate) fn for_user(&self, bot: &str) -> Self {
+        if self.workflow_log() { Self::main(bot) } else { self.clone() }
+    }
+
     pub fn main(chat: &str) -> Self {
         Self { chat: chat.to_owned() }
     }

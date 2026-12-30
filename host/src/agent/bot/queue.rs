@@ -155,6 +155,7 @@ impl Actor {
                 let _ = reply.send(self.recall_stopped(ask).await);
             }
             Cmd::SwitchBack => self.switch_back().await,
+            Cmd::ApplyMode => self.apply_mode_now().await,
             Cmd::Dream(turn) => {
                 let _ = self.dreamer.send(memory::DreamEvent::Turn(turn));
             }
@@ -211,7 +212,11 @@ impl Actor {
                 // Another login (credentials), Turbo crossed (a permission boundary) and the agent's own keep-warm
                 // pings (`agent::warming`: they spend the user's usage, and a pinging agent's cache never shows cold)
                 // apply now, whatever the cache.
-                let now = reopens || turbo_changed || cfg.cache_warming != self.cfg.cache_warming;
+                // A changed MCP policy must reach the next launch even with a warm prompt cache.
+                let now = reopens
+                    || turbo_changed
+                    || cfg.cache_warming != self.cfg.cache_warming
+                    || cfg.harness_mcp != self.cfg.harness_mcp;
                 self.restart_before_turn |= now || applies.contains(&Apply::Now);
                 if !self.restart_before_turn && self.conn.is_some() && applies.last() == Some(&Apply::AtRebase) {
                     self.settings_waiting = true;
@@ -249,7 +254,6 @@ impl Actor {
                 if self.turn.is_none() && (turbo_changed || self.conn.as_ref().is_some_and(|c| c.turbo)) {
                     self.enforce_turn_turbo_boundary().await;
                 }
-                let mode_changed = mode_changed && !turbo_changed;
                 if mode_changed {
                     self.mode_changed().await;
                 }
@@ -292,6 +296,7 @@ impl Actor {
         let tools = [
             ToolsChange::of(&self.cfg.connectors, &cfg.connectors),
             ToolsChange::switched(self.cfg.computer, cfg.computer),
+            ToolsChange::switched(self.cfg.browser, cfg.browser),
             ToolsChange::switched(self.cfg.manage_team, cfg.manage_team),
             // Codync's memory tools come or go with Codync's memory (`chat::memory::on`, of the bot as saved).
             ToolsChange::switched(memory::on(old), memory::on(&self.base)),
@@ -375,7 +380,7 @@ impl Actor {
         for queued in std::mem::take(&mut self.queue) {
             match queued {
                 Queued::WorkflowStep(step) => {
-                    self.hub.workflows.finish(&self.hub, &step, None, None, true);
+                    self.hub.workflows.finish(&self.hub, &step, None, None, true, None);
                 }
                 // What came of the bot's talks and work is news the user still wants.
                 Queued::Records => self.queue.push_back(queued),
@@ -423,7 +428,7 @@ impl Actor {
         if self.active_workflow.as_deref() == Some(step_id) {
             self.cancel_turn().await;
         } else {
-            self.hub.workflows.finish(&self.hub, step_id, None, None, true);
+            self.hub.workflows.finish(&self.hub, step_id, None, None, true, None);
         }
     }
 
@@ -433,12 +438,19 @@ impl Actor {
             return self.stop_in_place().await;
         }
         self.stop_requested = true;
+        // A turn already stopping to go on in another mode ends too (`apply_mode`).
+        self.stopped_for_mode = false;
         // A host that dies from here neither resumes the turn nor takes its agent over: what the user stopped stays
         // stopped. Both are written before the stop goes out.
         self.set_inflight(false);
-        self.keep_row().await;
         self.expire_decisions(crate::chat::decision::Expiry::Stopped);
-        self.cancel_deadline.get_or_insert_with(|| Instant::now() + CANCEL_GRACE);
+        self.wind_down().await;
+    }
+
+    /// Has the agent end the running turn: its open cards go, its process too when it doesn't end in time.
+    pub(super) async fn wind_down(&mut self) {
+        self.keep_row().await;
+        let deadline = *self.cancel_deadline.get_or_insert_with(|| Instant::now() + CANCEL_GRACE);
         self.files.cancel();
         let ids: Vec<String> = self.perms.keys().cloned().collect();
         for id in ids {
@@ -463,6 +475,7 @@ impl Actor {
                 self.kill_agent().await;
             }
         }
+        self.stop_unanswered(deadline).await;
     }
 
     /// A new agent, model, command, folder or memory: the agent starts again with a fresh context.
@@ -533,7 +546,7 @@ impl Actor {
                             }
                         }
                         Ok(None) => self.active_workflow = None,
-                        Err(error) => self.settle_step(None, Some(&format!("{error:#}")), false),
+                        Err(error) => self.settle_step(None, Some(&format!("{error:#}")), false, None),
                     }
                     continue;
                 }
@@ -666,7 +679,7 @@ impl Actor {
             // `{:#}` keeps the reason ("starting `npx …`: EACCES"), not just "agent process exited".
             self.failure_notice(e, &format!("Couldn't start the agent: {e:#}"), "start_failed");
         }
-        self.settle_step(None, Some(&format!("{e:#}")), false);
+        self.settle_step(None, Some(&format!("{e:#}")), false, None);
         let cant_hold = self.cfg.is_thread()
             && self.hub.ceilings.held(&self.cfg.id).is_from_message()
             && crate::agent::fallback::reason::of(e) == Some(crate::agent::fallback::Reason::ModeMissing);
@@ -703,6 +716,7 @@ impl Actor {
             r.lane = None;
             r.message = None;
             r.session = None;
+            r.mode_waits = None;
         });
         self.wait_for_sign_in(goes_on.as_ref());
         self.wait_for_folder_trust(goes_on.as_ref());
@@ -1246,6 +1260,23 @@ pub(super) mod turbo_tests {
         fixture.actor.enforce_turn_turbo_boundary().await;
 
         assert_eq!(pid(&fixture), old, "the user's own command isn't restarted before every turn");
+    }
+
+    #[tokio::test]
+    async fn changing_agent_mcp_restarts_before_the_next_turn_in_both_directions() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("agent-mcp");
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        for keep in [false, true] {
+            let mut cfg = turbo_cfg("agent-mcp", &dir, None, false);
+            cfg.harness_mcp = !keep;
+            let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
+            let mut next = fixture.actor.cfg.clone();
+            next.harness_mcp = keep;
+            fixture.actor.on_cmd(Cmd::Reconfigure(Box::new(next)), &done_tx).await;
+            assert!(fixture.actor.restart_before_turn);
+            assert_eq!(fixture.actor.cfg.harness_mcp, keep);
+        }
     }
 
     #[tokio::test]

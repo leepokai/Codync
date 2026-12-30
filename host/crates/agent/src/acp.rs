@@ -32,6 +32,7 @@ pub mod first_session;
 mod kimi;
 mod late_stop;
 pub mod models;
+pub mod own_turns;
 pub mod provider_auth;
 pub mod refusal;
 mod request;
@@ -206,6 +207,8 @@ pub const NO_ANSWER: &str = "no_answer";
 /// Kimi Code's refusal of a prompt while it counts another turn as running (`data.code` `turn.agent_busy`), as a
 /// category ([`refused_as_busy`]).
 const AGENT_BUSY: &str = "agent_busy";
+/// The `kind` of a refusal to switch the running turn's mode, which its next turn takes (Codync's Codex adapter).
+pub const MODE_NEXT_TURN: &str = "mode_next_turn";
 /// Mistral Vibe's code for both a rate limit and an exhausted allowance (`vibe/acp/exceptions.py`); only
 /// `data.reason == "usage_limit"` tells the allowance apart, as a rate limit passes once retried.
 const VIBE_RATE_LIMITED: i64 = -31001;
@@ -253,12 +256,19 @@ pub fn refused_as_busy(e: &anyhow::Error) -> bool {
     e.chain().filter_map(|c| c.downcast_ref::<RpcError>()).any(|r| r.kind.as_deref() == Some(AGENT_BUSY))
 }
 
+/// Whether the agent keeps its running turn in the mode it has, and takes the one asked for at the next.
+pub fn takes_mode_next_turn(e: &anyhow::Error) -> bool {
+    e.chain().filter_map(|c| c.downcast_ref::<RpcError>()).any(|r| r.kind.as_deref() == Some(MODE_NEXT_TURN))
+}
+
 /// A way an agent fails that the host itself recognizes, kept as a type so usage
 /// analytics can count it (`turn_finished.error`) without its text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FailureKind {
     /// No way to start the agent on this computer.
     NotSetUp,
+    /// Its registry build couldn't be downloaded or installed ([`crate::registry::command`]).
+    InstallFailed,
     /// The agent stopped answering.
     Timeout,
     /// The agent process went away mid-request.
@@ -625,13 +635,19 @@ fn dispatch(
             if method == PERMISSION {
                 heard.calls.permission(&mut msg["params"]);
             }
+            let own_turn = own_turns::told(&method, &msg["params"]);
+            if let Some(update) = own_turn.filter(|_| own_turns::admit(&method, &id, requests_writer)) {
+                return queued(inbox.send(Incoming::Update(update)).is_ok());
+            }
             let request = Request::new(id, method, msg["params"].clone(), requests_writer.clone());
             queued(inbox.send(Incoming::Request(request)).is_ok())
         }
         (Some(method), _) if method == "session/update" => {
             heard.calls.update(&mut msg["params"]);
             let ended = heard.compactions.update(&mut msg["params"], pending);
-            let sent = queued(inbox.send(Incoming::Update(Update::parse(&msg["params"]))).is_ok());
+            let own_turn = own_turns::told(&method, &msg["params"]);
+            let update = own_turn.unwrap_or_else(|| Update::parse(&msg["params"]));
+            let sent = queued(inbox.send(Incoming::Update(update)).is_ok());
             // Behind the update: the app reads that it is over before the answer that waited for it.
             if let Some(ended) = ended {
                 ended.answer(pending);
@@ -639,7 +655,8 @@ fn dispatch(
             sent
         }
         (Some(method), _) => {
-            let incoming = match copilot::model_call(&method, &msg["params"]) {
+            let told = copilot::model_call(&method, &msg["params"]);
+            let incoming = match told.or_else(|| own_turns::told(&method, &msg["params"])) {
                 Some(update) => Incoming::Update(update),
                 None => Incoming::Notification { method, params: msg["params"].clone() },
             };

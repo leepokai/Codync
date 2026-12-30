@@ -21,6 +21,10 @@ public enum SendProgress: Sendable {
 @MainActor
 @Observable
 public final class BotStore {
+    var interruptedBrowsers: [String: String] = [:]
+    var browserGrants: [String: BrowserGrant] = [:]
+    var browserTaking: Set<String> = []
+    var browserLeaving: Set<String> = []
     public internal(set) var icons: [String: CustomIcon] = [:]
     var iconsRevision: Int64 = -1
     var iconsEpoch: UInt64 = 0
@@ -141,6 +145,8 @@ public final class BotStore {
     public internal(set) var installedSkills: [InstalledSkill] = []
     /// Bots whose older history has been fully paged in.
     public internal(set) var historyComplete: Set<String> = []
+    /// The groups of other computers whose newest messages this device may not have (`BotStore+GroupsAcross`).
+    var groupsToRead: Set<String> = []
     var composerDrafts: [String: String] = [:]
     /// Files going out with each draft's next message (`BotStore+DraftFiles`).
     var composerFiles: [String: [OutgoingFile]] = [:]
@@ -454,16 +460,27 @@ public final class BotStore {
         refetched == nil && !historyComplete.contains(botId) && chatPages.read(botId, in: _entries)
     }
 
-    /// A group's bots that still exist.
-    public func members(of group: Bot) -> [Bot] { group.members.compactMap(bot) }
+    /// The bots that take part in `group`, those of other computers last.
+    public func members(of group: Bot) -> [Bot] {
+        group.members.compactMap(bot) + group.facesElsewhere
+    }
+
+    /// The bot `id` names: one here, or one of another computer in a group.
+    func side(_ id: String) -> Bot? {
+        if let here = bot(id) { return here }
+        guard id.contains("@") else { return nil }
+        return bots.values.lazy.flatMap(\.remoteMembers).first { $0.id == id }?.bot.face
+    }
 
     /// The conversations between two bots: in no list, but their waiting cards still count.
     public var conversations: [Bot] { bots.values.filter(\.isConversation) }
 
     /// Display name of an entry's author; one that isn't this computer's is the other side of a conversation.
     public func authorName(_ id: String?) -> String {
-        id.flatMap { id in bot(id)?.name ?? conversations.lazy.compactMap(\.conversation?.peer).first { $0.id == id }?.name }
-            ?? L10n.tr("A deleted bot")
+        guard let id else { return L10n.tr("A deleted bot") }
+        // One of another computer that left the group goes by its address.
+        return side(id)?.name ?? conversations.lazy.compactMap(\.conversation?.peer).first { $0.id == id }?.name
+            ?? (id.contains("@") ? id : L10n.tr("A deleted bot"))
     }
 
     /// The model list `login` offers as this computer gave it last.

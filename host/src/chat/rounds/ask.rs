@@ -7,7 +7,8 @@
 use super::{Coming, Due, Pages, go, opened_by, settle, wake};
 use crate::access::stricter;
 use crate::analytics::{self, Event};
-use crate::chat::group::chats;
+use crate::chat::files::SharedFile;
+use crate::chat::group::{across, chats};
 use crate::chat::team::conversation::{self, Side};
 use crate::chat::team::{self, BotReply};
 use crate::chat::work::{self, names};
@@ -209,9 +210,14 @@ pub struct Post<'a> {
     pub from: &'a str,
     pub text: &'a str,
     pub signed: Option<&'a names::Signed>,
-    /// The home they come from.
-    pub home: &'a BotConfig,
+    /// The home they come from. None: it is on another computer.
+    pub home: Option<&'a BotConfig>,
     pub levels: &'a Levels,
+    /// What tells them from the same words sent again, where another computer sent them.
+    pub nonce: Option<&'a str>,
+    /// The files that come with them, one spoken (`voice`).
+    pub files: &'a [SharedFile],
+    pub voice: bool,
 }
 
 /// Puts `post` on its page, in the round that is open there or one of its own, which is over at once: everybody there
@@ -222,15 +228,26 @@ pub fn post(hub: &Hub, post: &Post<'_>) -> Result<()> {
         data[names::FROM] = serde_json::to_value(thread)?;
     }
     from_chat(&mut data, hub, post.page, None, post.signed.is_some());
-    let to = conversation::get(&hub.store, post.page).map(|talk| conversation::capsule(hub, &talk, post.home));
-    let to = to.ok_or_else(|| anyhow!("that conversation is gone"))?;
+    if let Some(nonce) = post.nonce {
+        data["clientNonce"] = nonce.into();
+    }
+    if !post.files.is_empty() {
+        data["files"] = json!(post.files);
+    }
+    if post.voice {
+        data["voiceNote"] = true.into();
+    }
+    let page = conversation::get(&hub.store, post.page).ok_or_else(|| anyhow!("that conversation is gone"))?;
+    let home = post.home.map(|home| (home, conversation::capsule(hub, &page, home)));
     let opened = {
         let _pages = hub.rounds.locked();
         hub.change_rounds(|c| {
             let (round, opened) = c.join(post.page, post.from, post.levels)?;
             c.add(&Lane::main(post.page), EntryKind::Agent, c.max_turn(post.page)? + 1, &data)?;
-            let turn = c.max_turn(&post.home.id)?;
-            c.capsule(&post.home.id, &of_round(post.page, round.n), post.page, turn, &to)?;
+            if let Some((home, to)) = &home {
+                let turn = c.max_turn(&home.id)?;
+                c.capsule(&home.id, &of_round(post.page, round.n), post.page, turn, to)?;
+            }
             Ok(opened.then_some(round))
         })?
     };
@@ -558,6 +575,8 @@ fn tell_of(hub: &Hub, question: &Question, stopped: bool) {
         Back::Home { home, .. } => to_home(hub, home, question, stopped),
         // Only a fork, which could end its own part meanwhile, is told that something is under way.
         _ if question.waits() => {}
+        // Its computer asks for it, and may ask again: `team::remote::look` lets go of it.
+        Back::Group { .. } => across::ended(hub, question, now_ms()),
         // Heard once its computer has the letter.
         Back::Computer { .. } => team::remote::answered(hub, question),
         Back::Mailbox { .. } => {
@@ -809,6 +828,38 @@ pub(crate) fn answer(hub: &Hub, answering: &Answering, text: &str) -> Result<Val
     ensure!(ended_as(hub, ended), gone());
     // interface-text-ok: the bot that answered reads it
     Ok(json!({"requestId": id, "state": State::Answered, "note": "Delivered as your reply."}))
+}
+
+/// How far a question got, for a computer that asks ([`Back::Group`]).
+pub enum Progress {
+    /// Somebody still has a turn to take for it.
+    Turn,
+    /// Only work is left.
+    UnderWay,
+    Over,
+}
+
+/// How far `question` got. One that waits for work alone counts as told from now on.
+pub fn progress(hub: &Hub, question: &Question) -> Result<Progress> {
+    if !question.waits() {
+        return Ok(Progress::Over);
+    }
+    let open = hub.store.open_questions()?;
+    let pages = hub.rounds.locked();
+    if pages.coming(hub, &open, question, &[]) != Coming::Work {
+        return Ok(Progress::Turn);
+    }
+    // Whoever asks looks again and again: only the first time has anything to save.
+    if question.under_way.as_ref().is_some_and(|so_far| so_far.told) {
+        return Ok(Progress::UnderWay);
+    }
+    hub.change_rounds(|c| {
+        // It may have ended just now, which the next look finds.
+        let Some(mut question) = c.question(&question.id)?.filter(Question::waits) else { return Ok(Progress::Turn) };
+        hear(&mut question);
+        c.save(&question)?;
+        Ok(Progress::UnderWay)
+    })
 }
 
 /// Whether something started for `question` still stands between it and its answer: something asked for it in turn that

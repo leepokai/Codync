@@ -1,4 +1,4 @@
--- Codync Cloud on the user's own provider account (docs/plans/codync-cloud.md, "Bring your own cloud"): the API key
+-- Codync Cloud on the user's own provider account (docs/features/codync-cloud/provider-keys.md): the API key
 -- each user pastes once, sealed with the Worker secret CLOUD_SECRET_KEYS (src/secrets.ts). Only `hint` is ever shown.
 -- Which providers exist is the Worker's to say (`drivers`, `PROVIDERS`), so no CHECK names them here.
 CREATE TABLE cloud_credentials (

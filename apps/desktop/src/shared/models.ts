@@ -1,9 +1,11 @@
+import { modeWaitsOf, type ModeWaits } from './agent-mode.ts'
 import type { NotificationLevel } from './alerts'
 import type { ArtifactCard } from './artifacts'
 import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
 import { chatDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
+import { normalizeOwner, normalizeRemoteMembers, type GroupOwner, type RemoteMember } from './groups-across.ts'
 import { normalizeLimits, type Limit } from './limits.ts'
 import { planUnavailableOf, type PlanUnavailable } from './plans.ts'
 import { normalizeMaxThreads, normalizeOutside, normalizeGroupChats, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type GroupChat, type WorkTask } from './work.ts'
@@ -23,6 +25,10 @@ export interface Bot {
   /** `agent`, or `group`: several bots and the user in one chat. */
   kind: string
   members: string[]
+  /** A group's bots of other computers, beside `members`. */
+  remoteMembers: RemoteMember[]
+  /** The computer that has this group, where that is another one; its name and members aren't changed here. */
+  ownedBy: GroupOwner | null
   /** Set on a conversation between two bots (a group of its own kind). */
   conversation: Conversation | null
   name: string
@@ -62,6 +68,8 @@ export interface Bot {
   threadFastMode: boolean | null
   threadCompaction: CompactionThreshold | null
   runningMode?: string | null
+  /** The running turn works in `runningMode` while the picked `mode` waits for the next one. */
+  modeWaits?: ModeWaits | null
   /** The fallback the bot is on right now; null on its own agent. */
   agentStep: AgentStep | null
   /** Agents of its chain (its own included) resting now; one whose `until` passed isn't. */
@@ -89,6 +97,8 @@ export interface Bot {
   sideUnavailable: string | null
   /** The bot can see and operate the computer's desktop. */
   computer: boolean
+  /** The bot has a browser of its own on its computer (the built-in `browser` tools). */
+  browser: boolean
   /** The bot can create bots (which can too) and change any bot's setup (the built-in `manage` tools); null from an older host. */
   manageTeam: boolean | null
   /** Other computers in the user's networks list this bot and may message it; null from an older host. */
@@ -174,6 +184,7 @@ export interface Bot {
   /** The agent's own messaging between sessions of the computer, allowed in Limits (off by default); null for an agent
    * with none Codync can close, or a host before it (docs/features/bot-collaboration.md#the-agents-own-session-messaging). */
   agentMessaging: boolean | null
+  harnessMcp: boolean | null
   /** The bot's limits (a group's on its room turns), each off by default, by key (`shared/limits.ts`); null from a host
    * before them. */
   limits: Record<string, Limit> | null
@@ -225,6 +236,8 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     id: raw.id,
     kind: raw.kind ?? 'agent',
     members: raw.members ?? [],
+    remoteMembers: normalizeRemoteMembers(raw.remoteMembers),
+    ownedBy: normalizeOwner(raw.ownedBy),
     conversation: raw.conversation ? { topic: raw.conversation.topic, sides: raw.conversation.sides, peer: raw.conversation.peer ?? null, level: raw.conversation.level ?? null, threads: raw.conversation.threads ?? [] } : null,
     name: raw.name ?? 'Bot',
     description: raw.description ?? '',
@@ -249,6 +262,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     threadFastMode: raw.threadFastMode ?? null,
     threadCompaction: raw.threadCompaction ?? null,
     runningMode: raw.runningMode ?? null,
+    modeWaits: modeWaitsOf(raw.modeWaits),
     agentStep: raw.agentStep ?? null,
     agentCommands: raw.agentCommands ?? [],
     sideUnavailable: raw.sideUnavailable ?? null,
@@ -266,6 +280,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     connectors: raw.connectors ?? [],
     skills: raw.skills ?? [],
     computer: raw.computer ?? false,
+    browser: raw.browser ?? false,
     manageTeam: raw.manageTeam ?? null,
     offeredToNetwork: raw.offeredToNetwork ?? null,
     reachableByAssistants: raw.reachableByAssistants ?? null,
@@ -310,6 +325,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     pauseNearLimit: raw.pauseNearLimit ?? null,
     pauseNearLimitPercent: raw.pauseNearLimitPercent ?? null,
     agentMessaging: raw.agentMessaging ?? null,
+    harnessMcp: raw.harnessMcp ?? null,
     limits: normalizeLimits(raw.limits),
     gitRepo: raw.gitRepo ?? false,
     projects: raw.projects ?? [],
@@ -344,7 +360,7 @@ export interface Fallback {
   modelOptions: Record<string, string>
 }
 
-/** Why an agent can't answer: usageLimit · outOfCredits · rateLimited · overloaded · signedOut · providerAuth · notStarting · modelMissing · modeMissing */
+/** Why an agent can't answer: usageLimit · outOfCredits · rateLimited · overloaded · signedOut · providerAuth · notStarting · modelMissing · optionRefused · modeMissing */
 export type FallbackReason = string
 
 /** One of an agent's own `/` commands (ACP `available_commands_update`). */
@@ -827,6 +843,11 @@ export interface EntryData {
   final?: boolean
   /** user: queued | sent | cancelled | failed · tool: pending | in_progress | completed | failed · permission: pending | answered | cancelled | expired */
   status?: string
+  /** user, agent: the computer that has the group and has yet to get this message; `failed` with `error` once it refused
+   * it (`isUndelivered`). */
+  waitsFor?: string
+  /** user, in a group: the other computer it was written on. */
+  fromComputer?: string
   /** user: taken back from the queue before it went out (`unqueue`); no view reads it (`isShown`). */
   removed?: boolean
   /** A queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait. */
@@ -891,7 +912,7 @@ export interface EntryData {
   /** permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again to the next one: its new card is below. */
   askedAgain?: boolean
   /** permission: the kind of Codync's own action an approval card asks about (`remoteGrant`: another computer's bot
-   * asks to use this one); absent for an agent's request, and from a host that doesn't say. */
+   * asks to use this one; `groupJoin`: another computer's group asks for a bot here); absent for an agent's request, and from a host that doesn't say. */
   actionKind?: string
   command?: string
   detail?: string
@@ -934,6 +955,8 @@ export interface EntryData {
   task?: string | null
   /** notice: what was said on a realtime call, oldest first. */
   transcript?: CallLine[]
+  /** notice in a manager's chat (`Created bot …`): the new bot, whose chat it opens (host 2.66.2+). */
+  createdBotId?: string
   /** notice in a bot's chat: the plan thread it opens (`Planning · …`, `Working from plan · …`). */
   planThread?: { id: string; title: string }
   /** user: the first message of a plan thread opened from the chat carries the chat's last messages, as plain text. */
@@ -1118,6 +1141,7 @@ export interface Backend {
   loginKeys?: string[]
   /** True when the host lists this agent's MCP servers per login (`agentMcp`). Absent on older hosts. */
   agentMcp?: boolean
+  agentMcpOffHint?: string
 }
 
 /** One more login to an agent, beside the one the computer already has: the agent's own sign-in in a folder of the profile's (`account`), or named environment variables (`apiKey`). */
@@ -1149,6 +1173,73 @@ export interface ScreenDisplay {
   height: number
   main: boolean
 }
+
+/** The browser bots of a computer get (`hello.browser`, then the `browser` event): whether it can have one there, and how
+ * its download goes, once for all of them. */
+export interface BrowserState {
+  preferences?: { idleMinutes: 10 | 30; mutedBots: string[] }
+  shareAddress?: boolean
+  supported: boolean
+  /** `text`: why it failed, in the computer's words (English, a phrase of the catalogs). */
+  setup: { state: 'missing' | 'downloading' | 'ready' | 'failed'; percent?: number; text?: string }
+  /** The conversations whose browser is open. Absent from hosts that offer no live view. */
+  open?: OpenBrowser[]
+}
+
+/** Who has a bot's browser: the bot, the user in this conversation, or the user in another one of the bot. */
+export type BrowserControl = 'bot' | 'user' | 'elsewhere'
+
+/** One conversation's tabs in its bot's browser. */
+export interface OpenBrowser {
+  ownerId?: string
+  instance?: string
+  /** The chat or thread. */
+  botId: string
+  /** The site in front; null on a blank page. */
+  site: string | null
+  control: BrowserControl
+  /** The bot asked the user to do something there. */
+  asks: boolean
+}
+
+export type BrowserDetails = { open: false } | {
+  open: true
+  instance: string
+  ownerId: string
+  botId: string
+  control: BrowserControl
+  asks: boolean
+  inactiveSeconds: number
+  tabs: { id: string; site: string | null }[]
+}
+
+/** What `browserFrame` answers: the tab in front, with a picture when it isn't the one asked from. */
+export type BrowserFrame =
+  | { open: false }
+  | {
+      open: true
+      number: number
+      instance?: string
+      control: BrowserControl
+      url: string | null
+      dialog: BrowserDialog | null
+      picture?: BrowserPicture
+    }
+
+/** A question the page asks (`alert`, `confirm`, `prompt`…). */
+export interface BrowserDialog { kind: string; text: string }
+
+export interface BrowserPicture { jpeg: string; width: number; height: number }
+
+/** What the user does in the browser (`browserInput`); places are parts of the picture, from 0 to 1. */
+export type BrowserInput =
+  | { type: 'pointer'; phase: 'down' | 'move' | 'drag' | 'up'; x: number; y: number; button?: 'left' | 'middle' | 'right'; count?: number }
+  | { type: 'scroll'; x: number; y: number; dx: number; dy: number }
+  | { type: 'text'; text: string }
+  | { type: 'key'; key: string; shift?: boolean }
+  | { type: 'selectAll' | 'back' | 'forward' | 'reload' }
+  | { type: 'go'; url: string }
+  | { type: 'dialog'; accept: boolean; text?: string }
 
 /** Whether bots can use a computer, or people view its screen, and why not. */
 export interface ScreenCapability {
@@ -1229,6 +1320,8 @@ export interface Hello {
   cloud?: string | null
   /** Product analytics on this computer: on unless its owner turned it off. */
   analytics?: boolean
+  /** The browser a bot can get (`Bot.browser`). Absent from older hosts, which have none. */
+  browser?: BrowserState
   /** A bot with a new message moves to the top of the roster (`setAutoOrder`). Absent from older hosts. */
   autoOrder?: boolean
   /** The Threads lists show bot-started threads' status marks (`setBotThreadStatus`, off by default). Absent from
@@ -1293,6 +1386,8 @@ export interface Hello {
    *  `fastMode` and `compaction`), and Thread settings have their own (`threadMode`, `threadFastMode`,
    *  `threadCompaction`). */
   threadOptions?: boolean
+  /** A group there takes bots of the user's other computers (`groupBots`). */
+  groupsAcross?: boolean
 }
 
 export interface PairingInfo {
@@ -1449,6 +1544,7 @@ export interface BotDraft {
   connectors?: string[]
   skills?: string[]
   computer?: boolean
+  browser?: boolean
   manageTeam?: boolean
   offeredToNetwork?: boolean
   reachableByAssistants?: boolean
@@ -1481,6 +1577,7 @@ export interface BotDraft {
   pauseNearLimitPercent?: number
   /** Left out where the bot has no such switch. */
   agentMessaging?: boolean
+  harnessMcp?: boolean
   /** Only the limits changed here: the host merges them into the saved ones, so another device's change to another
    * limit stays. */
   limits?: Record<string, Limit>
@@ -1520,6 +1617,7 @@ export function draftOf(bot: Bot): BotDraft {
     connectors: bot.connectors,
     skills: bot.skills,
     computer: bot.computer,
+    browser: bot.browser,
     manageTeam: bot.manageTeam ?? undefined,
     offeredToNetwork: bot.offeredToNetwork ?? undefined,
     reachableByAssistants: bot.reachableByAssistants ?? undefined,
@@ -1533,6 +1631,7 @@ export function draftOf(bot: Bot): BotDraft {
     pauseNearLimit: bot.pauseNearLimit ?? undefined,
     pauseNearLimitPercent: bot.pauseNearLimitPercent ?? undefined,
     agentMessaging: bot.agentMessaging ?? undefined,
+    harnessMcp: bot.harnessMcp ?? undefined,
     ...(bot.worktreeMode === null
       ? { threadWorktrees: bot.threadWorktrees ?? undefined }
       : { projects: bot.projects, worktreeMode: bot.worktreeMode }),
@@ -1546,6 +1645,8 @@ export interface GroupDraft {
   name: string
   description: string
   members: string[]
+  /** The bots of other computers, by address; left out where the computer takes none (`hello.groupsAcross`). */
+  remoteMembers?: { id: string }[]
   pinned?: boolean
   /** Only the limits changed here (`Bot.limits`). */
   limits?: Record<string, Limit>

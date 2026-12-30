@@ -157,6 +157,9 @@ pub enum ConfirmAct {
         base: Option<String>,
     },
     DeleteRoutine(String, String),
+    /// What this bot keeps in its browser.
+    StopBrowser(serde_json::Value),
+    DeleteBrowserData(String),
     RotateRoutineKey(String, String),
     RemoveConnector(String),
     RemoveSkill(String),
@@ -315,11 +318,13 @@ pub enum Field {
     Notify,
     NotifyLevel,
     Computer,
+    Browser,
     Team,
     Network,
     Assistants,
     Color,
     Shape,
+    HarnessMcp,
     Connectors,
     Skills,
 }
@@ -332,7 +337,7 @@ pub enum Scope {
     Threads,
 }
 
-pub const FIELDS: [Field; 57] = [
+pub const FIELDS: [Field; 59] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -388,11 +393,13 @@ pub const FIELDS: [Field; 57] = [
     Field::Notify,
     Field::NotifyLevel,
     Field::Computer,
+    Field::Browser,
     Field::Team,
     Field::Network,
     Field::Assistants,
     Field::Color,
     Field::Shape,
+    Field::HarnessMcp,
     Field::Connectors,
     Field::Skills,
 ];
@@ -451,6 +458,7 @@ pub struct Form {
     pub pause_near_limit: Option<super::Brake>,
     /// `agentMessaging`; `None` where the bot has no such switch.
     pub agent_messaging: Option<bool>,
+    pub harness_mcp: Option<bool>,
     /// Its limits, those the host has.
     pub limits: BTreeMap<LimitKey, crate::store::Limit>,
     /// Its projects, the first its default; `None`: the host has no projects.
@@ -467,6 +475,7 @@ pub struct Form {
     pub notify: bool,
     pub notification_level: Option<crate::store::NotificationLevel>,
     pub computer: bool,
+    pub browser: bool,
     /// `None`: the host has no Manage the team.
     pub manage_team: Option<bool>,
     /// `None`: the host has no per-bot network switches.
@@ -630,6 +639,10 @@ pub enum Overlay {
     Network(Box<NetworkSheet>),
     Mcp(Box<super::super::manage::McpSheet>),
     WhatsNew(WhatsNew),
+    Browsers {
+        row: usize,
+        details: Option<(String, serde_json::Value)>,
+    },
     Workflows(Box<WorkflowSheet>),
     Kofi(KofiSheet),
 }

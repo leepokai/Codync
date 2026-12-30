@@ -168,10 +168,8 @@ fn bot(hub: &Hub, cfg: &BotConfig) -> String {
     if cfg.is_group() {
         lines.push("A group chat. A message that names nobody is answered by one member, the one who spoke last; one that names \
                     several, or everyone, by all of those, with the last one summing up. Its members:".into());
-        for id in &cfg.members {
-            if let Ok(Some(m)) = hub.store.bot(id) {
-                lines.push(format!("- {}: {}", m.config.name, m.config.description.trim()));
-            }
+        for m in crate::chat::group::members(hub, cfg) {
+            lines.push(format!("- {}: {}", m.name, m.description.trim()));
         }
         return lines.join("\n");
     }
@@ -202,6 +200,7 @@ fn bot(hub: &Hub, cfg: &BotConfig) -> String {
         lines.push(format!("Skills: {}", cfg.skills.join(", ")));
     }
     lines.push(format!("Computer use: {}", if cfg.computer { "on" } else { "off" }));
+    lines.push(format!("Its own browser: {}", if cfg.browser { "on" } else { "off" }));
     let routines = hub.routines.list(&cfg.id);
     for r in routines["routines"].as_array().into_iter().flatten() {
         let when: Vec<&str> =
@@ -337,6 +336,8 @@ pub(crate) mod tests {
             kind: BotKind::Agent,
             members: vec![],
             conversation: None,
+            owned_by: None,
+            remote_members: vec![],
             name: name.into(),
             description: "Keeps the shop's site running".into(),
             avatar_color: "blue".into(),
@@ -372,8 +373,10 @@ pub(crate) mod tests {
             connectors: vec!["github".into()],
             skills: vec![],
             computer: false,
+            browser: false,
             manage_team: false,
             agent_messaging: false,
+            harness_mcp: true,
             offered_to_network: true,
             reachable_by_assistants: true,
             created_by: None,

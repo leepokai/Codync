@@ -4,9 +4,10 @@
 //   node tools/after-code-change/plan.mjs [--base origin/dev] [--tier light|standard|full] [--at-least <tier>] [--dir <worktree>]
 //   --commit <sha> replays a past commit: its own diff, and the history before it.
 import { execFileSync } from 'node:child_process'
-import { readdirSync, readFileSync, realpathSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readFlow } from '../maestro-flows.mjs'
 
 export const TIERS = ['light', 'standard', 'full']
 // How many subagents the reviewer may start, at most.
@@ -34,6 +35,7 @@ export const RULES = [
   // Programs of their own: no app to walk, but a large change still counts as standard.
   { area: 'tools', test: /^tools\// },
   { area: 'workers', test: /^(relay|private-relay|discord)\// },
+  { area: 'marketing', test: /^marketing\// },
   // Lint settings: the lint run is their check.
   { area: 'lint', test: /((eslint|stylelint)\.config\.[cm]?js|\.swiftlint\.yml|detekt[^/]*\.yml|clippy\.toml)$/, inert: true },
   // The full tier: packaging, the desktop main process, platform code and the wire every client speaks.
@@ -111,6 +113,11 @@ const matches = (name, changed) => {
 
 const SPEC = /^apps\/desktop\/e2e\/([^/]+\.spec\.ts)$/
 const FLOW = /^apps\/maestro\/([^/]+\.ya?ml)$/
+export const ANDROID_TESTS = 'apps/android/app/src/androidTest'
+const INSTRUMENTED = /^apps\/android\/app\/src\/androidTest\/(?:.+\/)?([^/]+Test)\.kt$/
+// What the Android app is built from or talks to: its own code, the flows, the texts and pictures it shares with the
+// iPhone, and the host.
+const REACHES_ANDROID = /^(apps\/(android|maestro|shared)\/|apps\/ios\/.*\/(Languages|Announcements|ArtifactPage)\/|host\/)/
 // Commits larger than this say little about which test goes with which file.
 export const HISTORY_FILES = 30
 
@@ -210,6 +217,19 @@ const pickTags = (runtime, tier, flows, history) => {
   return [...tags].filter((t) => known.has(t)).sort()
 }
 
+/**
+ * The cloud run that walks Android for a change made on a Mac (docs/guides/test-stack/android-in-the-cloud.md), as the
+ * command that starts it: the flows, instrumented tests and Gradle checks its Android side picks. '' when it reaches none.
+ */
+const androidRun = (runtime, tier, flows, classes, history) => {
+  const reaching = runtime.filter((k) => REACHES_ANDROID.test(k.path) && k.area !== 'unit-tests' && k.area !== 'tui')
+  const own = runtime.filter((k) => k.path.startsWith('apps/android/'))
+  const tags = reaching.length ? pickTags(reaching, tier, flows.filter((f) => !f.notInCI), history) : []
+  const tests = classes.filter((name) => own.some((k) => k.path.match(INSTRUMENTED)?.[1] === name || matches(name, featureWords(k.path)) || coChanged(history, k.path, INSTRUMENTED).includes(name)))
+  const options = [tags.length && `--tags ${tags.join(',')}`, tests.length && `--instrumented ${tests.join(',')}`, own.length && '--gradle all'].filter(Boolean)
+  return options.length ? `node tools/android-cloud.mjs ${options.join(' ')}` : ''
+}
+
 /** The phone a computer on `os` (a `process.platform`) walks: the iPhone simulator only on a Mac. */
 export const localPhone = (os) => (os === 'darwin' ? 'ios' : 'android')
 
@@ -218,10 +238,11 @@ export const localDesktop = (os) => ({ darwin: 'macos', win32: 'windows' })[os] 
 
 /**
  * The plan for a set of changed files. `files`: [{path, lines, versionOnly}]; `specs`: Playwright spec names
- * (`foo.spec.ts`); `flows`: Maestro flows [{name, tags}]; `history`: the file lists of earlier small commits.
+ * (`foo.spec.ts`); `flows`: Maestro flows [{name, tags, notInCI}]; `classes`: Android's instrumented tests;
+ * `history`: the file lists of earlier small commits.
  * Pure, so tests feed it canned input.
  */
-export const plan = ({ files, specs, flows, history = [], force, atLeast, os = process.platform }) => {
+export const plan = ({ files, specs, flows, classes = [], history = [], force, atLeast, os = process.platform }) => {
   const changed = files.filter((f) => !f.versionOnly)
   const kinds = changed.map((f) => ({ ...f, ...classify(f.path) }))
   const runtime = kinds.filter((k) => !k.inert)
@@ -246,12 +267,13 @@ export const plan = ({ files, specs, flows, history = [], force, atLeast, os = p
       platforms,
       // The phone and desktop this computer walks (docs/guides/test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os): a Mac the
       // iPhone simulator and the macOS app, Linux and Windows the Android emulator and their own app. CI covers the
-      // other phone: Android on every pull request, the iPhone on the release pull request into main.
+      // other phone: Android in the run `android` starts and on every pull request, the iPhone on the release's.
       phone: localPhone(os),
       desktop: localDesktop(os),
       wholeSuite: desktop.whole,
       specs: desktop.specs,
       maestro: pickTags(runtime, tier, flows, history),
+      android: localPhone(os) === 'ios' ? androidRun(runtime, tier, flows, classes, history) : '',
       unmapped: desktop.unmapped,
     },
   }
@@ -323,17 +345,19 @@ export const history = (dir, ref, count = 2000) =>
     .map((c) => c.split('\n').filter(Boolean))
     .filter((files) => files.length && files.length <= HISTORY_FILES)
 
-const flowTags = (file) => {
-  const text = readFileSync(file, 'utf8')
-  const block = text.match(/^tags:\s*\n((?:\s+-\s+.*\n?)+)/m)
-  return block ? block[1].split('\n').map((l) => l.replace(/^\s*-\s*/, '').trim()).filter(Boolean) : []
+/** The classes of Android's instrumented tests in the checkout at `dir`. */
+export const instrumentedTests = (dir) => {
+  const folder = join(dir, ANDROID_TESTS)
+  return existsSync(folder) ? readdirSync(folder, { recursive: true }).filter((f) => f.endsWith('Test.kt')).map((f) => basename(f, '.kt')) : []
 }
 
 export const inventory = (dir) => ({
   specs: readdirSync(join(dir, 'apps/desktop/e2e')).filter((f) => f.endsWith('.spec.ts')),
   flows: readdirSync(join(dir, 'apps/maestro'))
     .filter((f) => /\.ya?ml$/.test(f))
-    .map((name) => ({ name, tags: flowTags(join(dir, 'apps/maestro', name)) })),
+    .map((name) => ({ name, ...readFlow(readFileSync(join(dir, 'apps/maestro', name), 'utf8')) })),
+  // `Live*` need a host a person sets up.
+  classes: instrumentedTests(dir).filter((name) => !name.startsWith('Live')),
 })
 
 const FLAGS = ['base', 'tier', 'at-least', 'dir', 'commit']

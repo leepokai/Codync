@@ -9,6 +9,18 @@ tools/play-submit.py reads the released version's section; a version without one
 as they are, else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.66.1
+### zh-Hant
+- 打開配對連結，或用相機 App 掃描電腦的配對碼時，現在會先詢問再配對。
+- 輸入框上方的工作膠囊現在顯示目前這一輪花的時間，不再是整個任務的時間。
+- Bot 在你的其他電腦上搜尋，結果太多時會先給出一部分並註明還有更多；複製檔案蓋過舊檔時，會保留原本的執行權限。兩者都要先更新那台電腦上的 Codync。
+- 其他小修正與穩定性改善。
+### en-US
+- Opening a pairing link or scanning a computer's code with the camera app now asks before pairing.
+- The work capsule over the message box now times what is running now, not the whole task.
+- When a bot searches another of your computers and finds too much, it gets the first results and is told there are more. Copying over a file there keeps it runnable. Update Codync on that computer first.
+- Other small fixes and stability improvements.
+
 ## 2.66.0
 ### zh-Hant
 - Mac 和 Windows 電腦重新開機後，要先打開電腦上的 Codync，手機才連得到；也可以在它的「設定」打開「登入時開啟」。

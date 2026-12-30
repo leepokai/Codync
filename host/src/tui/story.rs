@@ -112,7 +112,7 @@ macro_rules! sheets {
 sheets! {
     Goto Help LeadAgent Confirm NewBot Folder Form ProjectFiles Group Usage UsageChooser Pair Memory Thread Plan TaskWords CutIn
     AllWork DevServers Details Routine Computer Library Gear Market Agent Fields KeyImport Skill Connector Analytics
-    Network Mcp WhatsNew Workflows Kofi
+    Network Mcp WhatsNew Browsers Workflows Kofi
 }
 
 /// Dev servers in every state: the story's bots keep none running.
@@ -225,6 +225,11 @@ fn screens() -> Vec<Screen> {
             with: json!({"agentStep": {"step": 1, "backend": "codex", "headRest": {"until": 1_781_700_000_000_i64,
                 "reason": "limit"}}, "resting": [{"backend": "claude", "until": 1_781_700_000_000_i64, "reason": "limit"}]}),
             ..page("a bot on its fallback", "quill", "")
+        },
+        Screen {
+            with: json!({"status": "working", "mode": "auto", "runningMode": "bypassPermissions",
+                "modeWaits": {"name": "Bypass Permissions", "next": "auto"}}),
+            ..page("a mode that waits for the next turn", "quill", "")
         },
         Screen { open: |app| app.on_msg(Msg::Online(false)), ..page("the computer away", "scout", "") },
         Screen { open: |app| app.bots.clear(), ..page("no bots yet", "scout", "") },
@@ -411,6 +416,7 @@ fn screens() -> Vec<Screen> {
             open: |app| app.overlays.push(Overlay::Kofi(KofiSheet::third())),
             ..on("Kofi", "the invitation", "scout", "")
         },
+        on("Browsers", "browser sessions", "scout", "Z"),
         on("Workflows", "the workflows", "scout", "f"),
         on("Workflows", "a workflow", "scout", "f↵"),
         on("Workflows", "a workflow as lines", "scout", "f↵m"),

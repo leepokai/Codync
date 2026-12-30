@@ -14,9 +14,11 @@ import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ScrollPage } from '../../components/PageFrame'
 import { cacheSwitches } from '../../lib/compaction-options'
+import { browserNote } from '../../lib/browser-state'
 import { computerUseImpossible, computerUseNote } from '../../lib/screen-capability'
 import { useStore } from '../../store/context'
 import { useAgentModels } from './agent-models'
+import { BrowserLine } from './BrowserLine'
 import { ModelPicker } from './ModelPicker'
 import { useModeMenu } from './mode-menu'
 import { loginSeats } from './seats'
@@ -92,7 +94,7 @@ function CreatedBy({ bot, creator }: { bot: Bot; creator: string }) {
 }
 
 /** Bot settings, in sections in the Settings style (`CardSection`): how the bot is set up, what it is told and what
- * runs it first. In the `inspector` the Computer tab holds the Use the computer switch. */
+ * runs it first. In the `inspector` the Computer tab holds the Use the computer and Browser switches. */
 function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }: {
   draft: BotDraft
   onChange: (update: (d: BotDraft) => BotDraft) => void
@@ -303,6 +305,16 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
               onChange={(on) => set('computer', on)}
             />
           ) : null}
+          {store.browser && !inspector ? (
+            <SwitchRow
+              title="Browser"
+              detail={browserNote(store.browser, tr)}
+              on={draft.browser ?? false}
+              disabled={!draft.browser && !store.browser.supported}
+              onChange={(on) => set('browser', on)}
+            />
+          ) : null}
+          {store.browser && saved?.browser && !inspector ? <BrowserLine bot={saved} browser={store.browser} /> : null}
           {/* Only from a host that has it (its bots say). */}
           {[...store.bots.values()].some((b) => b.manageTeam !== null) ? (
             <SwitchRow
@@ -327,6 +339,14 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
               detail="ChatGPT or Claude in your Codync account can see and message this bot."
               on={draft.reachableByAssistants}
               onChange={(on) => set('reachableByAssistants', on)}
+            />
+          ) : null}
+          {draft.harnessMcp !== undefined ? (
+            <SwitchRow
+              title="Use the agent's MCP servers"
+              detail={(!draft.harnessMcp && backend?.agentMcpOffHint) || "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available."}
+              on={draft.harnessMcp}
+              onChange={(on) => set('harnessMcp', on)}
             />
           ) : null}
         </CardSection>

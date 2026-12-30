@@ -18,9 +18,11 @@ pub enum Kind {
     RunWorkflow,
     /// Another computer's bot asked for a grant here (`remote_work::requests`).
     RemoteGrant,
+    /// Another of the user's computers asked to have a bot of this one in its group (`chat::group::across`).
+    GroupJoin,
 }
 
-const ALL: [Kind; 7] = [
+const ALL: [Kind; 8] = [
     Kind::DevServer,
     Kind::CreateBot,
     Kind::UpdateBot,
@@ -28,6 +30,7 @@ const ALL: [Kind; 7] = [
     Kind::CreateWorkflow,
     Kind::RunWorkflow,
     Kind::RemoteGrant,
+    Kind::GroupJoin,
 ];
 
 impl Kind {
@@ -40,11 +43,18 @@ impl Kind {
             Self::CreateWorkflow => "createWorkflow",
             Self::RunWorkflow => "runWorkflow",
             Self::RemoteGrant => "remoteGrant",
+            Self::GroupJoin => "groupJoin",
         }
     }
 
     pub fn parse(text: &str) -> Option<Self> {
         ALL.into_iter().find(|kind| kind.as_str() == text)
+    }
+
+    /// Whether another computer asks for it. No turn here does, so none ending takes it back, and nobody here waits on
+    /// what it did.
+    pub fn is_elsewheres(self) -> bool {
+        matches!(self, Self::RemoteGrant | Self::GroupJoin)
     }
 
     /// The tool a bot asks for it with, its server first, and the symbol of what it acts on. A request from another
@@ -57,8 +67,14 @@ impl Kind {
             Self::SaveWorkflow | Self::CreateWorkflow => ("workflows", "save_workflow", ToolIcon::Workflow),
             Self::RunWorkflow => ("workflows", "run_workflow", ToolIcon::Workflow),
             Self::RemoteGrant => ("remote", "remote_grant", ToolIcon::Computer),
+            Self::GroupJoin => ("chat", "group_join", ToolIcon::Bot),
         }
     }
+}
+
+/// Whether `kind`, a row's, is something another computer asks for ([`Kind::is_elsewheres`]).
+pub fn is_request(kind: &str) -> bool {
+    Kind::parse(kind).is_some_and(Kind::is_elsewheres)
 }
 
 /// Waits, at host start, for what `kind` reads to be loaded: an approved start mustn't miss a server the last host
@@ -79,6 +95,7 @@ pub(super) async fn run(hub: &Arc<Hub>, kind: Kind, payload: &Value, carded: boo
             crate::workflows::execute_action(hub, kind, payload)
         }
         Kind::RemoteGrant => crate::remote_work::requests::execute(hub, payload),
+        Kind::GroupJoin => crate::chat::group::across::join(hub, payload),
     }
 }
 
@@ -92,6 +109,8 @@ pub(super) async fn check(hub: &Arc<Hub>, kind: Kind, payload: &Value) -> Option
         Kind::RunWorkflow => Some(crate::workflows::execute_action(hub, kind, payload)),
         // Setting a grant again sets the same grant.
         Kind::RemoteGrant => Some(crate::remote_work::requests::execute(hub, payload)),
+        // A bot that is in it already stays in it.
+        Kind::GroupJoin => Some(crate::chat::group::across::join(hub, payload)),
         Kind::UpdateBot | Kind::SaveWorkflow | Kind::CreateWorkflow => None,
     }
 }

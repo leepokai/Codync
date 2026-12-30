@@ -139,7 +139,7 @@ pub(super) fn capsule(out: &mut Built, app: &App, owner: &str, e: &Entry, width:
     let page = e.conversation().and_then(|id| app.bots.get(id));
     let words = link["words"].as_str().filter(|_| page.is_none());
     let shown = app.opened.contains(&e.id);
-    let waiting = link["state"] == "waiting" && page.is_some_and(|page| page.waiting > 0);
+    let waiting = (link["state"] == "waiting" || link["work"] == true) && page.is_some_and(|page| page.waiting > 0);
     let failed = link["state"] == "failed";
     let t = theme();
     gap(out);
@@ -188,10 +188,13 @@ pub(super) fn capsule(out: &mut Built, app: &App, owner: &str, e: &Entry, width:
     line.extend(level.map(|level| Span::styled(level, t.secondary)));
     if let Some(chevron) = chevron {
         line.push(Span::styled(chevron, t.dim));
-        let wide = u(line.iter().map(|s| w(&s.content)).sum());
-        out.buttons.push((from, u(w(mark)), wide, Click::Capsule(e.id.clone())));
     }
-    line.insert(0, Span::styled(mark, tone));
+    let wide = line.iter().map(|s| w(&s.content)).sum::<usize>();
+    let inset = width.saturating_sub(w(mark) + wide) / 2;
+    if chevron.is_some() {
+        out.buttons.push((from, u(inset + w(mark)), u(wide), Click::Capsule(e.id.clone())));
+    }
+    line.insert(0, Span::styled(format!("{}{mark}", " ".repeat(inset)), tone));
     out.lines.push(Line::from(line));
     if let Some(words) = words.filter(|_| shown) {
         gap(out);
@@ -211,19 +214,29 @@ fn fold_line(out: &mut Built, label: &str, open: bool, click: Click, width: usiz
     let t = theme();
     let label = truncate(label, width.saturating_sub(5));
     let wide = u(w(&label) + 2);
-    out.buttons.push((out.lines.len(), 3, wide, click));
+    let inset = match click {
+        Click::Fold { what: Unfolded::Talks, .. } => width.saturating_sub(usize::from(wide)) / 2,
+        _ => 3,
+    };
+    out.buttons.push((out.lines.len(), u(inset), wide, click));
     let chevron = if open { " ▾" } else { " ›" };
-    out.lines.push(Line::from(vec![Span::raw("   "), Span::styled(label, t.secondary), Span::styled(chevron, t.dim)]));
+    out.lines.push(Line::from(vec![
+        Span::raw(" ".repeat(inset)),
+        Span::styled(label, t.secondary),
+        Span::styled(chevron, t.dim),
+    ]));
 }
 
-/// Talks in a row that are over and brought nothing here: "3 more talks ›". Open, their capsules come after it.
-pub(super) fn more_talks(out: &mut Built, talks: Talks<'_>, width: usize) {
+/// Rounds in a row that are over and brought nothing here: "3 more rounds ›". Open, their capsules come after it.
+pub(super) fn more_rounds(out: &mut Built, talks: Talks<'_>, width: usize) {
     gap(out);
     let from = out.lines.len();
     let Talks { count, open, .. } = talks;
-    let label = match count {
-        1 => tr("1 more talk").into_owned(),
-        _ => fill(&tr("{count} more talks"), &[("count", &count.to_string())]),
+    let label = match (open, count) {
+        (false, 1) => tr("1 more round").into_owned(),
+        (true, 1) => tr("Collapse 1 round").into_owned(),
+        (false, _) => fill(&tr("{count} more rounds"), &[("count", &count.to_string())]),
+        (true, _) => fill(&tr("Collapse {count} rounds"), &[("count", &count.to_string())]),
     };
     let click = Click::Fold { id: talks.id(), what: Unfolded::Talks, count };
     fold_line(out, &label, open, click, width);
@@ -355,7 +368,15 @@ mod tests {
         let mut out = Built::default();
         capsule(&mut out, app, "a", e, width);
         assert_eq!(out.messages, [("n".to_owned(), 0, out.lines.len())], "it can be picked");
-        text(&out.lines)
+        let mut rows = text(&out.lines);
+        let left = rows[0].len() - rows[0].trim_start().len();
+        let right = width.saturating_sub(w(&rows[0]));
+        assert!(left.abs_diff(right) <= 1, "centered in {width} columns: {rows:?}");
+        if let Some((_, start, hit_width, _)) = out.buttons.first() {
+            assert_eq!(usize::from(*start + *hit_width), w(&rows[0]), "click reaches the chevron");
+        }
+        rows[0] = rows[0].trim_start().to_owned();
+        rows
     }
 
     /// Egan's conversation with Owen, `c`, on this computer, with `waiting` cards for the user.
@@ -369,14 +390,14 @@ mod tests {
         let mut app = app_with_bots();
         with_conversation(&mut app, 0);
         let drawn = |more: Value| drawn(&app, &link_entry(&more), 80);
-        assert_eq!(drawn(json!({"state": "waiting"})), [" · O Owen · Waiting ›"]);
+        assert_eq!(drawn(json!({"state": "waiting"})), ["· O Owen · Waiting ›"]);
         let release = |state: &str| json!({"state": state, "topic": "Friday's release", "level": "ask"});
-        assert_eq!(drawn(release("answered")), [" · O Owen · Friday's release · Answered  Ask ›"]);
-        assert_eq!(drawn(release("passed")), [" · O Owen · Friday's release · Nothing to add  Ask ›"]);
-        assert_eq!(drawn(release("failed")), [" × O Owen · Friday's release · Failed  Ask ›"]);
-        assert_eq!(drawn(json!({"state": "stopped", "level": "allow"})), [" · O Owen · Stopped ›"], "never Allow");
+        assert_eq!(drawn(release("answered")), ["· O Owen · Friday's release · Answered  Ask ›"]);
+        assert_eq!(drawn(release("passed")), ["· O Owen · Friday's release · Nothing to add  Ask ›"]);
+        assert_eq!(drawn(release("failed")), ["× O Owen · Friday's release · Failed  Ask ›"]);
+        assert_eq!(drawn(json!({"state": "stopped", "level": "allow"})), ["· O Owen · Stopped ›"], "never Allow");
         let of_app = json!({"name": "Fix login", "bot": null, "state": "answered", "app": {"label": "Cursor"}});
-        assert_eq!(drawn(of_app), [" · Fix login · Cursor · Answered ›"]);
+        assert_eq!(drawn(of_app), ["· Fix login · Cursor · Answered ›"]);
     }
 
     #[test]
@@ -384,17 +405,19 @@ mod tests {
         let mut app = app_with_bots();
         with_conversation(&mut app, 0);
         let e = link_entry(&json!({"state": "answered", "topic": "Friday's release", "level": "ask"}));
-        assert_eq!(drawn(&app, &e, 35), [" · O Owen · Frid… · Answered  Ask ›"]);
-        assert_eq!(drawn(&app, &e, 30), [" · O Owen · Answered  Ask ›"], "too little of it left to say anything");
-        assert_eq!(drawn(&app, &e, 25), [" · O O… · Answered  Ask ›"]);
+        assert_eq!(drawn(&app, &e, 35), ["· O Owen · Frid… · Answered  Ask ›"]);
+        assert_eq!(drawn(&app, &e, 30), ["· O Owen · Answered  Ask ›"], "too little of it left to say anything");
+        assert_eq!(drawn(&app, &e, 25), ["· O O… · Answered  Ask ›"]);
     }
 
     #[test]
     fn a_capsule_waits_for_the_user_while_a_card_on_its_page_does() {
         let mut app = app_with_bots();
         with_conversation(&mut app, 1);
-        assert_eq!(drawn(&app, &link_entry(&json!({"state": "waiting"})), 80), [" ◆ O Owen · Waiting for you ›"]);
-        assert_eq!(drawn(&app, &link_entry(&json!({"state": "answered"})), 80), [" · O Owen · Answered ›"]);
+        let task = link_entry(&json!({"state": "done", "work": true}));
+        assert!(drawn(&app, &task, 80)[0].contains("Waiting for you"));
+        assert_eq!(drawn(&app, &link_entry(&json!({"state": "waiting"})), 80), ["◆ O Owen · Waiting for you ›"]);
+        assert_eq!(drawn(&app, &link_entry(&json!({"state": "answered"})), 80), ["· O Owen · Answered ›"]);
         assert!(app.roster().iter().all(|b| b.id != "c"), "a conversation isn't listed");
 
         app.show_chat("a", None);
@@ -410,9 +433,9 @@ mod tests {
         with_conversation(&mut app, 0);
         let drawn = |more: Value| drawn(&app, &link_entry(&more), 80);
         let own = json!({"name": "Fix login", "bot": "a", "state": "answered"});
-        assert_eq!(drawn(own), [" · Fix login · Answered ›"]);
-        assert_eq!(drawn(json!({"name": "Egan", "bot": "a", "state": "answered"})), [" · E Egan · Answered ›"]);
-        assert_eq!(drawn(json!({"name": "Fix login", "work": true, "state": "done"})), [" · Fix login · Done ›"]);
+        assert_eq!(drawn(own), ["· Fix login · Answered ›"]);
+        assert_eq!(drawn(json!({"name": "Egan", "bot": "a", "state": "answered"})), ["· E Egan · Answered ›"]);
+        assert_eq!(drawn(json!({"name": "Fix login", "work": true, "state": "done"})), ["· Fix login · Done ›"]);
     }
 
     #[test]
@@ -420,11 +443,11 @@ mod tests {
         let mut app = app_with_bots();
         let e =
             link_entry(&json!({"id": null, "bot": null, "name": "Export", "state": "failed", "words": "Out of disk."}));
-        assert_eq!(drawn(&app, &e, 80), [" × Export · Failed ▾"]);
+        assert_eq!(drawn(&app, &e, 80), ["× Export · Failed ▾"]);
         app.opened.insert("n".into());
-        assert_eq!(drawn(&app, &e, 80), [" × Export · Failed ▴", "", "   Out of disk."]);
+        assert_eq!(drawn(&app, &e, 80), ["× Export · Failed ▴", "", "   Out of disk."]);
         let gone = link_entry(&json!({"id": "gone", "state": "answered"}));
-        assert_eq!(drawn(&app, &gone, 80), [" · O Owen · Answered"], "nothing to open, and it says so");
+        assert_eq!(drawn(&app, &gone, 80), ["· O Owen · Answered"], "nothing to open, and it says so");
     }
 
     #[test]
@@ -436,9 +459,9 @@ mod tests {
             link_entry(&json!({"bot": null, "name": "x", "state": "waiting", "topic": "Friday", "with": all}))
         };
         let three = [one("b", "Owen", "answered"), one("x", "Fix login", "waiting"), one("y", "Docs", "failed")];
-        assert_eq!(drawn(&app, &with(&three), 80), [" · O Owen ✓  Fix login …  Docs × · Friday ›"]);
+        assert_eq!(drawn(&app, &with(&three), 80), ["· O Owen ✓  Fix login …  Docs × · Friday ›"]);
         let five = [&three[..], &[one("z", "Export", "passed"), one("w", "Web", "waiting")]].concat();
-        assert_eq!(drawn(&app, &with(&five), 80), [" · O Owen ✓  Fix login …  Docs × +2 · 3/5 · Friday ›"]);
+        assert_eq!(drawn(&app, &with(&five), 80), ["· O Owen ✓  Fix login …  Docs × +2 · 3/5 · Friday ›"]);
     }
 
     #[test]

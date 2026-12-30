@@ -335,6 +335,8 @@ pub enum Cause {
     Answers,
     /// These reports, on tasks handed out there, came back. It has them in hand: their tasks may have the next by now.
     Report(Vec<Report>),
+    /// A run this chat started has a result for its fork.
+    Workflow(String),
     /// The follow-up of this id, set there, came due.
     FollowUp(String),
     /// This message of the user's, on the page, answers a card it had put up there.
@@ -353,6 +355,7 @@ impl Cause {
             Self::Question => "question",
             Self::Answers => "answers",
             Self::Report(_) => "report",
+            Self::Workflow(_) => "workflow",
             Self::FollowUp(_) => "followUp",
             Self::Choice(_) => "choice",
             Self::Watchdog(_) => "watchdog",
@@ -371,7 +374,9 @@ impl Cause {
             Self::Watchdog(stuck) => Some(Looks::At(&stuck.turn)),
             Self::Answers => Some(Looks::On(GoesOn::Answers)),
             Self::Background => Some(Looks::On(GoesOn::Background)),
-            Self::User | Self::Question | Self::Report(_) | Self::FollowUp(_) | Self::Choice(_) => None,
+            Self::User | Self::Question | Self::Workflow(_) | Self::Report(_) | Self::FollowUp(_) | Self::Choice(_) => {
+                None
+            }
         }
     }
 
@@ -573,6 +578,15 @@ pub enum Back {
     /// A cloud assistant's or a session's mailbox here, and the address its reply is from.
     #[serde(rename_all = "camelCase")]
     Mailbox { asker: String, mailbox: String, signed: String },
+    /// A group another of the user's computers owns, whose row here is `row`: that computer asks how it stands
+    /// (`chat::group::across`). It is about the message there at `after`.
+    #[serde(rename_all = "camelCase")]
+    Group {
+        row: String,
+        // A turn saved before it was kept stands before all messages.
+        #[serde(default)]
+        after: i64,
+    },
 }
 
 impl Back {
@@ -585,7 +599,7 @@ impl Back {
     pub fn bot(&self) -> Option<&str> {
         match self {
             Self::Home { bot, .. } => Some(bot),
-            Self::Computer { .. } | Self::Mailbox { .. } => None,
+            Self::Computer { .. } | Self::Mailbox { .. } | Self::Group { .. } => None,
         }
     }
 
@@ -593,7 +607,7 @@ impl Back {
     pub fn home(&self) -> Option<&str> {
         match self {
             Self::Home { home, .. } => Some(home),
-            Self::Computer { .. } | Self::Mailbox { .. } => None,
+            Self::Computer { .. } | Self::Mailbox { .. } | Self::Group { .. } => None,
         }
     }
 }
@@ -1174,6 +1188,12 @@ mod tests {
 
     fn asked(id: &str, page: &str, round: i64, entry: &str) -> Question {
         Question { page: page.into(), round, entry: entry.into(), ..Question::for_test(id, "b") }
+    }
+
+    #[test]
+    fn a_groups_turn_saved_before_its_place_was_kept_is_still_read() {
+        let saved: Back = serde_json::from_value(json!({"to": "group", "row": "g"})).unwrap();
+        assert_eq!(saved, Back::Group { row: "g".into(), after: 0 });
     }
 
     #[test]

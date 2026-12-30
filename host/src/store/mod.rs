@@ -29,9 +29,9 @@ pub use entries::INTERRUPTED;
 pub use limits::{Limit, LimitKey, Limits, Scale};
 pub use model::{
     AVATAR_COLORS, AVATAR_SHAPES, BRAKE_PERCENTS, BRAKE_STEP, BotConfig, BotKind, BotRow, Conversation, DreamModelRule,
-    Entry, EntryKind, Fallback, GROUP_CHAT_PREFIX, Lane, MAX_THREADS, NotificationLevel, Peer, PeerRule, ProjectChoice,
-    THREAD_PREFIX, WorktreeMode, group_chat_member, is_group_chat_id, is_side_id, is_thread_side_id, message_text,
-    run_session_key,
+    Entry, EntryKind, Face, Fallback, GROUP_CHAT_PREFIX, GroupOwner, Invited, Lane, LastMessage, MAX_THREADS,
+    NotificationLevel, Peer, PeerRule, ProjectChoice, RemoteMember, THREAD_PREFIX, WorktreeMode, group_chat_member,
+    is_group_chat_id, is_side_id, is_thread_side_id, message_text, run_session_key,
 };
 pub use plans::Plan;
 pub use remote_activity::RemoteActivity;
@@ -138,6 +138,11 @@ impl Store {
 
     pub fn current_rev(&self) -> i64 {
         self.kv_get("rev").and_then(|v| v.parse().ok()).unwrap_or(0)
+    }
+
+    /// The next rev, for what the apps are told that is kept nowhere (`chat::group::across::reading`).
+    pub fn take_rev(&self) -> Result<i64> {
+        next_rev(&self.db.locked())
     }
 
     /// Saves a row stamped with the next rev, in one transaction: `value` gets the rev and returns what to save.

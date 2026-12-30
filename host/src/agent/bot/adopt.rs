@@ -114,6 +114,13 @@ impl Actor {
         }
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
         self.restore_turn(lane, kept, (prompt, turn), &marked);
+        if self.mode_is_set(None) {
+            // Nothing waits, also when the agent left the bot's mode by itself since: that stands until the next session.
+            self.publish_modes(&kept.session);
+        } else {
+            // A mode picked during the turn waited as the last host stopped: it still does, or the turn takes it now.
+            self.mode_changed().await;
+        }
         self.keep_cards(&kept.cards);
         // Its calls waiting on Codync's own actions still wait: their cards are this turn's.
         let pending = crate::actions::pending_of(&self.hub, &self.cfg.id);
@@ -211,7 +218,8 @@ impl Actor {
     /// (with what it runs in the background), when nothing tying it to this process is lost. Whether it did; if not,
     /// the agent is stopped as before, and why is logged and reported (`turn_kept` `failed`).
     pub(super) async fn leave_running(&mut self) -> bool {
-        if self.turn.is_some() && (self.stop_requested || self.cancel_deadline.is_some()) {
+        let stopped = (self.stop_requested || self.cancel_deadline.is_some()) && !self.stopped_for_mode;
+        if self.turn.is_some() && stopped {
             // What the user stopped (or a rewind did) ends with this host, whether its agent runs in a shim or not:
             // the next one doesn't resume it.
             self.set_inflight(false);
@@ -443,8 +451,8 @@ impl Actor {
         Some(handled)
     }
 
-    /// Keeps the actor row as things stand, so the next host takes the agent over however this one ends (decision 1
-    /// of docs/plans/host-handoff-state.md): written when it changed, then the shim is told the lines it records were
+    /// Keeps the actor row as things stand, so the next host takes the agent over however this one ends (why:
+    /// docs/plans/host-handoff-state.md): written when it changed, then the shim is told the lines it records were
     /// handled, never before. While something ties the agent to this host there is none. At the flush points, before
     /// and after a prompt or before a steer goes out, as a turn ends, and as a line or command changes its shape
     /// ([`Self::row_shape`]).

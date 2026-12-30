@@ -34,8 +34,8 @@ red from 90 %, like the menu bar). A bot can be messaged from the island, and �
 | Nothing running | Opened with no bot working | "Nothing running right now." and Message a bot |
 | Approval | A permission card is pending | The command and the card's options in the agent's own words (as on the card), deny left and allow once right (⌥N / ⌥Y from any app while it shows). When the request says more than the line shows (a longer command, a change, arguments), **Open conversation** opens its whole card |
 | Choice | A choice card (`request_decision`) with 1 to 4 options is pending | "Asks you to choose", the question and one button per option (no ⌥Y / ⌥N); a card with more options is answered in the chat window |
-| Finished | A bot stops working | "*Bot* is done" with its last message, Open conversation / OK, for 5.2 s |
-| Failed | A bot stops on an error | "*Bot* stopped." with the error in red, until OK |
+| Finished | A turn of the bot's own chat ends (a thread's or a routine run's end opens no card) | "*Bot* is done" with the chat's newest message when the bot wrote it in that turn, else no text (it was stopped or only reacted, or the user wrote after it: an older message would read as a new one, #588), Open conversation / OK, for 5.2 s |
+| Failed | A turn of the bot's own chat stops on an error | "*Bot* stopped." with the error in red (without an error text, what a done card would show), until OK |
 | Message a bot | The header's bubble, or the [voice input shortcut](voice-call.md#voice-input-shortcut) | The bot chip (click for the next bot) and a field with the mic (macOS); Enter sends, Esc closes. Until the shortcut is first used, a tip under the field says how to talk from any app |
 | Usage | The header's gauge or the usage meter | Claude and Codex limits side by side: each window's bar, percent and reset |
 
@@ -67,6 +67,11 @@ slide to their new places.
   app's own windows, so the window is shaped to the island instead (`setShape`, kept at the old
   outline until a shrink's animation ends) and the renderer's own mouseenter/mouseleave is the
   hover.
+- **Nothing is drawn while the window is hidden** (screen off or locked: `document.hidden`). The island
+  keeps taking the summaries, and goes straight to the newest once it shows (`useShownModel`); no motion
+  starts there either (`reduceMotion`). A hidden page has no frames, and Chromium keeps an element removed
+  with a CSS animation until the next one, so a night of bots swapping places filled the page's memory
+  every hour or two. A view that swaps animated elements by itself, with nobody there, needs the same.
 - **Notch size**: Electron has no notch API, so `osascript -l JavaScript` reads each
   `NSScreen`'s `safeAreaInsets.top` and `auxiliaryTopLeftArea` / `auxiliaryTopRightArea`; the
   notch is the width between them (a 14" MacBook Pro: 185 × 32 pt). It is read again when
@@ -77,7 +82,7 @@ slide to their new places.
   as `WindowCommand`s (`openBot`, `respondPermission`, `sendMessage`) to the chat window, which
   calls the host. The island has no host connection of its own: its analytics events go
   through `window.codync.island.track` to the main process, which sends them on with the host
-  `track` method (`island_composition_reset`, see
+  `track` method (`island_composition_reset`, `island_old_reply_left_out`, see
   [analytics events](../reference/analytics-events.md)). It takes the keyboard when
   the message field opens (`setFocusable`) and gives it back once the island has folded
   (giving it back takes the window off screen for a moment on macOS); ⌥Y / ⌥N are global

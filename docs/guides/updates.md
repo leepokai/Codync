@@ -21,8 +21,7 @@ Release builds update through electron-updater from GitHub releases
 (`apps/desktop/src/main/updates.ts`). Open **Settings → Updates** in the menu bar
 to check for a release, turn scheduled checks off, or turn off automatic downloads
 and installation (both on by default). The chat window's Settings has the same **Check for updates**
-action on its Updates page. Only packaged `main` builds update: `npm run dev` and builds made
-with `tools/account-config.mjs dev` never replace themselves with a release.
+action on its Updates page. Packaged `main` builds check GitHub daily. [Distributed Dev for Mac](development/releases.md#dev-mac-distribution) checks its signed R2 feed at startup when due and hourly, respecting both preferences. It ignores remote update requests. Local Dev builds and `npm run dev` never replace themselves.
 
 A check the person starts downloads right away and shows **Downloading… N%** with a
 progress bar. A finished download never quits the app by itself (except at another device's
@@ -72,8 +71,8 @@ terminal (an install, a sign-in), and a turn, or a thread whose task waits betwe
 - **whatever the agent does**: for a plan thread's, for one whose bot's
   [network is limited](../features/codync-sandbox.md#a-bots-network), on Linux for one in
   [Codync's sandbox](../features/codync-sandbox.md), and on a cloud computer for one holding keeper grants;
-- **as long as it runs**: a workflow step's, one the agent began by itself about work it left in the background, a
-  call's opening, one with a switch waiting for its end (another agent, model or folder), and a compaction, but not one
+- **as long as it runs**: a workflow step's, one the agent began by itself (about work it left in the background, or
+  [towards a goal](../features/chat-messages/own-turns.md)), a call's opening, one with a switch waiting for its end (another agent, model or folder), and a compaction, but not one
   [beside running work](../features/context-and-memory/compact-beside-work.md);
 - **for a moment**: until a turn's prompt is out, while the agent takes in a message sent into it, and until it answers
   a stop.

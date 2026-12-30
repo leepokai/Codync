@@ -18,7 +18,10 @@ pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
             }
         } else if agents_own(patch, k) {
             // A switch the bot doesn't show (`null`) or the user's agent config sets keeps the bot's own.
-        } else if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead" | "projectSettings" | "sandbox") {
+        } else if !matches!(
+            k.as_str(),
+            "id" | "createdAt" | "createdBy" | "lead" | "projectSettings" | "sandbox" | "ownedBy"
+        ) {
             merged[k] = v.clone();
         }
     }

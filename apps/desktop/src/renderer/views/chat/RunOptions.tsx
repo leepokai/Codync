@@ -47,17 +47,15 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
   const own = useAgentModels(bot.backend, bot.loginProfile, bot.id)
   const running = useAgentModels(run.login.backend, run.login.loginProfile ?? null)
   const save = (change: Partial<ReturnType<typeof draftOf>>) => void store.save(normalized({ ...draftOf(bot), ...change }, bot)).catch((e: unknown) => store.setError(String(e)))
-  const ways = useModeMenu(bot.runningMode ?? bot.mode, run.fallback ? running : own, (mode) => save({ mode }))
+  const ways = useModeMenu(bot.runningMode ?? bot.mode, run.fallback ? running : own, (mode) => save({ mode }), { waits: bot.modeWaits, apply: () => store.applyModeNow(bot.id) })
   const choose = (login: Login, model: ModelPick) => {
     if (picks) void store.setChatModel(bot.id, login, model)
-    else if (sameLogin(login, bot)) save({ model: model.id, modelOptions: model.options })
-    else save(withBackend(draftOf(bot), login))
+    else save({ ...withBackend(draftOf(bot), login), model: model.id, modelOptions: model.options })
   }
   const now = Date.now()
   const seats = readySeats({
     backends: store.hello?.backends ?? [], on: run.login, tr, note: (login) => restNote(bot.resting, login, now, tr),
-    // Another login of the agent keeps the model; another agent starts on its default one.
-    pick: (b, loginProfile) => choose({ backend: b.id, loginProfile }, b.id === run.login.backend ? run.model : DEFAULT_MODEL),
+    pick: (b, loginProfile, model = DEFAULT_MODEL) => choose({ backend: b.id, loginProfile }, model),
   })
   const state = picks ? chatFallback(bot, now) : null
   const switches = cacheSwitches(bot, save, store.backendName(bot.backend))
@@ -76,6 +74,7 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
       locked={run.fallback ? tr("The bot's own settings, which its fallbacks follow. Change them in Settings.") : null}
       status={state && fallbackStatus(state, store.hello?.backends ?? [], name, now, tr, () => store.switchBack(bot.id))}
       seats={seats}
+      browses
     />
   )
 }
@@ -95,10 +94,10 @@ export function ThreadRunOptions({ botId, task, agent }: { botId: string; task: 
 }
 
 /** The model panel for one thread: the rail's seats are the installed agents' signed-in logins, as in a bot's chat
- *  (a host before `threadAgent` keeps the one it runs on). Another login of its agent keeps the model; another agent
- *  starts on its default one. A pick heads the thread's chain, on a fallback too; on a fallback the status row offers
- *  Switch back, on a pick of its own Follow the bot, and on settings of its own Use the bot's settings. Its footer
- *  (`ThreadFooter`) changes its permissions, Fast mode and compaction. */
+ *  (a host before `threadAgent` keeps the one it runs on), switched to with the model picked on it. A pick
+ *  heads the thread's chain, on a fallback too; on a fallback the status row offers Switch back, on a pick of its own
+ *  Follow the bot, and on settings of its own Use the bot's settings. Its footer (`ThreadFooter`) changes its
+ *  permissions, Fast mode and compaction. */
 function ThreadModelPicker({ botId, task, model, agent }: { botId: string; task: WorkTask; model: ModelPick; agent: string }) {
   const tr = useTr()
   const store = useStore()
@@ -117,12 +116,9 @@ function ThreadModelPicker({ botId, task, model, agent }: { botId: string; task:
   }
   const scopedBotId = store.changesThreadOptions && !isPlan(task) && task.permissions ? (task.thread ?? botId) : null
   const models = useAgentModels(pick.login.backend, pick.login.loginProfile ?? null, scopedBotId)
-  // Another login of its agent keeps the model; another agent starts on its default one.
-  const choose = (backend: string, loginProfile: string | null) =>
-    save({ login: { backend, loginProfile }, model: backend === pick.login.backend ? pick.model : DEFAULT_MODEL })
   const now = Date.now()
   const bot = store.bots.get(botId)
-  const ready = readySeats({ backends: store.hello?.backends ?? [], on: pick.login, tr, note: (login) => restNote(bot?.resting ?? [], login, now, tr), pick: (b, profile) => choose(b.id, profile) })
+  const ready = readySeats({ backends: store.hello?.backends ?? [], on: pick.login, tr, note: (login) => restNote(bot?.resting ?? [], login, now, tr), pick: (b, loginProfile, model = DEFAULT_MODEL) => save({ login: { backend: b.id, loginProfile }, model }) })
   // A custom command isn't one of the host's agents: its seat is named as in the bot's settings.
   const own = pick.login.backend === 'custom' ? [{ key: 'custom', backend: 'custom', name: tr('Custom command'), on: true, pick: () => {} }] : []
   const seats = store.switchesThreadAgents ? [...own, ...ready] : own.length ? own : ready.filter((s) => s.on)
@@ -135,7 +131,7 @@ function ThreadModelPicker({ botId, task, model, agent }: { botId: string; task:
     ? fallbackStatus(state, store.hello?.backends ?? [], name, now, tr, () => store.switchBack(botId, task.id), actions)
     : actions.length ? ownStatus(tr(follow.length ? 'Picked for this thread' : 'Settings picked for this thread'), actions) : null
   return (
-    <ModelPicker backend={pick.login.backend} model={pick.model} models={models} set={(m) => save({ ...pick, model: m })} seats={seats} status={status}
+    <ModelPicker backend={pick.login.backend} model={pick.model} models={models} set={(m) => save({ ...pick, model: m })} seats={seats} status={status} browses
       readOnly={isPlan(task)} {...(footer ?? {})} />
   )
 }
@@ -146,7 +142,7 @@ function ThreadModelPicker({ botId, task, model, agent }: { botId: string; task:
 function useThreadFooter(botId: string, task: WorkTask, models: AgentModelsState, bot: Bot | undefined) {
   const store = useStore()
   const change = (options: ThreadOptions) => void store.setThreadOptions(botId, task.id, options)
-  const modes = useModeMenu(task.permissions?.mode ?? null, models, (mode) => change({ mode }))
+  const modes = useModeMenu(task.permissions?.mode ?? null, models, (mode) => change({ mode }), { waits: task.permissions?.waits, apply: () => store.applyModeNow(botId, task.id) })
   if (!store.changesThreadOptions || isPlan(task) || !task.permissions) return null
   const fastOn = task.fastMode ?? false
   return {
@@ -159,7 +155,7 @@ function useThreadFooter(botId: string, task: WorkTask, models: AgentModelsState
   }
 }
 
-/** An agent's default model, with no settings: where another agent starts. */
+/** An agent's default model, with no settings. */
 const DEFAULT_MODEL: ModelPick = { id: null, options: {} }
 
 /** What a resting seat says on hover, in the app's language: "Resets 3:00 PM", with a model's name when only it rests. */

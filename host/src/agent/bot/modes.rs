@@ -10,6 +10,7 @@
 //! an ACP mode.
 
 mod pick;
+mod waits;
 
 pub(crate) use pick::{Pick, pick};
 
@@ -20,14 +21,13 @@ use crate::analytics::{TurboLaunch, TurboRefusal, TurboWork, turbo_launch};
 use crate::chat::team::Hold;
 use crate::hub::Hub;
 use crate::store::BotConfig;
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, bail};
 use codync_agent::acp;
 use codync_agent::backends::{Server, antigravity};
 use codync_agent::modes::{Ceiling, Mode, Modes, Switch, switch};
 use codync_agent::registry::Cmd;
 use codync_network::Access;
 use serde_json::{Value, json};
-use std::time::Duration;
 
 /// Display only. Never write this projection into the user's choice. The session takes
 /// precedence over the saved id. A cached catalog cannot confirm a live permission.
@@ -36,7 +36,20 @@ pub(crate) fn running_mode(hub: &Hub, on: &BotConfig) -> Option<String> {
     if hub.ceilings.approves_agent_requests(on) {
         return on.mode.clone();
     }
-    hub.ceilings.current_mode(on).or_else(|| on.mode.clone())
+    // A mode picked while a turn runs that the turn didn't take: it still works in the one before.
+    hub.runtime(&on.id)
+        .mode_waits
+        .map(|mode| mode.id)
+        .or_else(|| hub.ceilings.current_mode(on))
+        .or_else(|| on.mode.clone())
+}
+
+/// What the clients get beside [`running_mode`] while the running turn works in another mode than the bot's: the agent's
+/// name for that one, and the mode that waits (`next`, a catalog id; none: the agent's default). `null` when nothing
+/// waits.
+pub(crate) fn mode_waits(hub: &Hub, on: &BotConfig) -> Value {
+    let waits = hub.runtime(&on.id).mode_waits;
+    waits.map(|mode| json!({"name": mode.name, "next": configured_mode(&hub.store, on)})).into()
 }
 
 /// The stand-in a pending turn would request from this agent.
@@ -128,14 +141,23 @@ pub(super) fn crosses_turbo(before: &BotConfig, after: &BotConfig) -> bool {
     turbo(before) != turbo(after)
 }
 
-/// How long a running turn's switch to a mode the user just picked may hold the actor (`Actor::mode_changed`).
-pub(super) const MID_TURN_SWITCH: Duration = Duration::from_secs(10);
+pub(super) use waits::MID_TURN_SWITCH;
 
 use crate::chat::team::ceiling_of as ceiling;
 
 impl Actor {
     /// Records the session's modes from an agent answer or a `config_option_update`; the one it opened in stays.
     pub(super) fn note_modes(&mut self, sid: &str, options: &Value, listing: Listing) {
+        let skipped = self.cfg.backend == "codex" && options["codyncEffortSkipped"] == true;
+        if skipped
+            && listing == Listing::Session
+            && self.conn.as_ref().is_some_and(|conn| !conn.modes.contains_key(sid))
+        {
+            self.notice(
+                "Codex couldn't confirm the saved reasoning effort. This session keeps its default. Your saved setting hasn't changed.",
+                super::NoticeStyle::Info,
+            );
+        }
         let Some(conn) = self.conn.as_mut() else { return };
         if let Some(mut modes) = Modes::from_session(options, &self.cfg.backend) {
             if let Some(known) = conn.modes.get(sid) {
@@ -143,7 +165,9 @@ impl Actor {
                 modes.lowered_from.clone_from(&known.lowered_from);
             } else if self.cfg.backend == "codex" {
                 // Codex's own ids (Codync's adapter): `read-only`, `workspace`, `agent`, `agent-full-access`, `custom`.
-                let properties = json!({"mode": modes.opening, "plan": self.cfg.plan});
+                let properties = json!({
+                    "mode": modes.opening, "plan": self.cfg.plan, "effort_skipped": skipped,
+                });
                 let properties = properties.as_object().cloned().unwrap_or_default();
                 crate::analytics::capture(&self.hub, crate::analytics::Event::CodexSessionOpened, properties);
             }
@@ -155,7 +179,7 @@ impl Actor {
                 self.publish_modes(sid);
             }
         } else if listing == Listing::Session && !conn.modes.contains_key(sid) {
-            self.hub.ceilings.note_modes(&self.cfg, None);
+            self.hub.ceilings.note_modes(&self.cfg, None, true);
         }
     }
 
@@ -171,12 +195,18 @@ impl Actor {
 
     /// Re-select the session on a warm switch too. Late updates from a parked session
     /// stay in its own entry until it runs again.
-    fn publish_modes(&self, sid: &str) {
+    pub(super) fn publish_modes(&self, sid: &str) {
         let Some(modes) = self.conn.as_ref().and_then(|c| c.modes.get(sid)) else { return };
         let before = self.hub.ceilings.current_mode(&self.cfg);
-        self.hub.ceilings.note_modes(&self.cfg, Some(modes.clone()));
-        if before != modes.current_catalog_id() {
+        // Not yet switched to the bot's mode, it says nothing of how the bot works at its next turn.
+        let settled = self.mode_is_set(Some(sid)) || self.hub.ceilings.holds(&self.cfg.id);
+        self.hub.ceilings.note_modes(&self.cfg, Some(modes.clone()), settled);
+        if before != self.hub.ceilings.current_mode(&self.cfg) {
             self.hub.emit_bot(&self.cfg.id);
+        }
+        // The agent took the picked mode after all, or moved on to another.
+        if self.hub.runtime(&self.cfg.id).mode_waits.is_some() {
+            self.note_mode_waits(None);
         }
     }
 
@@ -262,11 +292,12 @@ impl Actor {
         {
             let message = format!("Couldn't switch the agent to {}, the mode this bot works in", mode.name);
             // Refused on a fallback step: the next agent may have it.
-            if on_fallback && crate::agent::fallback::reason::of(&e).is_none() {
+            if on_fallback && !acp::takes_mode_next_turn(&e) && crate::agent::fallback::reason::of(&e).is_none() {
                 return Err(acp::Failure::error(acp::FailureKind::ModeMissing, format!("{message}: {e:#}")));
             }
             return Err(e.context(format!("{message}, so this turn didn't start")));
         }
+        self.mode_synced(sid);
         if let Some((notice, kept)) = stand_in {
             if self.hub.ceilings.current_mode(&self.cfg).is_none() {
                 crate::analytics::approvals_sync_failed(&self.hub, crate::analytics::ApprovalsStage::Display);
@@ -278,7 +309,6 @@ impl Actor {
                 self.keep_stand_in(&kept);
             }
         }
-        self.mode_synced(sid);
         Ok(())
     }
 
@@ -302,6 +332,10 @@ impl Actor {
         if codync_agent::turbo::is_mode(&self.cfg.backend, Some(&mode.id)) {
             bail!("not an ACP session mode: Antigravity's Turbo is a launch flag");
         }
+        // It would answer and go on as it is: the next turn that works opens another (`leave_fixed_mode`).
+        if self.mode_is_fixed() {
+            return Ok(());
+        }
         let (method, params) = mode_request(sid, config.as_deref(), &mode.id);
         let answer = self.session_request(method, params).await?;
         self.note_current_mode(sid, Some(&mode.id));
@@ -316,6 +350,7 @@ impl Actor {
         if let Some(modes) = conn.modes.get_mut(sid) {
             modes.lowered_from = None;
         }
+        self.publish_modes(sid);
     }
 
     /// A turn under a ceiling runs in `mode`, no freer than it ([`pick`]), whatever the bot's: under a ceiling nothing
@@ -378,23 +413,6 @@ impl Actor {
             if let Err(error) = marked {
                 tracing::warn!(entry = id, error = format!("{error:#}"), "couldn't mark a held message");
             }
-        }
-    }
-
-    /// The user picked another mode: the running turn's session switches now, so what the turn still does is asked
-    /// about as the new mode says (agents apply it to their next tool call; one that can't keeps its mode until the
-    /// turn ends), and every other live session before its next turn. A switch that fails, or that the agent doesn't
-    /// answer within [`MID_TURN_SWITCH`] (the actor, Stop and the turn's cards included, waits on it no longer; the
-    /// agent keeps running), is tried again before the next turn.
-    pub(super) async fn mode_changed(&mut self) {
-        let Some(conn) = self.conn.as_mut() else { return };
-        conn.mode_set.clear();
-        let Some(sid) = self.turn_session.clone().filter(|_| self.turn.is_some()) else { return };
-        let switched = tokio::time::timeout(MID_TURN_SWITCH, self.sync_mode(&sid)).await;
-        let switched = switched.unwrap_or_else(|_| Err(anyhow!("no answer within {}s", MID_TURN_SWITCH.as_secs())));
-        if let Err(error) = switched {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't switch the running turn's mode");
-            crate::analytics::approvals_sync_failed(&self.hub, crate::analytics::ApprovalsStage::Switch);
         }
     }
 }
@@ -472,6 +490,32 @@ mod tests {
         assert_eq!(ceiling(Access::Auto), Some(Ceiling::Auto));
         assert_eq!(ceiling(Access::Allow), None);
         assert_eq!(ceiling(Access::Deny), None);
+    }
+
+    #[test]
+    fn only_unrestricted_native_fallback_uses_the_official_turbo_flag() {
+        let bot: BotConfig = serde_json::from_value(json!({
+            "id": "review", "name": "Review", "cwd": "/tmp", "backend": "codex", "mode": "agent-full-access",
+            "fallbacks": [{"backend": "antigravity"}]
+        }))
+        .unwrap();
+        let mut step = crate::agent::fallback::effective(&bot, 1);
+        let launch = |cfg: &BotConfig, access, server| {
+            let mut cmd = Cmd { program: "agy".into(), args: "acp".into() };
+            add_turbo_flag(cfg, access, server, &mut cmd);
+            cmd.acp()
+        };
+        assert_eq!(launch(&step, Access::Allow, Server::Cli), "agy acp --dangerously-skip-permissions");
+        for access in [Access::Ask, Access::Auto, Access::Deny] {
+            assert_eq!(launch(&step, access, Server::Cli), "agy acp");
+        }
+        for server in [Server::Registry, Server::Custom] {
+            assert_eq!(launch(&step, Access::Allow, server), "agy acp");
+        }
+        for mode in ["auto", "ask", "plan", "approveAll", "unknown", "read-only"] {
+            step.mode = Some(mode.into());
+            assert_eq!(launch(&step, Access::Allow, Server::Cli), "agy acp");
+        }
     }
 
     #[test]

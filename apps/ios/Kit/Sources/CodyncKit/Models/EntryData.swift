@@ -38,6 +38,11 @@ public struct EntryData: Codable, Hashable, Sendable {
     /// user: taken back while it waited (`unqueue`), so it never went out. notice: a capsule that moved on from here. No
     /// view reads either (`Entry.isShown`).
     public var removed: Bool?
+    /// user, agent: the computer that has the group and has yet to get this message; `failed` with `error` once it refused
+    /// it (`Entry.isUndelivered`).
+    public var waitsFor: String?
+    /// user, in a group: the other computer it was written on.
+    public var fromComputer: String?
     /// user: a queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait.
     public var steering: Bool?
     public var clientNonce: String?
@@ -96,7 +101,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     /// to the next one: its new card is below.
     public var askedAgain: Bool?
     /// permission: the kind of Codync's own action an approval card asks about (`remoteGrant`: another computer's bot
-    /// asks to use this one); nil for an agent's request, and from a host that doesn't say.
+    /// asks to use this one; `groupJoin`: another computer's group asks for a bot here); nil for an agent's request, and
+    /// from a host that doesn't say.
     public var actionKind: String?
     public var command: String?
     public var detail: String?
@@ -158,6 +164,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var task: TaskRef?
     /// user: the outside app that wrote it over MCP (host `work::external`).
     public var mcp: MCPSender?
+    /// notice in a manager's chat (`Created bot …`): the new bot, whose chat a tap opens (host 2.66.2+).
+    public var createdBotId: String?
     /// notice in a bot's chat (`Planning · …`, `Working from plan · …`): the plan thread a tap opens, by its task id.
     public var planThread: ThreadRef?
     /// user: the first message of a plan thread opened from the chat, with the chat's last messages it opened with
@@ -288,8 +296,10 @@ public extension EntryData {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// An approval card asking to let another computer's bot use this computer (`remoteGrant`).
-    var isGrantRequest: Bool { actionKind == "remoteGrant" }
+    /// An approval card asking for something that lasts between computers: another one's bot using this computer
+    /// (`remoteGrant`), or a bot here taking part in another one's group (`groupJoin`).
+    var isGrantRequest: Bool { actionKind == "remoteGrant" || isGroupJoin }
+    var isGroupJoin: Bool { actionKind == "groupJoin" }
 }
 
 /// A memory line from an older host, known only to keep it out of the chat.

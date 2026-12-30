@@ -18,6 +18,7 @@
 
 mod adopt;
 mod answers;
+mod apply_mode;
 mod approval_request;
 mod background_tasks;
 mod background_work;
@@ -68,7 +69,9 @@ mod tool_input;
 pub(crate) mod tool_label;
 mod tools_change;
 mod turn;
+mod untold_turns;
 mod updates;
+pub(crate) use updates::approval_card as action_card;
 
 pub(crate) use approval_request::card as approval_card;
 pub(crate) use cache_ttl::{KnownCache, known_cache};
@@ -91,7 +94,8 @@ pub(crate) use inflight::{running_row, running_since};
 pub(crate) use kept_cards::expire_kept_cards;
 pub(crate) use launch::{Background, launch_commands, resolve_candidate, start_agent, start_first, system_prompt};
 pub(crate) use modes::{
-    Pick, add_turbo_flag, antigravity_cli_usable, configured_mode, mode_request, pick, running_mode, turbo_launched,
+    Pick, add_turbo_flag, antigravity_cli_usable, configured_mode, mode_request, mode_waits, pick, running_mode,
+    turbo_launched,
 };
 pub(crate) use recall::sweep_loop as recall_sweep_loop;
 pub use recall::{RecallAsk, RecallRefused, RecallVia, Recalled};
@@ -234,6 +238,8 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         asked_in_vain: false,
         stop_requested: false,
         stopped_for_message: false,
+        stopped_for_mode: false,
+        goes_on: None,
         cancel_deadline: None,
         heard: Instant::now(),
         exit_tail: None,
@@ -250,7 +256,9 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         fast_support,
         idle_checked: Instant::now(),
         own_turn_due: None,
-        own_turn_unheld: false,
+        own_turn_rest: None,
+        untold: untold_turns::Untold::default(),
+        own_turn_unsynced: false,
         detached_checked: Instant::now(),
         row: None,
         relay: fallback::Relay::default(),
@@ -751,6 +759,12 @@ struct Actor {
     /// line drawn under it.
     #[handoff(live = "set with a stop, which ties the agent to the host (`Tie::Cancel`)")]
     stopped_for_message: bool,
+    /// *Stop and apply now* stopped the turn: it goes on in the mode the user picked once it ends (`apply_mode`).
+    #[handoff(live = "set with a stop, which ties the agent to the host (`Tie::Cancel`)")]
+    stopped_for_mode: bool,
+    /// The next `start_turn` carries on in this turn, which stopped for a mode (`apply_mode`).
+    #[handoff(derived = "set and read as one turn goes on, before a hand-over can come")]
+    goes_on: Option<i64>,
     /// A cancelled turn still running past this stops its agent process.
     #[handoff(live = "a stop the agent hasn't answered ties it to the host (`Tie::Cancel`)")]
     cancel_deadline: Option<Instant>,
@@ -806,10 +820,16 @@ struct Actor {
     /// report and a chat is free for its rebase.
     #[handoff(derived = "not handed over: the thread is asked for its report through its task (`work::pick_up`)")]
     own_turn_due: Option<Instant>,
-    /// The agent began a turn by itself on a held side session: its live session takes the hold before anything else
-    /// is handled (`background_tasks::hold_own_turn`).
+    /// The agent's own turn ended, and it may begin the next at once (`background_tasks::OWN_TURN_REST`).
+    #[handoff(derived = "not handed over: an agent in a turn of its own isn't left running")]
+    own_turn_rest: Option<background_tasks::Rest>,
+    /// What tells of the turns of an agent that begins them by itself without a word (`untold_turns`).
+    #[handoff(derived = "not handed over: its goal tools say it again")]
+    untold: untold_turns::Untold,
+    /// The agent began a turn by itself on a held side session, or on one still in the mode before the user's last
+    /// pick: its live session switches before anything else is handled (`background_tasks::hold_own_turn`).
     #[handoff(derived = "set and read while one update is handled, before a hand-over can come")]
-    own_turn_unheld: bool,
+    own_turn_unsynced: bool,
     /// When what a thread left running detached was last looked for (`background_work::tend_detached`).
     #[handoff(derived = "this process's clock")]
     detached_checked: Instant,
@@ -849,8 +869,9 @@ impl Actor {
         // That includes the text the refusal check below reads (`chat::oneshot` does the same).
         while let Some(inc) = self.conn.as_mut().and_then(|c| c.rx.try_recv().ok()) {
             match inc {
-                // No agent ends a turn it waits on: a request queued here is for work after it.
-                Incoming::Request(request) => self.answer_outside_turn(request).await,
+                // No agent ends a turn it waits on: a request queued here is for work after it, unless it began a turn
+                // of its own meanwhile, which this one goes on with.
+                Incoming::Request(request) if self.agent_turn.is_none() => self.answer_outside_turn(request).await,
                 inc => self.on_incoming(Some(inc)).await,
             }
         }
@@ -881,6 +902,9 @@ impl Actor {
         let done = background_tasks::joined_end(done, self.joined_failure.take());
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
         let done = done.map_err(|e| acp::provider_auth::prompt_error(e, &self.cfg.backend, self.session_model()));
+        if std::mem::take(&mut self.stopped_for_mode) && self.go_on_in_mode(&done, &text, done_tx).await {
+            return;
+        }
         if let Err(error) = &done
             && (self.fall_back(error, done_tx).await || self.retry_refused_as_busy(error, done_tx).await)
         {
@@ -1366,6 +1390,8 @@ for line in sys.stdin:
             asked_in_vain: false,
             stop_requested: false,
             stopped_for_message: false,
+            stopped_for_mode: false,
+            goes_on: None,
             cancel_deadline: None,
             heard: std::time::Instant::now(),
             exit_tail: None,
@@ -1382,7 +1408,9 @@ for line in sys.stdin:
             fast_support: codync_agent::config::FastModeSupport::default(),
             idle_checked: std::time::Instant::now(),
             own_turn_due: None,
-            own_turn_unheld: false,
+            own_turn_rest: None,
+            untold: super::untold_turns::Untold::default(),
+            own_turn_unsynced: false,
             detached_checked: std::time::Instant::now(),
             row: None,
             relay: super::fallback::Relay::default(),

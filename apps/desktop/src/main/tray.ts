@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { app, clipboard, Menu, nativeImage, shell, Tray as ElectronTray } from 'electron'
 import type { TrayImage, TraySummary, TraySymbol, WindowCommand } from '../shared/ipc'
-import type { HostController } from './host-controller'
+import { prefs, type HostController } from './host-controller'
 import type { Updates } from './updates'
 import { updateAction } from '../shared/update-action'
 import { usageRows, type UsageRow } from '../shared/tray-usage'
@@ -27,14 +27,35 @@ interface Deps {
 const resources = () => (app.isPackaged ? process.resourcesPath : join(__dirname, '../../resources'))
 const TEXT_SIZES = [11, 12, 13, 14, 15, 16, 18]
 
-/** The menu bar icon and its system menu: macOS owns layout, selection and submenus. */
+/**
+ * The menu bar icon and its system menu: macOS owns layout, selection and submenus. On macOS the icon can be hidden
+ * (Settings › General › System); opening the app again still shows its window.
+ */
 export class Tray {
-  private tray: ElectronTray
+  /** Null while hidden. */
+  private tray: ElectronTray | null = null
   private summary: TraySummary | null = null
   private launchAtLogin = launchAtLogin()
 
   constructor(private deps: Deps) {
-    this.tray = new ElectronTray(this.icon(false))
+    if (process.platform !== 'darwin' || prefs.get('showInMenuBar') !== false) this.show()
+  }
+
+  get shown() {
+    return this.tray !== null
+  }
+
+  /** Shows or hides the icon, on this computer, across launches (macOS). */
+  setShown(on: boolean) {
+    prefs.set('showInMenuBar', on)
+    if (on) return this.show()
+    this.tray?.destroy()
+    this.tray = null
+  }
+
+  private show() {
+    if (this.tray) return
+    this.tray = new ElectronTray(this.icon(this.summary?.needsAttention ?? false))
     this.tray.setToolTip(app.getName())
     // Windows opens a tray icon's menu on right-click; a left-click opens the chat.
     if (process.platform === 'win32') this.tray.on('click', () => this.deps.openChat())
@@ -52,7 +73,7 @@ export class Tray {
   update(summary: TraySummary) {
     const attention = summary.needsAttention !== this.summary?.needsAttention
     this.summary = summary
-    if (attention) this.tray.setImage(this.icon(summary.needsAttention))
+    if (attention) this.tray?.setImage(this.icon(summary.needsAttention))
     this.rebuild()
   }
 
@@ -87,6 +108,7 @@ export class Tray {
   }
 
   private rebuild() {
+    if (!this.tray) return
     const { host, send } = this.deps
     const s = this.summary
     const state = host.state

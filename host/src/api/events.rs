@@ -2,6 +2,8 @@
 
 use super::devices::Caller;
 use crate::LockExt;
+use crate::chat::group::across::reading;
+use crate::chat::team::conclusion::timeline;
 use crate::hub::Hub;
 use anyhow::Result;
 use futures::{Stream, StreamExt, stream};
@@ -64,7 +66,14 @@ pub fn events_stream(
         catch_up.push(json!({"type": "bot", "rev": bot["rev"], "bot": bot}));
     }
     for e in hub.store.entries_since(since, CATCH_UP_PER_BOT)? {
-        catch_up.push(json!({"type": "entry", "rev": e.rev, "entry": crate::chat::team::conclusion::timeline::wire(&hub.store,&e)}));
+        let shown = timeline::wire(&hub.store, &e);
+        if since == 0 && shown["seq"].as_i64().is_some_and(|seq| reading::is_older(hub, &e.bot_id, seq)) {
+            continue;
+        }
+        catch_up.push(json!({"type": "entry", "rev": e.rev, "entry": shown}));
+    }
+    for e in reading::since(hub, since) {
+        catch_up.push(json!({"type": "entry", "rev": e.rev, "entry": e}));
     }
     catch_up.extend(crate::chat::artifacts::since(&hub.store, since));
     let icons = crate::icons::snapshot(&hub.store)?;
@@ -79,6 +88,7 @@ pub fn events_stream(
         "rev": hub.store.current_rev(),
         "usage": hub.usage.locked().visible(),
         "screen": hub.screen.state(),
+        "browser": hub.browsers.state(),
         // Live state like the two above: a `network` event sent before this stream began is in it.
         "network": crate::network::status(hub),
         "agentSetups": hub.terms.setups(),

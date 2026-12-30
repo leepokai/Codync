@@ -1,0 +1,364 @@
+//! A local starter grants one script the use of a configured agent. A run
+//! pins the choice, not a second copy of its credentials or executable.
+use super::executor::{self, Harness, Names, Request};
+use super::script_child::WorkerFresh;
+use crate::hub::Hub;
+use crate::store::{BotConfig, Store, now_ms};
+use anyhow::{Context as _, Result, ensure};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
+
+pub(super) fn actor(step: &str) -> String {
+    format!("thread-workflow-{step}")
+}
+
+pub(crate) fn private(id: &str) -> bool {
+    id.starts_with("thread-workflow-")
+}
+
+pub(super) fn declared(requests: &[Request], call: &WorkerFresh) -> bool {
+    if let Some(worker) = &call.worker {
+        return call.bot.is_empty()
+            && worker.bot.is_none()
+            && worker.label.as_deref().unwrap_or_default() == call.label
+            && requests.iter().any(|r| {
+                r.bot.is_none()
+                    && r.label.as_ref().is_none_or(|label| label == &call.label)
+                    && r.isolation == worker.isolation
+                    && r.model == worker.model
+                    && r.harness == worker.harness
+                    && r.effort == worker.effort
+            });
+    }
+    !private(&call.bot) && requests.iter().any(|r| r.bot.as_ref() == Some(&call.bot))
+}
+
+#[derive(Serialize, Deserialize)]
+struct Binding {
+    revision: i64,
+    file: String,
+    starter: String,
+    settings: String,
+    overrides: Overrides,
+}
+
+fn fingerprint(cfg: &BotConfig) -> Result<String> {
+    // Do not treat a rename or reordering the roster as a permission change.
+    let value = json!([
+        cfg.id,
+        cfg.backend,
+        cfg.command,
+        cfg.login_profile,
+        cfg.model,
+        cfg.model_options,
+        cfg.fallbacks,
+        cfg.mode,
+        cfg.sandbox,
+        cfg.cwd,
+        cfg.projects,
+        cfg.connectors,
+        cfg.computer,
+        cfg.browser,
+        cfg.shared_folders,
+        cfg.self_fallbacks,
+        cfg.limits,
+        cfg.project_settings,
+        cfg.fast_mode
+    ]);
+    // Keep existing approvals byte-for-byte for starters that still use the agent's servers.
+    let value = if cfg.harness_mcp { value } else { json!([value, {"harnessMcp": false}]) };
+    Ok(crate::chat::files::digest_hex(&Sha256::digest(serde_json::to_vec(&value)?)))
+}
+
+pub(super) fn file(store: &Store, id: &str) -> Result<String> {
+    store.with_immediate(|tx| {
+        let location = super::definitions::location::describe(tx, id)?;
+        Ok(location["file"].as_str().context("missing workflow file")?.to_owned())
+    })
+}
+
+pub(super) fn key(id: &str) -> String {
+    format!("workflow.starter.{id}")
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub(super) struct Overrides {
+    workflow: Option<Harness>,
+    steps: std::collections::BTreeMap<String, Harness>,
+}
+
+impl Overrides {
+    pub(super) fn checked(value: Option<&Value>, requests: &[Request]) -> Result<Self> {
+        let picks: Self = value.map(|v| serde_json::from_value(v.clone())).transpose()?.unwrap_or_default();
+        for key in picks.steps.keys() {
+            ensure!(
+                !key.trim().is_empty()
+                    && key.chars().count() <= 80
+                    && requests.iter().filter(|r| r.bot.is_none() && r.label.as_ref() == Some(key)).count() == 1
+                    && requests.iter().filter(|r| r.bot.is_none()).all(|r| r.label.is_some()),
+                "review step labels before applying an override"
+            );
+        }
+        for request in requests {
+            picks.apply(request).0.check()?;
+        }
+        Ok(picks)
+    }
+
+    pub(super) fn apply(&self, request: &Request) -> (Request, Option<&'static str>) {
+        let step = request.label.as_ref().and_then(|key| self.steps.get(key));
+        if request.bot.is_none()
+            && let Some(harness) = step.or(self.workflow.as_ref())
+        {
+            return (
+                Request {
+                    isolation: request.isolation.clone(),
+                    harness: Some(harness.clone()),
+                    label: request.label.clone(),
+                    ..Request::default()
+                },
+                Some(if step.is_some() { "step" } else { "workflow" }),
+            );
+        }
+        (request.clone(), None)
+    }
+}
+
+/// The script editor can only run named agents without a local starter picker.
+pub(crate) fn check_editor_script(script: &str) -> Result<()> {
+    ensure!(super::script::requests(script)?.iter().all(|r| r.bot.is_some()), "Name your own bot in agent()");
+    Ok(())
+}
+
+pub(crate) fn bind(hub: &Hub, id: &str, revision: i64, bot: &str, picks: Option<&Value>) -> Result<Value> {
+    let _gate = hub.workflows.enter();
+    let (summary, _) = super::store::load(&hub.store, id)?.context("This workflow was deleted")?;
+    ensure!(summary["revision"] == revision, "This workflow was edited somewhere else");
+    let owner = super::store::owner(&hub.store, id)?;
+    ensure!(owner.as_deref().is_none_or(|s| s == bot), "Name your own bot in agent()");
+    let cfg = executor::starter(&hub.store, bot)?;
+    let requests = super::script::requests(summary["script"].as_str().context("missing script")?)?;
+    let overrides = Overrides::checked(picks, &requests)?;
+    let binding = Binding {
+        overrides,
+        revision,
+        file: file(&hub.store, id)?,
+        starter: bot.to_owned(),
+        settings: fingerprint(&cfg)?,
+    };
+    hub.store.kv_set_stamped(&key(id), |_| Ok(serde_json::to_string(&binding)?))?;
+    hub.emit_workflow(json!({"type":"workflow","change":"settings","workflowId":id}));
+    Ok(json!({"starter":bot,"revision":revision}))
+}
+
+#[derive(Serialize, Deserialize)]
+struct Plan {
+    binding: Binding,
+    names: Names,
+}
+
+pub(super) fn preflight(hub: &Hub, id: &str, summary: &Value) -> Result<Option<String>> {
+    let requests = super::script::requests(summary["script"].as_str().context("missing script")?)?;
+    if requests.iter().all(|r| r.bot.is_some()) {
+        return Ok(None);
+    }
+    let store = &hub.store;
+    let raw = store.kv_read(&key(id))?.context("choose a workflow starter first")?;
+    let binding: Binding = serde_json::from_str(&raw)?;
+    ensure!(
+        summary["revision"] == binding.revision && file(store, id)? == binding.file,
+        "review this workflow's starter again"
+    );
+    let cfg = executor::starter(store, &binding.starter)?;
+    ensure!(fingerprint(&cfg)? == binding.settings, "review this workflow's starter again");
+    let names = executor::names(store)?;
+    for request in requests.iter().filter(|r| r.bot.is_none()) {
+        if request.isolation.is_some() {
+            let project = project(&cfg, &binding.file)?;
+            ensure!(crate::chat::work::in_repo(project), "choose a git project for the workflow starter");
+        }
+        executor::resolve(store, &binding.overrides.apply(request).0, Some(&cfg), &names)?;
+    }
+    Ok(Some(serde_json::to_string(&Plan { binding, names })?))
+}
+
+fn project<'a>(cfg: &'a BotConfig, file: &str) -> Result<&'a str> {
+    let file = std::path::Path::new(file);
+    let root = if file.is_absolute() {
+        cfg.projects
+            .iter()
+            .find(|folder| {
+                dunce::canonicalize(folder)
+                    .is_ok_and(|root| file.parent() == Some(root.join(".codync/workflows").as_path()))
+            })
+            .map(String::as_str)
+    } else {
+        crate::agent::workspace::default_project(cfg)
+    };
+    root.context("choose a project for the workflow starter")
+}
+
+fn checked_starter(store: &Store, step: &str) -> Result<(BotConfig, Plan, Request)> {
+    let (raw, request, owner) = store.with_immediate(|tx| {
+        Ok(tx.query_row(
+            "SELECT p.plan,x.request,w.owner_bot_id FROM workflow_steps s
+         JOIN workflow_workers x ON x.step_id=s.id JOIN workflow_run_workers p ON p.run_id=s.run_id
+         JOIN workflows w ON w.id=s.workflow_id WHERE s.id=?1 AND s.status='running'",
+            [step],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?)),
+        )?)
+    })?;
+    let plan: Plan = serde_json::from_str(&raw)?;
+    let request: Request = serde_json::from_str(&request)?;
+    let starter = executor::starter(store, &plan.binding.starter)?;
+    ensure!(
+        owner.as_ref().is_none_or(|id| id == &starter.id)
+            && request.bot.is_none()
+            && fingerprint(&starter)? == plan.binding.settings,
+        "review this workflow's starter again"
+    );
+    Ok((starter, plan, request))
+}
+
+fn config(store: &Store, step: &str) -> Result<(BotConfig, Option<String>)> {
+    let (starter, plan, request) = checked_starter(store, step)?;
+    let (base, _, _) =
+        executor::resolve(store, &plan.binding.overrides.apply(&request).0, Some(&starter), &plan.names)?;
+    let mut cfg = crate::chat::work::as_side(&starter, base, actor(step), now_ms());
+    // interface-text-ok: internal name of the hidden actor, never shown in the roster.
+    cfg.name = "Workflow".into();
+    cfg.description.clear();
+    cfg.plain = true;
+    cfg.hidden = true;
+    cfg.shared_memory = Some(false);
+    cfg.codync_memory = false;
+    cfg.harness_memory = false;
+    cfg.remember_person = false;
+    cfg.agent_messaging = false;
+    cfg.manage_team = false;
+    cfg.workflow = None;
+    cfg.skills.clear();
+    cfg.cache_warming = false;
+    cfg.idle_compaction = false;
+    let source =
+        request.isolation.as_ref().map(|_| project(&starter, &plan.binding.file).map(str::to_owned)).transpose()?;
+    Ok((cfg, source))
+}
+
+pub(super) fn source(store: &Store, step: &str) -> Result<String> {
+    config(store, step)?.1.context("unexpected workflow worktree")
+}
+
+pub(super) fn prepare(hub: &Hub, bot: &str, step: &str) -> Result<()> {
+    if !private(bot) {
+        return Ok(());
+    }
+    ensure!(bot == actor(step), "invalid workflow actor");
+    let (mut cfg, isolated) = config(&hub.store, step)?;
+    if isolated.is_some() {
+        cfg.cwd = super::isolation::cwd(&hub.store, step)?;
+        cfg.projects.clear();
+        cfg.shared_folders.clear();
+    }
+    if !hub.has_actor(bot) {
+        let shared =
+            hub.workflows.hub.get().and_then(std::sync::Weak::upgrade).context("workflow service unavailable")?;
+        hub.store.save_bot(&cfg)?;
+        shared.spawn_bot(cfg);
+    }
+    Ok(())
+}
+
+pub(super) fn begin(hub: &Hub, bot: &str, step: &str) -> Result<bool> {
+    if !private(bot) {
+        return Ok(false);
+    }
+    ensure!(bot == actor(step), "invalid workflow actor");
+    let (_, isolated) = config(&hub.store, step)?;
+    if isolated.is_some() {
+        let cwd = super::isolation::cwd(&hub.store, step)?;
+        ensure!(hub.store.bot(bot)?.is_some_and(|row| row.config.cwd == cwd), "wrong workflow worktree");
+    }
+    Ok(true)
+}
+
+pub(super) fn reap(hub: &Hub) -> Result<()> {
+    let ids = hub.store.with_immediate(|tx| {
+        let mut st = tx.prepare(
+            "SELECT b.id,s.id FROM bots b LEFT JOIN workflow_steps s
+             ON s.id=substr(b.id,length('thread-workflow-')+1) AND s.status='running'
+             WHERE b.id GLOB 'thread-workflow-*'",
+        )?;
+        Ok(st
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?)
+    })?;
+    for (id, step) in ids {
+        if let Some(step) = step {
+            match checked_starter(&hub.store, &step) {
+                Ok(_) => continue,
+                Err(error) => super::run::fail_step(hub, &step, &error.to_string())?,
+            }
+        }
+        hub.stop_actor(&id);
+        hub.forget_runtime(&id);
+        hub.store.delete_bot(&id)?;
+        hub.store.purge_bot(&id)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn linked_workflows_never_fall_back_to_an_unrelated_checkout() {
+        let mut bot = crate::chat::calls::context::tests::bot("s", "Starter", "/tmp");
+        let base = dunce::canonicalize(std::env::temp_dir()).unwrap();
+        let one = base.parent().unwrap();
+        let two = base.join("..").join(base.file_name().unwrap());
+        let file = base.join(".codync/workflows/read.js");
+        bot.projects = vec![one.to_string_lossy().into_owned()];
+        assert!(project(&bot, file.to_str().unwrap()).is_err());
+        bot.projects.push(two.to_string_lossy().into_owned());
+        assert_eq!(project(&bot, file.to_str().unwrap()).unwrap(), two.to_string_lossy());
+        assert_eq!(project(&bot, "workflows/read.js").unwrap(), one.to_string_lossy());
+    }
+
+    #[test]
+    fn expanding_access_requires_review_but_renaming_does_not() {
+        let mut cfg = crate::chat::calls::context::tests::bot("owner", "Starter", "/tmp");
+        let approved = fingerprint(&cfg).unwrap();
+        cfg.name = "Renamed".into();
+        assert_eq!(fingerprint(&cfg).unwrap(), approved);
+        cfg.computer = !cfg.computer;
+        assert_ne!(fingerprint(&cfg).unwrap(), approved);
+        cfg.computer = !cfg.computer;
+        cfg.browser = !cfg.browser;
+        assert_ne!(fingerprint(&cfg).unwrap(), approved);
+        cfg.browser = !cfg.browser;
+        cfg.harness_mcp = false;
+        assert_ne!(fingerprint(&cfg).unwrap(), approved);
+        cfg.harness_mcp = true;
+        assert_eq!(fingerprint(&cfg).unwrap(), approved);
+        cfg.shared_folders.insert("extra".into(), vec!["/tmp".into()]);
+        assert_ne!(fingerprint(&cfg).unwrap(), approved);
+    }
+
+    #[test]
+    fn only_a_unique_literal_label_can_select_an_exception() {
+        let settings = json!({"steps":{"verify":{"id":"codex"}},"workflow":{"id":"claude"}});
+        let verify = Request { label: Some("verify".into()), model: Some("opus".into()), ..Request::default() };
+        let other = Request { label: Some("scan".into()), ..Request::default() };
+        let picks = Overrides::checked(Some(&settings), &[verify.clone(), other.clone()]).unwrap();
+        assert_eq!(picks.apply(&verify).1, Some("step"));
+        assert_eq!(picks.apply(&other).1, Some("workflow"));
+        assert!(Overrides::checked(Some(&settings), &[verify.clone(), verify.clone()]).is_err());
+        assert!(Overrides::checked(Some(&settings), &[verify.clone(), Request::default()]).is_err());
+        assert!(Overrides::checked(Some(&settings), &[other]).is_err());
+        let bot = Request { bot: Some("original".into()), ..verify };
+        assert_eq!(picks.apply(&bot).0, bot);
+    }
+}

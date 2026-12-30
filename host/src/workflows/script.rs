@@ -2,14 +2,19 @@
 
 #[path = "script_draw.rs"]
 mod draw;
+pub(super) use draw::returned_agents;
+#[path = "script_format.rs"]
+pub(super) mod format;
 #[path = "script_parse.rs"]
 mod parse;
+#[path = "script_upgrade.rs"]
+pub(super) mod upgrade;
 
 use super::graph::{BotState, loop_edges};
 use super::limits::MAX_TITLE;
 use super::model::{Branch, Edge, Graph, Node, NodeKind, Point, PortType, field_str};
 use super::outline::{outline_of, reading_order};
-use anyhow::{Result, bail};
+use anyhow::Result;
 use parse::Kind;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -55,19 +60,8 @@ pub fn generate(title: &str, graph: &Graph) -> String {
     let returned = returned.map_or("args.input", |known| known.name.as_str()).to_owned();
     draft.line(&format!("return {returned}"));
     let body = draft.lines.join("\n");
-    let uses = |kind: NodeKind| steps.iter().any(|step| step.kind == kind);
-    let params: Vec<&str> = [
-        ("agent", uses(NodeKind::Agent)),
-        ("args", body.contains("args.input")),
-        ("approval", uses(NodeKind::Approval)),
-        ("output", uses(NodeKind::Output)),
-    ]
-    .into_iter()
-    .filter_map(|(name, used)| used.then_some(name))
-    .collect();
-    let head = if params.is_empty() { "{}".into() } else { format!("{{ {} }}", params.join(", ")) };
     format!(
-        "export const meta = {{\n  name: {},\n  description: \"\"\n}}\n\nexport default async function ({head}) {{\n{body}\n}}\n",
+        "export const meta = {{\n  name: {},\n  description: \"\"\n}}\n\n{body}\n",
         js_str(&title.chars().take(MAX_TITLE).collect::<String>())
     )
 }
@@ -101,12 +95,16 @@ pub fn draws(script: &str) -> Result<bool> {
     Ok(matches!(parse::check(script, &|_| BotState::Ok)?.kind, Kind::Static(_)))
 }
 
+pub(super) fn requests(script: &str) -> Result<Vec<super::executor::Request>> {
+    Ok(parse::inspect(script)?.agents)
+}
+
 pub fn agent_ids(script: &str) -> Result<Vec<String>> {
-    let agents = parse::check(script, &|_| BotState::Ok)?.agents;
-    if agents.iter().any(String::is_empty) {
-        bail!("this workflow can only call you: name this bot in every agent() call");
+    let requests = requests(script)?;
+    for request in &requests {
+        request.check()?;
     }
-    Ok(agents)
+    Ok(requests.into_iter().filter_map(|r| r.bot).collect())
 }
 
 pub fn prepare(
@@ -330,7 +328,10 @@ impl<'a> Draft<'a> {
             NodeKind::Agent => {
                 let (bot, task) = (js_str(field("botId")), field("task"));
                 let label = js_str(&label_of(task));
-                self.named(&format!("await agent({bot}, {}, {{ label: {label} }})", sum(task, reads)))
+                self.named(&format!(
+                    "await agent({}, {{ bot: {bot}, required: true, label: {label} }})",
+                    sum(task, reads)
+                ))
             }
             NodeKind::Approval => {
                 let question = field("question");
@@ -342,7 +343,7 @@ impl<'a> Draft<'a> {
             }
             NodeKind::Output => {
                 let to = match field("target") {
-                    "chat" => format!("target: \"chat\", botId: {}", js_str(field("botId"))),
+                    "chat" => format!("target: \"chat\", bot: {}", js_str(field("botId"))),
                     _ => "target: \"notify\"".into(),
                 };
                 self.line(&format!("await output({{ {to}, text: {} }})", sum("", reads)));
@@ -508,7 +509,7 @@ pub(super) mod tests {
 
     #[test]
     fn an_approval_waits_without_copying_its_text() {
-        let script = "export const meta = { name: \"Ship\", description: \"\" }\nexport default async function ({ agent, approval, output }) {\n  const a = await agent(\"bot\", \"Review\", { label: \"Review\" })\n  const b = await agent(\"bot\", \"Sum up\")\n  await approval(\"Ship?\")\n  await output({ target: \"notify\", text: a })\n  return \"\"\n}\n";
+        let script = "export const meta = { name: \"Ship\", description: \"\" }\n  const a = await agent(\"Review\", { bot: \"bot\", required: true, label: \"Review\" })\n  const b = await agent(\"Sum up\", { bot: \"bot\", required: true })\n  await approval(\"Ship?\")\n  await output({ target: \"notify\", text: a })\n  return \"\"\n";
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
         let applied = prepare(script, &graph, "", &|_| BotState::Ok).unwrap();
         let output = applied.graph.nodes.iter().find(|node| node.kind == NodeKind::Output).unwrap();
@@ -519,8 +520,19 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn bot_references_must_be_direct_and_unambiguous() {
+        for source in [
+            "const run = agent; return run('test', {bot:'a'});",
+            "return agent('test', {bot:'a', bot:'b'});",
+            "return agent('test', {bot:args.input});",
+        ] {
+            assert!(agent_ids(&body(source)).is_err());
+        }
+    }
+
+    #[test]
     fn awaited_calls_keep_their_order() {
-        let script = "export const meta = { name: \"N\", description: \"\" }\nexport default async function ({ agent, output }) {\n  const a = await agent(\"a\", \"first\");\n  const b = await agent(\"b\", \"second\");\n  await output({ target: \"chat\", botId: \"a\", text: a });\n  return \"\"\n}\n";
+        let script = "export const meta = { name: \"N\", description: \"\" }\n  const a = await agent(\"first\", { bot: \"a\", required: true });\n  const b = await agent(\"second\", { bot: \"b\", required: true });\n  await output({ target: \"chat\", bot: \"a\", text: a });\n  return \"\"\n";
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
         let applied = prepare(script, &graph, "", &|_| BotState::Ok).unwrap();
         let agent = |bot: &str| {
@@ -561,12 +573,12 @@ pub(super) mod tests {
         let graph =
             Graph { nodes: vec![manual("t"), first, second], edges: vec![order_edge("a", "b")], strokes: Vec::new() };
         let script = generate("N", &graph);
-        assert!(script.contains("await agent(\"b\", \"second\","), "{script}");
+        assert!(script.contains("await agent(\"second\", { bot: \"b\","), "{script}");
     }
 
     #[test]
     fn every_call_that_reads_the_trigger_receives_it() {
-        let script = "export const meta = { name: \"N\", description: \"\" }\nexport default async function ({ agent, args }) {\n  const a = await agent(\"a\", args.input);\n  const b = await agent(\"b\", args.input);\n  return \"\"\n}\n";
+        let script = "export const meta = { name: \"N\", description: \"\" }\n  const a = await agent(args.input, { bot: \"a\", required: true });\n  const b = await agent(args.input, { bot: \"b\", required: true });\n  return \"\"\n";
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
         let applied = prepare(script, &graph, "", &|_| BotState::Ok).unwrap();
         let trigger = applied.graph.nodes.iter().find(|node| node.kind == NodeKind::Trigger).unwrap();
@@ -587,7 +599,7 @@ pub(super) mod tests {
 
     #[test]
     fn one_output_can_follow_another() {
-        let script = "export const meta = { name: \"N\", description: \"\" }\nexport default async function ({ agent, output }) {\n  const a = await agent(\"a\", \"first\");\n  await output({ target: \"notify\", text: a });\n  await output({ target: \"notify\", text: a });\n  return \"\"\n}\n";
+        let script = "export const meta = { name: \"N\", description: \"\" }\n  const a = await agent(\"first\", { bot: \"a\", required: true });\n  await output({ target: \"notify\", text: a });\n  await output({ target: \"notify\", text: a });\n  return \"\"\n";
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
         let applied = prepare(script, &graph, "", &|_| BotState::Ok).unwrap();
         crate::workflows::graph::validate(&applied.graph, &|_| BotState::Ok).unwrap();
@@ -604,9 +616,7 @@ pub(super) mod tests {
 
     /// A script that runs `statements`.
     pub fn body(statements: &str) -> String {
-        format!(
-            "export const meta = {{ name: \"N\", description: \"\" }}\nexport default async function ({{ agent, approval, output, args }}) {{\n{statements}\n  return \"\"\n}}\n"
-        )
+        format!("export const meta = {{ name: \"N\", description: \"\" }}\n{statements}\n  return \"\"\n")
     }
 
     /// What a save of `script` over `canvas` stores: always a graph the host takes.
@@ -625,12 +635,12 @@ pub(super) mod tests {
     fn a_condition_side_holds_several_steps() {
         let applied = saved(
             r#"
-  const a = await agent("a", args.input);
+  const a = await agent(args.input, { bot: "a", required: true });
   if (match(a, "ship")) {
-    const reply = await agent("b", "Fix it.\n\n" + a);
+    const reply = await agent("Fix it.\n\n" + a, { bot: "b", required: true });
     await output({ target: "notify", text: reply });
   } else {
-    const reply = await agent("n", "Say no.");
+    const reply = await agent("Say no.", { bot: "n", required: true });
     await output({ target: "notify", text: reply });
   }"#,
         );
@@ -644,22 +654,22 @@ pub(super) mod tests {
         for (side, made) in [
             (r#"await output({ target: "notify", text: s });"#, vec!["notify: from s"]),
             (
-                r#"const b = await agent("b", a); await output({ target: "notify", text: s });"#,
+                r#"const b = await agent(a, { bot: "b", required: true }); await output({ target: "notify", text: s });"#,
                 vec!["b: ship it", "notify: from s"],
             ),
             (
-                r#"const b = await agent("b", a); await approval("Send it?"); await output({ target: "notify", text: "Input 1:\n" + b + "\n\nInput 2:\n" + s });"#,
+                r#"const b = await agent(a, { bot: "b", required: true }); await approval("Send it?"); await output({ target: "notify", text: "Input 1:\n" + b + "\n\nInput 2:\n" + s });"#,
                 vec!["b: ship it", "approval: Send it?", "notify: Input 1:\nfrom b\n\nInput 2:\nfrom s"],
             ),
             (
-                r#"const b = await agent("b", a); if (match(s, "from")) { await output({ target: "notify", text: s }); }"#,
+                r#"const b = await agent(a, { bot: "b", required: true }); if (match(s, "from")) { await output({ target: "notify", text: s }); }"#,
                 vec!["b: ship it", "notify: from s"],
             ),
         ] {
             let applied = saved(&format!(
                 r#"
-  const s = await agent("s", "Sum up.");
-  const a = await agent("a", args.input);
+  const s = await agent("Sum up.", {{ bot: "s", required: true }});
+  const a = await agent(args.input, {{ bot: "a", required: true }});
   if (match(a, "ship")) {{ {side} }} else {{ await output({{ target: "notify", text: a }}); }}"#
             ));
             assert_eq!(applied.source, "graph", "{side}");
@@ -673,17 +683,17 @@ pub(super) mod tests {
     fn a_condition_inside_a_side_keeps_its_own_sides() {
         let applied = saved(
             r#"
-  const a = await agent("a", args.input);
+  const a = await agent(args.input, { bot: "a", required: true });
   if (match(a, "ship")) {
     if (match(a, "now")) {
       await output({ target: "notify", text: a });
     } else {
-      const b = await agent("b", a);
+      const b = await agent(a, { bot: "b", required: true });
       await output({ target: "notify", text: b });
     }
   } else if (match(a, "hold")) {
     await approval("Hold?");
-    await output({ target: "chat", botId: "a", text: a });
+    await output({ target: "chat", bot: "a", text: a });
   }"#,
         );
         assert_eq!(applied.source, "graph");
@@ -697,8 +707,8 @@ pub(super) mod tests {
     fn a_returned_call_is_a_step() {
         let applied = saved(
             r#"
-  const a = await agent("a", args.input);
-  if (match(a, "ship")) { return await agent("b", a); }"#,
+  const a = await agent(args.input, { bot: "a", required: true });
+  if (match(a, "ship")) { return await agent(a, { bot: "b", required: true }); }"#,
         );
         assert_eq!(applied.source, "graph");
         assert_eq!(calls(&applied.graph, "ship it"), ["a: go", "b: ship it"]);
@@ -709,22 +719,22 @@ pub(super) mod tests {
     fn a_step_the_lines_cannot_place_leaves_the_script_as_written() {
         for statements in [
             // Each text starts the step, so `s` would start the output on the No side as well.
-            r#"const s = await agent("s", "Sum up."); const a = await agent("a", args.input); if (match(a, "ship")) { const b = await agent("b", a); await output({ target: "notify", text: "Input 1:\n" + b + "\n\nInput 2:\n" + s }); }"#,
+            r#"const s = await agent("Sum up.", { bot: "s", required: true }); const a = await agent(args.input, { bot: "a", required: true }); if (match(a, "ship")) { const b = await agent(a, { bot: "b", required: true }); await output({ target: "notify", text: "Input 1:\n" + b + "\n\nInput 2:\n" + s }); }"#,
             // So would a prompt.
-            r#"const a = await agent("a", args.input); if (match(a, "ship")) { const b = await agent("b", a); const m = "Be brief."; await agent("n", "Input 1:\n" + b + "\n\nInput 2:\n" + m); }"#,
+            r#"const a = await agent(args.input, { bot: "a", required: true }); if (match(a, "ship")) { const b = await agent(a, { bot: "b", required: true }); const m = "Be brief."; await agent("Input 1:\n" + b + "\n\nInput 2:\n" + m, { bot: "n", required: true }); }"#,
             // `b` runs on the side that doesn't return.
-            r#"const a = await agent("a", args.input); if (match(a, "stop")) { return ""; } const b = await agent("b", a);"#,
+            r#"const a = await agent(args.input, { bot: "a", required: true }); if (match(a, "stop")) { return ""; } const b = await agent(a, { bot: "b", required: true });"#,
             // `b` runs after whichever side ran.
-            r#"const a = await agent("a", args.input); if (match(a, "ship")) { await output({ target: "notify", text: a }); } const b = await agent("b", a);"#,
+            r#"const a = await agent(args.input, { bot: "a", required: true }); if (match(a, "ship")) { await output({ target: "notify", text: a }); } const b = await agent(a, { bot: "b", required: true });"#,
             // Nothing on the No side hands `s` on.
-            r#"const s = await agent("s", "Sum up."); const a = await agent("a", args.input); let r; if (match(a, "ship")) { const b = await agent("b", a); r = b; } else { r = s; } await output({ target: "notify", text: r });"#,
+            r#"const s = await agent("Sum up.", { bot: "s", required: true }); const a = await agent(args.input, { bot: "a", required: true }); let r; if (match(a, "ship")) { const b = await agent(a, { bot: "b", required: true }); r = b; } else { r = s; } await output({ target: "notify", text: r });"#,
             // The No side's one line goes to the first of the two.
-            r#"const a = await agent("a", args.input); let r; if (match(a, "ship")) { const b = await agent("b", a); r = b; } else { r = a; } await output({ target: "notify", text: r }); await output({ target: "notify", text: r });"#,
+            r#"const a = await agent(args.input, { bot: "a", required: true }); let r; if (match(a, "ship")) { const b = await agent(a, { bot: "b", required: true }); r = b; } else { r = a; } await output({ target: "notify", text: r }); await output({ target: "notify", text: r });"#,
             // An output on the canvas has no words of its own.
-            r#"const a = await agent("a", args.input); await output({ target: "notify", text: "It said: " + a });"#,
-            r#"const a = await agent("a", args.input); await output({ target: "notify", text: "Done." });"#,
+            r#"const a = await agent(args.input, { bot: "a", required: true }); await output({ target: "notify", text: "It said: " + a });"#,
+            r#"const a = await agent(args.input, { bot: "a", required: true }); await output({ target: "notify", text: "Done." });"#,
             // A step is a call of its own.
-            r#"let a; a = await agent("a", args.input); await output({ target: "notify", text: a });"#,
+            r#"let a; a = await agent(args.input, { bot: "a", required: true }); await output({ target: "notify", text: a });"#,
         ] {
             assert_eq!(saved(statements).source, "script", "{statements}");
         }
@@ -733,11 +743,11 @@ pub(super) mod tests {
     #[test]
     fn a_long_sum_is_drawn_only_when_an_empty_line_ends_its_words() {
         for (statements, source) in [
-            (r#"await agent("a", "Look." + "\n\n" + args.input);"#, "graph"),
-            (r#"await agent("a", "Open docs/" + args.input);"#, "graph"),
-            (r#"await agent("a", "Open " + ("docs/" + args.input));"#, "script"),
+            (r#"await agent("Look." + "\n\n" + args.input, { bot: "a", required: true });"#, "graph"),
+            (r#"await agent("Open docs/" + args.input, { bot: "a", required: true });"#, "graph"),
+            (r#"await agent("Open " + ("docs/" + args.input), { bot: "a", required: true });"#, "script"),
             (
-                r#"const s = await agent("s", args.input); await agent("a", "Compare Input 1:\n" + s + "\n\nInput 2:\n" + args.input);"#,
+                r#"const s = await agent(args.input, { bot: "s", required: true }); await agent("Compare Input 1:\n" + s + "\n\nInput 2:\n" + args.input, { bot: "a", required: true });"#,
                 "script",
             ),
         ] {
@@ -756,7 +766,7 @@ pub(super) mod tests {
         ] {
             let applied = saved(&format!(
                 r#"
-  const a = await agent("a", args.input);
+  const a = await agent(args.input, {{ bot: "a", required: true }});
   if ({test}) {{ await output({{ target: "notify", text: a }}); }}"#
             ));
             assert_eq!(applied.source, "graph", "{test}");
@@ -856,7 +866,7 @@ pub(super) mod tests {
 
     #[test]
     fn a_string_that_mentions_date_is_not_a_use_of_date() {
-        let script = "export const meta = { name: \"Date note\", description: \"\" }\n\nexport default async function ({ output }) {\n  await output({ target: \"notify\", text: \"Date\" })\n  return \"\"\n}\n";
+        let script = "export const meta = { name: \"Date note\", description: \"\" }\n\n  await output({ target: \"notify\", text: \"Date\" })\n  return \"\"\n";
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
         assert!(prepare(script, &graph, "", &|_| BotState::Ok).is_ok());
     }
@@ -864,10 +874,10 @@ pub(super) mod tests {
     #[test]
     fn date_and_workflow_are_rejected() {
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
-        let date = "export const meta = { name: \"N\", description: \"\" }\nexport default async function ({}) {\n  return Date.now()\n}\n";
+        let date = "export const meta = { name: \"N\", description: \"\" }\n  return Date.now()\n";
         let err = prepare(date, &graph, "", &|_| BotState::Ok).err().map(|e| e.to_string()).unwrap_or_default();
         assert!(err.contains("Date"), "{err}");
-        let nested = "export const meta = { name: \"N\", description: \"\" }\nexport default async function ({}) {\n  return workflow()\n}\n";
+        let nested = "export const meta = { name: \"N\", description: \"\" }\n  return workflow()\n";
         let err = prepare(nested, &graph, "", &|_| BotState::Ok).err().map(|e| e.to_string()).unwrap_or_default();
         assert!(err.contains("workflow"), "{err}");
     }
@@ -875,7 +885,7 @@ pub(super) mod tests {
     #[test]
     fn eval_inside_a_for_loop_is_rejected() {
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
-        let script = "export const meta = { name: \"N\", description: \"\" }\nexport default async function ({}) {\n  for (;;) { eval(\"1\") }\n}\n";
+        let script = "export const meta = { name: \"N\", description: \"\" }\n  for (;;) { eval(\"1\") }\n";
         let err = prepare(script, &graph, "", &|_| BotState::Ok).err().map(|e| e.to_string()).unwrap_or_default();
         assert!(err.contains("eval"), "{err}");
     }
@@ -883,14 +893,14 @@ pub(super) mod tests {
     #[test]
     fn a_script_can_use_the_names_it_makes() {
         for statements in [
-            r#"for (const word of ["x"]) { await agent("a", word); }"#,
-            r#"for (const [at, word] of ["x"].entries()) { await agent("a", at + word); }"#,
-            r#"for (const key in { x: 1 }) { await agent("a", key); }"#,
-            r#"for (let i = 0, end = i + 2; i < end; i++) { await agent("a", String(i)); }"#,
-            r#"for (var i = 0; i < 2; i++) { await agent("a", String(i)); } await agent("a", String(i));"#,
-            r#"try { await agent("a", "Go."); } catch (e) { await agent("a", e.message); }"#,
-            r#"const { title, by: [first] } = JSON.parse(args.input); await agent("a", title + first);"#,
-            r#"await Promise.all([{ word: "x" }].map(({ word }) => agent("a", word)));"#,
+            r#"for (const word of ["x"]) { await agent(word, { bot: "a", required: true }); }"#,
+            r#"for (const [at, word] of ["x"].entries()) { await agent(at + word, { bot: "a", required: true }); }"#,
+            r#"for (const key in { x: 1 }) { await agent(key, { bot: "a", required: true }); }"#,
+            r#"for (let i = 0, end = i + 2; i < end; i++) { await agent(String(i), { bot: "a", required: true }); }"#,
+            r#"for (var i = 0; i < 2; i++) { await agent(String(i), { bot: "a", required: true }); } await agent(String(i), { bot: "a", required: true });"#,
+            r#"try { await agent("Go.", { bot: "a", required: true }); } catch (e) { await agent(e.message, { bot: "a", required: true }); }"#,
+            r#"const { title, by: [first] } = JSON.parse(args.input); await agent(title + first, { bot: "a", required: true });"#,
+            r#"await Promise.all([{ word: "x" }].map(({ word }) => agent(word, { bot: "a", required: true })));"#,
         ] {
             assert_eq!(saved(statements).source, "script", "{statements}");
         }
@@ -900,10 +910,13 @@ pub(super) mod tests {
     fn a_loop_does_not_let_a_script_use_what_it_does_not_have() {
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
         for (statements, name) in [
-            (r#"for (const word of ["x"]) { await agent("a", words); }"#, "words"),
-            (r#"for (word of ["x"]) { await agent("a", word); }"#, "word"),
-            (r#"for (const Date of ["x"]) { await agent("a", Date); }"#, "Date"),
-            (r#"try { await agent("a", "Go."); } catch { await agent("a", e.message); }"#, "e"),
+            (r#"for (const word of ["x"]) { await agent(words, { bot: "a", required: true }); }"#, "words"),
+            (r#"for (word of ["x"]) { await agent(word, { bot: "a", required: true }); }"#, "word"),
+            (r#"for (const Date of ["x"]) { await agent(Date, { bot: "a", required: true }); }"#, "Date"),
+            (
+                r#"try { await agent("Go.", { bot: "a", required: true }); } catch { await agent(e.message, { bot: "a", required: true }); }"#,
+                "e",
+            ),
         ] {
             let err = prepare(&body(statements), &graph, "", &|_| BotState::Ok).err().map(|e| e.to_string());
             assert_eq!(err, Some(format!("This script uses \"{name}\", which isn't available")), "{statements}");
@@ -914,9 +927,7 @@ pub(super) mod tests {
     fn a_deeply_nested_script_is_rejected() {
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
         let inner = format!("{}1{}", "[".repeat(80), "]".repeat(80));
-        let script = format!(
-            "export const meta = {{ name: \"N\", description: \"\" }}\nexport default async function ({{}}) {{\n  return {inner}\n}}\n"
-        );
+        let script = format!("export const meta = {{ name: \"N\", description: \"\" }}\n  return {inner}\n");
         let err = prepare(&script, &graph, "", &|_| BotState::Ok).err().map(|e| e.to_string()).unwrap_or_default();
         assert!(err.contains("nested"), "{err}");
     }

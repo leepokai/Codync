@@ -276,7 +276,7 @@ a channel of `Incoming`:
   there, and an agent the crate doesn't know counts as reading any. Three quirks are
   facts here too: `never_ends_refused_turns` (OpenCode before 2), `drops_servers` (OpenCode 2.x) and
   `answers_early_stops_late` (Kilo).
-- **Failures by kind**: `FailureKind` (`NotSetUp`, `Timeout`, `Exited`, `NoModel`, `ModeMissing`, `StartRace`) is a
+- **Failures by kind**: `FailureKind` (`NotSetUp`, `InstallFailed`, `Timeout`, `Exited`, `NoModel`, `ModeMissing`, `StartRace`) is a
   type so analytics count a failure without its text. `RpcError` carries the adapter's own category in one form
   whatever the adapter calls it (`data.errorKind`, as Codync's own adapters send Claude Code's and Codex's,
   CodeBuddy's `data.category`), kept only when it is an identifier. From those:
@@ -340,7 +340,7 @@ terms; defaults, filters and where it shows are the host's (`agent/bot/updates.r
 | `ConfigOptions` | `config_option_update` | the options as sent, which `Modes::from_session` reads |
 | `ModeChanged` | `current_mode_update` | the mode |
 | `Commands` | `available_commands_update` | the `/` commands offered |
-| `Task` | `async_task_*` (Claude's adapter) | background work that began, moved on or ended: a command, a workflow, a subagent, a monitor, a turn the agent began by itself |
+| `Task` | `async_task_*` (Codync's adapters), or `acp/own_turns.rs` | background work that began, moved on or ended: a command, a workflow, a subagent, a monitor, [a turn of the agent's own](chat-messages/own-turns.md) |
 | `HookFailed` | `hook_failed` (Codync's Claude Code adapter, when the session asks for `include-hook-events`) | a hook that failed, not one that refused a call (exit 2): the event it ran on, its exit code, the start of its stderr |
 | `Other` | anything else | the update as sent |
 
@@ -383,7 +383,7 @@ this: [a login that stops working](marketplace/stopped-login.md).
   work, for 30 s at most: models not reached are listed without settings (`settingsUnread`). Cursor lists them only through its own `cursor/list_available_models`, and names a variant
   `model[effort=high,fast=true]` (`cursor_variant`). `check_options` refuses a setting the model doesn't list. In
   the apps: [model selection](marketplace.md#model-selection).
-- **Fast mode** (`config.rs`): Claude's (`fast`) and Codex's (`fast-mode`) session option, a boolean or an on/off
+- **Fast mode** (`config.rs`): Claude’s `fast` or an adapter’s `fast-mode` session option, a boolean or an on/off
   select. `fast_mode_refusal` reads why the agent turned it off by itself, which Claude's adapter puts only in the
   option's description; `FastModeSupport` is what a bot's agent says about it. In the apps:
   [Fast mode](marketplace.md#fast-mode).
@@ -462,18 +462,18 @@ be:
 
 `shared(id)` names the two that keep **one memory for all their sessions that can't be turned off** (Gemini CLI's
 `~/.gemini/GEMINI.md`, Hermes Agent's `~/.hermes/memories`). Whether a bot keeps its harness's memory on is the
-host's (`agent/own_memory.rs`; [harness memory](../plans/harness-memory.md)).
+host's (`agent/own_memory.rs`; [context and memory](context-and-memory.md#memory-hostsrcchatmemory-crate-hostcratesmemory)).
 
 ## The agent's own MCP servers
 
-`own_servers.rs`: an app whose sessions must reach only the servers it sends leaves the harness's own out of a launch:
+`own_servers.rs`: an app can ask the agent to skip its own servers for one launch where supported:
 the ones in its config files, its plugins' and its account's connectors, by the harness's own switch for one run.
 `configured(id, env, cwd)` reads the servers in its config files where they go by name, and `turn_off` applies the
 switch:
 
 | Agent | How | What stays |
 |---|---|---|
-| Claude Code | `--strict-mcp-config` through the session's options (`claude_options_off`) | none |
+| Claude Code | `--strict-mcp-config` through the session's options (`claude_options_off`) | built-in tools such as Claude Artifacts may remain |
 | Codex | `features.apps`, `features.plugins` and each configured server, in `CODEX_CONFIG`, with a stand-in for its command or address: `configured` also finds servers in files Codex may not load, and Codex [won't start](../upstream-agents/codex.md) on an override for one of those that has neither | none |
 | OpenCode, Kilo | each configured server, in the inline config | one OpenCode gets from an organization's remote or managed config |
 | Copilot | `--disable-builtin-mcps`, `--disable-mcp-server` for each | a plugin's |
@@ -485,8 +485,8 @@ Checked on the real CLI (macOS, December 2026) by the servers each session lists
 (its latest version again in every run of the [upstream check](../guides/test-stack/upstream-agents.md), `test-host`) and
 Copilot 1.0.129. OpenCode 1.19.5 and Kilo 7.8.40 list each server as disabled (`mcp list`) with the inline config a
 launch gets; no session was started on them. The other rows rest on each agent's documentation, Grok's and Mistral
-Vibe's launches checked on scripted stand-ins. The agents not in the table weren't looked at. Codync's use:
-[a test's host](../guides/test-stack/real-agents.md#what-a-real-agent-on-a-test-host-reaches) (`agent/own_servers.rs` in the host).
+Vibe's launches checked on scripted stand-ins. The agents not in the table weren't looked at. Codync uses these switches for
+[a bot that opts out](marketplace/agent-mcp.md) and [a test's host](../guides/test-stack/real-agents.md#what-a-real-agent-on-a-test-host-reaches) (`agent/own_servers.rs` in the host).
 
 ## Accounts
 
@@ -545,7 +545,7 @@ without a model turn. `session` starts it, does the handshake, runs the work and
 timeout. Two uses: the account's plan windows (`usage/codex.rs`) and `move_to_section`, which files a session in a
 named section of Codex's own apps (made when there is none; `false` from a Codex older than sections), used by
 `agent/bot/codex_section.rs`. A new session or fork joins **Codync** on its first streamed text, thought or tool
-call, with successful turn completion as a fallback. A resumed session stays where the user put it.
+call (or turn completion, retrying transient errors; [Codex](../upstream-agents/codex.md)). A resumed session stays where the user put it.
 
 ## Surviving a host restart
 

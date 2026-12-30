@@ -96,7 +96,7 @@ jobs:
       result: ${{ steps.find_ffa.outcome == 'success' && steps.find_ffa.outputs.structured_output || steps.find_personal.outcome == 'success' && steps.find_personal.outputs.structured_output || steps.find_personal_school.outputs.structured_output }}
       reviewer: ${{ steps.find_ffa.outcome == 'success' && 'FFA, claude-mythos-5-2' || steps.find_personal.outcome == 'success' && 'PERSONAL, fable' || 'PERSONAL_SCHOOL, fable' }}
     steps:
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       # Before the checkout, so a push to a reviewed pull request takes seconds. A review that couldn't be made was the
@@ -135,8 +135,10 @@ jobs:
           set -euo pipefail
           # The tier of the whole pull request, by the base branch's rules: a pull request can't edit them to lower its
           # own. Run on the clean checkout, before anything below adds or removes a file. A light one gets no review.
-          git show "$BASE:tools/after-code-change/plan.mjs" > "$RUNNER_TEMP/plan.mjs"
-          tier=$(node "$RUNNER_TEMP/plan.mjs" --dir . --base "$BASE" | jq -r .tier)
+          # All of tools/, since the script imports others there.
+          mkdir "$RUNNER_TEMP/base"
+          git archive "$BASE" tools | tar -x -C "$RUNNER_TEMP/base"
+          tier=$(node "$RUNNER_TEMP/base/tools/after-code-change/plan.mjs" --dir . --base "$BASE" | jq -r .tier)
           echo "Tier: $tier." >> "$GITHUB_STEP_SUMMARY"
           if [ "$tier" = light ]; then
             echo "A light change: no Claude review (docs/guides/after-code-change.md#tiers)." >> "$GITHUB_STEP_SUMMARY"

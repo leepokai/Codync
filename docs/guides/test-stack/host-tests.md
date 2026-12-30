@@ -11,7 +11,7 @@ description: Read before you write or run a Rust host test or a test of `tools/`
 - `tests/common` sets `CODYNC_VAULT=folder`, so a test's credential key stays out of the system's credential store and goes with its data; `tools/check-connectors.py` keeps a real Keychain key on purpose.
 - `tests/common`, `relay.e2e.ts` and `check-connectors.py` set `CODYNC_AGENT_SHIMS=off`: a test host's agents stay its children, so a host stopped mid-turn leaves no agent running and its turn resumes the way a crash's does; `tests/agent_kept_e2e.rs` turns shims on to test [agents that outlive a host restart](../../architecture/agent-shim.md).
 - The same three point `CODYNC_NET_PROBE` at the host's own port (desktop e2e: `npm run dev -- --cdp`), so it always reads itself online and an agent's failure never waits for the machine's network ([agent fallbacks](../../features/agent-fallback.md#the-network)); `tests/fallback_network_e2e.rs` points it at a closed port.
-- `tests/common` sets `CODYNC_PLAN_COPIES` inside the host's folder, so the copy a plan of a project in a temporary folder works on never lands in the computer's cache folder, and starts every test host with `CODYNC_SANDBOX=off` (its scripted agents log into the folder they work in), where plan mode is unavailable; `sandboxed_host` in `tests/work_e2e.rs` turns the sandbox on, with a home outside the temporary folders, for the plan thread tests ([plan threads](../../plans/plan-threads.md#read-only-enforcement)).
+- `tests/common` sets `CODYNC_PLAN_COPIES` inside the host's folder, so the copy a plan of a project in a temporary folder works on never lands in the computer's cache folder, and starts every test host with `CODYNC_SANDBOX=off` (its scripted agents log into the folder they work in), where plan mode is unavailable; `sandboxed_host` in `tests/work_e2e.rs` turns the sandbox on, with a home outside the temporary folders, for the plan thread tests ([plan threads](../../features/plan-threads/read-only.md#read-only-enforcement)).
 
 **A stub CLI.** A test that gives its host a stub CLI (a fake `ps`, `gh` or agent) puts the stub's folder in `CODYNC_PATH_FIRST` (`common::PATH_FIRST`), not first on `PATH`: a host puts the login shell's `PATH` ahead of the one it started on, so a real CLI of the same name there would win over a stub on `PATH` (`tests/search_path_e2e.rs` checks that order).
 
@@ -26,7 +26,7 @@ description: Read before you write or run a Rust host test or a test of `tools/`
 
 Every test runner gives its tests an empty home folder of their own: `node tools/temp-home.mjs <command>` points
 `HOME` (and `USERPROFILE` on Windows) at a new temporary folder (on Windows under `C:\codync-test-homes`, since its
-temporary folder is inside the profile), names it in `CODYNC_TEST_HOME`, keeps cargo's and
+temporary folder is inside the profile, and with an empty `AppData\Local`, which Chrome's sandbox needs), names it in `CODYNC_TEST_HOME`, keeps cargo's and
 rustup's own folders, drops `CODYNC_HOME`, `CODYNC_BOT`, `CODYNC_AGENT_ACCOUNT` and `CLAUDE_CONFIG_DIR` (a bot's shell names its host's
 real data folder and its agent's real login there),
 and deletes it afterwards.

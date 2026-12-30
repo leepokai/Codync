@@ -5,6 +5,13 @@ import { capsuleState, foldsAway, linkOf, askedBy, markOf, namedIn, sidesOf, tab
 
 const link = (more: Partial<ConversationLink> = {}): ConversationLink => ({ id: 'c', name: 'Dex', ...more })
 
+test('a finished task still points to approval on its report page until answered', () => {
+  const task = link({ work: true, state: 'done' })
+  assert.equal(capsuleState(task, { waiting: 1 }).words, 'Waiting for you')
+  assert.equal(capsuleState(task, { waiting: 0 }).words, 'Done')
+  assert.equal(capsuleState(link({ state: 'answered' }), { waiting: 1 }).words, 'Answered')
+})
+
 test('a capsule says how its round stands in one word, waiting for the user where a card there does', () => {
   const words = (state: ConversationLink['state'], waiting = 0) => capsuleState(link({ state }), { waiting }).words
   assert.deepEqual((['waiting', 'answered', 'passed', 'failed', 'done', 'stopped'] as const).map((state) => words(state)),

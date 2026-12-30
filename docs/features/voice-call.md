@@ -304,7 +304,7 @@ shows the provider's name next to the dots whenever audio leaves the device.
   desktop app. It reaches the host once, over the encrypted channel, and never leaves it again; it is never
   logged and never sent to the relay or our cloud. On a Codync Cloud computer it goes on to the computer's keeper
   instead (`host/src/voice/keys.rs`, proxied slot `voice:<provider>`), and the host reaches the provider through a
-  10-minute grant that adds the key: [Agents and the host's secrets](../plans/codync-cloud.md#agents-and-the-hosts-secrets).
+  10-minute grant that adds the key: [agents and secrets](codync-cloud/agents-and-secrets.md#grants).
 - Host methods (control scope): `voiceStatus` (which providers have a key; the OpenAI entry's `server`: `""` for
   OpenAI itself, the saved address otherwise, absent for Gemini and on a Codync Cloud computer), `setVoiceKey
   {provider, key}` (checked with one credential mint, or the saved server's `/v1/models`, before it's kept; empty
@@ -314,13 +314,7 @@ shows the provider's name next to the dots whenever audio leaves the device.
   `voiceSession {provider, model, voice}` → `{credential}`, `voiceModels {provider}` → `{models,
   transcribe, speech}`, `voiceTranscribe {provider, model, audio}` (base64 16 kHz WAV) → `{text}`,
   `voiceSpeak {provider, model, voice, text}` → `{audio, format}`.
-- **Time limits.** The host gives the provider 15 s to answer, OpenAI transcription included (a server of the user's
-  own too); Gemini transcription gets 55 s, just under the 60 s every app waits for it, and text to speech 60 s (the
-  apps wait 90 s). A provider
-  that answers 503 or 429 is asked up to twice more, after 1 s and 2 s or its `Retry-After`, all within that time;
-  one that asks for more than 5 s, or leaves less than a third of the time, fails at once. So a used-up quota (429)
-  shows its error about 3 s late. A request that fails reports `voice_request_failed`
-  ([analytics events](../reference/analytics-events.md)).
+- How long the host waits for a provider, and when it asks again: [requests to a voice provider](voice-call/provider-requests.md).
 - The long-lived key is used for minting a short-lived credential at call start (OpenAI
   `POST /v1/realtime/client_secrets`, 10 minutes; Gemini `POST v1alpha/auth_tokens`, one use) and
   listing models. The client's audio session only ever sees that credential.
@@ -330,7 +324,7 @@ shows the provider's name next to the dots whenever audio leaves the device.
 ### The call on the host
 
 Every call, whatever its engine, is run by the host (`host/src/chat/calls/`, stage 1 of
-[host-owned voice](../plans/voice-architecture.md)); the clients' `CallLink` (iPhone, desktop, Android) only
+[host-owned voice](../archive/voice-architecture.md)); the clients' `CallLink` (iPhone, desktop, Android) only
 carries audio and talks to these methods:
 
 - **`startCall`** `{botId, callId, mode: realtime | speech | device, provider?, model?, voice?, language?, googleSearch?}` keeps the
@@ -482,7 +476,7 @@ carries audio and talks to these methods:
 - iPhone: the app owns the call's audio session (`CallAudioSession`): each engine activates it as its audio starts
   and releases it as it stops (OpenAI's WebRTC manages its own with the same options); interruptions and route
   changes come from `AVAudioSession` notifications (above). CallKit carried the call in a build that never shipped and
-  was taken out: [CallKit (archived)](../plans/callkit.md).
+  was taken out: [CallKit (archived)](../archive/callkit.md).
 - iPhone Live Activity: while a call is on, the bot's activity shows it (`ContentState.call`: connecting, listening,
   speaking, paused; `callStartedAt` for its length) and the bot's latest progress line from the computer until its
   reply (`CallActivity`). It uses the bot's activity if one is up and starts one for the call otherwise; a task sent

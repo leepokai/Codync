@@ -1,6 +1,6 @@
 import {
-  FINISHED_MS, focusOf, inTurn, isActive, islandFrame, islandMode, islandRect, othersOf, stopsDictation, transitions,
-  type IslandBot, type IslandNotice, type IslandPermission, type IslandScreen, type IslandSummary, type IslandTab,
+  FINISHED_MS, focusOf, inTurn, isActive, islandFrame, islandMode, islandRect, noticeReply, othersOf, stopsDictation, transitions,
+  type IslandBot, type IslandNotice, type IslandPermission, type IslandScreen, type IslandSummary, type IslandTab, type IslandTurn,
 } from '@shared/island'
 import { VOICE_SHORTCUT_KEYS, type VoiceKey, type VoiceShortcut } from '@shared/voice-shortcut'
 import { Observable } from '../../lib/observable'
@@ -41,7 +41,7 @@ export class IslandModel extends Observable {
   private pinned = false
   private hovering = false
   private deferred = new Set<string>()
-  private statuses: Map<string, string> | null = null
+  private turns: Map<string, IslandTurn> | null = null
   private hoverTimer: ReturnType<typeof setTimeout> | undefined
   private noticeTimer: ReturnType<typeof setTimeout> | undefined
   private shape = { width: 0, height: 0 }
@@ -235,8 +235,8 @@ export class IslandModel extends Observable {
   }
 
   private apply(summary: IslandSummary) {
-    const changes = this.statuses ? transitions(this.statuses, summary.bots) : []
-    this.statuses = new Map(summary.bots.map((b) => [b.ref, b.chat]))
+    const changes = this.turns ? transitions(this.turns, summary.bots) : []
+    this.turns = new Map(summary.bots.map((b) => [b.ref, b]))
     this.update(() => {
       this.summary = summary
       // Answered and expired cards leave the put-off set.
@@ -253,6 +253,9 @@ export class IslandModel extends Observable {
   private showNotice(notice: IslandNotice) {
     clearTimeout(this.noticeTimer)
     this.notice = notice
+    const bot = this.noticeBot
+    // Through 2.66.1 the card showed the chat's newest message there, the bot's older one or the user's own (#588).
+    if (notice.kind === 'finished' && bot && noticeReply(notice, bot) === null) window.codync.island.track({ event: 'island_old_reply_left_out' })
     if (notice.kind === 'finished') this.noticeTimer = setTimeout(() => this.update(() => (this.notice = null)), FINISHED_MS)
   }
 

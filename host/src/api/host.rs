@@ -4,6 +4,7 @@
 use super::devices::Caller;
 use super::str_arg;
 use crate::LockExt;
+use crate::browser::user::Viewer;
 use crate::hub::Hub;
 use crate::usage;
 use anyhow::{Context, Result, anyhow, bail};
@@ -144,6 +145,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // `notificationLevel`.
             hello["notificationLevels"] = true.into();
             hello["threadAgent"] = true.into();
+            // Bots may have a browser of their own (`browser`): whether this computer can, and how its download goes.
+            hello["browser"] = hub.browsers.state();
             // Bots have a Sandbox setting (`sandbox`, `setBotSandbox`): what this computer's kernel can enforce.
             hello["sandbox"] = tokio::task::spawn_blocking(crate::sandbox::support_wire).await?;
             // `exportBots` writes this computer's bots to a file Import bots… reads.
@@ -170,6 +173,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // A thread's permissions, Fast mode and compaction change in its model panel (`setThreadOptions`), and
             // Thread settings have their own (`threadMode`, `threadFastMode`, `threadCompaction`).
             hello["threadOptions"] = true.into();
+            // A group here takes bots of the user's other computers (`groupBots`, a bot's `remoteMembers`).
+            hello["groupsAcross"] = crate::chat::group::across::offered().into();
             hello
         }
         "refreshBackends" => {
@@ -416,6 +421,70 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "setScreenEnabled" => {
             hub.screen.set_enabled(&hub.store, b["enabled"].as_bool().unwrap_or(false)).await?;
             hub.screen.state()
+        }
+        // The user asks again for a download that failed.
+        "browserInstall" => {
+            crate::browser::install(hub);
+            hub.browsers.state()
+        }
+        "browserDeleteData" => {
+            crate::browser::delete_data(hub, str_arg(&b, "botId")?).await?;
+            json!({})
+        }
+        "browserPreferences" => {
+            crate::browser::preferences::change(hub, &b)?;
+            json!({})
+        }
+        "browserShare" => {
+            crate::browser::share::share(hub, str_arg(&b, "botId")?, str_arg(&b, "address")?).await?;
+            json!({})
+        }
+        "browserSession" => crate::browser::user::session(hub, str_arg(&b, "botId")?).await?,
+        "browserFrame" => {
+            crate::browser::user::frame(
+                hub,
+                str_arg(&b, "botId")?,
+                b["after"].as_u64().unwrap_or(0),
+                Viewer::read(caller.device_key(), &b)?,
+            )
+            .await?
+        }
+        "browserInput" => {
+            crate::browser::user::input(
+                hub,
+                str_arg(&b, "botId")?,
+                &b["inputs"],
+                Viewer::read(caller.device_key(), &b)?,
+            )
+            .await?;
+            json!({})
+        }
+        "browserControl" => {
+            let take = b["take"].as_bool().context("take must be a boolean")?;
+            crate::browser::user::control(hub, str_arg(&b, "botId")?, take, Viewer::read(caller.device_key(), &b)?)
+                .await?
+        }
+        "browserOpen" => {
+            crate::browser::user::open(
+                hub,
+                str_arg(&b, "botId")?,
+                Viewer::read(caller.device_key(), &b)?,
+                b["leased"] == true,
+            )
+            .await?
+        }
+        "browserCloseTab" => {
+            crate::browser::user::close_tab(hub, str_arg(&b, "botId")?, str_arg(&b, "instance")?, str_arg(&b, "tab")?)
+                .await?;
+            json!({})
+        }
+        "browserStop" => {
+            crate::browser::user::stop(hub, str_arg(&b, "botId")?, b.get("instances")).await?;
+            json!({})
+        }
+        "browserCall" => {
+            let args = b.get("arguments").filter(|a| a.is_object()).cloned().unwrap_or_else(|| json!({}));
+            crate::browser::call::browser(hub, str_arg(&b, "botId")?, str_arg(&b, "name")?, &args).await?
         }
         "computerTools" => crate::screen::computer_tools(hub).await,
         "computerCall" => {

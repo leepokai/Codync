@@ -165,7 +165,8 @@ import kotlinx.coroutines.launch
     val slash = text.slashTrigger()
     // A plan thread opens from a bot's own chat, on a host that has them.
     val planThreads = state.planThreads && bot.kind != "group"
-    val commands = slash?.let { SlashCommands.list(bot, it.query, state.plugins?.skills.orEmpty(), members, it.place, planThreads) }.orEmpty()
+    // A group on another computer runs that one's commands, which it takes from nobody else.
+    val commands = slash?.takeIf { bot.ownedBy == null }?.let { SlashCommands.list(bot, it.query, state.plugins?.skills.orEmpty(), members, it.place, planThreads) }.orEmpty()
     RefreshSkillsOnSlash(slash, state, store)
     // The one way a group's box differs: @ asks one of its bots.
     val mentions = if (bot.kind != "group") emptyList() else mentionQuery(typed, members)?.let { query ->
@@ -186,7 +187,7 @@ import kotlinx.coroutines.launch
     val fillPlan: (() -> Unit)? = if (planThreads && about == null) {
         { if (!holdsBackPlan(PlanUnavailableAt.Menu)) { current().let { show(if (it.startsWith("/plan ")) it else "/plan $it") }; focus.requestFocus() } }
     } else null
-    fun mention(member: Bot) = show(typed.substring(0, typed.lastIndexOf('@')) + "@${member.name} ")
+    fun mention(member: Bot) = show(typed.substring(0, typed.lastIndexOf('@')) + "@${members.mention(member)} ")
     fun run(command: SlashCommand) {
         when {
             command.newSession -> { store.newSession(bot, NewSessionVia.Command); clear() }
@@ -454,10 +455,11 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
         val capsuleLayer = remember(text) { CommandCapsules(text) }
         Row(if (barAlone) Modifier.height(0.dp).alpha(0f).clearAndSetSemantics { } else Modifier) {
             BasicTextField(state = text, enabled = enabled, modifier = Modifier.weight(1f).padding(start = Space.s10, end = Space.s10, top = Space.s8).then(field).then(sendKey),
-                textStyle = Type.body.copy(color = Palette.text), cursorBrush = SolidColor(Palette.accent),
+                textStyle = Type.body.copy(color = Palette.text).readsItsOwnWay, cursorBrush = SolidColor(Palette.accent),
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8), onTextLayout = { capsuleLayer.layout = it }, scrollState = capsuleLayer.scroll,
                 outputTransformation = capsuleLayer.look(marks),
-                decorator = { input -> Box(capsuleLayer.drawn(marks, Palette.field)) {
+                // The text takes the box's whole width, so one read from the right starts at its right edge.
+                decorator = { input -> Box(capsuleLayer.drawn(marks, Palette.field), propagateMinConstraints = true) {
                     // Over an artifact's page the quietest ink doesn't read.
                     if (text.text.isEmpty()) Text(placeholder, style = Type.body, color = if (fold == null) Palette.tertiary else Palette.secondary,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)

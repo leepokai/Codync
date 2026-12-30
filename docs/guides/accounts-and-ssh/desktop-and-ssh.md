@@ -23,7 +23,9 @@ relay with the cloud off, turning it on first asks: *Add to account* turns it on
 relay* turns it on and keeps this identity from being asked about (`keptOutOfAccount`) until the address is saved; older hosts just turn on),
 *Relay address* and, for a private relay, a write-only *Relay token* (`setCloudUrl`; the
 host's `cloudStatus` says `relay: "private"` and `tokenSet`, and there the account rows are hidden
-and nothing asks about an account), *Add to account* (claim: `POST /v1/claims` → loopback `claimSign` → complete) and
+and nothing asks about an account; the information button beside *Relay address* opens the manual's
+[Your own relay](https://codync.dev/docs/remote-access#your-own-relay), and only the desktop has it, since the phones
+and the terminal UI have no field for this address), *Add to account* (claim: `POST /v1/claims` → loopback `claimSign` → complete) and
 *Remove from account* (`unclaim`), a pairing QR, and, for this computer only, the computers it can use (its SSH computers, each with its own settings) and the devices that can use it, with revoke.
 Signed in, the app asks once per host identity whether to add this computer to the account
 (`JoinAccountPrompt`, `lib/join-offer.ts`); an identity that was already in the account and was
@@ -71,11 +73,12 @@ it out, back to a pending row with its reason (`sshPending`). A second profile o
 the one whose tunnel is up. `ssh_connect_problem`
 (`unreachable`, `tunnel_silent`, `host_missing`, `not_installed`) is sent once per change of reason.
 
-At launch the app removes tunnels a crashed or force-quit copy left behind.
+At launch, with an SSH computer saved, the app removes tunnels a crashed or force-quit copy left behind.
 Unix uses `pkill` with this app's exact data directory and `ssh_known_hosts` path,
 so development sandboxes stay separate. Windows inspects native OpenSSH
 processes and terminates only tunnels whose executable and quoted known-hosts
-path match this app. It uses Windows' OpenSSH Client feature and the device's
+path match this app. It reads them through PowerShell with a plain `-Command`: antivirus
+software can take a program that starts an encoded one for malware (repo-lint `encoded-powershell`). It uses Windows' OpenSSH Client feature and the device's
 existing SSH config and agent.
 
 Every connection that signs in (the probe, the identity command, the install steps and the tunnel) puts the

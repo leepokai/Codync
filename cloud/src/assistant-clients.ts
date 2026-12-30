@@ -1,9 +1,9 @@
-// The account's cloud assistant apps (docs/plans/cloud-assistant-addresses.md §1): one address per OAuth client,
-// never per conversation. Clerk names a client by its Client ID Metadata Document's URL, which it fetched from that
-// URL's domain, so the name comes from the domain and never from what the client calls itself.
+// The account's cloud assistant apps (docs/features/cloud-assistants.md#one-address-per-assistant-app): one address per
+// OAuth client, never per conversation. Clerk names a client by its Client ID Metadata Document's URL, which it fetched
+// from that URL's domain, so the name comes from the domain and never from what the client calls itself.
 
 import type { Env } from "./index";
-import { notify } from "./routes/common";
+import { notifyAccount } from "./routes/common";
 
 export interface AssistantRow {
   client_id: string;
@@ -90,14 +90,6 @@ function numbered(base: string, used: Set<string>): string {
   for (let n = 2; ; n++) if (!used.has(`${base}-${n}`)) return `${base}-${n}`;
 }
 
-/** The account's computers, told `cloud.changed` so they pull the new list. */
-async function tellComputers(env: Env, user: string): Promise<void> {
-  const { results } = await env.DB.prepare("SELECT id FROM computers WHERE owner_user_id = ? AND status = 'active'")
-    .bind(user)
-    .all<{ id: string }>();
-  await Promise.all(results.map((r) => notify(env, r.id)));
-}
-
 /** `clientId`'s row for `user`, made on its first call (and the computers told). */
 export async function register(env: Env, user: string, clientId: string, now: number): Promise<AssistantRow> {
   const known = await row(env, user, clientId);
@@ -129,7 +121,7 @@ export async function register(env: Env, user: string, clientId: string, now: nu
       .run();
     const made = await row(env, user, clientId);
     if (made) {
-      if (made.address === address && made.created_at === now) await tellComputers(env, user);
+      if (made.address === address && made.created_at === now) await notifyAccount(env, user);
       return made;
     }
   }
@@ -178,7 +170,7 @@ export async function rename(
     // Another rename took the name first (the address is unique per account).
     return { ok: false, error: `${address} is taken: an assistant has it, or had it.` };
   }
-  await tellComputers(env, user);
+  await notifyAccount(env, user);
   return { ok: true, assistant: { ...current, address } };
 }
 
@@ -187,7 +179,7 @@ export async function forget(env: Env, user: string, clientId: string): Promise<
   const current = await row(env, user, clientId);
   if (!current) return;
   await env.DB.batch([retireCurrent(env, user, clientId), env.DB.prepare("DELETE FROM assistant_clients WHERE owner_user_id = ? AND client_id = ?").bind(user, clientId)]);
-  await tellComputers(env, user);
+  await notifyAccount(env, user);
 }
 
 /** Retires the address `clientId` has when the batch runs, not one read before it, so a rename racing another still

@@ -52,7 +52,7 @@ initiative instead of waiting to be asked. Everything about it lives in the host
   agent won't decide waits on a card).
 - **It may suggest a plan thread.** Only the lead's `chat` server lists `open_plan` (started with `--lead`,
   `host/src/mcp.rs`): it posts a card in the lead's own chat, **Open plan thread** or **Not now**, and only the user's
-  yes opens a [plan thread](../plans/plan-threads.md) (`chat::work::plan::start`). Another bot asking gets told to
+  yes opens a [plan thread](plan-threads.md) (`chat::work::plan::start`). Another bot asking gets told to
   suggest `/plan <topic>` instead.
 - **Check in.** The lead Codync makes comes with a routine named *Check in*, at 09:00 and 18:00 in the computer's time zone
   (`0 9,18 * * *`, `routines::local_zone`). Each run looks at memory, recent conversations (`search_history`) and

@@ -37,7 +37,7 @@ mod proxied;
 mod used;
 pub use agent::authenticate;
 use agent::{NotDownloaded, start, start_downloaded};
-pub(crate) use agent::{Started, authenticate_account, start_with};
+pub(crate) use agent::{Started, authenticate_account, on_computer, start_with};
 pub use codync_agent::acp::auth::{Method, MethodKind};
 use codync_agent::acp::auth::{methods, reported_login};
 pub use model_cache::{
@@ -144,13 +144,14 @@ pub(crate) fn env_without(store: &Store, slot: &str, skip: &[&str]) -> Result<(V
     Ok((env, grants))
 }
 
-/// The variables saved for `backend`, for a sign-in check of its default login: none while the vault is closed.
-pub fn saved_vars(store: &Store, backend: &str) -> Vec<(String, String)> {
+/// The variables saved for `backend`, for a sign-in check of its default login (`None`: some are, in a vault that is
+/// closed or can't be read).
+pub fn saved_vars(store: &Store, backend: &str) -> Option<Vec<(String, String)>> {
     match visible(store, &env_slot(backend)) {
-        Ok(vars) => vars.into_iter().collect(),
+        Ok(vars) => Some(vars.into_iter().collect()),
         Err(e) => {
             tracing::info!(backend, error = format!("{e:#}"), "checking the sign-in without the saved variables");
-            Vec::new()
+            None
         }
     }
 }
@@ -270,7 +271,7 @@ pub fn not_downloaded(error: &anyhow::Error) -> bool {
 
 async fn checked(store: &Store, backend: &str, fetch: Fetch) -> Result<Value> {
     let mut status = probe(store, backend, fetch).await?;
-    status.signed_in = settled(backend, status.signed_in, &saved_vars(store, backend)).await;
+    status.signed_in = settled(backend, status.signed_in, &saved_vars(store, backend).unwrap_or_default()).await;
     backends::set_signed_in(backend, status.signed_in);
     CHECKED.locked().insert(backend.to_owned(), status.clone());
     let mut v = serde_json::to_value(&status)?;
@@ -397,6 +398,29 @@ mod tests {
         backends::clear_prompt_refused("workbuddy");
         assert_eq!(settled("workbuddy", Some(true), &[]).await, Some(true));
         backends::set_signed_in("workbuddy", None);
+    }
+
+    /// The `WorkBuddy` app reads the same file: a sign-in that never came about must not sign it out (#369).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_failed_sign_in_leaves_workbuddys_saved_session_in_place() {
+        crate::agent::init_runtime();
+        if backends::launch_candidates("workbuddy").is_ok_and(|found| !found.is_empty()) {
+            return; // the real app is here: its sign-in would open a browser
+        }
+        let home = dirs::home_dir().unwrap();
+        // This writes the file WorkBuddy's login is in, so never in the real home.
+        assert_eq!(std::env::var_os("CODYNC_TEST_HOME").as_deref(), Some(home.as_os_str()), "run by temp-home.mjs");
+        let base = if cfg!(target_os = "macos") { "Library/Application Support" } else { ".local/share" };
+        let dir = home.join(base).join("CodeBuddyExtension/Data/Public/auth");
+        std::fs::create_dir_all(&dir).unwrap();
+        let live = dir.join("workbuddy-desktop.info");
+        std::fs::write(&live, "session").unwrap();
+        let hub = crate::chat::calls::context::tests::hub();
+        assert!(authenticate(&hub, "workbuddy", "browser").await.is_err(), "WorkBuddy isn't installed");
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        assert_eq!(left, ["workbuddy-desktop.info"]);
+        assert_eq!(std::fs::read_to_string(&live).unwrap(), "session");
     }
 
     #[test]

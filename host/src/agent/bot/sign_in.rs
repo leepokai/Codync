@@ -60,7 +60,7 @@ impl Actor {
             }
         } else {
             codync_agent::backends::set_signed_in(&login.backend, Some(false));
-            let env = crate::agent::auth::saved_vars(&self.hub.store, &login.backend);
+            let env = crate::agent::auth::saved_vars(&self.hub.store, &login.backend).unwrap_or_default();
             codync_agent::backends::note_prompt_refused(&login.backend, &env);
         }
     }
@@ -84,7 +84,7 @@ impl Actor {
         let (bot, lane) = match &mark {
             Some(mark) => (mark.bot.as_str(), Lane::main(&mark.bot)),
             // A group chat asks in its room, as its bot.
-            None => (self.author(), self.lane.clone()),
+            None => (self.author(), self.lane.for_user(&self.cfg.id)),
         };
         if let Err(error) = agent_sign_in::invite(&self.hub, bot, &lane, login, entries, mark.as_ref()) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't ask to sign in");

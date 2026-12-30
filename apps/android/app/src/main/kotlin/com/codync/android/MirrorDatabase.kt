@@ -24,14 +24,10 @@ data class ThreadListCopy(val botThreadStatus: Boolean?, val olderThreads: Older
 class MirrorDatabase(context: Context, directory: File, computerId: String) :
     SQLiteOpenHelper(context, file(directory, computerId).absolutePath, null, 4) {
     companion object {
+        /** Messages the computer sends for one page of history; fewer: there are none before them. */
+        internal const val HISTORY_PAGE = 100
         /** Hidden rows read per chat row before a resident window stops. Keeps a tool-heavy chat bounded. */
         private const val RAW_PER_SHOWN = 10
-        /** Characters of stored payload one chat may hold in memory, so a run of very large rows can't outgrow the heap by itself. */
-        private const val RESIDENT_BYTES = 6_000_000L
-        private const val RESIDENT_BYTES_MAX = 24_000_000L
-        private const val BYTES_PER_SHOWN = 20_000L
-        /** Characters of stored payload a chat that isn't open may hold as its preview. */
-        private const val PREVIEW_BYTES = 150_000L
         /** Characters the previews hold together. Past it a chat keeps its newest row, so a large roster can't fill the heap. */
         private const val PREVIEWS_BYTES = 3_000_000L
 
@@ -78,6 +74,14 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
      */
     private var decoded = HashMap<String, Entry>()
 
+    /** What other computers' groups say, which never reaches the database. The groups themselves are known from their stored rows. */
+    private val held: HeldGroups by lazy {
+        HeldGroups().also { held ->
+            rows(readableDatabase, "SELECT payload FROM bots WHERE deleted=0 AND payload LIKE '%\"ownedBy\":{%'") { WireJson.decodeFromString<Bot>(it) }
+                .filter { it.ownedBy != null }.forEach(held::keep)
+        }
+    }
+
     /** Per chat, the oldest row the mirror held when this event stream began, set by its hello (iOS `windowFloors`). */
     private var streamFloors: Map<String, Long> = emptyMap()
 
@@ -117,8 +121,9 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         val icons = icons()
         return MirrorSnapshot(
             rows(db, "SELECT payload FROM bots WHERE deleted=0") { WireJson.decodeFromString<Bot>(it) }
-                .map { it.copy(customIcon = icons["bot:${it.id}"]) },
-            entries(db, residency).also { rows -> decoded = rows.associateByTo(HashMap()) { it.id } },
+                .map { held.shown(it).copy(customIcon = icons["bot:${it.id}"]) },
+            entries(db, residency).also { rows -> decoded = rows.associateByTo(HashMap()) { it.id } }
+                .let { rows -> held.entries(residency).let { if (it.isEmpty()) rows else (rows + it).sortedBy(Entry::seq) } },
             pending(db, "ORDER BY created"),
             meta(db, "rev")?.toLong() ?: 0,
             meta(db, "usage")?.let { WireJson.parseToJsonElement(it).jsonObject } ?: JsonObject(emptyMap()),
@@ -128,7 +133,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
     }
 
     /** Whether [botId]'s chat already holds the sent message with id [nonce], even outside the rows in memory. */
-    @Synchronized internal fun hasNonce(botId: String, nonce: String): Boolean = readableDatabase.rawQuery(
+    @Synchronized internal fun hasNonce(botId: String, nonce: String): Boolean = held.hasNonce(botId, nonce) || readableDatabase.rawQuery(
         "SELECT 1 FROM entries WHERE bot_id=? AND nonce=? LIMIT 1", arrayOf(botId, nonce)).use { it.moveToFirst() }
 
     /**
@@ -139,7 +144,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         drafts.filter { hasNonce(it.botId.substringBefore('/'), it.nonce) }.mapTo(mutableSetOf()) { it.nonce }
 
     /** Whether SQLite holds rows of [botId] older than [seq], so paging back can skip the computer. */
-    @Synchronized internal fun hasOlder(botId: String, seq: Long): Boolean = readableDatabase.rawQuery(
+    @Synchronized internal fun hasOlder(botId: String, seq: Long): Boolean = held.hasOlder(botId, seq) || readableDatabase.rawQuery(
         "SELECT 1 FROM entries WHERE bot_id=? AND seq<? LIMIT 1", arrayOf(botId, seq.toString())).use { it.moveToFirst() }
 
     @Synchronized fun revision(): Long = meta(readableDatabase, "rev")?.toLong() ?: 0
@@ -196,7 +201,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
             // Artifacts, the network, installs, the name and a thread's transcript live in memory (`AppStore.receiveArtifacts`,
             // `receiveNetwork`, `receiveSetups`, `setHostName`, `receiveThreads`).
             MirrorEvent.Resync, MirrorEvent.Ignored, is MirrorEvent.ArtifactChanged, is MirrorEvent.Call, is MirrorEvent.Network, is MirrorEvent.AgentSetups,
-            is MirrorEvent.Name, is MirrorEvent.AutoOrder, is MirrorEvent.BotThreadStatus, is MirrorEvent.AutoResend, is MirrorEvent.ThreadKeepDays, is MirrorEvent.ThreadEntryChanged -> Unit
+            is MirrorEvent.Name, is MirrorEvent.Browser, is MirrorEvent.AutoOrder, is MirrorEvent.BotThreadStatus, is MirrorEvent.AutoResend, is MirrorEvent.ThreadKeepDays, is MirrorEvent.ThreadEntryChanged -> Unit
             // Workflow events carry no rev. Applying one here would not move the cursor, and must not.
             is MirrorEvent.Workflow -> Unit
             // A bot's other computers are read from the host when its Computer tab shows (`AppStore.receiveBotComputers`).
@@ -243,8 +248,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         writePending(db, send)
     }
     private fun writePending(db: SQLiteDatabase, send: PendingSend) {
-        val confirmed = db.rawQuery("SELECT 1 FROM entries WHERE bot_id=? AND nonce=?", arrayOf(send.botId, send.nonce)).use { it.moveToFirst() }
-        if (confirmed) return
+        if (hasNonce(send.botId, send.nonce)) return
         val count = db.compileStatement("SELECT COUNT(*) FROM pending").use { it.simpleQueryForLong() }
         val exists = db.rawQuery("SELECT 1 FROM pending WHERE nonce=?", arrayOf(send.nonce)).use { it.moveToFirst() }
         require(exists || count < 200) { "Too many pending messages. Retry or discard older messages first." }
@@ -260,20 +264,31 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
     @Synchronized private fun relocate(from: File, to: File) = transaction { db ->
         pending(db).forEach { writePending(db, it.copy(files = it.files.map { file -> AttachmentFiles.moved(file, from, to) })) }
     }
-    @Synchronized fun historyComplete(botId: String): Boolean = readableDatabase.rawQuery(
+    @Synchronized fun historyComplete(botId: String): Boolean = held.isComplete(botId) || readableDatabase.rawQuery(
         "SELECT 1 FROM history WHERE lane=?", arrayOf(botId)).use { it.moveToFirst() }
-    @Synchronized fun finishHistory(botId: String) = transaction { db ->
+    @Synchronized fun finishHistory(botId: String) = if (botId in held) held.finish(botId) else transaction { db ->
         db.insertWithOnConflict("history", null, ContentValues().apply { put("lane", botId) }, SQLiteDatabase.CONFLICT_IGNORE)
+        Unit
+    }
+
+    /** Takes [page], the newest messages of another computer's group [id], for those held of it ([HeldGroups.replace]). */
+    @Synchronized internal fun replaceGroup(id: String, page: List<Entry>, since: Long) {
+        held.replace(id, page, since)
+        if (page.size < HISTORY_PAGE) held.finish(id)
     }
 
     private fun writeBot(db: SQLiteDatabase, bot: Bot) {
         val revision = db.rawQuery("SELECT rev FROM bots WHERE id=?", arrayOf(bot.id)).use { if (it.moveToFirst()) it.getLong(0) else -1 }
         if (revision > bot.rev) return
+        val elsewhere = bot.ownedBy != null && !bot.deleted
+        val stored = if (elsewhere) held.keep(bot) else bot
+        if (!elsewhere) held.drop(bot.id)
         check(db.insertWithOnConflict("bots", null, ContentValues().apply {
-            put("id", bot.id); put("rev", bot.rev); put("deleted", if (bot.deleted) 1 else 0); put("payload", WireJson.encodeToString(bot))
+            put("id", bot.id); put("rev", bot.rev); put("deleted", if (bot.deleted) 1 else 0); put("payload", WireJson.encodeToString(stored))
         }, SQLiteDatabase.CONFLICT_REPLACE) != -1L) { "Couldn't save the bot update." }
+        // An app from before such groups may have stored what one said.
+        if (bot.deleted || elsewhere) db.delete("entries", "bot_id=?", arrayOf(bot.id))
         if (bot.deleted) {
-            db.delete("entries", "bot_id=?", arrayOf(bot.id))
             pending(db).filter { it.botId == bot.id }.forEach { db.delete("pending", "nonce=?", arrayOf(it.nonce)) }
             db.delete("history", "lane=?", arrayOf(bot.id))
         }
@@ -286,6 +301,10 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
     private fun writeEntry(db: SQLiteDatabase, entry: Entry, live: Boolean = false) {
         val deleted = db.rawQuery("SELECT deleted FROM bots WHERE id=?", arrayOf(entry.botId)).use { it.moveToFirst() && it.getInt(0) == 1 }
         if (deleted) return
+        if (entry.botId in held) {
+            held.write(entry, live)
+            return confirm(db, entry)
+        }
         val revision = db.rawQuery("SELECT rev FROM entries WHERE id=?", arrayOf(entry.id)).use { if (it.moveToFirst()) it.getLong(0) else -1 }
         if (revision > entry.rev) return
         if (live && revision < 0 && streamFloors[entry.botId]?.let { entry.seq < it } == true) return
@@ -295,6 +314,10 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
             put("seq", entry.seq); put("rev", entry.rev); put("payload", WireJson.encodeToString(entry))
             put("nonce", entry.clientNonce?.takeIf { entry.kind == "user" })
         }, SQLiteDatabase.CONFLICT_REPLACE) != -1L) { "Couldn't save the conversation update." }
+        confirm(db, entry)
+    }
+    /** The computer has the message [entry] says: it is no longer waiting to be sent. */
+    private fun confirm(db: SQLiteDatabase, entry: Entry) {
         entry.clientNonce?.takeIf { entry.kind == "user" && it.isNotEmpty() }?.let { db.delete("pending", "nonce=?", arrayOf(it)) }
     }
     private fun reset(db: SQLiteDatabase, cause: MirrorReset) {
@@ -302,12 +325,14 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         decodedIcons = null
         decodedIconsRevision = null
         db.delete("bots", null, null)
+        held.clear()
         dropConversation(db)
         // The roster it held is gone with it: the next hello reads it again (`rosterStale`).
         db.delete("meta", "k IN ('usage','screen','icons','iconsRevision','botThreadStatus','olderThreads','versions')", null)
     }
     private fun dropConversation(db: SQLiteDatabase) {
         listOf("entries", "history").forEach { db.delete(it, null, null) }
+        held.dropMessages()
         setMeta(db, "rev", "0")
         streamFloors = emptyMap()
     }
@@ -339,15 +364,13 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         var left = PREVIEWS_BYTES
         return botIds(db).flatMap { bot ->
             if (bot in residency.full) residentEntries(db, bot, residency.limit(bot))
-            else previewEntries(db, bot, residency.preview, minOf(PREVIEW_BYTES, left)) { left -= it }
+            else previewEntries(db, bot, residency.preview, minOf(Residency.PREVIEW_BYTES, left)) { left -= it }
         }.sortedBy { it.seq }
     }
 
-    /** A tool run stops after [RAW_PER_SHOWN] rows per chat row instead of the whole table; the budget grows with the window, up to a fixed ceiling. */
-    private fun residentEntries(db: SQLiteDatabase, bot: String, target: Int): List<Entry> {
-        val budget = (target * BYTES_PER_SHOWN).coerceIn(RESIDENT_BYTES, RESIDENT_BYTES_MAX)
-        return newestRows(db, bot, target.toLong() * RAW_PER_SHOWN) { newestWindow(it, target, budget) }
-    }
+    /** A tool run stops after [RAW_PER_SHOWN] rows per chat row instead of the whole table. */
+    private fun residentEntries(db: SQLiteDatabase, bot: String, target: Int): List<Entry> =
+        newestRows(db, bot, target.toLong() * RAW_PER_SHOWN) { newestWindow(it, target, Residency.budget(target)) }
 
     /** A chat that isn't open keeps its newest [limit] rows, fewer when they pass [budget]; its newest always. [spent] hears how much they hold. */
     private fun previewEntries(db: SQLiteDatabase, bot: String, limit: Int, budget: Long, spent: (Long) -> Unit): List<Entry> =

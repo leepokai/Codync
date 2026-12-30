@@ -26,6 +26,7 @@ where it is pinned (its `TOOLS`; one it can't find fails the check, so a tool th
 | Maestro | `tools/maestro.json` (version and checksum), which `tools/maestro-install.mjs` reads here and in both phone workflows | The phones' flows |
 | gitleaks, actionlint, osv-scanner | `.github/workflows/security.yml`: the version in the download's address, the checksum in the list under it | The security scan |
 | semgrep, zizmor | The same step: `pipx install <tool>==<version>`, no checksum | The security scan |
+| agent-browser, with Chrome for Testing | `host/crates/browser/src/pins.json`: version, address, size and checksum per system | A bot's own browser. Both ship to users; Chrome's own releases aren't watched, so take the newest stable one with it ([the browser's pins](#the-browsers-pins)) |
 | Codex CLI | `.github/workflows/issue-triage.yml`: `codex-version`, no checksum | Sorting new issues |
 
 To upgrade one:
@@ -39,6 +40,22 @@ To upgrade one:
    that fails there and passes on `dev` is the new version's, and is fixed in the same pull request. On a Mac, also run
    an iPhone and an Android at once: the runner uses two hidden options of Maestro's
    ([several runs at once](../test-stack/maestro.md#several-runs-at-once)), which no release note covers.
+
+### The browser's pins
+
+`host/crates/browser/src/pins.json` holds agent-browser and Chrome for Testing for five systems. Raise both together, at
+least when Chrome's stable version moves on, since an old Chrome is an unpatched one:
+
+1. The newest stable Chrome for every system is in
+   `https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json`. It names no
+   checksum, so download each archive and take its size and SHA-256 yourself.
+2. agent-browser's checksums are its release's digests (step 2 above). Read what new debugging protocol requests it
+   makes: `host/crates/browser/src/rules.rs` refuses every one outside its `DOMAINS` and `BROWSER` lists. Read what the new
+   Chrome adds to those domains too: a new method there passes until `REFUSED` names it.
+3. Run the real browser: `CODYNC_TEST_BROWSER=/tmp/codync-browser cargo test -p codync-browser --test real` in `host/`.
+   The pull request's final run does it on Linux and Windows.
+
+Hosts fetch the new version by themselves after their update, for whoever uses the browser.
 
 Not checked, so looked at by hand: **FFmpeg** in `android-e2e.yml` (a build of BtbN's from its release branch, named
 after its day and not its version; BtbN deletes a month's last build after two years), the **Claude Code** in

@@ -18,6 +18,12 @@ export function turnOf(request) {
   const marked = request.messages.findLastIndex((m) => m.role === "user" && textOf(m.content).includes("CODYNC-"));
   const last = marked >= 0 ? marked : request.messages.findLastIndex((m) => m.role === "user");
   const prompt = textOf(request.messages[last]?.content);
+  // OpenCode 2.7 also quotes the marked message in a concurrent, tool-free title request.
+  // Let the mock's default reply handle it, even when it arrives after the real opening.
+  if (!request.tools?.length && prompt.startsWith("Here is the first message of the conversation:\n\n<message>\n")
+      && prompt.endsWith("\n</message>\n\nReply with only the title.")) {
+    return { mark: null, prompt, after: [] };
+  }
   // The last mark: a reopened session's first message may quote earlier ones before it.
   const mark = [...prompt.matchAll(/CODYNC-[A-Z0-9-]+/gu)].at(-1)?.[0] ?? null;
   return { mark, prompt, after: request.messages.slice(last + 1) };
@@ -49,6 +55,27 @@ export function readCall(request, file) {
   const props = (request.tools ?? []).find((t) => name.test(t.function.name))?.function.parameters?.properties ?? {};
   const key = ["file_path", "filePath", "AbsolutePath", "Path"].find((k) => k in props) ?? "path";
   return toolCall(request, name, { [key]: file });
+}
+
+/** A call of the agent's own tool that writes `content` to a new file (Hermes's write_file, Antigravity's
+ * write_to_file): what its schema requires besides those is filled in. */
+export function writeCall(request, file, content) {
+  const name = /^(write|write_file|write_to_file|create_file|text_editor)$/iu;
+  const schema = (request.tools ?? []).find((t) => name.test(t.function.name))?.function.parameters ?? {};
+  const props = schema.properties ?? {};
+  // The Gemini wire writes a type in capitals.
+  const typeOf = (k) => String(props[k]?.type).toLowerCase();
+  // A field it was renamed to: any text field that reads like one.
+  const key = (names, like) => names.find((k) => k in props) ?? Object.keys(props).find((k) => typeOf(k) === "string" && like.test(k)) ?? names.at(-1);
+  const filled = { boolean: false, integer: 1, number: 1, array: [], object: {} };
+  const rest = (schema.required ?? []).map((k) => [k, props[k]?.enum?.[0] ?? filled[typeOf(k)] ?? "Scenario file"]);
+  return toolCall(request, name, {
+    ...Object.fromEntries(rest),
+    ...("Overwrite" in props ? { Overwrite: true } : {}),
+    ...("command" in props ? { command: "write" } : {}),
+    [key(["file_path", "filePath", "TargetFile", "absolute_path", "path"], /file|path/iu)]: file,
+    [key(["CodeContent", "file_text", "contents", "content"], /content|code|text/iu)]: content,
+  });
 }
 
 /** The fields an agent adds to every tool for itself, filled where its schema has them (`agy acp` requires

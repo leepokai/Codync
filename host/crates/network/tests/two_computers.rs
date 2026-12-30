@@ -192,16 +192,20 @@ async fn a_computer_still_starting_gets_its_letters_once_it_offers_its_agents() 
     desk.create("desk").unwrap();
     offer(&desk, "lead");
     let (laptop, _) = Node::start(&laptop_dir, &Connector::Private).await.unwrap();
-    offer(&laptop, "coder");
     laptop.join(&desk.invite().unwrap(), "laptop").await.unwrap();
+    // It answers, and says why the letter waits; once it is away, nobody does.
+    assert_eq!(desk.send(Letter::new("lead", to("coder@laptop"), "too early")).await.unwrap(), Sent::Queued);
+    assert!(desk.puts_off("laptop").is_some_and(|why| why.contains("still starting")));
     laptop.shutdown().await;
     assert_eq!(desk.send(Letter::new("lead", to("coder@laptop"), "while you were off")).await.unwrap(), Sent::Queued);
+    assert_eq!(desk.puts_off("laptop"), None);
 
     // Back on, but its app hasn't offered the agents yet: the desk's letter waits instead of going.
     let (laptop, mut inbox) = Node::start(&laptop_dir, &Connector::Private).await.unwrap();
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(inbox.try_recv().is_err());
     offer(&laptop, "coder");
+    assert_eq!(next(&mut inbox).await.body, "too early");
     assert_eq!(next(&mut inbox).await.body, "while you were off");
     for dir in [desk_dir, laptop_dir] {
         let _ = std::fs::remove_dir_all(dir);
@@ -472,4 +476,40 @@ async fn a_cloud_computer_that_says_it_is_one_is_known_without_a_provider() {
     let peers = desk.peers().await.unwrap();
     assert_eq!(peers[1].cloud, Some(CloudMember { id: cloud.id(), provider: None }));
     assert_eq!(desk.clouds(), [CloudMember { id: cloud.id(), provider: None }], "kept for the next start");
+}
+
+/// The standalone daemon on a folder too long for a socket: its socket is in a folder only this user opens, and the
+/// recovery code is asked for, never an argument.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_daemons_socket_is_its_users_and_a_recovery_code_is_asked_for() {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    use std::process::Stdio;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let short = PathBuf::from(format!("/tmp/cn-{}", std::process::id()));
+    let dir = short.join("x".repeat(100));
+    std::fs::create_dir_all(&dir).unwrap();
+    let run = |words: &[&str]| {
+        let mut run = tokio::process::Command::new(env!("CARGO_BIN_EXE_codync-network"));
+        run.env("TMPDIR", &short).args(["--connector", "private", "--dir"]).arg(&dir).args(words);
+        run.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+        run.spawn().unwrap()
+    };
+    let mut desk = run(&["init", "desk"]);
+    let mut lines = BufReader::new(desk.stdout.take().unwrap()).lines();
+    while !lines.next_line().await.unwrap().expect("it starts").contains("desk is on") {}
+    let socket = |at: &std::path::Path| std::fs::symlink_metadata(at).is_ok_and(|m| m.file_type().is_socket());
+    let within = |at: &std::path::Path| std::fs::read_dir(at).unwrap().map(|e| e.unwrap().path()).collect::<Vec<_>>();
+    let entries = within(&short);
+    assert!(!entries.iter().any(|at| socket(at)), "not beside everyone's files: {entries:?}");
+    let folder = entries.iter().find(|at| **at != dir && within(at).iter().any(|at| socket(at))).expect("its folder");
+    assert_eq!(std::fs::metadata(folder).unwrap().mode() & 0o777, 0o700);
+
+    let mut recover = run(&["recover"]);
+    recover.stdin.take().unwrap().write_all(format!("{}\n", "7".repeat(64)).as_bytes()).await.unwrap();
+    let out = recover.wait_with_output().await.unwrap();
+    // The daemon got the code, over that socket.
+    assert!(String::from_utf8_lossy(&out.stderr).contains("that recovery code is for another network"), "{out:?}");
+    desk.kill().await.unwrap();
+    let _ = std::fs::remove_dir_all(short);
 }

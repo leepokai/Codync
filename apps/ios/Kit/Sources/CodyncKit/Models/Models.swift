@@ -312,6 +312,7 @@ public struct Backend: Codable, Hashable, Sendable, Identifiable {
     public var loginKeys: [String]?
     /// True when the host lists this agent's MCP servers per login (`agentMcp`). Nil on older hosts.
     public var agentMcp: Bool?
+    public var agentMcpOffHint: String?
 
     /// An account login profile's agent signs it in itself, in a browser on the computer: no terminal opens.
     public var loginProfilesSignInInBrowser: Bool { loginProfileSignIn == "browser" }
@@ -464,6 +465,10 @@ public struct Hello: Codable, Sendable {
     /// Plan threads (`/plan`, `readPlan`, plan rows on `work`). Missing on older hosts: no
     /// way in shows.
     public var planThreads: Bool?
+    /// A group there takes bots of the user's other computers (`groupBots`). Missing on older hosts.
+    public var groupsAcross: Bool?
+    /// The browser a bot can get (`Bot.browser`). Missing on older hosts, which have none.
+    public var browser: BrowserState?
 }
 
 public struct RecentWorkspace: Codable, Sendable, Identifiable {
@@ -496,14 +501,21 @@ public struct GroupDraft: Codable, Hashable, Sendable {
     /// What the group is for; its bots are told.
     public var description = ""
     public var members: [String]
+    /// The bots of other computers, by address; nil where the computer takes none (`Hello.groupsAcross`), so it isn't sent.
+    public var remoteMembers: [Address]?
     public var pinned: Bool?
     /// The group's limits (`groupRounds`, `groupReplies`); nil where the host has none, so it isn't sent.
     public var limits: [String: Limit]?
 
-    public init(name: String, description: String = "", members: [String]) {
+    public struct Address: Codable, Hashable, Sendable {
+        public var id: String
+    }
+
+    public init(name: String, description: String = "", members: [String], remote: [RemoteBot]? = nil) {
         self.name = name
         self.description = description
         self.members = members
+        remoteMembers = remote?.map { Address(id: $0.id) }
     }
 
     public init(_ group: Bot) {
@@ -552,6 +564,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
     public var connectors: [String]?
     public var skills: [String]?
     public var computer: Bool?
+    public var browser: Bool?
     public var manageTeam: Bool?
     /// Nil from a host without the switch, so it isn't sent.
     public var offeredToNetwork: Bool?
@@ -582,6 +595,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
     public var pauseNearLimitPercent: Int?
     /// Nil where the bot has no such switch, so it isn't sent.
     public var agentMessaging: Bool?
+    public var harnessMcp: Bool?
     /// Nil where the bot has no such switch, or the user's agent config decides it, so it isn't sent.
     public var idleCompaction: Bool?
     public var cacheWarming: Bool?
@@ -637,6 +651,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         connectors = bot.connectors
         skills = bot.skills
         computer = bot.computer
+        browser = bot.browser
         manageTeam = bot.manageTeam
         offeredToNetwork = bot.offeredToNetwork
         reachableByAssistants = bot.reachableByAssistants
@@ -648,6 +663,7 @@ public struct BotDraft: Codable, Hashable, Sendable {
         pauseNearLimit = bot.pauseNearLimit
         pauseNearLimitPercent = bot.pauseNearLimitPercent
         agentMessaging = bot.agentMessaging
+        harnessMcp = bot.harnessMcp
         // One the user's agent config decides is never sent back as Codync's own.
         idleCompaction = bot.idleCompactionFrom == nil ? bot.idleCompaction : nil
         cacheWarming = bot.cacheWarmingFrom == nil ? bot.cacheWarming : nil
@@ -722,10 +738,10 @@ public struct BotDraft: Codable, Hashable, Sendable {
         follow(\.command); follow(\.loginProfile); follow(\.cwd); follow(\.mode); follow(\.model); follow(\.modelOptions)
         follow(\.fastMode); follow(\.fallbacks); follow(\.selfFallbacks); follow(\.threadAgent); follow(\.threadFallbacks);
         follow(\.threadMode); follow(\.threadFastMode); follow(\.threadCompaction); follow(\.pinned); follow(\.hidden)
-        follow(\.notify); follow(\.notificationLevel); follow(\.connectors); follow(\.skills); follow(\.computer); follow(\.manageTeam)
+        follow(\.notify); follow(\.notificationLevel); follow(\.connectors); follow(\.skills); follow(\.computer); follow(\.browser); follow(\.manageTeam)
         follow(\.sharedMemory); follow(\.harnessMemory); follow(\.codyncMemory); follow(\.rememberPerson)
         follow(\.dreamAgent); follow(\.dreamModelRule); follow(\.dreamModels); follow(\.dreamIdleMinutes); follow(\.dreamBatch); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
-        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.agentMessaging); follow(\.projects); follow(\.worktreeMode)
+        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.agentMessaging); follow(\.harnessMcp); follow(\.projects); follow(\.worktreeMode)
         follow(\.sharedFolders); follow(\.idleCompaction); follow(\.cacheWarming)
         follow(\.idleCompactionAfter); follow(\.idleCompactionSize)
         // Limit by limit: one changed on another device survives a save here that changed a different one.

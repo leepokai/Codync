@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 
 use super::super::l10n::{fill, tr};
-use super::{After, App, Bot, BotWork, Dir, Entry, Focus, Kind, Msg, Overlay, merge_toggles};
+use super::{After, App, Bot, BotWork, Dir, Entry, Focus, Kind, Msg, Overlay, RemoteBot, merge_toggles};
 
 /// An entry the mirror doesn't hold, below the floor its bot's loaded chat had when this
 /// connection began: `seq` grows with insertion, so it predates the window and only arrived because
@@ -79,6 +79,7 @@ impl App {
             }
             Msg::Connected { since } => {
                 self.stream_since = since;
+                self.read_groups_again();
                 self.floors.clear();
                 self.reload_workflows();
             }
@@ -129,6 +130,7 @@ impl App {
                     self.keep_models(Self::model_key(backend, v["loginProfile"].as_str()), &v["models"]);
                 }
             }
+            Some("browser") => self.browser = v["browser"].clone(),
             Some("screen") => self.screen = v["screen"].clone(),
             Some("network") => {
                 self.scoped_modes.clear();
@@ -173,6 +175,9 @@ impl App {
                             self.reload_details(&bot);
                         }
                     }
+                    if let Some(news) = self.news.get_mut(&bot) {
+                        news.insert(e.seq);
+                    }
                     self.entries.entry(bot).or_default().insert(e.seq, e);
                 }
             }
@@ -208,6 +213,7 @@ impl App {
                 self.threads_ended(&gone.work, &[]);
             }
             self.entries.remove(id);
+            self.to_read.remove(id);
             self.floors.remove(id);
             self.drafts.remove(id);
             self.files.remove(id);
@@ -224,6 +230,7 @@ impl App {
             return;
         }
         let Some(new) = Bot::parse(v) else { return };
+        self.reach_moved(id, &new);
         // Marked read once per change.
         if self.bots.get(&new.id).is_none_or(|old| old.unread != new.unread) {
             self.reading.remove(&new.id);
@@ -298,6 +305,7 @@ impl App {
         }
         let v = match r {
             Ok(v) => v,
+            Err(_) if matches!(after, After::BrowserDetails(_)) => json!({"open": false}),
             Err(e) => {
                 match after {
                     After::Hello => self.error = Some(e),
@@ -312,6 +320,7 @@ impl App {
                         self.history_busy.remove(&id);
                         self.led_to = None;
                     }
+                    After::GroupRead(id) => self.group_read(id, None),
                     // A background receipt: it is retried, not shown.
                     After::Read(id) => self.read_failed(id),
                     After::Saved => match self.overlays.last_mut() {
@@ -396,10 +405,20 @@ impl App {
                 self.notification_levels = v["notificationLevels"] == true;
                 self.thread_options = v["threadOptions"] == true;
                 self.keeps_work = v["keepsWork"] == true;
+                self.groups_across = v["groupsAcross"] == true;
                 self.screen = v["screen"].clone();
+                self.browser = v["browser"].clone();
                 // A thread's entries aren't in a connection's catch-up: the open transcripts ask for what they
                 // missed, now that the host's version says which name `threadEntries` goes by.
                 self.reload_thread_details();
+            }
+            After::BrowserDetails(id) => {
+                if let Some(Overlay::Browsers { details: Some((selected, value)), .. }) = self.overlays.last_mut()
+                    && self.online
+                    && *selected == id
+                {
+                    *value = v;
+                }
             }
             After::Analytics => self.analytics_set(&v),
             After::AutoOrder => self.auto_order_set(&v),
@@ -433,6 +452,8 @@ impl App {
                 }
                 self.reveal_led_to();
             }
+            After::GroupRead(id) => self.group_read(id, Some(&v)),
+            After::GroupBots => self.elsewhere = RemoteBot::all(&v["bots"]),
             After::WorkspaceSelected(id) => {
                 if matches!(self.overlays.last(), Some(Overlay::Folder(p)) if p.request_id == id)
                     && let Some(path) = v["path"].as_str().filter(|p| !p.is_empty())

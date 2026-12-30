@@ -1,6 +1,6 @@
-//! What a restarted host takes over from the last one (docs/plans/host-handoff-state.md): the calls made as it starts,
-//! the messages queued behind a turn, a stop the user asked for, and a thread's mode as its bot has it, whether the last
-//! host stopped cleanly or crashed.
+//! What a restarted host takes over from the last one (docs/architecture/agent-shim/handoff-state.md): the calls
+//! made as it starts, the messages queued behind a turn, a stop the user asked for, and a thread's mode as its bot has
+//! it, whether the last host stopped cleanly or crashed.
 
 #![cfg(unix)]
 use common::host::Host;
@@ -229,9 +229,9 @@ fn dev_server_cards(history: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-/// A dev server's approval card waiting as the host stops, cleanly or crashed (docs/plans/host-handoff-state.md,
-/// stored actions): the same card is still open on the next host, the user's press starts the server once, and the
-/// agent's call, which waited through the restart, gets the result.
+/// A dev server's approval card waiting as the host stops, cleanly or crashed
+/// (docs/architecture/agent-shim/stored-actions.md): the same card is still open on the next host, the user's
+/// press starts the server once, and the agent's call, which waited through the restart, gets the result.
 #[tokio::test]
 async fn a_dev_server_card_waiting_across_a_host_restart_still_works() {
     if common::python_missing() {

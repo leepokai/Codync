@@ -1,6 +1,6 @@
 //! A git worktree for a thread, by its bot's worktree mode (`BotConfig::worktree_mode`, [`beside`]): one that starts
 //! while another thread of its bot works in the same checkout, or every one, so they and the user don't write over
-//! each other: `~/.codync/worktrees/<bot>/<task>`, on a branch `codync/<title>` from the folder's HEAD. When its task
+//! each other under `~/.codync/worktrees/<bot>`, on a new branch from the folder's HEAD. When its task
 //! is over, a worktree with no changes and no commits of its own goes, with its branch; anything else stays, and the
 //! task's report says where, until the user has merged its commits (looked at again at each host start and in the
 //! hourly look at a box) or its folder is gone. Codync never merges, rebases or resets, and forces nothing that held
@@ -19,7 +19,7 @@ use std::time::Duration;
 
 /// How long one git command may take.
 const LIMIT: Duration = Duration::from_mins(1);
-/// Every branch Codync makes starts with this, and it deletes no other.
+/// Prefix for branches generated from the title.
 const BRANCH_PREFIX: &str = "codync/";
 const SLUG_MOST: usize = 40;
 
@@ -226,12 +226,35 @@ fn slug(title: &str) -> String {
     if slug.is_empty() { "work".to_owned() } else { slug.to_owned() }
 }
 
-/// Only ids the host issued become folder names.
+/// Validate both IDs before using them in any folder name.
 fn folder(bot: &str, task: &str) -> Result<PathBuf> {
     for id in [bot, task] {
         uuid::Uuid::parse_str(id).context("not an id Codync issued")?;
     }
     Ok(root().join(bot).join(task))
+}
+
+/// A portable two-part branch, never a git option, path or Windows device.
+pub(super) fn valid_name(name: &str) -> bool {
+    name.len() <= 64 && portable(name)
+}
+
+fn portable(name: &str) -> bool {
+    let Some((kind, topic)) = name.split_once('/') else { return false };
+    [kind, topic].into_iter().all(|part| {
+        !part.is_empty()
+            && !part.starts_with('-')
+            && !part.ends_with('-')
+            && part.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+            && !matches!(part, "con" | "prn" | "aux" | "nul")
+            && !(part.len() == 4
+                && (part.starts_with("com") || part.starts_with("lpt"))
+                && part.as_bytes()[3].is_ascii_digit())
+    })
+}
+
+fn named_folder(branch: &str, task: &str) -> String {
+    format!("{}--{task}", branch.replace('/', "-"))
 }
 
 /// Whether `worktree` is one Codync made: under its own folder, with nothing in the path that leaves it, on a
@@ -244,7 +267,14 @@ fn ours(worktree: &Worktree) -> bool {
     let named = branch.is_some_and(|name| {
         !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
     });
-    inside && named && Path::new(&worktree.cwd).strip_prefix(path).is_ok_and(plain)
+    let proposed = path.file_name().and_then(|n| n.to_str()).is_some_and(|leaf| {
+        let Some((_, task)) = leaf.rsplit_once("--") else { return false };
+        portable(&worktree.branch)
+            && uuid::Uuid::parse_str(task).is_ok()
+            && leaf == named_folder(&worktree.branch, task)
+    });
+    let legacy = named && path.file_name().and_then(|n| n.to_str()).is_some_and(|n| uuid::Uuid::parse_str(n).is_ok());
+    inside && (legacy || proposed) && Path::new(&worktree.cwd).strip_prefix(path).is_ok_and(plain)
 }
 
 /// Whether `worktree` is still there to work in (one being looked over too: `dispatch` holds work back until that
@@ -274,8 +304,54 @@ pub(super) fn hand_on(from: &mut Option<Worktree>) -> Option<Worktree> {
     from.take()
 }
 
+/// A workflow can restart between Git creating its checkout and the host recording it.
+/// Reclaim only a registered checkout of this project, under the exact run and step.
+pub(crate) async fn for_step(workspace: &str, run: &str, step: &str) -> Result<Worktree> {
+    let dir = folder(run, step)?;
+    let title = format!("workflow-{step}");
+    if !dir.try_exists()? {
+        return create(workspace, run, step, &title, None).await;
+    }
+    let project = Path::new(workspace);
+    let root = root().canonicalize()?;
+    let real = dir.canonicalize()?;
+    ensure!(real == root.join(run).join(step), "unexpected workflow checkout location");
+    let listed = crate::git::run(project, &["worktree", "list", "--porcelain", "-z"], LIMIT).await?;
+    let branch = listed
+        .split("\0\0")
+        .find_map(|record| {
+            let mut fields = record.split('\0');
+            let path = Path::new(fields.next()?.strip_prefix("worktree ")?);
+            if path.canonicalize().ok()? != real {
+                return None;
+            }
+            fields.find_map(|field| field.strip_prefix("branch refs/heads/"))
+        })
+        .context("workflow checkout not registered in this project")?;
+    let expected = format!("{BRANCH_PREFIX}{}", slug(&title));
+    ensure!(branch == expected || (2..=20).any(|n| branch == format!("{expected}-{n}")), "unexpected workflow branch");
+    ensure!(dir.join(".git").symlink_metadata()?.is_file(), "invalid workflow checkout");
+    let common = crate::git::rev_parse_path(project, &["--git-common-dir"], LIMIT).await?;
+    let actual = crate::git::rev_parse_path(&dir, &["--git-common-dir"], LIMIT).await?;
+    ensure!(common.canonicalize()? == actual.canonicalize()?, "workflow repository changed");
+    let within = crate::git::run(project, &["rev-parse", "--show-prefix"], LIMIT).await?;
+    let cwd = dir.join(within.trim_end_matches('/'));
+    ensure!(cwd.canonicalize()?.starts_with(real), "workflow folder leaves checkout");
+    // The original base is unknown. Only a merged tip may be removed at settlement.
+    let tree = Worktree {
+        branch: branch.to_owned(),
+        path: dir.to_string_lossy().into_owned(),
+        cwd: cwd.to_string_lossy().into_owned(),
+        base: String::new(),
+        left: Left::InUse,
+        source: Some(workspace.into()),
+    };
+    ensure!(usable(&tree), "workflow checkout unavailable");
+    Ok(tree)
+}
+
 /// Makes a worktree of the repository `workspace` is in, for `task` of `bot`, from the workspace's HEAD.
-pub async fn create(workspace: &str, bot: &str, task: &str, title: &str) -> Result<Worktree> {
+pub async fn create(workspace: &str, bot: &str, task: &str, title: &str, suggestion: Option<&str>) -> Result<Worktree> {
     let workspace = Path::new(workspace);
     let base = crate::git::run(workspace, &["rev-parse", "--verify", "HEAD"], LIMIT).await?;
     // The workspace's own place in the repository (`apps/web/`), empty at its top.
@@ -284,18 +360,45 @@ pub async fn create(workspace: &str, bot: &str, task: &str, title: &str) -> Resu
     ensure!(!dir.exists(), "a worktree is already at {}", dir.display());
     let parent = dir.parent().context("a worktree's folder is inside Codync's")?.to_owned();
     tokio::fs::create_dir_all(&parent).await.context("creating the worktrees folder")?;
-    let name = slug(title);
-    let mut branch = format!("{BRANCH_PREFIX}{name}");
-    for n in 2..=20 {
-        let taken = ["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")];
-        if crate::git::run(workspace, &taken, LIMIT).await.is_err() {
-            break;
+    let mut suggestion = suggestion.filter(|s| valid_name(s));
+    let automatic = format!("{BRANCH_PREFIX}{}", slug(title));
+    let mut number = 1;
+    let (branch, dir, path) = loop {
+        let stem = suggestion.unwrap_or(&automatic);
+        let branch = if number == 1 { stem.to_owned() } else { format!("{stem}-{number}") };
+        let candidate = if suggestion.is_some() { parent.join(named_folder(&branch, task)) } else { dir.clone() };
+        let path = candidate.to_string_lossy().into_owned();
+        // Let Git claim the branch atomically. Never discard the winner of a concurrent add.
+        tokio::fs::create_dir(&candidate).await.context("reserving the worktree folder")?;
+        match crate::git::run(workspace, &["worktree", "add", "-b", &branch, &path, &base], LIMIT).await {
+            Ok(_) => break (branch, candidate, path),
+            Err(error) => {
+                if candidate.join(".git").try_exists()? {
+                    if crate::git::run(&candidate, &["symbolic-ref", "--short", "HEAD"], LIMIT).await.as_deref().ok()
+                        == Some(branch.as_str())
+                    {
+                        discard(workspace, &candidate, &branch).await;
+                    }
+                    return Err(error);
+                }
+                if candidate.try_exists()? {
+                    tokio::fs::remove_dir(&candidate).await.context("releasing the empty reservation")?;
+                }
+                let taken = ["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")];
+                if number >= 20 || crate::git::run(workspace, &taken, LIMIT).await.is_err() {
+                    // A branch named "fix" also blocks "fix/login-2". Keep isolation by
+                    // trying the title after a rejected proposal or an exhausted namespace.
+                    if suggestion.take().is_some() {
+                        number = 1;
+                        continue;
+                    }
+                    return Err(error);
+                }
+                number += 1;
+            }
         }
-        branch = format!("{BRANCH_PREFIX}{name}-{n}");
-    }
-    let path = dir.to_string_lossy().into_owned();
+    };
     let made = async {
-        crate::git::run(workspace, &["worktree", "add", "-b", &branch, &path, &base], LIMIT).await?;
         let cwd = dir.join(within.trim_end_matches('/'));
         // A folder git doesn't track (ignored, or never added) isn't in the checkout: the thread would work at the
         // repository's top, without the bot's files.
@@ -536,6 +639,14 @@ pub(super) fn tidy(hub: &Arc<Hub>) {
             let mut known = known(&super::tasks::load(&hub.store, &name));
             // Another computer's threads work in the ones made for them here (`remote_work::worktrees`).
             known.extend(crate::remote_work::worktrees::tasks_in(&hub, &name));
+            // A step owns its checkout even during the gap before its path is saved.
+            match crate::workflows::isolation::active_steps(&hub.store, &name) {
+                Ok(steps) => known.extend(steps),
+                Err(error) => {
+                    tracing::warn!(error = format!("{error:#}"), "could not check workflow worktrees");
+                    continue;
+                }
+            }
             removed += tidy_orphans(&hub, &bot.path(), &known).await;
         }
         if removed > 0 {
@@ -566,7 +677,9 @@ async fn tidy_orphans(hub: &Arc<Hub>, dir: &Path, known: &HashSet<String>) -> us
     let mut removed = 0;
     let Ok(mut tasks) = tokio::fs::read_dir(dir).await else { return 0 };
     while let Ok(Some(task)) = tasks.next_entry().await {
-        if known.contains(&*task.file_name().to_string_lossy()) {
+        let leaf = task.file_name();
+        let leaf = leaf.to_string_lossy();
+        if known.contains(leaf.as_ref()) || leaf.rsplit_once("--").is_some_and(|(_, id)| known.contains(id)) {
             continue;
         }
         let dir = task.path();
@@ -707,7 +820,7 @@ pub async fn enter(hub: &Arc<Hub>, cfg: &BotConfig) -> Option<Worktree> {
     let task = super::task_of(&hub.store, cfg).filter(|i| i.place == Place::Worktree && !i.began)?;
     let worktree = match task.worktree.filter(usable) {
         Some(worktree) => worktree,
-        None => match create(&cfg.cwd, bot, &task.id, &task.title).await {
+        None => match create(&cfg.cwd, bot, &task.id, &task.title, task.setup.worktree_name.as_deref()).await {
             Ok(worktree) => {
                 super::fill::fill(hub, bot, &cfg.cwd, &worktree).await;
                 worktree
@@ -783,6 +896,22 @@ mod tests {
         crate::git::run(repo, &["branch", "--list", "codync/*", "--format=%(refname:short)"], LIMIT)
             .await
             .expect("branches")
+    }
+
+    #[tokio::test]
+    async fn a_workflow_reclaims_its_own_checkout_after_an_interrupted_save() {
+        let Some(project) = repo().await else { return };
+        let other = repo().await.expect("second project");
+        let web = project.join("web").to_string_lossy().into_owned();
+        let (run, step) = (task(), task());
+        let made = for_step(&web, &run, &step).await.expect("checkout");
+        assert!(for_step(&other.to_string_lossy(), &run, &step).await.is_err());
+        let resumed = for_step(&web, &run, &step).await.expect("recovered");
+        assert_eq!(resumed.cwd, made.cwd);
+        assert_eq!(resumed.branch, made.branch);
+        assert_eq!(settle(None, &resumed).await, Left::Removed);
+        std::fs::remove_dir_all(project).expect("remove fixture");
+        std::fs::remove_dir_all(other).expect("remove other fixture");
     }
 
     #[test]
@@ -887,7 +1016,7 @@ mod tests {
     async fn a_worktree_its_thread_removed_is_gone_not_kept() {
         let Some(repo) = repo().await else { return };
         let web = repo.join("web").to_string_lossy().into_owned();
-        let made = create(&web, BOT, &task(), "Merged and removed").await.expect("a worktree");
+        let made = create(&web, BOT, &task(), "Merged and removed", None).await.expect("a worktree");
         crate::git::run(&repo, &["worktree", "remove", &made.path], LIMIT).await.expect("removed by its thread");
         assert_eq!(settle(None, &made).await, Left::Gone);
         let _ = std::fs::remove_dir_all(repo);
@@ -918,20 +1047,82 @@ mod tests {
         assert!(folder("../x", BOT).is_err(), "only ids become folder names");
     }
 
+    #[test]
+    fn names_are_portable_and_cannot_escape_the_worktrees_folder() {
+        for invalid in [
+            "",
+            "main",
+            "-x/y",
+            "fix/../a",
+            "a/b/c",
+            "fix/con",
+            "aux/x",
+            "a/lpt1",
+            "a/b.lock",
+            "a/b@{x",
+            "feat/登入",
+            "a/--",
+            "fix/a\\b",
+        ] {
+            assert!(!valid_name(invalid), "{invalid}");
+        }
+        assert!(!valid_name(&format!("a/{}", "x".repeat(63))));
+        assert!(valid_name("feat/browser-manager"));
+    }
+
+    #[tokio::test]
+    async fn an_existing_namespace_branch_keeps_the_task_isolated_under_an_automatic_name() {
+        let Some(repo) = repo().await else { return };
+        crate::git::run(&repo, &["branch", "fix"], LIMIT).await.expect("existing branch");
+        let id = task();
+        let made = create(&repo.to_string_lossy(), &task(), &id, "Login", Some("fix/login")).await.expect("isolated");
+        assert_eq!(made.branch, "codync/login");
+        assert!(Path::new(&made.path).ends_with(id));
+        assert_eq!(settle(None, &made).await, Left::Removed);
+        crate::git::run(&repo, &["show-ref", "--verify", "refs/heads/fix"], LIMIT).await.expect("still there");
+        std::fs::remove_dir_all(repo).ok();
+    }
+
+    #[tokio::test]
+    async fn concurrent_proposals_keep_separate_checkouts_and_followers_keep_the_original() {
+        let Some(repo) = repo().await else { return };
+        let web = repo.join("web").to_string_lossy().into_owned();
+        let (bot, a, b) = (task(), task(), task());
+        let make = |id| create(&web, &bot, id, "登入", Some("fix/login"));
+        let (first, second) = tokio::join!(make(&a), make(&b));
+        let (first, second) = (first.expect("first"), second.expect("second"));
+        assert_eq!(
+            HashSet::from([first.branch.as_str(), second.branch.as_str()]),
+            HashSet::from(["fix/login", "fix/login-2"])
+        );
+        assert!(Path::new(&first.path).ends_with(named_folder(&first.branch, &a)));
+        assert!(!ours(&Worktree { branch: second.branch.clone(), ..first.clone() }));
+        let mut saved = serde_json::from_value(serde_json::to_value(&first).unwrap()).unwrap();
+        let inherited = hand_on(&mut saved).expect("inherited after restart");
+        assert!(usable(&inherited));
+        assert_eq!(settle(None, &second).await, Left::Removed);
+        assert!(usable(&inherited));
+        assert_eq!(settle(None, &inherited).await, Left::Removed);
+        let fallback = create(&web, &bot, &task(), "登入", Some("../bad")).await.expect("automatic");
+        assert_eq!(fallback.branch, "codync/work");
+        assert_eq!(settle(None, &fallback).await, Left::Removed);
+        std::fs::remove_dir_all(repo).ok();
+    }
+
     #[tokio::test]
     async fn an_untouched_worktree_goes_with_its_branch_and_one_with_work_stays() {
         let Some(repo) = repo().await else { return };
         let web = repo.join("web").to_string_lossy().into_owned();
 
         // From a folder inside the repository: the thread works in the same place of its worktree.
-        let clean = create(&web, BOT, &task(), "Fix login").await.expect("a worktree");
+        let clean = create(&web, BOT, &task(), "Fix login", None).await.expect("a worktree");
         assert_eq!(clean.branch, "codync/fix-login");
         assert_eq!(Path::new(&clean.cwd), Path::new(&clean.path).join("web"));
         assert!(Path::new(&clean.cwd).join("index.html").exists());
         // The same title again takes another branch.
-        let dirty = create(&web, BOT, &task(), "Fix login").await.expect("a second");
+        let dirty = create(&web, BOT, &task(), "Fix login", None).await.expect("a second");
         assert_eq!(dirty.branch, "codync/fix-login-2");
-        let committed = create(&web, BOT, &task(), "Docs").await.expect("a third");
+        let committed = create(&web, BOT, &task(), "Docs", None).await.expect("a third");
 
         std::fs::write(Path::new(&dirty.cwd).join("new.txt"), "x").expect("a file");
         std::fs::write(Path::new(&committed.cwd).join("index.html"), "<p>new</p>").expect("a file");
@@ -970,7 +1161,7 @@ mod tests {
         let Some(repo) = repo().await else { return };
         let web = repo.join("web").to_string_lossy().into_owned();
         // Its `.git` file went: no checkout is left, only files. A program its thread left running there stops with it.
-        let bare = create(&web, BOT, &task(), "Bare").await.expect("a worktree");
+        let bare = create(&web, BOT, &task(), "Bare", None).await.expect("a worktree");
         std::fs::remove_file(Path::new(&bare.path).join(".git")).expect("deleted");
         #[cfg(unix)]
         let mut left = std::process::Command::new("sleep").arg("60").current_dir(&bare.cwd).spawn().expect("a program");
@@ -979,16 +1170,16 @@ mod tests {
         #[cfg(unix)]
         assert!(left.try_wait().expect("its state").is_some(), "stopped before its folder went");
         // Tracked files deleted and nothing else is a task's work (`rm`), never taken for a removal cut short: it stays.
-        let deleted = create(&web, BOT, &task(), "Deleted").await.expect("a worktree");
+        let deleted = create(&web, BOT, &task(), "Deleted", None).await.expect("a worktree");
         std::fs::remove_file(Path::new(&deleted.cwd).join("index.html")).expect("deleted");
         assert_eq!(settle(None, &deleted).await, Left::Kept);
         // A deletion beside a change is work: it stays.
-        let work = create(&web, BOT, &task(), "Work").await.expect("a worktree");
+        let work = create(&web, BOT, &task(), "Work", None).await.expect("a worktree");
         std::fs::remove_file(Path::new(&work.cwd).join("index.html")).expect("deleted");
         std::fs::write(Path::new(&work.cwd).join("new.txt"), "x").expect("a file");
         assert_eq!(settle(None, &work).await, Left::Kept);
         // A deletion staged (`git rm`) is work too: no removal stages one.
-        let staged = create(&web, BOT, &task(), "Staged").await.expect("a worktree");
+        let staged = create(&web, BOT, &task(), "Staged", None).await.expect("a worktree");
         crate::git::run(Path::new(&staged.path), &["rm", "-q", "web/index.html"], LIMIT).await.expect("git rm");
         assert_eq!(settle(None, &staged).await, Left::Kept);
         assert_eq!(
@@ -1005,7 +1196,7 @@ mod tests {
     #[tokio::test]
     async fn an_untouched_worktree_git_wont_remove_stays_and_is_counted_apart() {
         let Some(repo) = repo().await else { return };
-        let made = create(&repo.to_string_lossy(), BOT, &task(), "Locked").await.expect("a worktree");
+        let made = create(&repo.to_string_lossy(), BOT, &task(), "Locked", None).await.expect("a worktree");
         crate::git::run(&repo, &["worktree", "lock", &made.path], LIMIT).await.expect("locked");
         let error = remove_if_done(None, &made, || true).await.expect_err("git refuses a locked worktree");
         assert_eq!(error.downcast_ref::<NotRemoved>(), Some(&NotRemoved::Locked), "worktree_remove_failed: {error:#}");
@@ -1025,18 +1216,18 @@ mod tests {
         // A bot of its own: the other tests' worktrees are in other folders.
         let (bot, known) = (task(), task());
         // Untouched, so it would go too if it weren't a task's.
-        let working = create(&web, &bot, &known, "Working").await.expect("a worktree");
+        let working = create(&web, &bot, &known, "Working", None).await.expect("a worktree");
         let commit = ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "work"];
         let mut orphans = Vec::new();
         for title in ["Merged", "Not merged"] {
-            let orphan = create(&web, &bot, &task(), title).await.expect("a worktree");
+            let orphan = create(&web, &bot, &task(), title, None).await.expect("a worktree");
             std::fs::write(Path::new(&orphan.cwd).join("index.html"), title).expect("a change");
             crate::git::run(Path::new(&orphan.path), &commit, LIMIT).await.expect("a commit");
             orphans.push(orphan);
         }
         crate::git::run(&repo, &["merge", "-q", "--ff-only", &orphans[0].branch], LIMIT).await.expect("merged");
         // What a removal cut short left: no `.git` any more, so it goes whatever its commits.
-        let cut = create(&web, &bot, &task(), "Cut short").await.expect("a worktree");
+        let cut = create(&web, &bot, &task(), "Cut short", None).await.expect("a worktree");
         std::fs::remove_file(Path::new(&cut.path).join(".git")).expect("deleted");
 
         let hub = crate::chat::calls::context::tests::hub();
@@ -1061,7 +1252,7 @@ mod tests {
         std::fs::create_dir_all(repo.join("notes")).expect("a folder");
         let notes = repo.join("notes").to_string_lossy().into_owned();
         let id = task();
-        assert!(create(&notes, BOT, &id, "Notes").await.is_err());
+        assert!(create(&notes, BOT, &id, "Notes", None).await.is_err());
         assert!(!folder(BOT, &id).expect("a folder").exists(), "the checkout it made is taken back");
         assert_eq!(branches(&repo).await, "", "and so is its branch");
         let _ = std::fs::remove_dir_all(repo);
@@ -1093,7 +1284,7 @@ mod tests {
         symlink("key", repo.join("secret/same")).expect("linked");
         symlink(&outside, repo.join("secret/far")).expect("linked");
 
-        let made = create(&repo.to_string_lossy(), BOT, &task(), "Fill").await.expect("a worktree");
+        let made = create(&repo.to_string_lossy(), BOT, &task(), "Fill", None).await.expect("a worktree");
         let new = Path::new(&made.path);
         // A folder on the way that became a link since `included` looked.
         symlink(&outside, repo.join("away")).expect("linked");
@@ -1141,7 +1332,7 @@ mod tests {
         if cfg!(windows) {
             links.clear();
         }
-        let made = create(&project, BOT, &task(), "Fill").await.expect("a worktree");
+        let made = create(&project, BOT, &task(), "Fill", None).await.expect("a worktree");
         let new = Path::new(&made.path);
         let exclude = fill::exclude_file(new).await.expect("its exclude file");
         // One file, whichever checkout asks: git names it relative in the main one, absolute in a worktree.
@@ -1176,7 +1367,7 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("a folder");
         let plain = dir.to_string_lossy().into_owned();
         assert!(!in_repo(&plain));
-        assert!(create(&plain, BOT, &task(), "x").await.is_err());
+        assert!(create(&plain, BOT, &task(), "x", None).await.is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1193,7 +1384,7 @@ mod tests {
         use crate::chat::calls::context::tests::{bot, hub};
         let web = repo.join("web").to_string_lossy().into_owned();
         let (bot_id, task_id) = (task(), task());
-        let made = create(&web, &bot_id, &task_id, "Settling").await.expect("a worktree");
+        let made = create(&web, &bot_id, &task_id, "Settling", None).await.expect("a worktree");
         let hub = hub();
         let owner = bot(&bot_id, "Mika", &web);
         let thread = BotConfig { thread_of: Some(bot_id.clone()), ..bot("thread-1", "Mika", &made.cwd) };

@@ -3,9 +3,11 @@
 use super::devices::Caller;
 use super::str_arg;
 use crate::agent::bot::Cmd;
+use crate::chat::group::across;
+use crate::chat::team::conclusion::timeline;
 use crate::chat::work::{self, Steer};
 use crate::hub::Hub;
-use crate::store::{EntryKind, Lane};
+use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::ops::ControlFlow;
@@ -317,9 +319,12 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let bot = str_arg(&b, "botId")?;
             let before = b["beforeSeq"].as_i64().unwrap_or(i64::MAX);
             let limit = b["limit"].as_i64().unwrap_or(100).clamp(1, 500);
+            if let Some(row) = hub.store.bot(bot)?.filter(|row| !row.deleted && row.config.owned_by.is_some()) {
+                let entries = across::reading::history(hub, &row.config, before, limit).await?;
+                return Ok(ControlFlow::Break(json!({"entries": entries})));
+            }
             let entries = hub.store.history(bot, before, limit)?;
-            let shown: Vec<_> =
-                entries.iter().map(|e| crate::chat::team::conclusion::timeline::wire(&hub.store, e)).collect();
+            let shown: Vec<_> = entries.iter().map(|e| timeline::wire(&hub.store, e)).collect();
             json!({"entries":shown})
         }
         // Notices between a bot and one peer (the newest 200), for the read-only bot conversation sheet.
@@ -454,7 +459,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             json!({"removed": crate::chat::lead::remove(hub, str_arg(&b, "botId")?)?})
         }
         "markRead" => {
-            hub.mark_read(str_arg(&b, "botId")?)?;
+            let bot = str_arg(&b, "botId")?;
+            hub.mark_read(bot)?;
+            across::reading::seen(hub, bot);
             json!({})
         }
         // One chunk of a file for a later `send` (`attachments`); base64 `data` at `offset`.
@@ -486,9 +493,17 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let root = uploads_root(hub, str_arg(&b, "botId")?, b["taskId"].as_str())?;
             let id = str_arg(&b, "uploadId")?.to_owned();
             let offset = b["offset"].as_u64().unwrap_or(0);
-            let (data, size) =
-                tokio::task::spawn_blocking(move || crate::chat::uploads::read(&root, &id, offset, 384 * 1024))
-                    .await??;
+            let upload = id.clone();
+            let here = move || crate::chat::uploads::read(&root, &upload, offset, crate::chat::files::CHUNK_SIZE);
+            let (data, size) = match tokio::task::spawn_blocking(here).await? {
+                Ok(here) => here,
+                // One of another computer's group is there, unless it waits here to be sent.
+                Err(error) => {
+                    let Some((_, owner)) = across::reading::row(hub, str_arg(&b, "botId")?) else { return Err(error) };
+                    let which = across::files::Which::Upload(&id);
+                    across::files::get(hub, &owner, &owner.group, which, offset).await?
+                }
+            };
             json!({"data": base64::engine::general_purpose::STANDARD.encode(data), "size": size})
         }
         "send" => {
@@ -514,7 +529,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             if !nonce.is_empty()
                 && let Some(e) = hub.store.find_by_nonce(bot, nonce)
             {
-                return Ok(ControlFlow::Break(json!({"entry": e})));
+                return Ok(ControlFlow::Break(json!({"entry": timeline::wire(&hub.store, &e)})));
             }
             // A thread is written to through its bot and task (`taskId`), never by its own id: what a thread's card's
             // own words did in older apps, counted so a later version shows whether any client still does.
@@ -523,6 +538,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 crate::analytics::capture(hub, crate::analytics::Event::ThreadMessageMisrouted, serde_json::Map::new());
                 bail!("unknown bot");
             }
+            if row.config.owned_by.is_some() {
+                let entry = send_elsewhere(hub, &row.config, &b).await?;
+                return Ok(ControlFlow::Break(json!({"entry": timeline::wire(&hub.store, &entry)})));
+            }
             // `replyTo`: the message of this chat it answers, and `replyPart` the text selected in it (`chat::replies`).
             let reply = match b["replyTo"].as_str().filter(|id| !id.is_empty()) {
                 Some(id) => Some(crate::chat::replies::quote(&hub.store, bot, id, b["replyPart"].as_str())?),
@@ -530,15 +549,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             };
             let attachments = crate::chat::uploads::resolve_all(&crate::chat::uploads::root(&row.config), &uploads)?;
             let mut data = json!({"text": text, "clientNonce": nonce, "attachments": attachments});
-            // What the user pasted rather than typed: memory never takes it as the user's own words.
-            let pasted: Vec<&str> = b["pasted"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(str::trim)
-                .filter(|p| !p.is_empty() && text.contains(p))
-                .collect();
+            let pasted = pasted_in(&b, text);
             if !pasted.is_empty() {
                 data["pasted"] = json!(pasted);
             }
@@ -594,6 +605,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "stop" => {
             let bot = str_arg(&b, "botId")?;
             match hub.store.bot(bot)? {
+                Some(row) if row.config.owned_by.is_some() => {
+                    across::writing::act(hub, &row.config, across::writing::Act::Stop).await?;
+                }
                 Some(row) if row.config.is_group() => crate::chat::rounds::stop(hub, bot),
                 _ => hub.stop_bot(bot)?,
             }
@@ -603,6 +617,13 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         // (`unqueue`).
         "steer" | "unqueue" => {
             let (bot, entry_id) = (str_arg(&b, "botId")?, str_arg(&b, "entryId")?.to_owned());
+            // One for a group that is away has nothing to be sent now to.
+            if across::reading::row(hub, bot).is_some() {
+                if method == "steer" || across::writing::take_back(hub, bot, &entry_id, None).is_err() {
+                    bail!("that message isn't waiting any more");
+                }
+                return Ok(ControlFlow::Break(json!({})));
+            }
             // `taskId`: the message waits in the thread of one of the bot's own tasks. The caller names the task,
             // never its thread.
             let thread = b["taskId"].as_str().map(|task| work::thread_of(hub, bot, task)).transpose()?;
@@ -639,6 +660,13 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 via: serde_json::from_value(b["via"].clone()).unwrap_or_default(),
                 draft_merged: b["draftMerged"] == true,
             };
+            if across::reading::row(hub, bot).is_some() {
+                let answer = match across::writing::take_back(hub, bot, &entry_id, Some(ask)) {
+                    Ok(recalled) => serde_json::to_value(recalled)?,
+                    Err(refused) => json!({"refused": refused}),
+                };
+                return Ok(ControlFlow::Break(answer));
+            }
             let (reply, answer) = tokio::sync::oneshot::channel();
             let sent = hub.send_cmd(thread.as_deref().unwrap_or(bot), Cmd::Recall { entry_id, ask, reply });
             let answer = match sent {
@@ -687,6 +715,20 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                     tokio::task::spawn_blocking(move || work::switch_back(&hub, &bot, &task)).await??;
                 }
                 None => hub.send_cmd(str_arg(&b, "botId")?, Cmd::SwitchBack)?,
+            }
+            json!({})
+        }
+        // The mode the user picked is put in effect now: the running turn, the bot's chat's or with `taskId` that task's
+        // thread's, stops and goes on in it (`agent::bot::apply_mode`).
+        "applyModeNow" => {
+            let bot = str_arg(&b, "botId")?;
+            let chat = match b["taskId"].as_str() {
+                Some(task) => work::thread_of_task(&hub.store, bot, task).context("this task has no thread")?,
+                None => bot.to_owned(),
+            };
+            // One no actor runs has no turn either.
+            if hub.has_actor(&chat) {
+                hub.send_cmd(&chat, Cmd::ApplyMode)?;
             }
             json!({})
         }
@@ -754,8 +796,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "readArtifact" | "renameArtifact" => crate::chat::artifacts::api(hub, method, &b).await?,
         "editHandoff" | "keepConversation" => crate::chat::handoff::call(hub, method, &b)?,
         "react" => {
-            let e = hub.react(str_arg(&b, "entryId")?, str_arg(&b, "emoji")?)?;
-            json!({"entry": crate::chat::team::conclusion::timeline::wire(&hub.store, &e)})
+            let (id, emoji) = (str_arg(&b, "entryId")?, str_arg(&b, "emoji")?);
+            // A message of another computer's group, by its id here.
+            if let Some((row, _)) = id.split_once('@').and_then(|(_, row)| across::reading::row(hub, row)) {
+                let act = across::writing::Act::React { message: id, emoji };
+                return Ok(ControlFlow::Break(json!({"entry": across::writing::act(hub, &row, act).await?})));
+            }
+            let e = hub.react(id, emoji)?;
+            json!({"entry": timeline::wire(&hub.store, &e)})
         }
         // A press on a decision card (`request_decision`): the choice is the bot's answer and the user's message.
         "respondDecision" => {
@@ -772,4 +820,25 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         _ => return Ok(ControlFlow::Continue(b)),
     }))
+}
+
+/// What `b`, a `send`, says the user pasted of `text` rather than typed: memory never takes it as the user's own words.
+fn pasted_in<'a>(b: &'a Value, text: &str) -> Vec<&'a str> {
+    let pasted = b["pasted"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::trim);
+    pasted.filter(|p| !p.is_empty() && text.contains(p)).collect()
+}
+
+/// A `send` to `row`, a group of another computer: the message as that one has it, or as it waits here.
+async fn send_elsewhere(hub: &Arc<Hub>, row: &BotConfig, b: &Value) -> Result<Entry> {
+    if !b["call"].is_null() {
+        bail!("a call with a group works on the computer that has it");
+    }
+    let text = b["text"].as_str().unwrap_or_default().trim();
+    let attachments = crate::chat::uploads::resolve_all(&crate::chat::uploads::root(row), &attachment_ids(b))?;
+    let mut data = json!({"text": text, "clientNonce": b["clientNonce"], "attachments": attachments,
+        "pasted": pasted_in(b, text)});
+    if let Some(id) = b["replyTo"].as_str().filter(|id| !id.is_empty()) {
+        data["replyTo"] = across::writing::quote(hub, row, id, b["replyPart"].as_str()).await?;
+    }
+    across::writing::send(hub, row, data).await
 }

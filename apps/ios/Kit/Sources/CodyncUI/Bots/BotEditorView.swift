@@ -256,6 +256,9 @@ struct BotSettingsForm: View {
                               isOn: Binding(get: { draft.computer ?? false }, set: { draft.computer = $0 }))
                         .disabled(screen.computerUseImpossible && draft.computer != true)
                 }
+                if let browser = model.hello?.browser, !inDetails {
+                    BrowserSwitch(browser: browser, isOn: Binding(get: { draft.browser ?? false }, set: { draft.browser = $0 }))
+                }
                 // Only from a host that has it (its bots say).
                 if model.bots.values.contains(where: { $0.manageTeam != nil }) {
                     SwitchRow("Manage the team", detail: "Let this bot create bots and change any bot's setup, its own included. The bots it creates can too.",
@@ -269,6 +272,11 @@ struct BotSettingsForm: View {
                 if draft.reachableByAssistants != nil, model.network?.assistants == true {
                     SwitchRow("Reachable by cloud assistants", detail: "ChatGPT or Claude in your Codync account can see and message this bot.",
                               isOn: Binding(get: { draft.reachableByAssistants ?? true }, set: { draft.reachableByAssistants = $0 }))
+                }
+                if let on = draft.harnessMcp {
+                    let hint = on ? nil : model.hello?.backends.first { $0.id == draft.backend }?.agentMcpOffHint
+                    SwitchRow("Use the agent's MCP servers", detail: hint ?? "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.",
+                              isOn: Binding(get: { draft.harnessMcp ?? true }, set: { draft.harnessMcp = $0 }))
                 }
             }
 

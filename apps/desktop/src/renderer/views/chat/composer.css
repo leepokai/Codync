@@ -184,6 +184,8 @@
   color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: break-word;
+  /* Each line reads the way its first letter does, as in the bubble it is sent to. */
+  unicode-bidi: plaintext;
   outline: none;
   user-select: text;
   cursor: text;

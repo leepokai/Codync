@@ -8,6 +8,10 @@ motion and the Liquid Glass look), built from the iOS sources in
 
 ## Build
 
+On a Mac, Android is built and tested in cloud CI, and Gradle refuses to start from a shell there (Android Studio
+may): [Android in the cloud](../../docs/guides/test-stack/android-in-the-cloud.md). The commands here are for Linux,
+Windows and CI, and for `--gradle '<tasks>'` of `tools/android-cloud.mjs`.
+
 Use JDK 21, Android SDK 37.2 (`platforms;android-37.2`) and Build Tools 37.0.0. Set `JAVA_HOME` and
 `ANDROID_HOME`, or set `sdk.dir` in ignored `local.properties`.
 
@@ -95,7 +99,7 @@ touch and hold a bot, then move it, to reorder within its section (the order syn
 unreachable computer is distinguished from an empty online roster. Chat supports
 final replies, Markdown/code, permissions, reactions, quote replies (touch and hold a
 message, then Reply; Select Text there replies to the part of it you select) and history. A bot's work away from
-its chat ([event box](../../docs/plans/event-box.md)) shows as one capsule above the composer; its text opens the bot's
+its chat ([event box](../../docs/features/work/in-the-apps.md)) shows as one capsule above the composer; its text opens the bot's
 details, whose Details page lists its threads (the sessions running now), its event box (what waits), what it does
 later and what ended recently. A row there pushes its task's thread inside the sheet
 (back returns to the details): where it works, what its thread did, and a text composer for the bot's own tasks, whose waiting messages
@@ -148,8 +152,8 @@ host (`.github/workflows/android-e2e.yml`): the instrumented suite through
 and the tests `tools/ci-android-instrumented-skip.txt` lists skipped, and every Maestro flow CI can run on six emulators
 ([phones in CI](../../docs/guides/test-stack/phones-in-ci.md)).
 
-Use the worktree's own [test emulator](../../docs/guides/dev-app.md#worktree-sandboxes)
-for ordinary instrumentation: it includes local reset and
+On a branch, `node tools/android-cloud.mjs --instrumented <Class>` runs one of them. On Linux and Windows use
+the worktree's own [test emulator](../../docs/guides/dev-app.md#worktree-sandboxes) for ordinary instrumentation: it includes local reset and
 credential fixtures. Do not run it against a personal phone's
 saved accounts. Mutating live suites require `fixtureComputerId` matching an
 isolated fake-agent host. Shared vectors come from
@@ -199,13 +203,13 @@ crypto or camera library is introduced. WebRTC comes from the webrtc-sdk build o
 | CommonMark and GFM extensions | 0.33.0 | [CommonMark Java](https://github.com/commonmark/commonmark-java), BSD-2-Clause; selectable Markdown, tables and strikethrough |
 | Coil | 3.7.0 | [Coil](https://github.com/coil-kt/coil/releases/tag/3.7.0), Apache-2.0; bounded image loading and caching |
 | Java API desugaring | 2.1.5 | [Android desugaring](https://developer.android.com/studio/write/java11-default-support-table), GPL-2.0 with Classpath Exception; CommonMark runtime support |
-| Clerk Android | 1.5.1 | [Clerk SDK](https://github.com/clerk/clerk-android), MIT; native account sessions and browser/provider authentication |
+| Clerk Android | 1.5.3 | [Clerk SDK](https://github.com/clerk/clerk-android), MIT; native account sessions and browser/provider authentication |
 | Firebase BOM / Google Services plugin | 35.3.0 / 4.6.0 | [Firebase Android](https://firebase.google.com/support/release-notes/android), Apache-2.0; FID registration and data-only FCM delivery |
 | Play app update | 2.1.0 | [Play Core](https://developer.android.com/guide/playcore), [Play Core SDK Terms](https://developer.android.com/guide/playcore#license); the update notice and reminder |
 | WorkManager | 2.12.0 | [AndroidX Work](https://developer.android.com/jetpack/androidx/releases/work), Apache-2.0; bounded background registration retries |
 | Glance | 1.2.0 | [AndroidX Glance](https://developer.android.com/jetpack/androidx/releases/glance), Apache-2.0; responsive native app widgets |
 | CameraX | 1.6.2 | [AndroidX Camera](https://developer.android.com/jetpack/androidx/releases/camera), Apache-2.0; lifecycle-bound preview/analysis, minimum API 23, optional camera permission |
-| ZXing Core | 3.5.4 | [ZXing releases](https://github.com/zxing/zxing/releases/tag/zxing-3.5.4), Apache-2.0; bundled Java QR decoding without a network/model download |
+| ZXing Core | 3.6.0 | [ZXing releases](https://github.com/zxing/zxing/releases/tag/zxing-3.6.0), Apache-2.0; bundled Java QR decoding without a network/model download |
 | xterm / fit / web-links | 6.0.0 / 0.11.0 / 0.12.0 | [xterm.js](https://github.com/xtermjs/xterm.js/tree/6.0.0), MIT; bundled terminal rendering and explicit HTTP links, with each license included in the assets |
 | Vosk Android / English model | 0.3.75 / small-en-us-0.15 | [Vosk](https://github.com/alphacep/vosk-api), Apache-2.0; bundled offline recognition and checksum-pinned model |
 | JNA | 5.18.1 | [Java Native Access](https://github.com/java-native-access/jna/tree/5.18.1), Apache-2.0 option with notice; native speech binding |

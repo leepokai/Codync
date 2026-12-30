@@ -53,8 +53,11 @@ internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
     tab: AppTab, onTab: (AppTab) -> Unit, covered: Boolean, status: () -> Unit, usage: () -> Unit, chat: @Composable (AppState) -> Unit) {
     // The open chat, on whichever computer it lives (one at a time).
     val open = states.firstOrNull { it.selectedBot != null }
+    val context = LocalContext.current
+    var hidden by remember { mutableStateOf(RosterComputers.hidden(context)) }
+    val shownIds = ComputerSelection(states.map { it.computer.id }, hidden).shown
     // What the lists and settings are drawn from: a bot's reply coming in changes nothing there.
-    val listed = rememberUnchanged(states.map(AppState::withoutRows))
+    val listed = rememberUnchanged(states.map(AppState::withoutRows).withEachGroupOnce(shownIds))
     val workflowDetail = tab == AppTab.Workflows && states.any { it.workflow?.id != null }
     // A thread chat open over the Threads tab.
     var thread by remember { mutableStateOf<ThreadsRoute?>(null) }
@@ -76,10 +79,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
         accounts.store(id)?.openWorkflows()
     }
     // The computers the Bots tab leaves out and each one's section order (the Bots tab loads it), which Threads follows too.
-    val context = LocalContext.current
-    var hidden by remember { mutableStateOf(RosterComputers.hidden(context)) }
     val sectionOrders = remember(app.contextId) { mutableStateMapOf<String, List<String>>() }
-    val shownIds = ComputerSelection(states.map { it.computer.id }, hidden).shown
     // The Bots tab's layout and, with Group by computer off, how its computers' bots interleave: Threads follows them too.
     var byComputer by remember { mutableStateOf(BotListLayout.byComputer(context)) }
     var mergedOrder by remember(app.contextId) { mutableStateOf(MergedBotOrder.load(context, app.contextId)) }
@@ -131,7 +131,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
             Box(contentAlignment = Alignment.BottomCenter) {
                 ScrollEdge(Edge.Bottom, barSpace)
                 // A dot, no count: the highest of the shown bots' chats, and of the threads the user started.
-                val botsDot = states.filter { it.computer.id in shownIds }.flatMap { roster(it.bots) }.highestDot { it.dot }
+                val botsDot = listed.filter { it.computer.id in shownIds }.flatMap { roster(it.bots) }.highestDot { it.dot }
                 val threadDot = threadsDot(threads) { it.bot }
                 GlassTabBar(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot", tabDot(botsDot)), TabItem(AppTab.Threads, "Threads", "checklist", tabDot(threadDot)),
                     TabItem(AppTab.Workflows, "Workflows", "workflow"), TabItem(AppTab.Browser, "Browser", "globe"), TabItem(AppTab.Settings, "Settings", "gearshape")),
@@ -173,7 +173,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
             if (shown != null && store != null) WorkflowsView(app, account, shown, store, listed, barSpace) { accounts.focusWorkflows(it) }
             else EmptyState("workflow", "No computer yet", Modifier.fillMaxSize().statusBarsPadding())
         }
-        if (tab == AppTab.Browser) BrowserManager(states, accounts, barSpace)
+        if (tab == AppTab.Browser) BrowserManager(app, account, states, accounts, barSpace)
         TabLayer(tab == AppTab.Settings) { SettingsView(app, listed, accounts, barSpace, status, usage) }
     }
 }

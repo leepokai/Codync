@@ -1,9 +1,11 @@
 ---
-description: Read before you build or change a bot's own browser, for the design, what was measured first, the security decisions and where each app shows it.
+description: Read before changing browser access, isolation or live viewing.
 ---
 # A bot's own browser
 
 Decided 2026-12-27. A bot can have a browser of its own, on Vercel Labs' [agent-browser](https://github.com/vercel-labs/agent-browser) (Apache-2.0) and [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/). It answers issues #314 (a persistent private browser per bot) and #392 (watch it in the conversation, take over, hand back).
+
+Desktop preview handoff uses [browser sharing](bot-browser/sharing.md).
 
 ## Contents
 
@@ -21,7 +23,7 @@ Decided 2026-12-27. A bot can have a browser of its own, on Vercel Labs' [agent-
 
 ## What a user gets
 
-The desktop rail and phone Browser tab group open conversations by computer. The terminal lists the connected computer with `Z`. The manager requests `browserSession` for the selected chat or thread. It reports hostnames in tab order with the current one first, idle seconds and an instance ID. Inspection does not start a frame subscription. Watch starts without requesting control. Take over is explicit. Leaving the manager does not answer a request. Host inspection outcomes use `browser_inspected`, and the manager screen is `browser_sessions` in analytics.
+See [Browser session management](bot-browser/lifecycle.md) for inspection, setup and closing tabs.
 
 1. **Browser**, a switch in a bot's settings beside *Use the computer*, off by default. Turning the first one on downloads the browser, with progress; a failure says why and offers to try again. Every agent Codync runs gets the same tools. The bot's sign-ins stay between restarts, are its own, and never touch the user's Chrome. Deleting the bot deletes them.
 2. **In the conversation**, while the bot's browser is open: a strip with the site it is on. It opens the live view, where the user watches, takes over (a sign-in, a captcha), hands back, or closes the browser.
@@ -56,7 +58,7 @@ apps ─── E2E channel ── browserFrame / browserInput ─────┤
 - **`host/crates/browser`** (`install.rs`, `chrome.rs`, `switchboard.rs`, `rules.rs`, `command.rs`, `downloads.rs`; `tests/real.rs` drives the real browser with `CODYNC_TEST_BROWSER`) knows no Codync rule: the pinned downloads (`pins.json`: version, address, size, SHA-256), starting Chrome on a pipe, the **switchboard** (several clients on the one pipe, each in a browser session of its own; what each may ask is checked there), running agent-browser's commands, and the view (frames and input).
 - **`host/src/browser`** holds the rules: whose browser it is, the tools, who is in control, when it closes, the state apps show, analytics.
 - **One Chrome per bot, one tab set per conversation.** The bot's chat and each of its threads attach as a session of their own. The switchboard shows each only the tabs it opened, or that were opened from them, so they never pull a page from under each other; they share the bot's sign-ins. Two Chromes never open one profile: the host starts it under a lock, and Chrome holds its own.
-- **It closes** after 10 minutes without a call or a viewer, when the switch goes off, when the bot closes it or is deleted, and with the host. A conversation's tabs close after its own 10 minutes without a call or a look.
+- **It closes** on disable, deletion, host exit or request. Each conversation expires after 10 or 30 minutes without calls or viewing. See [settings](bot-browser/preferences.md).
 - **Frames are asked for, not pushed**: `browserFrame` waits for another picture than the one the app has (`crates/browser/src/view.rs`: a session of the host's own on the tab in front, which rests when nobody looks). A slow link gets fewer pictures, never late ones, and it works over every connection an app has.
 - **Control** (`src/browser/user.rs`): while the user has it, the bot's calls wait up to 40 seconds, then answer that the user is in control. It goes back when they hand it back, look away for 5 minutes, or the browser closes; what they were still typing then stops before the password fields are emptied. A question that holds a page is dismissed for that, and a page that still can't be emptied is closed; each tab's history starts anew, so the bot can't go back to what was there before; if even that fails, the browser stays the user's. A bot asks for the user with `ask_user`, which puts up a choice card (`request_decision`'s); handing back answers it, which wakes the bot. When the user answers it themselves instead, the bot's next call takes the browser back. A card the user went away from stays, for when they come back. The user may also open the browser themselves (`browserOpen`), to sign in ahead.
 
@@ -122,7 +124,7 @@ Closing the chat viewer gives the browser back. A phone that goes to the backgro
 
 ## The view's methods, and its limits
 
-Each takes a `botId`, a bot's or a thread's: `browserFrame {after}` (the next picture, who has control, the page's address and the question it asks), `browserInput {inputs}`, `browserControl {take}`, `browserOpen` (opens it and takes over) and `browserStop`. `hello.browser.open` lists each conversation with a tab: `{botId, site, control, asks}`, `control` being `bot`, `user` or `elsewhere` (the user has it in another conversation of the bot).
+Each takes a `botId`, a bot's or a thread's: `browserFrame {after}` (the next picture, who has control, the page's address and the question it asks), `browserInput {inputs}`, `browserControl {take}`, `browserOpen` (opens it and takes over) and `browserStop`. `hello.browser.open` lists each conversation with a tab: `{botId, ownerId, instance, site, control, asks}`, `control` being `bot`, `user` or `elsewhere` (the user has it in another conversation of the bot).
 
 - **One writer**. Send frame `instance` on takeover or `leased: true` on open. Keep the returned `lease` in memory for frames, input and handback. Only owner frames show `user` and renew control. Older clients are device-bound and cannot use a leased browser.
 - **Control is the whole browser's**: while the user has it in one conversation, the bot's calls wait in all of them. Handing back answers only the card of the conversation they took over in; one in another stays for the user to answer.
@@ -138,7 +140,7 @@ A test's host never downloads the browser, so the walks through the real one run
 
 ## Decisions
 
-- **The binary, not its source.** agent-browser has no library, and a copy would fall behind on browser fixes.
+- **Chrome stays the engine, driven by agent-browser**: [why, and when to look again](bot-browser/engine.md).
 - **Chrome for Testing, not the user's Chrome.** Never their profile, and the same version for everyone.
 - **A switchboard instead of the ports it comes with.** They have no password; closing them is what lets the bot stay signed in to anything.
 - **Off keeps the sign-ins**, so turning it on again goes on where it was. *Delete browser data* in the same place removes them.

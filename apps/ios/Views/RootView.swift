@@ -156,7 +156,7 @@ struct RootView: View {
                                             merged: botsByComputer ? nil : mergedOrder)
         // A dot, no count: the highest of the shown bots' chats, and of the threads the user started.
         let shown = ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown
-        let botsDot = accounts.roster.filter { shown.contains($0.ref.computerId) }.highestDot(\.bot.dot)
+        let botsDot = accounts.roster(of: Set(shown)).highestDot(\.bot.dot)
         let threadsDot = ThreadSections.dot(in: threads) { $0.bot }
         return TabView(selection: Bindable(app).tab) {
             Tab(L10n.tr("Bots"), image: "bot", value: AppTab.bots) {
@@ -183,7 +183,7 @@ struct RootView: View {
                     .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
             }
             Tab(L10n.tr("Browser"), systemImage: "globe", value: AppTab.browser) {
-                BrowserManager()
+                BrowserManager { AccountSwitcherButton() }
                     .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
             }
             Tab(L10n.tr("Settings"), systemImage: "gearshape", value: AppTab.settings) {

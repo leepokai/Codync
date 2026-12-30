@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { fill } from '@shared/fill'
 import type { BrowserDetails, OpenBrowser } from '@shared/models'
 import { IconButton, Spinner } from '../../components/Controls'
 import { Action } from '../../components/Primitives'
@@ -9,60 +10,61 @@ import type { BotStore } from '../../store/bot-store'
 import { useScreenViewed } from '../../store/analytics'
 import { StoreContext } from '../../store/context'
 import { ComputerBadge } from '../ComputerBadge'
+import { BrowserStop, conversation } from './BrowserStop'
 import { BrowserView } from './BrowserView'
 import './browser-manager.css'
 
-function conversation(store: BotStore, id: string) {
-  const chat = store.bots.get(id)
-  if (chat) return chat.name
-  for (const bot of store.bots.values()) {
-    const task = bot.work.find((item) => item.thread === id)
-    if (task) return bot.plain ? task.title : [bot.name, task.title].join(' · ')
-  }
-  return null
-}
+export type BrowserPlace = { store: BotStore; id: string }
 
-type Place = { store: BotStore; id: string }
+type Selection = { store: BotStore | null; picked: OpenBrowser | null | undefined }
 
-export function BrowserManager({ stores }: { stores: BotStore[] }) {
+export function BrowserIndex({ stores, store, picked, select }: Selection & { stores: BotStore[]; select: (place: BrowserPlace) => void }) {
   const tr = useTr()
   useScreenViewed('browser_sessions')
-  const [place, select] = useState<Place | null>(null)
-  const store = place && stores.includes(place.store) ? place.store : null
-  const picked = store?.shownConnection.kind === 'online' && place ? store.openBrowser(place.id) : null
   return (
-    <div className="browser-manager">
-      <nav aria-label={tr('Browser')} className="browser-index" data-detail={!!picked}>
-        <Text size="title" weight="medium">{tr('Browser')}</Text>
-        {!stores.length && <Text>{tr('No computer yet')}</Text>}
-        {stores.map((host) => {
-          const online = host.shownConnection.kind === 'online'
-          const rows = host.browser?.open
-          return (
-            <section key={host.computer.id} aria-label={host.hostName}>
-              <div className="browser-heading"><ComputerBadge computer={host.computer} size={16} /><Text truncate weight="medium">{host.hostName}</Text></div>
-              {!online || !rows?.length ? (
-                <Text tone="secondary">{tr(!online ? host.connectionLabel : !host.browser?.supported || !rows ? 'Unavailable' : 'No open browsers')}</Text>
-              ) : rows.map((row) => {
-                const label = openBrowserLabel(row, tr)
-                return (
-                  <Action className="browser-session" key={row.botId} aria-current={store === host && picked?.botId === row.botId}
-                    onClick={() => select({ store: host, id: row.botId })}>
-                    <Text truncate>{conversation(host, row.botId) ?? tr('Thread')}</Text>
-                    <Text truncate size="callout" tone={label.needsYou ? 'attention' : 'secondary'}>{label.text}</Text>
-                  </Action>
-                )
-              })}
-            </section>
-          )
-        })}
-      </nav>
-      {store && picked ? (
-        <StoreContext.Provider value={store}>
-          <Inspector key={JSON.stringify([store.computer.id, picked.botId])} store={store} row={picked} back={() => select(null)} />
-        </StoreContext.Provider>
-      ) : <div className="empty-detail"><Text tone="secondary">{tr('Select a browser')}</Text></div>}
-    </div>
+    <nav aria-label={tr('Browser')} className="roster browser-index">
+      {!stores.length && <Text>{tr('No computer yet')}</Text>}
+      {stores.map((host) => {
+        const online = host.shownConnection.kind === 'online'
+        const rows = host.browser?.open
+        const setup = online && host.browser?.supported && rows ? host.browser.setup : undefined
+        return (
+          <section key={host.computer.id} aria-label={host.hostName}>
+            <div className="browser-heading"><ComputerBadge computer={host.computer} size={16} /><Text truncate weight="medium">{host.hostName}</Text></div>
+            {setup && <div className="browser-heading">
+              <Text role="status" size="caption" tone={setup.state === 'failed' ? 'danger' : 'secondary'} grow>
+                {setup.state === 'failed' ? tr(setup.text ?? "The browser didn't start.")
+                  : setup.state === 'downloading' ? fill(tr('Downloading the browser: {percent}%'), { percent: String(setup.percent ?? 0) })
+                  : tr(setup.state === 'missing' ? 'Not installed' : 'Ready')}
+              </Text>
+              {setup.state === 'failed' && <IconButton title="Try again" icon="arrow.clockwise" onClick={() => host.installBrowser()} />}
+            </div>}
+            {!online || !rows?.length ? (
+              <Text tone="secondary">{tr(!online ? host.connectionLabel : !host.browser?.supported || !rows ? 'Unavailable' : 'No open browsers')}</Text>
+            ) : rows.map((row) => {
+              const label = openBrowserLabel(row, tr)
+              return (
+                <Action className="browser-session" key={row.botId} aria-current={store === host && picked?.botId === row.botId}
+                  onClick={() => select({ store: host, id: row.botId })}>
+                  <Text truncate>{conversation(host, row.botId) ?? tr('Thread')}</Text>
+                  <Text truncate size="callout" tone={label.needsYou ? 'attention' : 'secondary'}>{label.text}</Text>
+                </Action>
+              )
+            })}
+          </section>
+        )
+      })}
+    </nav>
+  )
+}
+
+export function BrowserDetail({ store, picked, back }: Selection & { back: () => void }) {
+  const tr = useTr()
+  if (!store || !picked) return <div className="empty-detail"><Text tone="secondary">{tr('Select a browser')}</Text></div>
+  return (
+    <StoreContext.Provider value={store}>
+      <Inspector key={JSON.stringify([store.computer.id, picked.botId, picked.instance])} store={store} row={picked} back={back} />
+    </StoreContext.Provider>
   )
 }
 
@@ -81,7 +83,7 @@ function Inspector({ store, row, back }: { store: BotStore; row: OpenBrowser; ba
       () => { if (current) setDetails(null) },
     )
     return () => { current = false }
-  }, [id, store, revision, row.control, row.site, row.asks])
+  }, [id, store, revision, row.control, row.site, row.asks, row.instance, watch])
   const name = conversation(store, id) ?? tr('Thread')
   const active = details?.open ? details.tabs.find((item) => item.id === tab?.id && details.instance === tab.instance) ?? details.tabs[0] : null
   return (
@@ -90,6 +92,7 @@ function Inspector({ store, row, back }: { store: BotStore; row: OpenBrowser; ba
         <IconButton title="Back" icon="chevron.left" onClick={back} />
         <Text weight="medium" truncate>{store.hostName} · {name}</Text>
         {!watch && <IconButton title="Refresh" icon="arrow.clockwise" onClick={() => refresh((n) => n + 1)} />}
+        {!watch && <BrowserStop id={id} />}
         <IconButton title={watch ? 'Close' : 'Watch'} icon={watch ? 'xmark' : 'eye'} onClick={() => setWatch(!watch)} />
       </div>
       {watch ? <BrowserView id={id} name={name} watching /> : (
@@ -103,7 +106,12 @@ function Inspector({ store, row, back }: { store: BotStore; row: OpenBrowser; ba
                   <Text truncate>{index + 1} · {item.site ?? tr('Blank page')}{index === 0 && ' · ' + tr('Current')}</Text>
                 </Action>
               ))}
-              <Text role="status">{active?.site ?? tr('Blank page')}</Text>
+              <div className="browser-heading">
+                <Text role="status" grow truncate>{active?.site ?? tr('Blank page')}</Text>
+                {active && row.instance === details.instance && <IconButton title="Close tab" icon="xmark"
+                  disabled={row.control !== 'bot' || store.isOffline}
+                  onClick={() => store.closeBrowserTab(id, details.instance, active.id, () => refresh((n) => n + 1))} />}
+              </div>
             </>
           )}
         </div>

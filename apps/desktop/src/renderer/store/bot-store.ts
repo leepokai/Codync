@@ -823,6 +823,17 @@ export class BotStore extends BotSync {
     return this.browser?.open?.find((open) => open.botId === id) ?? null
   }
 
+  async shareBrowserAddress(id: string, address: string) {
+    const client = this.live
+    if (!client || this.shownConnection.kind !== 'online' || !this.browser?.shareAddress) return false
+    try {
+      await client.call('browserShare', { botId: id, address }, 60_000)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   async inspectBrowser(id: string) {
     const client = await this.ready()
     return client.call<BrowserDetails>('browserSession', { botId: id })
@@ -902,8 +913,19 @@ export class BotStore extends BotSync {
     return this.acquireBrowser(id, 'browserOpen')
   }
 
-  stopBrowser(id: string) {
-    void this.perform((c) => c.call('browserStop', { botId: id }))
+  stopBrowser(id: string, instances?: Record<string, string>) {
+    void this.perform((c) => c.call('browserStop', { botId: id, instances }))
+  }
+
+  closeBrowserTab(botId: string, instance: string, tab: string, refresh: () => void) {
+    void this.perform(async (c) => {
+      await c.call('browserCloseTab', { botId, instance, tab })
+      refresh()
+    })
+  }
+
+  setBrowserPreference(change: { idleMinutes: 10 | 30 } | { botId: string; reminders: boolean }) {
+    void this.perform((c) => c.call('browserPreferences', change))
   }
 
   /** Tries the browser's download again. */

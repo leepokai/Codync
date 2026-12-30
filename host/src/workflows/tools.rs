@@ -20,7 +20,7 @@ pub fn tools() -> Value {
         {"name":"list_workflows","description":"List this bot's workflows.","inputSchema":{"type":"object","properties":{}}},
         {"name":"read_workflow","description":"Read one of this bot's workflows, including its script and revision.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}},
         {"name":"save_workflow","description":"Replace one of this bot's scripts. Send baseRevision from read_workflow. Omit id to create one.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"baseRevision":{"type":"integer"},"script":{"type":"string"},"title":{"type":"string"},"triggers":{"type":"array","items":{"type":"object"},"description":"The workflow's triggers, each {\"id\":\"t1\",\"kind\":\"trigger\",\"at\":{\"x\":80,\"y\":80},\"fields\":{\"trigger\":\"manual\"}} (\"webhook\" in the place of \"manual\"). A schedule has a time as well, in the user's IANA zone: \"fields\":{\"trigger\":\"schedule\",\"timezone\":\"Europe/Rome\"},\"schedule\":{\"type\":\"cron\",\"expression\":\"0 9 * * *\",\"timeZone\":\"Europe/Rome\"}. Left out, they stay as they are, and a new workflow only starts by hand"}},"required":["script"]}},
-        {"name":"run_workflow","description":"Start one of this bot's workflows. A graph waits for its previous run to end. Script runs are independent.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"input":{"type":"string"},"args":{"description":"JSON value for script args. When present, takes precedence over input."}},"required":["id"]}}
+        {"name":"run_workflow","description":"Start one of this bot's workflows. A graph waits for its previous run to end. Script runs are independent.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"input":{"type":"string"},"budget":{"type":"integer","minimum":1,"maximum":super::budget::MAX_TOKENS,"description":"Optional token limit for script execution only. Canvas workflows do not accept a limit. Counts reported usage after each step."},"args":{"description":"JSON value for script args. When present, takes precedence over input."}},"required":["id"]}}
     ])
 }
 
@@ -238,6 +238,12 @@ fn run_payload(hub: &Hub, home: &str, workflow: &str, args: &Value) -> Result<Va
     if let Some(value) = args.get("args") {
         payload["args"] = value.clone();
     }
+    if let Some(total) = super::budget::limit(args)? {
+        if summary["source"] != "script" {
+            bail!("Only script runs accept a token budget");
+        }
+        payload["budget"] = total.into();
+    }
     payload["home"] = home.into();
     payload["revision"] = summary["revision"].clone();
     payload["file"] = super::worker::file(&hub.store, workflow)?.into();
@@ -315,6 +321,16 @@ fn triggers_of(args: &Value) -> Result<Option<Graph>> {
     let given = Graph { nodes, edges: Vec::new(), strokes: Vec::new() };
     graph::validate(&given, &|_| BotState::Ok)?;
     Ok((!given.nodes.is_empty()).then_some(given))
+}
+
+/// Only the validated trigger descriptions belong in chat. The card detail also contains the script.
+pub(crate) fn approval_notice(title: &str, payload: &Value) -> Result<String> {
+    let mut text = format!("Approved\n{title}");
+    if let Some(given) = triggers_of(payload)? {
+        text.push('\n');
+        text.push_str(&triggers_line(&given));
+    }
+    Ok(text)
 }
 
 /// What starts the workflow, a line of its card for each: the apps translate a line whole.
@@ -399,6 +415,7 @@ return args.input;"#;
         let id = made["workflow"]["id"].as_str().unwrap();
         let card =
             run_payload(&hub, "dev", id, &json!({"home":"other","args":{"answer":42,"secret":"hidden"}})).unwrap();
+        assert!(run_payload(&hub, "dev", id, &json!({"budget":100})).unwrap_err().to_string().contains("Only script"));
         let mut stale = card.clone();
         stale["revision"] = 0.into();
         assert!(execute(&hub, Kind::RunWorkflow, &stale).is_err());
@@ -495,6 +512,28 @@ return args.input;"#;
             assert_eq!(started, kinds);
             assert!(detail.contains(said), "{detail}");
         }
+    }
+
+    #[tokio::test]
+    async fn automatic_saves_show_only_the_supplied_triggers_in_chat() {
+        let hub = hub();
+        bot(&hub, json!({"id":"dev","name":"Dev","backend":"codex","cwd":"/tmp","mode":"agent-full-access"}));
+        let script = format!("{}\n// Triggers: private script", news());
+        let save = json!({"title":"News","script":script,"triggers":[daily()]});
+        let made = call(&hub.workflows, &hub, "dev", "save_workflow", &save).await.unwrap();
+        let hook = trigger("private-id", &json!({"trigger":"webhook"}));
+        let edit = json!({"id":made["workflow"]["id"],"baseRevision":1,"script":script,"triggers":[hook]});
+        let saved = call(&hub.workflows, &hub, "dev", "save_workflow", &edit).await.unwrap();
+        assert_eq!(saved["ok"], true);
+        let entries = hub.store.entries_since(0, 100).unwrap();
+        let notices: Vec<_> = entries.iter().filter(|e| e.kind == "notice").map(|e| &e.data["text"]).collect();
+        assert_eq!(
+            notices,
+            [
+                "Approved\nSave workflow: News\nTriggers: Every day at 09:00 · UTC",
+                "Approved\nSave workflow\nTriggers: Webhook",
+            ]
+        );
     }
 
     #[tokio::test]

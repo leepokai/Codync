@@ -11,17 +11,17 @@ as they are, else a generic "Bug fixes and improvements" line. Delete old sectio
 
 ## 2.67.0
 ### zh-Hant
-- 開啟 Bot 專用瀏覽器後，可依電腦查看分頁，從聊天或清單接手操作，再交還給 Bot。
-- 可為每個 Bot 關閉 Agent 自帶的 MCP 伺服器。派工時，Bot 能依專案慣例命名工作樹。
-- 可在回覆途中切換權限，選擇支援的 Codex 回覆速度，或停止 Agent 為目標自行繼續的回合。
-- 工作流程顯示儲存位置，略過核准時會在聊天中留下儲存與執行通知。
-- 任務完成後會標示仍待核准的報告。改善深色模式切換、大檔傳輸、由右至左文字排版與耗電量。
+- 在瀏覽器切換帳號、查看連線電腦、接手 Bot 分頁，或單獨關閉分頁。關閉整個瀏覽器前可查看受影響的對話。
+- 依電腦設定瀏覽器閒置時間，或關閉個別 Bot 的登入提醒。
+- 關閉 MCP 伺服器後，設定會顯示所選 Agent 的限制。Bot 也能依專案慣例命名工作樹。
+- 回覆中可切換權限、選擇 Codex 速度，或停止 Agent 為目標自行繼續的回合。
+- 工作流程會顯示儲存位置，聊天中可查看自動儲存的觸發條件與待核准的報告。
 ### en-US
-- Browse bot tabs by computer. Take over from chat or the browser list, then hand control back.
-- Turn off an agent’s own MCP servers per bot. Bots can name worktrees.
-- Change permissions mid-turn, choose Codex speed when supported, and stop an agent that keeps working toward a goal.
-- See workflow locations, chat notices for skipped approvals and reports still awaiting approval.
-- Improved theme switching, large uploads, right-to-left text and battery use.
+- Switch accounts in Browser, take over a bot tab or close it. Check affected chats before closing the browser.
+- Set idle time per computer or mute a bot’s sign-in reminders.
+- See agent limits when MCP servers are off. Let bots name worktrees.
+- Change permissions mid-reply, choose Codex speed or stop a goal.
+- See workflow locations, triggers and pending approvals.
 
 ## 2.66.1
 ### zh-Hant

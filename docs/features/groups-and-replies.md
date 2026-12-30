@@ -17,8 +17,8 @@ quotes itself.
 ## Data (all over the existing sync: `bot` and `entry` events)
 
 - Bot: `kind` (`agent` | `group`), `members` (group: one or more distinct agent bot IDs on the
-  same computer; no nested groups), `remoteMembers` (its bots of the user's other computers, which the desktop app
-  and the terminal UI offer only where the host says `hello.groupsAcross`, for now one started for testing:
+  same computer; no nested groups), `remoteMembers` (its bots of the user's other computers, which the apps
+  offer only where the host says `hello.groupsAcross`, for now one started for testing:
   [groups across computers](../plans/remote-computers-and-groups/groups.md)), `workingChat` (where the running turn talks; a member's turns there run in its chat in the group, so they
   show on the group, not on the member). A group's
   `status` / `activity` are its busy members' (`"Alice: Writing a reply…"`, or all their names); its `lastMessage`

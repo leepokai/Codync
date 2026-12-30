@@ -1,10 +1,26 @@
 ---
 description: Read before adding a Browser page that manages bot sessions across computers or sharing a private preview address with a bot.
-status: building
+status: built
 updated: 2026-12-30
 ---
 
 # Browser sessions across computers
+
+**Now:** [Browser sessions](../features/bot-browser.md) describes controls, isolation and recovery.
+
+## Contents
+
+- [Goal](#goal)
+- [Decided](#decided)
+- [Parts](#parts)
+- [Open decisions](#open-decisions)
+- [Not doing](#not-doing)
+- [Boundary today](#boundary-today)
+- [Inspecting one session](#inspecting-one-session)
+- [Management inside the app](#management-inside-the-app)
+- [From the list to the page](#from-the-list-to-the-page)
+- [Settings and recovery](#settings-and-recovery)
+- [Delivery and acceptance](#delivery-and-acceptance)
 
 ## Goal
 
@@ -14,6 +30,9 @@ Find the conversation waiting for a sign-in on another computer, take over its p
 
 - 2026-12-29: Inspect a conversation without watching it. Why: browsing a list must not wake Chrome, keep a session alive or take control.
 - 2026-12-29: Keep credentials and full addresses out of tab metadata. Why: links may contain private tokens and the hostname identifies the site.
+- 2026-12-30: Show offline computers without cached site names. Why: A disconnected computer cannot verify continued access.
+- 2026-12-30: Allow ten or thirty minutes of inactivity per computer and keep reminders per bot. Why: Limit resource use without silencing other bots.
+- 2026-12-30: Require explicit address confirmation and exclude queries and fragments. Give one viewer control until handback or expiry. Why: Protect signed links and avoid interruptions during sign-in.
 
 ## Parts
 
@@ -22,15 +41,14 @@ Find the conversation waiting for a sign-in on another computer, take over its p
 | Read-only host inspection of a conversation’s tabs and activity | built | #1823 |
 | Read-only list grouped by computer, with a route to the existing viewer where available | built | #1829 |
 | Host control ownership, reconnect checks and client controls | built | #1838 |
-| Private preview address handoff to a chosen conversation | open | |
-| Scoped settings, lifecycle actions and recovery | open | |
+| Private preview address handoff to a chosen conversation | built | #1840 |
+| Computer idle interval and bot sign-in reminders | built | #1855 |
+| Browser tab icons and shared headers | built | #1851 |
+| Lifecycle actions and recovery | built | #1862 |
 
 ## Open decisions
 
-- Which browsers appear? Recommend open conversations plus the last known offline rows in memory. Keep closed browsers in bot settings so a long bot list doesn't hide requests.
-- What should expire? Recommend keeping ten minutes as the default idle timeout, offering thirty minutes on the computer. Avoid an unlimited setting because a signed-in browser consumes resources.
-- Who can receive a preview address? Recommend a selected, online, enabled conversation after showing the exact address, since a link itself may grant access. Omit query and fragment by default.
-- Should a second device be able to force control? Recommend requiring handback or expiry to avoid interrupting someone entering a code.
+None.
 
 ## Not doing
 

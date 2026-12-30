@@ -15,9 +15,19 @@ When the download fails, the reason is shown below the switch, with **Try again*
 
 Then ask the bot for something on the web, such as "Look up the opening hours on their site" or "Download last month's invoice into this folder".
 
+## Share a preview address
+
+In the desktop side panel, open **Browser** and load a page. Choose **Share address**, then an online computer’s bot or active thread. Check the exact link and destination before choosing **Open in new tab**. Cancel leaves the bot alone. A site that blocks the preview can still open in the bot’s browser.
+
+Only the address shown goes to that computer. Query parameters and fragments are removed, so some links may need a fresh sign-in. A path may still grant access. A localhost address points to the receiving computer. The bot uses its own cookies. Phones and the terminal have no private preview to share from.
+
 ## Find an open browser
 
-Choose **Browser** in the desktop sidebar or on your phone. Under the computer name, choose a bot’s chat or thread. You can check the site names, current tab and time since the last activity. **Refresh** updates these details. Selecting a tab in the list leaves the bot on its current page.
+Choose **Browser** in the desktop sidebar or on your phone. On desktop, click the globe again to hide or show the list while watching a session. On your phone, the number under **Browser** shows how many computers are connected. Tap your avatar to switch accounts. Under the computer name, choose a bot’s chat or thread. You can check the site names, current tab and time since the last activity. **Refresh** updates these details. Selecting a tab in the list leaves the bot on its current page. If installation failed, choose **Try again** under the computer name.
+
+Choose **Close tab** to close the selected page after handing back control. The power button closes all tabs for that bot, including its threads. Check the conversations listed before confirming. If the list changes, refresh it and try again. Older computers may only show the selected name and lack the single-tab action.
+
+In the terminal, press `Z` and select a conversation. Press Enter to inspect, `x` to close its first (current) tab or `c` to review closing all tabs. Press `t` to retry a failed download.
 
 Choose **Watch** to see the live page. Choose **Take over** to sign in here. All browser activity for this bot pauses, including other threads. Closing the manager leaves the bot paused. Return to the same conversation on the same device to **Hand back**. On an older host, take over from the chat instead. If a computer is offline, reconnect before opening its pages. An older host may offer the live page without tab details.
 
@@ -46,7 +56,8 @@ The terminal UI shows the line with the site, but not the page. On the bot's **C
 
 - **Sign-ins and cookies stay** when the browser closes, when Codync restarts, and when you turn the switch off. They belong to that one bot: another bot doesn't have them. The bot's chat and its [threads](/docs/conversations#work) share them, each with tabs of its own.
 - **Delete browser data**, the bin below the switch on the **Computer** page (`d` in the terminal UI), signs the bot out of every site and deletes its cookies and downloads. It's there only while the switch is on, so turn **Browser** on first if it's off. Deleting the bot does the same.
-- **It closes by itself** after ten minutes without use, and its tabs with it.
+- **Keep idle tabs for 30 minutes** changes the default of ten minutes for every bot on this computer. Watching a page keeps it open. Looking at the session list does not.
+- **Sign-in reminders** controls notifications for this bot and its threads. Turn it off to keep requests in the chat without a push. Both switches are under **Browser** on the **Computer** page (`i` for idle time and `r` for reminders in the terminal).
 
 ## What it can't do yet
 

@@ -33,19 +33,24 @@ private suspend fun AppStore.inspectBrowser(id: String): BrowserDetails =
 
 private data class BrowserPlace(val computer: String, val conversation: String)
 
-@Composable internal fun BrowserManager(states: List<AppState>, accounts: AccountStore, bottom: Dp) {
+@Composable internal fun BrowserManager(app: AccountContext, account: () -> Unit, states: List<AppState>, accounts: AccountStore, bottom: Dp) {
     var place by remember { mutableStateOf<BrowserPlace?>(null) }
     val chosen = place
     val host = states.firstOrNull { it.computer.id == chosen?.computer && it.actualConnection is LinkState.Ready }
     val store = host?.let { accounts.store(it.computer.id) }
     val row = chosen?.let { host?.openBrowser(it.conversation) }
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = bottom).padding(horizontal = Space.s16)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = bottom)) {
         if (host != null && store != null && row != null) {
             BackHandler { place = null }
-            key(chosen) { BrowserInspector(host, store, row) { place = null } }
+            Column(Modifier.padding(horizontal = Space.s16)) {
+                key(chosen, row.instance) { BrowserInspector(host, store, row) { place = null } }
+            }
         } else {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
-                Text(tr("Browser"), style = Type.headline, color = Palette.text)
+            val summary = connectionSummary(states)
+            ListHeader(app, account, "Browser", TitleLine.Words(summary.filled(tr(summary.template))), searching = false,
+                query = "", setQuery = {}, close = {}) {}
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(Space.s16),
+                verticalArrangement = Arrangement.spacedBy(Space.s12)) {
                 if (states.isEmpty()) Text(tr("No computer yet"), style = Type.body, color = Palette.secondary)
                 for (state in states) {
                     Text(state.hostName, style = Type.headline, color = Palette.text)
@@ -55,6 +60,19 @@ private data class BrowserPlace(val computer: String, val conversation: String)
                         browser?.supported != true || state.hello?.get("browser")?.jsonObject?.containsKey("open") != true -> "Unavailable"
                         browser.open.isEmpty() -> "No open browsers"
                         else -> null
+                    }
+                    if (state.actualConnection is LinkState.Ready && browser?.supported == true && note != "Unavailable") {
+                        val failure = browser.failure
+                        val percent = browser.downloading
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val status = when {
+                                failure != null -> tr(failure)
+                                percent != null -> fill(tr("Downloading the browser: {percent}%"), "percent" to "$percent")
+                                else -> tr(if (browser.setup.state == "missing") "Not installed" else "Ready")
+                            }
+                            Text(status, Modifier.weight(1f), style = Type.footnote, color = if (failure == null) Palette.secondary else Palette.danger)
+                            if (failure != null) IconButton("Try again", "arrow.clockwise") { accounts.store(state.computer.id)?.installBrowser() }
+                        }
                     }
                     if (note != null) Text(tr(note), style = Type.body, color = Palette.secondary)
                     else for (item in browser?.open.orEmpty()) {
@@ -66,6 +84,21 @@ private data class BrowserPlace(val computer: String, val conversation: String)
                 }
             }
         }
+    }
+}
+
+@Composable internal fun BrowserStop(id: String, store: AppStore) {
+    val host by store.state.collectAsState()
+    var targets by remember(id) { mutableStateOf<List<BrowserState.Open>>(emptyList()) }
+    IconButton("Close the browser", "power", enabled = host.actualConnection is LinkState.Ready) {
+        val current = host.openBrowser(id) ?: return@IconButton
+        targets = if (current.ownerId == null) listOf(current) else browserState(host.hello)?.open.orEmpty().filter { it.ownerId == current.ownerId }
+    }
+    val snapshot = targets
+    val fallback = tr("Thread")
+    ConfirmationDialog("Close all tabs?", snapshot.isNotEmpty(), { targets = emptyList() },
+        snapshot.joinToString(" · ") { host.titleForBrowser(it.botId) ?: fallback }) {
+        listOf(DialogAction("Close all tabs", destructive = true) { store.stopBrowser(id, snapshot) })
     }
 }
 
@@ -88,6 +121,7 @@ private data class BrowserPlace(val computer: String, val conversation: String)
     Row(verticalAlignment = Alignment.CenterVertically) {
         BackButton(back)
         Text(host.hostName, Modifier.weight(1f), style = Type.headline, color = Palette.text)
+        BrowserStop(row.botId, store)
         IconButton("Refresh", "arrow.clockwise") { revision++ }
         IconButton("Watch", "eye") { watching = true }
     }
@@ -102,16 +136,22 @@ private data class BrowserPlace(val computer: String, val conversation: String)
         else -> {
             var selected by remember(snapshot.instance) { mutableStateOf(snapshot.tabs.firstOrNull()?.id) }
             Text("${tr("Idle")} · ${snapshot.inactiveSeconds}s", style = Type.callout, color = Palette.secondary)
+            val target = snapshot.tabs.firstOrNull { it.id == selected } ?: snapshot.tabs.firstOrNull()
+            if (target != null && snapshot.instance != null && snapshot.instance == row.instance) {
+                IconButton("Close tab", "xmark", enabled = row.control == "bot") {
+                    store.closeBrowserTab(row.botId, snapshot.instance, target.id) { selected = null; revision++ }
+                }
+            }
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 snapshot.tabs.forEachIndexed { index, tab ->
                     Row(Modifier.fillMaxWidth().plainButton { selected = tab.id }.padding(vertical = Space.s12)) {
                         Text("${index + 1} · ${tab.site ?: tr("Blank page")}", Modifier.weight(1f), style = Type.body, color = Palette.text)
                         if (index == 0) Text(tr("Current"), style = Type.callout, color = Palette.secondary)
-                        if (selected == tab.id) Symbol("checkmark", size = Space.s16, tint = Palette.text)
+                        if (target?.id == tab.id) Symbol("checkmark", size = Space.s16, tint = Palette.text)
                     }
                 }
             }
         }
     }
-    CodyncSheet(watching, { watching = false }) { BrowserView(row.botId, title, store, watching = true) }
+    CodyncSheet(watching, { watching = false; revision++ }) { BrowserView(row.botId, title, store, watching = true) }
 }

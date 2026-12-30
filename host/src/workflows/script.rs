@@ -142,7 +142,7 @@ fn title_change(meta: &Meta, previous_script: &str) -> Option<String> {
     }
 }
 
-fn triggers_only(previous: &Graph) -> Graph {
+pub(super) fn triggers_only(previous: &Graph) -> Graph {
     Graph {
         nodes: previous
             .nodes

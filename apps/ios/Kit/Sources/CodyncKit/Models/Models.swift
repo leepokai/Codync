@@ -465,6 +465,8 @@ public struct Hello: Codable, Sendable {
     /// Plan threads (`/plan`, `readPlan`, plan rows on `work`). Missing on older hosts: no
     /// way in shows.
     public var planThreads: Bool?
+    /// A group there takes bots of the user's other computers (`groupBots`). Missing on older hosts.
+    public var groupsAcross: Bool?
     /// The browser a bot can get (`Bot.browser`). Missing on older hosts, which have none.
     public var browser: BrowserState?
 }
@@ -499,14 +501,21 @@ public struct GroupDraft: Codable, Hashable, Sendable {
     /// What the group is for; its bots are told.
     public var description = ""
     public var members: [String]
+    /// The bots of other computers, by address; nil where the computer takes none (`Hello.groupsAcross`), so it isn't sent.
+    public var remoteMembers: [Address]?
     public var pinned: Bool?
     /// The group's limits (`groupRounds`, `groupReplies`); nil where the host has none, so it isn't sent.
     public var limits: [String: Limit]?
 
-    public init(name: String, description: String = "", members: [String]) {
-        self.name = name
+    public struct Address: Codable, Hashable, Sendable {
+        public var id: String
+    }
+
+    public init(name: String, description: String = "", members: [String], remote: [RemoteBot]? = nil) {
+        self.name = OneLine.text(name)
         self.description = description
         self.members = members
+        remoteMembers = remote?.map { Address(id: $0.id) }
     }
 
     public init(_ group: Bot) {

@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalDensity
@@ -307,11 +308,14 @@ import kotlin.math.roundToInt
 
 /** The rows of a `CardSection`, split by inset hairlines. */
 class CardRows internal constructor() {
-    internal class Entry(val onClick: (() -> Unit)?, val content: @Composable () -> Unit)
+    internal class Entry(val onClick: (() -> Unit)?, val heads: Boolean, val content: @Composable () -> Unit)
     internal val rows = mutableListOf<Entry>()
 
     /** `onClick` covers the whole row, including the card's padding. The chevron is only a hint. */
-    fun row(onClick: (() -> Unit)? = null, content: @Composable () -> Unit) { rows += Entry(onClick, content) }
+    fun row(onClick: (() -> Unit)? = null, content: @Composable () -> Unit) { rows += Entry(onClick, heads = false, content) }
+
+    /** Words over the rows after it, close to them and with no line between (a computer's name over its bots). */
+    fun heading(content: @Composable () -> Unit) { rows += Entry(null, heads = true, content) }
 }
 
 /**
@@ -339,11 +343,12 @@ class CardRows internal constructor() {
                 val open = row.onClick
                 Box(Modifier.fillMaxWidth()
                     .then(if (open != null) Modifier.plainButton { open() } else Modifier)
-                    .padding(horizontal = Space.s16, vertical = Space.s14).heightIn(min = 32.dp),
+                    .padding(start = Space.s16, end = Space.s16, top = Space.s14, bottom = if (row.heads) 0.dp else Space.s14)
+                    .heightIn(min = if (row.heads) 0.dp else 32.dp),
                     contentAlignment = Alignment.CenterStart) {
                     CompositionLocalProvider(LocalTextStyle provides Type.body, LocalContentColor provides Palette.text) { row.content() }
                 }
-                if (index < list.lastIndex) Hairline(Modifier.padding(horizontal = Space.s16))
+                if (index < list.lastIndex && !row.heads) Hairline(Modifier.padding(horizontal = Space.s16))
             }
         }
         if (footer != null) Text(tr(footer), Modifier.padding(horizontal = Space.s2), style = Type.caption.copy(lineHeight = Type.caption.lineHeight * 1.12f),
@@ -431,13 +436,13 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
     }
 }
 
-/** `TextField(...).textFieldStyle(.plain)`: no chrome, a placeholder in the secondary ink. */
+/** `TextField(...).textFieldStyle(.plain)`: no chrome, its text in the [style]'s ink if it has one, a placeholder in the secondary ink. */
 @Composable fun PlainTextField(text: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, prompt: String = "",
     singleLine: Boolean = false, style: TextStyle = Type.body, minLines: Int = 1, maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     imeAction: ImeAction = ImeAction.Default, enabled: Boolean = true, keyboard: KeyboardOptions = KeyboardOptions(imeAction = imeAction),
     actions: KeyboardActions = KeyboardActions.Default) {
     BasicTextField(text, onChange, modifier, enabled = enabled, singleLine = singleLine, minLines = minLines, maxLines = maxLines,
-        textStyle = style.copy(color = Palette.text), cursorBrush = SolidColor(Palette.accent), keyboardOptions = keyboard, keyboardActions = actions,
+        textStyle = style.copy(color = style.color.takeOrElse { Palette.text }), cursorBrush = SolidColor(Palette.accent), keyboardOptions = keyboard, keyboardActions = actions,
         decorationBox = plainDecoration(text.isEmpty(), prompt, style, singleLine))
 }
 
@@ -445,7 +450,7 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
 @Composable fun PlainTextField(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, modifier: Modifier = Modifier, prompt: String = "",
     singleLine: Boolean = false, style: TextStyle = Type.body, imeAction: ImeAction = ImeAction.Default,
     keyboard: KeyboardOptions = KeyboardOptions(imeAction = imeAction), actions: KeyboardActions = KeyboardActions.Default) {
-    BasicTextField(value, onChange, modifier, singleLine = singleLine, textStyle = style.copy(color = Palette.text),
+    BasicTextField(value, onChange, modifier, singleLine = singleLine, textStyle = style.copy(color = style.color.takeOrElse { Palette.text }),
         cursorBrush = SolidColor(Palette.accent), keyboardOptions = keyboard, keyboardActions = actions,
         decorationBox = plainDecoration(value.text.isEmpty(), prompt, style, singleLine))
 }

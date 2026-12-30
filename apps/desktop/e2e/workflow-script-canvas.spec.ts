@@ -199,3 +199,44 @@ test('an unrestricted bot saves and runs its workflow with notices in its chat',
     await expect(page.locator('.permission-card')).toHaveCount(0)
   }, (page, name) => steerBot(page, name, 60))
 })
+
+test('a dynamic script shows helper calls, branches and approval links without starting a run', async () => {
+  await withBot(async (page, botId, name) => {
+    const script = scriptOf(name, `const step = async (label) => { await agent("Check", { bot: ${JSON.stringify(botId)}, label: label }) }
+await step("Plan")
+if (!args.docs) {
+  if (!args.light) await step("Simplify")
+  await step("Walk")
+}
+if (args.ship) {
+  await approval("Push " + args.input)
+  await step("PR")
+}
+if (!args.docs) await step("Docs")
+if (args.ship) {
+  await step("Final")
+  if (!args.ready) throw Error("Wait")
+  await approval("Merge " + args.input)
+  await step("Merge")
+}
+return "complete"`)
+    const { workflow } = await api<{ workflow: Workflow }>(page, 'createWorkflow', { title: name, script })
+    await showWorkflow(page, name)
+    const canvas = page.locator('.workflows')
+    await expect(canvas.locator('.kind-agent .workflow-source')).toHaveText([/Plan/, /Simplify/, /Walk/, /PR/, /Docs/, /Final/, /Merge/])
+    await expect(canvas.locator('.kind-approval .workflow-source')).toHaveText([/Push/, /Merge/])
+    await expect(canvas.locator('.kind-condition')).toHaveCount(6)
+    await expect(canvas.locator('.workflow-node .workflow-run')).toHaveCount(0)
+    await expect(canvas.locator('.workflow-tools')).toBeVisible()
+    await canvas.locator('.kind-approval .workflow-source').last().click()
+    const editor = page.getByRole('textbox', { name: 'Script', exact: true })
+    await expect(editor).toHaveValue(script)
+    await expect.poll(() => editor.evaluate((input: HTMLTextAreaElement) => input.value.slice(input.selectionStart, input.selectionEnd))).toContain('await approval("Merge "')
+    await page.keyboard.press('Escape')
+    const current = await api<{ workflow: { script: string; revision: number; graph: { nodes: Node[] } } }>(page, 'workflow', { id: workflow.id })
+    expect(current.workflow.script).toBe(script)
+    expect(current.workflow.revision).toBe(1)
+    expect(current.workflow.graph.nodes).toHaveLength(1)
+    expect((await api<{ runs: Run[] }>(page, 'workflowRuns', { id: workflow.id, limit: 1 })).runs).toEqual([])
+  })
+})

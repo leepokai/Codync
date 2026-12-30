@@ -70,6 +70,9 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
   const [name, setName] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [scriptOpen, setScriptOpen] = useState(false)
+  const [pathDetail, setPathDetail] = useState<WorkflowDetail | null>(null)
+  const [sourceLine, setSourceLine] = useState<number | undefined>()
+  const editor = useRef<HTMLTextAreaElement>(null)
   const [scriptText, setScriptText] = useState('')
   const scriptDirty = useRef(false)
   const [source, setSource] = useState<'graph' | 'script'>('graph')
@@ -98,6 +101,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
   const summary = store.workflows.find((item) => item.id === selected) ?? null
   const historical = viewed !== null && versionGraph === null
   const shown = versionGraph ?? (viewed && historical ? viewed.graph : graph)
+  const paths = !historical && !versionGraph && pathDetail?.id === selected && pathDetail?.revision === summary?.revision ? pathDetail?.preview : undefined
   const steps = [...(historical ? viewed.steps : liveRun?.steps ?? []), ...solo]
   const live = !!liveRun && (liveRun.status === 'running' || liveRun.status === 'approval' || liveRun.status === 'stopping')
   const screen: Screen = !selected ? 'workflows' : versionGraph || historical ? 'workflowRun' : 'workflowEditor'
@@ -139,6 +143,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
     const next = structuredClone(workflow.graph)
     graphRef.current = next
     setGraph(next)
+    setPathDetail(workflow.preview ? workflow : null)
     setReady(true)
     dirtyRef.current = false
     history.current.clear()
@@ -218,6 +223,19 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
     const step = store.workflowSoloStep
     if (step) setSolo((current) => current.map((item) => (item.id === step.id ? step : item)))
   }, [store.workflowSoloStep])
+
+  useEffect(() => {
+    if (!scriptOpen || !sourceLine) return
+    const frame = requestAnimationFrame(() => {
+      const input = editor.current
+      if (!input) return
+      const lines = input.value.split('\n')
+      const start = lines.slice(0, sourceLine - 1).reduce((n, line) => n + line.length + 1, 0)
+      input.focus()
+      input.setSelectionRange(start, start + (lines[sourceLine - 1]?.length ?? 0))
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [scriptOpen, sourceLine])
 
   useEffect(() => () => store.setWorkflowSession(null), [store])
 
@@ -393,8 +411,9 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       {selected && ready ? (
         <WorkflowCanvas
           workflowId={selected}
-          graph={shown}
-          readOnly={versionGraph !== null || historical}
+          graph={paths ?? shown}
+          onSource={paths ? (line) => void openScript(line) : undefined}
+          readOnly={!!paths || versionGraph !== null || historical}
           scripted={source === 'script'}
           ready={ready}
           steps={stepMap}
@@ -441,7 +460,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       </Dialog>
       <Dialog open={confirmDelete} title={tr('Delete workflow')} actions={[{ title: 'Delete workflow', destructive: true, action: () => void remove() }]} onClose={() => setConfirmDelete(false)} />
       <Dialog open={scriptOpen} cardClassName="workflow-script-dialog" title={tr('Script')} actions={[{ title: 'Save', action: () => void saveScript() }]} onClose={() => setScriptOpen(false)}>
-        <TextArea className="workflow-input workflow-script" aria-label={tr('Script')} value={scriptText} onChange={(event) => { scriptDirty.current = true; setScriptText(event.target.value) }} />
+        <TextArea ref={editor} className="workflow-input workflow-script" aria-label={tr('Script')} value={scriptText} onChange={(event) => { scriptDirty.current = true; setScriptText(event.target.value) }} />
       </Dialog>
     </div>
       <ChatSidePanel open={chatting} filled={!chatPanel.beside} width={chatPanel.width} max={chatPanel.max} onResize={(w) => setChatWidth(chatPanel.dragged(w))}>
@@ -450,7 +469,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
     </div>
   )
 
-  async function openScript() {
+  async function openScript(line?: number) {
     if (!selected) return
     if ((await settle()) !== 'ok' || !selected) return
     const id = selected
@@ -460,6 +479,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       adopt(workflow)
       setScriptText(workflow.script ?? '')
       scriptDirty.current = false
+      setSourceLine(workflow.revision === pathDetail?.revision ? line : undefined)
       setScriptOpen(true)
     } catch (error) {
       if (!store.reportWorkflowFailure(error)) setNotice(error instanceof Error ? error.message : String(error))

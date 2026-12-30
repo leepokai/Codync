@@ -1,4 +1,8 @@
 {
+  "Determined at runtime": "运行时决定",
+  "Return": "返回",
+  "Phase": "阶段",
+  "On error": "出错时",
   "Claude Code skips account connectors. Built-in tools may remain.": "Claude Code 会跳过账号连接器，内置工具仍可能可用。",
   "Codex disables entire plugins, including their other features.": "Codex 会停用整个插件，包括其他功能。",
   "Copilot plugins can still load MCP servers.": "Copilot 插件仍可加载 MCP 服务器。",

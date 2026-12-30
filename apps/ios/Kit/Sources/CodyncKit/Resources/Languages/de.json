@@ -1,4 +1,8 @@
 {
+  "Determined at runtime": "Wird zur Laufzeit bestimmt",
+  "Return": "Rückgabe",
+  "Phase": "Phase",
+  "On error": "Bei Fehler",
   "Claude Code skips account connectors. Built-in tools may remain.": "Claude Code überspringt Kontokonnektoren. Integrierte Werkzeuge bleiben eventuell verfügbar.",
   "Codex disables entire plugins, including their other features.": "Codex deaktiviert ganze Plugins mit allen Funktionen.",
   "Copilot plugins can still load MCP servers.": "Copilot-Plugins können weiterhin MCP-Server laden.",

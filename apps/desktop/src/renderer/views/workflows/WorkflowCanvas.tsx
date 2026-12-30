@@ -34,7 +34,8 @@ interface MenuAt {
   link?: { from: string; branch?: Branch | null }
 }
 
-export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, steps, now, onEdit, onUndo, onRedo, onRun, onRunFrom, onRunStep, onRetry, onDecide, onStopStep, onChrome }: {
+export function WorkflowCanvas({ onSource, workflowId, graph, readOnly, scripted, ready, steps, now, onEdit, onUndo, onRedo, onRun, onRunFrom, onRunStep, onRetry, onDecide, onStopStep, onChrome }: {
+  onSource?: (line: number) => void
   workflowId: string
   graph: Graph
   readOnly: boolean
@@ -128,6 +129,7 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
   } as CSSProperties
 
   const publish = (next: Graph, phase: Phase) => {
+    if (readOnly) return
     graphRef.current = next
     onEdit(next, phase)
   }
@@ -162,7 +164,7 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
     if (!action) return
     event.preventDefault()
     if (readOnly && action.type !== 'zoom' && action.type !== 'fit' && action.type !== 'search' && action.type !== 'tool' && action.type !== 'chrome') return
-    if (action.type === 'tool') setTool(action.tool)
+    if (action.type === 'tool' && (!readOnly || action.tool === 'select' || action.tool === 'pan')) setTool(action.tool)
     if (action.type === 'search') { reveal(); setQuery('') }
     if (action.type === 'chrome') toggleChrome()
     if (action.type === 'zoom') zoom(action.direction)
@@ -251,7 +253,7 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
     if (target.closest('.workflow-tools, .workflow-zoom, .workflow-minimap, .workflow-search, .workflow-empty')) return
     viewport.current?.focus()
     const point = world(event)
-    if (target.closest('[data-port="out"]')) {
+    if (!readOnly && target.closest('[data-port="out"]')) {
       const port = target.closest('[data-port]') as HTMLElement
       const from = port.dataset.node ?? ''
       const branch = (port.dataset.branch || null) as Branch | null
@@ -430,6 +432,7 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
         </svg>
         <WorkflowEdges edges={draws} selected={selectedEdge} draft={draft} />
         <WorkflowNodes
+          onSource={onSource}
           graph={graph}
           selected={selected}
           steps={steps}
@@ -490,8 +493,9 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
           </WorkflowTip>
         </div>
       ) : null}
-      {chrome && !folded && !readOnly ? (
+      {chrome && !folded && (!readOnly || onSource) ? (
         <WorkflowTools
+          readOnly={readOnly}
           tool={tool}
           onTool={setTool}
           searching={query !== null}

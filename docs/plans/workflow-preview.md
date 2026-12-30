@@ -23,7 +23,7 @@ Before starting a script, see its possible steps, their order and which actions 
 | Part | State | Pull request |
 |---|---|---|
 | Read-only host preview with source locations and explicit unknowns | building | |
-| Canvas, step navigation and accessible ordered views | open | |
+| Canvas, step navigation and accessible ordered views | building | |
 | Script editing with stable line numbers and visual wrapping | open | |
 
 ## Open decisions

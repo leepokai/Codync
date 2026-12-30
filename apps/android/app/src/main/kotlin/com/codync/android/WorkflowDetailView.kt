@@ -75,11 +75,11 @@ import kotlinx.coroutines.CancellationException
             state.workflowMessage?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             shown.location?.let { Text(it.project ?: tr("This computer"), style = Type.caption, color = Palette.secondary) }
-            val count = stepCount(shown.graph)
+            val count = stepCount(shown.displayGraph)
             if (count > 0) Text(tr("{count} steps").replace("{count}", count.toString()), style = Type.footnote, color = Palette.secondary)
             val names = state::workflowBotName
-            StepSection(shown.graph, names, lines)
-            TriggerSection(shown.graph, names)
+            StepSection(shown.displayGraph, names, lines)
+            TriggerSection(shown.displayGraph, names)
             RunHistory(recent, moreRuns, { store.showWorkflow(id, it) }, showRuns)
             Text(tr("Version {revision} · Saved {time}").replace("{revision}", shown.revision.toString()).replace("{time}", appFormat().dateTime(shown.updatedAt)),
                 style = Type.caption, color = Palette.tertiary)

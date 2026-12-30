@@ -242,30 +242,28 @@ pub async fn invited(hub: &Arc<Hub>, group: &str, member: &str) -> bool {
                 face: answer.face.or(member.face.clone()),
                 ..member.clone()
             };
-            let joined = allowed && member.state != Invited::Allowed;
-            if joined {
+            if put(hub, group, &member, Some(known)) && allowed && member.state != Invited::Allowed {
                 analytics::group_remote_member(hub, GroupMember::Allowed);
-            }
-            put(hub, group, &member, Some(known));
-            if joined {
                 say(hub, group, &format!("{} on {computer} takes part now.", member.name));
             }
             !allowed
         }
         Ok(_) => {
-            analytics::group_remote_member(hub, GroupMember::Declined);
-            put(hub, group, &member, None);
-            say(
-                hub,
-                group,
-                &format!("{} isn't allowed into this group on {computer}, so it was taken out.", member.name),
-            );
+            if put(hub, group, &member, None) {
+                analytics::group_remote_member(hub, GroupMember::Declined);
+                say(
+                    hub,
+                    group,
+                    &format!("{} isn't allowed into this group on {computer}, so it was taken out.", member.name),
+                );
+            }
             false
         }
         Err(why) => {
-            analytics::group_remote_member(hub, GroupMember::Failed);
-            put(hub, group, &member, None);
-            say(hub, group, &format!("{} on {computer} couldn't join: {why}", member.name));
+            if put(hub, group, &member, None) {
+                analytics::group_remote_member(hub, GroupMember::Failed);
+                say(hub, group, &format!("{} on {computer} couldn't join: {why}", member.name));
+            }
             false
         }
     }
@@ -278,13 +276,14 @@ fn member_of(store: &Store, group: &str, member: &str) -> Option<(BotConfig, Rem
     Some((cfg, member))
 }
 
-/// `member` of `group` is `now` this, or out of it, unless the user changed that meanwhile.
-fn put(hub: &Hub, group: &str, member: &RemoteMember, now: Option<RemoteMember>) {
+/// `member` of `group` is `now` this, or out of it, unless that changed meanwhile: by the user, or by another answer
+/// about it. Whether this changed it, so the group is told once.
+fn put(hub: &Hub, group: &str, member: &RemoteMember, now: Option<RemoteMember>) -> bool {
     let saved = {
         let _g = hub.emit_lock.locked();
-        let Some((mut cfg, before)) = member_of(&hub.store, group, &member.id) else { return };
+        let Some((mut cfg, before)) = member_of(&hub.store, group, &member.id) else { return false };
         if before != *member || now.as_ref() == Some(member) {
-            return;
+            return false;
         }
         match now {
             Some(now) => {
@@ -296,8 +295,10 @@ fn put(hub: &Hub, group: &str, member: &RemoteMember, now: Option<RemoteMember>)
     };
     if let Err(error) = saved {
         crate::analytics::errors::host_error!(hub, "couldn't save a group's member", error: &error, group);
+        return false;
     }
     hub.emit_bot(group);
+    true
 }
 
 /// A line of `group`'s, which the apps show in their language.
@@ -310,14 +311,15 @@ pub fn say(hub: &Hub, group: &str, text: &str) {
 pub fn prune(hub: &Hub) {
     for group in all(&hub.store) {
         for gone in group.remote_members.iter().filter(|m| is_gone(hub, &m.network, &m.key)) {
-            analytics::group_remote_member(hub, GroupMember::Removed);
             crate::chat::rounds::let_side_go(hub, &group.id, &gone.id);
-            put(hub, &group.id, gone, None);
-            say(
-                hub,
-                &group.id,
-                &format!("{} was taken out: {} left your account or the network.", gone.name, gone.computer),
-            );
+            if put(hub, &group.id, gone, None) {
+                analytics::group_remote_member(hub, GroupMember::Removed);
+                say(
+                    hub,
+                    &group.id,
+                    &format!("{} was taken out: {} left your account or the network.", gone.name, gone.computer),
+                );
+            }
         }
     }
 }

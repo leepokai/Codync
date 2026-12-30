@@ -505,6 +505,9 @@ pub enum Retired {
     /// A sandboxed plan thread's turn ended where its settings can only be put back afterwards (Landlock): the next turn
     /// starts a new process, whose sandbox takes them as they are then.
     SandboxTurnEnded,
+    /// The user changed the keys it was started with: its next turn starts a new process with them, where before 2.67.1
+    /// it went on with the old ones until it stopped. Sent as they change.
+    KeysChanged,
 }
 
 /// What set how long an unused agent waits before it stops (`agent_retired`'s `timer`).

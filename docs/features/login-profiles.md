@@ -94,6 +94,7 @@ OpenCode's config that reads `"apiKey": "{env:MY_KEY}"`, a gateway's `ANTHROPIC_
   with what the form holds (one `setLoginProfileKeys` with `vars` and `import`). It is a copy taken then: nothing reads the login shell when an agent starts, and no variable reaches an agent the user
   didn't put in a profile.
 - **Set for the process**, over a same-named saved key; the agent's saved login keys are dropped as for an account.
+  A bot running there when they change starts it again before its next turn (`Cmd::KeysChanged`, 2.67.1).
 - **Counted as signed in once it has a key.** A key can't be tried without calling the provider with it. A turn
   the agent refuses for auth marks the profile signed out, and its sign-in card opens the key form. A card for a
   profile the app hasn't heard of yet (added from another app) opens no sign-in: its kind isn't known.

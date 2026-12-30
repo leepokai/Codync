@@ -42,6 +42,7 @@ impl Actor {
             }
             Cmd::FolderNotTrusted { name } => self.folder_not_trusted(&name),
             Cmd::KeeperRestarted => self.keeper_restarted().await,
+            Cmd::KeysChanged { backend, login_profile } => self.keys_changed(&backend, login_profile.as_deref()),
             Cmd::FollowUp(id) => self.enqueue(Queued::FollowUp(id), done_tx).await,
             Cmd::WorkflowStep { step_id } => self.enqueue(Queued::WorkflowStep(step_id), done_tx).await,
             Cmd::WorkflowStop { step_id } => self.stop_workflow(&step_id).await,
@@ -1369,6 +1370,27 @@ pub(super) mod turbo_tests {
         fixture.actor.kill_agent().await;
         fixture.actor.on_cmd(Cmd::RefreshTools(Refresh::Asked), &done_tx).await;
         assert!(hub.store.kv_get(&key).is_none(), "the asked-for connector reaches the reopen");
+    }
+
+    #[tokio::test]
+    async fn changed_keys_wait_for_the_next_turn_of_an_agent_on_that_login() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("changed-keys");
+        let cfg = turbo_cfg("changed-keys", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        let changed = |backend: &str, login_profile: Option<&str>| Cmd::KeysChanged {
+            backend: backend.to_owned(),
+            login_profile: login_profile.map(str::to_owned),
+        };
+        let backend = fixture.actor.cfg.backend.clone();
+        for elsewhere in [changed("claude", None), changed(&backend, Some("work"))] {
+            fixture.actor.on_cmd(elsewhere, &done_tx).await;
+            assert!(!fixture.actor.restart_before_turn, "not the login it runs on");
+        }
+        fixture.actor.on_cmd(changed(&backend, None), &done_tx).await;
+        assert!(fixture.actor.restart_before_turn, "the next turn starts with the new ones");
+        assert!(fixture.actor.conn.is_some(), "a turn that runs keeps its process");
     }
 
     /// The servers each session request of `log` sent: (method, each server's name and arguments).

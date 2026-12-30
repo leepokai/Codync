@@ -84,7 +84,7 @@ A check cancelled because a newer run took its place (a pull request opened, the
 macOS runners are scarce (five at once, queues of an hour or more) and [after-code-change](../after-code-change.md) already walks a change on a Mac, so a pull request into `dev`, ours or a contributor's, runs Linux and Windows jobs only. A release pull request into `main` (the `release-pr` workflow's, [GitHub releases](../development/releases.md#github-releases)) runs everything, macOS included, so some macOS breakage shows only there. No label turns it on earlier. What a pull request into `dev` no longer runs:
 
 - `kit.yml` and `ios-e2e.yml` (the iPhone, [phones in CI](phones-in-ci.md)), `screen-macos.yml` (the macOS screen helper), `speech-macos.yml` (Apple's [speech](../../features/on-device-speech/checking.md)) and `macos-tool-tests.yml`: their `pull_request` trigger names `branches: [main]`, so they don't run on a PR into `dev` at all.
-- `host.yml`: the `test` matrix adds `macos-latest` only when the base is `main` (into `dev` it runs on the pull request's [final run](../pr-loops.md#the-outer-loop-final-gate); its `lint` job, formatting and clippy on Linux, on every push). The `build` job (tags and `dev` pushes, which publish the dev release channel's macOS host archives) is unchanged.
+- `host.yml`: the `test` and `once` jobs add `macos-latest` only when the base is `main` (into `dev` they run on the pull request's [final run](../pr-loops.md#the-outer-loop-final-gate); on every push run `lint`, formatting and clippy, and `changed`, [the tests of what changed](host-tests.md#what-runs-and-when), both on Linux). The `build` job (tags and `dev` pushes, which publish the dev release channel's macOS host archives) is unchanged.
 - `rust-cache.yml`: the macOS cache is saved only on `main`, the one release PRs read.
 - `release-desktop.yml`: the `macos` job (signing and notarizing the Mac app) runs on tags, manual runs and release PRs into `main`, never on a PR into `dev`.
 - `desktop-e2e.yml`: the host and the shards run on `ubuntu-24.04` for a PR into `dev` and on macOS for a release PR, the nightly and manual runs (Windows beside them: [Windows in CI](desktop.md#windows-in-ci)). A Linux run has no System Events, so its specs that need it skip there, and so does `window-recovery.spec.ts`, which fails on Linux (the app doesn't come back from a crashed page): open bugs, caught on macOS only until fixed.
@@ -103,7 +103,7 @@ The five are shared by every label: the iPhone's `xcode-27` runners and the `mac
 - **The iPhone's shards end together**, as below.
 - **No more shards than five.** On the times of December 2026, 6 to 10 iPhone shards end the night or the release at most three minutes sooner: each adds its setup, and the runners are full anyway.
 
-What still takes from the five: each push to `dev` that touches the host builds two macOS archives for the dev channel (`host.yml`, 20 minutes each), at night too.
+What still takes from the five: each push to `dev` that touches the host builds two macOS archives for the dev channel (`host.yml`, 20 minutes each), at night too, and each push of a release pull request that touches it takes two for the host's checks (its tests on one, clippy and the real browser on the other).
 
 ## Phone shards that end together
 

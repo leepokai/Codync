@@ -3,7 +3,8 @@ import SwiftUI
 
 /// The user's messages waiting behind the bot's work, above the composer: each one line, brought back to the box to edit
 /// (`recallQueued`), sent now into the running turn (`steer`) or taken back. An older computer has none of these, so the
-/// rows only show (one before 2.59.0 has no Edit). Under a task's thread (`workThread`) they are that thread's.
+/// rows only show (one before 2.59.0 has no Edit). One for a group on another computer goes once that one answers, a bot's of
+/// this computer too, which isn't the user's to edit. Under a task's thread (`workThread`) they are that thread's.
 struct QueuedMessages: View {
     let entries: [Entry]
     @Environment(BotStore.self) private var model
@@ -63,6 +64,8 @@ struct QueuedMessages: View {
 
     private func row(_ entry: Entry) -> some View {
         let files = entry.data.attachments ?? []
+        let elsewhere = entry.isUndelivered
+        let text = MessagePreview.text(entry.replyQuote.text.isEmpty ? files.map(\.name).joined(separator: ", ") : entry.replyQuote.text)
         return HStack(spacing: Space.s2) {
             // Its files show as a symbol, and by name when it has no words.
             if !files.isEmpty {
@@ -72,18 +75,26 @@ struct QueuedMessages: View {
                     .accessibilityHidden(true)
                     .padding(.trailing, Space.s4)
             }
-            Text(MessagePreview.text(entry.replyQuote.text.isEmpty ? files.map(\.name).joined(separator: ", ") : entry.replyQuote.text))
-                .font(.subheadline)
-                .foregroundStyle(Palette.text)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, model.supportsQueueActions ? 0 : Space.s8)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(entry.kind == "agent" ? "\(model.authorName(entry.data.author)): \(text)" : text)
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(1)
+                if elsewhere {
+                    Text(entry.data.error.map { L10n.tr($0) } ?? L10n.fill(L10n.tr("Waits for {computer}"), ["computer": entry.data.waitsFor ?? ""]))
+                        .font(.caption)
+                        .foregroundStyle(entry.data.error == nil ? Palette.tertiary : Palette.danger)
+                        .lineLimit(2)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, model.supportsQueueActions ? 0 : Space.s8)
             if model.supportsQueueActions {
                 Group {
-                    if model.supportsRecall {
+                    if model.supportsRecall, entry.kind == "user" {
                         IconButton("Edit", systemImage: "pencil") { model.recallQueued(entry, in: thread) }
                     }
-                    IconButton("Send now", systemImage: "arrow.turn.down.right") { model.steer(entry, in: thread) }
+                    if !elsewhere { IconButton("Send now", systemImage: "arrow.turn.down.right") { model.steer(entry, in: thread) } }
                     IconButton("Remove", systemImage: "trash") { model.unqueue(entry, in: thread) }
                 }
                 .disabled(model.answering[entry.id] != nil || entry.data.steering == true)

@@ -11,13 +11,14 @@ public extension Entry {
 
 public extension Array where Element == Entry {
     /// While the bot works, the user's waiting messages show above the composer instead of in the chat (sent now
-    /// with `steer`, taken back with `unqueue`), oldest first. A bot that isn't working starts them at once.
+    /// with `steer`, taken back with `unqueue`), oldest first. A bot that isn't working starts them at once. One for a group
+    /// on another computer shows there whatever the bots do, until that computer has it.
     func queue(working: Bool) -> [Entry] {
-        working ? filter(\.isQueued).sorted { $0.seq < $1.seq } : []
+        filter { (working && $0.isQueued) || $0.isUndelivered }.sorted { $0.seq < $1.seq }
     }
 
     /// The chat without the messages `queue(working:)` shows above the composer.
     func hidingQueue(working: Bool) -> [Entry] {
-        working ? filter { !$0.isQueued } : self
+        filter { !(working && $0.isQueued) && !$0.isUndelivered }
     }
 }

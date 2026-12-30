@@ -1,4 +1,6 @@
 {
+  "Use the agent's MCP servers": "Usar servidores MCP do agente",
+  "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.": "Ao desativar, o agente ignora, quando possível, os servidores da conta, dos plugins e das configurações. Os conectores do Codync continuam disponíveis.",
   "Unavailable": "Indisponível",
   "No open browsers": "Nenhum navegador aberto",
   "Select a browser": "Selecione um navegador",

@@ -1,4 +1,5 @@
-import { TextArea, TextInput } from '../../components/Primitives'
+import { WorkflowScriptEditor, type ScriptDraft } from './WorkflowScriptEditor'
+import { TextInput } from '../../components/Primitives'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Screen } from '@shared/analytics'
@@ -69,12 +70,9 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
   const [renaming, setRenaming] = useState(false)
   const [name, setName] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [scriptOpen, setScriptOpen] = useState(false)
+  const [draft, setDraft] = useState<ScriptDraft | null>(null)
   const [pathDetail, setPathDetail] = useState<WorkflowDetail | null>(null)
-  const [sourceLine, setSourceLine] = useState<number | undefined>()
-  const editor = useRef<HTMLTextAreaElement>(null)
   const [scriptText, setScriptText] = useState('')
-  const scriptDirty = useRef(false)
   const [source, setSource] = useState<'graph' | 'script'>('graph')
   const [now, setNow] = useState(() => Date.now())
   const [chrome, setChrome] = useState(true)
@@ -154,7 +152,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
     previewRef.current = null
     saver.current = new GraphSaver(workflow.revision, async (base, nextGraph) => saveWorkflowGraph(await store.ready(), workflow.id, base, nextGraph))
     setSource(workflow.source ?? 'graph')
-    if (!scriptDirty.current) setScriptText(workflow.script ?? '')
+    setScriptText(workflow.script ?? '')
     sync(workflow.id, false)
     store.upsertWorkflow(workflow)
     store.rememberWorkflowDetail(workflow)
@@ -224,19 +222,6 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
     if (step) setSolo((current) => current.map((item) => (item.id === step.id ? step : item)))
   }, [store.workflowSoloStep])
 
-  useEffect(() => {
-    if (!scriptOpen || !sourceLine) return
-    const frame = requestAnimationFrame(() => {
-      const input = editor.current
-      if (!input) return
-      const lines = input.value.split('\n')
-      const start = lines.slice(0, sourceLine - 1).reduce((n, line) => n + line.length + 1, 0)
-      input.focus()
-      input.setSelectionRange(start, start + (lines[sourceLine - 1]?.length ?? 0))
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [scriptOpen, sourceLine])
-
   useEffect(() => () => store.setWorkflowSession(null), [store])
 
   const applyFlush = (result: FlushResult): 'ok' | 'failed' | 'conflict' => {
@@ -254,7 +239,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       sync(selected, false)
       if (result.workflow) {
         store.upsertWorkflow(result.workflow)
-        if (!scriptDirty.current) setScriptText(result.workflow.script ?? '')
+        setScriptText(result.workflow.script ?? '')
       }
     }
     return 'ok'
@@ -459,8 +444,8 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
         <TextInput className="workflow-input" data-autofocus aria-label={tr('Name')} value={name} onChange={(event) => setName(event.target.value)} />
       </Dialog>
       <Dialog open={confirmDelete} title={tr('Delete workflow')} actions={[{ title: 'Delete workflow', destructive: true, action: () => void remove() }]} onClose={() => setConfirmDelete(false)} />
-      <Dialog open={scriptOpen} cardClassName="workflow-script-dialog" title={tr('Script')} actions={[{ title: 'Save', action: () => void saveScript() }]} onClose={() => setScriptOpen(false)}>
-        <TextArea ref={editor} className="workflow-input workflow-script" aria-label={tr('Script')} value={scriptText} onChange={(event) => { scriptDirty.current = true; setScriptText(event.target.value) }} />
+      <Dialog open={draft !== null} cardClassName="workflow-script-dialog" title={tr('Script')} actions={[{ title: 'Save', action: () => void saveScript() }]} onClose={() => setDraft(null)}>
+        {draft ? <WorkflowScriptEditor draft={draft} /> : null}
       </Dialog>
     </div>
       <ChatSidePanel open={chatting} filled={!chatPanel.beside} width={chatPanel.width} max={chatPanel.max} onResize={(w) => setChatWidth(chatPanel.dragged(w))}>
@@ -477,10 +462,8 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       const { workflow } = await fetchWorkflow(await store.ready(), id, false)
       if (selected !== id) return
       adopt(workflow)
-      setScriptText(workflow.script ?? '')
-      scriptDirty.current = false
-      setSourceLine(workflow.revision === pathDetail?.revision ? line : undefined)
-      setScriptOpen(true)
+      const text = workflow.script ?? ''
+      setDraft({ id, revision: workflow.revision, source: text, text, line: workflow.revision === pathDetail?.revision ? line : undefined })
     } catch (error) {
       if (!store.reportWorkflowFailure(error)) setNotice(error instanceof Error ? error.message : String(error))
     }
@@ -489,10 +472,11 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
   async function saveScript() {
     if (!selected || !saver.current) return
     const id = selected
-    const text = scriptText
+    if (!draft || draft.id !== id) return
+    const text = draft.text
     if ((await settle()) !== 'ok' || !saver.current || selected !== id) return
     try {
-      const result = await saveWorkflowScript(await store.ready(), id, saver.current.revision, text)
+      const result = await saveWorkflowScript(await store.ready(), id, draft.revision, text)
       if (selected !== id) return
       if (!result.ok) {
         adopt(result.workflow)
@@ -500,8 +484,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       } else {
         adopt(result.workflow)
       }
-      setScriptOpen(false)
-      scriptDirty.current = false
+      setDraft(null)
     } catch (error) {
       if (!store.reportWorkflowFailure(error)) setNotice(error instanceof Error ? error.message : String(error))
     }

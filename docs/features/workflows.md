@@ -90,7 +90,7 @@ Changes go out as a live `workflow` event (`graph`, `enabled`, `run`, `step`, `d
 
 ## Webhooks
 
-A workflow webhook is one more row in the hook list the computer already publishes to the cloud (`{"t":"hooks"}`). The public URL stays `POST /v1/hooks/{computerId}/{hookId}`. On the computer the path is `POST /hooks/workflows/{hookId}`. A private relay does not serve public webhooks. No new cloud route.
+A workflow webhook is one more row in the hook list the computer already publishes to the cloud (`{"t":"hooks"}`). The public URL stays `POST /v1/hooks/{computerId}/{hookId}`. On the computer the path is `POST /hooks/workflows/{hookId}`. A private relay does not serve public webhooks. The host publishes routine and workflow hooks together after a complete read, including an empty set. A deferred read retries on the next change or heartbeat. When a workflow key lookup fails, the relay retries delivery and the local endpoint returns HTTP 503.
 
 The signature is checked before the workflow gate, and before a paused workflow is distinguished from an unknown one. An unknown hook and a bad signature are both unauthorized. A GitHub `ping` does not start a run. The run stores the parsed event, and the agent sees it as untrusted trigger data. A delivery id is remembered. A body with no delivery id is not stored as a permanent receipt, so the same body can run again.
 

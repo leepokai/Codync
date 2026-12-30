@@ -1230,6 +1230,39 @@ return budget.total === null && budget.remaining() === Infinity ? String(budget.
 }
 
 #[tokio::test]
+async fn a_changed_agent_definition_needs_fresh_approval_before_a_prompt() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let bot=host.call("createBot",json!({"name":"Starter","backend":"custom","command":common::fixture_command("relay_agent.py","profile"),"connectors":[],"notify":false})).await;
+    let starter = bot["bot"]["id"].as_str().unwrap();
+    let repo = host.home.join("profile-project");
+    let dir = repo.join(".claude/agents");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("checker.md");
+    let definition = "---\nname: checker\ndescription: Check changes\n---\nCheck for broken links.";
+    std::fs::write(&path, definition).unwrap();
+    host.call("updateBot", json!({"id":starter,"projects":[repo]})).await;
+    let script =
+        "export const meta = {name:'Profile'}\nreturn await agent('Read the docs',{agentType:'checker',required:true})";
+    let made = host.call("createWorkflow", json!({"title":"Profile","script":script})).await;
+    let id = &made["workflow"]["id"];
+    let binding = json!({"id":id,"starter":starter,"baseRevision":made["workflow"]["revision"]});
+    host.call("setWorkflowStarter", binding.clone()).await;
+    std::fs::write(&path, definition.replace("broken links", "missing chapters")).unwrap();
+    let failure = host.refused("startWorkflowRun", json!({"id":id,"requestId":"before"})).await;
+    assert!(failure.contains("review changed"), "{failure}");
+    host.call("setWorkflowStarter", binding).await;
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"after"})).await;
+    let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["output"], "profile answered", "{done}");
+    let log = host.log(starter, "profile.jsonl");
+    let prompt = log.iter().find(|e| e["method"] == "session/prompt").unwrap().to_string();
+    assert!(prompt.contains("Check for missing chapters.") && prompt.contains("Read the docs"), "{prompt}");
+}
+
+#[tokio::test]
 async fn previewing_script_branches_does_not_save_or_run_them() {
     let host = common::host::Host::start().await;
     let script = r#"export const meta = { name: "Review" }

@@ -697,12 +697,13 @@ const source = (cwd, staged, base, description, branch) => {
       date: () => git(['show', '-s', '--format=%cs', base]).trim(),
     },
     /**
-     * `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. A `-P` pattern
-     * runs in the C locale: under a UTF-8 one git turns on PCRE's UTF mode, where `\xE2` is the character U+00E2, not
-     * a byte.
+     * `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. The locale is
+     * set, for an agent's shell on a Mac has none: there `[’]` is three bytes to an `-E` pattern, and a rule misses what
+     * CI finds. A `-P` one runs in the C locale: under a UTF-8 one git turns on PCRE's UTF mode, where `\xE2` is the
+     * character U+00E2, not a byte.
      */
     grep(pattern, paths, extra = [], syntax = '-E') {
-      const options = { emptyOnNoMatch: true, env: syntax === '-P' ? { LC_ALL: 'C' } : undefined }
+      const options = { emptyOnNoMatch: true, env: { LC_ALL: syntax === '-P' ? 'C' : 'C.UTF-8' } }
       if (!staged) return lines(git(['grep', '--untracked', '-n', ...extra, syntax, pattern, '--', ...paths], options))
       const files = changed(paths)
       if (!files.length) return []

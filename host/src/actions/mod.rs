@@ -65,7 +65,7 @@ pub struct Actions(Notify);
 pub enum Gate<'a> {
     /// Unless `source`'s mode asks nothing (`Ceilings::own_action`).
     Own(OwnAction, &'a BotConfig),
-    /// Whatever the mode (a workflow's save or run).
+    /// Whatever the mode (a canvas thread or a remote request).
     Always,
 }
 
@@ -93,7 +93,11 @@ pub async fn ask(hub: &Arc<Hub>, caller: &str, ask: Ask<'_>) -> Result<Value> {
         let how = hub.ceilings.own_action(source);
         crate::analytics::own_action_approval(hub, action, how);
         if how == Approved::Mode {
-            return exec::run(hub, ask.kind, &ask.payload, false).await;
+            let result = exec::run(hub, ask.kind, &ask.payload, false).await?;
+            if matches!(action, OwnAction::Workflow) && result["ok"] != false {
+                own_action::notice(hub, caller, &json!({"text":format!("Approved\n{}", ask.title)}));
+            }
+            return Ok(result);
         }
     }
     let posted = post(hub, caller, call, ask)?;

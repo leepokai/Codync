@@ -147,7 +147,7 @@ private data class BrowserPlace(val computer: String, val conversation: String)
                     Row(Modifier.fillMaxWidth().plainButton { selected = tab.id }.padding(vertical = Space.s12)) {
                         Text("${index + 1} · ${tab.site ?: tr("Blank page")}", Modifier.weight(1f), style = Type.body, color = Palette.text)
                         if (index == 0) Text(tr("Current"), style = Type.callout, color = Palette.secondary)
-                        if (selected == tab.id) Symbol("checkmark", size = Space.s16, tint = Palette.text)
+                        if (target?.id == tab.id) Symbol("checkmark", size = Space.s16, tint = Palette.text)
                     }
                 }
             }

@@ -151,7 +151,7 @@ private struct BrowserInspector: View {
                 if let seconds = details.inactiveSeconds { Text("\(L10n.tr("Idle")) · \(seconds)s") }
                 if let instance = details.instance, instance == row.instance,
                    let target = details.tabs?.first(where: { $0.id == selected }) ?? details.tabs?.first {
-                    Button(L10n.tr("Close tab")) {
+                    IconButton("Close tab", systemImage: "xmark") {
                         Task {
                             await store.closeBrowserTab(row.botId, instance: instance, tab: target.id)
                             selected = nil
@@ -184,7 +184,7 @@ private struct BrowserInspector: View {
             do {
                 let value = try await store.inspectBrowser(row.botId)
                 guard !Task.isCancelled else { return }
-                if details?.instance != value.instance { selected = nil }
+                if details?.instance != value.instance || value.tabs?.contains(where: { $0.id == selected }) != true { selected = nil }
                 details = value
             } catch { if !Task.isCancelled { failed = true } }
         }

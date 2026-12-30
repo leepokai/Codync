@@ -27,6 +27,7 @@ test('the Browser page lists the connected computer before any browser opens', a
     await expect.poll(() => header.boundingBox()).toEqual(bounds)
     const manager = page.locator('.browser-manager')
     await expect(manager.getByText('No open browsers')).toBeVisible()
+    await expect(manager.getByRole('status').first()).toContainText(/Not installed|Ready/)
     await expect(manager.locator('.browser-view')).toHaveCount(0)
     await page.mouse.move(1, 1)
     await page.screenshot({ path: '../../host/target/header-browser.png' })

@@ -42,7 +42,7 @@ private data class BrowserPlace(val computer: String, val conversation: String)
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = bottom)) {
         if (host != null && store != null && row != null) {
             BackHandler { place = null }
-            Box(Modifier.padding(horizontal = Space.s16)) {
+            Column(Modifier.padding(horizontal = Space.s16)) {
                 key(chosen) { BrowserInspector(host, store, row) { place = null } }
             }
         } else {

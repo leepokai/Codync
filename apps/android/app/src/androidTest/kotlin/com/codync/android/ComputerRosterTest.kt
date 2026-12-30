@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -26,6 +27,20 @@ class ComputerRosterTest {
     private fun state(computer: Computer, vararg bots: String) = AppState(computer, loading = false, rosterLoaded = true,
         connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct), bots = bots.map { Bot(it, it) })
     private fun heading(name: String) = hasContentDescription("$name,", substring = true) and isHeading()
+
+    @Test fun browserDetailsStayBelowTheToolbarAfterSelectingASession() = compose.withPreviewAccounts(mac, linux) { accounts ->
+        val hello = WireJson.parseToJsonElement(
+            """{"browser":{"supported":true,"setup":{"state":"ready"},"open":[{"botId":"Shop","control":"bot","site":"shop.test"}]}}"""
+        ).jsonObject
+        val hosts = listOf(state(mac, "Shop").copy(hello = hello), state(linux))
+        compose.setContent { Hosted { BrowserManager(app, {}, hosts, accounts, 0.dp) } }
+        compose.onNodeWithText("2 connected").assertIsDisplayed()
+        compose.onNodeWithText("Shop").performClick()
+        val watch = compose.onNodeWithContentDescription("Watch").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val title = compose.onNodeWithText("Shop").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val site = compose.onNodeWithText("shop.test", substring = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Watch must not overlap the title or site", watch.bottom <= title.top && title.bottom <= site.top)
+    }
 
     @Test fun eachComputerHasAHeadingThatFoldsAndTheFilterShowsSomeOrOne() = compose.withPreviewAccounts(mac, linux) { accounts ->
         val context = compose.activity

@@ -8,10 +8,12 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.ComputerSelection
@@ -119,14 +122,16 @@ internal enum class AppTab { Bots, Threads, Extensions }
         }
     }
     val density = LocalDensity.current
-    val keyboard = WindowInsets.ime
-    val typing by remember(keyboard, density) { derivedStateOf { keyboard.getBottom(density) > 0 } }
-    val gap = maxOf(Space.s8, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+    val typing = keyboardUp()
+    val gap = tabRowGap()
+    val room = gap + TAB_ROW_HEIGHT
     // Access requests still waiting after their sheet closed: the code to check, until the computer answers.
     val tickets = app.access.values.sortedBy { it.requestId }
     var ticketsHeight by remember { mutableStateOf(0.dp) }
+    // Over the cards' search box, where that shows.
+    val searching = tab == AppTab.Extensions && extensions.page == ExtensionsPage.Cards && extensions.shown(plain, app) != null
     // A list's last row scrolls clear of the row, of the fade over it and of what waits there.
-    val barSpace = gap + TAB_ROW_HEIGHT + Space.s32 + if (tickets.isEmpty()) 0.dp else ticketsHeight
+    val barSpace = room + Space.s32 + if (tickets.isEmpty()) 0.dp else ticketsHeight
     Box(Modifier.fillMaxSize()) {
         TabLayer(tab == AppTab.Bots, taps) {
             // A chat's entry names its computer and bot; it keeps its state while sliding away.
@@ -159,8 +164,12 @@ internal enum class AppTab { Bots, Threads, Extensions }
         Box(Modifier.fillMaxSize().zIndex(2f)) {
             val enter = fadeIn(Motion.fade()) + slideInVertically(Motion.layoutOffset) { it }
             val exit = fadeOut(Motion.fade()) + slideOutVertically(Motion.layoutOffset) { it }
-            AnimatedVisibility(!covering, Modifier.align(Alignment.BottomCenter), fadeIn(Motion.fade()), fadeOut(Motion.fade())) { TabRowGround(gap) }
-            AnimatedVisibility(tickets.isNotEmpty() && !covering, Modifier.align(Alignment.BottomCenter).padding(bottom = gap + TAB_ROW_HEIGHT), enter, exit) {
+            AnimatedVisibility(!covering, Modifier.align(Alignment.BottomCenter), fadeIn(Motion.fade()), fadeOut(Motion.fade())) {
+                // The pages of Extensions bring their own.
+                if (tab != AppTab.Extensions) TabRowGround(gap)
+            }
+            AnimatedVisibility(tickets.isNotEmpty() && !covering, Modifier.align(Alignment.BottomCenter)
+                .then(if (searching) Modifier.overKeyboard(room).padding(bottom = SEARCH_ROOM) else Modifier).padding(bottom = room), enter, exit) {
                 Column(Modifier.onSizeChanged { ticketsHeight = with(density) { it.height.toDp() } }.padding(bottom = Space.s8),
                     verticalArrangement = Arrangement.spacedBy(Space.s8)) {
                     for (ticket in tickets) key(ticket.computerId) {
@@ -219,3 +228,9 @@ private fun Modifier.tabLayer(selected: Boolean): Modifier = zIndex(if (selected
 
 /** A tab's [dot] as the row draws it, said in the user's language; none when all is seen. */
 @Composable private fun tabDot(dot: NotificationDot?): TabDot? = dot?.let { TabDot(it.color, tr(it.label), it.accessibilityId) }
+
+/** What is free under the row of tabs: what the system keeps at the end of the window, or a little. */
+@Composable internal fun tabRowGap(): Dp = maxOf(Space.s8, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+
+/** As far up as a keyboard reaches over the [room] of the row of tabs, which gives way to it. */
+@Composable internal fun Modifier.overKeyboard(room: Dp): Modifier = windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets(bottom = room)))

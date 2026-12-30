@@ -41,6 +41,8 @@ import com.codync.android.core.AgentBackend
 import com.codync.android.core.MarketConnector
 import com.codync.android.core.MarketSkill
 import com.codync.android.core.latest
+import com.codync.android.core.marketAgents
+import com.codync.android.core.matching
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -68,9 +70,7 @@ import kotlinx.coroutines.launch
     room: PaddingValues, showInstalled: () -> Unit) {
     val scope = rememberCoroutineScope()
     var search by searchState
-    val connectors = remember(store) {
-        ConnectorCatalog<MarketConnector>({ it.name }) { search, cursor -> store.marketConnectors(search, cursor).let { it.items to it.nextCursor } }
-    }
+    val connectors = remember(store) { store.connectorCatalog() }
     var skills by remember { mutableStateOf(emptyList<MarketSkill>()) }
     var loadingSkills by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -94,8 +94,8 @@ import kotlinx.coroutines.launch
         finally { loadingSkills = false }
     }
     val backends = agentBackends(state)
-    val agents = backends.filter { it.available || it.installed || it.curated }.filter { query.isEmpty() || it.name.contains(query, ignoreCase = true) }
-    val shownSkills = if (query.isEmpty()) skills else skills.filter { it.name.contains(query, true) || it.description.contains(query, true) }
+    val agents = backends.marketAgents(query)
+    val shownSkills = skills.matching(query)
     val needsNode = backends.any { it.needsNode }
     val pinned = section == MarketplaceSection.Connectors || section == MarketplaceSection.Skills ||
         (section == MarketplaceSection.Agents && (needsNode || state.setupNotices.isNotEmpty()))
@@ -152,7 +152,7 @@ import kotlinx.coroutines.launch
             } else items(shownSkills, key = { it.source }) { s ->
                 val added = state.plugins?.hasSkill(s) == true
                 MarketRow(s.name, s.description, added, busy = busySkill == s.source,
-                    open = { viewingSkill = SkillRef("catalog/${s.source}", s.name, s.description, s) }, icon = { SkillGlyph() }) {
+                    open = { viewingSkill = SkillRef(s) }, icon = { SkillGlyph() }) {
                     busySkill = s.source
                     scope.launch {
                         try { store.installSkill(s.source) }
@@ -172,7 +172,7 @@ import kotlinx.coroutines.launch
     }
     @Composable fun Top() {
         Here(state, showInstalled) { showCredentials = true }
-        SearchBox(search, { search = it }, ::submit) { search = ""; submit() }
+        MarketSearch(search, { search = it }, ::submit) { search = ""; submit() }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Over the keyboard: agents and skills are found while the search is typed.
@@ -248,7 +248,7 @@ private data class AgentTarget(val backend: AgentBackend, val opensInstall: Bool
     }
 }
 
-@Composable private fun SearchBox(text: String, onChange: (String) -> Unit, submit: () -> Unit, clear: () -> Unit) {
+@Composable private fun MarketSearch(text: String, onChange: (String) -> Unit, submit: () -> Unit, clear: () -> Unit) {
     val clearSearch = tr("Clear search")
     // Search closes the keyboard, as Return does on iOS, so the results aren't left under it.
     val keyboard = LocalSoftwareKeyboardController.current

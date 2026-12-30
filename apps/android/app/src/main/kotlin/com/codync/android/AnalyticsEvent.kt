@@ -467,6 +467,11 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class ComputerHeadingTapped(val target: ComputerHeadingTarget) : AnalyticsEvent("computer_heading_tapped") {
         override val properties get() = mapOf("target" to target.json)
     }
+    /** A search on the Extensions tab ended (iOS `extensionsSearched`): a result was opened from it, or it was closed with
+     *  words in it and nothing opened. Never the words. */
+    data class ExtensionsSearched(val outcome: ExtensionSearch) : AnalyticsEvent("extensions_searched") {
+        override val properties get() = mapOf("outcome" to outcome.json)
+    }
     /** The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not
      *  (iOS `memoryBothOnAnswered`). */
     data class MemoryBothOnAnswered(val confirmed: Boolean) : AnalyticsEvent("memory_both_on_answered") {
@@ -479,6 +484,12 @@ internal interface CatalogValue { val wire: String }
 
 /** What a tap on a computer's heading did (`computer_heading_tapped`'s `target`). */
 internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Reconnect("reconnect") }
+
+/** How a search on the Extensions tab ended (`extensions_searched`'s `outcome`): the kind of result opened, or closed over
+ *  results or over none. */
+internal enum class ExtensionSearch(override val wire: String) : CatalogValue {
+    Workflow("workflow"), Agent("agent"), Skill("skill"), Connector("connector"), Left("left"), Nothing("nothing")
+}
 
 /** How a bot's fallbacks were put in another order (`fallback_reordered`'s `via`). */
 internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag("drag"), Accessibility("accessibility") }
@@ -797,8 +808,8 @@ internal enum class FileSaveError(override val wire: String, val message: String
     Write("write", "Couldn't save the file to Downloads."), Share("share", "Couldn't open the share sheet.")
 }
 
-/** Where a connector's detail sheet opened: Marketplace's catalog, or a chat's connection request. */
-internal enum class ConnectorFrom(override val wire: String) : CatalogValue { Extensions("extensions"), Chat("chat") }
+/** Where a connector's detail sheet opened: Marketplace's catalog, the Extensions tab's search, or a chat's connection request. */
+internal enum class ConnectorFrom(override val wire: String) : CatalogValue { Extensions("extensions"), Search("search"), Chat("chat") }
 
 /** What a connector's detail sheet showed as it opened. */
 internal enum class ConnectorState(override val wire: String) : CatalogValue {

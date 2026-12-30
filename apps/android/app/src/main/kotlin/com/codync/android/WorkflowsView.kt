@@ -41,9 +41,10 @@ import kotlinx.coroutines.CancellationException
 
 /**
  * One computer's workflows, a page of the Extensions tab, view only: list, one workflow, its runs, or one run, where an
- * approval step is answered. [leave] goes back to the cards from the list, whose header has the computer's [picker].
+ * approval step is answered. [leave] goes back to the cards from the list, whose header has the computer's [picker]; from a
+ * workflow opened [alone], which has no list under it, to what the search found.
  */
-@Composable internal fun WorkflowsView(state: AppState, store: AppStore, bottomInset: Dp, leave: () -> Unit, picker: @Composable () -> Unit) {
+@Composable internal fun WorkflowsView(state: AppState, store: AppStore, bottomInset: Dp, alone: Boolean, leave: () -> Unit, picker: @Composable () -> Unit) {
     val route = state.workflow
     // Of this workflow alone, also when the page comes back with what it saved: another one opens on its own page.
     var runsOn by key(route.id) { rememberSaveable { mutableStateOf(false) } }
@@ -57,11 +58,12 @@ import kotlinx.coroutines.CancellationException
         when {
             current.runId != null || current.stepId != null -> store.showWorkflow(current.id, null)
             runs -> runsOn = false
+            alone -> leave()
             else -> store.showWorkflow(null)
         }
     }
     val pages = buildList {
-        add(WorkflowPage.List)
+        if (!alone || route.id == null) add(WorkflowPage.List)
         val id = route.id ?: return@buildList
         add(WorkflowPage.Detail(id))
         if (runsOn) add(WorkflowPage.Runs(id))
@@ -141,7 +143,13 @@ private sealed class WorkflowPage {
     WorkflowSummaryRow(workflow, pinned, onOpen, onTogglePin = onTogglePin)
 }
 
-@Composable private fun WorkflowSummaryRow(workflow: WorkflowSummary, pinned: Boolean, onOpen: () -> Unit, inCard: Boolean = false, onTogglePin: () -> Unit) {
+@Composable private fun WorkflowSummaryRow(workflow: WorkflowSummary, pinned: Boolean, onOpen: () -> Unit, inCard: Boolean = false, onTogglePin: () -> Unit) =
+    WorkflowSummaryLine(workflow, Modifier.contextActions(onClick = onOpen, items = {
+        listOf(MenuItem(if (pinned) "Unpin" else "Pin", icon = if (pinned) "pin.slash" else "pin", action = onTogglePin))
+    }).then(if (inCard) Modifier else Modifier.padding(vertical = Space.s8)), inCard)
+
+/** A workflow in a list (iOS `WorkflowSummaryLine`): its name, where it runs, its id and how its last run went. */
+@Composable internal fun WorkflowSummaryLine(workflow: WorkflowSummary, modifier: Modifier, inCard: Boolean = false) {
     val status = workflow.statusLabel()
     val ended = workflow.lastRun?.endedAt
     val line = when {
@@ -154,9 +162,7 @@ private sealed class WorkflowPage {
         "Needs you" -> Palette.attention
         else -> Palette.secondary
     }
-    Row(Modifier.fillMaxWidth().contextActions(onClick = onOpen, items = {
-        listOf(MenuItem(if (pinned) "Unpin" else "Pin", icon = if (pinned) "pin.slash" else "pin", action = onTogglePin))
-    }).then(if (inCard) Modifier else Modifier.padding(vertical = Space.s8)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         Box(Modifier.size(32.dp).background(if (inCard) Palette.background else Palette.surface, RoundedCornerShape(Radius.tile(32.dp))), contentAlignment = Alignment.Center) {
             Symbol("workflow", size = 16.dp, tint = Palette.text)
         }

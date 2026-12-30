@@ -13,6 +13,7 @@ class ComputerScreensTest : Screens() {
     @Test fun `computer-rename`() = screen { page(LinkPage.Computers); reach("Mac mini"); hold("Mac mini"); tap("Rename…") }
     @Test fun `computer-remove`() = screen { page(LinkPage.Computers); reach("Mac mini"); hold("Mac mini"); tap("Remove") }
     @Test fun extensions() = screen { tap("Extensions") }
+    @Test fun `extensions-search`() = screen { tap("Extensions"); keyboard(); type("release") }
     @Test fun browsers() = screen { tap("Extensions"); tap("Browser") }
     @Test fun network() = screen(1500) { tap("Extensions"); tap("Network") }
     @Test fun `network-agents`() = screen(2100, twist = { answer("networkView", NETWORK) }) { tap("Extensions"); tap("Network"); tap("Older sessions: 1") }

@@ -101,6 +101,9 @@ class AnalyticsTest {
         }
         assertEquals("connector_detail_opened", AnalyticsEvent.ConnectorDetailOpened(ConnectorFrom.Chat, ConnectorState.NeedsRuntime).name)
         assertEquals("""{"from":"chat","state":"needs_runtime"}""", json(AnalyticsEvent.ConnectorDetailOpened(ConnectorFrom.Chat, ConnectorState.NeedsRuntime)))
+        assertEquals("""{"from":"search","state":"connected"}""", json(AnalyticsEvent.ConnectorDetailOpened(ConnectorFrom.Search, ConnectorState.Connected)))
+        assertEquals("extensions_searched", AnalyticsEvent.ExtensionsSearched(ExtensionSearch.Skill).name)
+        assertEquals("""{"outcome":"skill"}""", json(AnalyticsEvent.ExtensionsSearched(ExtensionSearch.Skill)))
         assertEquals("connector_connect_tapped", AnalyticsEvent.ConnectorConnectTapped(ConnectorFrom.Extensions, ConnectStep.Setup).name)
         assertEquals("""{"from":"extensions","step":"sign_in"}""", json(AnalyticsEvent.ConnectorConnectTapped(ConnectorFrom.Extensions, ConnectStep.SignIn)))
         assertEquals("connector_connect_finished", AnalyticsEvent.ConnectorConnectFinished(ConnectorFrom.Chat, ConnectOutcome.Connected).name)

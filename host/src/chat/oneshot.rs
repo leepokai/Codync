@@ -167,7 +167,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         } else {
             crate::agent::own_memory::turn_off(&cfg.backend, workspace, &mut env, &mut command).await;
         }
-        crate::agent::own_servers::apply(&cfg.backend, workspace, &mut env, &mut command).await?;
+        crate::agent::own_servers::apply(cfg, workspace, &mut env, &mut command).await?;
         if let Some(policy) = policy {
             command[0] = crate::sandbox::wrap_command(&std::env::current_exe()?, &command[0], policy, &mut env)?;
         }
@@ -397,7 +397,7 @@ async fn claude_job(
     } else {
         acp::claude::job_meta(system, settings.env, model)
     };
-    crate::agent::own_servers::claude_options(&mut meta["claudeCode"]["options"]);
+    crate::agent::own_servers::claude_options(cfg, &mut meta["claudeCode"]["options"]);
     Ok((meta, gateway))
 }
 

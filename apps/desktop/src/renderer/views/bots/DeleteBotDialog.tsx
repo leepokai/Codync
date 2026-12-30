@@ -11,7 +11,7 @@ export function DeleteBotDialog({ bot, onDelete, onClose }: { bot: Bot | null; o
     <Dialog
       open={bot !== null}
       title={fill(tr('Delete {name}?'), { name: bot?.name ?? '' })}
-      message={tr(group ? 'Its bots and their own chats stay.' : 'Files it changed on your computer stay as they are.')}
+      message={bot?.ownedBy ? fill(tr("This computer's bots leave it. The group stays on {computer}."), { computer: bot.ownedBy.computer }) : tr(group ? 'Its bots and their own chats stay.' : 'Files it changed on your computer stay as they are.')}
       actions={bot ? [{ title: group ? 'Delete group chat' : 'Delete bot and its conversation', destructive: true, action: () => onDelete(bot) }] : []}
       onClose={onClose}
     />

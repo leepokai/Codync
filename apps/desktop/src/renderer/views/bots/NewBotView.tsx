@@ -1,5 +1,6 @@
 import { TextInput, ToggleAction } from '../../components/Primitives'
 import { useState, type ReactNode } from 'react'
+import { byComputer } from '@shared/groups-across'
 import { isGroup, type Bot } from '@shared/models'
 import { BotAvatar, CharacterAvatar, GroupAvatar } from '../../components/Avatar'
 import { Button, ChoicePicker, Spinner } from '../../components/Controls'
@@ -7,11 +8,13 @@ import { ModalHeader, useDismiss } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ScrollPage } from '../../components/PageFrame'
+import { asBot } from '../../store/bot-mirror'
 import { useStore } from '../../store/context'
 import { useTr } from '../../lib/use-language'
 import type { ComputerChoice } from '../computer-choice'
 import { errorText, fillDefaults, newDraft } from './drafts'
-import { AvatarPicker } from './parts'
+import { AvatarPicker, CloudNote } from './parts'
+import { useGroupBots } from './use-group-bots'
 import './bots.css'
 
 /**
@@ -55,13 +58,16 @@ export function NewGroupView({ computer }: { computer: ComputerChoice | null }) 
   const [name, setName] = useState('')
   const [members, setMembers] = useState<string[]>([])
   const bots = store.roster.filter((b) => !isGroup(b))
-  const picked = members.map((id) => store.bots.get(id)).filter((b): b is Bot => !!b)
+  const offered = useGroupBots(store)
+  const elsewhere = offered.filter((b) => members.includes(b.id))
+  const picked = [...store.botsHere(members), ...elsewhere.map(asBot)]
   // "Alice, Bob" when no name is typed.
   const defaultName = picked.map((b) => b.name).join(', ')
 
   const toggle = (id: string) => setMembers((list) => (list.includes(id) ? list.filter((m) => m !== id) : [...list, id]))
   const create = async () => {
-    await store.createGroup(name.trim() || defaultName, '', members)
+    const remoteMembers = elsewhere.map(({ id }) => ({ id }))
+    await store.createGroup(name.trim() || defaultName, '', { members: members.filter((id) => store.bots.has(id)), ...(remoteMembers.length ? { remoteMembers } : {}) })
   }
 
   return (
@@ -75,25 +81,38 @@ export function NewGroupView({ computer }: { computer: ComputerChoice | null }) 
       computer={computer}
       create={create}
     >
-      {bots.length ? (
-        <HStack wrap justify="center" align="flex-start" gap={4} className="create-members">
-          {bots.map((bot) => {
-            const on = members.includes(bot.id)
-            return (
-              <ToggleAction key={bot.id} className="press create-member" pressed={on} onClick={() => toggle(bot.id)}>
-                <span className={`swatch ${on ? 'on' : ''}`}>
-                  <BotAvatar bot={bot} size={44} animated={false} />
-                </span>
-                <Text size="caption" tone={on ? 'text' : 'secondary'} truncate className="create-member-name">{bot.name}</Text>
-              </ToggleAction>
-            )
-          })}
-        </HStack>
-      ) : (
+      {bots.length ? <MemberChoices bots={bots} members={members} toggle={toggle} /> : offered.length ? null : (
         <Text tone="secondary">{tr(`No bots yet. Create a bot first.`)}</Text>
       )}
+      {byComputer(offered).map(({ computer, bots }) => (
+        <VStack key={computer} role="group" aria-label={computer} align="center" gap={8}>
+          <Text size="footnote" weight="medium" tone="secondary">{computer}</Text>
+          <CloudNote bots={bots} />
+          <MemberChoices bots={bots.map(asBot)} members={members} toggle={toggle} />
+        </VStack>
+      ))}
+      {elsewhere.length ? <Text as="div" size="caption" tone="tertiary">{tr('A bot on another computer takes part once you allow it there.')}</Text> : null}
       <Text as="div" size="caption" tone="tertiary">{tr(`The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up.`)}</Text>
     </CreateLayout>
+  )
+}
+
+/** Bots to put in the group, each picked with a click. */
+function MemberChoices({ bots, members, toggle }: { bots: Bot[]; members: string[]; toggle: (id: string) => void }) {
+  return (
+    <HStack wrap justify="center" align="flex-start" gap={4} className="create-members">
+      {bots.map((bot) => {
+        const on = members.includes(bot.id)
+        return (
+          <ToggleAction key={bot.id} className="press create-member" pressed={on} onClick={() => toggle(bot.id)}>
+            <span className={`swatch ${on ? 'on' : ''}`}>
+              <BotAvatar bot={bot} size={44} animated={false} />
+            </span>
+            <Text size="caption" tone={on ? 'text' : 'secondary'} truncate className="create-member-name">{bot.name}</Text>
+          </ToggleAction>
+        )
+      })}
+    </HStack>
   )
 }
 

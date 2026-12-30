@@ -35,10 +35,10 @@ git = host_tests.git
 
 REPO = "leepokai/Codync"
 CONTEXT = "walk on a Mac"
-# The iPhone app, what is built with it, and the desktop app's files for macOS that don't say so in their name
-# (host-tests.py's only_macos() finds those that do). The texts in it are every client's.
+# The iPhone app and what is built with it, any other Swift, and the desktop app's files for macOS that don't say so in
+# their name (host-tests.py's only_macos() finds those that do). The texts in it are every client's.
 APPLE = re.compile(r"^apps/(ios/(?!.*/Resources/(Languages|Announcements)/)|ios-screenshots/|Codync\.xcodeproj/|project\.yml$"
-                   r"|speech-apple/|desktop/resources/(mac/|entitlements))")
+                   r"|speech-apple/|.*\.swift$|desktop/resources/(mac/|entitlements))")
 # A changed line of the desktop app that says what it does on macOS.
 DESKTOP = re.compile(r"^apps/desktop/src/(?!.*\.test\.tsx?$).*\.tsx?$")
 DARWIN = re.compile(r"^[+-].*\b(darwin|isMac|macDev)\b", re.M)

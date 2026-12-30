@@ -61,10 +61,15 @@ export function put(home, relative, text) {
 export const LOCKED = { provider: "locked", model: "refused" };
 /** The provider whose only model the mock answers with a used-up quota (the provider-limit scenario). */
 export const SPENT = { provider: "spent", model: "used-up" };
+/** The providers whose key and whose address are in a variable that the agent isn't given (the provider-auth scenario). */
+export const UNSET = [
+  { provider: "keyless", model: "no-key", variable: "UPSTREAM_CHECK_KEY", options: { apiKey: "{env:UPSTREAM_CHECK_KEY}" } },
+  { provider: "homeless", model: "no-address", variable: "UPSTREAM_CHECK_URL", options: { baseURL: "{env:UPSTREAM_CHECK_URL}" } },
+];
 
 /** OpenCode's providers, all on the mock at `url`: each has a key of its own, none OpenCode's own account. */
-const providers = (url) => Object.fromEntries([{ provider: "aimock", model: "mock" }, LOCKED, SPENT].map(({ provider: name, model }) => [name,
-  { npm: "@ai-sdk/openai-compatible", name, options: { baseURL: `${url}/v1`, apiKey: name }, models: { [model]: { name: model, tool_call: true } } }]));
+const providers = (url) => Object.fromEntries([{ provider: "aimock", model: "mock" }, LOCKED, SPENT, ...UNSET].map(({ provider: name, model, options }) => [name,
+  { npm: "@ai-sdk/openai-compatible", name, options: { baseURL: `${url}/v1`, apiKey: name, ...options }, models: { [model]: { name: model, tool_call: true } } }]));
 
 /** OpenCode's inline config on the mock at `url`. No OpenCode mode asks before a shell command by default: `bash` asks,
  * and what else `ask` names. `demo`: with an MCP server of the user's own, its script under that folder. */

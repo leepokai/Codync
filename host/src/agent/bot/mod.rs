@@ -901,7 +901,8 @@ impl Actor {
             done.as_ref().is_ok_and(|r| r["stopReason"] == "end_turn") && unrecognized_end_turn;
         let done = background_tasks::joined_end(done, self.joined_failure.take());
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
-        let done = done.map_err(|e| acp::provider_auth::prompt_error(e, &self.cfg.backend, self.session_model()));
+        let done =
+            done.map_err(|e| crate::agent::auth::prompt_error(&self.hub.store, &self.cfg, e, self.session_model()));
         if std::mem::take(&mut self.stopped_for_mode) && self.go_on_in_mode(&done, &text, done_tx).await {
             return;
         }

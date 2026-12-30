@@ -9,7 +9,7 @@
 import { createServer } from "node:http";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, openCodeConfig, put, SKILL, SKILL_WORD, SPENT } from "./agents.mjs";
+import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, openCodeConfig, put, SKILL, SKILL_WORD, SPENT, UNSET } from "./agents.mjs";
 import { completed, sleep } from "./driver.mjs";
 import { goal } from "./goal.mjs";
 import { markOf, mcpCall, namedBridge, readCall, shellCall, textOf, toolCall, toolResult, writeCall } from "./model.mjs";
@@ -489,19 +489,27 @@ const providers = {
 
 /** One of OpenCode's providers refuses its key or the model (a 401): that bot's turn fails naming the
  * provider, and the agent's login is neither asked to sign in nor rested for the bots on its other providers (#840, a
- * row of opencode.md). */
+ * row of opencode.md). Where the provider's key or address is in a variable the agent isn't given, it names that
+ * variable (#1690). */
 const providerAuth = {
   name: "provider-auth",
   agents: ["opencode"],
-  model: (request) => (request.model === LOCKED.model
+  model: (request) => ([LOCKED, ...UNSET].some(({ model }) => model === request.model)
     ? { error: { type: "authentication_error", message: "The requested model does not exist or you do not have access to it." }, status: 401 }
     : { content: "ok" }),
   async run(t, mark) {
+    const notices = (entries) => entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? "").join(" / ");
+    for (const { provider, model, variable } of UNSET) {
+      const without = await t.bot({ model: `${provider}/${model}` });
+      await t.send(without.id, `${mark}-UNSET: hello`).done;
+      const why = notices(await t.history(without.id));
+      if (!why.includes(variable)) throw new Error(`the chat didn't name the variable ${provider} lacks: ${why}`);
+    }
     const other = await t.bot();
     const bot = await t.bot({ model: `${LOCKED.provider}/${LOCKED.model}` });
     const answer = await t.send(bot.id, `${mark}: hello`).done;
     const entries = await t.history(bot.id);
-    const said = entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? "").join(" / ");
+    const said = notices(entries);
     if (!t.requests(mark).some((r) => r.model === LOCKED.model)) throw new Error(`the refused model was never asked: ${said}`);
     if (answer.status === "completed") throw new Error("the turn completed through the provider's refusal");
     // The refused model may rest (an entry with `model`), never the login itself.

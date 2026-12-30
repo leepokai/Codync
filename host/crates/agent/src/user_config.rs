@@ -27,7 +27,7 @@ pub(crate) fn merge_inline_config(env: &mut Vec<(String, String)>, name: &str, s
     let theirs = theirs.or_else(|| std::env::var(name).ok()).filter(|c| !c.trim().is_empty());
     let mut config = match theirs {
         None => Value::Object(serde_json::Map::new()),
-        Some(c) => match parse_json(&c) {
+        Some(c) => match opencode_json(&c) {
             Some(config @ Value::Object(_)) => config,
             _ => return,
         },
@@ -58,6 +58,12 @@ pub(crate) fn parse_json(text: &str) -> Option<Value> {
     serde_json::from_str(text).ok().or_else(|| serde_json::from_str(&strip_comments(text)).ok())
 }
 
+/// JSON, or JSONC as OpenCode reads its own: trailing commas too, which its guide's examples have. Only for its files:
+/// an agent that refuses such a file goes without its settings, so they mustn't read as set.
+fn opencode_json(text: &str) -> Option<Value> {
+    parse_json(text).or_else(|| serde_json::from_str(&strip_trailing_commas(&strip_comments(text))).ok())
+}
+
 /// OpenCode's inline config variable, above every file.
 pub(crate) const OPENCODE_CONFIG_CONTENT: &str = "OPENCODE_CONFIG_CONTENT";
 
@@ -66,7 +72,7 @@ pub(crate) const OPENCODE_CONFIG_CONTENT: &str = "OPENCODE_CONFIG_CONTENT";
 /// then the user's (no `cwd`: none of a project's). <https://opencode.ai/docs/config/#precedence-order>
 pub(crate) fn opencode_configs(env: &[(String, String)], cwd: Option<&Path>) -> impl Iterator<Item = Value> {
     let inline = env.iter().find(|(k, _)| k == OPENCODE_CONFIG_CONTENT).map(|(_, v)| v.clone());
-    let inline = inline.or_else(|| std::env::var(OPENCODE_CONFIG_CONTENT).ok()).and_then(|c| parse_json(&c));
+    let inline = inline.or_else(|| std::env::var(OPENCODE_CONFIG_CONTENT).ok()).and_then(|c| opencode_json(&c));
     let project = [".opencode/opencode.jsonc", ".opencode/opencode.json", "opencode.jsonc", "opencode.json"];
     let user = var(env, "XDG_CONFIG_HOME").or_else(|| Some(dirs::home_dir()?.join(".config")));
     let files: Vec<PathBuf> = cwd
@@ -75,7 +81,18 @@ pub(crate) fn opencode_configs(env: &[(String, String)], cwd: Option<&Path>) -> 
         .chain(var(env, "OPENCODE_CONFIG"))
         .chain(user.into_iter().flat_map(|d| [d.join("opencode/opencode.jsonc"), d.join("opencode/opencode.json")]))
         .collect();
-    inline.into_iter().chain(files.into_iter().filter_map(|f| json_file(&f)))
+    inline.into_iter().chain(files.into_iter().filter_map(|f| opencode_json(&std::fs::read_to_string(f).ok()?)))
+}
+
+/// The variables OpenCode fills in anywhere in `settings` of its config (`{env:NAME}`).
+/// <https://opencode.ai/docs/config#variables>
+pub(crate) fn opencode_variables(settings: &Value) -> Vec<&str> {
+    match settings {
+        Value::String(text) => text.split("{env:").skip(1).filter_map(|part| Some(part.split_once('}')?.0)).collect(),
+        Value::Array(items) => items.iter().flat_map(opencode_variables).collect(),
+        Value::Object(fields) => fields.values().flat_map(opencode_variables).collect(),
+        _ => Vec::new(),
+    }
 }
 
 pub(crate) fn yaml_file(path: &Path) -> Option<Value> {
@@ -118,6 +135,27 @@ fn strip_comments(text: &str) -> String {
     out
 }
 
+/// JSON without the comma before a closing `}` or `]`, outside strings.
+fn strip_trailing_commas(text: &str) -> String {
+    let (mut out, mut chars) = (String::with_capacity(text.len()), text.chars());
+    let mut in_string = false;
+    while let Some(c) = chars.next() {
+        if !in_string
+            && matches!(c, '}' | ']')
+            && let Some(before) = out.trim_end().strip_suffix(',')
+        {
+            out.truncate(before.len());
+        }
+        out.push(c);
+        match c {
+            '"' => in_string = !in_string,
+            '\\' if in_string => out.extend(chars.next()),
+            _ => {}
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,5 +182,16 @@ mod tests {
     #[test]
     fn comments_go_but_strings_stay() {
         assert_eq!(strip_comments("{\"a\": \"//x\" /* c */ } // end"), "{\"a\": \"//x\"  } ");
+    }
+
+    #[test]
+    fn a_trailing_comma_is_fine_in_opencodes_config_alone() {
+        let config = r#"{
+            "a": [1, 2, /* the last */], // as in its guide
+            "b": { "c": "\\\",}", },
+        }"#;
+        assert_eq!(opencode_json(config), Some(serde_json::json!({"a": [1, 2], "b": {"c": "\\\",}"}})));
+        assert_eq!(parse_json(config), None, "another agent may refuse it");
+        assert_eq!(opencode_json("[1 2,]"), None);
     }
 }

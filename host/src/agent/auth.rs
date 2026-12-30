@@ -17,7 +17,7 @@ use crate::LockExt;
 use crate::hub::Hub;
 use crate::keeper::client::Grants;
 use crate::remote::managed::is_managed;
-use crate::store::Store;
+use crate::store::{BotConfig, Store};
 use anyhow::{Result, bail};
 use codync_agent::acp::{self, AUTH_REQUIRED, Incoming, RpcError};
 use codync_agent::backends;
@@ -25,7 +25,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -197,6 +197,20 @@ pub fn launch_env(
     env.retain(|(name, _)| !own.iter().any(|(set, _)| set == name));
     env.extend(own);
     Ok((env, grants))
+}
+
+/// `error`, which `bot`'s agent answered a prompt on `model` with, as its chat says it: a provider's refusal names the
+/// provider, and the variables its settings read that [`launch_env`] doesn't set (`acp::provider_auth`).
+pub(crate) fn prompt_error(store: &Store, bot: &BotConfig, error: anyhow::Error, model: Option<&str>) -> anyhow::Error {
+    acp::provider_auth::prompt_error(error, &bot.backend, model, |provider| {
+        match launch_env(store, &bot.backend, bot.login_profile.as_deref()) {
+            Ok((env, _grants)) => acp::provider_auth::unset_variables(provider, &env, Path::new(&bot.cwd)),
+            Err(e) => {
+                tracing::info!(error = format!("{e:#}"), "can't tell which variables the refused provider lacks");
+                Vec::new()
+            }
+        }
+    })
 }
 
 /// Whether [`launch_env`] reads the vault, which has to be open then: keys are saved for the agent, or it runs on
@@ -430,7 +444,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_antigravity_launch_clears_stale_api_key_state_inside_profile_slot() {
-        let store = Store::open(std::path::Path::new(":memory:")).expect("store");
+        let store = Store::open(Path::new(":memory:")).expect("store");
         let id = uuid::Uuid::new_v4().to_string();
         crate::agent::login_profiles::tests::insert(&store, &[(&id, "antigravity")]);
         let slot = crate::service::data_dir().join("login-profiles").join("antigravity").join(&id);

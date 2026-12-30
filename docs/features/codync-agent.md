@@ -139,8 +139,8 @@ named `codebuddy`, so it is looked up only under a WorkBuddy install (macOS and 
 Windows, Doubao off macOS arm64, Windows x64 and Linux x64.
 
 `backends::install_info` (the agent's sheet, `api/marketplace.rs`) says where one agent comes from: the CLI found
-(path, `--version`, whether Codync added it) and the registry build it runs through (version, whether it is
-downloaded). It runs for one agent on demand: `--version` is never run for the whole list. An archive counts as
+(path, `--version`, whether Codync added it) and the registry build (version, whether it is downloaded) that runs it, or
+runs in place of one too old (`replacesCli`: `agy`, OpenCode 1.x). It runs for one agent on demand: `--version` is never run for the whole list. An archive counts as
 downloaded once its installer marked it finished (`.installed`; a download cut short doesn't), an npm or Python package once
 its `.installed` names the package the registry lists now. `registry::Candidate::on_computer` says whether one way to
 start an agent downloads nothing first: the host reads an agent's models only in those ways, or when a bot has run on

@@ -292,6 +292,44 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
     registry::set_cache(None);
 }
 
+/// What runs as `backend`, by its page: `cli` or `build`, whether that is in place of the CLI, and the build's version.
+#[cfg(unix)]
+async fn runs(backend: &str) -> (Value, Value, Value) {
+    let info = install_info(backend).await;
+    (info["runs"].clone(), info["replacesCli"].clone(), info["build"]["version"].clone())
+}
+
+/// #1690: with an OpenCode older than 2 installed, whose place the registry's build takes, the page named the CLI.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_page_of_an_outdated_opencode_names_the_build_that_runs_in_its_place() {
+    let dir = TempDir::new();
+    let _path = TestSearchPath::set(dir.0.clone());
+    let build = json!({"id": "opencode", "version": "2.7.0", "distribution": {"binary": {
+        registry::platform().expect("a platform with builds"): {"archive": "x", "cmd": "./opencode"}
+    }}});
+    let mut shown = Vec::new();
+    for (installed, builds) in [("1.19.6", vec![build.clone()]), ("1.19.6", vec![]), ("opencode v2.7.0", vec![build])] {
+        write_versioned_cli(&dir.0, "opencode", installed);
+        registry::set_cache(Some(json!({"agents": builds})));
+        shown.push(runs("opencode").await);
+    }
+    registry::set_cache(None);
+    let cli = (json!("cli"), json!(false), Value::Null);
+    // Without a build to take its place the old one runs, as at a launch.
+    assert_eq!(shown, [(json!("build"), json!(true), json!("2.7.0")), cli.clone(), cli]);
+}
+
+#[test]
+fn a_launch_says_when_the_registry_build_took_an_outdated_clis_place() {
+    assert_eq!(LaunchTrail::new("opencode", None).started(Server::Cli), None, "its own CLI runs, nothing to report");
+    let trail = LaunchTrail::new("opencode", Some(antigravity::Fallback::TooOld));
+    let replaced = LaunchReport { server: Some(Server::Registry), fallback: Some(antigravity::Fallback::TooOld) };
+    assert_eq!(trail.started(Server::Registry), Some(replaced));
+    let kept = LaunchReport { server: Some(Server::Cli), fallback: None };
+    assert_eq!(trail.started(Server::Cli), Some(kept), "the build didn't start, so the old one runs");
+}
+
 /// #596: an agent whose CLI is installed but whose adapter needs the Node.js this computer lacks is listed as
 /// installed, with what it lacks instead of how to install it.
 #[cfg(unix)]

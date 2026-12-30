@@ -3727,6 +3727,7 @@
   "From the ACP registry. Codync downloads it the first time it runs.": "Из реестра ACP. Codync загрузит её при первом запуске.",
   "Codync runs the CLI's own ACP mode.": "Codync запускает собственный режим ACP этого CLI.",
   "Codync runs the ACP build, which uses this CLI.": "Codync запускает сборку ACP, которая использует этот CLI.",
+  "Codync runs the ACP build in place of this CLI until you update the CLI. Plugins made for this CLI may not work there.": "Codync запускает сборку ACP вместо этого CLI, пока вы его не обновите. Плагины для этого CLI могут в ней не работать.",
   "Brought in by default": "Добавлено по умолчанию",
   "Build this workflow by talking": "Создайте этот процесс в диалоге",
   "What should this workflow do?": "Что должен делать этот процесс?",

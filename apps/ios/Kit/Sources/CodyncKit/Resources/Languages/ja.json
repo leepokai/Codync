@@ -1,4 +1,11 @@
 {
+  "Claude Code skips account connectors. Built-in tools may remain.": "Claude Code はアカウントのコネクタを除外します。内蔵ツールは残る場合があります。",
+  "Codex disables entire plugins, including their other features.": "Codex は他の機能も含めてプラグイン全体を無効にします。",
+  "Copilot plugins can still load MCP servers.": "Copilot のプラグインは引き続き MCP サーバーを読み込めます。",
+  "Managed settings may still load MCP servers.": "管理設定により MCP サーバーが読み込まれる場合があります。",
+  "Servers in config.toml may still load.": "config.toml 内のサーバーは読み込まれる場合があります。",
+  "Servers listed in mcp.acpServers may still load.": "mcp.acpServers 内のサーバーは読み込まれる場合があります。",
+  "This agent may still load all its MCP servers.": "このエージェントは自身の MCP サーバーをすべて読み込む可能性があります。",
   "Sign-in reminders": "ログインのリマインダー",
   "Keep idle tabs for 30 minutes": "未使用のタブを30分間保持",
   "Applies to all bots on this computer. When off, idle tabs close after 10 minutes.": "このコンピュータのすべてのボットに適用されます。オフにすると未使用のタブは10分後に閉じます。",

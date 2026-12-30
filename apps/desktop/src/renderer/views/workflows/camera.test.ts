@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SNAP, fitCamera, snap, wheelZoomRatio, zoomAt } from './camera.ts'
+import { SNAP, fitCamera, previewCamera, snap, wheelZoomRatio, zoomAt } from './camera.ts'
 
 test('fit frames nodes inside a fixed viewport', () => {
   const camera = fitCamera([{ x: 0, y: 0, width: 400, height: 200 }], { width: 800, height: 600 })
@@ -32,4 +32,13 @@ test('positions snap to 8', () => {
   assert.equal(snap(13), 16)
   assert.equal(snap(12), 16)
   assert.equal(SNAP, 8)
+})
+
+test('a narrow script preview opens at its first step and can fit its last step too', () => {
+  const nodes = [0, 6000].map(x => ({ x, y: 0, width: 280, height: 150 }))
+  const viewport = { width: 420, height: 720 }
+  const start = previewCamera(nodes, viewport)
+  assert.ok(start.scale >= 0.72 && start.x + start.scale * 6000 > 0)
+  const fit = previewCamera(nodes, viewport, true)
+  assert.ok(fit.x > 0 && fit.x + 6280 * fit.scale < viewport.width)
 })

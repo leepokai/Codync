@@ -14,7 +14,7 @@ import { WorkflowMinimap } from './WorkflowMinimap'
 import { WorkflowNodes } from './WorkflowNodes'
 import { WorkflowTools } from './WorkflowTools'
 import { WorkflowZoom } from './WorkflowZoom'
-import { fitCamera, fitDuration, lerpCamera, SNAP, snap, viewBounds, wheelCamera, worldPoint, zoomAt, zoomStep, type Camera } from './camera'
+import { fitCamera, previewCamera, fitDuration, lerpCamera, SNAP, snap, viewBounds, wheelCamera, worldPoint, zoomAt, zoomStep, type Camera } from './camera'
 import { pasteClip, rememberClip } from './clipboard'
 import { edgePath } from './edges'
 import { addConnection, addNode, addStroke, deleteSelection, duplicateNodes, eraseStrokes, moveNodes, nudgeNodes, replaceNode, spreadOverlaps } from './edit'
@@ -113,7 +113,8 @@ export function WorkflowCanvas({ onSource, workflowId, graph, readOnly, scripted
     const pending = graphRef.current.nodes.some((node) => node.size?.height == null && !heights.current.has(node.id))
     const timer = window.setTimeout(() => {
       if (moved.current || settled.current) return
-      glide(fitCamera(graphRef.current.nodes.map((node) => nodeBox(node, heights.current.get(node.id))), size), setCamera, cameraRef)
+      const bounds = graphRef.current.nodes.map((node) => nodeBox(node, heights.current.get(node.id)))
+      glide(onSource ? previewCamera(bounds, size) : fitCamera(bounds, size), setCamera, cameraRef)
       settled.current = true
     }, pending ? 200 : 32)
     return () => window.clearTimeout(timer)
@@ -125,7 +126,7 @@ export function WorkflowCanvas({ onSource, workflowId, graph, readOnly, scripted
   const grid = {
     '--workflow-x': `${camera.x}px`,
     '--workflow-y': `${camera.y}px`,
-    '--workflow-grid': `${20 * camera.scale}px`,
+    '--workflow-grid': `${Math.max(5, 20 * camera.scale)}px`,
   } as CSSProperties
 
   const publish = (next: Graph, phase: Phase) => {
@@ -219,7 +220,7 @@ export function WorkflowCanvas({ onSource, workflowId, graph, readOnly, scripted
   }
   function fit() {
     moved.current = true
-    glide(fitCamera([...boxes.values()], size), setCamera, cameraRef)
+    glide(onSource ? previewCamera([...boxes.values()], size, true) : fitCamera([...boxes.values()], size), setCamera, cameraRef)
   }
   function copySelection(cut: boolean) {
     const nodes = graph.nodes.filter((node) => selected.has(node.id))

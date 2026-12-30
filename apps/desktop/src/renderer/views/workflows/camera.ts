@@ -49,7 +49,7 @@ export function wheelCamera(camera: Camera, input: { deltaX: number; deltaY: num
 export interface Bounds { x: number; y: number; width: number; height: number }
 
 /** Scale and translation that frame every node, or the viewport center when the canvas is empty. */
-export function fitCamera(nodes: Bounds[], viewport: Size, margin = FIT_MARGIN): Camera {
+export function fitCamera(nodes: Bounds[], viewport: Size, margin = FIT_MARGIN, floor = MIN_SCALE): Camera {
   if (!nodes.length) return { x: viewport.width / 2, y: viewport.height / 2, scale: 1 }
   const minX = Math.min(...nodes.map((node) => node.x))
   const minY = Math.min(...nodes.map((node) => node.y))
@@ -59,7 +59,7 @@ export function fitCamera(nodes: Bounds[], viewport: Size, margin = FIT_MARGIN):
   const contentH = Math.max(maxY - minY, 1)
   const availableW = Math.max(viewport.width - margin * 2, 1)
   const availableH = Math.max(viewport.height - margin * 2, 1)
-  const scale = clampScale(Math.min(availableW / contentW, availableH / contentH))
+  const scale = Math.max(floor, Math.min(MAX_SCALE, availableW / contentW, availableH / contentH))
   return {
     scale,
     x: (viewport.width - contentW * scale) / 2 - minX * scale,
@@ -99,4 +99,15 @@ export function boundsOf(rects: Bounds[], pad = 80): Bounds {
 /** The world rectangle currently inside the viewport. */
 export function viewBounds(camera: Camera, viewport: Size): Bounds {
   return { x: -camera.x / camera.scale, y: -camera.y / camera.scale, width: viewport.width / camera.scale, height: viewport.height / camera.scale }
+}
+
+/** An unreadably small overview is useful on demand. Start a long script at its first step. */
+export function previewCamera(nodes: Bounds[], viewport: Size, overview = false): Camera {
+  const fit = fitCamera(nodes, viewport, 32, 0)
+  const first = nodes[0]
+  if (overview || !first || fit.scale >= 0.72) return fit
+  const scale = Math.min(0.9, Math.max(0.6, (viewport.width - 64) / first.width))
+  const action = nodes.find(node => node.x > first.x)
+  const focus = action && (action.x - first.x + action.width) * scale > viewport.width - 64 ? action : first
+  return { scale, x: 32 - focus.x * scale, y: Math.max(56, viewport.height * 0.28) - focus.y * scale }
 }

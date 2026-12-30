@@ -9,13 +9,14 @@ use std::os::unix::fs::PermissionsExt as _;
 const KEY: &str = "GEMINI_API_KEY";
 
 async fn host() -> Host {
-    let bin = std::env::temp_dir().join(format!("codync-keys-{}", uuid::Uuid::new_v4()));
+    let data = std::env::temp_dir().join(format!("codync-keys-{}", uuid::Uuid::new_v4()));
+    let bin = data.join("bin");
     std::fs::create_dir_all(&bin).expect("create the test folder");
     let gemini = bin.join("gemini");
     let agent = common::fixture_command("relay_agent.py", &format!("\"${KEY}\""));
     std::fs::write(&gemini, format!("#!/bin/sh\nexec {agent}\n")).expect("write the scripted agent");
     std::fs::set_permissions(&gemini, std::fs::Permissions::from_mode(0o755)).expect("make the script executable");
-    Host::start_with(&[(common::PATH_FIRST, bin.as_os_str())]).await
+    Host::start_in(data, &[(common::PATH_FIRST, bin.as_os_str())]).await
 }
 
 /// A bot on `login` of Gemini CLI (none: its default login).

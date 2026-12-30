@@ -724,7 +724,7 @@ fun folderName(path: String): String = path.split('/', '\\').lastOrNull { it.isN
  *  which the caller names in its language; or (an older host) its project folder's name. */
 val Bot.folderName: String? get() = projects.firstOrNull()?.let(::folderName) ?: if (managedWorkspace) null else folderName(cwd)
 
-/** What a working task's thread does (docs/plans/thread-lifecycle-and-mailbox.md): whose move it is. */
+/** What a working task's thread does (docs/features/work.md#phases-and-whose-move-it-is): whose move it is. */
 @Serializable
 enum class ThreadPhase(val wire: String) {
     /** A turn runs. */

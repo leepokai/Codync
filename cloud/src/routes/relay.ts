@@ -13,8 +13,9 @@ function checkUpgrade(c: Ctx): void {
 }
 
 /**
- * Whether the relay and public webhooks are only for computers in an account (docs/plans/optional-sign-in.md). A
- * switch so a release can turn it on once phones and hosts that follow the rule have shipped.
+ * Whether the relay and public webhooks are only for computers in an account
+ * (docs/architecture/connections/sign-in-and-pairing.md). A switch so a release can turn it on once phones and hosts
+ * that follow the rule have shipped.
  */
 export const relayNeedsAccount = (env: Env) => env.RELAY_NEEDS_ACCOUNT === "1";
 

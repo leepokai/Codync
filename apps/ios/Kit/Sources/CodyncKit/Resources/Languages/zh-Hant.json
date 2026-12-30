@@ -1,4 +1,6 @@
 {
+  "Use the agent's MCP servers": "使用 Agent 的 MCP 伺服器",
+  "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.": "關閉後，Agent 會在支援的範圍內略過帳號、外掛與設定中的伺服器。Codync 連接器仍可使用。",
   "Unavailable": "無法使用",
   "No open browsers": "沒有開啟的瀏覽器",
   "Select a browser": "選擇瀏覽器",
@@ -4491,7 +4493,7 @@
   "Apply permissions now": "立即套用許可權",
   "You have it. {name} waits until you hand it back.": "現在由你操作。{name} 會等你交還。",
   "{name} is using it. Take over to click and type.": "{name} 正在使用。接手後就能點按和輸入。",
-  "You have it in another chat or thread of {name}. Take over to use it here.": "你正在 {name} 的另一個對話或 thread 中操作。接手後即可在這裡使用。",
+  "{name} is controlled elsewhere. Hand back there first or wait five minutes after leaving.": "目前在別處操作 {name}。請先在該處交還控制權，或離開五分鐘後再試。",
   "A terminal can't show the page. Open it in the Codync app.": "終端無法顯示頁面。請在 Codync App 中打開。",
   "Hand back": "交還",
   "Close the browser": "關閉瀏覽器",
@@ -4502,7 +4504,7 @@
   "The browser is closed.": "瀏覽器已關閉。",
   "The page asks": "網頁在詢問",
   "Blank page": "空白頁",
-  "You have it": "由你操作",
+  "Taken over": "已接管",
   "The browser isn't open.": "瀏覽器沒有打開。",
   "Only http and https addresses can be opened": "只能打開 http 和 https 網址",
   "Next field": "下一個欄位"

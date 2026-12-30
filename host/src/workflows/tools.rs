@@ -93,7 +93,7 @@ async fn bound(
                 hub,
                 thread,
                 Kind::RunWorkflow,
-                run_payload(workflow, args),
+                run_payload(hub, thread, workflow, args)?,
                 "Run workflow".to_owned(),
                 RUN_DETAIL.to_owned(),
             )
@@ -182,7 +182,7 @@ async fn owned(workflows: &Workflows, hub: &Arc<Hub>, bot: &str, name: &str, arg
                 hub,
                 bot,
                 Kind::RunWorkflow,
-                run_payload(id, args),
+                run_payload(hub, bot, id, args)?,
                 format!("Run workflow: {title}"),
                 RUN_DETAIL.to_owned(),
             )
@@ -232,12 +232,16 @@ fn script_detail(does: &str, then: &str, triggers: Option<String>, script: &str)
 }
 
 /// A run's payload, its request key made before the card: a run started again with it is the same run.
-fn run_payload(workflow: &str, args: &Value) -> Value {
+fn run_payload(hub: &Hub, home: &str, workflow: &str, args: &Value) -> Result<Value> {
+    let (summary, _) = store::load(&hub.store, workflow)?.context("workflow not found")?;
     let mut payload = json!({"workflow": workflow, "request": Uuid::new_v4().to_string(), "input": args["input"].as_str().unwrap_or("")});
     if let Some(value) = args.get("args") {
         payload["args"] = value.clone();
     }
-    payload
+    payload["home"] = home.into();
+    payload["revision"] = summary["revision"].clone();
+    payload["file"] = super::worker::file(&hub.store, workflow)?.into();
+    Ok(payload)
 }
 
 /// Asks the user on a card, whatever the bot's mode, then does `kind` with `payload` ([`execute`]).
@@ -269,7 +273,9 @@ pub(crate) fn execute(hub: &Hub, kind: Kind, payload: &Value) -> Result<Value> {
             let owner = text("owner")?;
             workflows.create(hub, text("title")?, None, Some(text("script")?), triggers_of(payload)?, Some(owner))
         }
-        Kind::RunWorkflow => super::start_request(hub, text("workflow")?, text("request")?, None, payload),
+        Kind::RunWorkflow => {
+            super::service::start_with(hub, text("workflow")?, text("request")?, None, super::run::Input::Chat(payload))
+        }
         _ => bail!("not a workflow's action"),
     }
 }
@@ -340,6 +346,35 @@ mod tests {
     fn bot(hub: &Hub, cfg: Value) {
         let cfg: BotConfig = serde_json::from_value(cfg).expect("a bot config");
         hub.store.save_bot(&cfg).expect("saved");
+    }
+
+    #[tokio::test]
+    async fn a_chat_launch_is_bound_to_its_revision_and_returns_once_to_its_caller() {
+        let hub = hub();
+        bot(&hub, json!({"id":"dev","name":"Dev","backend":"claude","cwd":"/tmp"}));
+        let script = r#"export const meta = {name:"News"}
+return args.input;"#;
+        let made = hub.workflows.create(&hub, "News", None, Some(script), None, Some("dev")).unwrap();
+        let id = made["workflow"]["id"].as_str().unwrap();
+        let card =
+            run_payload(&hub, "dev", id, &json!({"home":"other","args":{"answer":42,"secret":"hidden"}})).unwrap();
+        let mut stale = card.clone();
+        stale["revision"] = 0.into();
+        assert!(execute(&hub, Kind::RunWorkflow, &stale).is_err());
+        let started = execute(&hub, Kind::RunWorkflow, &card).unwrap();
+        let run = &started["run"]["id"];
+        let record = format!("workflow-{}", run.as_str().unwrap());
+        for _ in 0..2 {
+            assert_eq!(execute(&hub, Kind::RunWorkflow, &card).unwrap()["run"]["id"], *run);
+            crate::workflows::results::deliver(&hub).unwrap();
+        }
+        let read = hub.store.record("dev", &record).unwrap().unwrap();
+        assert_eq!(read.news.len(), 1);
+        let result: Value = serde_json::from_str(&read.news[0].text).unwrap();
+        assert_eq!(result["runId"], *run);
+        assert_eq!(result["status"], started["run"]["status"]);
+        assert!(!read.news[0].text.contains("hidden"));
+        assert!(hub.store.record("other", &record).unwrap().is_none());
     }
 
     #[tokio::test]

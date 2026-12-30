@@ -1,4 +1,6 @@
 {
+  "Use the agent's MCP servers": "Использовать MCP-серверы агента",
+  "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.": "Если выключить, агент по возможности пропустит серверы из аккаунта, плагинов и настроек. Коннекторы Codync останутся доступны.",
   "Unavailable": "Недоступно",
   "No open browsers": "Нет открытых браузеров",
   "Select a browser": "Выберите браузер",
@@ -4491,7 +4493,7 @@
   "Apply permissions now": "Применить права сейчас",
   "You have it. {name} waits until you hand it back.": "Сейчас управляете вы. {name} ждёт, пока вы не вернёте управление.",
   "{name} is using it. Take over to click and type.": "Им пользуется {name}. Возьмите управление, чтобы нажимать и печатать.",
-  "You have it in another chat or thread of {name}. Take over to use it here.": "Вы управляете им в другом чате или thread {name}. Возьмите управление, чтобы работать здесь.",
+  "{name} is controlled elsewhere. Hand back there first or wait five minutes after leaving.": "Управление {name} уже открыто в другом месте. Верните управление там или подождите пять минут после выхода.",
   "A terminal can't show the page. Open it in the Codync app.": "Терминал не может показать страницу. Откройте её в приложении Codync.",
   "Hand back": "Вернуть",
   "Close the browser": "Закрыть браузер",
@@ -4502,7 +4504,7 @@
   "The browser is closed.": "Браузер закрыт.",
   "The page asks": "Страница спрашивает",
   "Blank page": "Пустая страница",
-  "You have it": "Управляете вы",
+  "Taken over": "Управление передано",
   "The browser isn't open.": "Браузер не открыт.",
   "Only http and https addresses can be opened": "Можно открыть только адреса http и https",
   "Next field": "Следующее поле"

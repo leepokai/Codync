@@ -69,13 +69,14 @@ pub(super) fn queued_rows(queued: &[&Entry], keys: QueueKeys, edit: Option<&str>
         let files: Vec<String> = e.attachments().iter().map(|(name, _)| format!("▤ {name}")).collect();
         format!("› {}", if text.is_empty() { files.join("  ") } else { text })
     };
+    let row = |e: &&Entry| (label(e), e.delivery().unwrap_or_default());
     let mut rows: Vec<(String, String)> = if queued.len() > 3 {
-        let mut rows: Vec<_> = queued[..2].iter().map(|e| (label(e), e.delivery().unwrap_or_default())).collect();
+        let mut rows: Vec<_> = queued[..2].iter().map(row).collect();
         let more = fill(&tr("+ {count} more"), &[("count", &(queued.len() - 2).to_string())]);
         rows.push((format!("  {more}"), String::new()));
         rows
     } else {
-        queued.iter().map(|e| (label(e), e.delivery().unwrap_or_default())).collect()
+        queued.iter().map(row).collect()
     };
     // One that waits for another computer says so before the keys; else the band's label leads the first.
     let hint = |own: &str, first: bool, said: Vec<&str>| {
@@ -84,10 +85,13 @@ pub(super) fn queued_rows(queued: &[&Entry], keys: QueueKeys, edit: Option<&str>
             ("", false) => vec![],
             _ => vec![own.to_owned().into()],
         };
-        if matches!(keys, QueueKeys::AfterEsc) && !said.is_empty() {
+        if said.is_empty() {
+            return parts.join(" · ");
+        }
+        if matches!(keys, QueueKeys::AfterEsc) {
             parts.push("esc".into());
         }
-        if !matches!(keys, QueueKeys::Hidden) && !said.is_empty() {
+        if !matches!(keys, QueueKeys::Hidden) {
             parts.push(l10n::keys(&said.join(" · ")).into());
         }
         parts.join(" · ")

@@ -462,18 +462,18 @@ be:
 
 `shared(id)` names the two that keep **one memory for all their sessions that can't be turned off** (Gemini CLI's
 `~/.gemini/GEMINI.md`, Hermes Agent's `~/.hermes/memories`). Whether a bot keeps its harness's memory on is the
-host's (`agent/own_memory.rs`; [harness memory](../plans/harness-memory.md)).
+host's (`agent/own_memory.rs`; [context and memory](context-and-memory.md#memory-hostsrcchatmemory-crate-hostcratesmemory)).
 
 ## The agent's own MCP servers
 
-`own_servers.rs`: an app whose sessions must reach only the servers it sends leaves the harness's own out of a launch:
+`own_servers.rs`: an app can ask the agent to skip its own servers for one launch where supported:
 the ones in its config files, its plugins' and its account's connectors, by the harness's own switch for one run.
 `configured(id, env, cwd)` reads the servers in its config files where they go by name, and `turn_off` applies the
 switch:
 
 | Agent | How | What stays |
 |---|---|---|
-| Claude Code | `--strict-mcp-config` through the session's options (`claude_options_off`) | none |
+| Claude Code | `--strict-mcp-config` through the session's options (`claude_options_off`) | built-in tools such as Claude Artifacts may remain |
 | Codex | `features.apps`, `features.plugins` and each configured server, in `CODEX_CONFIG`, with a stand-in for its command or address: `configured` also finds servers in files Codex may not load, and Codex [won't start](../upstream-agents/codex.md) on an override for one of those that has neither | none |
 | OpenCode, Kilo | each configured server, in the inline config | one OpenCode gets from an organization's remote or managed config |
 | Copilot | `--disable-builtin-mcps`, `--disable-mcp-server` for each | a plugin's |
@@ -485,8 +485,8 @@ Checked on the real CLI (macOS, December 2026) by the servers each session lists
 (its latest version again in every run of the [upstream check](../guides/test-stack/upstream-agents.md), `test-host`) and
 Copilot 1.0.129. OpenCode 1.19.5 and Kilo 7.8.40 list each server as disabled (`mcp list`) with the inline config a
 launch gets; no session was started on them. The other rows rest on each agent's documentation, Grok's and Mistral
-Vibe's launches checked on scripted stand-ins. The agents not in the table weren't looked at. Codync's use:
-[a test's host](../guides/test-stack/real-agents.md#what-a-real-agent-on-a-test-host-reaches) (`agent/own_servers.rs` in the host).
+Vibe's launches checked on scripted stand-ins. The agents not in the table weren't looked at. Codync uses these switches for
+[a bot that opts out](marketplace/agent-mcp.md) and [a test's host](../guides/test-stack/real-agents.md#what-a-real-agent-on-a-test-host-reaches) (`agent/own_servers.rs` in the host).
 
 ## Accounts
 

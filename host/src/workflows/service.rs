@@ -224,7 +224,11 @@ impl Workflows {
     pub fn decide(&self, hub: &Hub, step_id: &str, approved: bool) -> Result<Value> {
         let replay = {
             let _gate = self.gate.locked();
-            decide_locked(hub, step_id, approved)?
+            let replay = decide_locked(hub, step_id, approved)?;
+            if let Err(error) = super::cards::sync(hub) {
+                tracing::warn!(error = format!("{error:#}"), "could not settle workflow cards");
+            }
+            replay
         };
         if let Some(run_id) = replay {
             super::script_run::replay(hub, &run_id)?;
@@ -294,6 +298,20 @@ impl Workflows {
     pub fn run_step(&self, hub: &Hub, id: &str, node: &str, request: &str) -> Result<Value> {
         let _gate = self.gate.locked();
         run::run_solo(hub, id, node, request)
+    }
+
+    /// Page only the requested step's history, never the executor's own chat.
+    pub fn transcript(&self, hub: &Hub, step: &str, before: Option<i64>) -> Result<Value> {
+        let _gate = self.enter();
+        let exists = hub.store.with_immediate(|tx| {
+            Ok(tx.prepare("SELECT 1 FROM workflow_steps WHERE id=?1 AND kind='agent'")?.exists([step])?)
+        })?;
+        if !exists {
+            bail!("This step was deleted");
+        }
+        let lane = agent::transcript(step);
+        let entries = hub.store.history(&lane.chat, before.unwrap_or(i64::MAX), 50)?;
+        Ok(json!({"entries":entries}))
     }
 
     pub fn step(&self, hub: &Hub, step_id: &str) -> Result<Value> {
@@ -380,8 +398,14 @@ pub fn start(hub: &Arc<Hub>) {
         loop {
             tick.tick().await;
             running.workflows.children.expire();
+            if let Err(error) = super::results::deliver(&running) {
+                tracing::warn!(error = format!("{error:#}"), "could not deliver workflow results");
+            }
             {
                 let _gate = running.workflows.enter();
+                if let Err(error) = super::cards::sync(&running) {
+                    tracing::warn!(error = format!("{error:#}"), "could not refresh workflow cards");
+                }
                 if let Err(error) = super::worker::reap(&running) {
                     tracing::warn!(error = format!("{error:#}"), "could not close a workflow worker");
                 }
@@ -626,7 +650,13 @@ pub fn start_request(hub: &Hub, id: &str, request: &str, from: Option<&str>, par
     start_with(hub, id, request, from, input)
 }
 
-fn start_with(hub: &Hub, id: &str, request: &str, from: Option<&str>, input: run::Input<'_>) -> Result<Value> {
+pub(super) fn start_with(
+    hub: &Hub,
+    id: &str,
+    request: &str,
+    from: Option<&str>,
+    input: run::Input<'_>,
+) -> Result<Value> {
     // `run::start` takes the gate itself and drops it before a script replay.
     let detail = run::start(hub, id, request, from, super::model::RunSource::Manual, input, None)?;
     emit_run(hub, id, detail["run"]["id"].as_str().unwrap_or(""));

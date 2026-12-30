@@ -202,6 +202,24 @@ async fn a_new_app_gets_no_line_older_than_the_messages_it_gets() {
     two.ends().await;
 }
 
+/// An app saves the row without its last message, so it needs the row again however little changed meanwhile.
+#[tokio::test]
+async fn an_app_that_comes_back_is_told_the_groups_last_message_again() {
+    let two = Two::allowed().await;
+    two.adds(EntryKind::User, &json!({"text": "hello"}));
+    two.reads("hello").await;
+    until("its last message", || (two.shown()["lastMessage"] == "You: hello").then_some(())).await;
+    let id = two.row().id;
+    let told = || {
+        let rows = two.desk.bots_json(two.desk.store.current_rev()).unwrap();
+        rows.into_iter().map(|row| (row["id"].clone(), row["lastMessage"].clone())).collect::<Vec<_>>()
+    };
+    assert_eq!(told(), [(json!(id), json!("You: hello"))], "that row, and none of its own bots'");
+    crate::chat::group::across::remove(&two.desk, &id);
+    assert_eq!(told(), [], "nor one that is gone");
+    two.ends().await;
+}
+
 #[tokio::test]
 async fn older_messages_come_from_the_owner_with_this_computers_work_between_them() {
     let two = Two::allowed().await;

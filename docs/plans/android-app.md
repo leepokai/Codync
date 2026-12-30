@@ -1,48 +1,61 @@
+---
+description: Read before you change the Android app's parity with the iPhone's, or check the app on a real phone.
+status: building
+updated: 2026-12-28
+---
+
 # Android parity and acceptance
 
-Status: **in development, merged into `dev`** (#151, #152, #154, #155), sent to Google Play's production review on 2026-11-19 (2.49.1, 177 countries and the rest of the world). The
-Android app is a 1:1 port of the iPhone app: each screen
-is built from its iOS source (`apps/ios/Views`, `apps/ios/Kit/Sources/CodyncUI`) with the
-Android `design` module (see the [Android README](../../apps/android/README.md)). Product
-logic stays in the host. This checklist tracks what's still different and what still needs
-acceptance on real devices.
+## Contents
 
-## Coverage
+- [Goal](#goal)
+- [Decided](#decided)
+- [Parts](#parts)
+- [Open decisions](#open-decisions)
+- [Not doing](#not-doing)
+- [Not done yet](#not-done-yet)
+- [Different from the iPhone on purpose or by platform](#different-from-the-iphone-on-purpose-or-by-platform)
+- [Shared deployment](#shared-deployment)
 
-"Ported" means the iOS screen and flow exist on Android and were walked through on an
-emulator against a real host; device acceptance is listed separately.
+## Goal
 
-| Area | Android | Remaining |
-| --- | --- | --- |
-| Welcome/pairing | Ported: welcome crew and chat glimpse, Install (Mac/Linux) and Scan pages with the camera on the page (1080p frames, refocused on the middle every 2.5 s, tap to focus), paste link, Tailscale note, sign-in | Physical optical scan, camera permission denial |
-| Accounts/access | Ported: account sheet and switcher, several computers (`AccountStore` with one `AppStore` per computer, as iOS `AccountStore` + `BotStore`), Computer management with a card per computer (connection status, badge color, Revoke this phone's access, older copies removed from the account), account computer access with its code (one request per computer), access banners, `codync-dev://computers` and `codync-dev://plugins` | Provider browser round trip on a device; Revoke and older copies against a signed-in account (covered by cloud request tests only) |
-| Roster | Ported: rows, menus, the header's filter (with Group by computer, Group by status and Sort by last active), Search and New buttons, the Threads tab listing every thread with its own filter, Search and New thread (`ThreadsView.kt`, `NewThread.kt`), pin/hide/delete, New session (bots only), Make lead agent and Remove as lead agent, groups, sections (move to, fold per device, rename, remove), drag to reorder (host-synced order) and TalkBack Move up/down, a heading per computer once there are several (fold, drag to reorder on this phone, its Extensions), the computer filter (show, hide, All computers; stays open while picking), the newer-release reminder, pull to refresh (also in Computer management) | — |
-| Conversation | Ported: bubbles, Markdown/code, permissions and the line answered ones fold to (`RequestLine.kt`), reactions, quote replies, the link row to a conversation between two bots and that conversation, routine notices that open their routine, files a bot shares (verified download saved to Downloads/Codync; Share is a separate action), sent images full size, pull down to reconnect, jump to latest, read receipts for every conversation on screen | physical keyboard and TalkBack; scrolling back stops after 3,000 messages or a per-chat memory budget (tool-heavy chats sooner), where the iPhone pages to the first message |
-| Composer | Ported: the two-layer box and the model chip (`ModelChip.kt`: agent, login profile, model, saved as you pick), files/photos/paste (groups too, image thumbnails, Paste only when the clipboard holds files), `/` commands (Fast mode, skills listed fresh on `/`), @mentions in groups, call/send/stop/interrupt button, dictation (the mic, its dictation bar, the engine menu beside it: On device through Android's recognizer, or OpenAI / Gemini transcribed on the user's key with *Transcribing…*, and the *Couldn't dictate* dialog) | Dictation with a live microphone and a provider key on a device |
-| Bot and group editors | Ported: avatar (a row that unfolds the picker), profile, agent and model options, Fast mode, workspace folder picker, permissions, activity, connectors, skills (with their details); the bot details sheet (`BotDetailsView`, from the chat's title, a routine notice or Add a fallback): Details (Threads, Event box, Later, Routines, dev servers, Recent; a row opens its task's thread, `ThreadChat.kt`, in the chat's form, pushed inside the sheet by the design module's `NavStack` under the same header as the iPhone's: Back, the bot, the title over its status, no Details there; the Threads tab pushes the same page full screen, with Details), Computer (the computer, a picture of its screen once tapped, paused after 5 minutes untouched, Use the computer), Library, Memory, Settings (Codync's skill and connector switches), saved as you edit, Create template; a group's title opens its editor. An agent's own skills, connectors, rules and plugins are on its sheet in Extensions, under Sign in | The Computer tab's live picture and Open the screen, never seen working on the emulator: the Lima VM host's `hello` swaps its URL to an address the emulator can't reach and there's no TURN outside an account |
-| Memory | Ported (`MemoryCard.kt`, `MemoryText.kt`, `MemoryNotes.kt`, `MemoryEditors.kt`, `MemoryInfoSheet.kt`, `MemorySettings.kt`): About you and This bot with the whole `MEMORY.md` (tap to edit, `→ path` opens its note), notes as a folder tree opening a full-text page (edit, rename, history, delete), import from Claude Code, dreams, the harness's own memory switch (or Shared) and its tab, the info sheets; handoff cards (keep the conversation, edit or unfold what it carries) | — |
-| Routines | Ported: list with switches, editor (schedule, webhook panel, run settings), test run, delete | Live provider/routine acceptance |
-| Extensions | Ported: agents (install, sign-in, setup terminal, and the skills, connectors, rules and plugins that agent already has), the Login profiles section and the agent sheet's Login profiles page, registry connectors, Composio apps, skills, installed list, custom connector, own skill, credentials, chat connection request card | Real provider OAuth, 1Password |
-| Voice | Ported: call bar (provider name, fallback notice), the call's notification as an Android call (face, length, hang up, mute; the status bar's call chip), Voice chat settings (engine, mode, models, voice, minutes this month, a dictation-only provider section), on device (the call's language through Android's on-device recognizer, Vosk English as the fallback, replies read by an offline voice for their language), OpenAI Realtime (WebRTC), Gemini Live, Speech mode, fallback to on device, group calls | Both providers with a real key on a device; a live microphone on a device |
-| State/widgets | Ported: Widget (with the animated Add a widget guide), Live update and Status bar pages, Usage sheet (one computer at a time: the last active one, with a picker), Choose the look; Provider usage, Claude Code and Codex usage, Usage limits, Bots (every computer's bots) and Team widgets with launcher Edit widget and picker previews (Android 15+); the Bots Quick Settings tile (iOS's Control Center control) | Physical launcher refresh |
-| Notifications | Ported: alerts as conversations with the bot's face (a group's face and its speaking member), conversation shortcuts, what happened ("Task complete") as sub text | Android's conversation layout doesn't draw sub text; background delivery needs FCM in the deployment |
-| Live updates | Android 16 Live updates (`ProgressStyle`), the status bar chip on Android 16 QPR1 (API 36.1); it follows how the bot stands outside its chat (`bot.outside`, `TaskFeed.kt`), so it stays while background work runs, and shows the roster's line (`Needs you`, the chat's activity, `2 working · 3 waiting`) while the app runs | Background updates need FCM in the deployment |
-| Version check | `VersionMismatch.MIN_HOST`, the host's `minApp`, the update card in the roster and in place of the composer (Update Codync opens Google Play; greyed out while Play doesn't have the version yet), the newer-release reminder (`AppUpdates.kt`, Play's in-app update info) | Set `MIN_HOST` to the first release that ships Android support when it's cut |
-| Remote screen | Ported: viewer from Computers, the chat header (watch a bot, then take over) and `codync-dev://screen`; WebRTC H.264, trackpad and direct touch, long-press drag, two-finger scroll, pinch zoom streaming the visible region, keyboard with IME and modifier keys, clipboard, displays, take over/hand back, Rotate, trickle ICE that keeps the video through a channel reconnect, idle pause (after 5 minutes untouched, tap to continue) | Pinch, IME composition and a hardware keyboard on a device; TURN relay path and renewal; idle pause on a live picture (touches and keys restarting the count, Take over kept on continuing) |
-| Analytics | Ported: PostHog feature events with the Settings switch (and its sheet), crash reports sent on the next launch; the rating invitation (Play's in-app review, the iPhone's policy), Rate on Google Play and Report an issue | Play's review window on an install from Google Play |
-| Packaging | Debug, R8 release signed with the Play upload key, `versionCode` from the version, Firebase (`codync-auth`) and private configuration, `Submit Android` to Google Play (production since 2.49.1) | See [Before a Play release](#before-a-play-release) |
+Android users get the iPhone's app, screen for screen. Done when every iPhone screen and flow is on Android, or stands under [Different from the iPhone](#different-from-the-iphone-on-purpose-or-by-platform) with its reason, and what an emulator can't show was checked on a real phone.
 
-## Gates before merge into dev
+## Decided
 
-- [x] `./gradlew :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintDebug` passes (CI runs it).
-- [x] Every screen above walked through on an API 36 emulator against a disposable host, in light and dark mode, side by side with the iOS simulator.
-- [x] Live update and its status bar chip on an API 36.1 emulator.
-- [x] `AppStore.kt` split by responsibility (clean-code size rule), undecodable events stop after one rewind and show *Update this app*, timeouts surface as errors.
-- [x] Instrumentation suite run on an emulator (2026-11-01: 134 tests, all passing): through `am instrument`, because Gradle's connected run uninstalls the paired app, on an AVD with `hw.keyboard=yes` (`TerminalSurfaceTest` needs a hardware keyboard) and no System UI dialog in front; the `Live*` probes skip without their host.
+- 2026-10-18: The app is a 1:1 port: each screen is built from its iOS source (`apps/ios/Views`, `apps/ios/Kit/Sources/CodyncUI`) with the Android `design` module ([Android README](../../apps/android/README.md)). Why: not recorded.
+- 2026-10-18: Product logic stays in the host. Why: every client needs it ([host owns the logic](../architecture/overview.md#host-owns-the-logic)).
+- 2026-10-18: On-device voice never falls back to online recognition. Why: not recorded; the iPhone doesn't either.
+- 2026-10-18: *Jump to latest* is an opaque disc. Why: it sits in the scrolling content, so there is no blur under it.
+- 2026-10-24: The Play listing reuses the App Store's copy and screenshot captions. Why: not recorded.
+- 2026-10-24: Talk to Codync in the app icon's shortcuts stands in for the iPhone's Shortcuts actions. Why: those are Apple App Intents.
+- 2026-10-26: Pull to refresh uses the chat's indicator, where the iPhone uses the system's. Why: not recorded.
+- 2026-11-01: The checks that need a key, a microphone or a real phone are put off, not dropped. Why: there was no valid OpenAI key, and a phone couldn't be spoken to from the Mac.
+- 2026-11-12: When the host's store schema changes, Android empties its chats and fills them again, where the iPhone refetches underneath what it shows. Why: doing the same means marking the rows sent again across restarts, left out while a schema change stays rare.
+- 2026-11-19: The release gate waits for the version on Google Play too ([holding releases](../reference/compatibility.md#holding-releases-for-the-stores)). Why: the app has a listing since then.
+- 2026-12-04: Download saves a shared file to Downloads/Codync, and Share is an action of its own. Why: Android's share sheet has no save.
+
+## Parts
+
+| Part | State | Pull request |
+|---|---|---|
+| The app: chat, composer, settings, voice, remote screen, notifications and widgets ([coverage](android-app/coverage.md)) | built | #151, #152, #154, #155 |
+| Several computers, memory, dictation, and the iPhone's settings, widgets, calls and update notices | built | `af71e70622`, `07cbaaf103` |
+| [Google Play](android-app/play-release.md): listing, submission from CI, production since 2.49.1 | built | `dc466cbf2f` |
+| [Checks on a real phone](#not-verified-needs-an-account-a-key-a-device-or-the-real-mac), and the [open boxes of the release](android-app/play-release.md) | open | |
+| The default push relay URL in `apps/shared/Config/{dev,main}.plist`, so that the Android build stops parsing the iPhone's `SharedStore.swift` | open | |
+
+## Open decisions
+
+- How Play's reviewer reaches a computer: a demo video of pairing and a chat, or a reusable demo host. No recommendation yet; no record says what App access holds today.
+
+## Not doing
+
+- Live refresh of the Bots tile, blur under *Jump to latest* and the outcome in a notification's visible text: [Android's own limits](#different-from-the-iphone-on-purpose-or-by-platform).
 
 ## Not done yet
 
-Where the Android app still falls short, as of 2026-11-01. Everything else in the table above
+Where the Android app still fell short on 2026-11-01. Everything else in [the coverage table](android-app/coverage.md)
 was walked through on an emulator against a real host (several computers: two disposable hosts
 on one emulator, 2026-10-31). The account flows were walked on 2026-11-01 against the dev cloud, with the emulator
 signed into a worktree sandbox's test account (`npm run phone-account`, [Dev app isolation](../guides/dev-app/worktree-sandboxes.md)):
@@ -54,7 +67,7 @@ included, is connected to that computer).
 
 ### Not verified (needs an account, a key, a device or the real Mac)
 
-Every row is ported. On 2026-11-01 the owner put off the remaining checks: OpenAI until a valid key is saved,
+Every row is ported. On 2026-11-01 the maintainer put off the remaining checks: OpenAI until a valid key is saved,
 Speech mode until a phone can speak into its microphone (no sound from the Mac), the physical-device rows until
 device acceptance, and the account flows on main (they were walked on dev; main has had the same
 `0004_android_devices` migration since the 2.34.0 merge, but no Android phone has signed in against it yet).
@@ -68,7 +81,7 @@ device acceptance, and the account flows on main (they were walked on dev; main 
 | Camera QR pairing (focus and 1080p frames), launcher widget refresh, foldables, TalkBack end to end | `QrViewfinder.kt`, `CodyncWidgets.kt` | Physical devices; portrait lock with the rotating screen viewer, 130% text and TalkBack's Move up/down were checked on the emulator |
 | Google Play's review window, and update info from Google Play itself | `AppUpdates.kt`, `ReviewPrompt.kt` | An install from Google Play (a debug build gets neither); the review policy has `ReviewTest` and the ask `ReviewPromptTest`, and `AppUpdatesTest` drives the update reminder and *Update Codync* through Play's `FakeAppUpdateManager` |
 
-### Different from the iPhone on purpose or by platform
+## Different from the iPhone on purpose or by platform
 
 - **Notification subtitle**: "Task complete" / "Response needed" / "Task failed" is the
   notification's sub text, which Android's conversation layout doesn't draw (`PushService.kt`).
@@ -100,46 +113,6 @@ device acceptance, and the account flows on main (they were walked on dev; main 
   recognizer; it never falls back to online recognition (nor does the iPhone).
 - **Jump to latest** is an opaque disc: it sits in the scrolling content, so there's no blur under it.
 - **Dictation on device** stops at a pause, where the iPhone's goes on until its stop; Android's recognizer runs on the phone where it can (it tries the phone's own speech service once when that one lacks the language), otherwise the phone's own speech service.
-
-## Before a Play release
-
-Set up on 2026-10-24 ([Android releases](../guides/development/phone-releases.md#android-releases-google-play)): the
-Play Console app with every App content declaration (Data safety included), the store listing in
-en-US and zh-TW, the upload key and Play App Signing, the `codync-play` publisher, Firebase and the
-relay's `FCM_SERVICE_ACCOUNT`, Clerk's Android redirects, and 2.24.0 on internal testing
-(tester list `codync-testers`). The listing reuses the App Store's copy (its subtitle as the short
-description) and the App Store screenshot deck's Android twin (`marketing/app-store-screenshots`,
-Android tab: the same captions over Android captures, *Follow along in the status bar* in place of
-the Dynamic Island) with its feature graphic, per language.
-
-- [x] Closed test (track `alpha`, 12 testers for 14 days) and the production access it earns:
-  granted in November 2026.
-- [x] Account deletion inside the app: *Delete account* in the account sheet (2.35.0) deletes the
-  Clerk user, whose webhook removes the rest. The web address Play asks for is
-  `codync.dev/delete-account`.
-- [ ] Reviewer access: pairing needs a computer, and signing in is optional (2.41.0). In App
-  content → App access, say that the reviewer signs in with any Google account (no credentials
-  needed), and link a way to a computer (a demo video of pairing and a chat, or a reusable demo
-  host).
-- [ ] The foreground service video Play asks for the microphone and media playback services
-  (voice calls), if it asks when the release goes to review.
-- [ ] Physical upgrade keeps the saved account, pinned keys, bots and history.
-- [ ] Physical portrait/landscape/foldable, keyboard, large text and TalkBack.
-- [ ] Provider sign-in/switching, failed sign-out and revocation.
-- [ ] Push on a device with the official Firebase configuration (credentials verified with a
-  dry-run send; no device delivery yet).
-- [ ] Set `MIN_HOST` to the first release that ships Android support.
-- [x] Host release gating for Android: the release gate also waits for the version on Google
-  Play's listing, as soon as the app has one
-  ([holding releases](../reference/compatibility.md#holding-releases-for-the-stores)).
-- [ ] Move the default push relay URL into `apps/shared/Config/{dev,main}.plist` (iOS reads
-  them as `AccountConfig.plist`), so the Android build stops parsing the iOS kit's
-  `SharedStore.swift` and iPhone-only edits there stop counting as Android changes.
-- [x] *Rate on Google Play* and *Report an issue* in the Settings tab, since 2026-10-31.
-- [x] The rating invitation through Play's in-app review API, with the iPhone's policy
-  ([review invitation](../features/review-invitation.md)), since the app is on Google Play.
-- [x] *Release to production* permission for `codync-play`, `PLAY_TRACK=production`, the production
-  track's countries and the app's trader declaration with `codync.dev/terms` (2026-11-19).
 
 ## Shared deployment
 

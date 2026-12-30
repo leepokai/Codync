@@ -1,6 +1,6 @@
 import { Action } from '../../components/Primitives'
 import { fill } from '@shared/fill'
-import { memberLine } from '@shared/groups-across'
+import { everyone, memberLine } from '@shared/groups-across'
 import { multiView, planTab, showChooser, threadTab } from '@shared/panel-layout'
 import { isGroup, isWorking, type Bot } from '@shared/models'
 import type { WorkTask } from '@shared/work'
@@ -180,7 +180,7 @@ function Identity({ bot }: { bot: Bot }) {
   const tr = useTr()
   const store = useStore()
   const group = isGroup(bot)
-  const count = bot.members.length + bot.remoteMembers.length
+  const count = everyone(bot).length
   return (
     <div className="details-identity">
       {group ? <GroupAvatar members={store.members(bot)} size={48} /> : <div className="avatar-frame"><BotAvatar bot={bot} size={48} />{bot.lead ? <LeadAgentBadge size={24} interactive /> : null}</div>}
@@ -208,7 +208,7 @@ function Identity({ bot }: { bot: Bot }) {
 function GroupMembersList({ group, editGroup }: { group: Bot; editGroup: () => void }) {
   const tr = useTr()
   const store = useStore()
-  const here = group.members.map((id) => store.bots.get(id)).filter((bot): bot is Bot => !!bot)
+  const here = store.botsHere(group.members)
   const fixed = !!group.conversation || !!group.ownedBy
   const removes = !fixed && here.length + group.remoteMembers.length > 1
   const remove = (bot: Pick<Bot, 'id' | 'name'>) => removes ? <IconButton title={tr('Remove {name} from the group').replaceAll('{name}', () => bot.name)} icon="xmark" onClick={() => store.removeMember(group, bot.id)} /> : null

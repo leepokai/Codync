@@ -1,4 +1,6 @@
 {
+  "Use the agent's MCP servers": "Usa i server MCP dell’agente",
+  "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.": "Se disattivi questa opzione, l’agente ignora dove possibile i server dell’account, dei plugin e delle impostazioni. I connettori Codync restano disponibili.",
   "Unavailable": "Non disponibile",
   "No open browsers": "Nessun browser aperto",
   "Select a browser": "Seleziona un browser",
@@ -4491,7 +4493,7 @@
   "Apply permissions now": "Applica i permessi ora",
   "You have it. {name} waits until you hand it back.": "Ce l'hai tu. {name} aspetta finché non lo restituisci.",
   "{name} is using it. Take over to click and type.": "{name} lo sta usando. Prendi il controllo per fare clic e scrivere.",
-  "You have it in another chat or thread of {name}. Take over to use it here.": "Ce l'hai tu in un'altra chat o in un altro thread di {name}. Prendi il controllo per usarlo qui.",
+  "{name} is controlled elsewhere. Hand back there first or wait five minutes after leaving.": "Il controllo di {name} è attivo altrove. Restituiscilo lì o attendi cinque minuti dopo aver chiuso la vista.",
   "A terminal can't show the page. Open it in the Codync app.": "Un terminale non può mostrare la pagina. Aprila nell'app Codync.",
   "Hand back": "Restituisci",
   "Close the browser": "Chiudi il browser",
@@ -4502,7 +4504,7 @@
   "The browser is closed.": "Il browser è chiuso.",
   "The page asks": "La pagina chiede",
   "Blank page": "Pagina vuota",
-  "You have it": "Ce l'hai tu",
+  "Taken over": "Controllo assunto",
   "The browser isn't open.": "Il browser non è aperto.",
   "Only http and https addresses can be opened": "Si possono aprire solo indirizzi http e https",
   "Next field": "Campo successivo"

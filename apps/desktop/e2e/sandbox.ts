@@ -635,6 +635,14 @@ export async function animationsDone(locator: Locator) {
   })
 }
 
+/** Opens Installed from the Extensions page and waits until it has slid in: a click on a row still moving can land on the
+ * Remove button passing under it. */
+export async function openInstalled(page: Page) {
+  await appPage(page).locator('.market-installed').click()
+  await expect(page.locator('.market-layer:not(.off-trailing) .market-installed-body')).toBeVisible()
+  await animationsDone(page.locator('.market-stack'))
+}
+
 /** A PNG of the whole window. At a window size a test emulates, Chromium resizes the app's real window for each capture, and
  * on Linux such a capture now and then gets no frame and never returns, though the app goes on drawing. The next one finds
  * the size already set, comes at once and has it put back: a capture takes 0.1 s, so one that takes 5 s is taken again. */

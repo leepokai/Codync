@@ -185,7 +185,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert ht.changed(before, bumped) == []
     assert ht.changed(before, commit(manifest, versioned("2.0.1").replace('"1"', '"2"'))) == [manifest]
 
-    # A crate only macOS builds reaches the whole workspace: a Mac runs the parts that have code of its own.
+    # A crate only macOS builds reaches the whole workspace: a Mac runs the parts that have code of its own, not those
+    # that only leave it out.
+    write("host/src/desktop.rs", '#[cfg(not(target_os = "macos"))]\nfn a() {}\n')
+    sh("add", "-A")
     assert ht.macos_parts([unix]) == [unix]
     assert ht.macos_parts([manifest]) == [unix, watchdog], ht.macos_parts([manifest])
 

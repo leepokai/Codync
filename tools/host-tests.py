@@ -4,7 +4,6 @@ push, those of the code only macOS runs (docs/guides/test-stack/host-tests.md#wh
 
 python3 tools/host-tests.py --since COMMIT --machines | --machine I/N        what host.yml runs
 python3 tools/host-tests.py [--dir WORKTREE] [--base REF] [--print]          before a push, on a Mac
-python3 tools/host-tests.py [--dir WORKTREE] --check SHA [--base REF]
 
 A change's tests are `cargo nextest` on the crates and modules it touched, as the whole suite runs (`--profile ci`, in a
 home of its own). A crate under host/crates runs whole; a top-level module of the host (`host/src/chat/...`,
@@ -19,8 +18,8 @@ a Mac: without --since this runs the tests of that code, or nothing on another s
 Where that code reaches the whole workspace (a crate only macOS builds), it runs those of every part that has such code.
 The branch is what changed since `git merge-base <base> HEAD`, committed and uncommitted. A pass on a clean host/ is
 recorded in the git folder by its commit, unless HEAD moved or a file under host/ changed while the tests ran. The
-pre-push hook (tools/push-guard.py) refuses a push without one: --check SHA exits 0 when SHA needs none or has one, 1
-when it needs a run. A later commit needs a new one only when it changes that code again.
+pre-push hook (tools/push-guard.py) refuses a push without one. A later commit needs a new one only when it changes that
+code again.
 """
 
 import argparse
@@ -150,8 +149,8 @@ def macos_parts(paths):
     such code when they reach the whole workspace (a crate only macOS builds)."""
     if filterset(paths) is not None:
         return paths
-    found = git("grep", "-lE", r'target_os = "macos"|all\(unix, not\(target_os = "linux"\)', "--", "host", ":!host/vendor").splitlines()
-    return [p for p in found if filterset([p]) is not None]
+    named = git("grep", "-l", "target_os", "--", "host", ":!host/vendor").splitlines()
+    return [p for p in named if ONLY_MACOS.search((ROOT / p).read_text()) and filterset([p]) is not None]
 
 
 def command(paths, machine=None):
@@ -251,7 +250,6 @@ def main():
     p.add_argument("--dir", type=pathlib.Path, default=pathlib.Path.cwd(), help="the worktree (default: here)")
     p.add_argument("--base", default="origin/dev")
     p.add_argument("--print", action="store_true", help="print the command, run nothing")
-    p.add_argument("--check", metavar="SHA")
     p.add_argument("--since", metavar="COMMIT", help="in CI: what changed after this commit")
     p.add_argument("--machines", action="store_true", help="print the machines those tests take, run nothing")
     p.add_argument("--machine", metavar="I/N", help="run the share of the I-th of N machines")
@@ -261,8 +259,6 @@ def main():
         p.error("--machine and --machines need --since: on this computer the tests run whole")
     global ROOT
     ROOT = toplevel(a.dir)
-    if a.check:
-        sys.exit(1 if untested(a.check, a.base) else 0)
 
     def paths():
         if a.since:

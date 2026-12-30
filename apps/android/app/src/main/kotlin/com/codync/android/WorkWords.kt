@@ -71,8 +71,8 @@ internal data class BotLine(val kind: BotLineKind, val text: String)
 
 /**
  * A roster row's line while something goes on, the most pressing thing first (iOS `Bot.rosterLine`): the chat or one
- * of its tasks needs the user, what its chat does, how many tasks work and wait (either part alone when the other is none). Null when the row reads as
- * usual (its last message).
+ * of its tasks needs the user, what its chat does, how many tasks work and wait (either part alone when the other is none).
+ * Null while there is nothing to say under its name.
  */
 internal fun botLine(bot: Bot, tr: (String) -> String): BotLine? {
     val needsYou = bot.status == "needsYou"

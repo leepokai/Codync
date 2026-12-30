@@ -720,10 +720,6 @@ fun sharing(entries: List<Entry>, chat: List<Entry>, thread: String): List<Entry
 /** A folder's name: its path's last part (`/` or `\` separated), or the path itself. */
 fun folderName(path: String): String = path.split('/', '\\').lastOrNull { it.isNotEmpty() } ?: path
 
-/** Where it works, as a list shows it (CodyncKit `Bot.folderName`): its default project's name; null for its own folder,
- *  which the caller names in its language; or (an older host) its project folder's name. */
-val Bot.folderName: String? get() = projects.firstOrNull()?.let(::folderName) ?: if (managedWorkspace) null else folderName(cwd)
-
 /** What a working task's thread does (docs/features/work.md#phases-and-whose-move-it-is): whose move it is. */
 @Serializable
 enum class ThreadPhase(val wire: String) {

@@ -185,8 +185,8 @@ none for an empty slot, so they really come with the account. Codex was read on 
   threads' agent's login profile, so an account on another plan shows its own models
   ([model selection](marketplace.md#model-selection)).
 - **A fallback step names its own login profile** (`fallbacks[].loginProfile`), or none for the default one. A login profile belongs
-  to one agent. The chain has each login once, so an agent comes again only on another of its login profiles: Claude Code
-  → Claude Code on a second login profile → Codex. Steps, parked sessions and rests go by login
+  to one agent. The chain has each login once per model, so an agent comes again on another of its login profiles or
+  with another model: Claude Code → Claude Code on a second login profile → Codex. Steps, parked sessions and rests go by login
   (`fallback::login`: the agent, or `<agent>#profile-<id>`). Moving on when a login profile runs out is account
   rotation, which a provider's terms may not allow: it is the user's to set up, and nothing does it unasked.
 - **A login profile's saved keys stay out.** A process on a login profile starts without the login keys saved for the agent

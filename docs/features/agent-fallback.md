@@ -121,6 +121,7 @@ host's own `Failure`:
 | `optionRefused` | [The agent refused a model option](agent-fallback/every-place.md#saved-model-and-permissions) | None, skip this step |
 | `modeMissing` | A fallback step lacks the bot's mode and any no more permissive than it, or refuses the switch (`FailureKind::ModeMissing`) | None, the same as `modelMissing` |
 
+OpenCode names its providers' limits and outages [its own way](agent-fallback/opencode-limits.md).
 Stop, refusal, output or step limits, a routine's time limit, compactions and uncategorized internal errors don't move
 on, and neither does any failure while the computer is offline ([the network](#the-network)).
 
@@ -147,7 +148,7 @@ caught: [offline](agent-fallback/network.md).
 [login profile](login-profiles.md), `<agent>#profile-<id>`) are the computer's: once one
 bot finds Claude Code out of usage, every bot on that login skips it until it resets. Each login rests by itself: a usage
 limit or sign-out on a login profile leaves the computer's own login, and the bots on it, alone, and the other way
-round. A login's usage limit rests until any `Resets in …` wait the error itself named (`fallback::reason::resets_at`), else the reset its own windows give ([usage limits](usage-limits.md#login-profiles)), or for an hour at a time while it has no reading (an API key, an account of an agent whose accounts aren't read). A rest ends at its time, when any turn on that agent ends normally, or with Switch back.
+round. A login's usage limit rests until any `Resets in …` wait the error itself named (`fallback::reason::resets_at`), else the reset its own windows give ([usage limits](usage-limits.md#login-profiles)), or for an hour at a time while it has no reading (an API key, an account of an agent whose accounts aren't read). A rest ends at its time, when a turn on that agent (or model) ends normally, or with Switch back.
 A signed-out rest also ends when the agent is signed in (`agent_sign_in::signed_in`: the card, Extensions, a turn of it
 finishing, a re-check), on that login: the computer's own (with the custom commands of the agent), or the one login
 profile; a usage rest stays.
@@ -164,7 +165,7 @@ Claude Code's plans have a weekly limit per model on top of the login's (`seven_
 `seven_day_sonnet`). When a turn hits its usage limit and its model's own window is the one used up (the login's other
 windows aren't, `models_chain::model_limited`), that model rests on that login (`kv` `rest_model.<login>.<model>`, until
 that window resets) and the same login goes on with the agent's next model that isn't resting (`Family::next`:
-Fable → Opus → Sonnet, Opus → Sonnet; `default` counts as Opus; other agents' limits aren't per model). The chat says
+Fable → Opus → Sonnet, Opus → Sonnet; `default` counts as Opus; only Claude Code has such an order). The chat says
 "Fable reached its weekly limit; Opus carries on (resets in 2 d)." (`modelFallback` on the notice), the agent starts
 again on that model, and `agentStep` names it, also on the bot's own login. Its own model comes back once that rest
 ends, at a turn's start; Switch back ends it now. A settings change that leaves the step's own model as it was keeps
@@ -184,7 +185,7 @@ on the same account). Which failure moves to the next model on that login, and w
 | `signedOut`, `outOfCredits`, `notStarting`, `modeMissing` | The login: every step on it is passed over, and the login rests |
 | `modelMissing`, `optionRefused` | That step alone, skipped without a rest |
 | `providerAuth` | The model: the login stays signed in, and bots on its other providers go on |
-| `usageLimit`, `rateLimited`, `overloaded` | The model, when the login's usage reading says so (Claude Code: that model's own window used up, the login's not); the login, when the login's own window is used up. When the reading says neither (no reading, or an agent that counts no window per model), the model while the chain has another step on this login that isn't resting or tried this turn, as some providers count usage per model; a limit of the whole login then fails there too and rests the login |
+| `usageLimit`, `rateLimited`, `overloaded` | The model, on OpenCode's other providers (`outOfCredits` too) or when the login's usage reading says so (Claude Code: that model's own window used up, the login's not); the login, when the login's own window is used up. When the reading says neither (no reading, or an agent that counts no window per model), the model while the chain has another step on this login that isn't resting or tried this turn, as some providers count usage per model; a limit of the whole login then fails there too and rests the login |
 
 A model's rest is kept as `rest_model.<login>.<model>` (`rest::record_model`, the same waits as a login's: until the
 reset, a backoff for a rate limit; `rest::model_key`: Claude Code's family, else the model's id), and a step rests
@@ -297,7 +298,7 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   idle conversation now. A **pick** in the message box heads the chain: in a thread, `setThreadModel` (that thread
   only); in the bot's chat, `setChatModel`, which makes it the bot's own agent, login and model with the agent it ran on
   first among its fallbacks (nothing the user set up is dropped). A picked agent that the chain runs on a command of the
-  user's runs on that command, in either place, not on the computer's own CLI of it. Either way a picked login that rests stops resting and
+  user's runs on that command, in either place, not on the computer's own CLI of it. Either way a picked login or model stops resting and
   an idle conversation moves to it now (`agent_returned {trigger: manual}`; a return at a turn's start is `auto`).
 
 ## The handover ledger

@@ -312,6 +312,7 @@ public struct Backend: Codable, Hashable, Sendable, Identifiable {
     public var loginKeys: [String]?
     /// True when the host lists this agent's MCP servers per login (`agentMcp`). Nil on older hosts.
     public var agentMcp: Bool?
+    public var agentMcpOffHint: String?
 
     /// An account login profile's agent signs it in itself, in a browser on the computer: no terminal opens.
     public var loginProfilesSignInInBrowser: Bool { loginProfileSignIn == "browser" }

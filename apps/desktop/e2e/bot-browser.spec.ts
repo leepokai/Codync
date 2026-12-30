@@ -14,6 +14,8 @@ test('the Browser page lists the connected computer before any browser opens', a
     await expect(entry).not.toHaveAttribute('aria-current', 'page')
     await expect(header).toContainText('Threads')
     await page.mouse.move(1, 1)
+    // A saved width can still be animating when the rail first becomes clickable.
+    await page.locator('.sidebar').evaluate(async (bar) => { await Promise.all(bar.getAnimations().map((a) => a.finished)) })
     const bounds = await header.boundingBox()
     await page.screenshot({ path: '../../host/target/header-threads.png' })
     await entry.click()

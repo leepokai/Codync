@@ -54,8 +54,8 @@ jobs:
   # Whether Windows runs: always, but on a PR into dev only when it touches what behaves differently there: what
   # after-code-change's full tier names for Linux and Windows (tools/after-code-change/plan.mjs: the desktop main process
   # and preload, its packaging, the host's service, screen and shell), the host's binaries and the app's host check,
-  # the cua-driver native-host.mjs bundles, the sandbox these specs run on, a file named for Windows, or Windows-only
-  # code (docs/guides/test-stack/desktop.md#windows-in-ci).
+  # the cua-driver native-host.mjs bundles, the sandbox these specs run on, a file named for Windows, Windows-only
+  # code, or the version of a Windows-only crate (docs/guides/test-stack/desktop.md#windows-in-ci).
   scope:
     needs: final
     if: needs.final.outputs.run == 'true'
@@ -73,7 +73,7 @@ jobs:
         env:
           INTO_DEV: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' }}
           PATHS: '^(apps/desktop/src/(main|preload)/|apps/desktop/src/shared/host-|apps/desktop/(electron-builder[^/]*|package(-lock)?\.json|native/|resources/)|apps/desktop/tools/(dev|native-host)\.mjs$|apps/desktop/e2e/(sandbox\.ts$|own-host/|playwright)|host/src/(service|screen|bin)/|host/crates/(computer|screen-protocol)/|host/crates/agent/src/shell\.rs$|\.github/workflows/desktop-e2e|tools/ci-desktop-host|packaging/cua-driver/)|^(apps/desktop|host)/.*windows'
-          CODE: '^[+-].*(cfg\(windows\)|target_os = "windows"|win32|isWindows)'
+          CODE: '^[+-].*(cfg\(windows\)|target_os = "windows"|win32|isWindows)|^[+-](windows-[a-z]+|junction|mxc-sdk) = '
         run: |
           windows=true
           if [ "$INTO_DEV" = true ]; then

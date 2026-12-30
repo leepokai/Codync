@@ -77,6 +77,8 @@ fn fingerprint(cfg: &BotConfig) -> Result<String> {
         cfg.project_settings,
         cfg.fast_mode
     ]);
+    // Keep existing approvals byte-for-byte for starters that still use the agent's servers.
+    let value = if cfg.harness_mcp { value } else { json!([value, {"harnessMcp": false}]) };
     Ok(crate::chat::files::digest_hex(&Sha256::digest(serde_json::to_vec(&value)?)))
 }
 
@@ -259,8 +261,10 @@ pub(super) fn project<'a>(cfg: &'a BotConfig, file: &str) -> Result<&'a str> {
         cfg.projects
             .iter()
             .find(|folder| {
-                file.parent().is_some_and(|p| {
-                    [".codync/workflows", ".claude/workflows"].iter().any(|d| p == std::path::Path::new(folder).join(d))
+                dunce::canonicalize(folder).is_ok_and(|root| {
+                    [".codync/workflows", ".claude/workflows"]
+                        .iter()
+                        .any(|d| file.parent() == Some(root.join(d).as_path()))
                 })
             })
             .map(String::as_str)
@@ -400,10 +404,10 @@ mod tests {
     #[test]
     fn linked_workflows_never_fall_back_to_an_unrelated_checkout() {
         let mut bot = crate::chat::calls::context::tests::bot("s", "Starter", "/tmp");
-        let base = std::env::temp_dir();
-        let one = base.join("one");
-        let two = base.join("two");
-        let file = two.join(".codync/workflows/read.js");
+        let base = dunce::canonicalize(std::env::temp_dir()).unwrap();
+        let one = base.parent().unwrap();
+        let two = base.join("..").join(base.file_name().unwrap());
+        let file = base.join(".codync/workflows/read.js");
         bot.projects = vec![one.to_string_lossy().into_owned()];
         assert!(project(&bot, file.to_str().unwrap()).is_err());
         bot.projects.push(two.to_string_lossy().into_owned());
@@ -423,6 +427,10 @@ mod tests {
         cfg.browser = !cfg.browser;
         assert_ne!(fingerprint(&cfg).unwrap(), approved);
         cfg.browser = !cfg.browser;
+        cfg.harness_mcp = false;
+        assert_ne!(fingerprint(&cfg).unwrap(), approved);
+        cfg.harness_mcp = true;
+        assert_eq!(fingerprint(&cfg).unwrap(), approved);
         cfg.shared_folders.insert("extra".into(), vec!["/tmp".into()]);
         assert_ne!(fingerprint(&cfg).unwrap(), approved);
     }

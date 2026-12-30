@@ -1,5 +1,6 @@
 // The composer's `@` list in a group: who it offers, and what picking one writes. The rules for who
 // a message reaches are the host's: docs/features/groups-and-replies.md.
+import { isAddress } from '../../../shared/groups-across.ts'
 import type { Bot } from '../../../shared/models.ts'
 
 /**
@@ -20,9 +21,11 @@ export function mentionSuggestions(draft: string, members: Bot[]): Bot[] {
   return query === null ? [] : members.filter((m) => m.name.toLowerCase().includes(query))
 }
 
-/** The draft with the `@partial` at its end replaced by `member`'s name, ready for the message. */
-export function withMention(draft: string, member: Bot): string {
-  return `${draft.slice(0, draft.lastIndexOf('@'))}@${member.name} `
+/** The draft with the `@partial` at its end replaced by `member`'s name, ready for the message: by its address where another
+ * of `members` has its name. */
+export function withMention(draft: string, member: Bot, members: Bot[] = []): string {
+  const same = members.some((m) => m.id !== member.id && m.name.toLowerCase() === member.name.toLowerCase())
+  return `${draft.slice(0, draft.lastIndexOf('@'))}@${same && isAddress(member.id) ? member.id : member.name} `
 }
 
 /**

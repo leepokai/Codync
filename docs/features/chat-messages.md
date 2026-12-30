@@ -200,22 +200,10 @@ The capsule above the composer isn't an entry: it is the bot's `work`.
 
 ## Turns the agent begins by itself
 
-Claude Code begins a turn with no message from the host when work it left in the background ends, or when another of
-the user's sessions messages it ([its own session messaging](bot-collaboration.md#the-agents-own-session-messaging),
-off by default). In the bot's own chat that turn is one of the chat's (`agent/bot/background_tasks.rs`,
-`HostTurn::Own`): the bot reads as working, its steps are in the trace, its approvals are cards, Stop ends it, and
-its last message is a reply that alerts like any other, unless it is `(pass)`. It may message other bots as any turn
-does, as many rounds into its chain as the turn before it (`Requests::start_own_turn`). A message the user sends
-meanwhile waits for it. One that begins before the running turn is over goes on as part of that turn, its words a
-paragraph of their own.
-
-- The chat's agent is asked for these turns (`Background::OwnTurns`, `_meta.codync.ownTurns`) and what work it runs, so
-  its idle stop waits for that; only a thread's is listed ([work](work.md#background-work-its-agent-reports)).
-- When such a turn fails for a reason that moves on (a usage limit, say), the bot's next agent takes it over: with no
-  message to send again, it is asked to check what came of the work and tell the user ([the chain](agent-fallback.md)).
-- `thread_agent_turn` (`chat: bot`) counts them; `own_turn_unshown` is one no chat showed, because it began in another
-  of the bot's sessions (a routine's run) or while a turn of another session ran. One begun for a round of a
-  [conversation](conversations/questions.md) that is over is stopped, and counted there too (`earlier_round`).
+A turn an agent begins with no message from the host (Claude Code when background work ends, or an agent that goes on
+towards a goal of its own) is one of the chat's: the bot reads as working, its steps and approval cards show, Stop ends
+it, and its last message is a reply. How each agent tells of one, how it stops, and what isn't covered:
+[own turns](chat-messages/own-turns.md).
 
 ## While it works
 

@@ -1,5 +1,6 @@
 //! Turns an agent begins by itself in a bot's own chat (#1329), through a real host and `fixtures/own_turn_agent.py`:
-//! Claude Code after work it left in the background, or woken by another of the user's sessions.
+//! Claude Code after work it left in the background, or woken by another of the user's sessions; any agent on its way to
+//! a goal of its own.
 
 use common::host::Host;
 use common::steer::{entries, idle};
@@ -76,17 +77,174 @@ async fn stop_ends_a_turn_the_agent_began_by_itself() {
     idle_after_prompt(&host, &bot, "still there?").await;
 }
 
+/// Each way an agent tells of its own turns (`own_turn_agent.py`).
+const TELLS: [&str; 4] = ["", "qwen", "opencode", "kilo"];
+
+/// How many turns the agent began by itself.
+fn begun(host: &Host, bot: &str) -> usize {
+    host.log(bot, "calls.jsonl").iter().filter(|call| call["began"].is_string()).count()
+}
+
+#[tokio::test]
+async fn turns_the_agent_goes_on_with_one_after_another_are_one_turn() {
+    for tells in TELLS {
+        let host = Host::start().await;
+        let bot = host.fixture_bot("Goal", "own_turn_agent.py", tells).await;
+        idle_after_prompt(&host, &bot, "go").await;
+        wake(&host, &bot, "goal 3");
+        common::eventually("its steps are one reply", WITHIN, async || shown(&host, &bot).await.len() == 2).await;
+        // Kilo says nothing of its rounds, and these follow each other without the pause its own have.
+        let apart = if tells == "kilo" { "" } else { "\n\n" };
+        assert_eq!(shown(&host, &bot).await[1], ["step 1", "step 2", "step 3"].join(apart), "{tells}");
+        common::eventually("the bot is idle again", WITHIN, async || idle(&host, &bot).await).await;
+    }
+}
+
+#[tokio::test]
+async fn stop_ends_the_turns_the_agent_goes_on_with() {
+    for tells in TELLS {
+        let host = Host::start().await;
+        let bot = host.fixture_bot("Goal", "own_turn_agent.py", tells).await;
+        idle_after_prompt(&host, &bot, "go").await;
+        wake(&host, &bot, "goal");
+        common::eventually("it goes on by itself", WITHIN, async || begun(&host, &bot) > 3).await;
+        assert_eq!(common::bot(&host.snapshot().await, &bot)["status"], "working", "{tells}");
+        host.call("stop", json!({"botId": bot})).await;
+        common::eventually("the turn ended", WITHIN, async || idle(&host, &bot).await).await;
+        let stopped = begun(&host, &bot);
+        idle_after_prompt(&host, &bot, "still there?").await;
+        assert_eq!(begun(&host, &bot), stopped, "{tells}: it began none after the stop");
+    }
+}
+
+#[tokio::test]
+async fn a_message_sent_while_the_agent_says_something_by_itself_waits_for_its_end() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Goal", "own_turn_agent.py", "kilo").await;
+    idle_after_prompt(&host, &bot, "go").await;
+    wake(&host, &bot, "talk");
+    common::eventually("its own turn runs", WITHIN, async || {
+        common::bot(&host.snapshot().await, &bot)["status"] == "working"
+    })
+    .await;
+    host.call("send", json!({"botId": bot, "text": "and now?", "clientNonce": "n-2"})).await;
+    common::eventually("the message is answered", WITHIN, async || {
+        shown(&host, &bot).await.len() > 2 && idle(&host, &bot).await
+    })
+    .await;
+    let said: Vec<String> = (1..=8).map(|word| format!("word {word} ")).collect();
+    assert_eq!(shown(&host, &bot).await, ["Started.", &said.concat(), "Started."]);
+}
+
+/// `DeepSeek` Harness thinks for as long as it takes before its next round says a word: it works by then already, and
+/// Stop reaches it there.
+#[tokio::test]
+async fn an_agent_that_goes_on_with_a_goal_works_before_it_says_a_word() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Goal", "own_turn_agent.py", "dsh").await;
+    let turns = async || {
+        common::bot(&host.snapshot().await, &bot)["status"] == "working" && shown(&host, &bot).await == ["Started."]
+    };
+    host.call("send", json!({"botId": bot, "text": "go on until it is done", "clientNonce": "n-1"})).await;
+    common::eventually("it works on after its reply", WITHIN, turns).await;
+    let cancels = || host.log(&bot, "calls.jsonl").iter().filter(|call| call["cancel"] == "s1").count();
+    assert_eq!(cancels(), 0);
+    host.call("stop", json!({"botId": bot})).await;
+    common::eventually("the turn ended", WITHIN, async || idle(&host, &bot).await).await;
+    assert_eq!(cancels(), 1, "the agent was told to stop");
+    assert!(host.log(&bot, "calls.jsonl").iter().any(|call| call["close"] == "s1"), "a cancel can miss a round");
+}
+
+#[tokio::test]
+async fn stopping_between_deepseek_rounds_leaves_the_goal_stopped_and_the_chat_reusable() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Goal", "own_turn_agent.py", "dsh").await;
+    host.call("send", json!({"botId": bot, "text": "go", "clientNonce": "n-1"})).await;
+    wake(&host, &bot, "goal");
+    common::eventually("it goes on by itself", WITHIN, async || begun(&host, &bot) > 3).await;
+    host.call("stop", json!({"botId": bot})).await;
+    common::eventually("the turn ended", WITHIN, async || idle(&host, &bot).await).await;
+    let stopped = begun(&host, &bot);
+    assert!(host.log(&bot, "calls.jsonl").iter().any(|call| call["close"] == "s1"), "a cancel can miss a round");
+    idle_after_prompt(&host, &bot, "still there?").await;
+    assert!(host.log(&bot, "calls.jsonl").iter().any(|call| call["resume"] == "s1"), "the same session reopens");
+    assert_eq!(begun(&host, &bot), stopped, "no new rounds after Stop");
+}
+
+/// Answers what the bot's agent asks for in its own turn, on its card.
+async fn answer_its_card(host: &Host, bot: &str, option: &str) {
+    let mut card = None;
+    common::eventually("its card waits", WITHIN, async || {
+        let entries = entries(host, bot).await;
+        card = entries.into_iter().find(|e| e["kind"] == "permission" && e["data"]["status"] == "pending");
+        card.is_some()
+    })
+    .await;
+    let card = card.expect("a card");
+    host.call("respondPermission", json!({"entryId": card["id"], "optionId": option})).await;
+}
+
+async fn allow_on_its_card(host: &Host, bot: &str) {
+    answer_its_card(host, bot, "yes").await;
+    common::eventually("it heard the answer", WITHIN, async || {
+        shown(host, bot).await.last().is_some_and(|said| said.ends_with("Answered: yes"))
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn what_an_own_turn_asks_for_waits_on_a_card() {
+    for (tells, asks) in TELLS.map(|tells| (tells, "ask")).into_iter().chain([("kilo", "ask first")]) {
+        let host = Host::start().await;
+        let bot = host.fixture_bot("Asks", "own_turn_agent.py", tells).await;
+        idle_after_prompt(&host, &bot, "go").await;
+        wake(&host, &bot, asks);
+        allow_on_its_card(&host, &bot).await;
+    }
+}
+
+/// Kilo gives its goal up then, and says nothing of it.
+#[tokio::test]
+async fn a_refused_card_of_a_turn_the_agent_doesnt_tell_of_ends_it() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Asks", "own_turn_agent.py", "kilo").await;
+    idle_after_prompt(&host, &bot, "go").await;
+    wake(&host, &bot, "ask first");
+    answer_its_card(&host, &bot, "no").await;
+    common::eventually("the bot is idle again", WITHIN, async || idle(&host, &bot).await).await;
+}
+
+/// Its own turn begins while the host still ends the one before.
+#[tokio::test]
+async fn what_an_own_turn_asks_for_right_behind_a_reply_waits_on_a_card() {
+    for tells in ["", "qwen", "opencode"] {
+        let host = Host::start().await;
+        let bot = host.fixture_bot("Asks", "own_turn_agent.py", tells).await;
+        host.call("send", json!({"botId": bot, "text": "ask at once", "clientNonce": "n-1"})).await;
+        allow_on_its_card(&host, &bot).await;
+    }
+}
+
 /// Out of usage, the agent's own turn goes on with the bot's next agent, as a message's turn does: that one hears what
 /// was done and is asked for the outcome.
 #[tokio::test]
 async fn an_own_turn_out_of_usage_moves_the_chat_to_the_fallback() {
+    moves_to_the_fallback("limit", "about work it had left in the background").await;
+}
+
+#[tokio::test]
+async fn a_goal_out_of_usage_moves_the_chat_to_a_fallback_that_hears_of_the_goal() {
+    moves_to_the_fallback("limit goal", "towards a goal").await;
+}
+
+async fn moves_to_the_fallback(said: &str, why: &str) {
     let host = Host::start().await;
     let bot = host.fixture_bot("Claude", "own_turn_agent.py", "").await;
     let fallbacks = json!([{"backend": "codex", "command": common::fixture_command("relay_agent.py", "standin")}]);
     host.call("updateBot", json!({"id": bot, "fallbacks": fallbacks})).await;
     idle_after_prompt(&host, &bot, "run it in the background").await;
 
-    wake(&host, &bot, "limit");
+    wake(&host, &bot, said);
     common::eventually("the fallback answers", WITHIN, async || shown(&host, &bot).await.len() == 2).await;
     assert_eq!(shown(&host, &bot).await, ["Started.", "standin answered"]);
     let chat = entries(&host, &bot).await;
@@ -95,7 +253,7 @@ async fn an_own_turn_out_of_usage_moves_the_chat_to_the_fallback() {
     let log = host.log(&bot, "standin.jsonl");
     let prompt = log.iter().find(|r| r["method"] == "session/prompt").expect("the fallback got a prompt");
     let text = prompt["params"]["prompt"][0]["text"].as_str().expect("text is a string");
-    for heard in ["run it in the background", "report.txt", "began a turn by itself"] {
+    for heard in ["run it in the background", "report.txt", why] {
         assert!(text.contains(heard), "{heard:?} isn't in {text}");
     }
 }

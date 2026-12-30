@@ -845,6 +845,7 @@ pub fn run_detail(hub: &Hub, run_id: &str) -> Result<Value> {
         serde_json::from_str(&run.graph).unwrap_or(Graph { nodes: vec![], edges: vec![], strokes: vec![] });
     let mut rows: Vec<_> = steps.iter().map(|s| step_json(s, &graph)).collect();
     retry_actions(&hub.store, &run, &mut rows)?;
+    let worktrees = super::isolation::list(&hub.store, run_id, &mut rows)?;
     Ok(json!({
         "run": {
             "id": run.id,
@@ -852,7 +853,7 @@ pub fn run_detail(hub: &Hub, run_id: &str) -> Result<Value> {
             "number": run.number,
             "source": run.source,
             "status": run.status,
-            "worktrees": super::isolation::list(&hub.store,run_id)?,
+            "worktrees": worktrees,
             "exec": run.exec, "budget": super::budget::detail(&hub.store, run_id)?,
             "output": run.output,
             "startedAt": run.started,

@@ -43,6 +43,11 @@ public struct BrowserState: Codable, Sendable, Equatable {
         }
     }
 
+    public struct Preferences: Codable, Sendable, Equatable {
+        public var idleMinutes: Int
+        public var mutedBots: [String]
+    }
+    public var preferences: Preferences?
     public var supported: Bool
     public var setup: Setup
     /// The conversations that have the browser of their bot open.

@@ -37,6 +37,16 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "The browser couldn't be downloaded.*"
     timeout: 10000
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "Sign-in reminders.*"
+      LAST: "Keep idle tabs for 30 minutes.*"
+- assertVisible: "Sign-in reminders.*"
+- takeScreenshot: ${maestro.platform}-browser-preferences
+- scrollUntilVisible:
+    element: "Try again"
+    direction: UP
 - takeScreenshot: ${maestro.platform}-browser-switch-failed
 - tapOn: "Try again"
 - assertVisible: "The browser couldn't be downloaded.*"

@@ -89,7 +89,7 @@ impl App {
                 return Some(Overlay::Computer(page));
             }
             KeyCode::Char(' ' | 'u') if line == Line::Own => self.switch_own(&page.bot),
-            KeyCode::Char(c @ ('b' | 't' | 'd' | 'c')) if line == Line::Own => {
+            KeyCode::Char(c @ ('b' | 't' | 'd' | 'c' | 'i' | 'r')) if line == Line::Own => {
                 if let Some(confirm) = self.browser_key(&page.bot, c) {
                     self.overlays.push(Overlay::Computer(page));
                     self.overlays.push(Overlay::Confirm(confirm));
@@ -124,6 +124,15 @@ impl App {
         match key {
             'b' if on || browser::supported(&self.browser) => {
                 self.call("updateBot", json!({"id": id, "browser": !on}), After::Nothing);
+            }
+            'i' | 'r' if on && self.browser["preferences"].is_object() => {
+                let prefs = &self.browser["preferences"];
+                let body = if key == 'i' {
+                    json!({"idleMinutes": if prefs["idleMinutes"] == 30 { 10 } else { 30 }})
+                } else {
+                    json!({"botId": id, "reminders": !browser::reminds(prefs, id)})
+                };
+                self.call("browserPreferences", body, After::Nothing);
             }
             't' if on && browser::failed(&self.browser) => self.call("browserInstall", json!({}), After::Nothing),
             'c' if browser::open(&self.browser, id).is_some() => {

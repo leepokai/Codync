@@ -27,6 +27,15 @@ test('the Browser page lists the connected computer before any browser opens', a
     await expect.poll(() => header.boundingBox()).toEqual(bounds)
     const manager = page.locator('.browser-manager')
     await expect(manager.getByText('No open browsers')).toBeVisible()
+    const { setup } = (await api<{ browser: BrowserState }>(page, 'hello', {})).browser
+    const status = manager.getByRole('status').first()
+    if (setup.state === 'failed') {
+      await expect(status).toContainText("The browser couldn't be downloaded.")
+      await manager.getByRole('button', { name: 'Try again' }).click()
+      await expect(status).toContainText("The browser couldn't be downloaded.")
+    } else {
+      await expect(status).toHaveText(setup.state === 'ready' ? 'Ready' : 'Not installed')
+    }
     await expect(manager.locator('.browser-view')).toHaveCount(0)
     await page.mouse.move(1, 1)
     await page.screenshot({ path: '../../host/target/header-browser.png' })

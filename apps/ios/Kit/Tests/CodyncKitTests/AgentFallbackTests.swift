@@ -394,6 +394,19 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
     #expect(AgentRest(agent: "claude", until: 0, reason: "signedOut").shortLine == "Signed out")
 }
 
+@Test func aModelOfAnotherAgentRestsByItsId() throws {
+    let soon = Int64(Date.now.addingTimeInterval(3600).timeIntervalSince1970 * 1000)
+    let b = try bot("""
+    {"id":"b","backend":"opencode","resting":[{"agent":"opencode","until":\(soon),"reason":"usageLimit","model":"gateway/glm"},
+    {"agent":"kimi","until":\(soon),"reason":"usageLimit","model":"default"}]}
+    """)
+    let openCode = AgentLogin(backend: "opencode")
+    #expect(b.resting.rest(of: openCode, model: "gateway/glm") != nil)
+    #expect(b.resting.rest(of: openCode, model: "gateway/glm-5") == nil, "another model whose id starts the same")
+    #expect(b.resting.rest(of: openCode, model: nil) == nil)
+    #expect(b.resting.rest(of: AgentLogin(backend: "kimi"), model: nil) != nil, "the agent's default model")
+}
+
 @Test func resendAndModelFallbackNoticesDecodeLeniently() throws {
     func entry(_ data: String) throws -> Entry {
         try JSONDecoder().decode(Entry.self, from: Data(#"{"id":"e","seq":1,"botId":"b","rev":1,"kind":"notice","turn":1,"createdAt":0,"updatedAt":0,"data":\#(data)}"#.utf8))

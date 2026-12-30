@@ -403,7 +403,7 @@ export interface Resting {
   loginProfile?: string | null
   until: number
   reason: FallbackReason
-  /** A model family ("fable", "opus") that rests on that login alone (a model's own limit); absent when the whole login rests. */
+  /** The one model that rests on that login: Claude Code's family ("fable", "opus"), else the model's id (`default`: the agent's own); absent when the whole login rests. */
   model?: string
 }
 

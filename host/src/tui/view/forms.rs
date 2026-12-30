@@ -391,16 +391,19 @@ fn details(app: &App, f: &Form, field: Field, vw: u16) -> Vec<(String, Style)> {
 fn said(app: &App, f: &Form, field: Field) -> Option<Said> {
     let bot = app.bots.get(&f.bot_id);
     let sandbox = bot.and_then(|b| b.sandbox.as_ref());
-    let resting = |agent: &str, login: Option<&str>| bot.and_then(|b| super::fallbacks::rest_note(b, agent, login));
+    let resting = |agent: &str, login: Option<&str>, model: Option<&str>| {
+        bot.and_then(|b| super::fallbacks::rest_note(b, agent, login, model))
+    };
     let newer = || update_host(app);
     Some(match field {
         Field::Agent => {
-            Said::choice(&app.agent_name(&f.backend)).warned(resting(&f.backend, f.login_profile.as_deref()))
+            let model = Some(f.model.text.trim());
+            Said::choice(&app.agent_name(&f.backend)).warned(resting(&f.backend, f.login_profile.as_deref(), model))
         }
         Field::ThreadAgent => {
             let agent = f.thread_agent.as_ref()?;
-            Said::choice(&super::fallbacks::step_label(app, agent))
-                .warned(resting(&agent.backend, agent.login_profile.as_deref()))
+            let note = resting(&agent.backend, agent.login_profile.as_deref(), agent.model.as_deref());
+            Said::choice(&super::fallbacks::step_label(app, agent)).warned(note)
         }
         Field::LoginProfile => {
             let own = app

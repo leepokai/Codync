@@ -331,6 +331,15 @@ class FallbacksTest {
         assertNull(bot.restOf(Login("claude", "w"), "claude-opus-4-5"))
     }
 
+    @Test fun `a model of another agent rests by its id`() {
+        val later = System.currentTimeMillis() + 60_000
+        val bot = Bot("b", resting = listOf(Resting("opencode", later, "usageLimit", model = "gateway/glm"), Resting("kimi", later, "usageLimit", model = "default")))
+        assertNotNull(bot.restOf(Login("opencode"), "gateway/glm"))
+        assertNull("another model whose id starts the same", bot.restOf(Login("opencode"), "gateway/glm-5"))
+        assertNull(bot.restOf(Login("opencode"), null as String?))
+        assertNotNull("the agent's default model", bot.restOf(Login("kimi"), null as String?))
+    }
+
     @Test fun `a default login that isn't there is left out, unless it's in use, and an agent without a login with it`() {
         val claude = AgentBackend("claude", "Claude", signedIn = false,
             loginProfiles = listOf(LoginProfile("w", "Work", signedIn = true), LoginProfile("x", signedIn = false)))

@@ -287,6 +287,19 @@ test('the status row says in short why the head rests, with its model when the s
   assert.equal(fallbackShort({ ...models, head: { backend: 'claude', model: 'default' } }, now, 'Standard').model, 'Standard')
 })
 
+test("a step rests while its own model does, and goes on while another model of its login rests", () => {
+  const second = { backend: 'opencode', loginProfile: 'a1' }
+  const rest = (agent: string, model: string, loginProfile?: string) => ({ agent, model, loginProfile, until: at3, reason: 'usageLimit' })
+  const bot = normalizeBot({ id: 'b', resting: [rest('opencode', 'gateway/glm', 'a1'), rest('kimi', 'default'), rest('claude', 'opus')] })
+  assert.equal(restOf(bot, { ...second, model: 'gateway/glm' }, now)?.until, at3)
+  assert.equal(restOf(bot, { ...second, model: 'gateway/glm' }, at3 + 1), null, 'over')
+  assert.equal(restOf(bot, { ...second, model: 'gateway/glm-5' }, now), null, 'another model whose id starts the same')
+  assert.equal(restOf(bot, { backend: 'opencode', model: 'gateway/glm' }, now), null, "another login's")
+  assert.equal(restOf(bot, { backend: 'kimi' }, now)?.until, at3, "the agent's default model")
+  assert.equal(restOf(bot, { backend: 'claude', model: 'claude-opus-5-6' }, now)?.until, at3, "Claude Code's go by family")
+  assert.equal(restOf(bot, { backend: 'claude', model: 'sonnet' }, now), null)
+})
+
 test("a model's own rest leaves its login free, and the seat says when that model resets", () => {
   const login = { backend: 'claude' }
   const fable = { agent: 'claude', until: at3, reason: 'usageLimit', model: 'fable' }

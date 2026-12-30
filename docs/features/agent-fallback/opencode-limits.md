@@ -24,7 +24,9 @@ Any other name (a request too long, a filtered answer) doesn't move the bot on: 
 
 - **What rests.** A limit, an empty account or an outage of another provider rests the model it was on, on that login
   (`provider_auth::on_a_providers_account`): the login's other models go on, and so do the bots on them. Zen and Go
-  models (`opencode/…`, `opencode-go/…`) run on OpenCode's own account, so their limit rests the login.
+  models (`opencode/…`, `opencode-go/…`) run on OpenCode's own account, so their limit rests the login. A fallback's row
+  on every client says until when its own model rests, matched by the model's id (`rest::model_key`): `gateway/glm` at
+  its limit says nothing of `gateway/glm-5`.
 - **Many logins.** Each login in the list is tried once per turn, in order, and rests by itself, however many there are.
 - **How long.** The times of the [table of reasons](../agent-fallback.md#when-the-bot-moves-on-fallbackreason): OpenCode
   has no usage reading per provider, so a used-up quota rests an hour at a time. `retryAfterMs` isn't read: OpenCode

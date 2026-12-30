@@ -82,10 +82,4 @@ impl Actor {
         self.notice_data(data);
         crate::analytics::model_fell_back(&self.hub, backend, &from_key, &rest::model_key(backend, to));
     }
-
-    /// The user asked for the bot's own agent again: its own model's rest is over too.
-    pub(in crate::agent::bot) fn clear_own_model(&self) {
-        let model = rest::model_key(&self.base.backend, self.base.model.as_deref());
-        rest::clear_model(&self.hub.store, &fallback::login(&self.base, 0), &model);
-    }
 }

@@ -61,9 +61,16 @@ val Bot.chatPick: ThreadPick get() = agentStep?.let { ThreadPick(it.login, Threa
 /** [login]'s rest, unless it's over: the whole login's, not one of its models'. */
 fun Bot.restOf(login: Login, now: Long = System.currentTimeMillis()): Resting? = resting.firstOrNull { it.login == login && it.model == null && it.until > now }
 
-/** The rest of [model]'s family on [login], unless it's over ("opus" for `claude-opus-4-5`); null when that model runs. */
-fun Bot.restOf(login: Login, model: String?, now: Long = System.currentTimeMillis()): Resting? = resting.firstOrNull { rest ->
-    !rest.model.isNullOrEmpty() && rest.login == login && model.orEmpty().contains(rest.model, ignoreCase = true) && rest.until > now
+/** The rest of [model] on [login], unless it's over; null when that model runs. */
+fun Bot.restOf(login: Login, model: String?, now: Long = System.currentTimeMillis()): Resting? =
+    resting.firstOrNull { it.login == login && it.rests(model) && it.until > now }
+
+/** Whether it's the rest of model [runs] alone, as the host names it (`rest::model_key`): Claude Code's by family ("opus"
+ *  for `claude-opus-4-5`, and for its default), any other agent's by its id, `default` without one. */
+private fun Resting.rests(runs: String?): Boolean = when {
+    model.isNullOrEmpty() -> false
+    agent == "claude" -> (chainModel(runs) ?: "opus").contains(model, ignoreCase = true)
+    else -> model == (chainModel(runs) ?: "default")
 }
 
 /** What a login row of a model menu says of [login]'s rest ([Resting.seatLine]): the whole login's, else one of its models'. */
@@ -103,8 +110,13 @@ fun fallbackShort(on: Login, head: Login, headModel: String?, rest: HeadRest?, b
     }
 }
 
-/** A model family as a sentence names it: "fable" → "Fable". */
-fun modelFamilyName(family: String): String = family.replaceFirstChar { it.uppercase() }
+/** The model resting alone, as a sentence names it: Claude Code's by its family ("fable" → "Fable"), any other agent's by
+ *  its id, as its provider writes it, and the agent's own as [default]; null when the whole login rests. */
+fun Resting.modelName(default: String): String? = when {
+    model == "default" -> default
+    agent == "claude" -> model?.replaceFirstChar { it.uppercase() }
+    else -> model
+}
 
 /**
  * A sentence before it's translated: the phrase, and the names to put in once it's read in the app's language.
@@ -187,8 +199,8 @@ val Bot.runningAgent: String get() = agentStep?.agent ?: backend
 fun List<Bot>.mixesAgents(): Boolean = filter { it.kind != "group" }.mapTo(HashSet()) { it.runningAgent }.size > 1
 
 /**
- * A login of a bot's chain that rests until `until` (ms): `usageLimit`, `rateLimited`, `signedOut`… With [model] (a model
- * family: "fable", "opus"), only that model of the login rests, on its own limit; the login runs its next model meanwhile.
+ * A login of a bot's chain that rests until `until` (ms): `usageLimit`, `rateLimited`, `signedOut`… With [model]
+ * (Claude Code's family, "opus", else the model's id), only that model of the login rests; the login's others go on.
  */
 @Serializable
 data class Resting(val agent: String = "", val until: Long = 0, val reason: String = "", val loginProfile: String? = null,

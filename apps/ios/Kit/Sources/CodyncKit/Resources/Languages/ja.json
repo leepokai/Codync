@@ -1,4 +1,7 @@
 {
+  "Sign-in reminders": "ログインのリマインダー",
+  "Keep idle tabs for 30 minutes": "未使用のタブを30分間保持",
+  "Applies to all bots on this computer. When off, idle tabs close after 10 minutes.": "このコンピュータのすべてのボットに適用されます。オフにすると未使用のタブは10分後に閉じます。",
   "Share address": "アドレスを共有",
   "Only this address is shared. Links can grant access. Localhost opens on the chosen computer.": "このアドレスだけを共有します。リンクからアクセス権が付与される場合があります。localhost は選択したコンピュータで開きます。",
   "Opened in a new tab": "新しいタブで開きました",

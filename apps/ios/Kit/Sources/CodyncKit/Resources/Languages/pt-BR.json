@@ -1,4 +1,7 @@
 {
+  "Sign-in reminders": "Lembretes de login",
+  "Keep idle tabs for 30 minutes": "Manter abas inativas por 30 minutos",
+  "Applies to all bots on this computer. When off, idle tabs close after 10 minutes.": "Vale para todos os bots neste computador. Se desativado, as abas inativas fecham após 10 minutos.",
   "Share address": "Compartilhar endereço",
   "Only this address is shared. Links can grant access. Localhost opens on the chosen computer.": "Só este endereço é compartilhado. Links podem conceder acesso. Localhost abre no computador escolhido.",
   "Opened in a new tab": "Aberto em nova guia",

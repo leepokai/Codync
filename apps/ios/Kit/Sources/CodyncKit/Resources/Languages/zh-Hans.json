@@ -1,4 +1,7 @@
 {
+  "Sign-in reminders": "登录提醒",
+  "Keep idle tabs for 30 minutes": "保留闲置标签页 30 分钟",
+  "Applies to all bots on this computer. When off, idle tabs close after 10 minutes.": "适用于这台电脑上的所有机器人。关闭后，闲置标签页会在 10 分钟后关闭。",
   "Share address": "分享网址",
   "Only this address is shared. Links can grant access. Localhost opens on the chosen computer.": "仅分享此网址。链接可能授予访问权限。localhost 会在所选电脑上打开。",
   "Opened in a new tab": "已在新标签页中打开",

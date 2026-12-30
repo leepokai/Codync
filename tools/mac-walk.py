@@ -97,6 +97,8 @@ def steps(pr, own):
     """What to run on this Mac for these files, as tools/after-code-change/plan.mjs picks it for a change of them alone."""
     e2e = json.loads(run("node", str(TOOLS / "after-code-change/plan.mjs"), "--dir", str(host_tests.ROOT), "--only", ",".join(own)))["e2e"]
     out = []
+    if any(p.endswith(".swift") for p in own):
+        out.append("The Swift tests of what it changes, which nobody could run while writing it: docs/guides/development.md#component-checks")
     if e2e["maestro"]:
         out.append(f"The iPhone app: {LONG} 5400 -- 'node tools/maestro-run.mjs --minutes 30 --tags {','.join(e2e['maestro'])}'")
     if any(p.startswith("apps/ios") for p in own):

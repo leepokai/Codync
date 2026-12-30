@@ -143,6 +143,7 @@ with tempfile.TemporaryDirectory() as tmp:
     sh("reset", "-q", "--hard", walked)
     out, refused = told()
     assert refused is None and "--tags chat" in out and "ui-screenshots/run.mjs ios" in out and "tools/host-tests.py" in out and "npm run e2e" not in out, out
+    assert "The Swift tests of what it changes" in out
     assert "maintainer" not in out
     # Someone else's code runs on a Mac once the maintainer said so: both computers are told, the Mac in its message too.
     outside = True
@@ -166,5 +167,9 @@ with tempfile.TemporaryDirectory() as tmp:
     # Nothing of a Mac's: nothing to do, on any computer.
     walked = base
     assert "nothing to walk" in told()[0]
+    # The host's code alone picks neither the iPhone nor its tests.
+    own, plan = [HOST], {"maestro": [], "wholeSuite": False, "specs": []}
+    alone = mw.steps(7, own)
+    assert "tools/host-tests.py" in alone and "Swift" not in alone and "ui-screenshots" not in alone, alone
     os.chdir(pathlib.Path(__file__).parent)
 print("ok")

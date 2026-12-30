@@ -6,10 +6,11 @@ use super::limits::{MAX_RUN_PAGE, MAX_STEPS, MAX_TEXT};
 use super::model::{Branch, Graph, Node, NodeKind, OutputTarget, RunSource, RunStatus, StepStatus, field_str, new_id};
 use super::store;
 use super::walk::{self, Action, Recorded};
+use crate::LockExt;
 use crate::hub::Hub;
 use crate::remote::push::{AlertKind, Words, WorkflowLink};
 use crate::store::{EntryKind, Lane, Store, now_ms, run_session_key};
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -44,13 +45,24 @@ enum Begun {
     Script(String),
 }
 
-pub fn start(
+#[derive(Clone, Copy)]
+pub(super) enum Input<'a> {
+    Text(&'a str),
+    Args(&'a Value),
+    Chat(&'a Value),
+}
+
+fn allows_overlap(source: RunSource, definition: Option<&str>) -> bool {
+    source == RunSource::Manual && definition == Some("script")
+}
+
+pub(super) fn start(
     hub: &Hub,
     id: &str,
     request: &str,
     from: Option<&str>,
     source: RunSource,
-    payload: &str,
+    input: Input<'_>,
     scheduled_for: Option<i64>,
 ) -> Result<Value> {
     let key = match source {
@@ -75,13 +87,46 @@ pub fn start(
         if !enabled && source != RunSource::Manual {
             bail!("This workflow is paused");
         }
-        if open_run(&hub.store, id)?.is_some() {
+        if !allows_overlap(source, summary["source"].as_str()) && open_run(&hub.store, id)?.is_some() {
             bail!("A run is already in progress");
         }
+        let (home, input) = match input {
+            Input::Chat(card) => {
+                if card["revision"] != summary["revision"] || card["file"] != super::worker::file(&hub.store, id)? {
+                    bail!("workflow changed after the request, ask to run it again");
+                }
+                let home = card["home"].as_str().context("missing workflow chat")?;
+                if hub.store.bot(home)?.is_none_or(|row| row.deleted) {
+                    bail!("the chat was deleted");
+                }
+                let data =
+                    card.get("args").map_or_else(|| Input::Text(card["input"].as_str().unwrap_or("")), Input::Args);
+                (Some(home), data)
+            }
+            other => (None, other),
+        };
+        let encoded;
+        let payload = match input {
+            Input::Chat(_) => unreachable!("chat input decoded above"),
+            Input::Text(text) => text,
+            Input::Args(value) => {
+                encoded = serde_json::to_string(value)?;
+                if encoded.chars().count() > super::limits::MAX_INPUT {
+                    bail!("A step's text is too long");
+                }
+                &encoded
+            }
+        };
         let snapshot = graph.clone();
-        let new = NewRun { workflow: id, from, source, payload, scheduled_for, key: &key };
+        let new = NewRun { workflow: id, from, source, payload, scheduled_for, home, key: &key };
         if summary["source"].as_str() == Some("script") {
-            Begun::Script(super::script_run::start_script(hub, &new, &summary, &snapshot)?)
+            Begun::Script(super::script_run::start_script(
+                hub,
+                &new,
+                &summary,
+                &snapshot,
+                matches!(input, Input::Args(_)),
+            )?)
         } else {
             Begun::Graph(start_graph(hub, &new, &summary, &snapshot)?)
         }
@@ -105,11 +150,14 @@ pub(super) struct NewRun<'a> {
     pub payload: &'a str,
     pub scheduled_for: Option<i64>,
     pub key: &'a str,
+    pub home: Option<&'a str>,
 }
 
 fn start_graph(hub: &Hub, new: &NewRun<'_>, summary: &Value, snapshot: &Graph) -> Result<Value> {
-    let NewRun { workflow: id, from, source, payload, scheduled_for, key } = *new;
+    let NewRun { workflow: id, from, source, payload, scheduled_for, key, home } = *new;
     let scope = scope_of(snapshot, from)?;
+    let mut frozen = serde_json::to_value(snapshot)?;
+    frozen["returnNodes"] = json!(super::script::returned_agents(summary["script"].as_str().unwrap_or(""), snapshot));
     check_ready(snapshot, &scope)?;
     let run_id = new_id();
     let now = now_ms();
@@ -129,11 +177,12 @@ fn start_graph(hub: &Hub, new: &NewRun<'_>, summary: &Value, snapshot: &Graph) -
                 scheduled_for,
                 key,
                 summary["revision"].as_i64().unwrap_or(0),
-                serde_json::to_string(snapshot)?,
+                serde_json::to_string(&frozen)?,
                 payload,
                 now,
             ],
         )?;
+        super::results::remember(tx, &run_id, home, summary)?;
         if from.is_some_and(|node| snapshot.nodes.iter().any(|n| n.id == node && n.kind != NodeKind::Trigger)) {
             reuse(tx, id, &run_id, snapshot, &scope, now)?;
         }
@@ -551,11 +600,24 @@ fn settle_run(hub: &Hub, run: &RunRow, steps: &[StepRow], effects: &mut Effects)
     }
     let steps = load_steps(&hub.store, &run.id)?;
     let (status, error) = outcome(stopping, &steps);
+    let frozen: Value = serde_json::from_str(&run.graph)?;
+    let output = frozen["returnNodes"].as_array().and_then(|ids| {
+        steps
+            .iter()
+            .filter(|step| {
+                status == RunStatus::Done
+                    && step.kind == "agent"
+                    && step.status == StepStatus::Done
+                    && ids.iter().any(|id| id == &step.node_id)
+            })
+            .max_by_key(|step| step.attempt)
+            .and_then(|step| step.output.as_deref())
+    });
     let now = now_ms();
     hub.store.with_immediate(|tx| {
         tx.execute(
-            "UPDATE workflow_runs SET status = ?2, error = ?3, ended_at = ?4, updated_at = ?4 WHERE id = ?1",
-            params![run.id, status.as_str(), error, now],
+            "UPDATE workflow_runs SET status = ?2, error = ?3, ended_at = ?4, updated_at = ?4, output = ?5 WHERE id = ?1",
+            params![run.id, status.as_str(), error, now, output],
         )?;
         Ok(())
     })?;
@@ -979,21 +1041,23 @@ pub fn dispatch_pushes(hub: &Hub, effects: &Effects) {
 }
 
 pub fn dispatch_agents(hub: &Hub, effects: &Effects) {
-    for (bot, step) in &effects.agents {
-        if let Err(error) = hub.send_cmd(bot, crate::agent::bot::Cmd::WorkflowStep { step_id: step.clone() }) {
-            tracing::warn!(bot, step, error = format!("{error:#}"), "couldn't start a workflow step");
-            let _ = fail_step(hub, step, "Choose a bot for this step");
-        }
+    if let Err(error) = super::slots::enqueue(hub, &effects.agents) {
+        tracing::warn!(error = format!("{error:#}"), "couldn't queue workflow steps");
     }
 }
 
 pub fn fail_step(hub: &Hub, step: &str, error: &str) -> Result<()> {
+    super::slots::release(hub, step);
     let now = now_ms();
     let run: Option<String> = hub.store.with_immediate(|tx| {
         tx.execute("UPDATE workflow_steps SET status = 'failed', error = ?2, ended_at = ?3, updated_at = ?3 WHERE id = ?1 AND status = 'running'", params![step, error, now])?;
         Ok(tx.query_row("SELECT run_id FROM workflow_steps WHERE id = ?1", [step], |r| r.get::<_, Option<String>>(0))?)
     })?;
     if let Some(run) = run {
+        if super::script_run::is_script_run(&hub.store, &run) {
+            hub.workflows.dispatch_failures.locked().insert(run);
+            return Ok(());
+        }
         let effects = advance(hub, &run)?;
         dispatch_agents(hub, &effects);
         dispatch_pushes(hub, &effects);
@@ -1185,6 +1249,7 @@ pub fn stop_one(hub: &Hub, step_id: &str) -> Result<()> {
         }
         return Ok(());
     }
+    super::slots::release(hub, step_id);
     if row.kind == "agent"
         && row.status == StepStatus::Running
         && let Some(bot) = &row.bot
@@ -1215,11 +1280,6 @@ pub fn retry_one(hub: &Hub, step_id: &str) -> Result<Value> {
     };
     let gate = hub.workflows.enter();
     runnable(&hub.store, &row.workflow)?;
-    if let Some(open) = open_run(&hub.store, &row.workflow)?
-        && open != run_id
-    {
-        bail!("A run is already in progress");
-    }
     if node_busy(&hub.store, &run_id, &row.node)? {
         bail!("This step is still running");
     }
@@ -1227,6 +1287,11 @@ pub fn retry_one(hub: &Hub, step_id: &str) -> Result<Value> {
         drop(gate);
         hub.workflows.children.forget(&run_id);
         return retry_script(hub, &row, &run_id, step_id);
+    }
+    if let Some(open) = open_run(&hub.store, &row.workflow)?
+        && open != run_id
+    {
+        bail!("A run is already in progress");
     }
     let now = now_ms();
     hub.store.with_immediate(|tx| {
@@ -1284,6 +1349,16 @@ fn retry_script(hub: &Hub, row: &StepMeta, run_id: &str, step_id: &str) -> Resul
         let snapshot: String =
             tx.query_row("SELECT script_text FROM workflow_runs WHERE id=?1", [run_id], |r| r.get(0))?;
         super::script::draws(&snapshot)?;
+        // An optional failure resolved to null. Later calls may have consumed it.
+        if row.status == StepStatus::Failed
+            && tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM workflow_optional_calls WHERE step_id=?1)",
+                [step_id],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            bail!("Start a new run to retry an optional step");
+        }
         tx.execute(
             "UPDATE workflow_runs SET status = 'running', error = NULL, ended_at = NULL, updated_at = ?2 WHERE id = ?1",
             params![run_id, now],
@@ -1462,6 +1537,16 @@ mod tests {
     use crate::analytics::tests::queued;
     use crate::workflows::script::tests::{body, canvas};
 
+    #[test]
+    fn only_an_explicit_script_run_can_overlap_an_open_run() {
+        assert!(allows_overlap(RunSource::Manual, Some("script")));
+        assert!(!allows_overlap(RunSource::Manual, Some("graph")));
+        for source in [RunSource::Schedule, RunSource::Webhook] {
+            assert!(!allows_overlap(source, Some("script")));
+            assert!(!allows_overlap(source, Some("graph")));
+        }
+    }
+
     /// A daily schedule `s` and a webhook `w`.
     fn triggers() -> [Node; 2] {
         let cron = json!({"type": "cron", "expression": "0 9 * * *", "timeZone": "UTC"});
@@ -1500,7 +1585,7 @@ mod tests {
     /// What a run started by one of `triggers` had for steps, each with what it was given.
     fn run_from(hub: &Hub, workflow: &str, trigger: &str) -> Vec<String> {
         let (source, due) = if trigger == "s" { (RunSource::Schedule, Some(1)) } else { (RunSource::Webhook, None) };
-        let detail = start(hub, workflow, "r", Some(trigger), source, "secret", due).unwrap();
+        let detail = start(hub, workflow, "r", Some(trigger), source, Input::Text("secret"), due).unwrap();
         let steps = detail["run"]["steps"].as_array().unwrap().iter();
         let mut steps: Vec<String> = steps
             .map(|step| format!("{}: {}", step["kind"].as_str().unwrap(), step["input"].as_str().unwrap()))
@@ -1547,7 +1632,7 @@ mod tests {
     fn a_step_run_on_its_own_is_given_only_what_its_text_lines_bring() {
         queued(|hub| {
             let id = created(hub, canvas("t>a:order a>p:order t>o:order m>o"), None);
-            start(hub, &id, "r", None, RunSource::Manual, "payload", None).unwrap();
+            start(hub, &id, "r", None, RunSource::Manual, Input::Text("payload"), None).unwrap();
             for (step, given) in [("a", ""), ("p", ""), ("o", "Be brief.")] {
                 assert_eq!(run_solo(hub, &id, step, step).unwrap()["step"]["input"], given, "{step}");
             }

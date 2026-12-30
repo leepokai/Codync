@@ -2,17 +2,17 @@
 //! ([`invited`]), and what goes there when one is taken out ([`changed`], [`disbanded`]). Every call goes to the key the
 //! member was added with, and only while that computer is one of the user's own.
 
-use super::{AGENT, Op, is_gone};
+use super::{Caller, NOT_OWN, Op, ask, is_gone};
 use crate::LockExt;
 use crate::analytics::{self, GroupMember};
 use crate::hub::Hub;
-use crate::network::calls::{self, Ask};
-use crate::network::{Recipient, Slot};
+use crate::network::Recipient;
+use crate::network::calls;
 use crate::remote::own_computers;
 use crate::remote_work::requests::visible;
-use crate::store::{BotConfig, EntryKind, Invited, Lane, PeerRule, RemoteMember, Store};
+use crate::store::{BotConfig, EntryKind, Face, Invited, Lane, PeerRule, RemoteMember, Store};
 use anyhow::{Result, anyhow, ensure};
-use codync_network::{AgentKind, CallError, Caller, Peer};
+use codync_network::{AgentKind, CallError};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -44,6 +44,23 @@ pub fn settle(hub: &Hub, cfg: &mut BotConfig, before: &[RemoteMember]) -> Result
     Ok(())
 }
 
+/// The bots of the user's other computers that a group of this one can take in, by the address each joins with, for the
+/// apps' group editor. One whose computer is away can be added all the same: it is asked once it is back.
+pub async fn candidates(hub: &Hub) -> Value {
+    let computers = hub.network.directory().await.into_iter();
+    let bots = computers.filter(|peer| own_computers::is_own(hub, &peer.id.to_string())).flat_map(|peer| {
+        let bots = peer.agents.into_iter().filter(|agent| agent.kind == AgentKind::Codync);
+        bots.map(move |bot| {
+            let id = format!("{}@{}", bot.id, peer.name);
+            let Face { avatar_color, avatar_shape } = Face::of(&id);
+            json!({"id": id, "name": shown(&bot.name), "about": shown(&bot.about), "avatarColor": avatar_color,
+                "avatarShape": avatar_shape, "computer": peer.name, "online": peer.online,
+                "cloud": peer.cloud.is_some()})
+        })
+    });
+    json!({"bots": bots.collect::<Vec<_>>()})
+}
+
 /// The bot of another computer with this `address`.
 fn found(hub: &Hub, address: &str) -> Result<RemoteMember> {
     let Recipient::There(target) = hub.network.recipient(address)? else {
@@ -63,16 +80,25 @@ fn found(hub: &Hub, address: &str) -> Result<RemoteMember> {
         bot: bot.id.clone(),
         name: shown(&bot.name),
         about: shown(&bot.about),
+        face: Face::of(address),
         state: Invited::Asking,
     })
 }
-
-const NOT_OWN: &str = "Only computers in your Codync account can share a group: sign in to the same account on both.";
 
 /// Another computer's words about its bot, as this one shows them.
 fn shown(words: &str) -> String {
     const MAX_CHARS: usize = 300;
     visible(words).split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_CHARS).collect()
+}
+
+/// Whether `member`'s computer is `caller`'s.
+pub(super) fn is_of(member: &RemoteMember, caller: &Caller) -> bool {
+    member.key == caller.key && member.network == caller.network
+}
+
+/// The members of `group` that are `caller`'s bots.
+pub(super) fn of<'a>(group: &'a BotConfig, caller: &'a Caller) -> impl Iterator<Item = &'a RemoteMember> {
+    group.remote_members.iter().filter(move |member| is_of(member, caller))
 }
 
 /// Who a remote member is to this computer's access rules, for what the words it says hold here.
@@ -172,6 +198,8 @@ struct Answer {
     name: String,
     #[serde(default)]
     about: String,
+    #[serde(flatten)]
+    face: Face,
 }
 
 #[derive(Deserialize, PartialEq, Eq)]
@@ -211,6 +239,7 @@ pub async fn invited(hub: &Arc<Hub>, group: &str, member: &str) -> bool {
                 bot: answer.bot,
                 name: Some(shown(&answer.name)).filter(|name| !name.is_empty()).unwrap_or(member.name.clone()),
                 about: shown(&answer.about),
+                face: answer.face.or(member.face.clone()),
                 ..member.clone()
             };
             let joined = allowed && member.state != Invited::Allowed;
@@ -293,21 +322,7 @@ pub fn prune(hub: &Hub) {
     }
 }
 
-/// The other computer of `slot`'s network with `key`.
-fn peer(slot: &Slot, key: &str) -> Option<Peer> {
-    slot.node.directory().into_iter().find(|peer| !peer.me && peer.id.to_string() == key)
-}
-
-/// Asks `member`'s computer `op`. That computer is found by its key, whatever it is called now, and hears nothing once it
-/// isn't the user's own any more.
+/// Asks `member`'s computer `op`.
 pub async fn call(hub: &Hub, member: &RemoteMember, op: Op, args: Value) -> Result<Value, CallError> {
-    let away = || CallError::Away(member.computer.clone());
-    let slot = hub.network.slot(Some(&member.network)).map_err(|_| away())?;
-    let peer = peer(&slot, &member.key).ok_or_else(away)?;
-    if !own_computers::is_own(hub, &member.key) {
-        return Err(CallError::Refused(NOT_OWN.to_owned()));
-    }
-    let computer = format!("{}.{}", peer.name, slot.name);
-    let caller = Caller { agent: AGENT.to_owned(), session: String::new() };
-    calls::ask(hub, &computer, Ask::new(caller, calls::Op::Group(op), args)).await.map(|(answer, _)| answer)
+    ask(hub, member, op, args).await
 }

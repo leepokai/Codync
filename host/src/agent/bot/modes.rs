@@ -292,7 +292,7 @@ impl Actor {
         {
             let message = format!("Couldn't switch the agent to {}, the mode this bot works in", mode.name);
             // Refused on a fallback step: the next agent may have it.
-            if on_fallback && crate::agent::fallback::reason::of(&e).is_none() {
+            if on_fallback && !acp::takes_mode_next_turn(&e) && crate::agent::fallback::reason::of(&e).is_none() {
                 return Err(acp::Failure::error(acp::FailureKind::ModeMissing, format!("{message}: {e:#}")));
             }
             return Err(e.context(format!("{message}, so this turn didn't start")));

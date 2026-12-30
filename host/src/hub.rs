@@ -202,6 +202,10 @@ pub struct Hub {
     pub rounds: crate::chat::rounds::Rounds,
     /// How many turns other computers' groups had here lately (`chat::group::across`).
     pub group_turns: crate::chat::group::across::Turns,
+    /// What is said in the groups other computers own (`chat::group::across::reading`).
+    pub groups_elsewhere: crate::chat::group::across::reading::Groups,
+    /// What is on its way there (`chat::group::across::writing`).
+    pub group_posts: crate::chat::group::across::writing::Posts,
     /// What the prompt of a home's turn has of its records until its agent has that, by home. Held while a thread is
     /// handed the rest, before a box's lock (`chat::team::conclusion`).
     pub(crate) taken_home: Mutex<HashMap<String, Vec<String>>>,
@@ -311,6 +315,8 @@ impl Hub {
             conversations: Mutex::new(()),
             rounds: crate::chat::rounds::Rounds::default(),
             group_turns: crate::chat::group::across::Turns::default(),
+            groups_elsewhere: crate::chat::group::across::reading::Groups::default(),
+            group_posts: crate::chat::group::across::writing::Posts::default(),
             taken_home: Mutex::new(HashMap::new()),
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),
@@ -391,6 +397,7 @@ impl Hub {
         crate::agent::fallback::watch_rests(self);
         crate::market::requests::watch_age(self);
         crate::chat::group::across::members::restore(self);
+        crate::chat::group::across::reading::restore(self);
         let hub = self.clone();
         tokio::spawn(async move { crate::chat::rounds::restore(&hub).await });
         crate::chat::team::conclusion::restore(self);
@@ -747,6 +754,9 @@ impl Hub {
         };
         if added {
             self.order_on_message(&entry);
+            if entry.waits_on_user() {
+                self.cards_changed(&entry.bot_id);
+            }
         }
         Ok((entry, added))
     }
@@ -918,6 +928,28 @@ impl Hub {
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
+
+    #[tokio::test]
+    async fn inserting_a_pending_card_once_broadcasts_one_waiting_badge() {
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Ada", "/tmp")).unwrap();
+        let mut events = hub.events.subscribe();
+        for _ in 0..2 {
+            hub.add_entry_once(
+                "workflow-approval-step",
+                &Lane::main("b1"),
+                EntryKind::Permission,
+                1,
+                &json!({"status":"pending"}),
+            )
+            .unwrap();
+        }
+        let badges: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
+            .filter(|e| e["type"] == "bot")
+            .map(|e| e["bot"]["waiting"].clone())
+            .collect();
+        assert_eq!(badges, [json!(1)]);
+    }
 
     #[tokio::test]
     async fn only_a_threads_background_work_is_told_to_the_clients() {

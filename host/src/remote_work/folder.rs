@@ -93,10 +93,10 @@ async fn ask(hub: &Hub, bot: &str, computer: &str, op: Op, args: Value, limit: D
 /// Thread `cfg` starts on a task in a folder on another computer: its worktree there is made when it asked for one,
 /// and the words its first prompt gets about where it works. None for any other thread.
 pub async fn enter(hub: &Hub, cfg: &BotConfig) -> Option<String> {
-    let (task, title, mut remote) = crate::chat::work::task_remote(&hub.store, cfg)?;
+    let (task, title, name, mut remote) = crate::chat::work::task_remote(&hub.store, cfg)?;
     let mut failed = None;
     if remote.worktree && remote.made.is_none() {
-        let args = json!({"action": "add", "path": remote.path, "task": task, "title": title});
+        let args = json!({"action": "add", "path": remote.path, "task": task, "title": title, "worktreeName": name});
         match ask(hub, &cfg.id, &remote.computer, Op::Worktree, args, WORKTREE_FOR).await {
             Ok(made) => match serde_json::from_value::<Made>(made) {
                 Ok(made) => {
@@ -225,7 +225,7 @@ pub fn told_key(bot: &str, session: &str) -> String {
 /// The remote folder's instruction files and skills, when thread `cfg` works in one and session `session` hasn't
 /// heard them as they are now. Asked for briefly: an away computer leaves them for a later turn.
 pub async fn instructions_due(hub: &Hub, cfg: &BotConfig, session: &str) -> Option<Due> {
-    let (_, _, remote) = crate::chat::work::task_remote(&hub.store, cfg)?;
+    let (_, _, _, remote) = crate::chat::work::task_remote(&hub.store, cfg)?;
     let args = json!({"path": remote.cwd()});
     let answer = ask(hub, &cfg.id, &remote.computer, Op::Instructions, args, INSTRUCTIONS_FOR).await.ok()?;
     let key = told_key(&cfg.id, session);

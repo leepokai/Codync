@@ -36,6 +36,9 @@ pub struct Cards(Mutex<HashMap<String, mpsc::UnboundedSender<Pick>>>);
 /// The user's press on approval card `card` (`respondPermission`, a voice call): a side question's goes to [`answer`],
 /// one of Codync's own actions' to its row (no actor needs to hold it), any other to the actor that asked.
 pub fn press(hub: &Arc<Hub>, card: &Entry, option: Option<String>) -> Result<()> {
+    if let Some(step) = card.data["workflowApproval"].as_str() {
+        return crate::workflows::cards::press(hub, card, step, option.as_deref());
+    }
     if card.data["side"] == true {
         return answer(hub, &card.id, option.as_deref());
     }

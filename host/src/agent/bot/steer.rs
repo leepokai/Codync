@@ -85,7 +85,7 @@ impl Actor {
         let own = self.answers_user_in(lane);
         let text = text.clone();
         // A message whose level is stricter than the running turn's ceiling never joins or stops it: it waits and
-        // runs in a turn of its own once this turn ends (`docs/plans/trust-domains.md`).
+        // runs in a turn of its own once this turn ends (`docs/architecture/permissions.md#message-levels`).
         let entry_data = self.hub.store.entry(&entry_id).map(|e| e.data);
         let thread_by =
             self.cfg.is_thread().then(|| crate::chat::work::external::of_thread(&self.hub.store, &self.cfg)).flatten();

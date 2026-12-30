@@ -41,6 +41,7 @@ impl App {
             Field::SlowNearLimit => f.slow_near_limit.is_some(),
             Field::PauseNearLimit => f.pause_near_limit.is_some(),
             Field::AgentMessaging => f.agent_messaging.is_some(),
+            Field::HarnessMcp => f.harness_mcp.is_some(),
             Field::IdleCompaction => f.idle_compaction.is_some(),
             Field::Idle(_) => f.idle_choices().is_some(),
             Field::CacheWarming => f.cache_warming.is_some(),

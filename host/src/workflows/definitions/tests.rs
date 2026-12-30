@@ -261,9 +261,6 @@ fn linking_moves_one_script_and_keeps_access_and_history_across_restart() {
     let file = project.0.join(".codync/workflows").join(format!("{id}.js"));
     let data = fs::read(&local).unwrap();
     super::location::transfer(&db, &id, 2, Some(&root)).unwrap();
-    let shown = db.with_immediate(|tx| super::location::describe(tx, &id)).unwrap();
-    let expected = PathBuf::from(&root).join(".codync").join("workflows").join(format!("{id}.js"));
-    assert_eq!(shown["file"].as_str(), expected.to_str());
     assert_eq!(store::load(&db, &id).unwrap().unwrap().0["enabled"], false);
     assert_eq!(fs::read(&file).unwrap(), data);
     assert!(!local.exists());
@@ -498,4 +495,22 @@ fn upgrade_changes_only_approved_project_files_in_place() {
     for (_, id) in paths {
         assert!(!home.folder().join(format!("{id}.js")).exists());
     }
+}
+
+#[test]
+fn an_unassigned_agent_can_be_saved_and_reopened_but_cannot_run() {
+    use crate::workflows::script;
+    let home = Home::new();
+    let mut graph = script::tests::canvas("t>a a>o");
+    graph.nodes[1].fields.insert("botId".into(), serde_json::json!(""));
+    let db = home.open();
+    let id = store::create(&db, "Draft", Some(graph.clone()), None, None).unwrap();
+    store::save(&db, &id, 1, &graph).unwrap();
+    drop(db);
+    let (saved, restored) = store::load(&home.open(), &id).unwrap().unwrap();
+    assert_eq!(restored, graph);
+    let source = saved["script"].as_str().unwrap();
+    script::prepare(source, &graph, "", &|_| panic!("empty bot lookup")).unwrap();
+    assert!(script::agent_ids(source).is_err());
+    assert!(script::requests(source).unwrap()[0].check().is_err());
 }

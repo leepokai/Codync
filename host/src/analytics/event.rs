@@ -270,6 +270,7 @@ pub enum Event {
     BrowserStarted,
     BrowserClosed,
     BrowserRefused,
+    BrowserInspected,
     BrowserWatched,
     BrowserTakenOver,
     BrowserHandedBack,
@@ -377,6 +378,12 @@ pub enum Event {
     WorkflowScriptFailed,
     /// Reconstruct a script after restart or idle eviction (outcome only).
     WorkflowReplayed,
+    /// Final result of one scripted agent call, excluding schema retries.
+    WorkflowStepRan,
+    /// Computer-wide workflow agent limit: saved, invalid or failed.
+    WorkflowLimitChanged,
+    /// Local model name changes and workflow preflight outcomes.
+    WorkflowModelsChecked,
     /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
     /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
     WorkflowScriptSaveFailed,
@@ -596,6 +603,8 @@ pub enum Event {
     ThreadAgentTurn,
     /// An agent began a turn by itself that no chat shows (`agent`, `why`).
     OwnTurnUnshown,
+    /// An agent began a turn by itself right after the user stopped its last (`agent`): the Stop didn't stop it.
+    OwnTurnAfterStop,
     /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`, `hung`,
     /// `reported`, `no_report`, `ended`, `background`, `overdue`; `why`: `no_text`, `background_ended`,
     /// `background_stopped`, `detached_ended`, `question_taken_back`, `invalid`; `agent`).
@@ -895,6 +904,12 @@ pub enum Event {
     GroupRemoteMember,
     /// The turn of a bot of another computer in a group here ended (`chat::rounds::away`): `outcome`.
     GroupRemoteTurn,
+    /// A group another of the user's computers has can be read here, or not any more (`chat::group::across::reading`):
+    /// `outcome`.
+    GroupRemoteRead,
+    /// The user or a bot here wrote in a group another of the user's computers has (`chat::group::across::writing`):
+    /// `from`, `outcome`.
+    GroupRemotePost,
     /// The user turned the sandbox of a bot's commands here off or back on (`remote_work`): `sandbox`, `allBots`.
     RemoteSandboxChanged,
     /// A `remote` tool call mixed up the two computers (`remote_work::home`): `kind`.
@@ -1086,6 +1101,7 @@ impl Event {
             Self::BrowserStarted => "browser_started",
             Self::BrowserClosed => "browser_closed",
             Self::BrowserRefused => "browser_refused",
+            Self::BrowserInspected => "browser_inspected",
             Self::BrowserWatched => "browser_watched",
             Self::BrowserTakenOver => "browser_taken_over",
             Self::BrowserHandedBack => "browser_handed_back",
@@ -1131,6 +1147,9 @@ impl Event {
             Self::RoutineScheduleUnreadable => "routine_schedule_unreadable",
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowReplayed => "workflow_replayed",
+            Self::WorkflowStepRan => "workflow_step_ran",
+            Self::WorkflowModelsChecked => "workflow_models_checked",
+            Self::WorkflowLimitChanged => "workflow_limit_changed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::WorkflowFileMoved => "workflow_file_moved",
             Self::WorkflowFileCreated => "workflow_file_created",
@@ -1214,6 +1233,7 @@ impl Event {
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::OwnTurnUnshown => "own_turn_unshown",
+            Self::OwnTurnAfterStop => "own_turn_after_stop",
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::MessageRouted => "message_routed",
@@ -1365,6 +1385,8 @@ impl Event {
             Self::GroupRemoteTurnServed => "group_remote_turn_served",
             Self::GroupRemoteMember => "group_remote_member",
             Self::GroupRemoteTurn => "group_remote_turn",
+            Self::GroupRemoteRead => "group_remote_read",
+            Self::GroupRemotePost => "group_remote_post",
             Self::RemoteSandboxChanged => "remote_sandbox_changed",
             Self::RemotePathMixed => "remote_path_mixed",
             Self::RemoteCopyHeld => "remote_copy_held",

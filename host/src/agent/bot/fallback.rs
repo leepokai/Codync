@@ -41,6 +41,11 @@ const OWN_TURN_NOTE: &str = "The work run in the background ended, and the agent
 /// The same in a bot's own chat, whose agent also begins one for a message of another of the user's sessions.
 // interface-text-ok: the agent reads it
 const CHAT_OWN_TURN_NOTE: &str = "The agent before you began a turn by itself, about work it had left in the background or a message from another session, and stopped during it. Check what came of it and tell the user; your last message is the reply. If there is nothing worth telling them, return exactly (pass).";
+/// The two for a turn in which that agent went on towards a goal of its session's, which the next one has no part in.
+// interface-text-ok: the agent reads it
+const GOAL_NOTE: &str = "The agent before you went on by itself towards a goal it had been given, and stopped during it. Check what it left and finish the task; your last message is the report.";
+// interface-text-ok: the agent reads it
+const CHAT_GOAL_NOTE: &str = "The agent before you went on by itself towards a goal it had been given, and stopped during it. Check what came of it and tell the user how far it got; your last message is the reply.";
 
 /// The context window the agent on `login` last reported in `bot`'s own chat, in tokens (`note_agent_window`).
 /// Deleted with the bot's other `fallback.` records.
@@ -80,7 +85,9 @@ impl Attempt {
 
     /// Whether it is a turn the agent began by itself (`relay_own_turn`), also once a message joined it.
     fn own_turn(&self) -> bool {
-        [OWN_TURN_NOTE, CHAT_OWN_TURN_NOTE].iter().any(|note| self.text.starts_with(&own_turn_text(note)))
+        [OWN_TURN_NOTE, CHAT_OWN_TURN_NOTE, GOAL_NOTE, CHAT_GOAL_NOTE]
+            .iter()
+            .any(|note| self.text.starts_with(&own_turn_text(note)))
     }
 }
 
@@ -227,7 +234,7 @@ impl Actor {
 
     /// A turn the agent began by itself: no prompt of its own to send again, so the next agent is asked to check what
     /// was left and report instead. It stays this turn, so what holds it (`turn_carried`) holds the next agent too.
-    pub(super) fn relay_own_turn(&mut self) {
+    pub(super) fn relay_own_turn(&mut self, towards_goal: bool) {
         self.relay.tried.clear();
         self.relay.failed.clear();
         self.relay.signed_out.clear();
@@ -235,7 +242,12 @@ impl Actor {
         self.relay.held = None;
         self.relay.new_attempt();
         self.relay.line = None;
-        let note = if self.cfg.is_thread() { OWN_TURN_NOTE } else { CHAT_OWN_TURN_NOTE };
+        let note = match (self.cfg.is_thread(), towards_goal) {
+            (true, false) => OWN_TURN_NOTE,
+            (false, false) => CHAT_OWN_TURN_NOTE,
+            (true, true) => GOAL_NOTE,
+            (false, true) => CHAT_GOAL_NOTE,
+        };
         self.relay.attempt = Some(Attempt::new(self.lane.clone(), Vec::new(), own_turn_text(note)));
     }
 
@@ -885,7 +897,11 @@ impl Actor {
                 json!({"text": data["text"], "style": data["style"], "addFallback": offer}),
             );
         }
-        let notice = self.line(data);
+        let notice = if self.active_workflow.is_some() && !self.cfg.in_box() {
+            self.add_for_user(EntryKind::Notice, data).map(|entry| entry.id)
+        } else {
+            self.line(data)
+        };
         if let Some(at) = resend {
             self.wait_for_reset(at, notice);
         }

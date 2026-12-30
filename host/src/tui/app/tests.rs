@@ -459,5 +459,6 @@ async fn a_grant_requests_card_is_allowed_with_a_and_declined_with_d() {
         app.on_key(KeyEvent::from(KeyCode::Char(key)));
         assert_eq!(app.answering.get("g").map(String::as_str), Some(option), "{key}");
     }
+    assert!(card("j", "groupJoin").is_grant_request(), "nor is taking part in a group a call to allow once");
     assert!(!card("c", "devServer").is_grant_request(), "another action's card keeps y / n");
 }

@@ -181,6 +181,10 @@ pub struct Bot {
     /// A conversation's other side when it isn't a bot here: its id (its entries' author) and name.
     pub peer: Option<(String, String)>,
     pub members: Vec<String>,
+    /// Its bots of other computers.
+    pub remote_members: Vec<super::RemoteBot>,
+    /// The computer that has this group, when it isn't this one.
+    pub owned_by: Option<super::OwnedBy>,
     /// Where the running turn talks: a chat (`None` = its own).
     pub working_chat: Option<String>,
     /// Its event box: the working tasks, then the waiting in the order they will be taken, then those ended in the
@@ -201,6 +205,7 @@ pub struct Bot {
     pub pause_near_limit: Option<Brake>,
     /// The agent's own session messaging allowed (`agentMessaging`); `None` for an agent with none Codync can close.
     pub agent_messaging: Option<bool>,
+    pub harness_mcp: Option<bool>,
     /// Its limits on runaway work (`limits`): those the host has (a group's too); empty from a host before them.
     pub limits: BTreeMap<LimitKey, Limit>,
     /// Its folder is in a git repository: where `thread_worktrees` matters.
@@ -508,6 +513,8 @@ impl Bot {
                 .zip(v["conversation"]["peer"]["name"].as_str())
                 .map(|(id, name)| (id.to_owned(), name.to_owned())),
             members: strs(&v["members"]),
+            remote_members: super::RemoteBot::all(&v["remoteMembers"]),
+            owned_by: super::OwnedBy::parse(&v["ownedBy"]),
             working_chat: v["workingChat"].as_str().map(str::to_owned),
             work: WorkTask::list(&v["work"]),
             max_threads: work::Threads::parse(v.get("maxThreads")),
@@ -516,6 +523,7 @@ impl Bot {
             slow_near_limit: Brake::parse(v, "slowNearLimit"),
             pause_near_limit: Brake::parse(v, "pauseNearLimit"),
             agent_messaging: v["agentMessaging"].as_bool(),
+            harness_mcp: v["harnessMcp"].as_bool(),
             limits: parse_limits(&v["limits"]),
             git_repo: v["gitRepo"] == true,
             git_installed: v["gitInstalled"] != false,

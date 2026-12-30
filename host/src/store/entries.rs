@@ -298,6 +298,32 @@ impl Store {
         logged("entry by nonce", row.optional()).flatten()
     }
 
+    /// What was said in the group `bot_id` lately with the id `nonce`, by whomever ([`crate::chat::group::across`]).
+    pub fn with_nonce(&self, bot_id: &str, nonce: &str) -> Result<Option<Entry>> {
+        const LATELY: i64 = 2000;
+        let c = self.db.locked();
+        let row = c.query_row(
+            &format!(
+                "SELECT {ENTRY_COLS} FROM (SELECT * FROM entries WHERE bot_id = ?1 ORDER BY seq DESC LIMIT {LATELY})
+                 WHERE json_extract(data, '$.clientNonce') = ?2 LIMIT 1"
+            ),
+            params![bot_id, nonce],
+            row_entry,
+        );
+        Ok(row.optional()?)
+    }
+
+    /// The messages of the group `bot_id` that wait for the computer that has it, oldest first.
+    pub fn unsent(&self, bot_id: &str) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare_cached(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind IN ('user', 'agent')
+               AND json_extract(data, '$.status') = 'queued' AND {NOT_REMOVED}
+              ORDER BY seq"
+        ))?;
+        Ok(st.query_map([bot_id], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The user's newest message in `chat` that answers choice card `card` (`chat::decision`), not one taken back.
     pub fn answer_to(&self, chat: &str, card: &Entry) -> Option<Entry> {
         let c = self.db.locked();
@@ -337,6 +363,17 @@ impl Store {
         );
         // Unsure counts as in use: a file is never deleted on a guess.
         logged("upload in use", row.optional()).is_none_or(|found| found.is_some())
+    }
+
+    /// The user's messages in `bot_id` that name upload `upload`, without those taken back.
+    pub fn with_upload(&self, bot_id: &str, upload: &str) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare_cached(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'user' AND {NOT_REMOVED}
+             AND EXISTS(SELECT 1 FROM json_each(entries.data, '$.attachments') AS a
+                        WHERE lower(json_extract(a.value, '$.id')) = lower(?2))"
+        ))?;
+        Ok(st.query_map(params![bot_id, upload], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
     /// What a voice call carried in `bot_id`'s chat (`chat::calls`), oldest first: its messages and final replies.
@@ -417,6 +454,32 @@ impl Store {
             st.query_map(params![bot_id, before_seq, limit], row_entry)?.collect::<rusqlite::Result<_>>()?;
         rows.reverse();
         Ok(rows)
+    }
+
+    /// What changed in a chat after `rev`, oldest first, what was taken back too: the newest `limit` changes.
+    pub fn changed_in(&self, bot_id: &str, rev: i64, limit: i64) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let sql = format!(
+            "SELECT {ENTRY_COLS} FROM (SELECT * FROM entries WHERE bot_id = ?1 AND rev > ?2 ORDER BY rev DESC LIMIT ?3)
+             ORDER BY seq"
+        );
+        let mut st = c.prepare(&sql)?;
+        Ok(st.query_map(params![bot_id, rev, limit], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The entries of `bot_id`, a group of another computer, that stand after the messages `from` to `to` there
+    /// (`data.conversation.after`), oldest first. What waits to go there stands after `last`, once refused after the
+    /// message in its `data.after`.
+    pub fn standing_after(&self, bot_id: &str, from: i64, to: i64, last: i64) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND {NOT_REMOVED}
+               AND CASE WHEN json_extract(data, '$.waitsFor') IS NULL
+                     THEN COALESCE(json_extract(data, '$.conversation.after'), 0)
+                     ELSE COALESCE(json_extract(data, '$.after'), ?4) END BETWEEN ?2 AND ?3
+             ORDER BY seq"
+        ))?;
+        Ok(st.query_map(params![bot_id, from, to, last], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
     /// When `bot_id`'s chat last gained or changed an entry, however far back the changed one is. None: it has none.
@@ -673,6 +736,17 @@ impl Store {
         Ok(self.db.locked().query_row(sql, params![chat, bot, seq], |r| r.get(0))?)
     }
 
+    /// The words of the files `bot` shared in `chat` after `seq`, oldest first.
+    pub fn shared_after(&self, chat: &str, bot: &str, seq: i64) -> Result<Vec<String>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT json_extract(data, '$.text') FROM entries WHERE bot_id = ?1 AND seq > ?3 AND kind = 'agent'
+             AND json_extract(data, '$.author') = ?2 AND json_array_length(data, '$.files') > 0 AND {NOT_REMOVED}
+             ORDER BY seq"
+        ))?;
+        Ok(st.query_map(params![chat, bot, seq], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// `bot_id`'s newest finished agent reply, however many steps came after it.
     pub fn last_reply(&self, bot_id: &str) -> Option<Entry> {
         let c = self.db.locked();
@@ -742,7 +816,8 @@ impl Store {
             let c = self.db.locked();
             // Codync's own actions' cards are rows of theirs, which outlive the host (`crate::actions::restore`).
             let mut st = c.prepare(&format!(
-                "SELECT id FROM entries WHERE (({OPEN_CARD}) AND json_extract(data, '$.action') IS NULL)
+                "SELECT id FROM entries WHERE (({OPEN_CARD}) AND json_extract(data, '$.action') IS NULL
+                    AND json_extract(data, '$.workflowApproval') IS NULL)
                   OR (kind = 'notice' AND json_extract(data, '$.delegationId') IS NOT NULL
                       AND json_extract(data, '$.status') IN ('queued', 'sent'))"
             ))?;

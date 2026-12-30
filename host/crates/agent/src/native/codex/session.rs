@@ -22,6 +22,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, mpsc, oneshot};
 
+mod mid_turn;
+mod own_turn;
+
 /// A `session/cancel` this soon before its `session/prompt` was meant for it: the two cross on their way in.
 const CANCEL_CROSSING: Duration = Duration::from_secs(1);
 
@@ -55,6 +58,22 @@ enum Ended {
     Exited(String),
 }
 
+/// The prompt whose turn runs.
+struct Prompted {
+    ended: oneshot::Sender<Ended>,
+    /// Closes once the prompt has its answer, which is after Codex said what its turn left running.
+    answered: oneshot::Receiver<()>,
+}
+
+/// What the client asked to hear of beside its prompts' turns.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Tells {
+    /// The commands a turn leaves running.
+    pub commands: bool,
+    /// The turns Codex begins by itself.
+    pub own_turns: bool,
+}
+
 pub struct Session {
     /// The thread's id, which is the ACP session's.
     pub id: String,
@@ -70,7 +89,12 @@ pub struct Session {
     changed: Mutex<Changes>,
     /// The running turn's id.
     turn: Mutex<Option<String>>,
-    waiting: Mutex<Option<oneshot::Sender<Ended>>>,
+    /// The running turn, when Codex began it by itself.
+    own: Mutex<Option<own_turn::OwnTurn>>,
+    tells_own: bool,
+    waiting: Mutex<Option<Prompted>>,
+    /// The last prompt whose turn ended, until it has its answer (`Prompted::answered`).
+    answering: Mutex<Option<oneshot::Receiver<()>>>,
     cancelled: AtomicBool,
     /// When a cancel came with no turn running: the prompt it crossed with answers `cancelled`.
     early_cancel: Mutex<Option<Instant>>,
@@ -105,25 +129,22 @@ impl Changes {
 
 impl Session {
     /// Starts `bin app-server` in `params.cwd` and opens the thread; `history` gets the thread's past turns, as
-    /// `session/load` replays them. `tells` the client which commands its turns leave running.
+    /// `session/load` replays them. `tells` says what the client hears of beside its prompts.
     pub async fn start(
         client: Arc<Client>,
         bin: &Path,
         start: Start<'_>,
         params: &Value,
         history: bool,
-        tells: bool,
+        tells: Tells,
     ) -> Result<Arc<Self>, RpcError> {
         let cwd = params["cwd"].as_str().ok_or_else(|| RpcError::new(INVALID_PARAMS, "no cwd"))?;
         let command = format!("{} app-server", crate::shell::quote(&bin.to_string_lossy()));
         let (acp, inbox) = Acp::spawn(&command, cwd, &[])?;
         let opened = async {
             let info = json!({"name": "codync", "title": "Codync", "version": env!("CARGO_PKG_VERSION")});
-            let mut hello = json!({"clientInfo": info});
-            if tells {
-                // Codex lists what it runs only for a client that takes its experimental methods.
-                hello["capabilities"] = json!({"experimentalApi": true});
-            }
+            // Only a client that takes Codex's experimental methods may list what it runs and change a running turn.
+            let hello = json!({"clientInfo": info, "capabilities": {"experimentalApi": true}});
             acp.request("initialize", hello).await?;
             acp.notify("initialized", json!({})).await?;
             let opened = acp.request(start.method(), thread_params(start, params, history)).await?;
@@ -159,13 +180,16 @@ impl Session {
             config: Mutex::new(Config::new(&opened, models.as_array().cloned().unwrap_or_default())),
             changed: Mutex::default(),
             turn: Mutex::default(),
+            own: Mutex::default(),
+            tells_own: tells.own_turns,
             waiting: Mutex::default(),
+            answering: Mutex::default(),
             cancelled: AtomicBool::new(false),
             early_cancel: Mutex::default(),
             totals: Mutex::default(),
             output: Mutex::default(),
             mcp_calls: Mutex::default(),
-            commands: tells.then(Mutex::default),
+            commands: tells.commands.then(Mutex::default),
             ended: AtomicBool::new(false),
         });
         let mut reader = Reader::new();
@@ -249,16 +273,18 @@ impl Session {
     }
 
     /// Runs one turn on `prompt` and answers as `session/prompt` does; `/compact` compacts the thread instead.
-    pub async fn prompt(&self, prompt: &Value) -> Result<Value, RpcError> {
+    pub async fn prompt(&self, prompt: &Value, schema: &Value) -> Result<Value, RpcError> {
         if self.ended.load(Ordering::Acquire) {
             return Err(RpcError::new(INTERNAL_ERROR, "The Codex session has ended."));
         }
         if self.early_cancel.lock().await.take().is_some_and(|at| at.elapsed() < CANCEL_CROSSING) {
             return Ok(json!({"stopReason": "cancelled"}));
         }
-        let (tx, rx) = oneshot::channel();
+        let (ended, rx) = oneshot::channel();
+        // Held until this returns, however it does.
+        let (_answering, answered) = oneshot::channel();
         self.cancelled.store(false, Ordering::Release);
-        *self.waiting.lock().await = Some(tx);
+        *self.waiting.lock().await = Some(Prompted { ended, answered });
         let before = self.totals.lock().await.clone();
         #[cfg(unix)]
         let commands_before = self.command_sessions().await;
@@ -266,7 +292,7 @@ impl Session {
             self.acp.request("thread/compact/start", json!({"threadId": self.id})).await
         } else {
             let sent = std::mem::take(&mut *self.changed.lock().await);
-            let mut params = self.turn_params(&self.input(prompt).await, &sent);
+            let mut params = Self::turn_params(&self.id, &self.input(prompt).await, &sent, schema);
             // A per-turn override cannot leak into another model or a resumed thread.
             {
                 let config = self.config.lock().await;
@@ -286,14 +312,13 @@ impl Session {
             return Err(rpc_error(&e));
         }
         let ended = rx.await;
-        self.turn.lock().await.take();
         #[cfg(unix)]
         if self.cancelled.load(Ordering::Acquire)
             && let Some(kept) = &commands_before
         {
             self.end_stopped_commands(kept).await;
         }
-        self.report_left_running().await;
+        self.report_left_running(self.cancelled.load(Ordering::Acquire)).await;
         match ended {
             Ok(Ended::Turn(end)) => {
                 let usage = turn_usage(&before, &*self.totals.lock().await);
@@ -310,8 +335,11 @@ impl Session {
     }
 
     /// `turn/start`'s params, with what the client `changed` since the last turn (Codex keeps it for later turns).
-    fn turn_params(&self, input: &Value, changed: &Changes) -> Value {
-        let mut params = json!({"threadId": self.id, "input": input});
+    fn turn_params(id: &str, input: &Value, changed: &Changes, schema: &Value) -> Value {
+        let mut params = json!({"threadId": id, "input": input});
+        if schema.is_object() {
+            params["outputSchema"] = schema.clone();
+        }
         for (key, value) in changed.mode.as_ref().and_then(Value::as_object).into_iter().flatten() {
             params[key] = value.clone();
         }
@@ -332,16 +360,7 @@ impl Session {
         match end.outcome {
             TurnOutcome::Completed => reason("end_turn"),
             TurnOutcome::Interrupted => reason("cancelled"),
-            TurnOutcome::Failed => {
-                let message = end.error.clone().unwrap_or_else(|| "Codex couldn't finish the turn".to_owned());
-                Err(match end.category.as_deref() {
-                    Some("unauthorized") => {
-                        RpcError { code: AUTH_REQUIRED, message, data: Some(json!({"errorKind": "unauthorized"})) }
-                    }
-                    Some(category) => RpcError::kind(category, message),
-                    None => RpcError::new(INTERNAL_ERROR, message),
-                })
-            }
+            TurnOutcome::Failed => Err(failure(end)),
         }
     }
 
@@ -360,15 +379,21 @@ impl Session {
 
     /// Stops the running turn, which then answers `cancelled`; a turn still starting stops once Codex says it started
     /// (`turn/started`: before it Codex answers `turn/interrupt` "no active turn"), and with none running the prompt it
-    /// crossed with answers `cancelled`.
+    /// crossed with answers `cancelled`. A turn Codex began by itself stops as one of the client's does.
     pub async fn cancel(&self) {
+        let own = self.stop_own_turn().await;
+        if let Some(turn) = &own {
+            self.interrupt(turn).await;
+        }
         if self.waiting.lock().await.is_none() {
-            *self.early_cancel.lock().await = Some(Instant::now());
+            if own.is_none() {
+                *self.early_cancel.lock().await = Some(Instant::now());
+            }
             return;
         }
         self.cancelled.store(true, Ordering::Release);
         let turn = self.turn.lock().await.clone();
-        if let Some(turn) = turn {
+        if let Some(turn) = turn.filter(|turn| own.as_ref() != Some(turn)) {
             self.interrupt(&turn).await;
         }
     }
@@ -401,11 +426,11 @@ impl Session {
     }
 
     /// Once a turn ended: tells the client which commands run on, for it to wait on and to keep this agent for. A
-    /// thread Codex doesn't answer about keeps none of the others' from it.
-    async fn report_left_running(&self) {
+    /// thread Codex doesn't answer about keeps none of the others' from it. A `stopped` turn's own end first.
+    async fn report_left_running(&self, stopped: bool) {
         let Some(commands) = &self.commands else { return };
         let threads = commands.lock().await.threads();
-        let asked = threads.iter().map(|thread| self.report_left_in(thread, commands));
+        let asked = threads.iter().map(|thread| self.report_left_in(thread, commands, stopped));
         for told in futures::future::join_all(asked).await {
             if let Err(e) = told {
                 tracing::debug!(target: "agent", error = format!("{e:#}"), "asking Codex what its turn left running");
@@ -413,8 +438,8 @@ impl Session {
         }
     }
 
-    async fn report_left_in(&self, thread: &str, commands: &Mutex<Commands>) -> anyhow::Result<()> {
-        if self.cancelled.load(Ordering::Acquire) {
+    async fn report_left_in(&self, thread: &str, commands: &Mutex<Commands>, stopped: bool) -> anyhow::Result<()> {
+        if stopped {
             self.end_started(thread, commands).await?;
         }
         let listed = self.running_in(thread).await?;
@@ -459,7 +484,16 @@ impl Session {
         answer.with_context(|| format!("no answer to {method}"))?
     }
 
+    /// Puts the thread in `mode` from the next turn, or the running turn now where Codex can.
     pub async fn set_mode(&self, mode: &str) -> Result<(), RpcError> {
+        if self.waiting.lock().await.is_some() || self.own.lock().await.is_some() {
+            return self.set_mode_mid_turn(mode).await;
+        }
+        self.enter_mode(mode).await
+    }
+
+    /// The thread is in `mode`, which the next `turn/start` sends, and the client is told.
+    async fn enter_mode(&self, mode: &str) -> Result<(), RpcError> {
         let params = self.config.lock().await.switch(mode);
         let params = params.ok_or_else(|| RpcError::new(INVALID_PARAMS, format!("no mode {mode}")))?;
         self.changed.lock().await.mode = Some(params);
@@ -542,13 +576,14 @@ impl Session {
                 Incoming::Update(_) => {}
                 Incoming::Closed { stderr_tail } => {
                     self.ended.store(true, Ordering::Release);
+                    self.own_turn_lost().await;
                     if let Some(commands) = &self.commands {
                         for task in commands.lock().await.lost() {
                             self.report(&Event::Task(task)).await;
                         }
                     }
                     if let Some(waiting) = self.waiting.lock().await.take() {
-                        let _ = waiting.send(Ended::Exited(stderr_tail));
+                        let _ = waiting.ended.send(Ended::Exited(stderr_tail));
                     }
                 }
             }
@@ -560,10 +595,13 @@ impl Session {
         let turn =
             params["turn"]["id"].as_str().filter(|_| method == "turn/started" && params["threadId"] == *self.id)?;
         *self.turn.lock().await = Some(turn.to_owned());
+        if self.waiting.lock().await.is_none() {
+            return self.own_turn_began(turn).await;
+        }
         self.cancelled.load(Ordering::Acquire).then(|| turn.to_owned())
     }
 
-    async fn said(&self, reader: &mut Reader, line: Value) {
+    async fn said(self: &Arc<Self>, reader: &mut Reader, line: Value) {
         if line["method"] == "thread/tokenUsage/updated" {
             *self.totals.lock().await = line["params"]["tokenUsage"]["total"].clone();
         }
@@ -577,8 +615,11 @@ impl Session {
         for event in reader.read(line).events {
             match event {
                 Event::TurnEnded(end) => {
+                    self.turn.lock().await.take();
+                    self.own_turn_ended(&end).await;
                     if let Some(waiting) = self.waiting.lock().await.take() {
-                        let _ = waiting.send(Ended::Turn(end));
+                        let _ = waiting.ended.send(Ended::Turn(end));
+                        *self.answering.lock().await = Some(waiting.answered);
                     }
                 }
                 Event::Model { model } => self.config.lock().await.model = model,
@@ -731,6 +772,18 @@ impl Session {
     }
 }
 
+/// Why a failed turn did, as its prompt's error answer.
+fn failure(end: &TurnEnd) -> RpcError {
+    let message = end.error.clone().unwrap_or_else(|| "Codex couldn't finish the turn".to_owned());
+    match end.category.as_deref() {
+        Some("unauthorized") => {
+            RpcError { code: AUTH_REQUIRED, message, data: Some(json!({"errorKind": "unauthorized"})) }
+        }
+        Some(category) => RpcError::kind(category, message),
+        None => RpcError::new(INTERNAL_ERROR, message),
+    }
+}
+
 /// A permission request's `toolCall` for the call `id`, waiting on the answer.
 fn pending_call(id: &Value, kind: &str, title: &str, raw: &Value) -> Value {
     json!({"toolCallId": id, "title": title, "kind": kind, "status": "pending", "rawInput": raw})
@@ -835,6 +888,14 @@ fn turn_usage(before: &Value, after: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_schema_is_only_sent_on_the_turn_that_requests_it() {
+        let schema = json!({"type":"object"});
+        let turn = |value| Session::turn_params("one", &json!([]), &Changes::default(), value);
+        assert_eq!(turn(&schema)["outputSchema"], schema);
+        assert!(turn(&Value::Null).get("outputSchema").is_none());
+    }
 
     #[test]
     fn a_turns_usage_is_what_the_threads_totals_grew_by() {

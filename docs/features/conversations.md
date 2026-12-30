@@ -345,7 +345,7 @@ in Limits, adjustable (the project's rule for brakes). The rounds counted here a
 | Usage brake (`pauseNearLimit`) | `team/limit.rs` | Limits, off, 90 % | keep: usage, not rounds |
 | `waitingRequests`, `waitingTasks`, `routineQueue`, `waitingFollowUps`, `followUpChain`, `watchdogWakes` | | Limits, off | keep: queues and the bot's own wake-ups |
 | Session wake-ups | `network/sessions.rs:33` | Network page, off | keep: protects someone's coding agent session |
-| Burst 5, refill 2 min, repeat window | `guard.rs` | hard-coded | keep: a security boundary between computers (flooding from outside), not a rule on the user's own agents |
+| Burst 5, refill 2 min, repeat window; 100 per computer, refill 15 s | `guard.rs` | hard-coded | keep: a security boundary between computers (flooding from outside), not a rule on the user's own agents |
 | `TURN_WAIT` | `chat/rounds/mod.rs` | hard-coded | keep: who speaks next while a turn takes over ten minutes; it isn't stopped |
 | `assistant::MAX_RUNNING` 16, `MAX_LIVE` 8 | | hard-coded | keep: capacity |
 

@@ -50,6 +50,7 @@ import { FindBar } from './FindBar'
 import { useFindBar } from './use-conversation-find'
 import { SearchPalette } from './SearchPalette'
 import { WorkflowsView, type WorkflowFocus } from './workflows/WorkflowsView'
+import { BrowserManager } from './browser/BrowserManager'
 import { WorkflowList, type WorkflowPlace } from './workflows/WorkflowList'
 import { computerSymbol } from './ComputerBadge'
 import { canOpenWorkflows } from './workflows/pins'
@@ -451,7 +452,8 @@ function ChatSplitView() {
     offersDelete(bot, store) ? [{ title: 'Delete', icon: 'trash', destructive: true, action: () => setConfirmDelete({ bot, store }) }] : []
   const sharedBotActions = (bot: Bot, store: BotStore): MenuItem[] => [
     { title: 'Mark as Read', icon: 'bell.badge', action: () => store.markAllRead(bot.id) },
-    { title: 'Edit Profile…', icon: 'square.and.pencil', action: () => setEditing({ id: crypto.randomUUID(), draft: draftOf(bot), store }) },
+    // A group another computer has is changed there.
+    ...(bot.ownedBy ? [] : [{ title: 'Edit Profile…', icon: 'square.and.pencil', action: () => setEditing({ id: crypto.randomUUID(), draft: draftOf(bot), store }) }]),
     { title: 'Copy conversation ID', icon: 'square.on.square', action: () => window.codync.app.copy(bot.id) },
     // A group has no agent session of its own.
     ...(isGroup(bot) ? [] : [{ title: 'New session', icon: 'arrow.counterclockwise', action: () => setNewSessionBot({ bot, store }) }]),
@@ -696,6 +698,8 @@ function ChatSplitView() {
             <ThreadDetail roster={threadRoster} picked={picked} pick={setPicked} starting={starting} start={setStarting} openChat={(ref) => { app.select(ref); setPage('bots') }} />
           </WindowBarSlots.Provider>
         </main>
+      ) : page === 'browser' ? (
+        <main className="detail"><BrowserManager stores={stores} /></main>
       ) : page === 'workflows' && workflowStore ? (
         <main className="detail">
           <StoreContext.Provider value={workflowStore}>

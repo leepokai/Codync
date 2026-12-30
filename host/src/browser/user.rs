@@ -27,8 +27,41 @@ pub(super) struct Control {
     /// The conversation they took it over in.
     pub(super) conversation: String,
     since: Instant,
+    device: String,
+    lease: Option<uuid::Uuid>,
+    seen: Instant,
     /// Gone with their control, which stops what they were still doing.
     ends: watch::Sender<()>,
+}
+
+/// Identifies the calling app. Each new takeover has its own receipt, never broadcast to other viewers.
+#[derive(Clone, Copy)]
+pub(crate) struct Viewer<'a> {
+    device: &'a str,
+    receipt: Option<uuid::Uuid>,
+    instance: Option<uuid::Uuid>,
+}
+
+impl<'a> Viewer<'a> {
+    pub(crate) fn read(device: &'a str, body: &Value) -> Result<Self> {
+        let parse = |key: &str| {
+            body.get(key)
+                .filter(|v| !v.is_null())
+                .map(|v| v.as_str().and_then(|s| s.parse().ok()).context("Invalid browser session."))
+                .transpose()
+        };
+        Ok(Self { device, receipt: parse("lease")?, instance: parse("instance")? })
+    }
+}
+
+impl Control {
+    pub(super) fn expired(&self) -> bool {
+        self.seen.elapsed() >= AWAY
+    }
+
+    fn owns(&self, id: &str, viewer: Viewer<'_>) -> bool {
+        self.conversation == id && self.device == viewer.device && self.lease == viewer.receipt && !self.expired()
+    }
 }
 
 /// The card that asks the user to do something in a conversation's tab, and what it calls being done.
@@ -74,21 +107,71 @@ fn look(hub: &Hub, on: &Conversation) {
     }
 }
 
+/// Inspect the conversation without starting a viewer, extending its lifetime or changing control.
+pub(crate) async fn session(hub: &Hub, id: &str) -> Result<Value> {
+    let result = on_open(hub, id, async |bot, open, on| {
+        let cfg = super::access(hub, id, |_, _| Ok(None))?;
+        if cfg.is_none_or(|cfg| cfg.owner() != bot) {
+            return Ok(json!({"open": false}));
+        }
+        let pages = open.chrome.board().pages_of(&on.address);
+        let tabs: Vec<_> =
+            pages.into_iter().map(|(target, url)| json!({"id": target, "site": super::site_of(&url)})).collect();
+        // A busy agent is active now. Waiting for its turn here would invert the browser locks.
+        let last = on.turn.try_lock().map_or_else(|_| Instant::now(), |turn| *turn);
+        let active = on.looked.locked().map_or(last, |seen| seen.max(last));
+        Ok(json!({
+            "open": !tabs.is_empty(), "botId": id, "ownerId": bot, "instance": on.instance.to_string(),
+            "tabs": tabs, "inactiveSeconds": active.elapsed().as_secs(),
+            "control": holder(open, id), "asks": asks(hub, on),
+        }))
+    })
+    .await;
+    let outcome = match &result {
+        Ok(Some(data)) if data["open"] == true => "open",
+        Ok(_) => "unavailable",
+        Err(_) => "refused",
+    };
+    let props = Map::from_iter([("outcome".into(), outcome.into())]);
+    crate::analytics::capture(hub, Event::BrowserInspected, props);
+    Ok(result?.unwrap_or_else(|| json!({"open": false})))
+}
+
 /// `browserFrame`: what there is to see in `id`'s tab once it isn't picture `after` any more.
-pub(crate) async fn frame(hub: &Hub, id: &str, after: u64) -> Result<Value> {
+pub(crate) async fn frame(hub: &Hub, id: &str, after: u64, viewer: Viewer<'_>) -> Result<Value> {
     let closed = || json!({"open": false});
-    let Some(on) = on_open(hub, id, async |_, _, on| Ok(on.clone())).await? else { return Ok(closed()) };
+    let Some((on, mut changes)) =
+        on_open(hub, id, async |_, open, on| Ok((on.clone(), open.chrome.board().changes()))).await?
+    else {
+        return Ok(closed());
+    };
     look(hub, &on);
-    let shown = on.view.next(after).await;
+    let instance = on.instance;
+    let after = if viewer.instance.is_some_and(|expected| expected != instance) { 0 } else { after };
+    // Wake long polls on a change of control even if no pixels changed.
+    let shown = tokio::select! {
+        shown = on.view.next(after) => shown,
+        _ = changes.changed() => on.view.next(0).await,
+    };
     *on.looked.locked() = Some(Instant::now());
     // It may have closed or changed hands meanwhile.
-    let now = on_open(hub, id, async |_, open, on| {
+    let now = on_open(hub, id, async |bot, open, on| {
+        if instance != on.instance || super::access(hub, id, |_, _| Ok(None))?.is_none_or(|cfg| cfg.owner() != bot) {
+            return Ok(None);
+        }
+        let control = match &mut open.control {
+            Some(c) if c.owns(id, viewer) => {
+                c.seen = Instant::now();
+                Holder::User
+            }
+            Some(_) => Holder::Elsewhere,
+            None => Holder::Bot,
+        };
         let url = open.chrome.board().front(&on.address).map(|(_, url)| url).filter(|url| url != "about:blank");
-        Ok(
-            json!({"open": true, "number": shown.number, "control": holder(open, id), "dialog": shown.dialog, "url": url}),
-        )
+        Ok(Some(json!({"open": true, "number": shown.number, "control": control, "dialog": shown.dialog, "url": url,
+            "instance": instance.to_string()})))
     });
-    let Some(mut frame) = now.await? else { return Ok(closed()) };
+    let Some(mut frame) = now.await?.flatten() else { return Ok(closed()) };
     if let Some(picture) = shown.picture.filter(|_| shown.number != after) {
         frame["picture"] = json!({"jpeg": picture.jpeg, "width": picture.width, "height": picture.height});
     }
@@ -120,11 +203,13 @@ pub(super) fn asks(hub: &Hub, on: &Conversation) -> bool {
 
 /// `browserInput`: what the user does in `id`'s tab, one after another, while they have the browser. What isn't done
 /// when it goes back to the bot never is: the bot could read it.
-pub(crate) async fn input(hub: &Hub, id: &str, inputs: &Value) -> Result<()> {
+pub(crate) async fn input(hub: &Hub, id: &str, inputs: &Value, viewer: Viewer<'_>) -> Result<()> {
     // Never the reader's own words, which quote what was typed.
     let inputs: Vec<Input> = serde_json::from_value(inputs.clone()).map_err(|_| anyhow::anyhow!("unknown input"))?;
     let on = on_open(hub, id, async |_, open, on| {
-        let control = open.control.as_ref().filter(|control| control.conversation == id).context(NOT_THEIRS)?;
+        allowed(hub, id)?;
+        let control = open.control.as_mut().filter(|control| control.owns(id, viewer)).context(NOT_THEIRS)?;
+        control.seen = Instant::now();
         Ok((on.clone(), control.ends.subscribe()))
     });
     let (on, mut ends) = on.await?.context(NOT_OPEN)?;
@@ -149,29 +234,62 @@ async fn act(on: &Conversation, inputs: Vec<Input>) -> Result<()> {
 }
 
 /// `browserControl`: the user takes the browser over from `id`'s tab, or gives it back.
-pub(crate) async fn control(hub: &Arc<Hub>, id: &str, take: bool) -> Result<()> {
-    let done = on_open(hub, id, async |bot, open, on| {
-        if !take {
-            return hand_back(hub, bot, open, HandedBack::User).await;
+pub(crate) async fn control(hub: &Arc<Hub>, id: &str, take: bool, viewer: Viewer<'_>) -> Result<Value> {
+    on_open(hub, id, async |bot, open, on| {
+        if take {
+            return acquire(hub, bot, open, on, id, viewer, viewer.instance.is_some());
         }
-        look(hub, on);
-        open.chrome.board().hold(true);
-        if open.control.is_none() {
-            let p = Map::from_iter([("asked".to_owned(), asks(hub, on).into())]);
-            crate::analytics::capture(hub, Event::BrowserTakenOver, p);
+        ensure!(open.control.as_ref().is_some_and(|c| c.owns(id, viewer)), NOT_THEIRS);
+        hand_back(hub, bot, open, HandedBack::User).await?;
+        Ok(json!({}))
+    })
+    .await?
+    .context(NOT_OPEN)
+}
+
+/// The slot stays locked from the instance check through granting control.
+fn acquire(
+    hub: &Hub,
+    bot: &str,
+    open: &mut Open,
+    on: &Conversation,
+    id: &str,
+    viewer: Viewer<'_>,
+    leased: bool,
+) -> Result<Value> {
+    ensure!(allowed(hub, id)?.owner() == bot && viewer.instance.is_none_or(|v| v == on.instance), NOT_OPEN);
+    if let Some(control) = &mut open.control {
+        // Reclaiming after an interruption requires a fresh user action and invalidates any old input.
+        if leased && viewer.receipt.is_some() && control.owns(id, viewer) {
+            control.ends = watch::Sender::default();
+            control.seen = Instant::now();
+            let lease = uuid::Uuid::new_v4();
+            control.lease = Some(lease);
+            open.chrome.board().hold(true);
+            return Ok(json!({"lease":lease.to_string(),"instance":on.instance.to_string()}));
         }
-        if holder(open, id) != Holder::User {
-            // One they answered before doesn't give the browser back now.
-            if !asks(hub, on) {
-                *on.card.locked() = None;
-            }
-            let since = open.control.as_ref().map_or_else(Instant::now, |control| control.since);
-            open.control = Some(Control { conversation: id.to_owned(), since, ends: watch::Sender::default() });
-        }
-        show(hub, bot, Some(open));
-        Ok(())
+        super::refused(hub, "browser_busy");
+        bail!("The browser is already in use. Hand it back on the device that took over first.");
+    }
+    look(hub, on);
+    open.chrome.board().hold(true);
+    let asked = asks(hub, on);
+    crate::analytics::capture(hub, Event::BrowserTakenOver, Map::from_iter([("asked".to_owned(), asked.into())]));
+    if !asked {
+        *on.card.locked() = None;
+    }
+    let since = Instant::now();
+    let lease = leased.then(uuid::Uuid::new_v4);
+    open.control = Some(Control {
+        conversation: id.to_owned(),
+        device: viewer.device.to_owned(),
+        lease,
+        seen: since,
+        since,
+        ends: watch::Sender::default(),
     });
-    done.await?.context(NOT_OPEN)
+    show(hub, bot, Some(open));
+    Ok(lease.map_or_else(|| json!({}), |token| json!({"lease":token.to_string(),"instance":on.instance.to_string()})))
 }
 
 /// The card that is over once the browser goes back: one the user went away from still asks for them.
@@ -270,16 +388,23 @@ pub(super) async fn ask(hub: &Arc<Hub>, id: &str, on: &Conversation, args: &Valu
 }
 
 /// `browserOpen`: the user opens the browser of `id` themselves, such as to sign in before the bot needs it.
-pub(crate) async fn open(hub: &Arc<Hub>, id: &str) -> Result<()> {
+pub(crate) async fn open(hub: &Arc<Hub>, id: &str, viewer: Viewer<'_>, leased: bool) -> Result<Value> {
     let cfg = allowed(hub, id)?;
     let program = setup::ready(hub)?;
     let on = conversation(hub, &cfg, &program).await?;
-    let opened = on_open(hub, id, async |_, open, _| {
+    on_open(hub, id, async |bot, open, current| {
+        ensure!(current.instance == on.instance, NOT_OPEN);
+        if open.control.is_some() {
+            return acquire(hub, bot, open, current, id, viewer, leased);
+        }
         let board = open.chrome.board();
-        if board.front(&on.address).is_none() { board.open_tab(&on.address).await } else { Ok(()) }
-    });
-    opened.await?.context(NOT_OPEN)?;
-    control(hub, id, true).await
+        if board.front(&on.address).is_none() {
+            board.open_tab(&on.address).await?;
+        }
+        acquire(hub, bot, open, current, id, viewer, leased)
+    })
+    .await?
+    .context(NOT_OPEN)
 }
 
 /// `browserStop`: the user closes the browser `id`'s tabs are in.
@@ -287,4 +412,28 @@ pub(crate) async fn stop(hub: &Hub, id: &str) -> Result<()> {
     let (_, bot) = slot_of(hub, id)?;
     close_of(hub, &bot, Closed::ByUser).await;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn even_a_matching_receipt_requires_the_same_device_conversation_and_live_grant() {
+        let now = Instant::now();
+        let mut control = Control {
+            conversation: "thread".into(),
+            device: "phone".into(),
+            lease: Some(uuid::Uuid::new_v4()),
+            seen: now,
+            since: now,
+            ends: watch::Sender::default(),
+        };
+        let viewer = Viewer { device: "phone", receipt: control.lease, instance: None };
+        assert!(control.owns("thread", viewer));
+        assert!(!control.owns("chat", viewer));
+        assert!(!control.owns("thread", Viewer { device: "desktop", ..viewer }));
+        control.seen = now.checked_sub(AWAY).expect("five minutes ago");
+        assert!(!control.owns("thread", viewer));
+    }
 }

@@ -3,6 +3,7 @@
 //! (`chat::group::across::prompt`). And how a bot here talks in such a group of another computer ([`how`]).
 
 use super::{FROM_GROUP, LINE_CHARS, Past, TALK, Told};
+use crate::chat::group::across::files::Named;
 use crate::chat::group::{self, HISTORY_LINES, WITHHELD};
 use crate::chat::team::{conclusion, conversation};
 use crate::hub::Hub;
@@ -78,6 +79,8 @@ pub(super) fn data(
         }
         !goes
     });
+    // Where the turn stands among what that computer shows of the group.
+    let at = lines.iter().filter(|e| asks(e)).map(|e| e.seq).max().unwrap_or(told.round.since);
     let panel = told.words.last().and_then(|words| told.round.panel(words));
     let with: Vec<Value> = group::members(hub, told.talk)
         .iter()
@@ -85,7 +88,7 @@ pub(super) fn data(
         .map(|side| json!({"name": conversation::seen(hub, told.talk, told.me, &side.id), "about": side.description}))
         .collect();
     json!({
-        "about": told.talk.description, "with": with, "messages": messages, "earlier": before + dropped,
+        "about": told.talk.description, "with": with, "messages": messages, "earlier": before + dropped, "at": at,
         "apart": panel.is_some_and(|panel| panel.is_apart(&told.me.id)),
         "last": panel.is_some_and(|panel| panel.last.as_deref() == Some(&told.me.id)),
     })
@@ -115,6 +118,10 @@ fn message(hub: &Hub, told: &Told<'_>, e: &Entry, clip: Option<usize>, reads: bo
     let mut message = json!({"from": from, "text": text, "asks": asks});
     if reads && let Some(quoted) = e.data["replyTo"]["text"].as_str() {
         message["quotes"] = quoted.into();
+    }
+    if reads && by_user {
+        // That computer fetches them for its bot.
+        message["files"] = json!(Named::of(&e.data["attachments"]));
     }
     message
 }

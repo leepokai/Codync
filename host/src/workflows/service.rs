@@ -18,10 +18,14 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 pub struct Workflows {
+    pub(super) hub: std::sync::OnceLock<std::sync::Weak<Hub>>,
     pub(super) children: super::script_live::Pool,
+    pub(super) slots: Mutex<super::slots::Queue>,
     gate: Mutex<()>,
     /// Runs whose script replay is in progress. A second replay waits, then runs.
     replaying: Mutex<HashSet<String>>,
+    // Dispatch can fail while the run holds both its replay claim and the service gate.
+    pub(super) dispatch_failures: Mutex<HashSet<String>>,
     hooks: watch::Sender<u64>,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
@@ -29,9 +33,12 @@ pub struct Workflows {
 impl Default for Workflows {
     fn default() -> Self {
         Self {
+            hub: std::sync::OnceLock::new(),
             children: super::script_live::Pool::default(),
+            slots: Mutex::default(),
             gate: Mutex::new(()),
             replaying: Mutex::new(HashSet::new()),
+            dispatch_failures: Mutex::new(HashSet::new()),
             hooks: watch::channel(0).0,
             task: Mutex::new(None),
         }
@@ -196,10 +203,13 @@ impl Workflows {
 
     pub fn remove(&self, hub: &Hub, id: &str) -> Result<Value> {
         let _gate = self.gate.locked();
-        if let Some(run_id) = run::open_run(&hub.store, id)? {
-            let _ = stop_locked(hub, &run_id);
+        while let Some(run_id) = run::open_run(&hub.store, id)? {
+            stop_locked(hub, &run_id)?;
         }
+        // A canvas step can run without a run. Keep its reservation if deletion rolls back.
+        let agents = running_agents(hub, None, id)?;
         store::remove(&hub.store, id)?;
+        stop_agents(hub, agents);
         self.changed();
         emit(hub, "deleted", id, &json!({}));
         Ok(json!({}))
@@ -214,7 +224,11 @@ impl Workflows {
     pub fn decide(&self, hub: &Hub, step_id: &str, approved: bool) -> Result<Value> {
         let replay = {
             let _gate = self.gate.locked();
-            decide_locked(hub, step_id, approved)?
+            let replay = decide_locked(hub, step_id, approved)?;
+            if let Err(error) = super::cards::sync(hub) {
+                tracing::warn!(error = format!("{error:#}"), "could not settle workflow cards");
+            }
+            replay
         };
         if let Some(run_id) = replay {
             super::script_run::replay(hub, &run_id)?;
@@ -286,6 +300,20 @@ impl Workflows {
         run::run_solo(hub, id, node, request)
     }
 
+    /// Page only the requested step's history, never the executor's own chat.
+    pub fn transcript(&self, hub: &Hub, step: &str, before: Option<i64>) -> Result<Value> {
+        let _gate = self.enter();
+        let exists = hub.store.with_immediate(|tx| {
+            Ok(tx.prepare("SELECT 1 FROM workflow_steps WHERE id=?1 AND kind='agent'")?.exists([step])?)
+        })?;
+        if !exists {
+            bail!("This step was deleted");
+        }
+        let lane = agent::transcript(step);
+        let entries = hub.store.history(&lane.chat, before.unwrap_or(i64::MAX), 50)?;
+        Ok(json!({"entries":entries}))
+    }
+
     pub fn step(&self, hub: &Hub, step_id: &str) -> Result<Value> {
         let _gate = self.gate.locked();
         run::step_value(hub, step_id)
@@ -323,6 +351,26 @@ impl Workflows {
     }
 }
 
+fn running_agents(hub: &Hub, run: Option<&str>, workflow: &str) -> Result<Vec<(String, String)>> {
+    hub.store.with_immediate(|tx| {
+        let mut st = tx.prepare(
+            "SELECT bot_id, id FROM workflow_steps WHERE workflow_id = ?1 AND run_id IS ?2
+            AND status = 'running' AND kind = 'agent' AND bot_id IS NOT NULL",
+        )?;
+        let rows = st.query_map(params![workflow, run], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    })
+}
+
+fn stop_agents(hub: &Hub, agents: Vec<(String, String)>) {
+    for (bot, step) in agents {
+        super::slots::release(hub, &step);
+        if let Err(error) = hub.send_cmd(&bot, crate::agent::bot::Cmd::WorkflowStop { step_id: step }) {
+            tracing::warn!(bot, error = format!("{error:#}"), "workflow actor already unavailable during stop");
+        }
+    }
+}
+
 fn stop_locked(hub: &Hub, run_id: &str) -> Result<()> {
     hub.workflows.children.forget(run_id);
     let workflow: Option<String> = hub.store.with_immediate(|tx| {
@@ -330,14 +378,7 @@ fn stop_locked(hub: &Hub, run_id: &str) -> Result<()> {
         tx.query_row("SELECT workflow_id FROM workflow_runs WHERE id = ?1", [run_id], |r| r.get(0)).optional().map_err(anyhow::Error::from)
     })?;
     let Some(workflow) = workflow else { bail!("This run was deleted") };
-    let agents = hub.store.with_immediate(|tx| {
-        let mut st = tx.prepare("SELECT bot_id, id FROM workflow_steps WHERE run_id = ?1 AND status = 'running' AND kind = 'agent' AND bot_id IS NOT NULL")?;
-        let rows = st.query_map([run_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
-    })?;
-    for (bot, step) in agents {
-        let _ = hub.send_cmd(&bot, crate::agent::bot::Cmd::WorkflowStop { step_id: step });
-    }
+    stop_agents(hub, running_agents(hub, Some(run_id), &workflow)?);
     let effects = run::advance(hub, run_id)?;
     run::dispatch_agents(hub, &effects);
     run::dispatch_pushes(hub, &effects);
@@ -346,6 +387,7 @@ fn stop_locked(hub: &Hub, run_id: &str) -> Result<()> {
 }
 
 pub fn start(hub: &Arc<Hub>) {
+    hub.workflows.hub.get_or_init(|| Arc::downgrade(hub));
     let running = hub.clone();
     let task = tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(1));
@@ -356,6 +398,24 @@ pub fn start(hub: &Arc<Hub>) {
         loop {
             tick.tick().await;
             running.workflows.children.expire();
+            if let Err(error) = super::results::deliver(&running) {
+                tracing::warn!(error = format!("{error:#}"), "could not deliver workflow results");
+            }
+            {
+                let _gate = running.workflows.enter();
+                if let Err(error) = super::cards::sync(&running) {
+                    tracing::warn!(error = format!("{error:#}"), "could not refresh workflow cards");
+                }
+                if let Err(error) = super::worker::reap(&running) {
+                    tracing::warn!(error = format!("{error:#}"), "could not close a workflow worker");
+                }
+                if let Err(error) = super::slots::dispatch(&running) {
+                    tracing::warn!(error = format!("{error:#}"), "couldn't dispatch workflow steps");
+                }
+            }
+            if let Err(error) = super::script_journal::wake_runs(&running) {
+                tracing::warn!(error = format!("{error:#}"), "workflow recovery");
+            }
             if let Err(error) = schedule::tick(&running) {
                 tracing::warn!(error = format!("{error:#}"), "workflow schedule");
             }
@@ -447,7 +507,11 @@ fn recover(hub: &Arc<Hub>) -> Result<()> {
     };
     for run_id in scripts {
         super::script_run::replay(hub, &run_id)?;
-        for again in resume_open(hub, Some(&run_id), &[])? {
+        let resumed = {
+            let _gate = hub.workflows.enter();
+            resume_open(hub, Some(&run_id), &[])?
+        };
+        for again in resumed {
             super::script_run::replay(hub, &again)?;
         }
     }
@@ -458,7 +522,7 @@ fn recover(hub: &Arc<Hub>) -> Result<()> {
 fn resume_open(hub: &Hub, run_id: Option<&str>, started: &[(String, String)]) -> Result<Vec<String>> {
     let open = hub.store.with_immediate(|tx| {
         let mut st = tx.prepare(
-            "SELECT id, COALESCE(bot_id, ''), started_at FROM workflow_steps WHERE run_id IS ?1 AND kind = 'agent' AND status = 'running'",
+            "SELECT id, COALESCE(bot_id, ''), started_at FROM workflow_steps WHERE run_id IS ?1 AND kind = 'agent' AND status = 'running' ORDER BY rowid",
         )?;
         let rows = st
             .query_map([run_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<i64>>(2)?)))?
@@ -466,6 +530,7 @@ fn resume_open(hub: &Hub, run_id: Option<&str>, started: &[(String, String)]) ->
         Ok(rows)
     })?;
     let mut replay = Vec::new();
+    let mut resume = Vec::new();
     for (step, bot, began) in open {
         if bot.is_empty() || started.iter().any(|(_, id)| id == &step) {
             continue;
@@ -478,10 +543,11 @@ fn resume_open(hub: &Hub, run_id: Option<&str>, started: &[(String, String)]) ->
             {
                 replay.push(run_id);
             }
-        } else if let Err(error) = hub.send_cmd(&bot, crate::agent::bot::Cmd::WorkflowStep { step_id: step }) {
-            tracing::warn!(error = format!("{error:#}"), "couldn't resume a workflow step");
+        } else {
+            resume.push((bot, step));
         }
     }
+    super::slots::enqueue(hub, &resume)?;
     Ok(replay)
 }
 
@@ -573,6 +639,24 @@ pub fn restore(workflows: &Workflows, hub: &Hub, id: &str, version: &str) -> Res
 
 /// Starts a run by hand (the app, a tool, a team).
 pub fn start_run(hub: &Hub, id: &str, request: &str, from: Option<&str>, input: &str) -> Result<Value> {
+    start_with(hub, id, request, from, run::Input::Text(input))
+}
+
+pub fn start_request(hub: &Hub, id: &str, request: &str, from: Option<&str>, params: &Value) -> Result<Value> {
+    let input = match params.get("args") {
+        Some(value) => run::Input::Args(value),
+        None => run::Input::Text(params["input"].as_str().unwrap_or("")),
+    };
+    start_with(hub, id, request, from, input)
+}
+
+pub(super) fn start_with(
+    hub: &Hub,
+    id: &str,
+    request: &str,
+    from: Option<&str>,
+    input: run::Input<'_>,
+) -> Result<Value> {
     // `run::start` takes the gate itself and drops it before a script replay.
     let detail = run::start(hub, id, request, from, super::model::RunSource::Manual, input, None)?;
     emit_run(hub, id, detail["run"]["id"].as_str().unwrap_or(""));

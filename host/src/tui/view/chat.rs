@@ -65,8 +65,9 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
             put(buf, x, r.y, room, &label, t.chip());
         }
     } else if b.group {
-        let names: Vec<String> = b.members.iter().map(|m| app.author_name(Some(m))).collect();
-        put(buf, x, r.y, room, &format!("{} · {}", tr("Group chat"), names.join(", ")), t.secondary);
+        let names: Vec<String> = b.everyone().map(|m| app.author_name(Some(m))).collect();
+        let kind = b.place().unwrap_or_else(|| tr("Group chat").into_owned());
+        put(buf, x, r.y, room, &format!("{kind} · {}", names.join(", ")), t.secondary);
     } else if !narrow {
         let (agent_id, profile) = b
             .agent_step
@@ -89,12 +90,6 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     let mut top = r.y + 1;
     if !narrow {
         hline(buf, r.x, top, r.width, t.line);
-        top += 1;
-    }
-    if top + 6 < r.bottom()
-        && let Some(site) = super::browser::site(&app.browser, &b.id)
-    {
-        put(buf, r.x + 1, top, r.width.saturating_sub(2), &site, t.secondary);
         top += 1;
     }
     if !app.online {
@@ -189,7 +184,8 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         set_cursor(Position::new(r.x + 3 + u(cursor.0), cy.min(comp_top + ch)));
     }
 
-    let strip_top = super::work::work_band(buf, r, &b, box_top, typing);
+    let strip_top = super::browser::browser_band(buf, r, &app.browser, &b, box_top, typing);
+    let strip_top = super::work::work_band(buf, r, &b, strip_top, typing);
     let strip_top = queue_band(buf, r, app, &b, strip_top, typing);
 
     // Transcript.

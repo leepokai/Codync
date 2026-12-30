@@ -14,6 +14,9 @@ pub const EFFORT: &str = "reasoning_effort";
 /// Clients don't offer it ([`crate::modes::Modes::catalog`]): Ask me is that choice on every session.
 pub const CUSTOM: &str = crate::modes::CODEX_CUSTOM;
 
+/// The `approvalsReviewer` with which Codex asks the user, not a reviewer of its own.
+pub const ASKS_USER: &str = "user";
+
 /// One approval preset: how Codex asks, who reviews what it asks, and its sandbox.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Preset {
@@ -34,7 +37,7 @@ pub const PRESETS: [Preset; 4] = [
         name: "Read-only",
         description: "Codex can read files in the workspace; editing or going online asks first",
         approval: "on-request",
-        reviewer: "user",
+        reviewer: ASKS_USER,
         sandbox: "read-only",
     },
     Preset {
@@ -42,7 +45,7 @@ pub const PRESETS: [Preset; 4] = [
         name: "Default",
         description: "Codex edits files in the workspace and runs commands; going online or editing other files asks first",
         approval: "on-request",
-        reviewer: "user",
+        reviewer: ASKS_USER,
         sandbox: "workspace-write",
     },
     Preset {
@@ -58,7 +61,7 @@ pub const PRESETS: [Preset; 4] = [
         name: "Full access",
         description: "Codex edits files anywhere and goes online without asking",
         approval: "never",
-        reviewer: "user",
+        reviewer: ASKS_USER,
         sandbox: "danger-full-access",
     },
 ];
@@ -78,6 +81,11 @@ impl Preset {
                 // Codex asks nobody under `never`, so whoever would review doesn't matter.
                 && (p.approval == "never" || opened["approvalsReviewer"] == p.reviewer)
         })
+    }
+
+    /// Whether `other` differs from it in who reviews what Codex asks, at most.
+    pub fn differs_in_reviewer_only(self, other: Self) -> bool {
+        self.approval == other.approval && self.sandbox == other.sandbox
     }
 
     /// The `type` of its `sandboxPolicy`.

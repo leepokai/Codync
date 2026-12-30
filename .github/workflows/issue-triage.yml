@@ -9,7 +9,7 @@ name: issue-triage
 #   so it can only answer; the OpenAI key stays in the action's proxy process, never in Codex's environment;
 # - its answer must match a schema of two fixed lists, and the second job applies a label only if it's on its own
 #   allowlist, passed through env (never ${{ }} in a script), and never comments or closes.
-# Codex 0.175 has no max-output-tokens setting: the schema, the input cap and the time limits bound a run instead.
+# Codex 0.180 has no max-output-tokens setting: the schema, the input cap and the time limits bound a run instead.
 # Anyone can open an issue, so anyone can spend a little of the OpenAI key (allow-users: '*'): bots are skipped, one run
 # per opened item, a cheap model, capped input and a time limit. The hard cap is the OpenAI project's budget.
 # Issue and pull_request_target events run this file from the default branch and never check out the PR's code.
@@ -101,11 +101,11 @@ jobs:
       # Last step of the job, as the action's security guide asks. No checkout: the PR's code is never on this runner.
       - name: Classify
         id: codex
-        uses: openai/codex-action@7c536bb5d85a1862fb9196883f1e73ac7f857114 # v1.15
+        uses: openai/codex-action@72a8252ca7bc8723ad872daa57b92783c378dc11 # v1.16
         timeout-minutes: 5
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
-          codex-version: 0.175.0
+          codex-version: 0.180.0
           model: gpt-6-luna
           effort: low
           permission-profile: ":read-only"

@@ -284,8 +284,8 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
  */
 @Composable private fun ThreadFooter(bot: Bot, task: WorkTask, state: AppState, store: AppStore, talks: Boolean, queued: List<Entry>,
     online: Boolean, stop: () -> Unit) = Column {
-    task.thread?.let { BrowserStrip(it, state, store) }
     BackgroundCapsule(task)
+    task.thread?.let { BrowserCapsule(it, bot.name, state, store) }
     ThreadBox(bot, task, state, store, talks, queued, online, stop)
 }
 

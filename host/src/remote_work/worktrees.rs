@@ -116,7 +116,7 @@ async fn add(hub: &Hub, owner: &Owner, folder: &str, args: &Value) -> Result<Val
         );
         made.iter().find(|m| m.is_of(owner)).map_or_else(|| uuid::Uuid::new_v4().to_string(), |m| m.space.clone())
     };
-    let worktree = work::create_worktree(folder, &space, task, title).await?;
+    let worktree = work::create_worktree(folder, &space, task, title, args["worktreeName"].as_str()).await?;
     {
         let _one = CHANGING.locked();
         let mut made = all(hub);
@@ -205,8 +205,9 @@ mod tests {
         let owner = Owner { computer_id: uuid::Uuid::new_v4().to_string(), bot: "lead".into() };
         let grant = Grant { files: true, folders: vec![folder.clone()], ..Grant::default() };
         let task = uuid::Uuid::new_v4().to_string();
-        let args = json!({"action": "add", "task": task, "title": "Fix login"});
+        let args = json!({"action": "add", "task": task, "title": "Fix login", "worktreeName": "fix/login"});
         let made = op(&hub, &owner, Some(folder.clone()), &args).await.expect("made");
+        assert_eq!(made["branch"], "fix/login");
         let path = made["path"].as_str().expect("a path").to_owned();
         assert_eq!(covered(&hub, &owner, &grant), std::slice::from_ref(&path));
         let saved = Grant {

@@ -11,19 +11,17 @@ as they are, else a generic "Bug fixes and improvements" line. Delete old sectio
 
 ## 2.67.0
 ### zh-Hant
-- 在「電腦」頁開啟 Bot 專用瀏覽器，點聊天裡的網站即可接手操作，再交還給 Bot。
-- 回覆進行中可即時切換權限，或按「停下並立即套用」。
-- 瀏覽其他 agent 模型時不會直接切換；Codex 支援選擇回覆速度。
-- 對話紀錄置中顯示並標示回合數；點「Created bot」可直接打開新 bot。
-- 工作流程顯示儲存位置；展開執行步驟時會自動跟隨最新一步。
-- 修正中繼傳大檔斷線、阿拉伯文／希伯來文右到左排版與多項省電穩定性改善。
+- 開啟 Bot 專用瀏覽器後，可依電腦查看分頁，從聊天或清單接手操作，再交還給 Bot。
+- 可為每個 Bot 關閉 Agent 自帶的 MCP 伺服器。派工時，Bot 能依專案慣例命名工作樹。
+- 可在回覆途中切換權限，選擇支援的 Codex 回覆速度，或停止 Agent 為目標自行繼續的回合。
+- 工作流程顯示儲存位置，略過核准時會在聊天中留下儲存與執行通知。
+- 任務完成後會標示仍待核准的報告。改善深色模式切換、大檔傳輸、由右至左文字排版與耗電量。
 ### en-US
-- Turn on a bot’s browser in Computer. Tap the site in chat to take over and hand it back.
-- Change permissions mid-turn, or tap Stop and apply now.
-- Browse another agent's models without switching; pick Codex speed when supported.
-- Centered conversation records with round counts; tap "Created bot" to open it.
-- Shows workflow storage location; turn steps follow the latest step.
-- RTL messages, large relay uploads, and battery fixes.
+- Browse bot tabs by computer. Take over from chat or the browser list, then hand control back.
+- Turn off an agent’s own MCP servers per bot. Bots can name worktrees.
+- Change permissions mid-turn, choose Codex speed when supported, and stop an agent that keeps working toward a goal.
+- See workflow locations, chat notices for skipped approvals and reports still awaiting approval.
+- Improved theme switching, large uploads, right-to-left text and battery use.
 
 ## 2.66.1
 ### zh-Hant

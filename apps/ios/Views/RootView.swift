@@ -8,7 +8,8 @@ struct RootView: View {
     @Environment(AccountStore.self) private var accounts
     @Environment(AccountSession.self) private var account
     @AppStorage("onboardingCompleted") private var onboardingCompleted = false
-    /// Chose to go on without signing in (docs/plans/optional-sign-in.md); signing in or starting over ends it.
+    /// Chose to go on without signing in (docs/architecture/connections/sign-in-and-pairing.md); signing in or starting
+    /// over ends it.
     @AppStorage("withoutAccount") private var withoutAccount = false
     /// The Bots tab's computers left out, its section order and layout, which the Threads tab follows.
     @AppStorage("hiddenComputers") private var hiddenComputers = ""
@@ -181,6 +182,10 @@ struct RootView: View {
                 WorkflowsTab()
                     .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
             }
+            Tab(L10n.tr("Browser"), systemImage: "globe", value: AppTab.browser) {
+                BrowserManager()
+                    .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
+            }
             Tab(L10n.tr("Settings"), systemImage: "gearshape", value: AppTab.settings) {
                 SettingsView()
                     .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
@@ -206,6 +211,7 @@ struct RootView: View {
         case .bots: .bots
         case .threads: .allWork
         case .workflows: .workflows
+        case .browser: .browserSessions
         case .settings: .settings
         }
     }

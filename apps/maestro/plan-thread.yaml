@@ -1,4 +1,4 @@
-# Plan threads on the phones (docs/plans/plan-threads.md): a plan the user opened lists on the Threads tab with its group
+# Plan threads on the phones (docs/features/plan-threads.md): a plan the user opened lists on the Threads tab with its group
 # (grouped by bot: under its bot, above its other threads under a small Plans label);
 # its page says `Planning · read only` (a tap explains what holds the agent: the OS sandbox, the only place a plan runs),
 # has its plan in the bar (`v1`, a sheet with the rendered Markdown), and its start card in its own transcript. Start

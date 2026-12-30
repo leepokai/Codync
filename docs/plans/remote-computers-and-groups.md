@@ -413,7 +413,7 @@ Feature use only, never paths, commands or content ([analytics](../features/anal
 # B. Groups across computers
 
 Its design, brought up to date with how groups answer today, and the parts it is built in:
-[groups across computers](remote-computers-and-groups/groups.md).
+[groups across computers](remote-computers-and-groups/groups.md), [its limits](remote-computers-and-groups/group-limits.md) and [its files](remote-computers-and-groups/group-files.md).
 
 # Phases
 

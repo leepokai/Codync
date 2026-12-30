@@ -37,7 +37,7 @@ impl Talk {
         if let Some(to) = to {
             data["replyTo"] = json!({"id": to.id, "author": to.data["author"], "text": to.data["text"]});
         }
-        user_says(&self.hub, &setup(&self.hub, &self.page), &data).unwrap()
+        user_says(&self.hub, &setup(&self.hub, &self.page), &data, None).unwrap()
     }
 
     /// Those whose turns come at once now.
@@ -478,8 +478,11 @@ async fn words_put_in_a_group_wake_nobody() {
         from: "a",
         text: "It shipped.",
         signed: None,
-        home: &setup(&talk.hub, "a"),
+        home: Some(&setup(&talk.hub, "a")),
         levels: &Levels::of_others(Access::Ask),
+        nonce: None,
+        files: &[],
+        voice: false,
     };
     talk.hub.rounds.locked().held = false;
     post(&talk.hub, &words).unwrap();

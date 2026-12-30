@@ -323,6 +323,7 @@ pub enum Field {
     Assistants,
     Color,
     Shape,
+    HarnessMcp,
     Connectors,
     Skills,
 }
@@ -335,7 +336,7 @@ pub enum Scope {
     Threads,
 }
 
-pub const FIELDS: [Field; 58] = [
+pub const FIELDS: [Field; 59] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -397,6 +398,7 @@ pub const FIELDS: [Field; 58] = [
     Field::Assistants,
     Field::Color,
     Field::Shape,
+    Field::HarnessMcp,
     Field::Connectors,
     Field::Skills,
 ];
@@ -455,6 +457,7 @@ pub struct Form {
     pub pause_near_limit: Option<super::Brake>,
     /// `agentMessaging`; `None` where the bot has no such switch.
     pub agent_messaging: Option<bool>,
+    pub harness_mcp: Option<bool>,
     /// Its limits, those the host has.
     pub limits: BTreeMap<LimitKey, crate::store::Limit>,
     /// Its projects, the first its default; `None`: the host has no projects.
@@ -635,6 +638,10 @@ pub enum Overlay {
     Network(Box<NetworkSheet>),
     Mcp(Box<super::super::manage::McpSheet>),
     WhatsNew(WhatsNew),
+    Browsers {
+        row: usize,
+        details: Option<(String, serde_json::Value)>,
+    },
     Workflows(Box<WorkflowSheet>),
     Kofi(KofiSheet),
 }

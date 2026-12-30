@@ -50,7 +50,10 @@ pub(super) const THREAD_OF: &str = "(CASE WHEN json_valid(config) THEN json_extr
 
 /// [`Store::thread_bots_of`]'s read.
 fn thread_bots_of_sql() -> String {
-    format!("SELECT {BOT_COLS} FROM bots WHERE {THREAD_OF} = ?1 AND {} AND deleted = 0", side_ids("id"))
+    format!(
+        "SELECT {BOT_COLS} FROM bots WHERE {THREAD_OF} = ?1 AND {} AND deleted = 0 AND id NOT GLOB 'thread-workflow-*'",
+        side_ids("id")
+    )
 }
 
 /// [`Store::badge`]'s read: the unread messages, and the waiting cards. Every event that carries a bot runs it under
@@ -128,7 +131,7 @@ impl Store {
 
     /// The thread bots (`chat::work`), deleted ones left out.
     pub fn thread_bots(&self) -> Result<Vec<BotRow>> {
-        self.bots_where(&format!("{} AND deleted = 0", side_ids("id")))
+        self.bots_where(&format!("{} AND deleted = 0 AND id NOT GLOB 'thread-workflow-*'", side_ids("id")))
     }
 
     /// `bot`'s own among [`Self::thread_bots`]: the index `bots_thread_of` finds them without reading every other
@@ -460,6 +463,7 @@ mod tests {
             browser: false,
             manage_team: false,
             agent_messaging: false,
+            harness_mcp: true,
             offered_to_network: true,
             reachable_by_assistants: true,
             created_by: None,

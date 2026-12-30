@@ -38,13 +38,29 @@ enum Stands {
         activity: String,
         needs_you: bool,
     },
-    /// The member still owes the group its result. Keep asking under this same turn id.
-    UnderWay,
+    /// Only work the bot handed out is left: what it said so far is its answer, and the rest a later message.
+    UnderWay {
+        text: Option<String>,
+        unsaid: Option<String>,
+        level: Access,
+    },
     Ended {
         how: How,
         text: Option<String>,
+        unsaid: Option<String>,
         level: Access,
     },
+    /// That computer has no such turn: it started again before the turn began, or couldn't begin it.
+    Unknown,
+}
+
+/// What a turn came to.
+struct Came {
+    how: How,
+    text: String,
+    /// What of `text` the group doesn't have yet from the files the bot shared, where that isn't all of it.
+    unsaid: Option<String>,
+    level: Access,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -104,7 +120,6 @@ struct Asked<'a> {
     member: &'a RemoteMember,
     id: String,
     stopped: Arc<Notify>,
-    background: bool,
 }
 
 /// Has `member` take the turn `token` on `page` that `due` stood for, to its end. An error: it never ran.
@@ -117,7 +132,7 @@ pub(super) async fn take(hub: &Arc<Hub>, page: &str, member: &RemoteMember, toke
     if let Some(speaks) = hub.rounds.locked().page(page).speaking.iter_mut().find(|s| s.token == token) {
         speaks.stop = Some(stopped.clone());
     }
-    let mut asked = Asked { hub, page, member, id: id(page, &member.id, due), stopped, background: false };
+    let asked = Asked { hub, page, member, id: id(page, &member.id, due), stopped };
     if let Err(nothing) = asked.starts(&turn, due.left.is_some()).await {
         // The next host asks for it again.
         ensure!(!hub.routines.stopping(), "the host stops");
@@ -189,9 +204,10 @@ impl Asked<'_> {
         }
     }
 
-    /// Waits for what the turn comes to, and shows on the way what the bot does.
-    async fn waits(&mut self) -> Result<(How, String, Access), Nothing> {
+    /// Waits for what `turn` comes to, and shows on the way what the bot does.
+    async fn waits(&self, turn: &GroupTurn) -> Result<Came, Nothing> {
         let mut seen = Value::Null;
+        let mut lost = false;
         loop {
             let now = self.call(Op::Wait, json!({"seen": seen}), true).await?;
             let stands = Stands::deserialize(&now).map_err(|error| Nothing::Failed(error.to_string()))?;
@@ -204,11 +220,17 @@ impl Asked<'_> {
                         cut(&activity)
                     };
                 }),
-                Stands::UnderWay => {
-                    self.background = true;
-                    self.shows(|r| r.activity = format!("Waiting for work on {}", self.member.computer));
+                Stands::UnderWay { text, unsaid, level } => {
+                    return Ok(Came { how: How::Answered, text: text.unwrap_or_default(), unsaid, level });
                 }
-                Stands::Ended { how, text, level } => return Ok((how, text.unwrap_or_default(), level)),
+                Stands::Ended { how, text, unsaid, level } => {
+                    return Ok(Came { how, text: text.unwrap_or_default(), unsaid, level });
+                }
+                Stands::Unknown if lost => return Err(Nothing::Lost(self.member.computer.clone())),
+                Stands::Unknown => {
+                    lost = true;
+                    self.starts(turn, true).await?;
+                }
             }
             if now == seen {
                 // It waits by itself before it says the same again; one that doesn't isn't asked on end.
@@ -219,8 +241,8 @@ impl Asked<'_> {
     }
 
     /// The end of `turn`: what the bot said, written on the page.
-    async fn comes_to(&mut self, turn: &mut GroupTurn) -> Result<Option<String>, Nothing> {
-        let (how, text, level) = self.waits().await?;
+    async fn comes_to(&self, turn: &mut GroupTurn) -> Result<Option<String>, Nothing> {
+        let Came { how, text, unsaid, level } = self.waits(turn).await?;
         match how {
             How::Failed => Err(Nothing::Failed(cut(&text))),
             How::Stopped => Err(Nothing::Stopped),
@@ -234,7 +256,10 @@ impl Asked<'_> {
                 Ok(None)
             }
             How::Answered => {
-                self.says(turn, &text, level).map_err(|error| Nothing::Failed(format!("{error:#}")))?;
+                let says = unsaid.as_deref().unwrap_or(&text);
+                if !says.is_empty() {
+                    self.says(turn, says, level).map_err(|error| Nothing::Failed(format!("{error:#}")))?;
+                }
                 Ok(Some(text))
             }
         }
@@ -247,12 +272,16 @@ impl Asked<'_> {
         // Denied is no level words can have.
         let level = level.min(Access::Ask);
         let held = stricter(level, Heard::on(self.hub, self.page, side).level());
-        let mut data = json!({"text": text, "final": true, "author": side});
+        // By its turn's id, so what comes of it late and again isn't said twice (`across::writing::late`).
+        let mut data = json!({"text": text, "final": true, "author": side, "clientNonce": self.id});
         if held.is_ceiling() {
             level::stamp(&mut data, held);
         }
         if let Some(call) = crate::chat::calls::of_turn(&self.hub.store, &turn.answers) {
             data["call"] = call.into();
+        }
+        if self.hub.store.with_nonce(self.page, &self.id)?.is_some() {
+            return Ok(());
         }
         let _pages = self.hub.rounds.locked();
         self.hub.change_rounds(|c| {
@@ -278,7 +307,7 @@ impl Asked<'_> {
     /// The turn never began for `nothing`: the group says so.
     fn never(&self, nothing: &Nothing) {
         self.shows(|r| *r = Runtime::default());
-        analytics::group_remote_turn(self.hub, nothing.outcome(), false);
+        analytics::group_remote_turn(self.hub, nothing.outcome());
         match nothing {
             Nothing::Stopped => self.stops(),
             Nothing::Away(computer) => {
@@ -300,7 +329,7 @@ impl Asked<'_> {
             Ok(None) => GroupTurned::Passed,
             Err(nothing) => nothing.outcome(),
         };
-        analytics::group_remote_turn(self.hub, outcome, self.background);
+        analytics::group_remote_turn(self.hub, outcome);
         match &came {
             Ok(_) => {}
             Err(Nothing::Stopped) => self.stops(),

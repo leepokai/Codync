@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { isCut } from '../src/renderer/lib/cut-text.ts'
 import { expectCenteredRecords } from './centered-records.ts'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, claudeStatusline, jsonLines, keepPrefs, NO_STAND_INS, openDetails, openPage, sandbox, shoot, shownTalks, standInAgent, taskRow, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
+import { api, attach, claudeStatusline, jsonLines, keepPrefs, NO_STAND_INS, openDetails, openPage, sandbox, shoot, shownTalks, taskRow, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
 
 /** Why the background-work specs skip themselves on Windows. */
 const NO_BACKGROUND_SESSIONS = "Windows has no sessions to tell what a thread left running in the background (host/src/agent/bot/background_work.rs)."
@@ -14,7 +14,7 @@ const threadPrompts = (botId: string, title: string) =>
   jsonLines<{ session: string; text: string }>(join(sandbox().home, 'bots', botId, 'workspace', 'prompts.jsonl'))
     .filter((p) => p.text.includes('<task_brief ') && p.text.includes(`"${title}"`))
 
-// The event box (docs/plans/event-box.md) on the scripted agent host/tests/fixtures/work_agent.py:
+// The event box (docs/features/work.md) on the scripted agent host/tests/fixtures/work_agent.py:
 //   - A message line `ADD <title>|<brief>` in the bot's chat adds a task (reply `Added: {"taskId":…}`); titles are
 //     unique. Any message that is no command is answered `reply: <its last line>`.
 //   - The brief decides what the task's thread does. `HOLD:<name>`: it works until it is stopped (or a file
@@ -32,7 +32,7 @@ const HOLD = 'HOLD:e2e'
 const ASKS = 'Run the tests'
 
 interface Task { id: string; title: string; status: string; model?: { id: string | null; options: Record<string, string> }; permissions?: { mode?: string | null; own?: boolean } }
-interface BotState { status: string; maxThreads: number | null; slowNearLimit?: boolean; pauseNearLimit?: boolean; pauseNearLimitPercent?: number; limits?: Record<string, { on: boolean; at: number }>; agentMessaging?: boolean | null; work: Task[] }
+interface BotState { harnessMcp?: boolean; status: string; maxThreads: number | null; slowNearLimit?: boolean; pauseNearLimit?: boolean; pauseNearLimitPercent?: number; limits?: Record<string, { on: boolean; at: number }>; agentMessaging?: boolean | null; work: Task[] }
 
 /** The bot as the host has it: an update that changes nothing answers with the bot. */
 const botState = async (page: Page, botId: string) => (await api<{ bot: BotState }>(page, 'updateBot', { id: botId })).bot
@@ -1010,12 +1010,23 @@ test("grouped by bot, the threads without a bot are one No bot group, whose + st
   // It picks a grouping in the list's menu, which the sandbox keeps after the run.
   const restorePrefs = await keepPrefs(page, ['threadsGroup'])
   try {
-    // Set up the row with a known fixture. An unconfigured new thread can choose a locally installed CLI.
-    const agent = await standInAgent(page, 'devin')
-    const title = `No bot e2e ${Date.now()}`
-    await api(page, 'startThread', { text: title, setup: { backend: agent.id, loginProfile: '' } })
+    // Pick a scripted agent before opening the form on a fresh sandbox.
+    if (process.platform !== 'win32') {
+      await api(page, 'startThread', { text: `Grouping setup ${Date.now()}`, setup: { backend: 'devin', loginProfile: '' } })
+    }
     await openPage(page, 'Threads')
-    const bots = page.locator('.new-thread .thread-option[title="Choose a bot"]')
+    await page.locator('.sidebar-header').getByRole('button', { name: 'New thread', exact: true }).click()
+    const start = page.locator('.new-thread')
+    const bots = start.locator('.thread-option[title="Choose a bot"]')
+    if (!(await bots.textContent())?.includes('No bot')) {
+      await bots.click()
+      await page.getByRole('menuitemradio', { name: 'No bot', exact: true }).click()
+    }
+    const title = `No bot e2e ${Date.now()}`
+    await start.getByRole('textbox').fill(title)
+    await start.getByRole('textbox').press('Enter')
+    await expect(page.locator('.thread-chat')).toBeVisible({ timeout: 20_000 })
+
     await page.locator('.sidebar-header .computer-filter').click()
     const byBot = page.getByRole('menuitemradio', { name: 'Group by bot', exact: true })
     if ((await byBot.getAttribute('aria-checked')) !== 'true') await byBot.click()
@@ -1234,6 +1245,23 @@ test('Settings holds Instructions and Agent first, Threads at once is Unlimited 
     await shoot(usage, 'test-results/limits-section.png')
   } finally {
     await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
+test("a bot can drop the agent's MCP servers and restore them", async () => {
+  const { browser, page } = await attach()
+  const id = await openBot(page, `MCP e2e ${Date.now()}`, 1, 'claude')
+  try {
+    const toggle = (await openDetails(page, 'Settings')).getByRole('switch').filter({ hasText: "Use the agent's MCP servers" })
+    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+    await toggle.click()
+    await expect.poll(async () => (await botState(page, id)).harnessMcp).toBe(false)
+    await shoot(toggle, 'test-results/agent-mcp.png')
+    await toggle.click()
+    await expect.poll(async () => (await botState(page, id)).harnessMcp).toBe(true)
+  } finally {
+    await cleanUp(page, id)
     await browser.close()
   }
 })

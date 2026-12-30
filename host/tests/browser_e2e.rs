@@ -183,6 +183,18 @@ async fn a_bot_asks_the_user_to_sign_in_and_goes_on_when_they_hand_the_browser_b
     host.reply(&bot, "Asked.").await;
     assert_eq!(shown(&host, &bot).await, json!({"botId": bot, "site": "127.0.0.1", "control": "bot", "asks": true}));
 
+    let details = host.call("browserSession", json!({"botId": bot})).await;
+    assert_eq!(details["ownerId"], bot);
+    assert_eq!(details["control"], "bot");
+    assert_eq!(details["asks"], true);
+    assert!(details["inactiveSeconds"].is_u64());
+    assert!(details["instance"].is_string());
+    assert_eq!(details["tabs"][0]["site"], "127.0.0.1");
+    assert!(!details.to_string().contains(&site));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let later = host.call("browserSession", json!({"botId": bot})).await;
+    assert_eq!(later["instance"], details["instance"]);
+    assert!(later["inactiveSeconds"].as_u64().unwrap() > details["inactiveSeconds"].as_u64().unwrap());
     let frame = host.call("browserFrame", json!({"botId": bot})).await;
     assert!(frame["picture"]["jpeg"].as_str().expect("a picture").starts_with("/9j/"), "{frame}");
     assert_eq!((&frame["control"], &frame["url"]), (&json!("bot"), &json!(format!("{site}/"))));
@@ -424,4 +436,44 @@ async fn a_page_that_keeps_a_password_is_closed_before_the_bot_gets_the_browser_
     let tabs = says(&host, &bot, "tabs", json!({"action": "list"})).await;
     assert!(!tabs.contains("/stuck"), "{tabs}");
     assert!(says(&host, &bot, "navigate", json!({"url": site})).await.contains("Title: Shop"));
+}
+
+#[tokio::test]
+async fn racing_viewers_cannot_type_or_hand_back_with_each_others_or_expired_receipts() {
+    let Some(host) = host().await else { return };
+    let bot = host.bot("Mika", "echo").await;
+    turn_on(&host, &bot).await;
+    says(&host, &bot, "navigate", json!({"url":site().await})).await;
+    let frame = host.call("browserFrame", json!({"botId":bot})).await;
+    let take = json!({"botId":bot, "take":true, "instance":frame["instance"].as_str().expect("instance")});
+    let (a, b) = tokio::join!(host.post("browserControl", &take), host.post("browserControl", &take));
+    assert_ne!(a.0, b.0);
+    let receipt = if a.0 { a.1 } else { b.1 };
+    let lease = receipt["lease"].as_str().expect("a lease");
+    let spectator = host.call("browserFrame", json!({"botId":bot})).await;
+    assert_eq!(spectator["control"], "elsewhere");
+    assert!(spectator.get("lease").is_none());
+    let owner = host.call("browserFrame", json!({"botId":bot,"lease":lease})).await;
+    assert_eq!(owner["control"], "user");
+    host.refused("browserOpen", json!({"botId":bot})).await;
+    host.refused("browserControl", json!({"botId":bot,"take":false})).await;
+    let mut key = json!({"botId":bot, "inputs":[{"type":"key","key":"Tab"}]});
+    host.refused("browserInput", key.clone()).await;
+    key["lease"] = json!(lease);
+    host.call("browserInput", key.clone()).await;
+    let back = json!({"botId":bot,"take":false,"lease":lease});
+    host.call("browserControl", back.clone()).await;
+    let fresh = host.call("browserControl", take.clone()).await;
+    let mut reclaim = take.clone();
+    reclaim["lease"] = fresh["lease"].clone();
+    let rotated = host.call("browserControl", reclaim).await;
+    assert_ne!(rotated["lease"], fresh["lease"]);
+    host.refused("browserControl", json!({"botId":bot,"take":false,"lease":fresh["lease"]})).await;
+    assert_ne!(fresh["lease"], lease);
+    host.refused("browserInput", key).await;
+    host.refused("browserControl", back).await;
+    host.call("browserControl", json!({"botId":bot,"take":false,"lease":rotated["lease"]})).await;
+    host.call("browserStop", json!({"botId":bot})).await;
+    says(&host, &bot, "navigate", json!({"url":site().await})).await;
+    host.refused("browserControl", take).await;
 }

@@ -21,7 +21,7 @@ fail, each run on its first attempt, it reruns those runs' failed jobs once (rer
 holds nothing, a second failure is red. Every later push takes the label off (final-run.yml): back to the inner loop.
 `mac` lists the files a Mac still has to walk (tools/mac-walk.py): code only a Mac builds, asked for by a gate run on
 another system, and from then on by every gate. The inner loop is done without that walk (exit 6 too), but --final
-starts nothing and exits 7 (needs_mac) until it is recorded.
+starts nothing and exits 7 (needs_mac) until it is recorded; its line's `walk=` is the command that says how.
 It settles only once everything is in, so one round of fixes takes all of it: every check and workflow run on the head
 finished, also when one already failed, Greptile's review of the head and Codex's review. The Claude review's model
 run (ADVISORY) is waited for while it runs, but its failing or never running holds nothing: a missing or refused

@@ -37,10 +37,9 @@ onFlowComplete:
       visible: "Manage computers"
     commands:
       - tapOn: "Manage computers"
-- runFlow:
-    file: subflows/show-bots.yaml
-    env:
-      ROW: "${output.hostname}"
+- extendedWaitUntil:
+    visible: ${output.hostname}
+    timeout: 20000
 - longPressOn: ${output.hostname}
 - tapOn: "Rename…"
 - assertVisible: "Computer name"

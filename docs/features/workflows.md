@@ -50,7 +50,7 @@ Each script run keeps one `codync-host workflow-script` child. The parent allows
 ### Script token budgets
 
 Pass a positive integer `budget` (at most 10¹²) to `startWorkflowRun` or `run_workflow`.
-The host saves it with the run. Without a limit, `budget.total` is null and `budget.remaining()` is Infinity.
+Only workflows with script execution accept a budget. A drawable script uses graph execution and the host rejects its budget before asking for approval. The host saves an accepted limit with the run. A retry keeps the previous charge in settlement order while its replacement waits. Copilot session totals contribute only the new tokens since the previous report. Without a limit, `budget.total` is null and `budget.remaining()` is Infinity.
 `budget.spent()` increases as agent steps settle in journal order, including all attempts at a schema correction.
 At or above the limit, the next `agent()` throws. Parallel calls already started can finish above it.
 A missing usage report counts as zero and sets `run.budget.incomplete`. Context occupancy never counts.

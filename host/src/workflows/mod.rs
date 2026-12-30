@@ -2,6 +2,7 @@
 
 mod agent;
 mod budget;
+pub(crate) use budget::Usage;
 pub(crate) mod cards;
 pub(crate) mod definitions;
 pub(crate) use store::migrate_files;

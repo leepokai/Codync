@@ -19,7 +19,7 @@ pub fn tools() -> Value {
         {"name":"list_workflows","description":"List this bot's workflows.","inputSchema":{"type":"object","properties":{}}},
         {"name":"read_workflow","description":"Read one of this bot's workflows, including its script and revision.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}},
         {"name":"save_workflow","description":"Replace one of this bot's scripts, after the user allows it. Send baseRevision from read_workflow. Omit id to create one.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"baseRevision":{"type":"integer"},"script":{"type":"string"},"title":{"type":"string"},"triggers":{"type":"array","items":{"type":"object"},"description":"The workflow's triggers, each {\"id\":\"t1\",\"kind\":\"trigger\",\"at\":{\"x\":80,\"y\":80},\"fields\":{\"trigger\":\"manual\"}} (\"webhook\" in the place of \"manual\"). A schedule has a time as well, in the user's IANA zone: \"fields\":{\"trigger\":\"schedule\",\"timezone\":\"Europe/Rome\"},\"schedule\":{\"type\":\"cron\",\"expression\":\"0 9 * * *\",\"timeZone\":\"Europe/Rome\"}. Left out, they stay as they are, and a new workflow only starts by hand"}},"required":["script"]}},
-        {"name":"run_workflow","description":"Start one of this bot's workflows, after the user allows it. A graph waits for its previous run to end. Script runs are independent.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"input":{"type":"string"},"budget":{"type":"integer","minimum":1,"maximum":super::budget::MAX_TOKENS,"description":"Optional script run token limit. Counts reported usage after each step."},"args":{"description":"JSON value for script args. When present, takes precedence over input."}},"required":["id"]}}
+        {"name":"run_workflow","description":"Start one of this bot's workflows, after the user allows it. A graph waits for its previous run to end. Script runs are independent.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"input":{"type":"string"},"budget":{"type":"integer","minimum":1,"maximum":super::budget::MAX_TOKENS,"description":"Optional token limit for script execution only. Canvas workflows do not accept a limit. Counts reported usage after each step."},"args":{"description":"JSON value for script args. When present, takes precedence over input."}},"required":["id"]}}
     ])
 }
 
@@ -239,6 +239,9 @@ fn run_payload(hub: &Hub, home: &str, workflow: &str, args: &Value) -> Result<Va
         payload["args"] = value.clone();
     }
     if let Some(total) = super::budget::limit(args)? {
+        if summary["source"] != "script" {
+            bail!("Only script runs accept a token budget");
+        }
         payload["budget"] = total.into();
     }
     payload["home"] = home.into();
@@ -361,6 +364,7 @@ return args.input;"#;
         let id = made["workflow"]["id"].as_str().unwrap();
         let card =
             run_payload(&hub, "dev", id, &json!({"home":"other","args":{"answer":42,"secret":"hidden"}})).unwrap();
+        assert!(run_payload(&hub, "dev", id, &json!({"budget":100})).unwrap_err().to_string().contains("Only script"));
         let mut stale = card.clone();
         stale["revision"] = 0.into();
         assert!(execute(&hub, Kind::RunWorkflow, &stale).is_err());

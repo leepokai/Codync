@@ -16,6 +16,7 @@ is over goes on as part of that turn, its words a paragraph of their own. In a t
   its idle stop waits for that; only a thread's is listed.
 - When such a turn fails for a reason that moves on (a usage limit, say), the bot's next agent takes it over: with no
   message to send again, it is asked to check what came of the work and tell the user ([the chain](../agent-fallback.md)).
+  Of one towards a goal it hears so, and is asked to tell the user how far that got (in a thread, to finish the task).
   Only Codync's own adapters, Claude Code's and Codex's, say why one failed.
 
 ## How each agent tells of one, and stops
@@ -52,6 +53,8 @@ answers something.
 - One begun in another of the bot's sessions ([a workflow step's](../workflows.md)) isn't shown.
   A routine's run works in a thread, where it is the thread's turn.
 - A Stop doesn't end the goal itself on Codex and Copilot: the next message may start it again.
+- A fallback isn't given the goal: it stays in the session of the agent that had it, so in a chat the next agent only
+  reports on it.
 - A DeepSeek Harness goal that ends without a word (its own round limit, an error) reads as working for up to ten
   minutes, unless the user presses Stop. So does a turn of Kilo's whose last step is a thought or a call that went well.
 - Between the end of Kilo's prompt and its next round the bot reads as idle for about five seconds.

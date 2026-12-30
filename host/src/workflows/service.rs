@@ -177,6 +177,25 @@ impl Workflows {
         Ok(answer)
     }
 
+    pub fn project_file(&self, hub: &Hub, root: &str, file: &str, digest: Option<&str>) -> Result<Value> {
+        let _gate = self.gate.locked();
+        let result = super::definitions::project::review(&hub.store, root, file, digest);
+        let outcome = match &result {
+            Ok(_) if digest.is_some() => "approved",
+            Ok(_) => "preview",
+            Err(e) if e.is::<std::io::Error>() => "io",
+            Err(_) => "refused",
+        };
+        let props = serde_json::Map::from_iter([("outcome".to_owned(), outcome.into())]);
+        crate::analytics::capture(hub, crate::analytics::Event::WorkflowProjectReviewed, props);
+        let answer = result?;
+        if let Some(id) = answer["id"].as_str() {
+            self.changed();
+            emit(hub, "graph", id, &json!({}));
+        }
+        Ok(answer)
+    }
+
     pub fn review_file(&self, hub: &Hub, id: &str, approval: Option<(&str, i64)>) -> Result<Value> {
         let _gate = self.gate.locked();
         let answer = store::review_file(&hub.store, id, approval)?;
@@ -651,9 +670,8 @@ fn detail(hub: &Hub, id: &str, reveal: bool) -> Result<Value> {
 pub fn restore(workflows: &Workflows, hub: &Hub, id: &str, version: &str) -> Result<Value> {
     let _gate = workflows.gate.locked();
     let saved = store::version_snapshot(&hub.store, id, version)?;
-    let Some((summary, current)) = store::load(&hub.store, id)? else { bail!("This workflow was deleted") };
+    let Some((summary, _)) = store::load(&hub.store, id)? else { bail!("This workflow was deleted") };
     let revision = summary["revision"].as_i64().unwrap_or(0);
-    store::record_version(&hub.store, id, revision, super::model::VersionKind::Restore, &current)?;
     match store::restore_saved(&hub.store, id, revision, &saved.graph, &saved.script, &saved.source) {
         Ok(Saved::Ok { .. }) => {
             workflows.changed();

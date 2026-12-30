@@ -112,6 +112,9 @@ public struct NewGroupView: View {
                 ForEach(GroupCandidate.byComputer(offered), id: \.computer) { computer, bots in
                     VStack(spacing: Space.s8) {
                         CandidatesHeading(computer: computer, bots: bots).multilineTextAlignment(.center)
+                        if !bots.contains(where: \.online) {
+                            Text(RemoteMember.State.asking.line(on: computer)).font(.caption).foregroundStyle(Palette.tertiary)
+                        }
                         WrapLayout(spacing: Space.s8) {
                             ForEach(bots) { tile($0.bot.face) }
                         }

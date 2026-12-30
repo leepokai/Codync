@@ -30,6 +30,15 @@ public extension BotDraft {
 
 public extension AgentRest {
     var login: AgentLogin { AgentLogin(backend: agent, loginProfile: loginProfile) }
+
+    /// Whether it's the rest of `model` alone, as the host names it (`rest::model_key`): Claude Code's by family ("opus"
+    /// for `claude-opus-4-5`, and for its default), any other agent's by its id, "default" without one.
+    func rests(_ model: String?) -> Bool {
+        guard let resting = self.model, !resting.isEmpty else { return false }
+        let runs = BotFallback.chainModel(model)
+        guard agent == "claude" else { return resting == (runs ?? "default") }
+        return (runs ?? "opus").lowercased().contains(resting.lowercased())
+    }
 }
 
 public extension [AgentRest] {
@@ -39,13 +48,9 @@ public extension [AgentRest] {
         first { $0.login == login && $0.model == nil && Date(milliseconds: $0.until) > now }
     }
 
-    /// The rest of `model`'s family on `login` while it lasts ("opus" for `claude-opus-4-5`); nil when that model runs.
+    /// The rest of `model` on `login` while it lasts (`AgentRest.rests`); nil when that model runs.
     func rest(of login: AgentLogin, model: String?, now: Date = .now) -> AgentRest? {
-        guard let model = model?.lowercased() else { return nil }
-        return first { rest in
-            guard let family = rest.model?.lowercased(), !family.isEmpty else { return false }
-            return rest.login == login && model.contains(family) && Date(milliseconds: rest.until) > now
-        }
+        first { $0.login == login && $0.rests(model) && Date(milliseconds: $0.until) > now }
     }
 }
 

@@ -76,11 +76,12 @@ import com.codync.android.design.*
         }
         for ((computer, others) in offered.groupBy(RemoteBot::computer)) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
             CandidatesHeading(computer, others)
+            if (others.none { it.online }) Text(others.first().line(translator()), style = Type.caption, color = Palette.tertiary)
             ChoiceGrid(8.dp) {
                 for (bot in others) MemberTile(bot.face, state.bots, bot in remote) { remote = if (bot in remote) remote - bot else remote + bot }
             }
         }
-        if (offered.isNotEmpty()) Text(tr("A bot on another computer takes part once you allow it there."), style = Type.caption, color = Palette.tertiary)
+        if (remote.isNotEmpty()) Text(tr("A bot on another computer takes part once you allow it there."), style = Type.caption, color = Palette.tertiary)
         Text(tr("The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up."), style = Type.caption, color = Palette.tertiary)
     }
 }

@@ -19,12 +19,17 @@ pub(super) fn project(tx: &Transaction<'_>, id: &str) -> Result<Option<String>> 
 
 fn open(tx: &Transaction<'_>, root: Option<&str>, create: bool) -> Result<Dir> {
     let Some(root) = root else { return folder(tx) };
+    let path = checked_root(tx, root)?;
+    Ok(crate::opened::inside(path, Path::new(".codync/workflows"), create)?)
+}
+
+pub(super) fn checked_root<'a>(tx: &Transaction<'_>, root: &'a str) -> Result<&'a Path> {
     let path = Path::new(root);
     ensure!(path.is_absolute() && dunce::canonicalize(path)? == path, "project folder has changed");
     let data = Path::new(tx.path().context("missing data folder")?).parent().context("missing parent")?;
     let data = dunce::canonicalize(data)?;
     ensure!(!path.starts_with(data), "project must be outside the data folder");
-    Ok(crate::opened::inside(path, Path::new(".codync/workflows"), create)?)
+    Ok(path)
 }
 
 pub(super) fn directory(tx: &Transaction<'_>, id: &str) -> Result<Dir> {
@@ -48,6 +53,9 @@ pub(crate) fn choices(store: &Store) -> Result<Value> {
 }
 
 pub(crate) fn describe(tx: &Transaction<'_>, id: &str) -> Result<Value> {
+    if let Some(reference) = super::project::find(tx, id)? {
+        return Ok(reference.location());
+    }
     let file = name(id)?;
     let Some(root) = project(tx, id)? else {
         return Ok(json!({"file":format!("workflows/{file}")}));
@@ -64,6 +72,7 @@ pub(crate) fn transfer(store: &Store, id: &str, base: i64, to: Option<&str>) -> 
     }
     let stage = format!(".{}.moving", uuid::Uuid::new_v4());
     store.with_immediate(|tx| {
+        ensure!(super::project::find(tx, id)?.is_none(), "a project workflow stays in its project");
         settle(tx, id)?;
         let from = project(tx, id)?;
         ensure!(from.is_some() != to.is_some(), "move between a project and this computer");

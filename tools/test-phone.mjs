@@ -3,11 +3,11 @@
 // Each describes itself as a `phone`:
 //   kind, script, prefix              what it is called, the tool that runs it, what its device names start with
 //   problem()                         why this computer can't run it, else null
-//   refusal()                         why it isn't started on this computer though it could be, else null (Android on a Mac)
+//   refusal()                         why it isn't started here though it could be, else null (Android: CI runs it)
 //   exists(device), serialOf(device)  whether it was made; its adb serial or udid while it runs, else null
 //   start(device, { window })         boots it, made first when missing, and returns its serial once it has booted
 //                                     (the iPhone's also takes what its iOS runs with: startSimulator; the emulator's
-//                                     `minutes`, how long it stays up on a Mac)
+//                                     `minutes`, how long it stays up)
 //   stop(device), remove(device)      false when there was nothing to stop or delete
 // A `device` is the phone's own name for a sandbox's: the prefix, then the sandbox's name.
 import { realpathSync } from 'node:fs'

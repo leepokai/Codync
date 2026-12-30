@@ -48,6 +48,7 @@ description: Read before you write or run a Rust host test or a test of `tools/`
 | Writing the change | this computer | the one or two tests being written, by name |
 | Before the pull request | the cloud, Linux: `node tools/cloud-tests.mjs --rust` ([how](in-the-cloud.md)) | the pick, for the branch's diff since it left `dev` |
 | Before a push that changes code only macOS runs | a Mac ([the rule](../pr-loops.md#macos-own-rust-tests-before-a-push)) | the pick, for that code alone |
+| Before the merge, when such a change was made on Linux or Windows | a Mac, in [its walk](who-tests-what.md#a-mac-walks-what-only-it-builds) | the same |
 | Every push of a pull request into `dev` | `codync-host / changed`, Linux | the pick, for the pull request's diff: on one machine, on four when it is the whole suite |
 | The [final run](../pr-loops.md#the-outer-loop-final-gate) | `codync-host / test`, Linux and Windows | the whole suite, on four machines each |
 | Every push of a release pull request into `main` | the same, and macOS | the whole suite; macOS on one machine, since the account has [five at once](ci-jobs.md#keeping-the-five-macos-runners-busy) |
@@ -56,7 +57,7 @@ The machines that share a run each build for themselves from the `host-test` cac
 
 **What a push leaves to the final gate**, so a break there shows only then and costs one more pass of the outer loop:
 
-- **Windows**, its tests and its clippy: on a push `host.yml` runs on Linux alone. macOS waits for the release pull request, but for its own code, which a Mac tests before the push.
+- **Windows**, its tests and its clippy: on a push `host.yml` runs on Linux alone. macOS waits for the release pull request, but for its own code, which a Mac tests before the push, or before the merge when the push came from another computer.
 - **The sandbox under bubblewrap, and the real browser**, also when the change is in `crates/sandbox/` or `crates/browser/`: a push tests the sandbox under Landlock only, and the tests that need the real browser pass without running.
 - **A file outside `host/` that host tests read** (the ones `paths:` in `host.yml` names: shared fixtures, the interface catalogs, `apps/project.yml`): the pick looks only under `host/`, so it starts no test.
 

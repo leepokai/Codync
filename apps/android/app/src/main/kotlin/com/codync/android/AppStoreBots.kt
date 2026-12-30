@@ -373,6 +373,12 @@ internal fun AppStore.showBrowser(browser: BrowserState) = mutableState.update {
     state.hello?.let { state.copy(hello = JsonObject(it + ("browser" to WireJson.encodeToJsonElement(BrowserState.serializer(), browser)))) } ?: state
 }
 
+internal fun AppStore.setBrowserReminders(id: String, on: Boolean) = command("browserPreferences",
+    buildJsonObject { put("botId", id); put("reminders", on) }, "browserReminders:$id")
+
+internal fun AppStore.setBrowserIdle(minutes: Int) = command("browserPreferences",
+    buildJsonObject { put("idleMinutes", minutes) }, "browserIdle")
+
 /** Tries the browser's download again. */
 internal fun AppStore.installBrowser() = command("browserInstall")
 

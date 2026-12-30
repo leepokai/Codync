@@ -434,6 +434,14 @@ extension BotStore {
         perform(replay: true) { _ = try await $0.updateBot(d) }
     }
 
+    func setBrowserReminders(_ id: String, on: Bool) {
+        perform { try await $0.setBrowserReminders(botId: id, reminders: on) }
+    }
+
+    func setBrowserIdle(_ minutes: Int) {
+        perform { try await $0.setBrowserIdle(minutes: minutes) }
+    }
+
     /// Tries the browser's download again.
     public func installBrowser() {
         perform { try await $0.installBrowser() }

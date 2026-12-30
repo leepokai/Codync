@@ -924,6 +924,10 @@ export class BotStore extends BotSync {
     })
   }
 
+  setBrowserPreference(change: { idleMinutes: 10 | 30 } | { botId: string; reminders: boolean }) {
+    void this.perform((c) => c.call('browserPreferences', change))
+  }
+
   /** Tries the browser's download again. */
   installBrowser() {
     void this.perform((c) => c.call('browserInstall', {}))

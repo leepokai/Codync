@@ -5,7 +5,10 @@ import kotlinx.serialization.json.JsonElement
 
 /** The browser bots of a computer get (`hello.browser`, then the `browser` event): whether it can have one there, and how its
  *  download goes, once for all of them (iOS `BrowserState`). */
-@Serializable data class BrowserState(val supported: Boolean, val setup: Setup, val open: List<Open> = emptyList()) {
+@Serializable data class BrowserState(val supported: Boolean, val setup: Setup, val open: List<Open> = emptyList(),
+    val preferences: Preferences? = null) {
+    @Serializable data class Preferences(val idleMinutes: Int, val mutedBots: List<String>)
+
     /** [state] is `missing`, `downloading`, `ready` or `failed`; [text] says why it failed, in the computer's words (English, a phrase of the catalogs). */
     @Serializable data class Setup(val state: String, val percent: Int? = null, val text: String? = null)
 

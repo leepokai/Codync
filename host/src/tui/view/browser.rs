@@ -16,6 +16,10 @@ pub(in crate::tui) fn supported(browser: &Value) -> bool {
     browser["supported"] == true
 }
 
+pub(in crate::tui) fn reminds(prefs: &Value, bot: &str) -> bool {
+    !prefs["mutedBots"].as_array().is_some_and(|ids| ids.iter().any(|id| id == bot))
+}
+
 /// Its download failed, and can be tried again.
 pub(in crate::tui) fn failed(browser: &Value) -> bool {
     browser["setup"]["state"] == "failed"

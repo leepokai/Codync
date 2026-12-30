@@ -431,6 +431,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             crate::browser::delete_data(hub, str_arg(&b, "botId")?).await?;
             json!({})
         }
+        "browserPreferences" => {
+            crate::browser::preferences::change(hub, &b)?;
+            json!({})
+        }
         "browserShare" => {
             crate::browser::share::share(hub, str_arg(&b, "botId")?, str_arg(&b, "address")?).await?;
             json!({})

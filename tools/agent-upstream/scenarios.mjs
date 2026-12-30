@@ -1585,6 +1585,8 @@ function completedReply(answer, entries) {
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly). One a line: changes that each add
 // one merge.
 export const SCENARIOS = [
+  // Stop checks the whole mock for silence. A previous bot can still be writing memory after compaction.
+  goal,
   workflow,
   turn,
   call,
@@ -1622,7 +1624,6 @@ export const SCENARIOS = [
   compactCommand,
   background,
   ownTurn,
-  goal,
   compactBeside,
   peer,
   commands,

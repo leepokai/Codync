@@ -184,6 +184,10 @@ async fn a_bot_asks_the_user_to_sign_in_and_goes_on_when_they_hand_the_browser_b
     std::fs::write(host.workspace(&bot).join("script.json"), rules.to_string()).expect("written");
     turn_on(&host, &bot).await;
     assert_eq!(host.call("browserFrame", json!({"botId": bot})).await, json!({"open": false}));
+    // Muting the push still leaves a live request that can be answered by handing back.
+    host.call("browserPreferences", json!({"botId": bot, "reminders": false})).await;
+    let hello = host.call("hello", json!({})).await;
+    assert_eq!(hello["browser"]["preferences"]["mutedBots"], json!([bot]));
     host.call("send", json!({"botId": bot, "text": "buy soup"})).await;
     host.reply(&bot, "Asked.").await;
     assert_eq!(shown(&host, &bot).await, json!({"botId": bot, "site": "127.0.0.1", "control": "bot", "asks": true}));

@@ -376,7 +376,13 @@ pub(super) async fn ask(hub: &Arc<Hub>, id: &str, on: &Conversation, args: &Valu
         open.chrome.board().front(&on.address).is_some_and(|(_, url)| !url.is_empty() && url != "about:blank")
     };
     ensure!(slot.0.lock().await.as_ref().is_some_and(shows_a_page), "Open the page they are to act on first.");
-    let card = decision::ask(hub, id, &json!({"question": reason, "options": [done, cannot]})).await?;
+    let card = decision::post_question(
+        hub,
+        id,
+        &json!({"question": reason, "options": [done, cannot]}),
+        hub.browsers.reminds(&bot),
+    )
+    .await?;
     let card = card["decisionId"].as_str().context("the card wasn't posted")?.to_owned();
     *on.card.locked() = Some((card, done.trim().to_owned()));
     crate::analytics::capture(hub, Event::BrowserUserAsked, Map::new());

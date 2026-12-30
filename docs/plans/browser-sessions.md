@@ -23,7 +23,7 @@ Find the conversation waiting for a sign-in on another computer, take over its p
 | Read-only list grouped by computer, with a route to the existing viewer where available | built | #1829 |
 | Host control ownership, reconnect checks and client controls | built | #1838 |
 | Private preview address handoff to a chosen conversation | built | #1840 |
-| Computer idle interval and bot sign-in reminders | building | |
+| Computer idle interval and bot sign-in reminders | built | #1855 |
 | Lifecycle actions and recovery | open | |
 
 ## Open decisions

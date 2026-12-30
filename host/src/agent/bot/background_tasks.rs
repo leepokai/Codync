@@ -445,10 +445,8 @@ impl Actor {
         self.end_rested_turn();
         self.end_agent_turn(Err(anyhow::anyhow!("its agent stopped")));
         let lost = self.hub.runtime(&self.cfg.id).background;
+        crate::workflows::native::finish(&self.hub, &self.cfg.id, &lost, TaskEnd::Lost);
         for task in &lost {
-            if task.kind == BackgroundKind::Workflow {
-                crate::workflows::native::record(&self.hub, &self.cfg.id, &task.id, &TaskChange::Ended(TaskEnd::Lost));
-            }
             self.capture(task.kind, TaskEnd::Lost.as_str());
         }
         if let Some(in_place) = &mut self.in_place {
@@ -541,6 +539,39 @@ mod tests {
         assert!(!awaited(&[], 0));
         let workflow = BackgroundTask { kind: BackgroundKind::Workflow, ..shell("review") };
         assert!(awaited(&[shell("npm run dev"), workflow], 1));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stopping_a_thread_between_turns_closes_its_native_workflow() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        use crate::workflows::native;
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-native-stop-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("thread-native", &dir, Some("owner"), false);
+        let hub = crate::chat::calls::context::tests::hub();
+        hub.store.save_bot(&cfg).unwrap();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        actor.turn = None;
+        let id = actor.cfg.id.clone();
+        native::record(
+            &hub,
+            &id,
+            "review",
+            &TaskChange::Started {
+                kind: TaskKind::Workflow,
+                name: "Review".into(),
+                description: None,
+                tool_call: None,
+            },
+        );
+        hub.set_runtime(&id, |r| {
+            r.background = vec![BackgroundTask { kind: BackgroundKind::Workflow, ..shell("review") }];
+        });
+        actor.stop().await;
+        assert_eq!(hub.runtime(&id).background.len(), 0);
+        assert_eq!(native::list(&hub.store, None).unwrap()["runs"][0]["status"], "stopped");
     }
 
     /// A held turn leaves work running; a free turn comes and goes before the agent begins one of its own about that

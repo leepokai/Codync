@@ -5,9 +5,10 @@
 # in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from
 # `welcome`, whose clearState undoes that; the flow makes its own bots there, the second with PROJECT_DIR, a git
 # repository, as its project, and ADD_DIR, another inside it, for the folder picker to add:
-#   project=$(mktemp -d) && git -C "$project" init -q && added="$project/added-repo" && git init -q "$added"
+#   export PROJECT_DIR=$(mktemp -d) && git -C "$PROJECT_DIR" init -q
+#   export ADD_DIR="$PROJECT_DIR/added-repo" && git init -q "$ADD_DIR"
 #   node tools/maestro-run.mjs --flows own-folder.yaml
-# maestro-run: -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" -e PROJECT_DIR="$project" -e ADD_DIR="$added"
+# maestro-run: -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" -e PROJECT_DIR="$PROJECT_DIR" -e ADD_DIR="$ADD_DIR"
 appId: com.pokai.Codync.ios.dev
 tags:
   - bot-settings

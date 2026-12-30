@@ -12,14 +12,25 @@ pub const KIND: &str = "provider_auth";
 /// The providers `OpenCode`'s own account opens (Zen and Go).
 const OWN: [&str; 2] = ["opencode", "opencode-go"];
 
+/// `OpenCode`'s ids: its own, and the one its version 2 had in the registry beside 1.x, which still runs it.
+const OPENCODE: [&str; 2] = ["opencode", "opencode-v2"];
+
+/// Whether `backend` runs `model` on an account with the model's provider, not on the agent's own: what that account is
+/// refused (its key, a limit, its credit) says nothing of the login's other models. The agent's default (`None`) counts
+/// as one, as its provider isn't known here.
+pub fn on_a_providers_account(backend: &str, model: Option<&str>) -> bool {
+    OPENCODE.contains(&crate::backends::agent_id(backend))
+        && model.and_then(|m| m.split_once('/')).is_none_or(|(provider, _)| !OWN.contains(&provider))
+}
+
 /// A prompt's `error` from `backend` on `model` (`provider/model`): an auth-required answer is that provider's refusal
 /// unless the provider is `OpenCode`'s own. Any other error, agent or unknown model stays as it is.
 pub fn prompt_error(error: anyhow::Error, backend: &str, model: Option<&str>) -> anyhow::Error {
     let asks = error.downcast_ref::<RpcError>().is_some_and(|r| r.code == AUTH_REQUIRED && r.kind.is_none());
-    let Some((provider, model)) = model.and_then(|m| m.split_once('/')) else { return error };
-    if !asks || crate::backends::agent_id(backend) != "opencode" || OWN.contains(&provider) {
+    if !asks || !on_a_providers_account(backend, model) {
         return error;
     }
+    let Some((provider, model)) = model.and_then(|m| m.split_once('/')) else { return error };
     let message = format!(
         "The provider {provider} refused the request. Its key in OpenCode is missing or wrong, or doesn't allow the \
          model {model}."
@@ -55,6 +66,23 @@ mod tests {
             ("claude", Some("gateway/opus")),
         ] {
             assert!(needs_sign_in(&refused(backend, model)), "{backend} {model:?}");
+        }
+    }
+
+    #[test]
+    fn only_opencodes_own_models_run_on_its_own_account() {
+        for (backend, model, expected) in [
+            ("opencode", Some("gateway/glm"), true),
+            ("opencode-v2", Some("gateway/glm"), true),
+            ("opencode", Some("anthropic/claude-opus-5-6"), true),
+            ("opencode", None, true),
+            ("opencode", Some("opencode/big-pickle"), false),
+            ("opencode-v2", Some("opencode/big-pickle"), false),
+            ("opencode", Some("opencode-go/deepseek-v4"), false),
+            ("claude", Some("opus"), false),
+            ("codex", None, false),
+        ] {
+            assert_eq!(on_a_providers_account(backend, model), expected, "{backend} {model:?}");
         }
     }
 

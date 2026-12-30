@@ -10,6 +10,14 @@ public extension View {
 
 }
 
+public extension Bot {
+    /// What deleting it leaves.
+    var deleteMessage: String {
+        if let ownedBy { return L10n.fill(L10n.tr("This computer's bots leave it. The group stays on {computer}."), ["computer": ownedBy.computer]) }
+        return isGroup ? "Its bots and their own chats stay." : "Files it changed on your computer stay as they are."
+    }
+}
+
 private struct DeleteBotConfirmation: ViewModifier {
     @Binding var bot: Bot?
     let onDeleted: () -> Void
@@ -19,7 +27,7 @@ private struct DeleteBotConfirmation: ViewModifier {
         content.confirmation(
             L10n.fill(L10n.tr("Delete {name}?"), ["name": bot?.name ?? ""]),
             isPresented: Binding(get: { bot != nil }, set: { if !$0 { bot = nil } }),
-            message: bot?.isGroup == true ? "Its bots and their own chats stay." : "Files it changed on your computer stay as they are."
+            message: bot?.deleteMessage
         ) {
             // Captured now: the dialog clears `bot` before running the action.
             let target = bot

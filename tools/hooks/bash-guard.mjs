@@ -10,8 +10,8 @@
 //   (about 182k tokens a wake on 83 threads, 2026-12-15) for a few hundred bytes of news.
 // - No foreground call holds the agent for more than 4 minutes: a workflow step's or subagent's prompt cache lives 5,
 //   so after a longer one its whole context is written again. tools/run-long.py waits in pieces, stopping nothing.
-// - Android is built and tested in cloud CI, never on a Mac (tools/android-here.mjs). Said here, before Gradle's Java
-//   starts: apps/android/settings.gradle.kts refuses too, and leaves an idle one behind.
+// - Android is built and tested in cloud CI, on no computer of ours (tools/android-here.mjs). Said here, before Gradle's
+//   Java starts: apps/android/settings.gradle.kts refuses too, and leaves an idle one behind.
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -458,16 +458,16 @@ const androidStartedBy = ({ name, args }) => {
   if (name === 'emulator' && args.some((arg) => arg.startsWith('-avd') || arg.startsWith('@'))) return 'The Android emulator'
   return null
 }
-/** Why `command` would run Android on a Mac, or null. `env` and `os` are the computer's. */
-export const androidOnMac = (command, { env = process.env, os = process.platform } = {}) => {
+/** Why `command` would run Android on this computer, or null. */
+export const androidHere = (command, { env = process.env } = {}) => {
   let exported
   for (const program of programs(command)) {
     if (program.name === 'export') exported = program.args.map((arg) => arg.match(ASSIGNMENT)).find((set) => set?.[1] === SWITCH)?.[2] ?? exported
     const started = androidStartedBy(program)
     if (!started) continue
     const own = program.vars[SWITCH] ?? exported
-    const refusal = androidRefusal(started, { env: own === undefined ? env : { ...env, [SWITCH]: own }, os })
-    if (refusal) return refusal.replace('tools/android-cloud.mjs', tool('android-cloud.mjs'))
+    const refusal = androidRefusal(started, own === undefined ? env : { ...env, [SWITCH]: own })
+    if (refusal) return refusal.replace('tools/cloud-tests.mjs', tool('cloud-tests.mjs'))
   }
   return null
 }
@@ -574,7 +574,7 @@ const shellSyntax = (command) => {
   return null
 }
 
-const CHECKS = [[desktopStop, 'Use a sandbox PID for a test build.'], [shellSyntax, 'Keep the same action and permissions.'], [selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [skipsPackageChecks, TRUST_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [androidOnMac, 'The iPhone simulator and the desktop app stay on this Mac.'], [pollsCi, WAIT_FIX], [holdsTooLong, LONG_FIX]]
+const CHECKS = [[desktopStop, 'Use a sandbox PID for a test build.'], [shellSyntax, 'Keep the same action and permissions.'], [selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [skipsPackageChecks, TRUST_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [androidHere, 'This computer tests its own app: a Mac the iPhone and the macOS app, Linux and Windows theirs.'], [pollsCi, WAIT_FIX], [holdsTooLong, LONG_FIX]]
 
 const main = () => {
   let input

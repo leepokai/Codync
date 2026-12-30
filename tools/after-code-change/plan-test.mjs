@@ -138,8 +138,9 @@ try {
   const paths = changedFiles(repo, forkPoint(repo, 'base')).map((f) => f.path).sort()
   check(paths.join() === 'b.txt,c.txt,untracked.txt', `the diff since the fork point, renames by their new name: ${paths}`)
   const cli = fileURLToPath(new URL('./plan.mjs', import.meta.url))
-  const out = JSON.parse(execFileSync(process.execPath, [cli, '--dir', repo, '--commit', 'HEAD'], { encoding: 'utf8', env: gitEnv }))
-  check(out.files.sort().join() === 'b.txt,c.txt', `--commit plans that commit alone: ${out.files}`)
+  const planned = (...more) => JSON.parse(execFileSync(process.execPath, [cli, '--dir', repo, '--commit', 'HEAD', ...more], { encoding: 'utf8', env: gitEnv })).files.sort().join()
+  check(planned() === 'b.txt,c.txt', `--commit plans that commit alone: ${planned()}`)
+  check(planned('--only', 'c.txt,later.txt') === 'c.txt', `--only plans those of the changed files: ${planned('--only', 'c.txt,later.txt')}`)
   let refused = false
   try {
     execFileSync(process.execPath, [cli, '--dir', repo, '--files', 'x'], { stdio: 'pipe', env: gitEnv })
@@ -164,6 +165,10 @@ for (const [os, app, tags] of [['darwin', 'macos', 'extensions'], ['linux', 'lin
   check(there.app === app && there.maestro.join() === tags, `${os} walks its own app, and phone flows only on a Mac: ${there.app} ${there.maestro}`)
   check(there.cloud === 'node tools/cloud-tests.mjs --tags extensions --instrumented ConnectorDetailTest --gradle all', `an Android view's flows, tests and build run in the cloud: ${there.cloud}`)
 }
+// An iPhone's own view has nothing to walk on another computer, which leaves it to a Mac; with an Android one it has.
+const swift = 'apps/ios/Kit/Sources/CodyncUI/ConnectorDetail.swift'
+check(on('darwin', [swift]).walk && !on('linux', [swift]).walk && on('linux', [swift, ...view]).walk, 'only a Mac walks the iPhone')
+check(run([swift], { os: 'win32' }).reasons.some((r) => r.includes('only a Mac runs the iPhone app')), 'the plan says who walks it')
 const cloud = (paths, extra) => on('linux', paths, extra).cloud
 const instrumented = ['apps/android/app/src/androidTest/kotlin/com/codync/android/ChatLayoutTest.kt']
 let command = cloud(instrumented)

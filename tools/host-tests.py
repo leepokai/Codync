@@ -54,8 +54,10 @@ def git(*args):
     return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
 
 
-# A line a version bump changes in a manifest or the lockfile (tools/bump-version.py): nothing to test.
-VERSION_LINE = re.compile(r'^[+-]version = "[^"]*"$')
+# The files a version bump changes for the host and the iPhone app, and its lines there (tools/bump-version.py): nothing to
+# test.
+VERSIONED = ("Cargo.toml", "Cargo.lock", "project.yml", "project.pbxproj")
+VERSION_LINE = re.compile(r'^[+-](version = "[^"]*"|\s*MARKETING_VERSION(:| =) [\d.]+;?)$')
 
 
 def fork_point(base, head="HEAD"):
@@ -65,8 +67,7 @@ def fork_point(base, head="HEAD"):
 
 def changed(since, head=None, paths=("host",)):
     """The paths changed since a commit, all of host/ or among `paths`: up to `head`, or HEAD with the uncommitted and
-    untracked files. A Cargo.toml or Cargo.lock whose diff only bumps versions isn't one, nor is an AGENTS.md, which no
-    test reads."""
+    untracked files. One of VERSIONED whose diff only bumps versions isn't one, nor is an AGENTS.md, which no test reads."""
     span = [since, head] if head else [since]
     found = git("diff", "--name-only", *span, "--", *paths).splitlines()
     if not head:
@@ -75,8 +76,8 @@ def changed(since, head=None, paths=("host",)):
 
 
 def version_only(path, span):
-    """Whether the diff of a manifest or the lockfile changes only `version = "…"` lines."""
-    if pathlib.PurePosixPath(path).name not in ("Cargo.toml", "Cargo.lock"):
+    """Whether the diff of one of VERSIONED changes only its version lines."""
+    if pathlib.PurePosixPath(path).name not in VERSIONED:
         return False
     lines = [l for l in git("diff", "-U0", *span, "--", path).splitlines()
              if l[:1] in "+-" and not l.startswith(("+++", "---"))]

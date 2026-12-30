@@ -459,7 +459,7 @@ const androidStartedBy = ({ name, args }) => {
   return null
 }
 /** Why `command` would run Android on this computer, or null. */
-export const androidHere = (command, env = process.env) => {
+export const androidHere = (command, { env = process.env } = {}) => {
   let exported
   for (const program of programs(command)) {
     if (program.name === 'export') exported = program.args.map((arg) => arg.match(ASSIGNMENT)).find((set) => set?.[1] === SWITCH)?.[2] ?? exported

@@ -68,9 +68,9 @@ function android({ tags, flows, instrumented, gradle, 'all-android': all }, know
 export function choose(asked, known) {
   const { inputs, leftOut } = android(asked, known)
   const runs = [
-    ...(asked.rust ? [{ workflow: 'host.yml', inputs: { since: known.since } }] : []),
-    ...(inputs ? [{ workflow: 'android-e2e.yml', inputs }] : []),
-  ]
+    asked.rust && { workflow: 'host.yml', inputs: { since: known.since } },
+    inputs && { workflow: 'android-e2e.yml', inputs },
+  ].filter(Boolean)
   if (!runs.length) throw new Error(USAGE)
   return { runs, leftOut }
 }
@@ -151,9 +151,6 @@ function bringBack(id, verdict) {
   return run.conclusion === 'success'
 }
 
-/** What of this checkout a run can be asked for. */
-const here = (rust) => ({ flows: flowsWith([], [], true), classes: instrumentedTests(root), since: rust ? forkPoint(root, 'origin/dev') : '' })
-
 function main() {
   const text = { type: 'string' }
   const flag = { type: 'boolean' }
@@ -162,14 +159,14 @@ function main() {
   const wrong = ids.filter((id) => !/^\d+$/.test(id))
   if (wrong.length) throw new Error(`--run takes runs' ids, not ${wrong.join(', ')}.`)
   if (!ids.length) {
-    const { runs, leftOut } = choose(values, here(values.rust))
+    const known = { flows: flowsWith([], [], true), classes: instrumentedTests(root), since: values.rust && forkPoint(root, 'origin/dev') }
+    const { runs, leftOut } = choose(values, known)
     if (leftOut.length) console.log(`Left out, CI can't run them (each header says why): ${leftOut.join(', ')}`)
     ids = start(runs)
     if (values['no-wait']) return console.log(`Their results: python3 tools/run-long.py -- 'node tools/cloud-tests.mjs --run ${ids.join(',')}'`)
   }
   // Each by itself, so one that failed never hides what the others found.
-  const passed = ids.map((id) => bringBack(id, waitFor(id)))
-  if (passed.includes(false)) process.exitCode = 1
+  for (const id of ids) if (!bringBack(id, waitFor(id))) process.exitCode = 1
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

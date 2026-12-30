@@ -4,7 +4,7 @@ description: Read when a tool refuses to run Android on this computer, or to hav
 
 # Tests in the cloud, before the pull request
 
-`tools/cloud-tests.mjs` has cloud CI run chosen tests of a pushed branch and brings back what they found. Before a change's pull request, it runs the tests no computer runs, whatever computer the change is made on ([who tests what](who-tests-what.md)): the host's Rust tests, and all of Android: building, unit tests, lint, instrumented tests, Maestro flows, screenshots.
+`tools/cloud-tests.mjs` has cloud CI run chosen tests of a pushed branch and brings back what they found. Before a change's pull request, it runs the tests no computer runs, whatever computer the change is made on ([who tests what](who-tests-what.md)): the host's Rust tests, and all of Android: building, unit tests, lint, instrumented tests, Maestro flows, screenshots. Cloud CI is GitHub's machines here, not the Codync cloud in `cloud/`, which has [tests of its own](../cloudflare-testing.md).
 
 ## Contents
 
@@ -37,6 +37,7 @@ python3 tools/run-long.py -- 'node tools/cloud-tests.mjs --tags smoke,tasks --in
 | `--run <id>,…` | waits for those runs and brings back their results |
 
 - **Ask for all you need at once**, and only for what the change touches: Android and the host each get a run of their own, side by side. A newer run cancels the branch's older one of the same kind, and a second one on the same commit is refused while the first runs.
+- **On Windows** run `node tools/cloud-tests.mjs` by itself: `run-long.py` is for macOS and Linux only.
 - **Go on meanwhile**: start with `--no-wait` before the walk here, collect with `--run <id>,…` after.
 - **Android takes about 12 minutes** for a few flows, two instrumented classes and the Gradle checks together, each job queued 5 to 7 seconds (2026-12-28): 4 to 5 for the builds, the rest on the emulators, up to three for the flows.
 - It ends 0 when all passed, 1 when something failed, and prints each job with the time it queued and ran, and each flow.
@@ -58,6 +59,8 @@ In this order, each only when the one before said nothing:
 2. Run that one test again, by its name. One that passes now is [flaky](flaky.md): find why.
 3. Run it on this computer: a host test by its name, Android only for [a reason](#android-on-this-computer-after-all).
 
+**A job that stopped before its first flow** has tested nothing: start the same run again. On a machine that took 211 s to boot its emulator, `tools/ci-android-display.sh` found no status bar and ended the job ([run](https://github.com/leepokai/Codync/actions/runs/52782295201), 2026-12-30); the next run on that commit passed.
+
 ## In a change
 
 [after-code-change](../after-code-change.md) needs nobody to choose: `tools/after-code-change/plan.mjs` [picks the change's tests](../after-code-change/tiers-and-tests.md#how-tests-are-picked) and gives the command that starts them (`e2e.cloud`), the same on every computer.
@@ -74,7 +77,7 @@ A change that stops before its pull request (`"ship": false`) and someone else's
 
 ## Why Android runs there
 
-**Decided by the maintainer, 2026-12-28 for the Mac, 2026-12-30 for every computer.** An emulator holds 3 to 7 GB and Gradle's Java about 2 more on a computer several worktrees share, and a cloud computer usually has no KVM to run one on, while a Linux runner is there within seconds. The iPhone simulator and the macOS app stay on the Mac: macOS runners are few and queue for up to 40 minutes.
+**Decided by the maintainer, 2026-12-28 for the Mac, 2026-12-30 for every computer.** An emulator holds 3 to 7 GB and Gradle's Java about 2 more on a computer several worktrees share, and a cloud VM usually has no KVM to run one on, while a Linux runner is there within seconds. The iPhone simulator and the macOS app stay on the Mac: macOS runners are few and queue for up to 40 minutes.
 
 The emulator tools, `apps/android/settings.gradle.kts` and Claude Code's Bash hook refuse and name the command above. CI, Dependabot and Android Studio are let through.
 
@@ -88,7 +91,7 @@ CODYNC_ANDROID_HERE='<which of these, and why>' node tools/android-emulator.mjs 
 
 It is for that one command and is printed with it. An emulator started this way closes when its flows end, with the agent that started it, and an hour after its boot at the latest (`--minutes=<n>` for another time).
 
-Unverified, since neither an emulator nor Gradle was started on a computer of ours for it: that an emulator closes after its flows and with its agent (its time limit is tested with a stand-in for the emulator), and that Android Studio still syncs.
+Unverified, since neither an emulator nor Gradle was started on a computer of ours for it: the refusal in `settings.gradle.kts`, that it lets Dependabot and Android Studio through, and that an emulator closes after its flows and with its agent (its time limit is tested with a stand-in for the emulator).
 
 A release needs neither: CI builds, signs and uploads the Android app.
 

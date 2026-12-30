@@ -19,9 +19,9 @@ const freePort = () => new Promise<number>((resolve, reject) => {
   })
 })
 
-/** Another computer for the sandbox's to be in a network with: a second host on `binary` (the
- * sandbox's own: `hostBinary()`, so not on Windows), on data of its own that goes with it, as host/tests start theirs
- * (`serve_on`), with the cloud off unless `env` says which it uses. */
+/** Another computer for the sandbox's to be in a network with: a second host on `binary` (the sandbox's own:
+ * `hostBinary()`, so not on Windows), on data of its own that goes with it, as host/tests start theirs (`serve_on`), with
+ * the cloud off unless `env` says which it uses. */
 export async function secondHost(binary: string, env: Record<string, string> = { CODYNC_CLOUD: 'off' }) {
   const home = mkdtempSync(join(tmpdir(), 'codync-e2e-host-'))
   const shared = join(home, 'shared')

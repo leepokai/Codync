@@ -61,6 +61,16 @@ public struct RemoteMember: Codable, Hashable, Sendable, Identifiable {
     /// `asking`: its computer hasn't heard of it yet; `pending`: the user has yet to allow it there.
     public enum State: String, Codable, Sendable {
         case asking, pending, allowed
+
+        /// What the row of a bot on `computer` says of it.
+        public func line(on computer: String, _ tr: (String) -> String = { L10n.tr($0) }) -> String {
+            let words = switch self {
+            case .asking: "Asked once {computer} is back"
+            case .pending: "Allow it on {computer}"
+            case .allowed: "On {computer}"
+            }
+            return L10n.fill(tr(words), ["computer": computer])
+        }
     }
 
     public var bot: RemoteBot
@@ -81,14 +91,7 @@ public struct RemoteMember: Codable, Hashable, Sendable, Identifiable {
     }
 
     /// What its row says of it.
-    public func line(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
-        let words = switch state {
-        case .asking: "Asked once {computer} is back"
-        case .pending: "Allow it on {computer}"
-        case .allowed: "On {computer}"
-        }
-        return L10n.fill(tr(words), ["computer": bot.computer])
-    }
+    public func line(_ tr: (String) -> String = { L10n.tr($0) }) -> String { state.line(on: bot.computer, tr) }
 }
 
 /// One a group could take in (`groupBots`).
@@ -123,12 +126,24 @@ public extension Bot {
     /// The bots of other computers that take part in a group, as the views draw them.
     var facesElsewhere: [Bot] { remoteMembers.filter { $0.state == .allowed }.map(\.bot.face) }
 
+    /// What a bot of another computer goes by in a group; nil for one here.
+    var address: String? { id.contains("@") ? id : nil }
+
     /// It as this device may keep it: what is said in a group stays on the computer that has it.
     var kept: Bot {
         guard ownedBy != nil else { return self }
         var bot = self
         bot.lastMessage = nil
         return bot
+    }
+}
+
+public extension Array where Element == Bot {
+    /// `member` as a message mentions it: by its address where another of these has its name.
+    func mention(_ member: Bot) -> String {
+        guard let address = member.address,
+              contains(where: { $0.id != member.id && $0.name.lowercased() == member.name.lowercased() }) else { return member.name }
+        return address
     }
 }
 

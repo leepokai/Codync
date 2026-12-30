@@ -103,7 +103,7 @@ struct MentionList: View {
     var body: some View {
         ComposerList {
             ForEach(members) { member in
-                ComposerListRow(title: member.name, detail: member.description.isEmpty && member.id.contains("@") ? member.id : member.description) {
+                ComposerListRow(title: member.name, detail: member.description.isEmpty ? member.address ?? "" : member.description) {
                     pick(member)
                 } icon: {
                     CharacterAvatar(bot: member, size: 18, animated: false)

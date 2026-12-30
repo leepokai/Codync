@@ -87,8 +87,8 @@ struct QueuedMessages: View {
                         .lineLimit(2)
                 }
             }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, model.supportsQueueActions ? 0 : Space.s8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, model.supportsQueueActions ? 0 : Space.s8)
             if model.supportsQueueActions {
                 Group {
                     if model.supportsRecall, entry.kind == "user" {

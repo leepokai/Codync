@@ -15,6 +15,9 @@ extension BotStore {
     /// Whether this computer has the group `id` itself.
     func has(_ id: String?) -> Bool { id.map { bots[$0] != nil } ?? false }
 
+    /// The groups other computers have, by their ids here.
+    var groupsElsewhere: Set<String> { Set(bots.values.filter { $0.ownedBy != nil }.map(\.id)) }
+
     /// Whether the newest messages of the group `botId`, which another computer has, are to be read now (`readGroup`).
     func needsRead(_ botId: String) -> Bool {
         streamCaughtUp && groupsToRead.contains(botId) && bot(botId)?.ownedBy?.reach == .here

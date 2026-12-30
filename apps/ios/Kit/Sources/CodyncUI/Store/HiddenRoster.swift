@@ -9,8 +9,7 @@ public enum HiddenRoster {
     public static let storageKey = "openHiddenSections"
 
     /// `stores`' hidden bots (`BotStore.hiddenBots`: never the plain box), without the groups another of the `listed`
-    /// computers has, by name as the roster sorts names, then by
-    /// computer and id so namesakes keep their places.
+    /// computers has, by name as the roster sorts names, then by computer and id so namesakes keep their places.
     @MainActor public static func items(_ stores: [BotStore], listed: [BotStore], accountId: String?) -> [RosterItem] {
         stores.flatMap { store in
             store.hiddenBots.filter { !listed.repeats($0) }.map {

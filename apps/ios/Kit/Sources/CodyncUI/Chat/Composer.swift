@@ -552,9 +552,7 @@ struct Composer: View {
 
     private func mention(_ member: Bot) {
         guard let at = draft.lastIndex(of: "@") else { return }
-        // By its address where another of them has its name.
-        let same = members.contains { $0.id != member.id && $0.name.lowercased() == member.name.lowercased() }
-        draft = String(draft[..<at]) + "@\(same && member.id.contains("@") ? member.id : member.name) "
+        draft = String(draft[..<at]) + "@\(members.mention(member)) "
         focused = true
     }
 

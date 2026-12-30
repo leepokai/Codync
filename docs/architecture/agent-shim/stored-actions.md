@@ -23,10 +23,10 @@ actions(id TEXT PRIMARY KEY, bot TEXT, call TEXT UNIQUE, kind TEXT, version INTE
   `UPDATE … WHERE state = <from>`, in the same transaction
   as the card entry it changes, so two hosts (or a double tap) can't both move it.
 - **Which actions.** Codync's own approvals: starting a dev server, a team change (`create_bot`, `update_bot`), and a
-  workflow's save, create or run. A workflow's always asks, whatever the mode. Two
+  workflow's save, create or run. Only the workflow canvas chat always asks for a save or run. Two
   kinds come from another computer, a grant for its bot and a bot for its group (`Kind::is_elsewheres`): no turn here asked for them, so none
   ending takes them back.
-- **Ask, then wait.** `actions::ask` checks the gate (`Ceilings::own_action`; the workflows always ask), inserts the row
+- **Ask, then wait.** `actions::ask` checks the gate (`Ceilings::own_action` for a bot's own actions). When a card is needed, it inserts the row
   with the turn's held level (`hub.ceilings.held(bot).access()`, its word only), has the bot's actor post the card
   (`data.action` names the row), and waits on the row. `call` is a key the bridge makes fresh for each tool call (a
   random UUID, never the MCP request id, which each connection numbers on its own). A call retried with its key finds

@@ -10,7 +10,7 @@ use crate::network::Recipient;
 use crate::network::calls;
 use crate::remote::own_computers;
 use crate::remote_work::requests::visible;
-use crate::store::{BotConfig, EntryKind, Invited, Lane, PeerRule, RemoteMember, Store};
+use crate::store::{BotConfig, EntryKind, Face, Invited, Lane, PeerRule, RemoteMember, Store};
 use anyhow::{Result, anyhow, ensure};
 use codync_network::{AgentKind, CallError};
 use serde::Deserialize;
@@ -44,6 +44,23 @@ pub fn settle(hub: &Hub, cfg: &mut BotConfig, before: &[RemoteMember]) -> Result
     Ok(())
 }
 
+/// The bots of the user's other computers that a group of this one can take in, by the address each joins with, for the
+/// apps' group editor. One whose computer is away can be added all the same: it is asked once it is back.
+pub async fn candidates(hub: &Hub) -> Value {
+    let computers = hub.network.directory().await.into_iter();
+    let bots = computers.filter(|peer| own_computers::is_own(hub, &peer.id.to_string())).flat_map(|peer| {
+        let bots = peer.agents.into_iter().filter(|agent| agent.kind == AgentKind::Codync);
+        bots.map(move |bot| {
+            let id = format!("{}@{}", bot.id, peer.name);
+            let Face { avatar_color, avatar_shape } = Face::of(&id);
+            json!({"id": id, "name": shown(&bot.name), "about": shown(&bot.about), "avatarColor": avatar_color,
+                "avatarShape": avatar_shape, "computer": peer.name, "online": peer.online,
+                "cloud": peer.cloud.is_some()})
+        })
+    });
+    json!({"bots": bots.collect::<Vec<_>>()})
+}
+
 /// The bot of another computer with this `address`.
 fn found(hub: &Hub, address: &str) -> Result<RemoteMember> {
     let Recipient::There(target) = hub.network.recipient(address)? else {
@@ -63,6 +80,7 @@ fn found(hub: &Hub, address: &str) -> Result<RemoteMember> {
         bot: bot.id.clone(),
         name: shown(&bot.name),
         about: shown(&bot.about),
+        face: Face::of(address),
         state: Invited::Asking,
     })
 }
@@ -180,6 +198,8 @@ struct Answer {
     name: String,
     #[serde(default)]
     about: String,
+    #[serde(flatten)]
+    face: Face,
 }
 
 #[derive(Deserialize, PartialEq, Eq)]
@@ -219,6 +239,7 @@ pub async fn invited(hub: &Arc<Hub>, group: &str, member: &str) -> bool {
                 bot: answer.bot,
                 name: Some(shown(&answer.name)).filter(|name| !name.is_empty()).unwrap_or(member.name.clone()),
                 about: shown(&answer.about),
+                face: answer.face.or(member.face.clone()),
                 ..member.clone()
             };
             let joined = allowed && member.state != Invited::Allowed;

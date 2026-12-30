@@ -1009,6 +1009,10 @@ impl Actor {
         let Some(step) = self.active_workflow.take() else { return };
         self.routine_deadline = None;
         self.routine_timed_out = false;
+        let usage = usage.map(|report| crate::workflows::Usage {
+            report,
+            cumulative_session: self.turn_session.as_deref().filter(|_| self.cfg.backend == "copilot"),
+        });
         if !self.hub.workflows.finish(&self.hub, &step, output, error, stopped, usage) {
             let slot = crate::workflows::session_slot(&step);
             self.set_session(Some(&slot), None);

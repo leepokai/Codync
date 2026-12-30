@@ -14,6 +14,9 @@ CREATE TRIGGER IF NOT EXISTS workflow_tree_cleanup AFTER DELETE ON workflow_step
 BEGIN DELETE FROM workflow_worktrees WHERE step_id=OLD.id AND (tree IS NULL OR settled=1); END;
 CREATE TABLE IF NOT EXISTS workflow_budgets(run_id TEXT PRIMARY KEY,tokens INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS workflow_usage(step_id TEXT PRIMARY KEY,tokens INTEGER NOT NULL,incomplete INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS workflow_usage_baselines(
+    step_id TEXT NOT NULL REFERENCES workflow_usage(step_id) ON DELETE CASCADE,
+    session TEXT NOT NULL, tokens INTEGER NOT NULL, PRIMARY KEY(step_id,session));
 CREATE TRIGGER IF NOT EXISTS workflow_budget_cleanup AFTER DELETE ON workflow_runs
 BEGIN DELETE FROM workflow_budgets WHERE run_id=OLD.id; END;
 CREATE TRIGGER IF NOT EXISTS workflow_usage_cleanup AFTER DELETE ON workflow_steps
@@ -84,6 +87,7 @@ pub(super) fn record(tx: &Transaction<'_>, step: &str, fresh: &WorkerFresh, stat
 }
 
 pub(super) struct Recorded {
+    pub id: String,
     pub superseded: bool,
     pub call: WorkerCall,
     pub output: bool,
@@ -94,7 +98,7 @@ pub(super) fn history(store: &Store, run: &str) -> Result<Vec<Recorded>> {
     store.with_immediate(|tx| {
         // Before journaling, a run only had step times. Preserve its stable order.
         let mut query = tx.prepare(
-            "SELECT s.node_id,s.status,s.output,s.error,s.schema_json,c.digest,s.kind,COALESCE(u.tokens,0)
+            "SELECT s.node_id,s.status,s.output,s.error,s.schema_json,c.digest,s.kind,COALESCE(u.tokens,0),s.id
             FROM (
               SELECT id,node_id,status,output,error,schema_json,kind,ended_at,rowid AS position FROM workflow_steps WHERE run_id=?1
               UNION ALL
@@ -111,6 +115,7 @@ pub(super) fn history(store: &Store, run: &str) -> Result<Vec<Recorded>> {
             let (node, superseded) = node.split_once('#').map_or((node.as_str(), false), |(node, _)| (node, true));
             let Some(index) = node.strip_prefix("call-").and_then(|n| n.parse().ok()) else { continue };
             history.push(Recorded {
+                id: row.get(8)?,
                 superseded,
                 call: WorkerCall {
                     index,

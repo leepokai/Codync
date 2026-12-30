@@ -3,7 +3,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
 
-use super::{After, App, Bot, Editor, GroupField, GroupForm, Overlay};
+use super::{After, App, Editor, GroupField, GroupForm, Overlay};
 
 impl App {
     pub(super) fn new_group(&mut self) {
@@ -18,24 +18,18 @@ impl App {
             error: None,
             saving: false,
         }));
-    }
-
-    /// Bots a group can hold: the roster's agents, plus hidden ones already in it.
-    pub fn group_candidates(&self, members: &[String]) -> Vec<&Bot> {
-        let mut v: Vec<&Bot> = self.roster().into_iter().filter(|b| !b.group).collect();
-        v.extend(self.bots.values().filter(|b| b.hidden && !b.group && members.contains(&b.id)));
-        v
+        self.load_elsewhere();
     }
 
     /// "Alice, Bob" when no name is typed.
     pub fn group_default_name(&self, members: &[String]) -> String {
-        let names: Vec<&str> = members.iter().filter_map(|m| self.bots.get(m)).map(|b| b.name.as_str()).collect();
+        let names: Vec<&str> = members.iter().filter_map(|m| self.face(m)).map(|b| b.name.as_str()).collect();
         names.join(", ")
     }
 
     pub(super) fn group_key(&mut self, mut g: GroupForm, k: KeyEvent) -> Option<Overlay> {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
-        let n = self.group_candidates(&g.members).len();
+        let n = self.group_candidates(&g).len();
         match k.code {
             KeyCode::Esc => return None,
             KeyCode::Enter => self.save_group(&mut g),
@@ -56,7 +50,7 @@ impl App {
                 }
             }
             KeyCode::Char(' ') if g.field == GroupField::Bots => {
-                let id = self.group_candidates(&g.members).get(g.cursor).map(|b| b.id.clone());
+                let id = self.group_candidates(&g).get(g.cursor).map(|b| b.id.clone());
                 if let Some(id) = id {
                     g.error = None;
                     if let Some(i) = g.members.iter().position(|m| *m == id) {
@@ -87,7 +81,9 @@ impl App {
         }
         let typed = g.name.text.trim();
         let name = if typed.is_empty() { self.group_default_name(&g.members) } else { typed.to_owned() };
-        let mut body = json!({"name": name, "members": g.members, "description": g.about.text.trim()});
+        let mut body = self.group_members(g);
+        body["name"] = name.into();
+        body["description"] = g.about.text.trim().into();
         g.saving = true;
         g.error = None;
         if let Some(id) = &g.group_id {
@@ -106,7 +102,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_app;
+    use super::super::{Bot, test_app};
     use super::*;
 
     #[test]

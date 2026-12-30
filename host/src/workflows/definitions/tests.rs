@@ -41,7 +41,8 @@ fn a_failed_upgrade_retries_without_losing_the_original_or_rotating_the_hook() {
     store::save(&db, &id, 1, &graph).unwrap();
     let before = store::load(&db, &id).unwrap().unwrap();
     let versions = store::versions(&db, &id).unwrap();
-    let hook = store::published_hooks(&db).pop().unwrap();
+    let hook = |db: &Store| crate::workflows::hooks::reveal(db, &id, true, "", None).unwrap().pop().unwrap();
+    let before_hook = hook(&db);
     fs::remove_file(home.folder().join(format!("{id}.js"))).unwrap();
     db.with_immediate(|tx|{
         tx.execute("DELETE FROM workflow_files WHERE workflow_id=?1",[&id])?;
@@ -71,7 +72,7 @@ fn a_failed_upgrade_retries_without_losing_the_original_or_rotating_the_hook() {
     assert_eq!(home.files(), files);
     assert_eq!(store::load(&db, &id).unwrap().unwrap(), before);
     assert_eq!(store::versions(&db, &id).unwrap(), versions);
-    assert_eq!(store::published_hooks(&db).pop().unwrap().key, hook.key);
+    assert_eq!(hook(&db), before_hook);
     assert_eq!(store::owner(&db, &personal).unwrap(), None);
     assert_eq!(store::list_owned(&db, "dev").unwrap().len(), 1);
     assert_eq!(store::list_owned(&db, "other").unwrap(), Vec::<serde_json::Value>::new());

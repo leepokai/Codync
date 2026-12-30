@@ -93,9 +93,13 @@ pub async fn ask(hub: &Arc<Hub>, caller: &str, ask: Ask<'_>) -> Result<Value> {
         let how = hub.ceilings.own_action(source);
         crate::analytics::own_action_approval(hub, action, how);
         if how == Approved::Mode {
+            let notice = match action {
+                OwnAction::Workflow => Some(crate::workflows::approval_notice(&ask.title, &ask.payload)?),
+                OwnAction::DevServer | OwnAction::Team => None,
+            };
             let result = exec::run(hub, ask.kind, &ask.payload, false).await?;
-            if matches!(action, OwnAction::Workflow) && result["ok"] != false {
-                own_action::notice(hub, caller, &json!({"text":format!("Approved\n{}", ask.title)}));
+            if let Some(text) = notice.filter(|_| result["ok"] != false) {
+                own_action::notice(hub, caller, &json!({"text": text}));
             }
             return Ok(result);
         }

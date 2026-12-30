@@ -273,6 +273,7 @@ textarea.field-box {
   background: transparent;
   color: var(--text);
   resize: none;
+  field-sizing: content;
 }
 .group-name {
   font-size: var(--text-title);

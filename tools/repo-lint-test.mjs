@@ -370,9 +370,8 @@ try {
     check(names().includes('maestro-rating-window') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
   }
   // Only a start with arguments, permissions or a state of its own is written out, whichever phone they are for.
-  const kept = '          stopApp: false\n'
   for (const [flow, flagged] of [[`${app('ios', off)}${app('android')}`, true], [app('ios'), true], ['- launchApp\n', true], [app('ios', '          stopApp: true\n'), true],
-    [`${app('ios', `${off}            "-appLanguage": "it"\n`)}${app('android')}`, false], [`${app('ios')}${app('android', kept)}`, false], ['- runFlow: subflows/start-app.yaml\n', false]]) {
+    [`${app('ios', `${off}            "-appLanguage": "it"\n`)}${app('android')}`, false], [`${app('ios')}${app('android', '          stopApp: false\n')}`, false], ['- runFlow: subflows/start-app.yaml\n', false]]) {
     write('apps/maestro/a.yaml', flow)
     check(names().includes('maestro-own-start') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
   }

@@ -544,15 +544,14 @@ const maestroShortWaits = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap(
   })
 })
 
-/** The shared step that starts the app and waits for nothing. */
-const MAESTRO_START = /^\s*(-\s+runFlow|file):\s*\S*\bstart-app\.yaml/
-
 /** A command like `wrong` as the first thing after the app was started, with no wait before it. */
 const maestroFirstAfterStart = (src, wrong) => src.list(['apps/maestro/**/*.yaml']).flatMap((file) => {
   let started = false
   return src.read(file).split('\n').flatMap((line, i) => {
     // Another subflow looks at the screen itself; a `runFlow` with its own commands, or a script, doesn't.
-    if (/^\s*(-\s+runFlow|file):\s*\S+\.yaml/.test(line)) started = MAESTRO_START.test(line)
+    const subflow = line.match(/^\s*(?:-\s+runFlow|file):\s*(\S+)\.yaml/)?.[1]
+    // start-app.yaml starts the app and waits for nothing.
+    if (subflow) started = /\bstart-app$/.test(subflow)
     const command = line.match(/^\s*-\s+(\w+)/)?.[1]
     if (command === 'launchApp') started = true
     if (!started || !command || ['launchApp', 'runFlow', 'runScript', 'evalScript'].includes(command)) return []
@@ -561,14 +560,16 @@ const maestroFirstAfterStart = (src, wrong) => src.list(['apps/maestro/**/*.yaml
   })
 })
 
+/** The lines of a start that does no more than start-app.yaml: `launchApp` stops the app first by itself. */
+const MAESTRO_PLAIN_START = /^\s*(#.*|appId:.*|stopApp: true|arguments:|"-reviewInvitationOff": true)?$/
+
 /** A start of the app that gives it nothing of its own, outside the shared step for that. The two phones' starts stand
  * one after the other, and either may be the one with the arguments. */
 const maestroOwnStart = (src) => src.list(['apps/maestro/**/*.yaml']).filter((file) => !file.endsWith('/start-app.yaml')).flatMap((file) => {
   const lines = src.read(file).split('\n')
   const starts = lines.flatMap((line, i) => {
     const start = line.match(/^(\s*-\s+)launchApp\b/)
-    const bare = /^\s*(#.*|appId:.*|stopApp: true|arguments:|"-reviewInvitationOff": true)?$/
-    return start ? [{ i, plain: under(lines, i, start[1].length).every((l) => bare.test(l)) }] : []
+    return start ? [{ i, plain: under(lines, i, start[1].length).every((l) => MAESTRO_PLAIN_START.test(l)) }] : []
   })
   return starts.filter((_, k) => starts.slice(Math.max(k - 1, 0), k + 2).every(({ plain }) => plain))
     .map(({ i }) => `${file}:${i + 1}:${lines[i].trim()}`)

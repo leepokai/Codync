@@ -151,7 +151,24 @@ async fn an_agent_that_goes_on_with_a_goal_works_before_it_says_a_word() {
     assert_eq!(cancels(), 0);
     host.call("stop", json!({"botId": bot})).await;
     common::eventually("the turn ended", WITHIN, async || idle(&host, &bot).await).await;
-    assert_eq!(cancels(), 1, "the agent was told to stop, which pauses its goal");
+    assert_eq!(cancels(), 1, "the agent was told to stop");
+    assert!(host.log(&bot, "calls.jsonl").iter().any(|call| call["close"] == "s1"), "a cancel can miss a round");
+}
+
+#[tokio::test]
+async fn stopping_between_deepseek_rounds_leaves_the_goal_stopped_and_the_chat_reusable() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Goal", "own_turn_agent.py", "dsh").await;
+    host.call("send", json!({"botId": bot, "text": "go", "clientNonce": "n-1"})).await;
+    wake(&host, &bot, "goal");
+    common::eventually("it goes on by itself", WITHIN, async || begun(&host, &bot) > 3).await;
+    host.call("stop", json!({"botId": bot})).await;
+    common::eventually("the turn ended", WITHIN, async || idle(&host, &bot).await).await;
+    let stopped = begun(&host, &bot);
+    assert!(host.log(&bot, "calls.jsonl").iter().any(|call| call["close"] == "s1"), "a cancel can miss a round");
+    idle_after_prompt(&host, &bot, "still there?").await;
+    assert!(host.log(&bot, "calls.jsonl").iter().any(|call| call["resume"] == "s1"), "the same session reopens");
+    assert_eq!(begun(&host, &bot), stopped, "no new rounds after Stop");
 }
 
 /// Answers what the bot's agent asks for in its own turn, on its card.

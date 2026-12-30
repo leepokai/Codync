@@ -44,6 +44,8 @@ keeps the order you supplied.
 If an agent fails, its step shows the error and the script receives `null`. Use `required: true` to stop on failure.
 Steps drawn on the canvas already use this setting. Declining an approval still stops the run.
 
+Opening a workflow lets Codync inspect its script without starting a run or changing the file. Only a run can tell you which branches it takes and how many times a loop repeats.
+
 In the script editor, name the bot for each agent step. A script without a named bot needs a starter approved on this computer through the local API before it can run.
 
 Model names such as `opus` and `sonnet` refer to Claude Code by default. The computer keeps its own model choices. Moving a script to a project leaves those choices, sign-ins and commands on this computer. A step that names a bot uses that bot’s own settings.

@@ -106,7 +106,7 @@ async fn a_revoked_grant_signs_out() {
     let ended = err.downcast_ref::<SignInEnded>().expect("an ended sign-in says why");
     assert_eq!(ended.reason, Ended::Revoked);
     assert_eq!(ended.connector, "custom");
-    assert_eq!(err.to_string(), "Sign in to Notes in Marketplace first.");
+    assert_eq!(err.to_string(), "Sign in to Notes in Extensions first.");
 }
 
 /// `notes` signed in until `expires_at` without a refresh token, as a server that gives none answers.

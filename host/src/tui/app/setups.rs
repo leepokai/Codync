@@ -1,7 +1,7 @@
 //! The computer's installs (`agentSetups`, host/src/agent/term/setups.rs): an agent's install, or Codync's Node.js,
 //! runs on the computer on its own. The agents list and an agent's sheet show where it stands; one that ends or asks
 //! something while its terminal isn't on screen is a toast (and a desktop notification while the terminal app is in
-//! the background), as the other apps' Marketplace notice.
+//! the background), as the other apps' Extensions notice.
 
 use super::App;
 use crate::tui::l10n::{fill, tr};

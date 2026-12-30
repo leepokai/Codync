@@ -328,7 +328,7 @@ impl App {
         self.refresh_sheets();
     }
 
-    /// `connector_connect_finished` for a connector form's Connect (the terminal UI has only the Marketplace one).
+    /// `connector_connect_finished` for a connector form's Connect (the terminal UI has only the Extensions one).
     fn connect_finished(&mut self, outcome: ConnectOutcome, error: Option<ConnectFailure>) {
         self.track(Reported::ConnectorConnectFinished { from: ConnectorFrom::Extensions, outcome, error });
     }

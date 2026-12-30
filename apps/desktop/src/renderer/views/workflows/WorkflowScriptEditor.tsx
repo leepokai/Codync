@@ -35,7 +35,7 @@ export interface ScriptDraft {
   text: string
 }
 
-export function WorkflowScriptEditor({ draft }: { draft: ScriptDraft }) {
+export function WorkflowScriptEditor({ draft, saving }: { draft: ScriptDraft; saving: boolean }) {
   const mount = useRef<HTMLDivElement>(null)
   const label = useTr()('Script')
   useEffect(() => {
@@ -63,5 +63,5 @@ export function WorkflowScriptEditor({ draft }: { draft: ScriptDraft }) {
     view.focus()
     return () => view.destroy()
   }, [draft, label])
-  return <div ref={mount} className="workflow-script" />
+  return <div inert={saving} ref={mount} className="workflow-script" />
 }

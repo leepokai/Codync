@@ -71,6 +71,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
   const [renaming, setRenaming] = useState(false)
   const [name, setName] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [savingScript, setSavingScript] = useState(false)
   const [draft, setDraft] = useState<ScriptDraft | null>(null)
   const [pathDetail, setPathDetail] = useState<WorkflowDetail | null>(null)
   const [scriptText, setScriptText] = useState('')
@@ -376,7 +377,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
         previewId={previewId}
         previewLabel={versionLabelText}
         pinned={pinned}
-        notice={notice}
+        notice={draft ? null : notice}
         scripted={source === 'script' && !paths}
         canUndo={undoable.undo}
         canRedo={undoable.redo}
@@ -452,8 +453,10 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
         <TextInput className="workflow-input" data-autofocus aria-label={tr('Name')} value={name} onChange={(event) => setName(event.target.value)} />
       </Dialog>
       <Dialog open={confirmDelete} title={tr('Delete workflow')} actions={[{ title: 'Delete workflow', destructive: true, action: () => void remove() }]} onClose={() => setConfirmDelete(false)} />
-      <Dialog open={draft !== null} cardClassName="workflow-script-dialog" title={tr('Script')} actions={[{ title: 'Save', action: () => void saveScript() }]} onClose={() => setDraft(null)}>
-        {draft ? <WorkflowScriptEditor draft={draft} /> : null}
+      <Dialog open={draft !== null} cardClassName="workflow-script-dialog" title={tr('Script')} message={notice ? tr(notice) : undefined}
+        actions={[{ title: 'Save', disabled: savingScript, action: () => void saveScript() }]}
+        cancel={savingScript ? null : 'Cancel'} onCancel={() => { setDraft(null); setNotice(null) }} onClose={() => {}}>
+        {draft ? <WorkflowScriptEditor draft={draft} saving={savingScript} /> : null}
       </Dialog>
     </div>
       <ChatSidePanel open={chatting} filled={!chatPanel.beside} width={chatPanel.width} max={chatPanel.max} onResize={(w) => setChatWidth(chatPanel.dragged(w))}>
@@ -471,6 +474,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       if (selected !== id) return
       adopt(workflow)
       const text = workflow.script ?? ''
+      setNotice(null)
       setDraft({ id, revision: workflow.revision, source: text, text, line: workflow.revision === pathDetail?.revision ? line : undefined })
     } catch (error) {
       if (!store.reportWorkflowFailure(error)) setNotice(error instanceof Error ? error.message : String(error))
@@ -480,21 +484,21 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
   async function saveScript() {
     if (!selected || !saver.current) return
     const id = selected
-    if (!draft || draft.id !== id) return
-    const text = draft.text
-    if ((await settle()) !== 'ok' || !saver.current || selected !== id) return
+    if (!draft || draft.id !== id || savingScript) return
+    const current = saver.current
+    setSavingScript(true)
+    setNotice(null)
     try {
-      const result = await saveWorkflowScript(await store.ready(), id, draft.revision, text)
-      if (selected !== id) return
-      if (!result.ok) {
-        adopt(result.workflow)
-        setNotice('This workflow was edited somewhere else')
-      } else {
-        adopt(result.workflow)
-      }
-      setDraft(null)
+      if ((await settle()) !== 'ok' || saver.current !== current) return
+      const result = await saveWorkflowScript(await store.ready(), id, draft.revision, draft.text)
+      if (saver.current !== current) return
+      adopt(result.workflow)
+      if (result.ok) setDraft(null)
+      else setNotice('This workflow was edited somewhere else')
     } catch (error) {
       if (!store.reportWorkflowFailure(error)) setNotice(error instanceof Error ? error.message : String(error))
+    } finally {
+      setSavingScript(false)
     }
   }
 

@@ -99,6 +99,8 @@ A schedule or a webhook runs the steps its trigger leads to. A workflow made in 
 
 A schedule skips a time if the workflow is already running. Someone calling a workflow’s webhook while a run is already going gets a busy response and can try again later. A paused workflow refuses the call.
 
+If your computer temporarily can’t read the webhook secret, Codync Cloud retries the delivery automatically. If you use the local URL, your sender gets HTTP 503 and should try again later with the same delivery ID.
+
 ## Versions
 
 Each workflow keeps its last 50 versions. Saves less than five minutes apart count as one version. On the desktop you can open one and restore it. Restoring keeps the graph you had as a version too. If the workflow was saved somewhere else while you were editing, your next save is refused and the editor loads the saved graph. The message is "This workflow was edited somewhere else".

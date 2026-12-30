@@ -347,8 +347,7 @@ editing. Creation produces a linked transcript card. The shipped renderer also
 contains test-run and webhook credential controls, interval/one-shot/cron schedule
 formatting and multiple provider trigger types.
 
-The local reconstruction at
-`/Users/libokai/mycode/nimplex/sandbox/grok-bot-architecture-2026-09-15` contains a
+A local reconstruction of 2026-09-15 contains a
 partial automation fire consumer with event matching, durable wake delivery and
 completion reporting. Most automation modules it imports are absent. Its renderer
 and private cloud are not source-complete references.

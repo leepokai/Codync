@@ -1,7 +1,7 @@
 ---
 description: Read before adding a Browser page that manages bot sessions across computers or sharing a private preview address with a bot.
 status: building
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Browser sessions across computers
@@ -20,8 +20,8 @@ Find the conversation waiting for a sign-in on another computer, take over its p
 | Part | State | Pull request |
 |---|---|---|
 | Read-only host inspection of a conversation’s tabs and activity | built | #1823 |
-| Read-only list grouped by computer, with a route to the existing viewer where available | open | |
-| Host control ownership, reconnect checks and client controls | open | |
+| Read-only list grouped by computer, with a route to the existing viewer where available | built | #1829 |
+| Host control ownership, reconnect checks and client controls | built | #1838 |
 | Private preview address handoff to a chosen conversation | open | |
 | Scoped settings, lifecycle actions and recovery | open | |
 

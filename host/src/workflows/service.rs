@@ -296,6 +296,20 @@ impl Workflows {
         run::run_solo(hub, id, node, request)
     }
 
+    /// Page only the requested step's history, never the executor's own chat.
+    pub fn transcript(&self, hub: &Hub, step: &str, before: Option<i64>) -> Result<Value> {
+        let _gate = self.enter();
+        let exists = hub.store.with_immediate(|tx| {
+            Ok(tx.prepare("SELECT 1 FROM workflow_steps WHERE id=?1 AND kind='agent'")?.exists([step])?)
+        })?;
+        if !exists {
+            bail!("This step was deleted");
+        }
+        let lane = agent::transcript(step);
+        let entries = hub.store.history(&lane.chat, before.unwrap_or(i64::MAX), 50)?;
+        Ok(json!({"entries":entries}))
+    }
+
     pub fn step(&self, hub: &Hub, step_id: &str) -> Result<Value> {
         let _gate = self.gate.locked();
         run::step_value(hub, step_id)
@@ -380,6 +394,9 @@ pub fn start(hub: &Arc<Hub>) {
         loop {
             tick.tick().await;
             running.workflows.children.expire();
+            if let Err(error) = super::results::deliver(&running) {
+                tracing::warn!(error = format!("{error:#}"), "could not deliver workflow results");
+            }
             {
                 let _gate = running.workflows.enter();
                 if let Err(error) = super::worker::reap(&running) {
@@ -626,7 +643,13 @@ pub fn start_request(hub: &Hub, id: &str, request: &str, from: Option<&str>, par
     start_with(hub, id, request, from, input)
 }
 
-fn start_with(hub: &Hub, id: &str, request: &str, from: Option<&str>, input: run::Input<'_>) -> Result<Value> {
+pub(super) fn start_with(
+    hub: &Hub,
+    id: &str,
+    request: &str,
+    from: Option<&str>,
+    input: run::Input<'_>,
+) -> Result<Value> {
     // `run::start` takes the gate itself and drops it before a script replay.
     let detail = run::start(hub, id, request, from, super::model::RunSource::Manual, input, None)?;
     emit_run(hub, id, detail["run"]["id"].as_str().unwrap_or(""));

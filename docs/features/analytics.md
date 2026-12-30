@@ -187,7 +187,7 @@ builds PostHog frames itself (oldest first, the failing one last): generic `cust
   A host call that failed reports as `HostError` with its method and status
   (`sendMessage · status 403`), never its message. A window whose page crashed loads
   it again (`renderer-recovery.ts`), at most twice in a row before it has stayed up a minute, and
-  says what came of it (`window_recovery`). Not
+  says what came of it and what the page was like (`window_recovery`). Not
   reported: error events that carry no error (the ResizeObserver loop notice), and helpers that
   exited normally or were ended from outside (`clean-exit`, `killed`: logout, shutdown, an update),
   a GPU process that couldn't launch (the app goes on with software rendering) or crashed with
@@ -234,7 +234,7 @@ older hosts still report it as `failed` with `error` `sign_in`/`not_installed`. 
 tracking's own issue alerts (new, reopened, spiking) need a Slack or Discord destination.
 
 Errors traced to a root cause are written up in [investigations](../investigations/README.md);
-ways to record more detail are proposed in [error tracking detail](../plans/error-tracking-detail.md).
+other ways to record more detail, and why not, are in [error tracking detail](../archive/error-tracking-detail.md).
 
 ## Metrics
 

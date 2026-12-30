@@ -770,6 +770,7 @@ pub fn as_side(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) ->
         computer: cfg.computer,
         browser: cfg.browser,
         manage_team: cfg.manage_team,
+        harness_mcp: cfg.harness_mcp,
         // As its bot's when it starts.
         shared_memory: Some(crate::chat::memory::shared(cfg)),
         // A thread runs no threads of its own.
@@ -786,6 +787,14 @@ pub fn as_side(cfg: &BotConfig, base: BotConfig, id: String, created_at: i64) ->
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
+
+    #[test]
+    fn agent_mcp_follows_the_starter_even_with_another_base() {
+        let owner = BotConfig { harness_mcp: false, ..bot("b", "Owner", "/tmp") };
+        let base = bot("c", "Other", "/tmp");
+        assert!(base.harness_mcp);
+        assert!(!as_side(&owner, base, "side".into(), 0).harness_mcp);
+    }
 
     fn task(id: &str, status: Status, order: i64) -> Task {
         serde_json::from_value(json!({

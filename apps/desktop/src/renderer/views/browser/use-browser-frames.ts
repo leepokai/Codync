@@ -16,21 +16,32 @@ export function useBrowserFrames(store: BotStore, id: string) {
   useEffect(() => {
     let shown = true
     let after = 0
+    let instance: string | undefined
     void (async () => {
       while (shown) {
         try {
-          const next = await store.browserFrame(id, after)
+          const next = await store.browserFrame(id, after, instance)
           if (!shown) return
           setLost(false)
           setFrame(next)
-          if (!next.open) await sleep(RETRY_MS)
-          else {
-            if (next.number !== after) setPicture(next.picture ?? null)
+          if (!next.open) {
+            setPicture(null)
+            after = 0
+            instance = undefined
+            await sleep(RETRY_MS)
+          } else {
+            if (next.instance !== instance || next.number !== after) setPicture(next.picture ?? null)
+            instance = next.instance
             if (next.number === after) await sleep(SAME_MS)
             after = next.number
           }
         } catch {
-          if (shown) setLost(true)
+          if (!shown) return
+          after = 0
+          instance = undefined
+          setFrame(null)
+          setPicture(null)
+          setLost(true)
           await sleep(RETRY_MS)
         }
       }

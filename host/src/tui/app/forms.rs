@@ -64,6 +64,7 @@ impl App {
             slow_near_limit: b.slow_near_limit,
             pause_near_limit: b.pause_near_limit,
             agent_messaging: b.agent_messaging,
+            harness_mcp: b.harness_mcp,
             limits: b
                 .limits
                 .iter()
@@ -261,6 +262,7 @@ impl App {
                         | Field::PauseNearLimit
                         | Field::Limit(_)
                         | Field::AgentMessaging
+                        | Field::HarnessMcp
                         | Field::ThreadWorktrees
                         | Field::WorktreeMode
                         | Field::ProjectSettings
@@ -358,6 +360,7 @@ impl App {
                     Field::Browser => f.browser = !f.browser && crate::tui::view::browser::supported(&self.browser),
                     Field::Team => f.manage_team = f.manage_team.map(|on| !on),
                     Field::AgentMessaging => f.agent_messaging = f.agent_messaging.map(|on| !on),
+                    Field::HarnessMcp => f.harness_mcp = f.harness_mcp.map(|on| !on),
                     Field::Network => f.offered_to_network = f.offered_to_network.map(|on| !on),
                     Field::Assistants => f.reachable_by_assistants = f.reachable_by_assistants.map(|on| !on),
                     Field::Color if !space => f.color = cycle(f.color, d, COLORS.len()),
@@ -491,6 +494,9 @@ impl Form {
             "connectors": self.connectors.iter().filter(|t| t.on).map(|t| t.id.clone()).collect::<Vec<_>>(),
             "skills": self.skills.iter().filter(|t| t.on).map(|t| t.id.clone()).collect::<Vec<_>>(),
         });
+        if let Some(keep) = self.harness_mcp {
+            body["harnessMcp"] = keep.into();
+        }
         // Only to a host with projects; it never gets a folder or the old switch, which it would read as a project and
         // as a mode.
         if let (Some(projects), Some(fields)) = (&self.projects, body.as_object_mut()) {
@@ -605,6 +611,27 @@ mod tests {
             f.field = FIELDS.iter().position(|x| *x == Field::Computer).expect("the field");
             let Some(Overlay::Form(f)) = app.form_key(f, KeyEvent::from(KeyCode::Char(' '))) else { panic!("stays") };
             assert_eq!(f.computer, after);
+        }
+    }
+
+    #[tokio::test]
+    async fn agent_mcp_is_omitted_on_old_hosts_and_changes_independently_of_connectors() {
+        let mut app = test_app();
+        for bot in
+            [json!({"id": "b", "backend": "claude"}), json!({"id": "b", "backend": "claude", "harnessMcp": true})]
+        {
+            app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+            app.selected = Some("b".into());
+            app.edit_bot();
+            let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+            assert_eq!(app.field_shown(&f, Field::HarnessMcp), bot.get("harnessMcp").is_some());
+            if f.harness_mcp.is_none() {
+                assert!(f.body().get("harnessMcp").is_none());
+                continue;
+            }
+            f.field = FIELDS.iter().position(|x| *x == Field::HarnessMcp).expect("the field");
+            let Some(Overlay::Form(f)) = app.form_key(f, KeyEvent::from(KeyCode::Char(' '))) else { panic!("stays") };
+            assert_eq!(f.changes(), json!({"harnessMcp": false}));
         }
     }
 

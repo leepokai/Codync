@@ -437,7 +437,14 @@ impl Actor {
         // Written before this returns, so a Stop right after is sent after the prompt.
         let sent = SystemTime::now();
         self.network.turn_began();
-        let answer = acp.session(&sid).prompt(prompt).await?;
+        let schema = if self.conn.as_ref().is_some_and(|c| c.adapter() == acp::Adapter::Codex)
+            && let Some(step) = &self.active_workflow
+        {
+            crate::workflows::output_schema(&self.hub, step)?
+        } else {
+            None
+        };
+        let answer = acp.session(&sid).prompt_with_schema(prompt, schema).await?;
         work::round_started(&self.hub, &self.cfg);
         self.prompt_id = Some(answer.id());
         if !self.records.is_empty() {
@@ -746,7 +753,16 @@ impl Actor {
             let timed_out = self.routine_timed_out;
             let stopped_step = !timed_out && (stopped || self.stop_requested);
             let failed_step = timed_out || (!stopped_step && (failed || stop_reason != "end_turn"));
-            let output = (!stopped_step && !failed_step).then(|| final_text.clone()).flatten();
+            let output = if stopped_step || failed_step || done.as_ref().is_ok_and(|v| v["_meta"]["schemaMiss"] == true)
+            {
+                None
+            } else {
+                done.as_ref()
+                    .ok()
+                    .and_then(|v| v["_meta"].get("structuredOutput"))
+                    .map(Value::to_string)
+                    .or_else(|| final_text.clone())
+            };
             let error = if timed_out {
                 Some("This step took too long".into())
             } else {

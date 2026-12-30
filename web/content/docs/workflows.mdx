@@ -40,7 +40,8 @@ You or a bot can start the same dynamic script several times at once. Each run k
 Pass a JSON value in `args` to `run_workflow`, or use `input` for text. A timer keeps its deadline after restart.
 Returning from the script cancels unused timers. An error in a timer callback fails the run.
 If an optional agent failed and the script continued, start a new run to try that agent again.
-An agent with a JSON Schema has up to five attempts to answer. Keep references inside the schema file.
+
+An agent with a JSON Schema has up to five attempts to answer. Every agent gets the schema in its instructions. Codex and Claude Code can also enforce simple object schemas up to 8 KiB when every field is required and extra fields are forbidden. Claude Code launched through a Windows batch file uses the instructions alone. Codync checks the answer even if the agent changes. Keep references inside the schema file.
 
 ## Open workflows
 
@@ -80,7 +81,9 @@ If the computer restarts while a script waits for approval, the same request is 
 
 Pause keeps schedules and webhooks from starting a new run. You can still run it yourself. Pausing does not stop the run that is already going.
 
-An assistant step shows up in that bot's chat as its own turn. If its agent can't start, the step fails with the reason, and the bot goes on with your next message. An approval waits until you accept or reject it. Rejecting stops the run. On iPhone and Android, open the run (a notification for it opens it too) and tap **Approve** or **Reject** on the step; that is the one thing a phone does in a run. A step you ran on its own from the desktop has no run: its notification opens the step by itself, with the same two buttons. On the desktop, clicking a workflow's system notification opens that workflow. An output either posts into a bot's chat or sends you a notification.
+When you ask a bot to run a workflow in chat, its result comes back to that chat. You get one record for the run. If your script returns an agent’s answer, you get that answer even when another step finishes later. If the file moves or the workflow changes before you approve, ask the bot to run it again so you can review the current version.
+
+An assistant step runs in its own session. Look in the run for its answer. The bot’s chat shows a workflow notice and anything you need to answer. Intermediate replies stay with the step. If its agent can't start, the step fails with the reason, and the bot goes on with your next message. An approval waits until you accept or reject it. Rejecting stops the run. On iPhone and Android, open the run (a notification for it opens it too) and tap **Approve** or **Reject** on the step; that is the one thing a phone does in a run. A step you ran on its own from the desktop has no run: its notification opens the step by itself, with the same two buttons. On the desktop, clicking a workflow's system notification opens that workflow. An output either posts into a bot's chat or sends you a notification.
 
 A step that runs more than 20 times in one run (a loop that never ends) fails with "This step repeated too many times".
 

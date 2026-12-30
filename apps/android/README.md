@@ -10,8 +10,7 @@ motion and the Liquid Glass look), built from the iOS sources in
 
 Our changes are built and tested in cloud CI, and Gradle refuses to start from a shell without a reason (Android
 Studio may): [in the cloud](../../docs/guides/test-stack/in-the-cloud.md). The commands here are what CI runs, for
-`--gradle '<tasks>'` of `tools/cloud-tests.mjs`, and for a fork, with
-`CODYNC_ANDROID_HERE='a fork: I can't start your runs'` in front.
+`--gradle '<tasks>'` of `tools/cloud-tests.mjs`, and for a fork, with `CODYNC_ANDROID_HERE='a fork'` in front.
 
 Use JDK 21, Android SDK 37.2 (`platforms;android-37.2`) and Build Tools 37.0.0. Set `JAVA_HOME` and
 `ANDROID_HOME`, or set `sdk.dir` in ignored `local.properties`.

@@ -17,8 +17,6 @@ const known = {
   classes: ['ChatLayoutTest'],
   since: 'f00',
 }
-/** The inputs Android's run gets for what was asked. */
-const android = (asked) => choose(asked, known).runs.find((run) => run.workflow === 'android-e2e.yml')?.inputs
 
 test('tags become the flows CI can run, beside those named, each once; the others are said', () => {
   assert.deepEqual(choose({ tags: 'composer', flows: 'queue.yaml', instrumented: 'ChatLayoutTest#opens', gradle: ' all ' }, known), {
@@ -35,7 +33,7 @@ test('the host and Android each get a run of their own, and only the one asked f
 })
 
 test('everything is asked for by name, never by leaving the choice out', () => {
-  assert.deepEqual(android({ 'all-android': true }), { flows: '', instrumented: '', gradle: '' })
+  assert.deepEqual(choose({ 'all-android': true }, known).runs, [{ workflow: 'android-e2e.yml', inputs: { flows: '', instrumented: '', gradle: '' } }])
   for (const asked of [{}, { tags: ' , ' }, { gradle: ' ' }, { 'all-android': true, tags: 'composer' }]) {
     assert.throws(() => choose(asked, known), /^Error: Usage/, JSON.stringify(asked))
   }

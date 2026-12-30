@@ -39,9 +39,9 @@ usage: the test hosts' default, so a test never starts one on the user's login) 
 `INVOCATION_ID` (a host run by systemd starts its shims in a scope of their own). It sets `CODYNC_AGENT_ACCOUNT` on
 an agent that runs on an account, so its helpers know they don't report for the computer's own login.
 
-Cargo features: `usage` (the plan readers, and `opencode`: OpenCode's data folder and the import that hands an OpenCode 2
-database the `auth.json` logins an OpenCode 1.x beside it added later; pulls in `portable-pty` and `rusqlite`, whose linking is left
-to the app) and `test-support` (what an app's own tests use: `backends::TestSearchPath`, `shell::python`,
+Cargo features: `usage` (the plan readers, and what `opencode` does in an OpenCode 2 database: whose logins it holds, and
+the import of the `auth.json` logins an OpenCode 1.x beside it added later; pulls in `portable-pty` and `rusqlite`, whose
+linking is left to the app) and `test-support` (what an app's own tests use: `backends::TestSearchPath`, `shell::python`,
 `codex_app::fixture`). The host turns on `usage`, and both in its tests.
 
 ## Supported agents
@@ -497,7 +497,8 @@ token to use it, never stores one and never asks a provider who an account is; t
 Seven agents can have accounts (`accounts/agents.rs`): Claude Code, Codex, OpenCode, Devin, Google Antigravity, Pi
 and Gemini CLI. For each, `Agent` says which variables point at the slot, which keys must be cleared so they don't
 choose another login, how it signs in (its CLI in a terminal, or ACP `authenticate`), how to tell it is signed in
-(the CLI's check, a CLI listing, a file) and where its files say who it is (`identity`, never a provider call).
+(the CLI's check, or the login's own files) and where its files say who it is (`identity`, never a provider call).
+An OpenCode account signs in on [a server of its own](login-profiles/opencode.md) (`Agent::sign_in_flag`, `end_service`).
 
 `Agent::share` runs before each start and gives the slot the user's own setup, everything but the login: folders
 are linked (a junction on Windows, which needs no privilege) and files an agent rewrites by rename are copied.

@@ -259,8 +259,8 @@ impl Actor {
         }
     }
 
-    /// The agent began a turn by itself (to answer what its background work said as it ended): while no turn of the
-    /// thread runs, it is one, so what it does shows and asks as a turn's does, and its end ends it as one.
+    /// The agent began a turn by itself (to answer what its background work said as it ended, or to go on towards a
+    /// goal): while no turn of the thread runs, it is one, so what it does shows and asks as a turn's does, and its end ends it as one.
     pub(super) async fn agent_turn_began(&mut self, own: OwnTurn) {
         if self.conn.is_none() {
             return;
@@ -322,6 +322,7 @@ impl Actor {
         let turn = self.hub.store.max_turn(&self.lane.chat) + 1;
         self.turn = Some(turn);
         self.network.turn_began();
+        let towards_goal = own.towards_goal;
         self.agent_turn = Some(AgentTurn::Own(own));
         work::thread_turn_starts(&self.hub, &self.cfg, &[]);
         if let Some(session) = session {
@@ -332,7 +333,7 @@ impl Actor {
         self.turn_call = None;
         self.reset_turn_state();
         self.turn_turbo = self.conn.as_ref().is_some_and(|c| c.turbo);
-        self.relay_own_turn();
+        self.relay_own_turn(towards_goal);
         let (lane, session) = (self.lane.clone(), self.turn_session.clone());
         self.hub.set_runtime(&self.cfg.id, |r| {
             r.status = BotStatus::Working;

@@ -212,13 +212,22 @@ async fn what_an_own_turn_asks_for_right_behind_a_reply_waits_on_a_card() {
 /// was done and is asked for the outcome.
 #[tokio::test]
 async fn an_own_turn_out_of_usage_moves_the_chat_to_the_fallback() {
+    moves_to_the_fallback("limit", "about work it had left in the background").await;
+}
+
+#[tokio::test]
+async fn a_goal_out_of_usage_moves_the_chat_to_a_fallback_that_hears_of_the_goal() {
+    moves_to_the_fallback("limit goal", "towards a goal").await;
+}
+
+async fn moves_to_the_fallback(said: &str, why: &str) {
     let host = Host::start().await;
     let bot = host.fixture_bot("Claude", "own_turn_agent.py", "").await;
     let fallbacks = json!([{"backend": "codex", "command": common::fixture_command("relay_agent.py", "standin")}]);
     host.call("updateBot", json!({"id": bot, "fallbacks": fallbacks})).await;
     idle_after_prompt(&host, &bot, "run it in the background").await;
 
-    wake(&host, &bot, "limit");
+    wake(&host, &bot, said);
     common::eventually("the fallback answers", WITHIN, async || shown(&host, &bot).await.len() == 2).await;
     assert_eq!(shown(&host, &bot).await, ["Started.", "standin answered"]);
     let chat = entries(&host, &bot).await;
@@ -227,7 +236,7 @@ async fn an_own_turn_out_of_usage_moves_the_chat_to_the_fallback() {
     let log = host.log(&bot, "standin.jsonl");
     let prompt = log.iter().find(|r| r["method"] == "session/prompt").expect("the fallback got a prompt");
     let text = prompt["params"]["prompt"][0]["text"].as_str().expect("text is a string");
-    for heard in ["run it in the background", "report.txt", "began a turn by itself"] {
+    for heard in ["run it in the background", "report.txt", why] {
         assert!(text.contains(heard), "{heard:?} isn't in {text}");
     }
 }

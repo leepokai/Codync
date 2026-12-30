@@ -5,11 +5,11 @@ Kilo, which says nothing of them; `dsh` as DeepSeek Harness, which only says tha
 Any other argument only makes the command one of its own, as the desktop's fallback spec does.
 
 After each prompt it answers, it waits for the file `wake` in its folder, which holds what the turn says (`pass` ends a
-`(pass)`; `slow` says nothing until the host cancels it; `talk` says its message a word at a time; `limit` edits a file and fails out of usage; `ask` asks for a
-permission before it says a word and says the answer, `ask first` as Kilo does, before it tells of the call; refused,
-it says nothing more; `goal 3` is three turns, one right after another, and `goal` goes on with them until it is
-cancelled), and begins one: right behind its answer after the prompt `ask at once`. It logs each `initialize`, cancel
-and turn it begins to calls.jsonl."""
+`(pass)`; `slow` says nothing until the host cancels it; `talk` says its message a word at a time; `limit` edits a file
+and fails out of usage, `limit goal` on its way to a goal; `ask` asks for a permission before it says a word and says
+the answer, `ask first` as Kilo does, before it tells of the call; refused, it says nothing more; `goal 3` is three
+turns, one right after another, and `goal` goes on with them until it is cancelled), and begins one: right behind its
+answer after the prompt `ask at once`. It logs each `initialize`, cancel and turn it begins to calls.jsonl."""
 
 import itertools
 import json
@@ -96,14 +96,14 @@ def wake(session, said):
     cancelled.clear()
     if said.startswith("goal"):
         return go_on(session, int(said[4:] or 100_000))
-    turn = began(session)
+    turn = began(session, "goal" if said == "limit goal" else "turn")
     if said == "slow":
         cancelled.wait(20)
     elif said == "talk":
         for word in range(1, 9):
             say(session, f"word {word} ")
             time.sleep(0.4)
-    elif said == "limit":
+    elif said.startswith("limit"):
         diff = {"type": "diff", "path": "report.txt", "oldText": "", "newText": "half\n"}
         update(session, {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Edit report.txt", "kind": "edit",
                          "status": "completed", "content": [diff]})

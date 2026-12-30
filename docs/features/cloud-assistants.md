@@ -121,8 +121,9 @@ for being unseen.
   the session's), and a session in its inbox (only to a session that wrote to it; that link is kept in memory, the
   newest 256).
 - **Bots' replies** to the assistant's requests (and to a session's) are letters too: from the bot's address,
-  `replyTo` the request, `status` `completed`, `failed` or `cancelled`. `read_replies` stays as a deprecated
-  alias: the requests still running, then those reply letters, acknowledged like `check_inbox`'s. Both, and a
+  `replyTo` the request, `status` `completed`, `failed` or `cancelled`. Until that letter is there the request shows as
+  running (`queued` or `sent`), so nothing says how it ended before its words can be read. `read_replies` stays as a
+  deprecated alias: the requests still running, then those reply letters, acknowledged like `check_inbox`'s. Both, and a
   [task](mcp-access.md#tasks)'s result, say that a reply isn't the user's words (`mailbox::NOT_THE_USERS`).
 - **Reading** (`check_inbox`): the Cloudflare Worker asks every online computer at once and merges
   `{computers: [{computer, count, letters, more, cursor}], cursor}`; `computer` narrows it. A computer whose Codync

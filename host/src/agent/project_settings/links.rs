@@ -295,13 +295,20 @@ fn place(own: &Path, at: &str, source: &Path, record: &Record, claimed: &HashSet
 /// place one file claims (its own name, or its layer under the bot's file) is taken for the later ones, so the
 /// root `CLAUDE.md` layered at `.claude/CLAUDE.md` keeps the project's own `.claude/CLAUDE.md` out. Blocking: it
 /// reads both.
-pub(crate) fn plan(own: &Path, project: &Path, record: &Record) -> Vec<Planned> {
+pub(crate) fn plan(own: &Path, project: &Path, record: &Record, backend: &str) -> Vec<Planned> {
     let mut claimed = HashSet::new();
-    let found = project_config::find(project);
+    let found = project_config::find_for(project, backend);
+    let own_context = backend == "pi"
+        && project_config::PI_CONTEXT
+            .iter()
+            .any(|name| place(own, name, &project.join(name), record, &claimed) == Place::Taken);
     let shown: HashSet<String> = found.iter().map(|f| f.path.clone()).collect();
     found
         .into_iter()
         .map(|found| {
+            if own_context && project_config::PI_CONTEXT.contains(&found.item.path) {
+                return Planned { found, status: Status::Kept, link: None, stand_in: None };
+            }
             if found.item.kind == Kind::McpServers {
                 return Planned { found, status: Status::Linked, link: None, stand_in: None };
             }
@@ -322,6 +329,9 @@ pub(crate) fn plan(own: &Path, project: &Path, record: &Record) -> Vec<Planned> 
                 Status::Layered => claimed.insert(found.item.layer.unwrap_or_default().to_owned()),
                 Status::Kept => false,
             };
+            if backend == "pi" && found.via_pi() {
+                return Planned { found, status, link: None, stand_in: None };
+            }
             let stand_in = stand_in(&found, &shown, &|place_at| at(place_at, &claimed));
             if let Some(place_at) = &stand_in {
                 claimed.insert(place_at.clone());
@@ -356,7 +366,11 @@ pub(super) struct Applied {
 /// no longer does. Only a link still as Codync made it is removed; one the user changed is theirs now, and left. A
 /// link that can't be made is left out, and listed with why.
 pub(super) fn apply(own: &Path, project: Option<&Path>, record: &mut Record) -> Result<Applied> {
-    let planned = project.map(|p| plan(own, p, record)).unwrap_or_default();
+    apply_for(own, project, record, "")
+}
+
+pub(super) fn apply_for(own: &Path, project: Option<&Path>, record: &mut Record, backend: &str) -> Result<Applied> {
+    let planned = project.map(|p| plan(own, p, record, backend)).unwrap_or_default();
     let wanted: Vec<Link> = planned
         .iter()
         .flat_map(|p| {
@@ -740,7 +754,7 @@ mod tests {
         let dir = temp();
         let (own, project) = (dir.join("own"), dir.join("project"));
         std::fs::write(own.join("CLAUDE.md"), "bot's own").unwrap();
-        let linked = plan(&own, &project, &Record::default());
+        let linked = plan(&own, &project, &Record::default(), "");
         let agents = linked.iter().find(|p| p.found.path == "AGENTS.md").expect("AGENTS.md planned");
         assert_eq!(agents.stand_in, None, "Claude Code reads the project's CLAUDE.md, layered");
         std::fs::remove_dir_all(dir).unwrap();

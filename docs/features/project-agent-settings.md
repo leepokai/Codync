@@ -1,13 +1,17 @@
+---
+description: Read when changing how a bot chat uses its default project's instructions, settings, skills or MCP servers.
+---
+
 # Project agent settings in the chat
 
 A bot's chat runs in its own folder ([bot workspaces](bot-workspaces.md)), and its threads run in its projects. An
 agent reads its native config from the folder it starts in, so since bots moved home the chat stopped seeing what its
 default project keeps for agents: `.mcp.json`, `CLAUDE.md`, `.claude/settings.json`, skills, `AGENTS.md`,
-`.codex/config.toml`. People keep this config native so the same setup works through Codync and over SSH with the
+`.codex/config.toml`, `.pi/mcp.json`. People keep this config native so the same setup works through Codync and over SSH with the
 CLI, so Codync brings the project's own files into the chat, **live** (links, read when the session starts, or files
 made again before each session opens), never as copies that drift. Host code: `host/src/agent/project_settings/`; the
 agent facts (which files each agent reads, `.mcp.json`'s format, how a hook is made to run in the project) in
-`host/crates/agent/src/project_config.rs`, `project_mcp.rs` and `project_hooks.rs`.
+`host/crates/agent/src/project_config.rs`, `project_mcp.rs`, `pi/project.rs` and `project_hooks.rs`.
 
 The chat stays in the bot's folder and threads keep working in the project; this changes only what the chat's agent
 reads. It is the one way a project's agent config reaches the chat: a project given to the agent as a folder to work in
@@ -24,6 +28,8 @@ the ones that are its own (a Claude Code bot that falls back to Codex finds Code
 | Claude Code | `.claude/skills/*`, `.claude/agents/*`, `.claude/commands/*`, `.claude/rules/*` | one link per entry, so the bot's own entries of other names stay beside them |
 | Claude Code | `.mcp.json` | read at session start; each server handed to the session with Codync's (ACP `mcpServers`) |
 | Codex | `AGENTS.md`, `.codex/config.toml`, `.agents/skills/*` | links; the config only in a trusted folder (below) |
+| Pi | `AGENTS.override.md`, `AGENTS.md`, `CLAUDE.md` | context file links, with the bot's own context first |
+| Pi | `.pi/mcp.json`, `.pi/skills/*`, `.agents/skills/*`, `.pi/prompts/*.md` | supplied by [the extension](#pi-project-trust) after Pi trust |
 | Gemini CLI | `GEMINI.md`, `.gemini/settings.json` | links |
 | Cursor | `.cursor/mcp.json`, `.cursor/rules/*` | links |
 | OpenCode | `opencode.json` | link |
@@ -120,6 +126,36 @@ name), the bot's own wins. Codync never overwrites or moves it, nor a link someo
   keep their names; a project server named like one of them goes to the session as `project-<name>`. Settings show
   the new name.
 
+## Pi project trust
+
+The chat needs **Use project settings**. Pi reads the first context file in its folder in this order:
+`AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, `CLAUDE.MD`. An existing bot context takes priority
+over all project context files. Shared paths keep their usual agent headings in the file list.
+
+For dynamic resources the host also requires a saved yes in the Pi login's `trust.json` (under
+`PI_CODING_AGENT_DIR`, by default `~/.pi/agent`). It checks the project's real path and then each parent,
+stopping at the first boolean. A refusal, missing decision or unreadable store keeps them out and shows a file
+error with the remedy. The host never writes Pi trust or passes `--approve`. Session-only consent and global
+trust defaults don't grant project access through this bridge. A Pi task still uses its actual folder and Pi's
+own trust and discovery.
+
+- The host sends absolute paths for skills and prompt templates through the Pi extension's
+  [resources_discover](https://docs.earendil.com/pi/latest/extensions#resources_discover) handler. A bot entry
+  at the same path wins. Prompts appear under Commands. Chat skips project packages, extensions, themes,
+  system prompt replacements and `.pi/settings.json`, which can load executable resources.
+- [Pi's MCP file](https://docs.earendil.com/pi/latest/mcp) uses `mcpServers`. Complete enabled stdio and HTTP
+  entries go to `registerMcpServer` in the existing extension, separately from ACP. Stdio starts in the project
+  or its configured `cwd` resolved there. Pi still reports the chat folder as the MCP session root. Pi handles
+  environment expansion, exposure, headers and timeouts. Review `!` commands in environment values or headers
+  before trusting the project. These are evaluated by Pi, outside the server's configured working directory.
+  Global, bot, connector and built-in names are reserved. Collisions get `project-` and a number if needed.
+  Chat ignores file-wide options such as `autoEnableCodemode`. Global-only overrides and project `auth` are unsupported and reported. Only names and errors reach clients.
+  Registration requires Pi 0.99+ with its MCP extension enabled. Listed servers can still fail to connect.
+- Before a Pi chat turn, the host checks the project and trust again. A changed launch payload or trust result
+  retires the process, including when settings are turned off. The connection retains a digest. Project MCP
+  configuration and dynamic resources stay out of the bot's directory. Code in `host/src/agent/project_settings/pi.rs`
+  and `host/crates/agent/src/pi/project.rs`.
+
 ## Codex trust
 
 Codex reads a folder's `.codex/config.toml` only when that folder is trusted in its own config
@@ -138,7 +174,7 @@ Codex in Codync, else the host's, else `~/.codex`; one written through a profile
 Every read, change and write of a Codex config is one step under a host-wide lock, and the file is replaced whole
 (written beside it, then renamed), so two bots never write over each other's entry and Codex never reads half a file.
 
-## When a project MCP server fails
+## When a Claude Code project MCP server fails
 
 `codync-host mcp project` passes the server's stdio through and keeps the end of its stderr. When it can't start the
 command, or the server ends before it ever answered, it calls the host (`projectMcpFailed {botId, name, stage:
@@ -154,7 +190,7 @@ paths.
 so a new default project is asked about again. Only the host and `setProjectSettings` change it (`updateBot` ignores
 the field, as it does `lead`).
 
-- **Bots that already have a project**, at the first host start with this version (kv `project_settings.migrated`,
+- **Bots that already have a project** (Pi gets an offer instead), at the first host start with this version (kv `project_settings.migrated`,
   once): each whose default project has agent config is turned **on** without asking, and its chat gets one info
   notice saying so and where to turn it off. Recommended over asking: these bots ran in their project before they
   moved home and read exactly these files, so this gives back what they had; a question per bot would be the same
@@ -180,7 +216,7 @@ default project, or when it has no agent config and isn't on):
 
 `category` is what the file is for (`project_config::Category`, an agent fact) and `name` its name within it: a
 folder's entry by its own name (`animate` for `.claude/skills/animate`), a file by its path. `at` only when it is
-linked somewhere else (layered); `servers` / `error` only on `.mcp.json`. Additive: older apps ignore it, and
+linked somewhere else (layered); `servers` on MCP files, `error` on those files and blocked Pi resources. Additive: older apps ignore it, and
 `updateBot` ignores what they send back; an app reading a host without `category` puts every file in one *Files*
 group under its path.
 
@@ -202,7 +238,7 @@ All four show the same things:
   files, grouped so a project with dozens of skills stays easy to scan (below). Each file shows its status:
   *Linked*, *Under the bot's own* (layered), *Not used: the bot has its own* (kept), *Codex doesn't trust this
   project yet* (untrusted, with the fix in a line under it), *Couldn't link it* (failed; a status a client doesn't
-  know shows none), and for `.mcp.json` its servers (`name → as` where renamed) or its `error`. Turning it off
+  know shows none), and for `.mcp.json` or `.pi/mcp.json` its servers (`name → as` where renamed) or its `error`. Turning it off
   removes the links; the files stay in the project (a settings file edited in the bot's folder stays there, without
   the project's [hooks](#hooks)).
 - **Agents**: each agent's heading (its icon and name) folds all its groups at once, with a turning chevron; folded,
@@ -239,6 +275,8 @@ All four show the same things:
   offer's keys come back) with the error.
 
 ## Analytics
+
+`pi_project_settings` counts Pi chat launches with project settings by outcome (ready, untrusted, invalid).
 
 `project_settings_set` (`on`, `via`, `files`, `agent`), `project_settings_offered` (`files`),
 `project_settings_migrated` (`count`), `project_settings_link_failed` (`reason`; once per bot and reason a host run),

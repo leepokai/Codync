@@ -74,7 +74,7 @@ pub async fn avoid_clashes(
 
 /// A clashing server becomes `<prefix>-<name>`, or `<prefix>-<name>-2`… when that is taken too: by the agent's
 /// config or by another requested server. Names that differ only in `-` and `_` count as one, as they do for pi.
-fn rename(servers: &mut Value, taken: &HashSet<String>, prefix: &str) -> Renamed {
+pub(crate) fn rename(servers: &mut Value, taken: &HashSet<String>, prefix: &str) -> Renamed {
     let fold = |name: &str| name.replace('-', "_");
     let taken: HashSet<String> = taken.iter().map(|name| fold(name)).collect();
     let list = servers.as_array_mut().map(Vec::as_mut_slice).unwrap_or_default();
@@ -115,9 +115,7 @@ pub(crate) fn config_files(agent: Agent, cwd: &Path, home: Option<PathBuf>) -> V
         }
         // `mcp.json` in pi's agent folder and the project's `.pi`.
         Agent::Pi => {
-            let agent_dir = home
-                .or_else(|| std::env::var_os("PI_CODING_AGENT_DIR").map(PathBuf::from))
-                .or_else(|| dirs::home_dir().map(|h| h.join(".pi/agent")));
+            let agent_dir = crate::pi::project::agent_dir(home);
             agent_dir.into_iter().chain([cwd.join(".pi")]).map(|dir| dir.join("mcp.json")).collect()
         }
     }
@@ -141,7 +139,7 @@ pub(crate) fn codex_servers(files: &[PathBuf]) -> BTreeMap<String, Transport> {
 }
 
 /// Every server name in the `mcpServers` of `files`, disabled entries too.
-fn pi_taken(files: &[PathBuf]) -> HashSet<String> {
+pub(crate) fn pi_taken(files: &[PathBuf]) -> HashSet<String> {
     files
         .iter()
         .filter_map(|file| std::fs::read_to_string(file).ok())

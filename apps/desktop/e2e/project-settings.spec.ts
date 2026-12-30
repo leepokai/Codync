@@ -221,3 +221,36 @@ test("a project with only AGENTS.md also reaches Claude Code under the bot's own
     await browser.close()
   }
 })
+
+test("a Pi project offers its own MCP file and keeps it out of the bot folder", async () => {
+  const { browser, page } = await attach()
+  const name = `Pi project settings ${Date.now()}`
+  const project = mkdtempSync(join(tmpdir(), 'codync-pi-settings-'))
+  mkdirSync(join(project, '.pi'))
+  writeFileSync(join(project, '.pi', 'mcp.json'), '{"mcpServers":{}}')
+  writeFileSync(join(project, '.mcp.json'), '{"mcpServers":{}}')
+  let botId: string | undefined
+  try {
+    const { bot } = await api<{ bot: { id: string; cwd: string } }>(page, 'createBot', {
+      name, backend: 'pi', command: fixtureCommand(echoAgent), projects: [project], connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    await row(page, name).click()
+    const offer = page.locator('.chat-row.notice', { hasText: basename(project) })
+    await expect(offer).toContainText('.pi/mcp.json')
+    await expect(offer).not.toContainText('.mcp.json')
+    await offer.getByRole('button', { name: 'Use project settings' }).click()
+    await expect(offer.getByText("Using the project's agent settings")).toBeVisible()
+    const details = await openDetails(page, 'Settings')
+    await expect(details.getByText('Project agent settings')).toBeVisible()
+    await expect(details.getByRole('button', { name: /MCP servers/ })).toBeVisible()
+    expect(existsSync(join(bot.cwd, '.pi', 'mcp.json'))).toBe(false)
+    await details.getByRole('switch', { name: /Use the project's agent settings in the chat/ }).click()
+    await expect(details.getByRole('switch', { name: /Use the project's agent settings in the chat/ })).toHaveAttribute('aria-checked', 'false')
+    expect(existsSync(join(project, '.pi', 'mcp.json'))).toBe(true)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    rmSync(project, { recursive: true, force: true })
+    await browser.close()
+  }
+})

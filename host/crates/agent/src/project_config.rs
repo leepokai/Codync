@@ -93,6 +93,18 @@ pub const ITEMS: &[Item] = &[
     item(".dsh/skills", "dsh", Kind::Entries, Category::Skills),
 ];
 
+/// Pi chooses the first context file present. Other resources are supplied by the
+/// extension only after trust, never linked into another agent's working directory.
+pub const PI_CONTEXT: &[&str] = &["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
+const PI: &[Item] = &[
+    item("AGENTS.override.md", "pi", Kind::File, Category::Instructions),
+    item("AGENTS.MD", "pi", Kind::File, Category::Instructions),
+    item("CLAUDE.MD", "pi", Kind::File, Category::Instructions),
+    item(".pi/mcp.json", "pi", Kind::McpServers, Category::Mcp),
+    item(".pi/skills", "pi", Kind::Entries, Category::Skills),
+    item(".pi/prompts", "pi", Kind::Entries, Category::Commands),
+];
+
 /// What Antigravity reads its config from in every folder it works in, one it was given besides its own included
 /// (<https://antigravity.google/docs/customization-discovery>; 1.5.32 did).
 pub(crate) const ANTIGRAVITY: &[&str] = &["AGENTS.md", "GEMINI.md", ".agents", ".agent", "_agents", "_agent"];
@@ -100,7 +112,7 @@ pub(crate) const ANTIGRAVITY: &[&str] = &["AGENTS.md", "GEMINI.md", ".agents", "
 /// Where any agent keeps config in a project: the file or folder each of [`ITEMS`] is in (all of `.claude`),
 /// Antigravity's, and what else OpenCode and Copilot read there.
 pub(crate) fn any_agents() -> Vec<&'static str> {
-    let items = ITEMS.iter().map(|item| item.path.split('/').next().unwrap_or(item.path));
+    let items = ITEMS.iter().chain(PI).map(|item| item.path.split('/').next().unwrap_or(item.path));
     let more = [".opencode", "opencode.jsonc", ".github/copilot-instructions.md"];
     items.chain(ANTIGRAVITY.iter().copied()).chain(more).collect()
 }
@@ -133,6 +145,11 @@ pub struct Found {
 }
 
 impl Found {
+    /// These travel through Pi's extension instead of a filesystem link.
+    pub fn via_pi(&self) -> bool {
+        (self.item.agent == "pi" && self.item.kind != Kind::File) || self.item.path == ".agents/skills"
+    }
+
     /// Its name among its category's: a folder's entry by its own name (`review` for `.claude/skills/review`), a
     /// file by its path.
     pub fn name(&self) -> &str {
@@ -151,8 +168,18 @@ impl Found {
 /// The agent config `project` has, in [`ITEMS`]' order (a folder's entries by name). Hidden entries (`.DS_Store`)
 /// are left out. Blocking: it reads the folder.
 pub fn find(project: &Path) -> Vec<Found> {
+    find_for(project, "")
+}
+
+/// Adds Pi's project resources only for Pi. Its shared context files and skills
+/// already have rows in ITEMS.
+pub fn find_for(project: &Path, backend: &str) -> Vec<Found> {
     let mut found = Vec::new();
-    for item in ITEMS {
+    let extra = if backend == "pi" { PI } else { &[] };
+    for item in ITEMS.iter().chain(extra) {
+        if matches!(item.path, "AGENTS.MD" | "CLAUDE.MD") && project.join(item.path.replace(".MD", ".md")).is_file() {
+            continue;
+        }
         let path = project.join(item.path);
         match item.kind {
             Kind::File | Kind::McpServers if path.is_file() => found.push(Found { path: item.path.into(), item }),
@@ -164,6 +191,12 @@ pub fn find(project: &Path) -> Vec<Found> {
                     .filter(|name| !name.starts_with('.'))
                     .take(MAX_ENTRIES)
                     .collect();
+                if item.path == ".pi/prompts" {
+                    names.retain(|name| {
+                        Path::new(name).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+                            && path.join(name).is_file()
+                    });
+                }
                 names.sort();
                 found.extend(names.into_iter().map(|name| Found { path: format!("{}/{name}", item.path), item }));
             }

@@ -133,7 +133,8 @@ for being unseen.
   passes it back (the Cloudflare Worker joins every computer's into one; each host ignores the others'), or, for a read made
   without a cursor, until the next read (so a lost cursor-less read isn't recovered). Letters returned and never
   acknowledged count as unread again after a minute, come back once with the next read, marked `again`, and go a day
-  after that. A session's MCP server acknowledges for it once it wrote the result (`ack_inbox`).
+  after that. A session's MCP server acknowledges for it once it wrote the result (`ack_inbox`), so a read that
+  reaches the host sooner gets the same letters once more.
 - **Kept** on the host's disk in plain text, like session mail: 100 letters per assistant per computer (the oldest
   dropped first), unread ones for 30 days. The limits hold without a read: every read, new letter and count first lets
   go of what is past its time (`inbox::expire`), so an assistant that never reads again keeps no older mail. A

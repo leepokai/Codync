@@ -1751,9 +1751,6 @@ mod tests {
         assert_eq!(p, json!({"app": "desktop", "link": "discord"}));
         let (_, p) = read_json(&json!({"event": "signed_out", "email": "me@example.com"})).unwrap();
         assert_eq!(p, json!({"app": "desktop"}));
-        let auth =
-            json!({"event": "desktop_auth_issue", "reason": "untrusted text", "url": "private", "token": "private"});
-        assert_eq!(read_json(&auth), Some((Event::DesktopAuthIssue, json!({"app": "desktop", "reason": "other"}))));
         let paste = json!({"event": "composer_files_pasted", "from": "field", "files": 1, "outcome": "attached",
             "text": "what is in this picture", "name": "shot.png"});
         let (_, p) = read_json(&paste).unwrap();
@@ -1762,6 +1759,28 @@ mod tests {
             json!({"event": "approval_outcome_overflow", "row": "single", "outcome": "Yes, trust ~/src/app"});
         let (_, p) = read_json(&overflow).unwrap();
         assert_eq!(p, json!({"app": "desktop", "row": "single"}));
+    }
+
+    #[test]
+    fn desktop_auth_reports_only_known_reasons_and_drops_private_fields() {
+        for reason in [
+            "callback_not_default",
+            "restore_rejected",
+            "restore_inactive",
+            "restore_network",
+            "restore_service",
+            "restore_other",
+            "untrusted text",
+        ] {
+            let body = json!({"event": "desktop_auth_issue", "reason": reason, "url": "private", "token": "private"});
+            let (event, properties) = read_json(&body).unwrap();
+            assert_eq!(event.name(), "desktop_auth_issue");
+            let expected = if reason == "untrusted text" { "other" } else { reason };
+            assert_eq!(properties, json!({"app": "desktop", "reason": expected}));
+        }
+        let file = json!({"event": "secret_not_kept", "kind": "session", "reason": "read_failed"});
+        let (_, properties) = read_json(&file).unwrap();
+        assert_eq!(properties, json!({"app": "desktop", "kind": "session", "reason": "read_failed"}));
     }
 
     #[test]
@@ -1803,10 +1822,6 @@ mod tests {
             (
                 json!({"event": "sign_in_failed", "app": "desktop", "provider": "google", "reason": "error", "cause": "network"}),
                 Event::SignInFailed,
-            ),
-            (
-                json!({"event": "desktop_auth_issue", "app": "desktop", "reason": "callback_not_default"}),
-                Event::DesktopAuthIssue,
             ),
             (json!({"event": "signed_in", "app": "desktop", "provider": "google"}), Event::SignedIn),
             (json!({"event": "signed_in", "app": "desktop", "provider": "github"}), Event::SignedIn),

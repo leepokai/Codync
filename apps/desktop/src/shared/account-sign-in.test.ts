@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import path from 'node:path'
-import { test } from 'node:test'
+import { beforeEach, test } from 'node:test'
 import { AuthenticationEnded, BrowserAuthentication } from '../main/browser-authentication.ts'
 import * as clerkError from '../main/clerk-error.ts'
 import { loadMainModule } from './test-support/main-module.ts'
@@ -15,6 +15,11 @@ const platform = { open: async (url: string) => { opened.push(url) } }
 const browser = new BrowserAuthentication((url) => platform.open(url))
 const handleURL = (url: string) => browser.handleURL(url)
 const issues: string[] = []
+beforeEach(() => {
+  savedSession = null
+  issues.length = 0
+  retries.length = 0
+})
 const newAccount = () => new AccountService((reason) => issues.push(reason))
 const runtime = { env: {}, platform: 'win32' }
 const app = { getVersion: () => '2.33.1', getPath: () => '/data', isPackaged: true, isDefaultProtocolClient: () => false }
@@ -164,7 +169,6 @@ test('signing out hands the key back only once Clerk signed out, on the token ta
 })
 
 test('a saved session stays restoring until Clerk answers; only Clerk turning it down signs out', async () => {
-  issues.length = 0
   const answers: (() => Response)[] = [
     () => response({ errors: [{ message: 'busy' }] }, 503),
     () => new Response('<html>Hotel Wi-Fi</html>', { status: 200 }),
@@ -205,7 +209,6 @@ test('a sign-in Clerk turns down, or cannot be reached for, says which', async (
 })
 
 test('restoration reports fixed categories once per reason and ignores a first launch', async () => {
-  issues.length = 0
   const restore = () => (newAccount() as unknown as { restore(): Promise<void> }).restore()
   await restore()
   assert.deepEqual(issues, [])
@@ -226,7 +229,6 @@ test('restoration reports fixed categories once per reason and ignores a first l
 })
 
 test('a packaged Mac sign-in reports a different callback handler without stopping the browser flow', async () => {
-  issues.length = 0
   opened.length = 0
   runtime.platform = 'darwin'
   try {

@@ -562,6 +562,18 @@ impl Store {
         )
     }
 
+    /// The pending agent sign-in cards of bot `bot`'s background threads, as [`Store::pending_sign_ins_of`] reads the
+    /// bot's own.
+    pub fn pending_thread_sign_ins_of(&self, bot: &str) -> Result<Vec<Entry>> {
+        self.waiting_where(
+            "json_extract(data, '$.connectionRequest.kind') = 'agent'
+               AND json_extract(data, '$.connectionRequest.status') = 'pending'
+               AND json_extract(data, '$.connectionRequest.botId') = ?1
+               AND json_extract(data, '$.thread.id') IS NOT NULL",
+            [bot],
+        )
+    }
+
     /// The cards waiting on the user ([`WAITING_CARD`]) that also meet `condition`, oldest first. Read through the
     /// index, which SQLite must use or fail: a pass over every entry under the store's lock takes minutes once the
     /// disk is busy, and everything else waits (#1117).

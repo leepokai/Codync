@@ -103,6 +103,7 @@ fn still_on(hub: &Hub, bot: &str, login: &Login) -> bool {
 /// signing in.
 #[must_use = "the messages the cancelled cards held go out again once the actor has the new config"]
 pub fn agent_changed(hub: &Hub, before: &BotConfig, after: &BotConfig) -> Vec<String> {
+    cancel_finished_threads(hub, after, "switched");
     let own = Login::of(&hub.store, after);
     if Login::of(&hub.store, before) == own {
         return Vec::new();
@@ -125,24 +126,56 @@ fn cancel_others(
     let _guard = SIGN_IN.locked();
     let mut held = Vec::new();
     for card in hub.store.pending_sign_ins_of(bot)? {
-        let request = &card.data["connectionRequest"];
-        let on = Login {
-            backend: request["backend"].as_str().unwrap_or_default().to_owned(),
-            profile: request["loginProfile"].as_str().map(str::to_owned),
-        };
+        let on = waits_on(&card);
         if on == *own || !stale(&card) {
             continue;
         }
-        let mut data = card.data.clone();
-        data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Cancelled)?;
-        hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("could not cancel the sign-in request"))?;
-        let props =
-            serde_json::Map::from_iter([("agent".to_owned(), json!(on.backend)), ("stage".to_owned(), json!(stage))]);
-        analytics::capture(hub, Event::StaleSignInCard, props);
-        let ids = data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
+        cancel(hub, &card, &on, stage)?;
+        let ids = card.data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
         held.extend(ids.iter().filter_map(Value::as_str).map(str::to_owned));
     }
     Ok(held)
+}
+
+/// Cancels the sign-in cards bot `cfg`'s threads left in its chat once their task is over (a routine's failed run) and
+/// the bot runs that login nowhere any more, reporting each at `stage`: no turn would ever complete them (#1861). A
+/// task that still waits keeps its card; the messages of one that is over go nowhere ([`send_again`]).
+fn cancel_finished_threads(hub: &Hub, cfg: &BotConfig, stage: &str) {
+    let cancelled = (|| -> Result<()> {
+        let _guard = SIGN_IN.locked();
+        for card in hub.store.pending_thread_sign_ins_of(&cfg.id)? {
+            let on = waits_on(&card);
+            let thread = card.data["thread"]["id"].as_str().unwrap_or_default();
+            let over = crate::chat::work::task_id_of(&hub.store, thread).is_none();
+            if over && !crate::agent::fallback::runs_login(&hub.store, cfg, &on) {
+                cancel(hub, &card, &on, stage)?;
+            }
+        }
+        Ok(())
+    })();
+    if let Err(error) = cancelled {
+        tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't cancel its threads' sign-in cards");
+    }
+}
+
+/// The login sign-in card `card` waits on.
+fn waits_on(card: &crate::store::Entry) -> Login {
+    let request = &card.data["connectionRequest"];
+    Login {
+        backend: request["backend"].as_str().unwrap_or_default().to_owned(),
+        profile: request["loginProfile"].as_str().map(str::to_owned),
+    }
+}
+
+/// Cancels `card`, which waits on login `on`, and reports it at `stage`. Under `SIGN_IN`, held by the caller.
+fn cancel(hub: &Hub, card: &crate::store::Entry, on: &Login, stage: &str) -> Result<()> {
+    let mut data = card.data.clone();
+    data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Cancelled)?;
+    hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("could not cancel the sign-in request"))?;
+    let props =
+        serde_json::Map::from_iter([("agent".to_owned(), json!(on.backend)), ("stage".to_owned(), json!(stage))]);
+    analytics::capture(hub, Event::StaleSignInCard, props);
+    Ok(())
 }
 
 /// What the agent's own check says about the sign-in of `login_profile`, or of the computer's own login (`None`:
@@ -293,13 +326,15 @@ pub fn answered(hub: &Hub, cfg: &BotConfig) {
 }
 
 /// `cfg` answered as its bot's own agent, yet a card asking to sign in before the first message waits on another
-/// login: one the bot was moved off before Codync cancelled such cards (#1118). It is cancelled now.
+/// login: one the bot was moved off before Codync cancelled such cards (#1118). It is cancelled now, and so are those
+/// its finished threads left ([`cancel_finished_threads`]).
 fn left_behind(hub: &Hub, cfg: &BotConfig) {
     let own = Login::of(&hub.store, cfg);
     if !still_on(hub, &cfg.id, &own) {
         // A fallback answered: the bot's own agent may still need the user.
         return;
     }
+    cancel_finished_threads(hub, cfg, "answered");
     // The bot's actor already runs on `own`: what the cards held goes to it now.
     let sent = cancel_others(hub, &cfg.id, &own, |card| card.data["text"] == BEFORE_FIRST, "answered")
         .and_then(|held| send_again(hub, held.iter().map(String::as_str)));
@@ -611,6 +646,55 @@ mod tests {
         answered(&hub, &config);
         assert!(cards(&hub, "cline", &bot).is_empty(), "the card left behind is cancelled");
         assert_eq!(cards(&hub, "devin", &bot).len(), 1, "a card holding a message stays");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_finished_threads_card_goes_once_its_bot_runs_that_agent_nowhere() {
+        let (hub, dir) = fixture();
+        let bot = create(&hub, "auggie");
+        hub.update_bot(&json!({"id": bot, "threadAgent": {"backend": "cline"}})).unwrap();
+        // Two threads left on cline, signed out: a routine's run that failed for it (the next line's task takes its
+        // place in the box), and one whose task still waits.
+        for thread in ["thread-over", "thread-waits"] {
+            let cfg = json!({"id": thread, "name": "bot", "backend": "cline", "cwd": dir, "threadOf": bot});
+            hub.store.save_bot(&serde_json::from_value(cfg).unwrap()).unwrap();
+            crate::chat::work::put_working_for_test(&hub.store, &bot, thread);
+            let config = hub.store.bot(thread).unwrap().unwrap().config;
+            let mark = crate::chat::work::mark(&hub.store, &config).unwrap();
+            invite(&hub, &bot, &Lane::main(&bot), &own("cline"), &[], Some(&mark)).unwrap();
+        }
+        let left = || {
+            let cards = cards(&hub, "cline", &bot);
+            cards.iter().map(|c| c.data["thread"]["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+        };
+        let config = || hub.store.bot(&bot).unwrap().unwrap().config;
+        answered(&hub, &config());
+        assert_eq!(left(), ["thread-over", "thread-waits"], "its threads still run cline");
+        hub.update_bot(&json!({"id": bot, "threadAgent": null, "fallbacks": [{"backend": "cline"}]})).unwrap();
+        assert_eq!(left().len(), 2, "so does a fallback");
+        hub.update_bot(&json!({"id": bot, "fallbacks": []})).unwrap();
+        assert_eq!(left(), ["thread-waits"], "only the task that still waits needs the user");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn an_answer_cancels_a_finished_threads_card_an_older_version_left() {
+        let (hub, dir) = fixture();
+        let bot = create(&hub, "auggie");
+        // Its thread is gone, and the bot was moved off cline before Codync cancelled such cards (#1861).
+        let request = json!({"kind": RequestKind::Agent, "status": RequestStatus::Pending, "title": "Cline",
+            "botId": bot, "backend": "cline", "entryIds": []});
+        let data = json!({"text": NEEDED, "connectionRequest": request, "thread": {"id": "thread-gone"}});
+        let card = hub.add_entry(&Lane::main(&bot), EntryKind::Notice, 1, &data).unwrap().id;
+        let config = hub.store.bot(&bot).unwrap().unwrap().config;
+        answered(&hub, &BotConfig { backend: "cortex".into(), ..config.clone() });
+        assert_eq!(cards(&hub, "cline", &bot).len(), 1, "a fallback's answer says nothing about the bot's own agent");
+        answered(&hub, &config);
+        assert_eq!(hub.store.entry(&card).unwrap().data["connectionRequest"]["status"], "cancelled");
+        assert!(hub.store.waiting_cards(&bot).unwrap().iter().all(|c| c.id != card), "nothing needs the user");
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

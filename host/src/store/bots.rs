@@ -377,6 +377,10 @@ mod tests {
                 {"kind": kind, "status": "pending", "backend": "claude", "botId": "b1"}})
         };
         let sign_in = add(EntryKind::Notice, request("agent"));
+        let mut threads = request("agent");
+        threads["connectionRequest"]["backend"] = "codex".into();
+        threads["thread"] = serde_json::json!({"id": "t"});
+        let threads = add(EntryKind::Notice, threads);
         let secret = add(EntryKind::Notice, request("secret"));
         let open = add(EntryKind::Permission, serde_json::json!({"status": "pending", "thread": {"id": "t"}}));
         for kind in ["agent", "secret"] {
@@ -388,11 +392,13 @@ mod tests {
         let work = || {
             assert_eq!(ids(s.pending_sign_ins("claude")), [sign_in.as_str()]);
             assert_eq!(ids(s.pending_sign_ins_of("b1")), [sign_in.as_str()]);
+            assert_eq!(ids(s.pending_thread_sign_ins_of("b1")), [threads.as_str()]);
             assert_eq!(ids(s.requests_waiting_since_before(i64::MAX)), [secret.as_str()]);
             assert_eq!(ids(s.open_cards("b1", "t")), [open.as_str()]);
             [
                 steps(&s, |s| drop(s.pending_sign_ins("claude").unwrap())),
                 steps(&s, |s| drop(s.pending_sign_ins_of("b1").unwrap())),
+                steps(&s, |s| drop(s.pending_thread_sign_ins_of("b1").unwrap())),
                 steps(&s, |s| drop(s.requests_waiting_since_before(i64::MAX).unwrap())),
                 steps(&s, |s| drop(s.open_cards("b1", "t").unwrap())),
             ]

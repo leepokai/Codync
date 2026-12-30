@@ -139,18 +139,10 @@ pub(super) fn wait(s: &mut State, failed: usize, need: &Need, now: i64) -> bool 
     newly
 }
 
-/// Whether a step of the bot `cfg` (its own agent, its threads' agent, or a fallback of either) still runs the login
-/// `wait` waits for: that agent, on that profile.
+/// Whether the bot `cfg` still runs the login `wait` waits for: that agent, on that profile.
 fn runs_login(store: &crate::store::Store, cfg: &crate::store::BotConfig, wait: &Wait) -> bool {
-    use crate::agent::{fallback, login_profiles::Login};
-    let threads = fallback::threads(cfg);
-    let steps = [cfg, &threads]
-        .into_iter()
-        .flat_map(|c| std::iter::once(c.clone()).chain(c.fallbacks.iter().map(|f| fallback::on(c, f))));
-    steps.into_iter().any(|step| {
-        let login = Login::of(store, &step);
-        login.backend == wait.agent && login.profile == wait.profile
-    })
+    let login = crate::agent::login_profiles::Login { backend: wait.agent.clone(), profile: wait.profile.clone() };
+    crate::agent::fallback::runs_login(store, cfg, &login)
 }
 
 /// A scheduled fire of `routine` came: whether it runs. A waiting routine skips it, except once a day.

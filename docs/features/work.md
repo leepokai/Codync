@@ -663,7 +663,8 @@ computer's, so the chat and every thread skip a resting login together.
   are cancelled (`agent_sign_in::agent_changed`) and the messages they held go out again to the agent it runs on now;
   its fallbacks post their own when they need signing in. A new bot's
   check that ends after such a move posts nothing, and a turn of the bot's own agent cancels a *before your first
-  message* card left on another login (`stale_sign_in_card`, #1118). A thread's cards (`data.thread`) are its own.
+  message* card left on another login (`stale_sign_in_card`, #1118). A thread's cards (`data.thread`) are its
+  own ([until it's over](marketplace/stopped-login.md#a-finished-threads-card)).
 - **A task waits for the sign-in.** When no agent of the chain can take the turn and the card holds the task's
   message, the task doesn't fail: it stays working on its thread, reads `needsYou` with the activity
   `Needs <agent> sign-in`, and a needs-you alert goes to the bot's chat. Once that login is signed in, the held

@@ -17,6 +17,7 @@ pub mod rest;
 
 pub use reason::Reason;
 
+use crate::agent::login_profiles::Login;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Fallback, Store};
 use anyhow::{Result, bail};
@@ -72,6 +73,15 @@ pub fn threads(cfg: &BotConfig) -> BotConfig {
         fallbacks: cfg.thread_fallbacks.clone(),
         ..on(cfg, agent)
     }
+}
+
+/// Whether a step of the bot `cfg` (its own agent, its threads' agent, or a fallback of either) runs on `login`.
+pub fn runs_login(store: &Store, cfg: &BotConfig, login: &Login) -> bool {
+    let threads = threads(cfg);
+    [cfg, &threads]
+        .into_iter()
+        .flat_map(|c| (0..=c.fallbacks.len()).map(|step| effective(c, step)))
+        .any(|step| Login::of(store, &step) == *login)
 }
 
 /// The rest of the agent heading `cfg`'s chain at `now`: its login's, else its own model's on it. None: it can answer

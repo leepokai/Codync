@@ -245,6 +245,34 @@ async fn a_run_whose_agent_needs_a_sign_in_waits_for_it_instead_of_retrying() {
     .await;
 }
 
+/// The sign-in card a routine's run left goes once the user deletes the routine and moves its bot to an agent that
+/// works: nothing the bot runs could complete it, and its bot kept needing the user (#1861).
+#[tokio::test]
+async fn a_signed_out_runs_card_goes_when_its_bot_moves_to_another_agent() {
+    let host = Host::start().await;
+    let command = common::fixture_command("routine_agent.py", "");
+    let bot = json!({"name": "moved", "backend": "codex", "command": command, "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("an id").to_owned();
+    let id = routine_of(&host, &bot, "signed-out", "SIGNED_OUT", 30).await;
+    deliver(&host, &bot, &id, "payload").await;
+    run(&host, &bot, &id, "failed").await;
+    let card = async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        let entries = history["entries"].as_array().expect("entries is a list");
+        let card = entries.iter().find(|e| e["data"]["connectionRequest"]["kind"] == "agent");
+        card.unwrap_or_else(|| panic!("no sign-in card: {history}"))["data"]["connectionRequest"]["status"].clone()
+    };
+    assert_eq!(card().await, "pending");
+    host.call("deleteRoutine", json!({"botId": bot, "id": id})).await;
+    assert_eq!(card().await, "pending", "the bot still runs Codex");
+    let dot = async || common::bot(&host.snapshot().await, &bot)["dot"].clone();
+    assert_eq!(dot().await, "needsYou");
+    let moved = json!({"id": bot, "backend": "fixture", "command": command, "fallbacks": []});
+    host.call("updateBot", moved).await;
+    assert_eq!(card().await, "cancelled", "nothing of the bot runs Codex any more");
+    assert_ne!(dot().await, "needsYou");
+}
+
 /// The host's own database, also while it runs.
 fn database(home: &Path) -> Connection {
     let db = Connection::open(home.join("codync.db")).expect("open the host's database");

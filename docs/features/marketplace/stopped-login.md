@@ -22,3 +22,11 @@ The next check, such as **Check again**, then reads signed in, and the chat's si
 - Only the sign-in files `footprint.rs` lists (`CREDENTIALS`) and Claude Code's Keychain item are watched. An agent that keeps its login elsewhere (Kimi Code and Devin have no file listed) still reads signed out after such a sign-in, unless its check said signed out in between, until a prompt goes through or a sign-in finishes in Codync.
 - A login profile's saved login isn't watched: its sign-in is done in Codync.
 - The check of every agent (`refresh_sign_in`: at the host's start, and when Extensions refreshes) uses the variables saved for each, but leaves a [closed vault](../connector-credentials.md#storage) shut. So after a host restart an agent whose login depends on them (a saved `CLAUDE_CONFIG_DIR`) isn't called signed out by a check that couldn't read them: it can't tell, until its sheet's own check, which opens the vault. Neither that check nor finding out the folder ends a refusal noted before the restart; a login saved in that folder after the refusal does (`Refusal::stands`, by the time kept with the waiting turn).
+
+## A finished thread's card
+
+A thread's sign-in card waits in its bot's chat for as long as its task does. A task that is over without the sign-in (a
+routine's run that failed for it) leaves its card there: the user may still sign in to that agent. Once the bot runs
+that login nowhere any more (its own agent, its threads' agent or a fallback of either: `fallback::runs_login`, as for a
+[waiting routine](../routines.md)), no turn could complete the card, so it is cancelled (`stale_sign_in_card`): when the
+bot's settings change, or at the next turn of its own agent for one left earlier (#1861).

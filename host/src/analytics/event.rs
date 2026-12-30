@@ -541,7 +541,8 @@ pub enum Event {
     SignInAskedBeforeFirst,
     /// A bot's sign-in card waited on an agent the bot no longer runs as its own, and was cancelled (`agent`: the
     /// card's; `stage`: `switched` when the bot moved to another agent or login, `answered` when its own agent answered
-    /// with the card still there, which is bug #1118, fixed in 2.64.3).
+    /// with the card still there, which is bug #1118, fixed in 2.64.3). Also one a finished thread left for a login the
+    /// bot runs nowhere any more (#1861).
     StaleSignInCard,
     /// A turn worked on a login Codync showed as signed out although its check said signed in, because a prompt was refused
     /// before (`agent`). Bug: every sign-in done in a terminal outside Codync read signed out until then (#1635).

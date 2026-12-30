@@ -155,8 +155,11 @@ impl Actor {
         if self.stop_requested && self.untold.stopped.is_some_and(|at| at.elapsed() < AFTER_STOP) {
             tracing::warn!(bot = %self.cfg.id, "the agent went on by itself after a stop");
             let properties = json!({"agent": self.cfg.backend});
-            let properties = properties.as_object().cloned().unwrap_or_default();
-            analytics::capture(&self.hub, Analytics::OwnTurnAfterStop, properties);
+            analytics::capture(
+                &self.hub,
+                Analytics::OwnTurnAfterStop,
+                properties.as_object().cloned().unwrap_or_default(),
+            );
         }
     }
 

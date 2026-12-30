@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { agent as relayAgent } from './fallback-bot.ts'
@@ -71,19 +71,36 @@ test('a turn the agent begins by itself shows in the chat, holds a new message, 
   }
 })
 
+/** Walks a new bot's open chat, whose agent goes on by itself towards a goal, and deletes the bot. */
+async function inGoalChat(
+  label: string,
+  runs: { command: string; mode?: string },
+  walk: (chat: { page: Page; bot: Bot; row: Locator }) => Promise<void>,
+) {
+  const { browser, page } = await attach()
+  const name = `Goal e2e ${label} ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const { bot } = await api<{ bot: Bot }>(page, 'createBot', {
+      name, backend: 'custom', connectors: [], skills: [], notify: false, ...runs,
+    })
+    botId = bot.id
+    const row = rosterRow(page, name)
+    await row.click()
+    await walk({ page, bot, row })
+  } finally {
+    if (botId) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+}
+
 // Each way an agent tells of the turns it goes on with towards a goal (own_turn_agent.py); Kilo tells nothing.
 for (const tells of ['codync', 'qwen', 'opencode', 'kilo']) {
   test(`what an agent goes on with by itself asks on a card, shows as working and stops for good: ${tells}`, async () => {
-    const { browser, page } = await attach()
-    const name = `Goal e2e ${tells} ${Date.now()}`
-    let botId: string | undefined
-    try {
-      const { bot } = await api<{ bot: Bot }>(page, 'createBot', {
-        name, backend: 'custom', command: `${fixtureCommand(agent)} ${tells}`, connectors: [], skills: [], notify: false, mode: 'ask',
-      })
-      botId = bot.id
-      const row = rosterRow(page, name)
-      await row.click()
+    await inGoalChat(tells, { command: `${fixtureCommand(agent)} ${tells}`, mode: 'ask' }, async ({ page, bot, row }) => {
       const replies = page.locator('.transcript .message.agent')
       const stop = page.locator('.composer').getByRole('button', { name: 'Stop', exact: true })
 
@@ -118,27 +135,13 @@ for (const tells of ['codync', 'qwen', 'opencode', 'kilo']) {
       await expect(replies.filter({ hasText: 'Started.' })).toHaveCount(3)
       await expect.poll(() => status(page, bot.id)).toBe('idle')
       expect(begun(bot)).toBe(stopped)
-    } finally {
-      if (botId) {
-        await api(page, 'stop', { botId }).catch(() => {})
-        await api(page, 'deleteBot', { botId }).catch(() => {})
-      }
-      await browser.close()
-    }
+    })
   })
 }
 
 // An agent that only says it took a goal on thinks in silence before its next round.
 test('an agent that thinks before it goes on reads as working, and Stop ends it', async () => {
-  const { browser, page } = await attach()
-  const name = `Goal e2e silent ${Date.now()}`
-  let botId: string | undefined
-  try {
-    const { bot } = await api<{ bot: Bot }>(page, 'createBot', {
-      name, backend: 'custom', command: `${fixtureCommand(agent)} dsh`, connectors: [], skills: [], notify: false,
-    })
-    botId = bot.id
-    await rosterRow(page, name).click()
+  await inGoalChat('silent', { command: `${fixtureCommand(agent)} dsh` }, async ({ page, bot }) => {
     const stop = page.locator('.composer').getByRole('button', { name: 'Stop', exact: true })
     await typeMessage(page, 'go on until it is done')
     await expect(page.locator('.transcript .message.agent').filter({ hasText: 'Started.' })).toHaveCount(1)
@@ -148,25 +151,11 @@ test('an agent that thinks before it goes on reads as working, and Stop ends it'
     await stop.click()
     await expect.poll(() => status(page, bot.id)).toBe('idle')
     await expect(stop).toHaveCount(0)
-  } finally {
-    if (botId) {
-      await api(page, 'stop', { botId }).catch(() => {})
-      await api(page, 'deleteBot', { botId }).catch(() => {})
-    }
-    await browser.close()
-  }
+  })
 })
 
 test('a refused card ends the turn of an agent that says nothing more', async () => {
-  const { browser, page } = await attach()
-  const name = `Goal e2e refused ${Date.now()}`
-  let botId: string | undefined
-  try {
-    const { bot } = await api<{ bot: Bot }>(page, 'createBot', {
-      name, backend: 'custom', command: `${fixtureCommand(agent)} kilo`, connectors: [], skills: [], notify: false, mode: 'ask',
-    })
-    botId = bot.id
-    await rosterRow(page, name).click()
+  await inGoalChat('refused', { command: `${fixtureCommand(agent)} kilo`, mode: 'ask' }, async ({ page, bot }) => {
     await typeMessage(page, 'go')
     await expect(page.locator('.transcript .message.agent').filter({ hasText: 'Started.' })).toHaveCount(1)
     await expect.poll(() => status(page, bot.id)).toBe('idle')
@@ -175,26 +164,12 @@ test('a refused card ends the turn of an agent that says nothing more', async ()
     await expect(page.locator('.request-line').last()).toContainText('Denied')
     await expect.poll(() => status(page, bot.id), { timeout: 30_000 }).toBe('idle')
     await test.info().attach('refused', { body: await page.screenshot(), contentType: 'image/png' })
-  } finally {
-    if (botId) {
-      await api(page, 'stop', { botId }).catch(() => {})
-      await api(page, 'deleteBot', { botId }).catch(() => {})
-    }
-    await browser.close()
-  }
+  })
 })
 
 // Kilo doesn't tell that its turn ended: a message that waits goes once it was quiet for a moment.
 test('a message sent while the agent says something by itself goes after its last words', async () => {
-  const { browser, page } = await attach()
-  const name = `Goal e2e talk ${Date.now()}`
-  let botId: string | undefined
-  try {
-    const { bot } = await api<{ bot: Bot }>(page, 'createBot', {
-      name, backend: 'custom', command: `${fixtureCommand(agent)} kilo`, connectors: [], skills: [], notify: false,
-    })
-    botId = bot.id
-    await rosterRow(page, name).click()
+  await inGoalChat('talk', { command: `${fixtureCommand(agent)} kilo` }, async ({ page, bot }) => {
     const replies = page.locator('.transcript .message.agent')
     await typeMessage(page, 'go')
     await expect(replies.filter({ hasText: 'Started.' })).toHaveCount(1)
@@ -208,36 +183,21 @@ test('a message sent while the agent says something by itself goes after its las
     await expect(replies).toHaveCount(3)
     await expect(page.locator('.queued-row')).toHaveCount(0)
     await test.info().attach('it went after the last words', { body: await page.screenshot(), contentType: 'image/png' })
-  } finally {
-    if (botId) {
-      await api(page, 'stop', { botId }).catch(() => {})
-      await api(page, 'deleteBot', { botId }).catch(() => {})
-    }
-    await browser.close()
-  }
+  })
 })
 
 // Codex begins them right behind the answer of the message before, which stays a reply of its own.
 test("Codex's turns towards a goal come after the answer before them, and Stop ends the one that runs", async () => {
   test.skip(process.platform === 'win32', NO_STAND_INS)
-  const { browser, page } = await attach()
-  const name = `Goal e2e codex ${Date.now()}`
-  let botId: string | undefined
-  try {
-    const { bot } = await api<{ bot: Bot }>(page, 'createBot', {
-      name, backend: 'custom', command: `'${hostBinary()}' agent-native codex '${codex}'`, connectors: [], skills: [], notify: false,
-    })
-    botId = bot.id
-    const row = rosterRow(page, name)
-    await row.click()
+  await inGoalChat('codex', { command: `'${hostBinary()}' agent-native codex '${codex}'` }, async ({ page, bot, row }) => {
     const replies = page.locator('.transcript .message.agent')
     const stop = page.locator('.composer').getByRole('button', { name: 'Stop', exact: true })
-    await api(page, 'send', { botId, text: 'goal 2' })
+    await api(page, 'send', { botId: bot.id, text: 'goal 2' })
     await expect(replies).toHaveCount(2)
     await expect(replies).toContainText(['ok', 'step 2'])
     await expect.poll(() => status(page, bot.id)).toBe('idle')
 
-    await api(page, 'send', { botId, text: 'goal serve' })
+    await api(page, 'send', { botId: bot.id, text: 'goal serve' })
     await expect(replies.filter({ hasText: 'ok' })).toHaveCount(2)
     // The command its own turn runs.
     await expect(row).toContainText('serve')
@@ -250,16 +210,10 @@ test("Codex's turns towards a goal come after the answer before them, and Stop e
     await expect(page.locator('.transcript')).toContainText('Stopped.')
     await test.info().attach('stopped', { body: await page.screenshot(), contentType: 'image/png' })
 
-    await api(page, 'send', { botId, text: 'still there?' })
+    await api(page, 'send', { botId: bot.id, text: 'still there?' })
     await expect(replies.filter({ hasText: 'ok' })).toHaveCount(3)
     await expect.poll(() => status(page, bot.id)).toBe('idle')
-  } finally {
-    if (botId) {
-      await api(page, 'stop', { botId }).catch(() => {})
-      await api(page, 'deleteBot', { botId }).catch(() => {})
-    }
-    await browser.close()
-  }
+  })
 })
 
 test('out of usage, a turn the agent began by itself goes on with the fallback in the chat', async () => {

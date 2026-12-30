@@ -386,10 +386,9 @@ impl Session {
             self.interrupt(turn).await;
         }
         if self.waiting.lock().await.is_none() {
-            if own.is_some() {
-                return;
+            if own.is_none() {
+                *self.early_cancel.lock().await = Some(Instant::now());
             }
-            *self.early_cancel.lock().await = Some(Instant::now());
             return;
         }
         self.cancelled.store(true, Ordering::Release);

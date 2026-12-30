@@ -260,7 +260,8 @@ impl Actor {
     }
 
     /// The agent began a turn by itself (to answer what its background work said as it ended, or to go on towards a
-    /// goal): while no turn of the thread runs, it is one, so what it does shows and asks as a turn's does, and its end ends it as one.
+    /// goal): while no turn of the thread runs, it is one, so what it does shows and asks as a turn's does, and its end
+    /// ends it as one.
     pub(super) async fn agent_turn_began(&mut self, own: OwnTurn) {
         if self.conn.is_none() {
             return;

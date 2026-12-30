@@ -179,6 +179,10 @@ async fn a_bot_asks_the_user_to_sign_in_and_goes_on_when_they_hand_the_browser_b
     std::fs::write(host.workspace(&bot).join("script.json"), rules.to_string()).expect("written");
     turn_on(&host, &bot).await;
     assert_eq!(host.call("browserFrame", json!({"botId": bot})).await, json!({"open": false}));
+    // Muting the push still leaves a live request that can be answered by handing back.
+    host.call("browserPreferences", json!({"botId": bot, "reminders": false})).await;
+    let hello = host.call("hello", json!({})).await;
+    assert_eq!(hello["browser"]["preferences"]["mutedBots"], json!([bot]));
     host.call("send", json!({"botId": bot, "text": "buy soup"})).await;
     host.reply(&bot, "Asked.").await;
     assert_eq!(shown(&host, &bot).await, json!({"botId": bot, "site": "127.0.0.1", "control": "bot", "asks": true}));
@@ -476,4 +480,35 @@ async fn racing_viewers_cannot_type_or_hand_back_with_each_others_or_expired_rec
     host.call("browserStop", json!({"botId":bot})).await;
     says(&host, &bot, "navigate", json!({"url":site().await})).await;
     host.refused("browserControl", take).await;
+}
+
+#[tokio::test]
+async fn a_shared_address_opens_a_fresh_tab_only_for_an_enabled_bot() {
+    let Some(host) = host().await else { return };
+    let (site, bot) = (site().await, host.fixture_bot("Share", "team_agent.py", "").await);
+    let share = json!({"botId":bot, "address":format!("{site}/login")});
+    host.refused("browserShare", share.clone()).await;
+    turn_on(&host, &bot).await;
+    let rejected = host.refused("browserShare", json!({"botId":bot,"address":format!("{site}/?token=secret")})).await;
+    assert!(!rejected.contains("secret"));
+    assert_eq!(host.call("browserSession", json!({"botId":bot})).await["open"], false);
+    host.call("browserShare", share.clone()).await;
+    // A target may be announced before Chrome supplies its URL. Check the front tab and the whole set.
+    let arrived = async |expected: usize| {
+        common::eventually("the shared page in a new tab", Duration::from_secs(10), async || {
+            let details = host.call("browserSession", json!({"botId":bot})).await;
+            details["control"] == "bot"
+                && details["tabs"][0]["site"] == "127.0.0.1"
+                && details["tabs"]
+                    .as_array()
+                    .is_some_and(|tabs| tabs.len() == expected && tabs.iter().all(|tab| tab["site"] == "127.0.0.1"))
+        })
+        .await;
+    };
+    arrived(1).await;
+    host.call("browserShare", share.clone()).await;
+    arrived(2).await;
+    host.call("browserControl", json!({"botId":bot, "take":true})).await;
+    host.refused("browserShare", share).await;
+    host.call("browserStop", json!({"botId":bot})).await;
 }

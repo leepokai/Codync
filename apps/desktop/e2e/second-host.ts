@@ -21,21 +21,32 @@ const freePort = () => new Promise<number>((resolve, reject) => {
 })
 
 /** Another computer for the sandbox's to be in a network with: a second host of the same build, on data of its own
- * that goes with it, as host/tests start theirs (`serve_on`). Not on Windows, like `hostBinary`. */
-export async function secondHost() {
+ * that goes with it, as host/tests start theirs (`serve_on`), with the cloud off unless `env` says which it uses. Not on
+ * Windows, like `hostBinary`. */
+export async function secondHost(env: Record<string, string> = { CODYNC_CLOUD: 'off' }) {
   const home = mkdtempSync(join(tmpdir(), 'codync-e2e-host-'))
   const shared = join(home, 'shared')
   mkdirSync(shared)
   const port = await freePort()
-  const log = openSync(join(home, 'host.log'), 'a')
-  const child = spawn(hostBinary(), ['serve', '--bind', '127.0.0.1', '--port', String(port)], {
-    env: {
-      ...process.env, CODYNC_HOME: home, CODYNC_CLOUD: 'off', CODYNC_AGENT_CHECKS: 'off', CODYNC_VAULT: 'folder',
-      CODYNC_AGENT_SHIMS: 'off', CODYNC_NET_PROBE: `127.0.0.1:${port}`,
-    },
-    stdio: ['ignore', log, log],
-  })
-  closeSync(log)
+  const start = () => {
+    const log = openSync(join(home, 'host.log'), 'a')
+    const child = spawn(hostBinary(), ['serve', '--bind', '127.0.0.1', '--port', String(port)], {
+      env: {
+        ...process.env, CODYNC_HOME: home, CODYNC_AGENT_CHECKS: 'off', CODYNC_VAULT: 'folder',
+        CODYNC_AGENT_SHIMS: 'off', CODYNC_NET_PROBE: `127.0.0.1:${port}`, ...env,
+      },
+      stdio: ['ignore', log, log],
+    })
+    closeSync(log)
+    return child
+  }
+  let child = start()
+  const quit = async () => {
+    if (child.exitCode !== null) return
+    const gone = new Promise((resolve) => child.once('exit', resolve))
+    child.kill()
+    await gone
+  }
   const token = () => readFileSync(join(home, 'token'), 'utf8').trim()
   const call = async <T = Record<string, unknown>>(method: string, body: object = {}): Promise<T> => {
     const res = await fetch(`http://127.0.0.1:${port}/api/${method}`, {
@@ -64,12 +75,11 @@ export async function secondHost() {
         return { ok: false, out: `${stdout}${stderr}` }
       }
     },
+    /** Turned off, its data kept, until `restart`. */
+    quit,
+    restart: () => { child = start() },
     stop: async () => {
-      if (child.exitCode === null) {
-        const gone = new Promise((resolve) => child.once('exit', resolve))
-        child.kill()
-        await gone
-      }
+      await quit()
       rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
     },
   }

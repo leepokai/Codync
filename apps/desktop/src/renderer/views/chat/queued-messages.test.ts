@@ -41,3 +41,11 @@ test("only the user's own queued message comes back to the box, never one a thre
   assert.equal(lastQueued([user('mine', 'queued'), user('app', 'queued', app), user('chat', 'queued', { from: 'host', relay: true }), user('thread', 'queued', { from: 'host', fromThread: { taskId: 't7', title: 'Refactor auth' } })])?.id, 'mine')
   assert.equal(lastQueued([user('app', 'queued', app)]), undefined)
 })
+
+test('what waits for a group on another computer stays above the box, whether or not a bot works', () => {
+  const entries = [user('sent', 'sent'), user('waits', 'queued', { waitsFor: 'laptop' }), user('refused', 'failed', { waitsFor: 'laptop', error: 'no' })]
+  for (const working of [true, false]) {
+    assert.deepEqual(waitingMessages(entries, working).map((e) => e.id), ['waits', 'refused'])
+    assert.deepEqual(outsideQueue(entries, working).map((e) => e.id), ['sent'])
+  }
+})

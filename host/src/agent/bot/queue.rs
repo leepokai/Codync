@@ -212,7 +212,11 @@ impl Actor {
                 // Another login (credentials), Turbo crossed (a permission boundary) and the agent's own keep-warm
                 // pings (`agent::warming`: they spend the user's usage, and a pinging agent's cache never shows cold)
                 // apply now, whatever the cache.
-                let now = reopens || turbo_changed || cfg.cache_warming != self.cfg.cache_warming;
+                // A changed MCP policy must reach the next launch even with a warm prompt cache.
+                let now = reopens
+                    || turbo_changed
+                    || cfg.cache_warming != self.cfg.cache_warming
+                    || cfg.harness_mcp != self.cfg.harness_mcp;
                 self.restart_before_turn |= now || applies.contains(&Apply::Now);
                 if !self.restart_before_turn && self.conn.is_some() && applies.last() == Some(&Apply::AtRebase) {
                     self.settings_waiting = true;
@@ -446,7 +450,7 @@ impl Actor {
     /// Has the agent end the running turn: its open cards go, its process too when it doesn't end in time.
     pub(super) async fn wind_down(&mut self) {
         self.keep_row().await;
-        self.cancel_deadline.get_or_insert_with(|| Instant::now() + CANCEL_GRACE);
+        let deadline = *self.cancel_deadline.get_or_insert_with(|| Instant::now() + CANCEL_GRACE);
         self.files.cancel();
         let ids: Vec<String> = self.perms.keys().cloned().collect();
         for id in ids {
@@ -471,6 +475,7 @@ impl Actor {
                 self.kill_agent().await;
             }
         }
+        self.stop_unanswered(deadline).await;
     }
 
     /// A new agent, model, command, folder or memory: the agent starts again with a fresh context.
@@ -1255,6 +1260,23 @@ pub(super) mod turbo_tests {
         fixture.actor.enforce_turn_turbo_boundary().await;
 
         assert_eq!(pid(&fixture), old, "the user's own command isn't restarted before every turn");
+    }
+
+    #[tokio::test]
+    async fn changing_agent_mcp_restarts_before_the_next_turn_in_both_directions() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("agent-mcp");
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        for keep in [false, true] {
+            let mut cfg = turbo_cfg("agent-mcp", &dir, None, false);
+            cfg.harness_mcp = !keep;
+            let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
+            let mut next = fixture.actor.cfg.clone();
+            next.harness_mcp = keep;
+            fixture.actor.on_cmd(Cmd::Reconfigure(Box::new(next)), &done_tx).await;
+            assert!(fixture.actor.restart_before_turn);
+            assert_eq!(fixture.actor.cfg.harness_mcp, keep);
+        }
     }
 
     #[tokio::test]

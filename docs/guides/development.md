@@ -178,7 +178,7 @@ Develop on that same pinned toolchain (now 1.99.0), so local clippy, tests and b
 
 ### Pre-commit checks
 
-Turn the hooks on once per checkout with `git config core.hooksPath .githooks`, and never skip one. A commit takes seconds; clippy, the whole test suites and builds run in CI, so run only the tests of what you change (a push that changes `host/` needs `python3 tools/host-tests.py` to pass first). [What each hook and CI job checks](development/pre-commit-checks.md#pre-commit-checks).
+Turn the hooks on once per checkout with `git config core.hooksPath .githooks`, and never skip one. A commit takes seconds; clippy, the whole test suites and builds run in CI, so run only the tests of what you change (on a Mac, a push that changes Rust only macOS runs needs `python3 tools/host-tests.py` to pass first). [What each hook and CI job checks](development/pre-commit-checks.md#pre-commit-checks).
 
 ## Visual checks
 

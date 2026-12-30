@@ -38,7 +38,70 @@ workflow = pathlib.Path(__file__).parents[1].joinpath(".github/workflows/host.ym
 assert f"machine: {ht.machines(['host/Cargo.toml'])}\n        of: [{ht.MACHINES}]\n" in workflow, "host.yml's `test` job has another number of machines than MACHINES"
 assert "--partition slice:${{ matrix.machine }}/${{ matrix.of }}\n" in workflow
 
-# --check: a commit is pushable when it changes nothing under host/, or a recorded pass covers its host/.
+# A Mac tests what a branch changed of the code only macOS runs, and a push from it needs a pass of that; the cloud tests the rest.
+UNIX = """use std::io;
+
+/// Shared.
+fn shared() {
+    one();
+}
+
+/// A Mac's own.
+#[cfg(target_os = "macos")]
+fn plist() {
+    two();
+}
+
+#[cfg(not(target_os = "macos"))]
+fn unit() {
+    three();
+}
+
+#[cfg(target_os = "macos")]
+impl Driver for Screen {
+    fn list(
+        &self,
+    ) -> u8 {
+        four()
+    }
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn size() {
+    five();
+}
+
+fn opener(
+    target: &str,
+) -> &str {
+    if cfg!(target_os = "macos") { "open" } else { "xdg-open" }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn everywhere() {
+        six();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_a_mac() {}
+}
+"""
+MANIFEST = """[package]
+name = "codync-host"
+
+[dependencies]
+serde = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = "3"
+libc = "1"
+
+[target.'cfg(windows)'.dependencies]
+winapi = "1"
+"""
 with tempfile.TemporaryDirectory() as tmp:
     env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
@@ -46,41 +109,87 @@ with tempfile.TemporaryDirectory() as tmp:
         return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null",
                                *args], cwd=tmp, check=True, capture_output=True, text=True, env=env).stdout.strip()
 
-    def commit(path, text):
+    def write(path, text):
         file = pathlib.Path(tmp, path)
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(text)
+
+    def commit(path, text):
+        write(path, text)
         sh("add", "-A")
         sh("commit", "-qm", path)
         return sh("rev-parse", "HEAD")
 
+    ht.ROOT, ht.MAC = pathlib.Path(tmp), True
+    unix, manifest = "host/src/service/unix.rs", "host/Cargo.toml"
     sh("init", "-q", "-b", "dev")
-    base = commit("README.md", "x")
-    ht.ROOT = pathlib.Path(tmp)
-    docs = commit("docs/a.md", "a")
-    assert ht.check(docs, base) == 0
-    rules = commit("host/AGENTS.md", "rule")
-    assert ht.check(rules, base) == 0, "agent instructions need no host tests"
-    host = commit("host/src/hub.rs", "fn a() {}")
-    assert ht.check(host, base) == 1
-    ht.record(host)
-    assert ht.check(host, base) == 0
-    later_docs = commit("docs/b.md", "b")
-    assert ht.check(later_docs, base) == 0, "a docs commit after a recorded pass needs no new run"
-    later_host = commit("host/src/hub.rs", "fn b() {}")
-    assert ht.check(later_host, base) == 1, "a later host change needs its own run"
-    back = commit("host/src/hub.rs", "fn a() {}")
-    assert ht.check(back, base) == 0, "a host/ that passed before, even on another commit, needs no new run"
-    bumped = commit("host/Cargo.toml", '[package]\nname = "codync-host"\nversion = "2.0.0"\n')
-    record_point = commit("host/Cargo.toml", '[package]\nname = "codync-host"\nversion = "2.0.1"\n')
-    assert ht.check(record_point, bumped) == 0, "a version bump alone needs no host tests (tools/bump-version.py)"
-    dep = commit("host/Cargo.toml", '[package]\nname = "codync-host"\nversion = "2.0.1"\n[dependencies]\nx = "1"\n')
-    assert ht.check(dep, record_point) == 1, "a manifest change beyond its version does"
+    write(unix, UNIX)
+    write("host/src/watchdog.rs", '#![cfg(target_os = "macos")]\n\nuse std::io;\n\nfn a() {\n    one();\n}\n')
+    base = commit(manifest, MANIFEST)
+
+    for path, text, old, new, own in [
+        (unix, UNIX, "one()", "uno()", False),  # the item before a Mac's own
+        (unix, UNIX, "two()", "due()", True),
+        (unix, UNIX, "three()", "tre()", False),
+        (unix, UNIX, "four()", "quattro()", True),
+        (unix, UNIX, "five()", "cinque()", True),
+        (unix, UNIX, '"open"', '"start"', True),
+        (unix, UNIX, "six()", "sei()", True),  # a test beside a Mac's own, in the module both are in
+        (unix, UNIX, '#[cfg(target_os = "macos")]\nfn plist', "fn plist", True),
+        (manifest, MANIFEST, 'serde = "1"', 'serde = "2"', False),
+        (manifest, MANIFEST, 'libc = "1"', 'libc = "2"', True),
+        (manifest, MANIFEST, 'winapi = "1"', 'winapi = "2"', False),
+    ]:
+        assert text.count(old) == 1, old
+        write(path, text.replace(old, new))
+        assert ht.macos(base) == ([path] if own else []), f"{old} -> {new}: {ht.macos(base)}"
+        write(path, text)
+    write("host/src/watchdog.rs", '#![cfg(target_os = "macos")]\n\nuse std::io;\n\nfn a() {\n    two();\n}\n')
+    write("host/src/proxy/macos.rs", "fn a() {}\n")
+    write("host/src/new.rs", UNIX)
+    write("host/src/shared.rs", "fn a() {}\n")
+    assert ht.macos(base) == ["host/src/new.rs", "host/src/proxy/macos.rs", "host/src/watchdog.rs"], ht.macos(base)
+    sh("checkout", "-q", ".")
+    sh("clean", "-qfd")
+
+    shared = commit("host/src/hub.rs", "fn a() {}\n")
+    assert ht.untested(shared, base) == [], "the cloud tests what every system runs"
+    own = commit(unix, UNIX.replace("two()", "due()"))
+    assert ht.untested(own, base) == [unix]
+    ht.MAC = False
+    assert ht.untested(own, base) == [], "another system can't run them"
+    ht.MAC = True
+    ht.record(own)
+    assert ht.untested(own, base) == []
+    commit("docs/b.md", "b")
+    later = commit("host/src/hub.rs", "fn b() {}\n")
+    assert ht.untested(later, base) == [], "a later change of anything else keeps the pass"
+    again = commit(unix, UNIX.replace("two()", "deux()"))
+    assert ht.untested(again, base) == [unix], "a later change of a Mac's own code needs its own run"
+    assert ht.untested(commit(unix, UNIX.replace("two()", "due()")), base) == [], "code that passed before needs no new run"
+    sh("checkout", "-qb", "theirs", base)
+    commit("host/src/proxy/macos.rs", "fn a() {}\n")
+    sh("checkout", "-q", "dev")
+    sh("merge", "-q", "-m", "merge", "theirs")
+    assert ht.untested("HEAD", "theirs") == [], "nor does what came from dev, tested where it was changed"
     assert ht.toplevel(pathlib.Path(tmp, "host")).resolve() == pathlib.Path(tmp).resolve(), \
         "the tested checkout is the one the command runs in, not the script's own"
 
-# A pass covers only the host/ the tests started on. Runs the whole script, with a `node` that stands in for the queue
-# and for the tests: the "tests" pass, after doing what $WHILE_WAITING and $WHILE_TESTING say.
+    # In CI a version bump alone needs no host tests (tools/bump-version.py), nor do agent instructions.
+    before = commit(manifest, MANIFEST.replace('host"', 'host"\nversion = "2.0.0"'))
+    commit("host/AGENTS.md", "rule")
+    bumped = commit(manifest, MANIFEST.replace('host"', 'host"\nversion = "2.0.1"'))
+    assert ht.changed(before, bumped) == []
+    assert ht.changed(before, commit(manifest, MANIFEST.replace('host"', 'host"\nversion = "2.0.1"').replace('"1"', '"2"'))) == [manifest]
+
+    # A crate only macOS builds reaches the whole workspace: a Mac runs the parts that have code of its own.
+    sh("add", "-A")
+    assert ht.macos_parts([unix]) == [unix]
+    assert ht.macos_parts([manifest]) == [unix, "host/src/watchdog.rs"], ht.macos_parts([manifest])
+
+# A pass covers only the host/ the tests started on. Runs the whole script as on a Mac, with a `node` that stands in for
+# the queue and for the tests: the "tests" pass, after doing what $WHILE_WAITING and $WHILE_TESTING say.
+AS = "import runpy, sys; sys.platform = sys.argv[1]; sys.argv = sys.argv[2:]; runpy.run_path(sys.argv[0], run_name='__main__')"
 with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as bin_dir:
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     env |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
@@ -95,7 +204,7 @@ esac
 """)
     stub.chmod(0o755)
     pathlib.Path(bin_dir, "cargo-nextest").symlink_to(stub)
-    source = pathlib.Path(tmp, "host/src/hub.rs")
+    source = pathlib.Path(tmp, "host/src/macos.rs")
     source.parent.mkdir(parents=True)
     commits = itertools.count(1)
     ht.ROOT = pathlib.Path(tmp)
@@ -103,60 +212,76 @@ esac
     def git(*args):
         return subprocess.run(["git", *args], cwd=tmp, check=True, capture_output=True, text=True, env=env).stdout.strip()
 
+    def script(*args, system="darwin", testing="", waiting=""):
+        return subprocess.run([sys.executable, "-c", AS, system, pathlib.Path(__file__).with_name("host-tests.py"), *args], cwd=tmp,
+                              capture_output=True, text=True, env={**env, "REPO": tmp, "WHILE_TESTING": testing, "WHILE_WAITING": waiting})
+
     def run(testing="", waiting="", dirty=None):
-        """Runs the host tests of a new commit to hub.rs (then `dirty` written over it, uncommitted); what it printed."""
+        """Runs the tests of a new commit to macos.rs (then `dirty` written over it, uncommitted); what it printed."""
         source.write_text(f"fn n{next(commits)}() {{}}")
         git("add", "-A")
         git("commit", "-qm", "host")
         if dirty:
             source.write_text(dirty)
-        r = subprocess.run([sys.executable, pathlib.Path(__file__).with_name("host-tests.py"), "--base", "base"], cwd=tmp,
-                           capture_output=True, text=True, env={**env, "REPO": tmp, "WHILE_TESTING": testing, "WHILE_WAITING": waiting})
+        r = script("--base", "base", testing=testing, waiting=waiting)
         assert r.returncode == 0, r.stderr
         return r.stdout
+
+    def passed(commit):
+        return ht.passed(commit, ["host/src/macos.rs"])
 
     git("init", "-q", "-b", "dev")
     git("commit", "-q", "--allow-empty", "-m", "base")
     git("branch", "base")
 
     out = run()
-    assert ht.passed("HEAD") and "recorded for the pre-push hook" in out, out
+    assert passed("HEAD") and "recorded for the pre-push hook" in out, out
 
-    out = run(testing="echo 'fn untested() {}' > host/src/hub.rs; git commit -qam later")
-    assert not ht.passed("HEAD"), "a commit made while the tests ran was never tested"
-    assert not ht.passed("HEAD~1"), "nor is it known which of the two the tests were built from"
+    out = run(testing="echo 'fn untested() {}' > host/src/macos.rs; git commit -qam later")
+    assert not passed("HEAD"), "a commit made while the tests ran was never tested"
+    assert not passed("HEAD~1"), "nor is it known which of the two the tests were built from"
     assert "HEAD moved" in out and "host-tests.py --base base" in out, out
 
     out = run(dirty="fn tested() {}", testing="git commit -qam later")
-    assert not ht.passed("HEAD") and "HEAD moved" in out, out
+    assert not passed("HEAD") and "HEAD moved" in out, out
 
-    out = run(testing="cp host/src/hub.rs .git/kept; echo 'fn x() {}' > host/src/hub.rs; cp .git/kept host/src/hub.rs")
-    assert not ht.passed("HEAD"), "an edit put back before the end may have been what the tests were built from"
-    assert "host/src/hub.rs" in out and "host-tests.py --base base" in out, out
+    out = run(testing="cp host/src/macos.rs .git/kept; echo 'fn x() {}' > host/src/macos.rs; cp .git/kept host/src/macos.rs")
+    assert not passed("HEAD"), "an edit put back before the end may have been what the tests were built from"
+    assert "host/src/macos.rs" in out and "host-tests.py --base base" in out, out
 
     out = run(testing="echo 'fn new() {}' > host/src/new.rs")
-    assert not ht.passed("HEAD") and "host/src/new.rs" in out, out
+    assert not passed("HEAD") and "host/src/new.rs" in out, out
     source.with_name("new.rs").unlink()
 
     out = run(testing="echo x > notes.md")
-    assert ht.passed("HEAD"), "a file outside host/ is no part of what was tested"
+    assert passed("HEAD"), "a file outside host/ is no part of what was tested"
 
     out = run(dirty="fn uncommitted() {}")
-    assert not ht.passed("HEAD") and "uncommitted changes" in out, out
+    assert not passed("HEAD") and "uncommitted changes" in out, out
 
     # One machine's share is a part of the tests: on a computer it runs nothing, so it can't record a pass.
     git("checkout", "-q", ".")
     source.write_text("fn share() {}")
     git("commit", "-qam", "share")
-    share = subprocess.run([sys.executable, pathlib.Path(__file__).with_name("host-tests.py"), "--base", "base", "--machine", "1/4"], cwd=tmp,
-                           capture_output=True, text=True, env={**env, "REPO": tmp, "WHILE_TESTING": "", "WHILE_WAITING": ""})
-    assert share.returncode == 2 and "--machine needs --since" in share.stderr and not ht.passed("HEAD"), share
+    share = script("--base", "base", "--machine", "1/4")
+    assert share.returncode == 2 and "need --since" in share.stderr and not passed("HEAD"), share
+
+    # Another system has nothing to run, nor a Mac whose branch changed only what every system runs: the cloud does.
+    ran = pathlib.Path(tmp, ".git/ran").read_text()
+    out = script("--base", "base", system="linux").stdout
+    assert "only a Mac runs tests here" in out and "cloud-tests.mjs --rust" in out and not passed("HEAD"), out
+    source.with_name("hub.rs").write_text("fn a() {}")
+    out = script("--base", "HEAD").stdout
+    assert "no code that only macOS runs" in out and "cloud-tests.mjs --rust" in out, out
+    assert pathlib.Path(tmp, ".git/ran").read_text() == ran, "nothing ran"
+    source.with_name("hub.rs").unlink()
 
     # CI tests a pull request's merge commit: only what it changed against its base, not what the base got meanwhile. A
     # machine of its own waits for no turn (the queue's stand-in would fail here) and leaves no record.
     def ci(*args):
-        return subprocess.run([sys.executable, pathlib.Path(__file__).with_name("host-tests.py"), "--since", "HEAD^1", *args], cwd=tmp,
-                              check=True, capture_output=True, text=True, env={**env, "REPO": tmp, "WHILE_TESTING": "", "WHILE_WAITING": "exit 1"}).stdout
+        r = script("--since", "HEAD^1", *args, system="linux", waiting="exit 1")
+        assert r.returncode == 0, r.stderr
+        return r.stdout
 
     git("checkout", "-q", ".")
     git("checkout", "-qb", "change")
@@ -170,14 +295,14 @@ esac
     assert ci("--machines") == "[1]\n"
     ci("--machine", "1/1")
     picked = pathlib.Path(tmp, ".git/ran").read_text().splitlines()[-1]
-    assert "test(/^chat::/)" in picked and "hub" not in picked, picked
-    assert not ht.passed("HEAD"), "a pass in CI is nothing for the pre-push hook"
+    assert "test(/^chat::/)" in picked and "macos" not in picked, picked
+    assert not passed("HEAD"), "a pass in CI is nothing for the pre-push hook"
     git("commit", "-q", "--allow-empty", "-m", "docs")
     assert ci("--machines") == "[]\n" and "nothing under host/ changed" in ci("--machine", "1/1")
 
     # What changes while it waits for its turn is tested, so it counts.
-    out = run(waiting="mkdir -p host/tests; echo 'fn t() {}' > host/tests/a_e2e.rs; git add -A; git commit -qm waited")
-    assert ht.passed("HEAD"), out
-    assert "binary_id(codync-host::a_e2e)" in pathlib.Path(tmp, ".git/ran").read_text().splitlines()[-1], \
+    out = run(waiting="mkdir -p host/tests; echo 'fn t() {}' > host/tests/macos_e2e.rs; git add -A; git commit -qm waited")
+    assert passed("HEAD"), out
+    assert "binary_id(codync-host::macos_e2e)" in pathlib.Path(tmp, ".git/ran").read_text().splitlines()[-1], \
         "the tests are picked from what is there when they start"
 print("ok")

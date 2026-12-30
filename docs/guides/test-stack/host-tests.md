@@ -33,7 +33,7 @@ description: Read before you write or run a Rust host test or a test of `tools/`
 
 ## What runs, and when
 
-`tools/host-tests.py` picks a change's tests from its diff, here and in CI, so both run the same ones (`--print` shows the command and runs nothing):
+`tools/host-tests.py` picks a change's tests from its diff (`--print` shows the command and runs nothing):
 
 | Changed under `host/` | Runs |
 |---|---|
@@ -45,7 +45,9 @@ description: Read before you write or run a Rust host test or a test of `tools/`
 
 | When | Where | What |
 |---|---|---|
-| Before a push that changes `host/` | this computer ([the rule](../pr-loops.md#host-tests-before-each-push)) | the pick, for the branch's diff since it left `dev` |
+| Writing the change | this computer | the one or two tests being written, by name |
+| Before the pull request | the cloud, Linux: `node tools/cloud-tests.mjs --rust` ([how](in-the-cloud.md)) | the pick, for the branch's diff since it left `dev` |
+| Before a push that changes code only macOS runs | a Mac ([the rule](../pr-loops.md#macos-own-rust-tests-before-a-push)) | the pick, for that code alone |
 | Every push of a pull request into `dev` | `codync-host / changed`, Linux | the pick, for the pull request's diff: on one machine, on four when it is the whole suite |
 | The [final run](../pr-loops.md#the-outer-loop-final-gate) | `codync-host / test`, Linux and Windows | the whole suite, on four machines each |
 | Every push of a release pull request into `main` | the same, and macOS | the whole suite; macOS on one machine, since the account has [five at once](ci-jobs.md#keeping-the-five-macos-runners-busy) |
@@ -54,17 +56,18 @@ The machines that share a run each build for themselves from the `host-test` cac
 
 **What a push leaves to the final gate**, so a break there shows only then and costs one more pass of the outer loop:
 
-- **Windows**, its tests and its clippy: on a push `host.yml` runs on Linux alone. macOS waits for the release pull request.
+- **Windows**, its tests and its clippy: on a push `host.yml` runs on Linux alone. macOS waits for the release pull request, but for its own code, which a Mac tests before the push.
 - **The sandbox under bubblewrap, and the real browser**, also when the change is in `crates/sandbox/` or `crates/browser/`: a push tests the sandbox under Landlock only, and the tests that need the real browser pass without running.
 - **A file outside `host/` that host tests read** (the ones `paths:` in `host.yml` names: shared fixtures, the interface catalogs, `apps/project.yml`): the pick looks only under `host/`, so it starts no test.
 
-**By hand, on a pushed branch**: `gh api -X POST repos/leepokai/Codync/actions/workflows/host.yml/dispatches -f ref=<branch> -f 'inputs[since]=<full sha>'` runs the pick for what came after that commit; without `since`, the whole suite. It publishes nothing, and a newer one on the branch takes its place.
+**By hand, on a pushed branch**: `node tools/cloud-tests.mjs --rust` runs the pick for what the branch changed since it left `dev`, `gh workflow run host.yml --ref <branch>` the whole suite. Neither publishes anything, and a newer run on the branch takes the older one's place.
 
-**Decision (2026-12-30, the maintainer): the cloud runs the host's tests, on each push those of what changed and at the final gate the whole suite, split over four machines.** It replaces the decision of 2026-12-20, by which a round's tests ran only on the writer's computer.
+**Decision (2026-12-30, the maintainer): the cloud runs the host's tests, before the pull request and on each push those of what changed, at the final gate the whole suite, split over four machines.** It replaces the decision of 2026-12-20, by which a round's tests ran only on the writer's computer.
 
 - **Why the pick on each push**: it took 10 minutes, measured once ([run](https://github.com/leepokai/Codync/actions/runs/52749856950): three modules and one binary, half of it building), and takes about 17 when it is the whole suite, as for 104 of the 229 host changes merged in the ten days before. The other fast checks of a push that changes `host/` take 22 (the median), so no round gets longer, and every pull request shows its host tests' result, whatever computer it was written on.
 - **Why the whole suite only at the end, and split**: on each push it would hold eight machines for up to 25 minutes a round. At the final gate one machine per system took 41 minutes on Linux and 43 on Windows (medians of 17 and 15 runs), longer than anything there but `agent-upstream`; four took 17 and 25, measured once ([run](https://github.com/leepokai/Codync/actions/runs/52745630000)), less than `Android e2e` and `Desktop e2e` (26 each). More machines would win little: each builds for itself first.
 - **The trade-off**: a test that breaks where the change's own parts pass shows only at the final gate and costs one more pass of the outer loop. Running each changed crate and module whole keeps that rare.
+- **What a Mac still runs**: [the code only macOS runs](../pr-loops.md#macos-own-rust-tests-before-a-push), since no pull request into `dev` gets a macOS machine. Shared code that breaks on macOS alone asks for no run there: a broken build shows right after the merge, when the push to `dev` builds the host for macOS, a broken test on the release pull request.
 - **What would change it**: a queue for GitHub's machines. Once one Linux job in ten waits over 3 minutes for its machine in working hours (over 74 seconds on 2026-12-30, half of them over 7), a push runs only the modules, crates and test files it changed, and the whole suite is left to the final gate. That is one place: what `filterset()` in `tools/host-tests.py` answers for `--since`; `host.yml` asks nothing else.
 
 ## Tests never see the real home

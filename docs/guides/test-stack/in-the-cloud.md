@@ -4,7 +4,7 @@ description: Read when a tool refuses to run Android on this computer, or to hav
 
 # Tests in the cloud, before the pull request
 
-`tools/cloud-tests.mjs` has cloud CI run chosen tests of a pushed branch and brings back what they found. It is how a change's Android side is built, tested and looked at before its pull request, whatever computer the change is made on ([who tests what](who-tests-what.md)): building, unit tests, lint, instrumented tests, Maestro flows, screenshots. It runs the host's Rust tests too.
+`tools/cloud-tests.mjs` has cloud CI run chosen tests of a pushed branch and brings back what they found. Before a change's pull request, it runs the tests no computer runs, whatever computer the change is made on ([who tests what](who-tests-what.md)): the host's Rust tests, and all of Android: building, unit tests, lint, instrumented tests, Maestro flows, screenshots.
 
 ## Contents
 
@@ -56,7 +56,7 @@ In this order, each only when the one before said nothing:
 
 1. Look at the pictures and logs it brought back.
 2. Run that one test again, by its name. One that passes now is [flaky](flaky.md): find why.
-3. Run it on this computer; Android needs [a reason](#android-on-this-computer-after-all) for that.
+3. Run it on this computer: a host test by its name, Android only for [a reason](#android-on-this-computer-after-all).
 
 ## In a change
 
@@ -65,7 +65,7 @@ In this order, each only when the one before said nothing:
 | When | What runs in the cloud |
 | --- | --- |
 | The walk before the pull request | That command, started first, while the rest is walked here. The pull request opens only once both passed |
-| The walk after the reviews | Only what the review fixes touched; nothing when they changed no code it tests |
+| The walk after the reviews | Only what the review fixes touched of Android; nothing when they changed no code it tests. Their pushes ran the Rust tests |
 | The final gate | Everything, on the settled head, as on every pull request into `dev` |
 
 A failure in either walk is fixed and pushed, and only the tests that failed or that the fix touches run again: **three rounds of fixing at most**, then the change stops and is reported, unmerged. Once the second walk passes, the fast checks run again on what it pushed, before the final gate.

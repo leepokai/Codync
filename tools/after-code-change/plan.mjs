@@ -228,13 +228,15 @@ const pickInstrumented = (runtime, classes, history) => {
 }
 
 /**
- * The command that has cloud CI run what a change picks of Android (docs/guides/test-stack/in-the-cloud.md), or '': the
- * flows CI can run, these instrumented tests and the Gradle checks.
+ * The command that has cloud CI run what a change picks of the tests no computer runs
+ * (docs/guides/test-stack/in-the-cloud.md), or '': the host's in Rust, picked there by tools/host-tests.py, and
+ * Android's flows CI can run, these instrumented tests and the Gradle checks.
  */
 const pickCloud = (runtime, tier, flows, instrumented, history) => {
   const reaching = runtime.filter((k) => REACHES_ANDROID.test(k.path) && k.area !== 'unit-tests' && k.area !== 'tui')
   const tags = reaching.length ? pickTags(reaching, tier, flows.filter((f) => !f.notInCI), history) : []
-  const options = [tags.length && `--tags ${tags.join(',')}`, instrumented.length && `--instrumented ${instrumented.join(',')}`, runtime.some(isAndroid) && '--gradle all'].filter(Boolean)
+  const rust = runtime.some((k) => k.path.startsWith('host/'))
+  const options = [rust && '--rust', tags.length && `--tags ${tags.join(',')}`, instrumented.length && `--instrumented ${instrumented.join(',')}`, runtime.some(isAndroid) && '--gradle all'].filter(Boolean)
   return options.length ? `node tools/cloud-tests.mjs ${options.join(' ')}` : ''
 }
 
@@ -266,14 +268,14 @@ export const plan = ({ files, specs, flows, classes = [], history = [], force, a
     subagents: SUBAGENTS[tier],
     e2e: {
       walk,
-      // A computer tests its own app, a Mac the iPhone's too, on its simulator; Android is cloud CI's, whatever the
-      // computer (docs/guides/test-stack/who-tests-what.md).
+      // A computer tests its own app, a Mac the iPhone's too, on its simulator; Android and the host's Rust are cloud
+      // CI's, whatever the computer (docs/guides/test-stack/who-tests-what.md).
       app: { darwin: 'macos', win32: 'windows' }[os] ?? 'linux',
       wholeSuite: desktop.whole,
       specs: desktop.specs,
       lacks: ((desktop.whole || desktop.specs.length) && lacks) || '',
       maestro: os === 'darwin' ? pickTags(runtime, tier, flows, history) : [],
-      // With nothing to walk, the pull request opens at once, and its push runs the same Gradle checks.
+      // With nothing to walk, the pull request opens at once, and its push runs the same Rust tests and Gradle checks.
       cloud: walk ? pickCloud(runtime, tier, flows, instrumented, history) : '',
       unmapped: desktop.unmapped,
     },

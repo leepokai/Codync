@@ -51,6 +51,7 @@ const local = /`(python3|node) tools\//
 x = await run({ ...outside, ship: true, externalPr: { number: 7, headRef: 'fix/x', head } }, answers({ maestro: [] }))
 check(x.ran('gate'), `the outside change reaches its gate: ${Object.keys(x.prompts)}`)
 for (const [label, prompt] of Object.entries(x.prompts)) check(!local.test(prompt), `${label} runs no tool from the branch's own tools/ on this Mac: ${prompt.match(local)?.[0]}`)
+check(!x.prompts['gate:1'].includes('refuse the push on a Mac'), 'its hooks are off, so none of them asks a Mac for tests')
 check(x.prompts['gate:1'].includes('python3 <main checkout>/tools/pr-gate.py <n>'), 'the gate runs the main checkout\'s pr-gate.py')
 // Someone else's pull request has the local reviewer's refactor pass instead of /simplify.
 check(!x.ran('simplify'), 'an outside pull request skips /simplify')
@@ -134,7 +135,7 @@ x = await run(outside, answers({ app: 'macos' }))
 check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'outside code is never built for the iPhone here')
 
 // What the cloud runs of our own change starts before the walk here; whoever gets no push gets none.
-const cloud = 'node tools/cloud-tests.mjs --tags chat --gradle all'
+const cloud = 'node tools/cloud-tests.mjs --rust --tags chat --gradle all'
 x = await run({ change: 'ours' }, answers({ cloud }))
 check(x.prompts['e2e:1'].includes(`${cloud} --no-wait`) && x.prompts['e2e:1'].includes('step-clock.py start e2e:1 120'), 'the walk starts the cloud run and has the time to wait for it')
 for (const args of [{ change: 'ours', ship: false }, outside]) check(!(await run(args, answers({ cloud }))).prompts['e2e:1'].includes('cloud-tests.mjs'), 'no cloud run where the walk may not push')
@@ -148,7 +149,6 @@ check(x.prompts['e2e:1'].includes('chat.spec.ts') && /can't start the desktop ap
 // Every step that works starts its clock, and a wait for a turn isn't charged to it (tools/step-clock.py).
 x = await run({ change: 'ours' }, shipping)
 for (const label of ['simplify', 'e2e:1', 'gate:1', 'gate-fix:1', 'merge']) check(x.prompts[label]?.includes(`step-clock.py start ${label} `), `${label} starts its own clock`)
-check(x.prompts['gate-fix:1'].includes("--queue-limit 1800 -- 'python3 tools/host-tests.py'") && x.prompts['gate-fix:1'].includes('CODYNC_PUSH_UNTESTED'), 'host tests queued for 30 minutes let the push go')
 // The script's own timer gives a step the minutes its clock says it was queued, and then leaves it behind.
 const waited = []
 const quick = (done, ms) => { waited.push(ms / 60_000); return setTimeout(done, 0) }

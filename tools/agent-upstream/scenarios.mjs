@@ -533,8 +533,9 @@ const providerLimit = {
     if (!/fallback-ok/u.test(answer.reply ?? "")) throw new Error(`the next step's answer is missing: ${answer.reply}`);
     const moved = entries.map((e) => e.data.agentSwitch).find(Boolean);
     if (moved?.reason !== "usageLimit") throw new Error(`the bot moved for another reason: ${JSON.stringify(moved)}`);
+    // A model another scenario saw refused may still rest beside it, but never the whole login.
     const resting = (await t.state(bot.id))?.resting ?? [];
-    if (resting.length !== 1 || resting[0].model !== spent) throw new Error(`only ${spent} should rest: ${JSON.stringify(resting)}`);
+    if (!resting.some((r) => r.model === spent) || resting.some((r) => !r.model)) throw new Error(`the model ${spent} should rest, not its login: ${JSON.stringify(resting)}`);
     return `moved to aimock/mock (${moved.reason}), ${spent} rests`;
   },
 };

@@ -623,7 +623,22 @@ fn detail(hub: &Hub, id: &str, reveal: bool) -> Result<Value> {
         EditMode::Script => "script",
         EditMode::ReadOnly => "readOnly",
     });
-    summary["phases"] = json!(super::script::phases_of(summary["script"].as_str().unwrap_or("")));
+    let (phases, preview) = super::script::presentation(summary["script"].as_str().unwrap_or(""));
+    summary["phases"] = json!(phases);
+    if mode == EditMode::Script {
+        if !preview.is_empty() {
+            summary["preview"] = serde_json::to_value(super::script::preview_layout(&graph, &preview))?;
+        }
+        let outcome = if preview.is_empty() {
+            "invalid"
+        } else if preview.iter().any(|row| row["kind"] == "runtime") {
+            "partial"
+        } else {
+            "shown"
+        };
+        let props = serde_json::Map::from_iter([("outcome".to_owned(), outcome.into())]);
+        crate::analytics::capture(hub, crate::analytics::Event::WorkflowScriptPreview, props);
+    }
     let public = crate::remote::cloud::codync_url(hub)
         .ok()
         .map(|base| format!("{}/v1/hooks/{}", base.trim_end_matches('/'), hub.identity.computer_id()));

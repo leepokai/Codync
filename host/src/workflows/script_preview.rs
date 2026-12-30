@@ -1,0 +1,305 @@
+//! A read-only view of possible calls. Never feed these rows to the runner or graph serializer.
+use super::parse::{key_text, string_lit, text};
+use boa_ast::{
+    Spanned, StatementListItem,
+    declaration::{Binding, Declaration},
+    expression::{Call, Expression, literal::PropertyDefinition},
+    function::FormalParameterList,
+    statement::Statement,
+};
+use boa_interner::{Interner, Sym, ToIndentedString};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+
+type Items<'a> = &'a [StatementListItem];
+#[derive(Clone, Copy)]
+struct Helper<'a> {
+    args: &'a FormalParameterList,
+    body: Items<'a>,
+}
+
+#[derive(Clone, Default)]
+struct Scope<'a> {
+    helpers: HashMap<Sym, Helper<'a>>,
+    labels: HashMap<Sym, String>,
+    site: Option<i64>,
+}
+
+struct View<'a> {
+    names: &'a Interner,
+    shift: i64,
+    rows: Vec<Value>,
+    left: usize,
+    nesting: usize,
+}
+
+pub(super) fn rows(body: Items<'_>, names: &Interner, shift: i64) -> Vec<Value> {
+    let mut view = View { names, shift, rows: vec![], left: 2048, nesting: 0 };
+    view.block(body, Scope::default(), 0);
+    if view.left == 0 || view.rows.is_empty() {
+        view.rows.push(json!({"kind":"runtime","depth":0}));
+    }
+    view.rows
+}
+
+impl<'a> View<'a> {
+    fn visit(&mut self, depth: usize) -> bool {
+        if self.nesting > 48 || depth > 16 || self.rows.len() >= 200 || self.left == 0 {
+            self.left = 0;
+            return false;
+        }
+        self.left -= 1;
+        true
+    }
+    fn line(&self, expr: &Expression) -> i64 {
+        i64::from(expr.span().start().line_number()) - self.shift
+    }
+    fn row(&mut self, kind: &str, label: &str, line: i64, depth: usize) {
+        self.rows
+            .push(json!({"kind":kind,"label":label.chars().take(120).collect::<String>(),"line":line,"depth":depth}));
+    }
+    fn block(&mut self, items: Items<'a>, mut scope: Scope<'a>, depth: usize) {
+        for item in items {
+            if !self.visit(depth) {
+                return;
+            }
+            match item {
+                StatementListItem::Declaration(d) => {
+                    let Declaration::Lexical(lex) = d.as_ref() else { continue };
+                    for var in lex.variable_list().as_ref() {
+                        for name in boa_ast::operations::bound_names(var) {
+                            scope.helpers.remove(&name);
+                            scope.labels.remove(&name);
+                        }
+                        let Some(init) = var.init() else { continue };
+                        if let (true, Binding::Identifier(id), Expression::AsyncArrowFunction(f)) =
+                            (lex.is_const(), var.binding(), init)
+                        {
+                            scope
+                                .helpers
+                                .insert(id.sym(), Helper { args: f.parameters(), body: f.body().statements() });
+                        } else {
+                            self.expr(init, &scope, depth);
+                        }
+                    }
+                }
+                StatementListItem::Statement(stmt) => {
+                    self.stmt(stmt, &scope, depth);
+                    if matches!(stmt.as_ref(), Statement::Return(_) | Statement::Throw(_)) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    fn stmt(&mut self, stmt: &'a Statement, scope: &Scope<'a>, depth: usize) {
+        if !self.visit(depth) {
+            return;
+        }
+        match stmt {
+            Statement::Block(b) => self.block(b.statement_list().statements(), scope.clone(), depth),
+            Statement::If(test) => {
+                self.expr(test.cond(), scope, depth);
+                let line = scope.site.unwrap_or_else(|| self.line(test.cond()));
+                let at = self.rows.len();
+                self.stmt(test.body(), scope, depth + 1);
+                if self.rows.len() > at || test.else_node().is_some() {
+                    let label = test.cond().to_indented_string(self.names, 0);
+                    self.row("if", &label, line, depth);
+                    self.rows[at..].rotate_right(1);
+                }
+                if let Some(other) = test.else_node() {
+                    self.row("else", "", line, depth);
+                    self.stmt(other, scope, depth + 1);
+                }
+            }
+            Statement::Expression(e) => self.expr(e, scope, depth),
+            Statement::Return(r) => {
+                if let Some(e) = r.target() {
+                    self.expr(e, scope, depth);
+                    if scope.site.is_none() {
+                        self.row("return", "", self.line(e), depth)
+                    }
+                }
+            }
+            Statement::Throw(t) => {
+                if scope.site.is_none() {
+                    self.row("stop", "", self.line(t.target()), depth);
+                }
+            }
+            Statement::Try(t) => {
+                self.block(t.block().statement_list().statements(), scope.clone(), depth);
+                if let Some(catch) = t.catch() {
+                    let at = self.rows.len();
+                    self.block(catch.block().statement_list().statements(), scope.clone(), depth + 1);
+                    if self.rows.len() > at {
+                        self.rows.insert(at, json!({"kind":"catch","depth":depth}));
+                    }
+                }
+                if let Some(finally) = t.finally() {
+                    self.block(finally.block().statement_list().statements(), scope.clone(), depth);
+                }
+            }
+            Statement::Empty => {}
+            _ => self.rows.push(json!({"kind":"runtime","depth":depth})),
+        }
+    }
+    fn expr(&mut self, e: &'a Expression, scope: &Scope<'a>, depth: usize) {
+        if !self.visit(depth) {
+            return;
+        }
+        self.nesting += 1;
+        match e {
+            Expression::Await(w) => self.expr(w.target(), scope, depth),
+            Expression::Parenthesized(p) => self.expr(p.expression(), scope, depth),
+            Expression::Call(c) => self.call(c, scope, depth),
+            Expression::Assign(a) => self.expr(a.rhs(), scope, depth),
+            Expression::ArrayLiteral(a) => {
+                for e in a.as_ref().iter().flatten() {
+                    self.expr(e, scope, depth)
+                }
+            }
+            Expression::Binary(b) => {
+                self.expr(b.lhs(), scope, depth);
+                let op = b.op().to_string();
+                if matches!(op.as_str(), "&&" | "||" | "??") {
+                    let at = self.rows.len();
+                    self.expr(b.rhs(), scope, depth + 1);
+                    if self.rows.len() > at {
+                        let lhs = b.lhs().to_indented_string(self.names, 0);
+                        let label = match op.as_str() {
+                            "&&" => lhs,
+                            "||" => format!("!({lhs})"),
+                            _ => format!("({lhs}) == null"),
+                        };
+                        self.row("if", &label, self.line(e), depth);
+                        self.rows[at..].rotate_right(1);
+                    }
+                } else {
+                    self.expr(b.rhs(), scope, depth);
+                }
+            }
+            Expression::Conditional(c) => {
+                self.expr(c.condition(), scope, depth);
+                let at = self.rows.len();
+                self.row("if", &c.condition().to_indented_string(self.names, 0), self.line(e), depth);
+                self.expr(c.if_true(), scope, depth + 1);
+                self.row("else", "", self.line(e), depth);
+                self.expr(c.if_false(), scope, depth + 1);
+                if self.rows.len() == at + 2 {
+                    self.rows.truncate(at);
+                }
+            }
+            _ => {}
+        }
+        self.nesting -= 1;
+    }
+    fn call(&mut self, c: &'a Call, scope: &Scope<'a>, depth: usize) {
+        let line = scope.site.unwrap_or_else(|| self.line(c.function()));
+        for arg in c.args() {
+            self.expr(arg, scope, depth);
+        }
+        let Expression::Identifier(id) = c.function() else { return };
+        let name = text(self.names, id.sym());
+        if let Some(f) = scope.helpers.get(&id.sym()) {
+            if scope.site.is_some() || !f.args.is_simple() {
+                self.row("runtime", "", line, depth);
+                return;
+            }
+            let mut inner = Scope { site: Some(line), ..Scope::default() };
+            for (p, v) in f.args.as_ref().iter().zip(c.args()) {
+                if let Binding::Identifier(id) = p.variable().binding()
+                    && let Some(s) = string_lit(v, self.names)
+                {
+                    inner.labels.insert(id.sym(), s);
+                }
+            }
+            self.block(f.body, inner, depth);
+            return;
+        }
+        match name.as_str() {
+            "agent" => {
+                let label = if let Some(Expression::ObjectLiteral(o)) = c.args().get(1) {
+                    o.properties().iter().find_map(|p| {
+                        let PropertyDefinition::Property(k, v) = p else { return None };
+                        if key_text(k, self.names) != Some("label") {
+                            return None;
+                        }
+                        match v {
+                            Expression::Identifier(i) => scope.labels.get(&i.sym()).cloned(),
+                            _ => string_lit(v, self.names),
+                        }
+                    })
+                } else {
+                    None
+                };
+                self.row("agent", label.as_deref().unwrap_or(""), line, depth);
+            }
+            "approval" => {
+                let mut first = c.args().first();
+                let mut dynamic = false;
+                while let Some(Expression::Binary(b)) = first {
+                    if b.op().to_string() != "+" {
+                        break;
+                    }
+                    first = Some(b.lhs());
+                    dynamic = true;
+                }
+                let mut title = first.and_then(|v| string_lit(v, self.names)).unwrap_or_default();
+                if dynamic && !title.is_empty() {
+                    title.push('…');
+                }
+                self.row("approval", &title, line, depth);
+            }
+            "output" | "phase" | "workflow" => self.row(
+                &name,
+                &c.args().first().and_then(|a| string_lit(a, self.names)).unwrap_or_default(),
+                line,
+                depth,
+            ),
+            "String" | "Number" | "Boolean" | "Error" | "log" => {}
+            _ => self.row("runtime", "", line, depth),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::presentation;
+    #[test]
+    fn preview_tracks_calls_instead_of_running_a_helper_or_listing_its_definition() {
+        let script = r#"export const meta = {name:"Review"}
+const step = async (label) => {
+    const result = await agent("review", {label:label})
+    return result
+}
+const unused = async () => await approval("unused")
+await step("Plan")
+if (args.input) {
+    await approval("Ship?")
+    await step("Ship")
+} else {
+    await step("Keep")
+}
+return "done""#;
+        let (_, rows) = presentation(script);
+        let kinds: Vec<_> = rows.iter().map(|v| v["kind"].as_str().unwrap()).collect();
+        assert_eq!(kinds, ["agent", "if", "approval", "agent", "else", "agent", "return"], "{rows:?}");
+        assert_eq!(rows[0]["line"], 7);
+        assert_eq!(rows[0]["label"], "Plan");
+        assert_eq!(rows[3]["label"], "Ship");
+        assert_eq!(rows[5]["depth"], 1);
+    }
+    #[test]
+    fn preview_does_not_guess_loop_counts_or_invoke_recursive_helpers() {
+        let (_, rows) = presentation(
+            r#"export const meta = {name:"Check"}
+const step=async () => {await step()}
+await step()
+for(const item of args.items) await approval(item)
+return "done""#,
+        );
+        assert_eq!(rows.iter().filter(|r| r["kind"] == "runtime").count(), 2, "{rows:?}");
+        assert!(presentation("broken").1.is_empty());
+    }
+}

@@ -490,7 +490,7 @@ const providers = {
 /** One of OpenCode's providers refuses its key or the model (a 401): that bot's turn fails naming the
  * provider, and the agent's login is neither asked to sign in nor rested for the bots on its other providers (#840, a
  * row of opencode.md). Where the provider's key or address is in a variable the agent isn't given, it names that
- * variable (#1690). */
+ * variable, and never one it doesn't need, as the config writes the key it sends (#1690). */
 const providerAuth = {
   name: "provider-auth",
   agents: ["opencode"],
@@ -510,7 +510,10 @@ const providerAuth = {
     const answer = await t.send(bot.id, `${mark}: hello`).done;
     const entries = await t.history(bot.id);
     const said = notices(entries);
-    if (!t.requests(mark).some((r) => r.model === LOCKED.model)) throw new Error(`the refused model was never asked: ${said}`);
+    const asked = t.requests(mark).find((r) => r.model === LOCKED.model);
+    if (!asked) throw new Error(`the refused model was never asked: ${said}`);
+    if (asked.authorization !== `Bearer ${LOCKED.provider}`) throw new Error(`the provider wasn't sent the key its config writes: ${asked.authorization}`);
+    if (said.includes(LOCKED.env[0])) throw new Error(`the chat names a variable the model didn't need: ${said}`);
     if (answer.status === "completed") throw new Error("the turn completed through the provider's refusal");
     // The refused model may rest (an entry with `model`), never the login itself.
     const resting = ((await t.state(other.id))?.resting ?? []).filter((r) => !r.model);

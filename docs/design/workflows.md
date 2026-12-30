@@ -232,7 +232,7 @@ A schema miss on a script agent asks again up to four times, for JSON only, with
 
 ### Webhook
 
-A workflow webhook is one more row in the hook list the computer already publishes (`{"t":"hooks"}`). The public URL stays `POST /v1/hooks/{computerId}/{hookId}`. On the computer the path is `POST /hooks/workflows/{hookId}`. A private relay does not serve public webhooks. No new cloud route.
+A workflow webhook is one more row in the hook list the computer already publishes (`{"t":"hooks"}`). The public URL stays `POST /v1/hooks/{computerId}/{hookId}`. On the computer the path is `POST /hooks/workflows/{hookId}`. A private relay does not serve public webhooks. If the host cannot read a webhook key, the local endpoint returns HTTP 503 and the public relay retries the delivery. An unknown hook or a wrong key still returns HTTP 401.
 
 `receive` follows the routine order. Look up the secret. Check the signature. An unknown hook and a bad signature are both `Unauthorized`. Parse the event. A GitHub `ping` returns `{"ping": true}` and does not start a run. Only then does a paused workflow return `Paused`, and a busy one return `Busy`. The body the run stores is the event JSON from `hooks::event`, not the raw bytes. The agent still sees that payload as untrusted trigger data.
 

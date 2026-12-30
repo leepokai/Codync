@@ -11,6 +11,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import path from "node:path";
 import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, openCodeConfig, put, SKILL, SKILL_WORD } from "./agents.mjs";
 import { completed, sleep } from "./driver.mjs";
+import { goal } from "./goal.mjs";
 import { markOf, mcpCall, namedBridge, readCall, shellCall, textOf, toolCall, toolResult, writeCall } from "./model.mjs";
 import { processTable } from "./processes.mjs";
 import { workflow } from "./workflow.mjs";
@@ -1584,6 +1585,8 @@ function completedReply(answer, entries) {
 // name; `latency` sets how the scripted model streams its answer (`SLOW`: slowly). One a line: changes that each add
 // one merge.
 export const SCENARIOS = [
+  // Stop checks the whole mock for silence. A previous bot can still be writing memory after compaction.
+  goal,
   workflow,
   turn,
   call,

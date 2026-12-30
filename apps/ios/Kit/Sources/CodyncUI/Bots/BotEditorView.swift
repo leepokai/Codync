@@ -273,6 +273,10 @@ struct BotSettingsForm: View {
                     SwitchRow("Reachable by cloud assistants", detail: "ChatGPT or Claude in your Codync account can see and message this bot.",
                               isOn: Binding(get: { draft.reachableByAssistants ?? true }, set: { draft.reachableByAssistants = $0 }))
                 }
+                if draft.harnessMcp != nil {
+                    SwitchRow("Use the agent's MCP servers", detail: "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.",
+                              isOn: Binding(get: { draft.harnessMcp ?? true }, set: { draft.harnessMcp = $0 }))
+                }
             }
 
             PluginToggles(

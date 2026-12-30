@@ -880,7 +880,7 @@ async fn changing_or_deleting_the_starter_ends_an_active_private_step() {
         return;
     }
     let host = common::host::Host::start().await;
-    for remove in [false, true] {
+    for change in ["computer", "delete", "harnessMcp"] {
         let bot=host.call("createBot",json!({"name":"Starter","backend":"custom","command":common::fixture_command("relay_agent.py","held"),"connectors":[],"notify":false})).await;
         let starter = bot["bot"]["id"].as_str().unwrap();
         std::fs::create_dir_all(host.workspace(starter)).unwrap();
@@ -891,20 +891,24 @@ return await agent("Wait here", {required:true})"#;
         let id = &made["workflow"]["id"];
         host.call("setWorkflowStarter", json!({"id":id,"starter":starter,"baseRevision":made["workflow"]["revision"]}))
             .await;
-        let run = host.call("startWorkflowRun", json!({"id":id,"requestId":format!("held-{remove}")})).await;
+        let run = host.call("startWorkflowRun", json!({"id":id,"requestId":format!("held-{change}")})).await;
         let deadline = Instant::now() + Duration::from_secs(10);
         while !host.log(starter, "held.jsonl").iter().any(|e| e["method"] == "session/prompt") {
             assert!(Instant::now() < deadline, "step never reached the worker");
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        if remove {
+        if change == "delete" {
             host.call("deleteBot", json!({"botId":starter})).await;
         } else {
-            host.call("updateBot", json!({"id":starter,"computer":!bot["bot"]["computer"].as_bool().unwrap_or(false)}))
-                .await;
+            let before = bot["bot"][change].as_bool().expect("starter setting");
+            host.call("updateBot", json!({"id":starter, change: !before})).await;
         }
         let done = wait_status(&host, run["run"]["id"].as_str().unwrap(), "failed").await;
         assert!(done["run"]["steps"][0]["error"].as_str().unwrap().contains("starter"), "{done}");
+        if change == "harnessMcp" {
+            let failure = host.refused("startWorkflowRun", json!({"id":id,"requestId":"changed"})).await;
+            assert!(failure.contains("starter"), "{failure}");
+        }
     }
 }
 
@@ -1132,6 +1136,15 @@ return "finished";"#;
 
 #[tokio::test]
 async fn an_executors_permission_returns_from_the_originating_chat() {
+    route_permission(false).await;
+}
+
+#[tokio::test]
+async fn an_executors_permission_stays_with_the_executor_after_the_origin_is_deleted() {
+    route_permission(true).await;
+}
+
+async fn route_permission(delete_origin: bool) {
     if common::python_missing() {
         return;
     }
@@ -1144,7 +1157,7 @@ async fn an_executors_permission_returns_from_the_originating_chat() {
         "command":common::fixture_command("turbo_agent.py","acp"),"connectors":[],"notify":false}),
         )
         .await;
-    let actor = bot["bot"]["id"].as_str().unwrap();
+    let actor = bot["bot"]["id"].as_str().expect("executor id");
     let script = r#"export const meta = {name:"Check"}
 await approval(args.input);
 const answer = await agent("Check", { bot:"BOT" });
@@ -1154,22 +1167,36 @@ return answer;"#
     let started = host
         .call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"route","input":"Continue?"}))
         .await;
-    let run = started["run"]["id"].as_str().unwrap();
+    let run = started["run"]["id"].as_str().expect("run id");
     let waiting = wait_status(&host, run, "approval").await;
     host.restart(|dir| {
-        let db = rusqlite::Connection::open(dir.join("codync.db")).unwrap();
-        db.execute("INSERT INTO workflow_returns(run_id,home,title) VALUES(?1,?2,'Check')", [run, &home]).unwrap();
+        let db = rusqlite::Connection::open(dir.join("codync.db")).expect("sandbox database");
+        db.execute("INSERT INTO workflow_returns(run_id,home,title) VALUES(?1,?2,'Check')", [run, &home])
+            .expect("record the origin");
     })
     .await;
+    let destination = if delete_origin {
+        host.call("deleteBot", json!({"botId":home})).await;
+        actor
+    } else {
+        &home
+    };
     host.call("decideWorkflowStep", json!({"stepId":waiting["run"]["steps"][0]["id"],"approved":true})).await;
     let mut card = None;
-    common::eventually("the requesting agent gets a card in the starting chat", Duration::from_secs(15), async || {
-        card = common::steer::entries(&host, &home).await.into_iter().find(|e| e["data"]["workflowActor"] == actor);
+    common::eventually("the permission reaches the live chat", Duration::from_secs(15), async || {
+        card = common::steer::entries(&host, destination)
+            .await
+            .into_iter()
+            .find(|e| e["kind"] == "permission" && e["data"]["workflowStepId"].is_string());
         card.is_some()
     })
     .await;
-    assert!(!common::steer::entries(&host, actor).await.iter().any(|e| e["kind"] == "permission"));
-    host.call("respondPermission", json!({"entryId":card.unwrap()["id"],"optionId":"allow"})).await;
+    let card = card.expect("pending permission in the live chat");
+    if !delete_origin {
+        assert_eq!(card["data"]["workflowActor"], actor);
+        assert!(!common::steer::entries(&host, actor).await.iter().any(|e| e["kind"] == "permission"));
+    }
+    host.call("respondPermission", json!({"entryId":card["id"],"optionId":"allow"})).await;
     let done = wait_done(&host, run).await;
     assert_eq!(done["run"]["output"], "turbo: False, asked: allow");
 }

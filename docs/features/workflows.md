@@ -10,6 +10,16 @@ Routines stay per bot (`host/src/routines/`). A workflow can call more than one 
 
 The implementation spec is [the design](../design/workflows.md). A script the canvas can draw runs as the graph. Anything else (parallel, pipeline, loops, phases) runs in a dedicated child that keeps the script alive between steps. A bot can read and rewrite only the workflows it created. Saving or running one waits for the user to allow it. A save changes the next run.
 
+## Contents
+
+- [What a run does](#what-a-run-does)
+- [Where a definition lives](#where-a-definition-lives)
+- [Who can change a script](#who-can-change-a-script)
+- [Saving](#saving)
+- [Events](#events)
+- [Webhooks](#webhooks)
+- [Next](#next)
+
 ## What a run does
 
 Manual and bot-initiated dynamic script runs may overlap. Schedules skip and webhooks return busy while any run is open. Each uses its own snapshot, arguments, approvals and timers. A graph has at most one open run. Starting another returns `A run is already in progress`. A manual run of a graph that has steps and no trigger starts from the steps with no incoming line. A blank canvas, a script, or a schedule or webhook without a trigger returns `Add a trigger first`.
@@ -36,6 +46,15 @@ The computer admits six agent steps at once by default. Local `workflowSettings`
 With a JSON Schema, the first prompt and every retry describe the required JSON. For closed objects up to 8 KiB with every field required, the host also passes a conservative subset to the native adapter. It accepts plain strings, numbers, integers, booleans, arrays and closed objects, up to 100 properties and five levels below the root. Other schemas use prompt instructions and local validation. Codex receives `outputSchema` for that turn only (app-server 0.167.0). Claude Code receives `--json-schema` when the step opens or reopens its session, except through batch launchers. Exhausted structured retries count as a missing answer for the host validator. In a local test Claude Code 2.1.354 accepted streaming JSON input and returned `structured_output` alongside the text result. The host uses the structured value when present, checks every answer locally and requests a correction up to four times. A fallback gets the same constraints through its own adapter.
 
 Each script run keeps one `codync-host workflow-script` child. The parent allows two seconds per slice of JavaScript. Time waiting for people and agents is separate. After ten idle minutes the host releases the child. On the next answer, or on restart, it reconstructs the script from recorded calls and results in settlement order. A mismatch stops the run. The child caps its address space, and Boa limits recursion and stack depth. Each pipeline item advances independently. Results retain input order. An agent failure gives `null` unless the call specifies `required: true`. The slice deadline applies to loops and regular expressions too. The host's `match()` is the linear matcher. The replay does not hold the workflow gate.
+
+### Script token budgets
+
+Pass a positive integer `budget` (at most 10¹²) to `startWorkflowRun` or `run_workflow`.
+Only workflows with script execution accept a budget. A drawable script uses graph execution and the host rejects its budget before asking for approval. The host saves an accepted limit with the run. A retry keeps the previous charge in settlement order while its replacement waits. Copilot session totals contribute only the new tokens since the previous report. Without a limit, `budget.total` is null and `budget.remaining()` is Infinity.
+`budget.spent()` increases as agent steps settle in journal order, including all attempts at a schema correction.
+At or above the limit, the next `agent()` throws. Parallel calls already started can finish above it.
+A missing usage report counts as zero and sets `run.budget.incomplete`. Context occupancy never counts.
+The run detail returns the limit as `total` and reported tokens as `spent`.
 
 ## Where a definition lives
 
@@ -96,4 +115,4 @@ The signature is checked before the workflow gate, and before a paused workflow 
 
 ## Next
 
-Still to walk on the real apps: desktop create, connect, run and history; on the iPhone simulator and, where the SDK is installed, the Android emulator, the list, a workflow, a run and an approval. Still out of this version: a phone canvas, a model node, image nodes, message triggers, output beyond a notification or a chat, a condition that asks a bot, a script that calls another workflow, a token budget, and a worktree per step. Details are in the design.
+Still to walk on the real apps: desktop create, connect, run and history; on the iPhone simulator and, where the SDK is installed, the Android emulator, the list, a workflow, a run and an approval. Still out of this version: a phone canvas, a model node, image nodes, message triggers, output beyond a notification or a chat, a condition that asks a bot, a script that calls another workflow, and a worktree per step. Details are in the design.

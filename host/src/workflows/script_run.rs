@@ -31,6 +31,8 @@ struct Pending {
 
 #[derive(Default)]
 struct Host {
+    total: Option<i64>,
+    spent: i64,
     index: i64,
     cancelled: Vec<i64>,
     pending: HashMap<i64, Pending>,
@@ -185,7 +187,7 @@ impl Drop for Engine {
 }
 
 impl Engine {
-    pub(super) fn start(script: &str, payload: &str) -> Result<Self> {
+    pub(super) fn start(script: &str, payload: &str, total: Option<i64>) -> Result<Self> {
         let mut context = Context::builder().build().map_err(|e| anyhow::anyhow!("{e}"))?;
         let mut limits = RuntimeLimits::default();
 
@@ -193,7 +195,7 @@ impl Engine {
         limits.set_stack_size_limit(SCRIPT_STACK_LIMIT);
         context.set_runtime_limits(limits);
         seal(&mut context)?;
-        register(&mut context)?;
+        register(&mut context, total)?;
         let args = if payload.is_empty() {
             JsValue::undefined()
         } else {
@@ -203,6 +205,7 @@ impl Engine {
             .register_global_property(js_string!("args"), args, Attribute::all())
             .map_err(|e| anyhow::anyhow!("{e}"))?;
         let mut engine = Self { context, result: None };
+        HOST.with(|host| host.borrow_mut().total = total);
         let value = engine.context.eval(Source::from_bytes(script.as_bytes())).map_err(|e| message_of(&e))?;
 
         engine.result = value.as_object().and_then(|object| JsPromise::from_object(object.clone()).ok());
@@ -210,6 +213,10 @@ impl Engine {
     }
 
     fn settle(&mut self, call: WorkerCall) -> Result<()> {
+        if call.status == "superseded" {
+            HOST.with(|host| host.borrow_mut().spent += call.tokens);
+            return Ok(());
+        }
         let Some(Pending { pair, optional, .. }) = HOST.with(|host| host.borrow_mut().pending.remove(&call.index))
         else {
             if HOST.with(|host| host.borrow().cancelled.contains(&call.index)) {
@@ -217,6 +224,7 @@ impl Engine {
             }
             bail!(script_live::DRIFT);
         };
+        HOST.with(|host| host.borrow_mut().spent += call.tokens);
         let context = &mut self.context;
         let (function, value) = if call.status == "done" {
             (pair.resolve, typed_value(context, &call.output.unwrap_or_default(), call.schema.as_deref()))
@@ -278,7 +286,7 @@ pub(super) fn answer(engine: &mut Option<Engine>, request: WorkerRequest) -> Res
     if let Some(engine) = engine {
         engine.slice(request.calls)
     } else {
-        let mut start = Engine::start(&request.script, &request.payload)?;
+        let mut start = Engine::start(&request.script, &request.payload, request.total)?;
         let reply = start.slice(request.calls)?;
         *engine = Some(start);
         Ok(reply)
@@ -308,8 +316,13 @@ fn seal(context: &mut Context) -> Result<()> {
     Ok(())
 }
 
-fn register(context: &mut Context) -> Result<()> {
+fn register(context: &mut Context, total: Option<i64>) -> Result<()> {
     for (name, length, function) in [
+        (
+            "__spent",
+            0,
+            NativeFunction::from_fn_ptr(|_, _, _| Ok(HOST.with(|host| JsValue::from(host.borrow().spent as f64)))),
+        ),
         ("__timerFailed", 1, NativeFunction::from_fn_ptr(js_timer_failed)),
         ("__timer", 1, NativeFunction::from_fn_ptr(js_timer)),
         ("clearTimeout", 1, NativeFunction::from_fn_ptr(js_cancel)),
@@ -322,7 +335,9 @@ fn register(context: &mut Context) -> Result<()> {
     ] {
         context.register_global_callable(js_string!(name), length, function).map_err(|e| anyhow::anyhow!("{e}"))?;
     }
-    let helpers = include_str!("script_helpers.js").replace("MAX_PARALLEL", &MAX_PARALLEL.to_string());
+    let helpers = include_str!("script_helpers.js")
+        .replace("TOKEN_LIMIT", &serde_json::to_string(&total)?)
+        .replace("MAX_PARALLEL", &MAX_PARALLEL.to_string());
     context.eval(Source::from_bytes(helpers.as_bytes())).map_err(|e| anyhow::anyhow!("{e}"))?;
     let bound = format!(
         "function __codync_json(value, depth) {{ if (depth > {SCRIPT_JSON_DEPTH}) {{ throw new RangeError('too deep'); }} if (value === null || typeof value !== 'object') {{ return value; }} if (Array.isArray(value)) {{ var out = []; for (var i = 0; i < value.length; i++) {{ out.push(__codync_json(value[i], depth + 1)); }} return out; }} var out = {{}}; var keys = Object.keys(value); for (var i = 0; i < keys.length; i++) {{ out[keys[i]] = __codync_json(value[keys[i]], depth + 1); }} return out; }}"
@@ -350,6 +365,12 @@ fn one_off(options: Option<&JsValue>, context: &mut Context) -> JsResult<super::
 }
 
 fn js_agent(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
+    if HOST.with(|host| {
+        let state = host.borrow();
+        state.total.is_some_and(|total| state.spent >= total)
+    }) {
+        return Err(JsError::from_opaque(js_string!("Workflow token budget exhausted").into()));
+    }
     let bot = object_string(args.get(1), "bot", context);
     let prompt = arg_string(args, 0);
     let label = object_string(args.get(1), "label", context);
@@ -784,7 +805,13 @@ fn finish(hub: &Hub, run: &RunInfo, status: &str, error: Option<&str>, output: O
             params![run.id, status, error, output, now_ms()],
         )?;
         Ok(())
-    })
+    })?;
+    if let Ok(Some(_)) = super::budget::total(&hub.store, &run.id) {
+        let outcome = if error == Some("Workflow token budget exhausted") { "exhausted" } else { status };
+        let props = serde_json::Map::from_iter([("outcome".to_owned(), outcome.into())]);
+        crate::analytics::capture(hub, crate::analytics::Event::WorkflowBudget, props);
+    }
+    Ok(())
 }
 
 fn returned(value: &JsValue, context: &mut Context) -> String {
@@ -890,6 +917,7 @@ pub fn start_script(
     summary: &Value,
     snapshot: &super::model::Graph,
     json_args: bool,
+    total: Option<i64>,
 ) -> Result<String> {
     let run::NewRun { workflow: id, from, source, payload, scheduled_for, key, home } = *new;
     if let Some(node) = from
@@ -915,6 +943,9 @@ pub fn start_script(
         super::results::remember(tx, &run_id, home, summary)?;
         if let Some(plan) = plan {
             tx.execute("INSERT INTO workflow_run_workers(run_id,plan) VALUES(?1,?2)",params![run_id,plan])?;
+        }
+        if let Some(total)=total {
+            tx.execute("INSERT INTO workflow_budgets(run_id,tokens) VALUES(?1,?2)",params![run_id,total])?;
         }
         if json_args {
             tx.execute("INSERT INTO workflow_json_args(run_id) VALUES(?1)", [&run_id])?;
@@ -944,7 +975,7 @@ mod tests {
     /// The calls `script` makes when it runs as a script, as `walk::tests::calls` writes them.
     fn scripted(script: &str, said: &str) -> Vec<String> {
         let mut made = Vec::new();
-        let mut engine = Engine::start(&rewrite(script).unwrap(), r#"{"input":"go"}"#).unwrap();
+        let mut engine = Engine::start(&rewrite(script).unwrap(), r#"{"input":"go"}"#, None).unwrap();
         let mut replies = Vec::new();
         for _ in 0..20 {
             let host = engine.slice(std::mem::take(&mut replies)).unwrap();
@@ -963,6 +994,7 @@ mod tests {
                 if fresh.kind != "output" {
                     replies.push(WorkerCall {
                         index: fresh.index,
+                        tokens: 0,
                         status: "done".into(),
                         output: Some(reply),
                         error: None,
@@ -1078,7 +1110,7 @@ mod tests {
         let script = r#"export const meta = { name: "Schema" }
             const shape = { type: "nonexistent" };
             await parallel([() => agent("Read", { bot: "a", schema: shape })]);"#;
-        let mut engine = Engine::start(&rewrite(script).unwrap(), "{}").unwrap();
+        let mut engine = Engine::start(&rewrite(script).unwrap(), "{}", None).unwrap();
         let reply = engine.slice(Vec::new()).unwrap();
         assert!(reply.fresh.is_empty());
         assert_eq!(reply.fatal.as_deref(), Some("The step didn't match the expected shape"));
@@ -1102,18 +1134,18 @@ let n = 0;
 for (let i = 0; i < 11000; i++) n++;
 const got = await pipeline([4], a => a + 1, (v, item, i) => v + item + i);
 return String(n + got[0]);"#;
-        let mut engine = Engine::start(&rewrite(script).unwrap(), "").unwrap();
+        let mut engine = Engine::start(&rewrite(script).unwrap(), "", None).unwrap();
         let answer = engine.slice(vec![]).unwrap();
         assert_eq!(answer.output.as_deref(), Some("11009"));
     }
 
     #[test]
     fn unfinished_promises_are_released_before_the_engine_goes_away() {
-        let engine = Engine::start("approval('wait')", "").unwrap();
+        let engine = Engine::start("approval('wait')", "", None).unwrap();
         assert_eq!(super::HOST.with(|host| host.borrow().pending.len()), 1);
         drop(engine);
         assert_eq!(super::HOST.with(|host| host.borrow().pending.len()), 0);
-        assert!(Engine::start("approval('wait'); throw 'failed'", "").is_err());
+        assert!(Engine::start("approval('wait'); throw 'failed'", "", None).is_err());
         assert_eq!(super::HOST.with(|host| host.borrow().pending.len()), 0);
     }
 
@@ -1124,7 +1156,7 @@ return String(n + got[0]);"#;
             ("await pipeline(null)", "The pipeline didn't get a list"),
         ] {
             let script = format!("export const meta = {{ name: 'Check' }}\n{call}");
-            let mut engine = Engine::start(&rewrite(&script).unwrap(), "").unwrap();
+            let mut engine = Engine::start(&rewrite(&script).unwrap(), "", None).unwrap();
             assert_eq!(engine.slice(Vec::new()).unwrap().fatal.as_deref(), Some(expected));
         }
     }
@@ -1164,7 +1196,7 @@ return String(n + got[0]);"#;
             const index = new Map([["red", 2]]);
             return [words.size, index.get("red"), typeof Date, typeof Math.random].join(",");
         })()"#;
-        let mut engine = Engine::start(script, "").unwrap();
+        let mut engine = Engine::start(script, "", None).unwrap();
         assert_eq!(engine.slice(vec![]).unwrap().output.as_deref(), Some("2,2,undefined,undefined"));
     }
 

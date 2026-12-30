@@ -381,6 +381,7 @@ pub enum Event {
     /// aborting under its memory cap as the async runtime's threads started (fixed in #784).
     WorkflowScriptFailed,
     /// Reconstruct a script after restart or idle eviction (outcome only).
+    WorkflowBudget,
     WorkflowReplayed,
     /// Final result of one scripted agent call, excluding schema retries.
     WorkflowStepRan,
@@ -1153,6 +1154,7 @@ impl Event {
             Self::RoutineReportFailed => "routine_report_failed",
             Self::RoutineScheduleUnreadable => "routine_schedule_unreadable",
             Self::RoutineSetupResumed => "routine_setup_resumed",
+            Self::WorkflowBudget => "workflow_budget",
             Self::WorkflowReplayed => "workflow_replayed",
             Self::WorkflowStepRan => "workflow_step_ran",
             Self::WorkflowModelsChecked => "workflow_models_checked",

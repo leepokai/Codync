@@ -122,7 +122,7 @@ SENSITIVE = (
     ".github/workflows/*", "*/.github/workflows/*", ".githooks/*", ".greptile/*", "REVIEW.md", ".claude/settings.json",
     "tools/hooks/*", "osv-scanner.toml", "*.entitlements", "apps/desktop/resources/entitlements*",
     # The merge gate and security tooling.
-    "tools/pr-gate*", "tools/mac-walk*", "tools/commit-msg*", "tools/release-gate*", "tools/release-deploy*", "tools/pr-validation*", "tools/pr-security-scan*", "tools/pr-outside-files*",
+    "tools/pr-gate*", "tools/mac-walk*", "tools/host-tests*", "tools/commit-msg*", "tools/release-gate*", "tools/release-deploy*", "tools/pr-validation*", "tools/pr-security-scan*", "tools/pr-outside-files*",
     "tools/security-scan*", "tools/*swift-plugins*", "tools/semgrep/*", ".semgrepignore", ".gitleaks.toml",
     "tools/untrusted-vm*", "tools/post-comment*", "tools/pr-prove*", "tools/temp-home*", "tools/review-issue-pr/*", "docs/guides/security-check*", "docs/guides/issue-pr-review*",
     "SECURITY.md",

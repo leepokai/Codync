@@ -16,12 +16,14 @@ pub use model::{clear_model, clear_refused, model_key, model_resting, model_rest
 
 use super::{Reason, login};
 use crate::store::Store;
-use crate::usage::Usage;
+use crate::usage::{Usage, Window};
 use codync_agent::models_chain::{self, Family};
 
 use serde::{Deserialize, Serialize};
 
 const MINUTE: i64 = 60_000;
+/// A window read at this percent or more is used up.
+const USED_UP: f64 = 99.5;
 /// Transient failures in a row rest 1, 5, 25, then 60 minutes.
 const BACKOFF: [i64; 4] = [MINUTE, 5 * MINUTE, 25 * MINUTE, 60 * MINUTE];
 /// A usage limit whose reset time isn't known: try again in an hour.
@@ -38,7 +40,7 @@ const NOT_STARTING: i64 = 5 * MINUTE;
 /// How long before an outage was found its failures count as its own: the agents retry for minutes first.
 const OUTAGE_LEAD: i64 = 30 * MINUTE;
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Rest {
     pub until: i64,
@@ -51,6 +53,10 @@ pub struct Rest {
     /// It failed again right after its last rest ended, so this one is at least twice that long.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub flapped: bool,
+    /// The login's window a reading during a usage limit's rest showed used up (its id): once that one has room again,
+    /// the provider reset the limit early (`retime`). None while no reading did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<String>,
 }
 
 const PREFIX: &str = "rest.";
@@ -82,7 +88,7 @@ pub fn get(store: &Store, login: &str, now: i64) -> Option<Rest> {
 pub fn record(store: &Store, login: &str, reason: Reason, now: i64, resets_at: Option<i64>) -> Option<Rest> {
     let (wait, failures) = wait(saved(store, login), login, reason, now, resets_at)?;
     let (wait, flapped) = flap::lengthen(store, login, now, wait);
-    let rest = Rest { until: now + wait, reason, failures, since: now, flapped };
+    let rest = Rest { until: now + wait, reason, failures, since: now, flapped, window: None };
     save(store, &key(login), &rest);
     Some(rest)
 }
@@ -111,21 +117,35 @@ fn save(store: &Store, key: &str, value: &impl Serialize) {
 }
 
 /// Usage-limit rests whose login's windows (`usage`, just read) now give a reset time other than their own end take
-/// it, so a rest guessed at an hour (no reset known when it began) ends when the limit really resets. The logins whose
-/// rest changed.
+/// it, so a rest guessed at an hour (no reset known when it began) ends when the limit really resets. One whose window
+/// was read as used up and now has room ends at once: the provider reset the limit early. The logins whose rest changed.
 pub fn retime(store: &Store, usage: &Usage, now: i64) -> Vec<String> {
     let mut changed = Vec::new();
-    for (login, mut rest) in all(store).filter(|(_, r)| r.until > now && r.reason == Reason::UsageLimit) {
-        let Some(resets) = reset_time(usage, login::backend_of(&login), login::login_profile(&login), None, now) else {
-            continue;
-        };
-        if resets != rest.until {
+    for (login, before) in all(store).filter(|(_, r)| r.until > now && r.reason == Reason::UsageLimit) {
+        let windows = usage.windows(login::backend_of(&login), login::login_profile(&login)).unwrap_or_default();
+        let mut rest = before.clone();
+        if let Some((window, resets)) = used_up(windows, None, now) {
             rest.until = resets;
-            save(store, &key(&login), &rest);
+            rest.window = Some(window.id.clone());
+        } else if before.window.as_deref().is_some_and(|id| has_room(windows, id)) {
+            rest.until = now;
+        }
+        if rest == before {
+            continue;
+        }
+        save(store, &key(&login), &rest);
+        if rest.until != before.until {
             changed.push(login);
         }
     }
     changed
+}
+
+/// Whether window `id` was read with room left, and none of the whole login's windows (`windows`) used up.
+fn has_room(windows: &[Window], id: &str) -> bool {
+    let full = |w: &Window| w.percent >= USED_UP;
+    windows.iter().any(|w| w.id == id && !full(w))
+        && !windows.iter().any(|w| full(w) && !models_chain::is_scoped(&w.id))
 }
 
 /// The logins whose rest (theirs, or one of their models') ended after `after` and by `now`.
@@ -150,10 +170,18 @@ pub fn reset_time(
     family: Option<Family>,
     now: i64,
 ) -> Option<i64> {
-    let windows = usage.windows(backend, login_profile)?;
+    used_up(usage.windows(backend, login_profile)?, family, now).map(|(_, resets)| resets)
+}
+
+/// The window that `reset_time` goes by, with its reset.
+fn used_up(windows: &[Window], family: Option<Family>, now: i64) -> Option<(&Window, i64)> {
     let own = family.and_then(Family::scoped_window);
     let holds = |id: &str| !models_chain::is_scoped(id) || Some(id) == own;
-    windows.iter().filter(|w| w.percent >= 99.5 && holds(&w.id)).filter_map(|w| w.resets_at).filter(|t| *t > now).max()
+    windows
+        .iter()
+        .filter(|w| w.percent >= USED_UP && holds(&w.id))
+        .filter_map(|w| Some((w, w.resets_at.filter(|t| *t > now)?)))
+        .max_by_key(|(_, resets)| *resets)
 }
 
 /// Agent `backend`'s accounts on one login (`login_profile`'s, or the computer's own, which a command of its own
@@ -216,6 +244,7 @@ mod tests {
             failures: 4,
             since: now - 50 * MINUTE,
             flapped: false,
+            window: None,
         };
         save(&store, &key("qwen"), &long_before);
         for (model, reason) in [
@@ -399,7 +428,7 @@ mod tests {
         record(&store, "claude", Reason::UsageLimit, 0, None);
         record(&store, "codex", Reason::RateLimited, 0, None);
         let mut usage = Usage::default();
-        let full = codync_agent::usage::Window::new("seven_day", "Weekly", 100.0, Some(5 * UNKNOWN_RESET));
+        let full = Window::new("seven_day", "Weekly", 100.0, Some(5 * UNKNOWN_RESET));
         usage.land_for_test("claude", vec![full]);
         assert_eq!(retime(&store, &usage, 1), ["claude".to_owned()]);
         assert_eq!(get(&store, "claude", 1).map(|r| r.until), Some(5 * UNKNOWN_RESET));
@@ -408,11 +437,45 @@ mod tests {
     }
 
     #[test]
+    fn a_limit_the_provider_resets_early_ends_its_rest() {
+        let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
+        let window = |id: &str, percent, resets| Window::new(id, id, percent, resets);
+        let (reset, next_reset) = (100 * UNKNOWN_RESET, 200 * UNKNOWN_RESET);
+        let mut usage = Usage::default();
+        record(&store, "codex", Reason::UsageLimit, 1_000, Some(reset));
+        usage.land_for_test("codex", vec![window("seven_day", 100.0, Some(reset))]);
+        assert!(retime(&store, &usage, 2_000).is_empty(), "used up until the reset it already rests to");
+
+        // A reading that doesn't bring that window, or says it is used up without a reset, tells nothing new.
+        usage.land_for_test("codex", vec![window("five_hour", 10.0, Some(reset))]);
+        assert!(retime(&store, &usage, 3_000).is_empty(), "the window isn't in it");
+        usage.land_for_test("codex", vec![window("seven_day", 100.0, None)]);
+        assert!(retime(&store, &usage, 3_000).is_empty(), "still used up");
+        assert_eq!(get(&store, "codex", 3_000).map(|r| r.until), Some(reset));
+
+        usage.land_for_test("codex", vec![window("seven_day", 10.0, Some(next_reset))]);
+        assert_eq!(retime(&store, &usage, 4_000), ["codex".to_owned()]);
+        assert_eq!(get(&store, "codex", 4_000), None, "the next turn tries it again");
+        assert!(returning(&store, "codex", 4_000), "failing again at once is still a flap");
+        assert!(retime(&store, &usage, 5_000).is_empty(), "ended once");
+    }
+
+    #[test]
+    fn a_limit_no_window_shows_keeps_its_rest() {
+        let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
+        let mut usage = Usage::default();
+        record(&store, "codex", Reason::UsageLimit, 1_000, Some(9 * UNKNOWN_RESET));
+        let room = Window::new("seven_day", "Weekly", 40.0, Some(20 * UNKNOWN_RESET));
+        usage.land_for_test("codex", vec![room]);
+        assert!(retime(&store, &usage, 2_000).is_empty(), "the agent refused with room in every window it reports");
+        assert_eq!(get(&store, "codex", 2_000).map(|r| r.until), Some(9 * UNKNOWN_RESET));
+    }
+
+    #[test]
     fn one_models_weekly_limit_doesnt_hold_the_login_back() {
         let mut usage = Usage::default();
-        let fable =
-            codync_agent::usage::Window::new("seven_day_fable", "Weekly · Fable", 100.0, Some(9 * UNKNOWN_RESET));
-        let five_hour = |percent| codync_agent::usage::Window::new("five_hour", "5-hour", percent, Some(UNKNOWN_RESET));
+        let fable = Window::new("seven_day_fable", "Weekly · Fable", 100.0, Some(9 * UNKNOWN_RESET));
+        let five_hour = |percent| Window::new("five_hour", "5-hour", percent, Some(UNKNOWN_RESET));
         usage.land_for_test("claude", vec![five_hour(40.0), fable.clone()]);
         assert_eq!(reset_time(&usage, "claude", None, None, 1), None, "the login has room");
         assert_eq!(reset_time(&usage, "claude", None, Some(Family::Opus), 1), None, "Opus still answers");

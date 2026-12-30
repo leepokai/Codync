@@ -55,7 +55,7 @@ impl Actor {
         let login = fallback::login::of(&self.cfg);
         let from_key = rest::model_key(backend, from);
         let rested = rest::model_resting(&self.hub.store, &login, &from_key, now);
-        let reason = self.relay.stopped.map(|(r, _)| r).or(rested.map(|r| r.reason));
+        let reason = self.relay.stopped.map(|(r, _)| r).or(rested.as_ref().map(|r| r.reason));
         // Claude Code's model with a weekly window of its own: that is the limit it reached.
         let weekly =
             reason == Some(Reason::UsageLimit) && Family::of(backend, from).and_then(Family::scoped_window).is_some();

@@ -68,7 +68,7 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
                     let resting = rest::get(&hub.store, id, now);
                     json!({
                         "id": id, "name": a["name"], "installed": a["installed"], "signedIn": a["signedIn"],
-                        "restingUntil": resting.map(|r| r.until), "restingBecause": resting.map(|r| r.reason),
+                        "restingUntil": resting.as_ref().map(|r| r.until), "restingBecause": resting.as_ref().map(|r| r.reason),
                     })
                 })
                 .collect();

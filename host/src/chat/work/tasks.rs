@@ -1274,7 +1274,7 @@ fn on_fallback(store: &Store, thread: &BotConfig, on: &BotConfig, step: usize) -
         "loginProfile": on.login_profile,
         "model": on.model,
         "head": {"agent": thread.backend, "loginProfile": thread.login_profile, "model": thread.model},
-        "headRest": head_rest.map(|r| json!({"until": r.until, "reason": r.reason})),
+        "headRest": head_rest.as_ref().map(|r| json!({"until": r.until, "reason": r.reason})),
         "headBack": head_rest.is_none(),
     })
 }

@@ -137,7 +137,8 @@ impl Hub {
                 v["modeWaits"] = crate::agent::bot::mode_waits(self, &on);
                 v["agentStep"]["modelOptions"] = json!(on.model_options);
                 let head_rest = crate::agent::fallback::head_rest(&self.store, cfg, crate::store::now_ms());
-                v["agentStep"]["headRest"] = head_rest.map(|r| json!({"until": r.until, "reason": r.reason})).into();
+                v["agentStep"]["headRest"] =
+                    head_rest.as_ref().map(|r| json!({"until": r.until, "reason": r.reason})).into();
                 v["agentStep"]["headBack"] = head_rest.is_none().into();
             } else {
                 v["runningMode"] = crate::agent::bot::running_mode(self, cfg).into();

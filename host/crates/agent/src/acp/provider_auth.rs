@@ -87,10 +87,10 @@ pub fn prompt_error(
         return error;
     }
     let Some((on, (provider, model))) = model.and_then(|m| Some((m, m.split_once('/')?))) else { return error };
-    let mut unset = unset(on);
+    let mut unset: BTreeSet<String> = unset(on).into_iter().collect();
     unset.extend(missing_variables(failure).map(str::to_owned));
     let (kind, message) = if !unset.is_empty() {
-        let variables = unset.join(", ");
+        let variables = unset.into_iter().collect::<Vec<_>>().join(", ");
         let message = format!(
             "The request to the provider {provider} failed. Its settings in OpenCode read {variables}, which agents \
              Codync starts don't have, even when your terminal does. Under “Login profiles” in Extensions, choose \
@@ -236,6 +236,14 @@ mod tests {
             let text = prompt_error(error, "opencode", Some("gateway/glm"), |_| Vec::new()).to_string();
             assert!(text.contains("the provider gateway failed") && text.contains(variables), "{text}");
         }
+    }
+
+    /// Its address reads the variable as `${NAME}`, and its key as `{env:NAME}`.
+    #[test]
+    fn a_variable_missing_twice_is_named_once() {
+        let words = "Cannot initialize gateway/glm: GATEWAY_KEY is required to resolve the provider endpoint";
+        let (text, _) = without_its_variable(never_sent("provider.no-route", words));
+        assert_eq!(text.matches("GATEWAY_KEY").count(), 1, "{text}");
     }
 
     /// The variables a prompt to model `glm` of `gateway` lacks where the process has `set`, on configs by their place:

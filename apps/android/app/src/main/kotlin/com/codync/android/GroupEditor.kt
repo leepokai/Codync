@@ -96,7 +96,6 @@ import com.codync.android.design.*
                         heading { Column { CandidatesHeading(computer, bots) } }
                         for (bot in bots) candidateRow(bot.face, state.bots, { if (bot.online) null else bot.line(translator()) }) { toggle(bot) }
                     }
-                    if (others.isNotEmpty()) row { Text(tr("A bot on another computer takes part once you allow it there."), style = Type.caption, color = Palette.secondary) }
                 } else if (candidates.isNotEmpty() || others.isNotEmpty()) row({ adding = true }) { AddRow("plus") { Text(tr("Add Member")) } }
             }
             GroupLimits(draft.limits) { draft = draft.copy(limits = it) }

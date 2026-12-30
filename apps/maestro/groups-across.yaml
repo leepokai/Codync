@@ -41,7 +41,8 @@ tags:
     timeout: 90000
 - takeScreenshot: groups-across-answered
 
-# Its form: Rex taken out and picked again says where he is, not that laptop is away.
+# Its form: Rex taken out and picked again says where he is, not that laptop is away. What a new group's form says of
+# allowing him there isn't said again.
 - tapOn: "${ADA}, ${REX}, view details"
 - extendedWaitUntil:
     visible: "On laptop"
@@ -56,6 +57,7 @@ tags:
     element: "On laptop"
     direction: UP
 - assertNotVisible: "Asked once laptop is back"
+- assertNotVisible: "A bot on another computer takes part once you allow it there."
 - takeScreenshot: groups-across-form
 - tapOn: "Close"
 

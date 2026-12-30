@@ -512,7 +512,7 @@ public struct GroupDraft: Codable, Hashable, Sendable {
     }
 
     public init(name: String, description: String = "", members: [String], remote: [RemoteBot]? = nil) {
-        self.name = name
+        self.name = OneLine.text(name)
         self.description = description
         self.members = members
         remoteMembers = remote?.map { Address(id: $0.id) }

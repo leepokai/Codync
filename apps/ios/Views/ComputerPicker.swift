@@ -11,9 +11,8 @@ struct ComputerPicker: View {
     var body: some View {
         DropdownMenu {
             accounts.computers.map { computer in
-                let store = accounts.store(for: computer.id)
-                return MenuItem(computer.name, selected: computer.id == shown.id, verbatim: true,
-                                detail: store?.connection == .online ? nil : store.map { L10n.tr($0.statusText) }) { pick(computer.id) }
+                MenuItem(computer.name, selected: computer.id == shown.id, verbatim: true,
+                         detail: accounts.store(for: computer.id)?.outOfReach.map { L10n.tr($0) }) { pick(computer.id) }
             }
         } label: {
             ComputerBadge(shown, size: 28)

@@ -1,0 +1,19 @@
+# Starts the Dev app afresh, with what it has kept: how a flow begins, unless its app needs arguments, permissions or a
+# state of its own. It doesn't wait for the app, so the next step does: show-bots.yaml (bot-list.yaml is both steps in
+# one), show-threads.yaml, or a wait for what this start brings.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev

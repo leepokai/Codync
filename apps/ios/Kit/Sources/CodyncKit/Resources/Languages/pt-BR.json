@@ -1,4 +1,8 @@
 {
+  "Determined at runtime": "Definido na execução",
+  "Return": "Retornar",
+  "Phase": "Fase",
+  "On error": "Em caso de erro",
   "Claude Code skips account connectors. Built-in tools may remain.": "O Claude Code ignora os conectores da conta. Ferramentas integradas podem continuar disponíveis.",
   "Codex disables entire plugins, including their other features.": "O Codex desativa os plugins com todas as suas funções.",
   "Copilot plugins can still load MCP servers.": "Os plugins do Copilot ainda podem carregar servidores MCP.",
@@ -3747,6 +3751,7 @@
   "From the ACP registry. Codync downloads it the first time it runs.": "Do registro ACP. O Codync baixa na primeira execução.",
   "Codync runs the CLI's own ACP mode.": "O Codync executa o modo ACP do próprio CLI.",
   "Codync runs the ACP build, which uses this CLI.": "O Codync executa o build ACP, que usa este CLI.",
+  "Codync runs the ACP build in place of this CLI until you update the CLI. Plugins made for this CLI may not work there.": "O Codync executa o build ACP no lugar deste CLI até você atualizar o CLI. Plugins feitos para este CLI podem não funcionar nele.",
   "Brought in by default": "Trazido por padrão",
   "Build this workflow by talking": "Crie este fluxo de trabalho conversando",
   "What should this workflow do?": "O que este fluxo de trabalho deve fazer?",

@@ -51,7 +51,7 @@ documentation gives for several accounts.
 |---|---|---|---|---|
 | Claude Code | `CLAUDE_CONFIG_DIR` | its CLI, in a terminal | macOS: a Keychain entry named after the folder's path, so each slot has its own. Linux, Windows: `.credentials.json` in the slot | A second account signed in and ran beside the computer's own (macOS, 2.1.323) |
 | Codex | `CODEX_HOME` | its CLI, [in the browser or with a device code](#where-a-sign-in-ends) | `auth.json` in the slot | A new slot reads as signed out beside a signed-in computer login (macOS, 0.167.0) |
-| OpenCode | `XDG_DATA_HOME`, `XDG_STATE_HOME`; `OPENCODE_AUTH_CONTENT` cleared | its CLI | `opencode/auth.json` in the data folder (its database in 2.x) | The same (macOS, 1.19.5) |
+| OpenCode | `XDG_DATA_HOME`, `XDG_STATE_HOME`; `OPENCODE_AUTH_CONTENT` cleared | its CLI, on [a server of its own](login-profiles/opencode.md) | `opencode/auth.json` in the data folder (its database in 2.x) | Three signed in, with made-up keys, beside the user's own open one (Linux, 2.7.0) |
 | Pi | `PI_CODING_AGENT_DIR` | its CLI (`/login`) | `auth.json` in the slot | The slot lists only what its own logins offer (macOS) |
 | Google Antigravity | `GEMINI_HOME`, `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`, `AGY_ACP_FORCE_FILE_STORAGE=1` | its ACP server (`authenticate`: a browser on the computer) | `antigravity-acp/antigravity-oauth-token` or `jetski-cli-oauth-token` for `agy`, and `antigravity-acp/acp_token.json` or `acp_business_token.json` for the legacy `.par`; without the storage variables, the Keychain | The server answers "Authentication required" on a new slot beside a signed-in own login (macOS, server 1.5.0); with a stand-in Google sign-in, the slot's token was written to its own folder and used for its requests, the default login's left as it was (Linux, `agy` 1.6.1); no second real Google account signed in yet |
 | Devin | `XDG_DATA_HOME`, `XDG_STATE_HOME` | its CLI | `devin/credentials.toml` in the data folder | Not run: the CLI isn't installed here |
@@ -94,6 +94,7 @@ OpenCode's config that reads `"apiKey": "{env:MY_KEY}"`, a gateway's `ANTHROPIC_
   with what the form holds (one `setLoginProfileKeys` with `vars` and `import`). It is a copy taken then: nothing reads the login shell when an agent starts, and no variable reaches an agent the user
   didn't put in a profile.
 - **Set for the process**, over a same-named saved key; the agent's saved login keys are dropped as for an account.
+  A bot running there when they change starts it again before its next turn (`Cmd::KeysChanged`, 2.67.1).
 - **Counted as signed in once it has a key.** A key can't be tried without calling the provider with it. A turn
   the agent refuses for auth marks the profile signed out, and its sign-in card opens the key form. A card for a
   profile the app hasn't heard of yet (added from another app) opens no sign-in: its kind isn't known.
@@ -184,8 +185,8 @@ none for an empty slot, so they really come with the account. Codex was read on 
   threads' agent's login profile, so an account on another plan shows its own models
   ([model selection](marketplace.md#model-selection)).
 - **A fallback step names its own login profile** (`fallbacks[].loginProfile`), or none for the default one. A login profile belongs
-  to one agent. The chain has each login once, so an agent comes again only on another of its login profiles: Claude Code
-  → Claude Code on a second login profile → Codex. Steps, parked sessions and rests go by login
+  to one agent. The chain has each login once per model, so an agent comes again on another of its login profiles or
+  with another model: Claude Code → Claude Code on a second login profile → Codex. Steps, parked sessions and rests go by login
   (`fallback::login`: the agent, or `<agent>#profile-<id>`). Moving on when a login profile runs out is account
   rotation, which a provider's terms may not allow: it is the user's to set up, and nothing does it unasked.
 - **A login profile's saved keys stay out.** A process on a login profile starts without the login keys saved for the agent
@@ -225,9 +226,9 @@ its fallbacks, on `agentStep`, on each `resting` entry and on a sign-in card. Al
 
 ## Tests
 
-- **Host**: `host/src/agent/login_profiles/tests.rs` and the `codync-agent` crate's `accounts` tests, on scratch folders.
-- **Desktop, every time**: `apps/desktop/e2e/login-profiles.spec.ts` walks the screens on a stand-in Devin CLI, so
-  it starts no real agent and touches no real account: what it walks and how the stand-in works is in
+- **Host**: `host/src/agent/login_profiles/tests.rs` and the `codync-agent` crate's `accounts` tests, on scratch folders; [OpenCode's](login-profiles/opencode.md#tests).
+- **Desktop, every time**: `apps/desktop/e2e/login-profiles.spec.ts` and `changed-keys.spec.ts` walk the screens on
+  stand-in CLIs, so no real agent starts and no real account is touched: what they walk and how the stand-ins work is in
   [stand-in agents](../guides/test-stack/stand-ins.md). `e2e/usage-logins.spec.ts` checks the limits per login
   on the computer's real Claude Code (`claude -p /usage` on the default login, the CLI's checks on an empty throwaway
   login profile); it never signs in, and skips itself without Claude Code.

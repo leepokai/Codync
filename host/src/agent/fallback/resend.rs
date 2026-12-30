@@ -266,11 +266,13 @@ fn arm(hub: &Arc<Hub>, bot: String, pending: Pending) {
 
 /// The network, down since `since`, is back: the rests the outage caused end.
 fn network_back(hub: &Hub, since: i64) {
-    let ended = super::rest::end_outage(&hub.store, since);
-    for login in &ended {
+    let mut logins = super::rest::end_outage(&hub.store, since);
+    let rests_ended = logins.len();
+    logins.dedup();
+    for login in &logins {
         super::tell_bots(hub, login);
     }
-    crate::analytics::network_wait(hub, crate::analytics::NetworkWait::Resent { rests_ended: ended.len() });
+    crate::analytics::network_wait(hub, crate::analytics::NetworkWait::Resent { rests_ended });
 }
 
 fn send_again(hub: &Hub, bot: &str, pending: &Pending, sent: crate::analytics::Resend) {

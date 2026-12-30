@@ -201,8 +201,8 @@ pub fn of_rpc(r: &RpcError) -> Option<Reason> {
     }
     let usage_text = USAGE_LIMIT_TEXT.iter().any(|t| r.message.contains(t));
     // Claude's adapter sends Claude Code's error category (`rate_limit`…); Codex's its turn's `codexErrorInfo`
-    // (`usage_limit_exceeded`…), and the crate reads Vibe's exhausted allowance as the same; CodeBuddy its
-    // `category` (`auth`…).
+    // (`usage_limit_exceeded`…), and the crate reads Vibe's exhausted allowance as the same, and `OpenCode`'s name for
+    // what failed as either's; CodeBuddy its `category` (`auth`…).
     Some(match r.kind.as_deref() {
         Some("usage_limit_exceeded") => Reason::UsageLimit,
         Some("rate_limit" | "billing_error" | "account_on_hold") if usage_text => Reason::UsageLimit,
@@ -213,7 +213,8 @@ pub fn of_rpc(r: &RpcError) -> Option<Reason> {
             | "server_error"
             | "server_overloaded"
             | "internal_server_error"
-            | "response_too_many_failed_attempts",
+            | "response_too_many_failed_attempts"
+            | "network",
         ) => Reason::Overloaded,
         Some("model_not_found") => Reason::ModelMissing,
         Some(provider_auth::KIND) => Reason::ProviderAuth,
@@ -274,6 +275,7 @@ mod tests {
         assert_eq!(of(&rpc(-32603, "Internal error: 429", Some("rate_limit"))), Some(Reason::RateLimited));
         assert_eq!(of(&rpc(-32603, "Internal error", Some("overloaded"))), Some(Reason::Overloaded));
         assert_eq!(of(&rpc(-32603, "Internal error", Some("server_overloaded"))), Some(Reason::Overloaded));
+        assert_eq!(of(&rpc(-32603, "Can't reach gateway.example", Some("network"))), Some(Reason::Overloaded));
         assert_eq!(of(&rpc(AUTH_REQUIRED, "Authentication required", None)), Some(Reason::SignedOut));
         assert_eq!(of(&rpc(-32603, "Internal error", Some("model_not_found"))), Some(Reason::ModelMissing));
         let gone = Failure::error(FailureKind::Exited, "agent process exited");

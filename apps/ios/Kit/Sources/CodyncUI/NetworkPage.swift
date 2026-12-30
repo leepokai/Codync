@@ -30,7 +30,7 @@ public struct NetworkPage: View {
             }
             CardForm {
                 if store.network?.hasContent != true {
-                    EmptyState(title: "No network yet", systemImage: "point.3.connected.trianglepath.dotted",
+                    EmptyState(title: "No network yet", image: .codyncNetwork.resizable(),
                                message: "Add this computer to a network to let its bots work on other computers.")
                 }
                 let networks = store.network?.networks ?? []

@@ -15,15 +15,18 @@ let origin: BrowserWindow | null = null
 export { AuthenticationEnded } from './browser-authentication'
 
 export function registerSchemes() {
-  for (const scheme of SCHEMES) {
-    if (process.defaultApp && process.argv[1]) app.setAsDefaultProtocolClient(scheme, process.execPath, [process.argv[1]])
-    else app.setAsDefaultProtocolClient(scheme)
-  }
   // macOS delivers the URL here; Linux starts a second instance with it in argv.
   app.on('open-url', (event, url) => {
     event.preventDefault()
     handleURL(url)
   })
+  // The sandbox has its own userData and lock, but macOS has one default per scheme across all builds.
+  const testRun = process.env.CODYNC_HOME || process.env.CODYNC_HEADLESS || process.env.CODYNC_REMOTE_DEBUG
+  if (process.platform === 'darwin' && !app.isPackaged && testRun) return
+  for (const scheme of SCHEMES) {
+    if (process.defaultApp && process.argv[1]) app.setAsDefaultProtocolClient(scheme, process.execPath, [process.argv[1]])
+    else app.setAsDefaultProtocolClient(scheme)
+  }
 }
 
 /** A URL on one of our schemes reached the app (open-url, or a second instance's argv). */

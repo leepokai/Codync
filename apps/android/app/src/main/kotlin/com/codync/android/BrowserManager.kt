@@ -42,7 +42,7 @@ private data class BrowserPlace(val computer: String, val conversation: String)
 @Composable internal fun BrowserManager(states: List<AppState>, accounts: AccountStore, bottomInset: Dp, leave: () -> Unit) {
     var place by remember { mutableStateOf<BrowserPlace?>(null) }
     val back = { place = null }
-    NavStack(listOfNotNull<Any>("list", place), key = { it.toString() }, pop = back, Modifier.fillMaxSize()) { page ->
+    NavStack(listOfNotNull<Any>("list", place), key = { it.toString() }, pop = back) { page ->
         if (page is BrowserPlace) BrowserPage(page, states, accounts, bottomInset, back)
         else HeaderStage(bottomInset, {
             val summary = connectionSummary(states)
@@ -65,7 +65,8 @@ private data class BrowserPlace(val computer: String, val conversation: String)
     val ready = when {
         browser == null || failure != null -> null
         percent != null -> fill(tr("Downloading the browser: {percent}%"), "percent" to "$percent")
-        else -> if (browser.setup.state == "missing") "Not installed" else "Ready"
+        browser.setup.state == "missing" -> "Not installed"
+        else -> "Ready"
     }
     CardSection(state.hostName, footer = ready) {
         if (browser == null) row { Text(tr(if (reached) "Unavailable" else "Offline"), color = Palette.secondary) }
@@ -76,16 +77,19 @@ private data class BrowserPlace(val computer: String, val conversation: String)
             }
         }
         if (browser?.open?.isEmpty() == true) row { Text(tr("No open browsers"), color = Palette.secondary) }
-        for (item in browser?.open.orEmpty()) row({ open(item.botId) }) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
-                Box(Modifier.width(26.dp), contentAlignment = Alignment.Center) { Symbol("globe", size = 20.dp, tint = Palette.text) }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-                    Text(state.titleForBrowser(item.botId) ?: tr("Thread"), color = Palette.text)
-                    Text(item.label(translator()), style = Type.footnote, color = if (item.needsYou) Palette.attention else Palette.secondary)
-                }
-                Symbol("chevron.right", size = 13.dp, tint = Palette.tertiary)
-            }
+        for (item in browser?.open.orEmpty()) row({ open(item.botId) }) { BrowserRow(state.titleForBrowser(item.botId) ?: tr("Thread"), item) }
+    }
+}
+
+/** An open browser in its computer's card: whose it is, over the site it is on and who has it. */
+@Composable private fun BrowserRow(title: String, browser: BrowserState.Open) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+        Box(Modifier.width(26.dp), contentAlignment = Alignment.Center) { Symbol("globe", size = 20.dp, tint = Palette.text) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+            Text(title, color = Palette.text)
+            Text(browser.label(translator()), style = Type.footnote, color = if (browser.needsYou) Palette.attention else Palette.secondary)
         }
+        Symbol("chevron.right", size = 13.dp, tint = Palette.tertiary)
     }
 }
 

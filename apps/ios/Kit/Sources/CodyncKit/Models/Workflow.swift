@@ -278,6 +278,8 @@ public struct WorkflowDetail: Decodable, Identifiable, Hashable, Sendable {
     public var lastRun: WorkflowLastRun?
     public var location: WorkflowLocation?
     public var graph: WorkflowGraph
+    public var preview: WorkflowGraph?
+    public var displayGraph: WorkflowGraph { preview ?? graph }
 }
 
 public struct WorkflowRunSummary: Decodable, Identifiable, Hashable, Sendable {

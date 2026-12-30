@@ -8,6 +8,8 @@ data class GroupDraft(
     val name: String = "",
     val description: String = "",
     val members: List<String> = emptyList(),
+    /** The bots of other computers; null where the computer takes none (`hello.groupsAcross`), so they aren't sent. */
+    val remote: List<RemoteBot>? = null,
     val pinned: Boolean = false,
     /** Its limits on room turns ([GROUP_LIMITS]); null from a host without them, so they aren't sent. */
     val limits: Map<String, Limit>? = null,
@@ -18,13 +20,15 @@ data class GroupDraft(
                 "A member is no longer available. Remove it before saving."
             }
         }
-        require(picked.isNotEmpty()) { "Choose at least one bot." }
+        val elsewhere = remote.orEmpty()
+        require(picked.isNotEmpty() || elsewhere.isNotEmpty()) { "Choose at least one bot." }
         return buildJsonObject {
             id?.let { put("id", it) }
             put("kind", "group")
-            put("name", name.trim().ifEmpty { picked.joinToString(", ") { it.name } })
+            put("name", name.trim().ifEmpty { (picked.map { it.name } + elsewhere.map { it.name }).joinToString(", ") })
             put("description", description.trim())
             put("members", JsonArray(picked.map { JsonPrimitive(it.id) }))
+            remote?.let { all -> put("remoteMembers", JsonArray(all.map { buildJsonObject { put("id", it.id) } })) }
             put("pinned", pinned)
             limits?.let { put("limits", WireJson.encodeToJsonElement(it)) }
         }
@@ -33,7 +37,7 @@ data class GroupDraft(
     companion object {
         fun from(bot: Bot): GroupDraft {
             require(bot.kind == "group")
-            return GroupDraft(bot.id, bot.name, bot.description, bot.members, bot.pinned, bot.limits)
+            return GroupDraft(bot.id, bot.name, bot.description, bot.members, bot.remoteMembers.ifEmpty { null }, bot.pinned, bot.limits)
         }
     }
 }

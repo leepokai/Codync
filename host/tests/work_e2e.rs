@@ -4567,3 +4567,62 @@ async fn a_queued_question_survives_restart_without_restarting_work() {
     assert_eq!(concluded(&host, thread).await.len(), 0);
     assert!(!json!(history(&host, thread).await).to_string().contains("status please queued"));
 }
+
+#[tokio::test]
+async fn workflow_steps_keep_changed_worktrees_and_remove_clean_ones() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let starter = host.fixture_bot("Isolated", "instructions_agent.py", "standard").await;
+    for dirty in [false, true] {
+        let repo = host.home.join(format!("project-{dirty}"));
+        std::fs::create_dir_all(&repo).unwrap();
+        if !git_repo(&repo) {
+            return;
+        }
+        if dirty {
+            std::fs::write(repo.join(".gitignore"), "").unwrap();
+            assert!(
+                git_in(&repo)
+                    .args(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "keep changes"])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+        host.call("updateBot", json!({"id":starter,"projects":[repo]})).await;
+        let script = "export const meta = {name:'Separate'}\nreturn await agent('check', { isolation:'worktree',required:true });";
+        let created = host.call("createWorkflow", json!({"title":"Separate","script":script})).await;
+        let id = &created["workflow"]["id"];
+        host.call(
+            "setWorkflowStarter",
+            json!({"id":id,"starter":starter,"baseRevision":created["workflow"]["revision"]}),
+        )
+        .await;
+        let made = host.call("startWorkflowRun", json!({"id":id,"requestId":format!("isolate-{dirty}")})).await;
+        let run = &made["run"]["id"];
+        let done = wait("settled workflow checkout", async || {
+            let current = host.call("workflowRun", json!({"runId":run})).await;
+            let data = &current["run"];
+            assert_ne!(data["status"], "failed", "{current}");
+            (data["status"] == "done"
+                && data["worktrees"].as_array().unwrap().iter().all(|tree| tree["status"] == "kept"))
+            .then_some(current)
+        })
+        .await;
+        let step = done["run"]["steps"][0]["id"].as_str().unwrap();
+        let path = host.home.join("worktrees").join(run.as_str().unwrap()).join(step);
+        assert_eq!(path.exists(), dirty, "{done}");
+        assert!(!repo.join("requests.jsonl").exists());
+        assert_eq!(done["run"]["worktrees"].as_array().unwrap().len(), usize::from(dirty));
+        let shown = done["run"]["steps"][0]["output"].as_str().unwrap();
+        assert_eq!(shown.contains(path.to_str().unwrap()), dirty);
+        assert!(!done["run"]["output"].to_string().contains(path.to_str().unwrap()));
+        if dirty {
+            assert!(shown.starts_with(done["run"]["worktrees"][0]["branch"].as_str().unwrap()));
+            assert!(path.join("requests.jsonl").exists());
+            assert_eq!(done["run"]["worktrees"][0]["path"], path.to_string_lossy().as_ref());
+        }
+    }
+}

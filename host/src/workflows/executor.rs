@@ -24,6 +24,8 @@ pub(super) struct Harness {
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Debug)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Request {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolation: Option<String>,
     pub bot: Option<String>,
     pub harness: Option<Harness>,
     pub model: Option<String>,
@@ -54,6 +56,9 @@ impl Request {
 
     // Unassigned canvas steps can be saved, but cannot run.
     pub(super) fn check_draft(&self) -> Result<()> {
+        if let Some(mode) = &self.isolation {
+            ensure!(mode == "worktree" && self.bot.is_none(), "worktree isolation requires a one-off agent");
+        }
         if let Some(bot) = &self.bot {
             ensure!(bot.is_empty() || word(bot), "Choose a bot for this step");
             ensure!(
@@ -294,6 +299,9 @@ mod tests {
     fn conflicting_or_computed_workers_are_refused_during_preview() {
         for options in [
             "{bot:'a',model:'opus'}",
+            "{bot:'a',isolation:'worktree'}",
+            "{isolation:args.option}",
+            "{isolation:'folder'}",
             "{model:'other'}",
             "{bot:args.id}",
             "{bot:'a',bot:'b'}",

@@ -174,7 +174,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // Thread settings have their own (`threadMode`, `threadFastMode`, `threadCompaction`).
             hello["threadOptions"] = true.into();
             // A group here takes bots of the user's other computers (`groupBots`, a bot's `remoteMembers`).
-            hello["groupsAcross"] = crate::chat::group::across::offered().into();
+            hello["groupsAcross"] = true.into();
             hello
         }
         "refreshBackends" => {
@@ -431,6 +431,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             crate::browser::delete_data(hub, str_arg(&b, "botId")?).await?;
             json!({})
         }
+        "browserPreferences" => {
+            crate::browser::preferences::change(hub, &b)?;
+            json!({})
+        }
         "browserShare" => {
             crate::browser::share::share(hub, str_arg(&b, "botId")?, str_arg(&b, "address")?).await?;
             json!({})
@@ -469,8 +473,13 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             )
             .await?
         }
+        "browserCloseTab" => {
+            crate::browser::user::close_tab(hub, str_arg(&b, "botId")?, str_arg(&b, "instance")?, str_arg(&b, "tab")?)
+                .await?;
+            json!({})
+        }
         "browserStop" => {
-            crate::browser::user::stop(hub, str_arg(&b, "botId")?).await?;
+            crate::browser::user::stop(hub, str_arg(&b, "botId")?, b.get("instances")).await?;
             json!({})
         }
         "browserCall" => {

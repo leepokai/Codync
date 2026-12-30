@@ -23,6 +23,9 @@ fn result(run: &Value) -> Value {
         "startedAt":run["startedAt"],"endedAt":run["endedAt"],
         "steps":run["steps"].as_array().map_or(0,Vec::len)
     });
+    if run["worktrees"].as_array().is_some_and(|v| !v.is_empty()) {
+        value["worktrees"] = run["worktrees"].clone();
+    }
     if !run["output"].is_null() {
         value["output"] = run["output"].clone();
     }
@@ -59,6 +62,7 @@ pub(super) fn deliver(hub: &Hub) -> Result<()> {
         let mut query = tx.prepare(
             "SELECT w.run_id,w.home,w.title FROM workflow_returns w
             JOIN workflow_runs r ON r.id=w.run_id WHERE r.status IN ('done','failed','stopped')
+            AND NOT EXISTS (SELECT 1 FROM workflow_worktrees t WHERE t.run_id=r.id AND t.tree IS NOT NULL AND t.settled=0)
             ORDER BY r.ended_at,r.id LIMIT 32",
         )?;
         Ok(query

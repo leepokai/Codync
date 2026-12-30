@@ -101,7 +101,8 @@ class PermissionCardTest {
         assertEquals("«Expired»", permissionOutcomeLabel(expired(false), tr))
     }
 
-    @Test fun `only a remoteGrant action card is another computer's bot asking to use this one`() {
+    @Test fun `only what lasts between computers is asked with Allow and Decline alone`() {
+        assertEquals(true, JsonObject(mapOf("actionKind" to JsonPrimitive("groupJoin"))).isGrantRequest)
         assertEquals(true, JsonObject(mapOf("actionKind" to JsonPrimitive("remoteGrant"))).isGrantRequest)
         assertEquals(false, JsonObject(mapOf("actionKind" to JsonPrimitive("devServer"))).isGrantRequest)
         assertEquals(false, JsonObject(mapOf("action" to JsonPrimitive("a1"))).isGrantRequest)

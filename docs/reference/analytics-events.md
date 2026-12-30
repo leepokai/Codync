@@ -433,8 +433,9 @@ host answers and sends it once the host is up.
 | `browser_switched` | host | A bot's own browser was turned on or off in its settings, or a new bot has it on (`browser/mod.rs`) | `on` |
 | `browser_installed` | host | The browser's download ended, with a first try of opening it (`browser/setup.rs`) | `ok`, `seconds`, `failure` (`unsupported`, `download`, `checksum`, `diskFull`, `unpack`, `missingLibraries`, `noSandbox`, `wontStart`) |
 | `browser_started` | host | A bot's browser opened, or couldn't | `ok`, `ms`, `failure` (as `browser_installed`) |
-| `browser_closed` | host | A bot's browser closed | `reason` (`idle`: 10 minutes without a call or a look, `off`: its switch, `deleted`: the bot or its browser data, `shutdown`: the host stopped, `bot`: the bot closed it, `user`: the user did, `crashed`), `calls`, `failed` (how many of its calls), `minutes` (how long it was open). Never an address or what a call held |
+| `browser_closed` | host | A bot's browser closed | `reason` (`idle`: 10 or 30 minutes without a call or a look, `off`: its switch, `deleted`: the bot or its browser data, `shutdown`: the host stopped, `bot`: the bot closed it, `user`: the user did, `crashed`), `calls`, `failed` (how many of its calls), `minutes` (how long it was open). Never an address or what a call held |
 | `browser_refused` | host | A `browser` call refused before it ran | `reason` (`bot_off`, `limited_network`: the bot's sandbox limits its network, `plan`: a plan thread's call that would change something, `user_in_control`: the user had the browser for longer than the call waited, `browser_busy`: another viewer has control) |
+| `browser_preferences` | host | Change idle time or sign-in reminders | `scope` (computer or bot), `outcome` (saved or refused). No identifiers or values. |
 | `browser_shared` | host | A confirmed preview address handoff | `outcome`: opened, invalid or unavailable. No destination or address. |
 | `browser_inspected` | host | A client requested a conversation’s browser details | `outcome`: open, unavailable or refused |
 | `browser_watched` | host | The user looked at a bot's browser, again after a minute without | |

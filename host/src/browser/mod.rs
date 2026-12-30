@@ -3,6 +3,7 @@
 
 pub(crate) mod call;
 mod files;
+pub(crate) mod preferences;
 mod setup;
 pub(crate) mod share;
 pub(crate) mod tools;
@@ -26,8 +27,6 @@ use std::time::{Duration, Instant};
 
 pub(crate) use setup::{Setup, install, resume};
 
-/// A conversation that does nothing this long loses its tabs, and a browser without conversations closes.
-const IDLE: Duration = Duration::from_mins(10);
 const SWEEP: Duration = Duration::from_secs(30);
 
 /// Everything of the browsers: the program, and a folder for each bot. Inside Codync's data, which sandboxes hide.
@@ -47,6 +46,7 @@ fn bot_root(id: &str) -> PathBuf {
 #[derive(Default)]
 pub struct Browsers {
     setup: Mutex<Setup>,
+    preferences: Mutex<preferences::Preferences>,
     /// Each bot's browser, by the bot's id. The outer lock is held only to find it.
     bots: Mutex<HashMap<String, Arc<Slot>>>,
     /// What apps show of each open browser, by the bot's id: one for each conversation with tabs.
@@ -143,6 +143,7 @@ impl Browsers {
         let open: Vec<Value> = self.open.locked().values().flatten().cloned().collect();
         let setup = *self.setup.locked();
         let mut state = json!({"supported": codync_browser::install::supported(), "setup": setup, "open": open, "shareAddress": true});
+        state["preferences"] = self.preferences.locked().wire();
         if let Setup::Failed { reason } = setup {
             state["setup"]["text"] = reason.sentence().into();
         }
@@ -293,7 +294,8 @@ async fn sweep(hub: Weak<Hub>, bot: String, mut changes: tokio::sync::watch::Rec
             // Tried again at the next look; the tabs close when they rest too long.
             let _ = user::hand_back(&hub, &bot, now, user::HandedBack::Away).await;
         }
-        let resting = |c: &Conversation| c.turn.try_lock().is_ok_and(|last| last.elapsed() > IDLE) && unseen(c, IDLE);
+        let idle = hub.browsers.preferences.locked().idle();
+        let resting = |c: &Conversation| c.turn.try_lock().is_ok_and(|last| last.elapsed() > idle) && unseen(c, idle);
         let rested: Vec<String> =
             now.conversations.iter().filter(|(_, c)| resting(c)).map(|(id, _)| id.clone()).collect();
         for id in rested {
@@ -366,6 +368,7 @@ pub(crate) fn forget(hub: Arc<Hub>, cfg: &BotConfig) {
     let (id, owner) = (cfg.id.clone(), cfg.owner().to_owned());
     tokio::spawn(async move {
         if id == owner {
+            preferences::forget(&hub, &id);
             close_of(&hub, &id, Closed::Deleted).await;
             hub.browsers.bots.locked().remove(&id);
             if let Err(error) = files::remove(&bot_root(&id)).await {

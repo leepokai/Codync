@@ -90,7 +90,7 @@ One-off steps can choose a literal `agentType`. Read the linked or default proje
 A run pins up to 16 definitions, including the prompt and YAML name, description, model, tools and disallowedTools.
 The starter approval covers their digest. Edits block new runs until the starter is approved again.
 Explicit model choices override a definition's model. An inherited model uses the starter.
-Claude Code receives a named definition and the intersection of tool lists. Step denials extend existing denials.
+Claude Code receives a named definition and the intersection of tool lists. The approved prompt travels in the appended system prompt file, outside the command line. An explicit `tools` list permits built-ins only. The host removes session MCP servers and disables Claude Code server discovery for that step. Step denials extend existing denials.
 Other adapters receive the text before the step prompt and refuse restricted steps, including on fallback.
 Reject unsupported frontmatter, nonliteral options, tool patterns and `bashCommandClamp` before execution.
 

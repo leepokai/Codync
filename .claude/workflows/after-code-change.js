@@ -133,7 +133,6 @@ const PLAN = {
       type: 'object',
       properties: {
         walk: { type: 'boolean' },
-        platforms: { type: 'string', enum: ['this', 'all'] },
         app: { type: 'string', enum: ['macos', 'linux', 'windows'] },
         wholeSuite: { type: 'boolean' },
         specs: STRINGS,
@@ -142,7 +141,7 @@ const PLAN = {
         cloud: { type: 'string', description: 'the command that starts the tests cloud CI runs, or empty' },
         unmapped: { ...STRINGS, description: 'changed files no test names' },
       },
-      required: ['walk', 'platforms', 'wholeSuite', 'specs', 'maestro'],
+      required: ['walk', 'wholeSuite', 'specs', 'maestro'],
     },
   },
   required: ['tier', 'reasons', 'code', 'subagents', 'e2e'],
@@ -236,7 +235,7 @@ const FALLBACK = {
   reasons: ['the plan script did not answer: full tier'],
   code: true,
   subagents: 4,
-  e2e: { walk: true, platforms: 'this', wholeSuite: true, specs: [], maestro: ['smoke'] },
+  e2e: { walk: true, wholeSuite: true, specs: [], maestro: ['smoke'] },
 }
 
 phase('Plan')
@@ -574,9 +573,6 @@ const inCloud = !theirs && !untrusted && input.ship !== false && e2e.cloud ? e2e
 const e2eMinutes = LIMITS.e2e[tier] + (inCloud ? LIMITS.cloud : 0)
 // Each command ends well inside the step's limit, so the step reports instead of being left behind.
 const commandSeconds = (LIMITS.e2e[tier] - 10) * 60
-const platformsText = e2e.platforms === 'all'
-  ? 'This computer\'s platform, then Lima Linux (`codync-linux`, holding its lock while it runs: docs/guides/dev-app/worktree-sandboxes.md), skipping and reporting it when it isn\'t installed. Windows is CI\'s: desktop-e2e.yml runs the whole suite on a Windows runner on the pull request (docs/guides/test-stack/desktop.md#windows-in-ci), so no local Windows VM.'
-  : 'Only this computer\'s platform.'
 const desktopText = e2e.wholeSuite
   ? `Desktop: the whole Playwright suite, \`${long(commandSeconds, 'cd apps/desktop && npm run e2e')}\`.`
   : e2e.specs.length
@@ -622,8 +618,7 @@ const desktopVm = e2e.wholeSuite || e2e.specs.length
   ? `the desktop's Playwright specs on the Linux app, \`${long(commandSeconds, `${VM} desktop-e2e <worktree>${e2e.wholeSuite ? '' : ` ${e2e.specs.join(' ')}`}`)}\``
   : 'no desktop spec (the change reaches no desktop view)'
 const vmText = `OUTSIDE CODE: walk in the VM only. There: the builds and unit tests of the parts the diff touches (host: \`cd host && cargo test -p <crate> <filter>\`; desktop: \`cd apps/desktop && npm ci && npm run typecheck && npm run lint && npm test\`; web or cloud: their own npm checks), the reproduction (below the UI when the VM can't show it), and ${desktopVm}. ${unmappedText} Android runs in CI on the pull request. ${macSteps.length ? `Not here, because only this Mac can run them and that waits for the maintainer: ${macSteps.join('; ')}. List each as a not_run check whose detail starts with "waits for the maintainer".` : 'Nothing else needs this Mac.'}`
-const appsText = (round) => untrusted ? vmText : `${platformsText}
-${cloudText(round)}
+const appsText = (round) => untrusted ? vmText : `${cloudText(round)}
 ${desktopText}
 ${lacksText}
 ${phonesText}

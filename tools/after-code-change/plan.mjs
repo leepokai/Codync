@@ -22,7 +22,7 @@ export const SIZE_LIMIT = 1500
 // A file of unit tests, by its path alone.
 const UNIT_TESTS = /(\.test\.[cm]?[jt]sx?$|(^|\/|_)tests?\.rs$|\/src\/(.+\/)?tests\/[^/]+\.rs$|^host\/(crates\/[^/]+\/)?tests\/|Tests?\/[^/]+\.swift$|\/src\/(test|androidTest)\/)/
 
-// What a path is, first match wins. `full` names why it needs the full tier; `platforms: 'all'` adds Linux (Windows is CI's).
+// What a path is, first match wins. `full` names why it needs the full tier.
 // `specs: 'all'` reaches every view (the whole Playwright suite in the full tier, else the specs that name the path),
 // `'match'` the specs whose names match the path, `'none'` none.
 // `inert` paths never count toward the tier; paths with neither specs nor phones count toward it but walk no app.
@@ -40,9 +40,9 @@ export const RULES = [
   // Lint settings: the lint run is their check.
   { area: 'lint', test: /((eslint|stylelint)\.config\.[cm]?js|\.swiftlint\.yml|detekt[^/]*\.yml|clippy\.toml)$/, inert: true },
   // The full tier: packaging, the desktop main process, platform code and the wire every client speaks.
-  { area: 'packaging', test: /^(packaging\/|apps\/project\.yml|apps\/desktop\/(electron-builder[^/]*|package(-lock)?\.json|native\/|resources\/))/, full: 'packaging', platforms: 'all', specs: 'all' },
-  { area: 'desktop-main', test: /^apps\/desktop\/src\/(main|preload)\//, full: 'desktop main process', platforms: 'all', specs: 'all' },
-  { area: 'platform', test: /^(host\/src\/service\/|host\/crates\/agent\/src\/shell\.rs|apps\/screen-(macos|linux)|host\/(src\/screen|crates\/(computer|screen-protocol))\/)/, full: 'platform code', platforms: 'all', specs: 'all' },
+  { area: 'packaging', test: /^(packaging\/|apps\/project\.yml|apps\/desktop\/(electron-builder[^/]*|package(-lock)?\.json|native\/|resources\/))/, full: 'packaging', specs: 'all' },
+  { area: 'desktop-main', test: /^apps\/desktop\/src\/(main|preload)\//, full: 'desktop main process', specs: 'all' },
+  { area: 'platform', test: /^(host\/src\/service\/|host\/crates\/agent\/src\/shell\.rs|apps\/screen-(macos|linux)|host\/(src\/screen|crates\/(computer|screen-protocol))\/)/, full: 'platform code', specs: 'all' },
   // Apple's speech recognition, for the iPhone app and the Mac's speech helper.
   { area: 'platform', test: /^apps\/speech-apple\//, full: 'platform code', specs: 'match', phones: 'match', tags: ['dictation', 'call'] },
   {
@@ -128,7 +128,7 @@ const coChanged = (history, path, pattern) =>
 
 export const classify = (path) => {
   const rule = RULES.find((r) => r.test.test(path)) ?? OTHER
-  return { specs: 'none', phones: 'none', platforms: 'this', ...rule, test: undefined }
+  return { specs: 'none', phones: 'none', ...rule, test: undefined }
 }
 
 /**
@@ -250,9 +250,6 @@ export const plan = ({ files, specs, flows, classes = [], history = [], force, a
   const runtime = kinds.filter((k) => !k.inert)
   const { tier, asked, reasons, areas, lines } = pickTier(runtime, changed, { force, atLeast })
   const desktop = pickSpecs(runtime, tier, specs, history)
-  // Linux too for platform code, packaging and the main process, or when someone asked for the full tier (Windows runs
-  // in CI: desktop-e2e.yml's Windows job, docs/guides/test-stack/desktop.md#windows-in-ci).
-  const platforms = tier === 'full' && (asked === 'full' || runtime.some((k) => k.platforms === 'all')) ? 'all' : 'this'
   const instrumented = pickInstrumented(runtime, classes, history)
   // A caller that asks for more than light gets a walk of the flows its change names, even with no test picked. An
   // instrumented test runs on an emulator, which its pull request starts only at the end.
@@ -269,7 +266,6 @@ export const plan = ({ files, specs, flows, classes = [], history = [], force, a
     subagents: SUBAGENTS[tier],
     e2e: {
       walk,
-      platforms,
       // A computer tests its own app, a Mac the iPhone's too, on its simulator; Android is cloud CI's, whatever the
       // computer (docs/guides/test-stack/who-tests-what.md).
       app: { darwin: 'macos', win32: 'windows' }[os] ?? 'linux',

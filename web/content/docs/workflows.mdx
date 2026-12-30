@@ -55,7 +55,7 @@ An agent with a JSON Schema has up to five attempts to answer. Every agent gets 
 Use `agent("Review the change", { agentType: "checker" })` to reuse a Markdown agent.
 Codync looks for `.claude/agents/checker.md` in the project, then your home folder.
 After changing that file, approve the starter again. Runs already underway keep the approved instructions.
-Claude Code can enforce tool lists such as `disallowedTools: ["Bash"]`. Other agents get the instructions
+Claude Code can enforce tool lists such as `disallowedTools: ["Bash"]`. With a `tools` list, the step can use only the listed built-in tools and no MCP servers. Other agents get the instructions
 before the prompt and refuse a step that requires tool restrictions. Command clamps aren’t supported.
 
 Use `await agent("Check the patch", { isolation: "worktree" })` for a one-off agent.

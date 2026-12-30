@@ -1,10 +1,12 @@
 ---
 description: Read before changing how a bot shows the limits of its agent MCP switch, or reviewing the design for issue 638.
-status: building
+status: built
 updated: 2026-12-30
 ---
 
 # Review the agent MCP switch
+
+**Now:** [Agent MCP settings](../features/marketplace/agent-mcp.md) explain the selected agent's limitations on all four clients.
 
 ## Goal
 
@@ -23,7 +25,7 @@ whether a fallback might still load them. Each bot keeps its own selection of Co
 | Part | State | Pull request |
 |---|---|---|
 | Save a preference, apply it on launch and show a switch on all four clients | built | #1835 |
-| Show the agent’s limits when the switch is off | open | |
+| Show the agent’s limits when the switch is off | built | `77c0a9eb6` |
 
 ## Open decisions
 
@@ -37,7 +39,7 @@ None.
 
 ## Try the explanation
 
-The switch in [the current implementation](../features/marketplace/agent-mcp.md) has a general hint. The
+The switch in [the current implementation](../features/marketplace/agent-mcp.md) has a general hint when on. The
 interactive design adds an example of the next turn and a simulated fallback. Neither is a new product control.
 
 1. Pick a coding bot with Claude Code and turn off **Use the agent's MCP servers**. The hint should say that
@@ -50,7 +52,7 @@ interactive design adds an example of the next turn and a simulated fallback. Ne
 
 ## Implementation and acceptance
 
-Have the host describe support for the active agent using the [agent matrix](../features/codync-agent.md#the-agents-own-mcp-servers).
+The host describes support for the selected agent using the [agent matrix](../features/codync-agent.md#the-agents-own-mcp-servers).
 Clients render the explanation beside the same switch. An older host without support information keeps
 the general hint. A host without the preference gets no switch. Preserve the current field on older client edits.
 

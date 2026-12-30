@@ -29,15 +29,17 @@ Any other name (a request too long, a filtered answer) doesn't move the bot on: 
   its limit says nothing of `gateway/glm-5`.
 - **Many logins.** Each login in the list is tried once per turn, in order, and rests by itself, however many there are.
 - **How long.** The times of the [table of reasons](../agent-fallback.md#when-the-bot-moves-on-fallbackreason): OpenCode
-  has no usage reading per provider, so a used-up quota rests an hour at a time. `retryAfterMs` isn't read: OpenCode
-  already waited for it as often as it retries.
+  has no usage reading per provider, so a used-up quota rests an hour at a time, or until the time its provider's words
+  give as "Resets in 2h" (`refusal::resets_in_ms`; "Try again in 3 hours" isn't read). `retryAfterMs` isn't either:
+  OpenCode already waited for it as often as it retries.
 - **What ends it sooner.** What ends a login's rest: a turn that ends normally on that model, a pick of it or Switch back
   (`fallback::end_rest`), and the network back after an outage that caused it (`rest::end_outage`). An answer on another
   model of the login leaves it resting.
 - **How soon.** A quota, a refusal or a missing model is answered at once. A rate limit or an outage only after OpenCode's
-  own retries, about 80 seconds (2.7.0), so a list of such logins takes that long for each.
-- **Not read:** OpenCode 1.x and its fork Kilo call every error `APIError`. A bot never runs on OpenCode 1.x
-  ([opencode](../../upstream-agents/opencode.md)); Kilo stops there with the provider's words.
+  own retries, about 85 seconds (2.7.0), so a list of such logins takes that long for each.
+- **Not read:** OpenCode 1.x and its fork Kilo call every error `APIError`, so a bot on them stops with the provider's
+  words. A computer with OpenCode 1.x runs its bots on the registry's 2.x, and on 1.x only when that doesn't start
+  ([opencode](../../upstream-agents/opencode.md)).
 
 Checked by `host/tests/opencode_limits_e2e.rs`, `apps/desktop/e2e/fallback-provider-limit.spec.ts` and
 `apps/maestro/fallback-provider-limit.yaml` on stand-ins, and by the upstream check's `provider-limit` on the real one

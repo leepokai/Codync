@@ -279,7 +279,8 @@ a channel of `Incoming`:
 - **Failures by kind**: `FailureKind` (`NotSetUp`, `InstallFailed`, `Timeout`, `Exited`, `NoModel`, `ModeMissing`, `StartRace`) is a
   type so analytics count a failure without its text. `RpcError` carries the adapter's own category in one form
   whatever the adapter calls it (`data.errorKind`, as Codync's own adapters send Claude Code's and Codex's,
-  CodeBuddy's `data.category`), kept only when it is an identifier. From those:
+  CodeBuddy's `data.category`, kept only when it is an identifier; OpenCode's `data.errorName`, by the table in
+  `acp/opencode_failure.rs`). From those:
   `needs_sign_in` / `signed_out` (ACP's `-32000`, or an adapter's category; a named category is believed over the
   words), and `may_end_session` (an internal error with no category, after which Claude's adapter answers every
   prompt on that session with "session has ended": the host closes it, `agent/bot/lifecycle.rs`).

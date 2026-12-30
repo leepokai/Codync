@@ -298,7 +298,7 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   idle conversation now. A **pick** in the message box heads the chain: in a thread, `setThreadModel` (that thread
   only); in the bot's chat, `setChatModel`, which makes it the bot's own agent, login and model with the agent it ran on
   first among its fallbacks (nothing the user set up is dropped). A picked agent that the chain runs on a command of the
-  user's runs on that command, in either place, not on the computer's own CLI of it. Either way a picked login that rests stops resting and
+  user's runs on that command, in either place, not on the computer's own CLI of it. Either way a picked login or model stops resting and
   an idle conversation moves to it now (`agent_returned {trigger: manual}`; a return at a turn's start is `auto`).
 
 ## The handover ledger

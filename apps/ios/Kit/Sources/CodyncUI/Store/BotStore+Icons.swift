@@ -7,6 +7,8 @@ extension BotStore {
     @discardableResult
     func putHostBot(_ bot: Bot) -> Bot {
         olderThreads.keep(bot.id, was: bots[bot.id]?.work ?? [], now: bot.work)
+        // What was said meanwhile is read again once its computer answers.
+        if let owner = bot.ownedBy, owner.reach != .here { groupsToRead.insert(bot.id) }
         let bot = withIcon(bot)
         bots[bot.id] = bot
         return bot

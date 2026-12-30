@@ -4,7 +4,7 @@ description: Read when a file in a group with bots of several computers doesn't 
 
 # Files in a group across computers
 
-How files travel is in [groups across computers](groups.md#files-and-pictures); this page says where they are kept and what they are limited to. The desktop app and the terminal UI know such a group; the phones don't yet ([part 8](groups.md#the-parts)). The code is `host/src/chat/group/across/files.rs` (handing out and fetching), `turns.rs` (before a turn), `posting.rs` (the owner) and `writing.rs` (the member's computer).
+How files travel is in [groups across computers](groups.md#files-and-pictures); this page says where they are kept and what they are limited to. The code is `host/src/chat/group/across/files.rs` (handing out and fetching), `turns.rs` (before a turn), `posting.rs` (the owner) and `writing.rs` (the member's computer).
 
 ## Where they are
 

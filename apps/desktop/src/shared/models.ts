@@ -1141,6 +1141,7 @@ export interface Backend {
   loginKeys?: string[]
   /** True when the host lists this agent's MCP servers per login (`agentMcp`). Absent on older hosts. */
   agentMcp?: boolean
+  agentMcpOffHint?: string
 }
 
 /** One more login to an agent, beside the one the computer already has: the agent's own sign-in in a folder of the profile's (`account`), or named environment variables (`apiKey`). */
@@ -1176,6 +1177,7 @@ export interface ScreenDisplay {
 /** The browser bots of a computer get (`hello.browser`, then the `browser` event): whether it can have one there, and how
  * its download goes, once for all of them. */
 export interface BrowserState {
+  preferences?: { idleMinutes: 10 | 30; mutedBots: string[] }
   shareAddress?: boolean
   supported: boolean
   /** `text`: why it failed, in the computer's words (English, a phrase of the catalogs). */
@@ -1189,6 +1191,8 @@ export type BrowserControl = 'bot' | 'user' | 'elsewhere'
 
 /** One conversation's tabs in its bot's browser. */
 export interface OpenBrowser {
+  ownerId?: string
+  instance?: string
   /** The chat or thread. */
   botId: string
   /** The site in front; null on a blank page. */

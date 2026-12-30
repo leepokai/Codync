@@ -28,6 +28,8 @@ public struct BrowserState: Codable, Sendable, Equatable {
     public struct Open: Codable, Sendable, Equatable {
         /// The chat or thread.
         public var botId: String
+        public var ownerId: String?
+        public var instance: String?
         /// The site in front; nil on a blank page.
         public var site: String?
         public var control: Control
@@ -43,6 +45,11 @@ public struct BrowserState: Codable, Sendable, Equatable {
         }
     }
 
+    public struct Preferences: Codable, Sendable, Equatable {
+        public var idleMinutes: Int
+        public var mutedBots: [String]
+    }
+    public var preferences: Preferences?
     public var supported: Bool
     public var setup: Setup
     /// The conversations that have the browser of their bot open.

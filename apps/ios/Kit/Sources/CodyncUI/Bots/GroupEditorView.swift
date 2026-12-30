@@ -10,6 +10,9 @@ public struct GroupEditorView: View {
     @State private var name: String
     @State private var about: String
     @State private var members: [String]
+    /// The bots of other computers in it, and the ones it could take in.
+    @State private var remote: [RemoteBot]
+    @State private var offered: [GroupCandidate] = []
     /// The group's limits on its room turns; nil from a host without them.
     @State private var limits: [String: Limit]?
     @State private var query = ""
@@ -23,16 +26,21 @@ public struct GroupEditorView: View {
         _name = State(initialValue: group.name)
         _about = State(initialValue: group.description)
         _members = State(initialValue: group.members)
+        _remote = State(initialValue: group.remoteMembers.map(\.bot))
         _limits = State(initialValue: group.limits)
     }
 
     private var picked: [Bot] { members.compactMap { model.bots[$0] } }
+    private var everyone: [Bot] { picked + remote.map(\.face) }
     /// Bots that can still join, filtered by the search.
-    private var candidates: [Bot] {
+    private var candidates: [Bot] { model.roster.filter { !$0.isGroup && !members.contains($0.id) && matches($0) } }
+    private var elsewhere: [GroupCandidate] { offered.filter { one in !remote.contains { $0.id == one.id } && matches(one.bot.face) } }
+    private var canSave: Bool { !(members.isEmpty && remote.isEmpty) && !saving }
+
+    private func matches(_ bot: Bot) -> Bool {
         let q = query.trimmingCharacters(in: .whitespaces)
-        return model.roster.filter { !$0.isGroup && !members.contains($0.id) && (q.isEmpty || $0.name.localizedCaseInsensitiveContains(q)) }
+        return q.isEmpty || bot.name.localizedCaseInsensitiveContains(q)
     }
-    private var canSave: Bool { !members.isEmpty && !saving }
 
     public var body: some View {
         VStack(spacing: 0) {
@@ -47,8 +55,8 @@ public struct GroupEditorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s32) {
                     VStack(spacing: Space.s10) {
-                        GroupAvatar(members: picked, size: 84)
-                            .animation(Motion.layout, value: members)
+                        GroupAvatar(members: everyone, size: 84)
+                            .animation(Motion.layout, value: everyone.map(\.id))
                         TextField(defaultName, text: $name)
                             .textFieldStyle(.plain)
                             .font(.title2.weight(.semibold))
@@ -69,26 +77,34 @@ public struct GroupEditorView: View {
                             .foregroundStyle(Palette.secondary)
                             .padding(.bottom, Space.s4)
                         ForEach(picked) { bot in
-                            memberRow(bot) {
+                            MemberRow(bot: bot) {
                                 IconButton("Remove \(bot.name)", systemImage: "xmark") { toggle(bot.id) }
+                            }
+                            .transition(.opacity)
+                        }
+                        ForEach(remote) { bot in
+                            MemberRow(bot: bot.face, line: standing(bot)) {
+                                IconButton("Remove \(bot.face.name)", systemImage: "xmark") { toggle(bot) }
                             }
                             .transition(.opacity)
                         }
                         if adding {
                             TextField(L10n.tr("Search bots"), text: $query)
                                 .fieldBox(fill: Palette.surface)
-                                .onSubmit { if let first = candidates.first { toggle(first.id) } }
+                                .onSubmit { if let first = candidates.first { toggle(first.id) } else if let first = elsewhere.first { toggle(first.bot) } }
                                 .padding(.vertical, Space.s6)
                             ForEach(candidates) { bot in
-                                Button { toggle(bot.id) } label: {
-                                    memberRow(bot, dimmed: true) {
-                                        Image(systemName: "plus.circle").font(.system(size: 18)).foregroundStyle(Palette.secondary)
+                                candidate(bot) { toggle(bot.id) }
+                            }
+                            ForEach(GroupCandidate.byComputer(elsewhere), id: \.computer) { computer, bots in
+                                CandidatesHeading(computer: computer, bots: bots).padding(.top, Space.s6)
+                                ForEach(bots) { one in
+                                    candidate(one.bot.face, line: one.online ? nil : RemoteMember.State.asking.line(on: computer)) {
+                                        toggle(one.bot)
                                     }
                                 }
-                                .buttonStyle(PressScale())
-                                .accessibilityLabel(L10n.fill(L10n.tr("Add {name}"), ["name": bot.name]))
                             }
-                        } else if !candidates.isEmpty {
+                        } else if !candidates.isEmpty || !elsewhere.isEmpty {
                             Button { withAnimation(Motion.layout) { adding = true } } label: {
                                 HStack(spacing: Space.s14) {
                                     Image(systemName: "plus").font(.system(size: 16)).foregroundStyle(Palette.secondary).frame(width: 32)
@@ -105,7 +121,7 @@ public struct GroupEditorView: View {
                             .foregroundStyle(Palette.tertiary)
                             .padding(.top, Space.s10)
                     }
-                    .animation(Motion.layout, value: members)
+                    .animation(Motion.layout, value: everyone.map(\.id))
                     if limits != nil {
                         CardSection("Limits", fold: "group.limits") {
                             ForEach(Limit.Key.group, id: \.self) { LimitRows(key: $0, limits: $limits) }
@@ -128,12 +144,13 @@ public struct GroupEditorView: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .background(Palette.background)
+        .task { offered = await model.groupCandidates() }
         .deleteBotConfirmation($confirmDelete) { dismiss() }
     }
 
     /// "Alice, Bob" when no name is typed.
     private var defaultName: String {
-        let names = picked.map(\.name)
+        let names = everyone.map(\.name)
         return names.isEmpty ? L10n.tr("Name") : names.joined(separator: ", ")
     }
 
@@ -144,16 +161,26 @@ public struct GroupEditorView: View {
         query = ""
     }
 
-    /// A member or candidate: avatar, name, and a trailing control (Grok Bot's member list).
-    private func memberRow(_ bot: Bot, dimmed: Bool = false, @ViewBuilder trailing: () -> some View) -> some View {
-        HStack(spacing: Space.s14) {
-            CharacterAvatar(bot: bot, size: 32, animated: false)
-            Text(bot.name).foregroundStyle(dimmed ? Palette.secondary : Palette.text).lineLimit(1)
-            Spacer(minLength: 0)
-            trailing()
+    private func toggle(_ bot: RemoteBot) {
+        withAnimation(Motion.layout) {
+            if remote.contains(where: { $0.id == bot.id }) { remote.removeAll { $0.id == bot.id } } else { remote.append(bot) }
         }
-        .frame(minHeight: 48)
-        .contentShape(Rectangle())
+        query = ""
+    }
+
+    /// What the row of another computer's bot says under its name: how it stands, once it was added.
+    private func standing(_ bot: RemoteBot) -> String {
+        model.bots[groupId]?.remoteMembers.first { $0.id == bot.id }?.line() ?? RemoteMember.State.allowed.line(on: bot.computer)
+    }
+
+    private func candidate(_ bot: Bot, line: String? = nil, add: @escaping () -> Void) -> some View {
+        Button(action: add) {
+            MemberRow(bot: bot, line: line, dimmed: true) {
+                Image(systemName: "plus.circle").font(.system(size: 18)).foregroundStyle(Palette.secondary)
+            }
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel(L10n.fill(L10n.tr("Add {name}"), ["name": bot.name]))
     }
 
     private func save() {
@@ -164,7 +191,8 @@ public struct GroupEditorView: View {
         let about = about.trimmingCharacters(in: .whitespacesAndNewlines)
         Task {
             do {
-                var draft = GroupDraft(name: finalName, description: about, members: members)
+                var draft = GroupDraft(name: finalName, description: about, members: members,
+                                       remote: model.hello?.groupsAcross == true ? remote : nil)
                 draft.id = groupId
                 draft.pinned = model.bots[groupId]?.pinned
                 draft.limits = limits

@@ -84,8 +84,10 @@ pub use tools::thread_may;
 pub use tools::{SEND, TOOLS, acting_as, call, chat_owner, own_thread, refuse_chat_only, tools};
 pub use update::by_app;
 pub use watch::{look_prompt, tried};
+pub(crate) use worktree::for_step as workflow_checkout;
 pub use worktree::{
-    Left, Worktree, create as create_worktree, enter as enter_worktree, in_repo, is_worktree, settle as settle_worktree,
+    Left, Worktree, create as create_worktree, enter as enter_worktree, in_repo, is_worktree,
+    settle as settle_worktree, usable as usable_worktree,
 };
 
 use crate::LockExt;
@@ -661,6 +663,9 @@ pub fn task_folder(store: &Store, cfg: &BotConfig) -> Option<String> {
 pub fn worktree_project(store: &Store, cfg: &BotConfig) -> Option<String> {
     if !cfg.is_thread() || !is_worktree(&cfg.cwd) {
         return None;
+    }
+    if let Some(step) = cfg.id.strip_prefix("thread-workflow-") {
+        return crate::workflows::isolation::source(store, step, &cfg.cwd);
     }
     task_of(store, cfg)?.worktree?.source
 }

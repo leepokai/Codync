@@ -380,7 +380,7 @@ impl Actor {
         for queued in std::mem::take(&mut self.queue) {
             match queued {
                 Queued::WorkflowStep(step) => {
-                    self.hub.workflows.finish(&self.hub, &step, None, None, true);
+                    self.hub.workflows.finish(&self.hub, &step, None, None, true, None);
                 }
                 // What came of the bot's talks and work is news the user still wants.
                 Queued::Records => self.queue.push_back(queued),
@@ -428,7 +428,7 @@ impl Actor {
         if self.active_workflow.as_deref() == Some(step_id) {
             self.cancel_turn().await;
         } else {
-            self.hub.workflows.finish(&self.hub, step_id, None, None, true);
+            self.hub.workflows.finish(&self.hub, step_id, None, None, true, None);
         }
     }
 
@@ -546,7 +546,7 @@ impl Actor {
                             }
                         }
                         Ok(None) => self.active_workflow = None,
-                        Err(error) => self.settle_step(None, Some(&format!("{error:#}")), false),
+                        Err(error) => self.settle_step(None, Some(&format!("{error:#}")), false, None),
                     }
                     continue;
                 }
@@ -679,7 +679,7 @@ impl Actor {
             // `{:#}` keeps the reason ("starting `npx …`: EACCES"), not just "agent process exited".
             self.failure_notice(e, &format!("Couldn't start the agent: {e:#}"), "start_failed");
         }
-        self.settle_step(None, Some(&format!("{e:#}")), false);
+        self.settle_step(None, Some(&format!("{e:#}")), false, None);
         let cant_hold = self.cfg.is_thread()
             && self.hub.ceilings.held(&self.cfg.id).is_from_message()
             && crate::agent::fallback::reason::of(e) == Some(crate::agent::fallback::Reason::ModeMissing);

@@ -1257,9 +1257,13 @@ test("a bot can drop the agent's MCP servers and restore them", async () => {
     await expect(toggle).toHaveAttribute('aria-checked', 'true')
     await toggle.click()
     await expect.poll(async () => (await botState(page, id)).harnessMcp).toBe(false)
+    await expect(toggle).toContainText('Claude Code skips account connectors')
     await shoot(toggle, 'test-results/agent-mcp.png')
+    await api(page, 'updateBot', { id, backend: 'codex' })
+    await expect(toggle).toContainText('Codex disables entire plugins')
     await toggle.click()
     await expect.poll(async () => (await botState(page, id)).harnessMcp).toBe(true)
+    await expect(toggle).not.toContainText('Codex disables entire plugins')
   } finally {
     await cleanUp(page, id)
     await browser.close()

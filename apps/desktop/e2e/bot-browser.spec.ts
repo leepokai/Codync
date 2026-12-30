@@ -27,6 +27,15 @@ test('the Browser page lists the connected computer before any browser opens', a
     await expect.poll(() => header.boundingBox()).toEqual(bounds)
     const manager = page.locator('.browser-manager')
     await expect(manager.getByText('No open browsers')).toBeVisible()
+    const { setup } = (await api<{ browser: BrowserState }>(page, 'hello', {})).browser
+    const status = manager.getByRole('status').first()
+    if (setup.state === 'failed') {
+      await expect(status).toContainText("The browser couldn't be downloaded.")
+      await manager.getByRole('button', { name: 'Try again' }).click()
+      await expect(status).toContainText("The browser couldn't be downloaded.")
+    } else {
+      await expect(status).toHaveText(setup.state === 'ready' ? 'Ready' : 'Not installed')
+    }
     await expect(manager.locator('.browser-view')).toHaveCount(0)
     await page.mouse.move(1, 1)
     await page.screenshot({ path: '../../host/target/header-browser.png' })
@@ -64,6 +73,18 @@ test('the Browser switch turns on, says why the download failed and offers to tr
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-checked', 'true')
     await expect(card.getByRole('alert')).toContainText("The browser couldn't be downloaded.")
+    for (const [label, initial] of [['Sign-in reminders', true], ['Keep idle tabs for 30 minutes', false]] as const) {
+      const setting = card.getByRole('switch', { name: label })
+      const title = card.getByText(label, { exact: true })
+      await expect(title).toBeVisible()
+      await expect.poll(async () => (await title.boundingBox())?.width ?? 0).toBeGreaterThan(100)
+      await expect(setting).toHaveAttribute('aria-checked', String(initial))
+      await setting.click()
+      await expect(setting).toHaveAttribute('aria-checked', String(!initial))
+      await setting.click()
+      await expect(setting).toHaveAttribute('aria-checked', String(initial))
+    }
+    await page.screenshot({ path: '../../host/target/browser-preferences.png' })
     await card.getByRole('button', { name: 'Try again' }).click()
     await expect(card.getByRole('alert')).toBeVisible()
 

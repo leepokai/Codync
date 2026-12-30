@@ -10,6 +10,13 @@ Use the Codync editor for changes. The apps cannot yet approve outside edits. If
 new runs stop, including schedules and webhooks. Save any outside edits separately and restore the original file
 from your backup. Back up the Codync data folder and any linked files together.
 
+## Existing Claude workflows
+
+The local host can open an existing `.claude/workflows/*.js` file after you review its contents.
+The apps don’t yet offer that review. Codync leaves these files in the project. Edit them there.
+Removing an approved workflow from Codync leaves the original file in place. Each computer keeps its own
+triggers and history. Changes to the script require another review before the next run.
+
 ## Move a workflow into a project
 
 In **Workflows**, look below the workflow name for **This computer** or the project name.
@@ -29,6 +36,8 @@ keeps the order you supplied.
 
 If an agent fails, its step shows the error and the script receives `null`. Use `required: true` to stop on failure.
 Steps drawn on the canvas already use this setting. Declining an approval still stops the run.
+
+Opening a workflow lets Codync inspect its script without starting a run or changing the file. Only a run can tell you which branches it takes and how many times a loop repeats.
 
 In the script editor, name the bot for each agent step. A script without a named bot needs a starter approved on this computer through the local API before it can run.
 

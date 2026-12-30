@@ -1230,6 +1230,43 @@ return budget.total === null && budget.remaining() === Infinity ? String(budget.
 }
 
 #[tokio::test]
+async fn previewing_script_branches_does_not_save_or_run_them() {
+    let host = common::host::Host::start().await;
+    let script = r#"export const meta = { name: "Review" }
+const step = async (label) => { await agent("Check", {label:label}) }
+await step("Plan")
+if (args.input) {
+    await approval("Ship " + args.input)
+    await step("Ship")
+} else {
+    await step("Keep")
+}
+return "done""#;
+    let created = host.call("createWorkflow", json!({"title":"Review","script":script})).await;
+    let id = &created["workflow"]["id"];
+    let detail = host.call("workflow", json!({"id":id})).await;
+    let workflow = &detail["workflow"];
+    assert_eq!(workflow["script"], script);
+    assert_eq!(workflow["revision"], 1);
+    assert_eq!(workflow["graph"]["nodes"].as_array().unwrap().len(), 1);
+    let preview = &workflow["preview"];
+    let nodes = preview["nodes"].as_array().expect("preview nodes");
+    assert_eq!(nodes.len(), 7);
+    assert_eq!(nodes[1]["fields"]["label"], "Plan");
+    assert_eq!(nodes[3]["fields"]["sourceLine"], 5);
+    assert_eq!(nodes[3]["fields"]["label"], "Ship …");
+    let edges = preview["edges"].as_array().unwrap();
+    for (side, index) in [("yes", 3), ("no", 5)] {
+        assert!(
+            edges.iter().any(|e| e["from"] == nodes[2]["id"] && e["branch"] == side && e["to"] == nodes[index]["id"]),
+            "{edges:?}"
+        );
+    }
+    assert_eq!(edges.iter().filter(|e| e["to"] == nodes[6]["id"]).count(), 2);
+    assert_eq!(host.call("workflowRuns", json!({"id":id,"limit":1})).await["runs"], json!([]));
+}
+
+#[tokio::test]
 async fn a_changed_agent_definition_needs_fresh_approval_before_a_prompt() {
     if common::python_missing() {
         return;
@@ -1260,4 +1297,40 @@ async fn a_changed_agent_definition_needs_fresh_approval_before_a_prompt() {
     let log = host.log(starter, "profile.jsonl");
     let prompt = log.iter().find(|e| e["method"] == "session/prompt").unwrap().to_string();
     assert!(prompt.contains("Check for missing chapters.") && prompt.contains("Read the docs"), "{prompt}");
+}
+
+#[tokio::test]
+async fn approving_a_project_file_runs_in_place_and_removing_it_leaves_the_checkout_alone() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    let starter = host.fixture_bot("Project", "instructions_agent.py", "standard").await;
+    let repo = std::env::temp_dir().join(format!("codync-source-{}", uuid::Uuid::new_v4()));
+    let dir = repo.join(".claude/workflows");
+    std::fs::create_dir_all(&dir).unwrap();
+    let root = dunce::canonicalize(&repo).unwrap();
+    let path = dir.join("sample.js");
+    let original = "export const meta = {name:'Sample'}\nreturn args.value";
+    std::fs::write(&path, original).unwrap();
+    host.call("updateBot", json!({"id":starter,"projects":[root]})).await;
+    let list = host.call("workflowProjectFiles", json!({})).await;
+    assert_eq!(list["files"][0]["file"], "sample.js", "{list}");
+    let mut file = json!({"root":root,"file":"sample.js"});
+    let preview = host.call("previewProjectWorkflow", file.clone()).await;
+    file["digest"] = preview["digest"].clone();
+    let made = host.call("approveProjectWorkflow", file).await;
+    let id = &made["id"];
+    host.restart(|_| {}).await;
+    let info = host.call("workflow", json!({"id":id})).await;
+    assert_eq!(info["workflow"]["location"]["readOnly"], true, "{info}");
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"first","args":{"value":"expected"}})).await;
+    let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["output"], "expected", "{done}");
+    let changed = original.replace("args.value", "'updated'");
+    std::fs::write(&path, &changed).unwrap();
+    host.refused("startWorkflowRun", json!({"id":id,"requestId":"second"})).await;
+    host.call("deleteWorkflow", json!({"id":id})).await;
+    assert_eq!(std::fs::read_to_string(path).unwrap(), changed);
+    std::fs::remove_dir_all(repo).unwrap();
 }

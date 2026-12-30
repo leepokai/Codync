@@ -116,6 +116,21 @@ jobs:
         if: (!inputs.only || inputs.only == 'pi') && (!inputs.scenario || contains(format(',{0},', inputs.scenario), ',npm-build,'))
         working-directory: host
         run: cargo test -p codync-agent --lib -- --ignored --nocapture real_registry_builds_start_from_their_install
+      - name: Inspect Kimi event types on the scripted model
+        if: inputs.only == 'kimi' && inputs.scenario == 'compact-command'
+        run: |
+          mkdir "$RUNNER_TEMP/probe"
+          command -v kimi > "$RUNNER_TEMP/probe/real"
+          kimi --version
+          cat > "$RUNNER_TEMP/probe/kimi" <<'SCRIPT'
+          #!/usr/bin/env bash
+          set -o pipefail
+          real=$(cat "$(dirname "$0")/real")
+          if [[ "$1" != acp ]]; then exec "$real" "$@"; fi
+          "$real" "$@" | tee >(jq --unbuffered -c 'if .result.agentInfo then .result.agentInfo else .params.update | select(.sessionUpdate == "agent_message_chunk" or .sessionUpdate == "compaction_update") | {type:.sessionUpdate, keys:keys, tagged:(.messageId!=null), event:(.content.text // "" | if startswith("Compacting") then "start" elif startswith("Compaction completed") then "done" else "other" end)} end' >> "$(dirname "$0")/events")
+          SCRIPT
+          chmod +x "$RUNNER_TEMP/probe/kimi"
+          echo "$RUNNER_TEMP/probe" >> "$GITHUB_PATH"
       - name: The scenarios on each new adapter
         working-directory: tools/agent-upstream
         # The inputs reach the shell as variables, never spliced into the script.
@@ -124,6 +139,10 @@ jobs:
           SCENARIO: ${{ inputs.scenario }}
           ALL: ${{ github.event_name != 'schedule' && '--all' || '' }}
         run: node check.mjs "$GITHUB_WORKSPACE/host/target/debug/codync-host" ${ALL:+"$ALL"} ${ONLY:+--only "$ONLY"} ${SCENARIO:+--scenario "$SCENARIO"}
+
+      - name: Read event types
+        if: always() && inputs.only == 'kimi' && inputs.scenario == 'compact-command'
+        run: sort "$RUNNER_TEMP/probe/events" | uniq -c | head -40
 
   # #762 on Windows: the registry's npm and Python builds installed as a host does and started from their install, an
   # npm launcher's `.cmd` and a uv tool's `.exe` through cmd.exe (registry/real.rs). Only the builds, no agent CLI.

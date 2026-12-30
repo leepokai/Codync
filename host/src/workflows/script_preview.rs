@@ -382,7 +382,7 @@ return "done""#;
         assert_eq!(rows[5]["depth"], 1);
     }
     #[test]
-    fn preview_marks_dynamic_calls_and_loops_and_rejects_recursion() {
+    fn preview_marks_dynamic_calls_loops_and_recursion_without_expanding_forever() {
         let (_, rows) = presentation(
             r#"export const meta = {name:"Check"}
 const step=async (fn) => {await fn()}
@@ -392,15 +392,17 @@ return "done""#,
         );
         assert_eq!(rows.iter().filter(|r| r["kind"] == "runtime").count(), 2, "{rows:?}");
         assert_eq!(presentation("broken").1, Vec::<serde_json::Value>::new());
-        assert_eq!(
-            presentation(
-                r#"export const meta={name:"Recur"}
+        // Project workflows use recursive helpers. Preview the call once without evaluating it.
+        let (_, rows) = presentation(
+            r#"export const meta={name:"Recur"}
 const recurse=async()=>await recurse()
-await recurse()"#
-            )
-            .1,
-            Vec::<serde_json::Value>::new()
+await recurse()
+await approval("Continue")"#,
         );
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["kind"], "runtime");
+        assert_eq!(rows[0]["line"], 3);
+        assert_eq!(rows[1]["kind"], "approval");
     }
 }
 

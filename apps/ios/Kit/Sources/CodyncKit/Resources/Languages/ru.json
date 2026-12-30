@@ -1,4 +1,8 @@
 {
+  "Determined at runtime": "Определяется при запуске",
+  "Return": "Возврат",
+  "Phase": "Этап",
+  "On error": "При ошибке",
   "Claude Code skips account connectors. Built-in tools may remain.": "Claude Code пропускает подключения аккаунта. Встроенные инструменты могут остаться.",
   "Codex disables entire plugins, including their other features.": "Codex отключает плагины со всеми их функциями.",
   "Copilot plugins can still load MCP servers.": "Плагины Copilot по-прежнему могут загружать серверы MCP.",

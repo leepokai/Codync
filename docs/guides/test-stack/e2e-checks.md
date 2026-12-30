@@ -15,7 +15,7 @@ built, tested and walked only in the `codync-untrusted` Lima VM (the Linux app's
 `tools/untrusted-vm.py desktop-e2e`), and a walk that needs the iPhone simulator or the macOS app waits for that
 approval ([running outside code](../security-check/outside-code.md#running-outside-code)).
 
-A change made on Linux or Windows can't build the iPhone app there: its iPhone side is first checked by the release pull request's `ios-e2e.yml`, so a Mac walk is worth asking for when it changes iOS-only code.
+A change made on Linux or Windows can't build the iPhone app there: [a Mac walks that part before the merge](who-tests-what.md#a-mac-walks-what-only-it-builds), and the merge gate asks for it.
 
 Which tool runs what in an `after-code-change` e2e: [by tool](#e2e-checks-by-tool).
 

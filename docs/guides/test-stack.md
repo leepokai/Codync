@@ -9,7 +9,7 @@ Playwright drives the desktop app, Maestro the iPhone and Android apps, and Comp
 
 After every change, walk the changed flow on the real apps with the new build (the old one stopped first), and report any check that could not run and why.
 
-- **Minimal e2e** (the default): this computer's own app, on a Mac the iPhone's too, and Android in the cloud, with only the specs and Maestro tags of the change's [tier](after-code-change/tiers-and-tests.md#tiers). [Who tests what](test-stack/who-tests-what.md) has every app at every stage.
+- **Minimal e2e** (the default): this computer's own app, on a Mac the iPhone's too, with only the specs and Maestro tags of the change's [tier](after-code-change/tiers-and-tests.md#tiers); Android's picked tests and the host's Rust tests in the cloud. [Who tests what](test-stack/who-tests-what.md) has every app at every stage.
 - **Full e2e** (platform code, packaging, the desktop main process; or when asked): [what it adds](test-stack/e2e-checks.md).
 
 ### Headless by default

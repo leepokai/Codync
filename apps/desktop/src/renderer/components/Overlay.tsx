@@ -221,7 +221,7 @@ export function ModalHeader({ title, subtitle, icon, trailing, onClose, closeTit
     <div className="modal-header">
       {typeof icon === 'string' ? (
         <span className="modal-header-icon" aria-hidden>
-          <Icon name={icon} size={15} />
+          <Icon name={icon} size={15} scaled={false} />
         </span>
       ) : icon}
       <VStack gap={2} className="modal-title">

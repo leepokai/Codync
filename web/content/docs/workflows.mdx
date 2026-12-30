@@ -10,6 +10,13 @@ Use the Codync editor for changes. The apps cannot yet approve outside edits. If
 new runs stop, including schedules and webhooks. Save any outside edits separately and restore the original file
 from your backup. Back up the Codync data folder and any linked files together.
 
+## Call another workflow
+
+Use `await workflow("review", { change: "Check these edits" })` to call one approved workflow from another.
+Codync looks in the project first, then on this computer. Give each workflow a distinct name.
+The called workflow shares the caller’s run and token limit. It can’t call a third workflow.
+Changing a project branch or a called script requires a new review before the next run.
+
 ## Existing Claude workflows
 
 The local host can open an existing `.claude/workflows/*.js` file after you review its contents.

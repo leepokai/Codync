@@ -1334,3 +1334,39 @@ async fn approving_a_project_file_runs_in_place_and_removing_it_leaves_the_check
     assert_eq!(std::fs::read_to_string(path).unwrap(), changed);
     std::fs::remove_dir_all(repo).unwrap();
 }
+
+#[tokio::test]
+async fn a_nested_call_uses_approved_bytes_and_a_private_argument_scope() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let starter = host.fixture_bot("Nested", "instructions_agent.py", "standard").await;
+    let child = "export const meta = {name:'Child'}\nreturn args.value + 1";
+    let made = host.call("createWorkflow", json!({"title":"Child","script":child})).await;
+    let child_id = &made["workflow"]["id"];
+    let parent = "export const meta = {name:'Parent'}\nconst value=await workflow('Child',{value:args.start});return value+args.start";
+    let outer = host.call("createWorkflow", json!({"title":"Parent","script":parent})).await;
+    let id = &outer["workflow"]["id"];
+    let binding = json!({"id":id,"starter":starter,"baseRevision":outer["workflow"]["revision"]});
+    host.call("setWorkflowStarter", binding.clone()).await;
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"one","args":{"start":4}})).await;
+    let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["output"], "9", "{done}");
+    let file = host.home.join("workflows").join(format!("{}.js", child_id.as_str().unwrap()));
+    let old = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, old.replace("value + 1", "value + 2")).unwrap();
+    host.refused("startWorkflowRun", json!({"id":id,"requestId":"two"})).await;
+    let preview = host.call("previewWorkflowFile", json!({"id":child_id})).await;
+    host.call(
+        "approveWorkflowFile",
+        json!({"id":child_id,"baseRevision":preview["revision"],"digest":preview["digest"]}),
+    )
+    .await;
+    let reason = host.refused("startWorkflowRun", json!({"id":id,"requestId":"three"})).await;
+    assert!(reason.contains("nested"), "{reason}");
+    host.call("setWorkflowStarter", binding).await;
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"four","args":{"start":4}})).await;
+    let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["output"], "10", "{done}");
+}

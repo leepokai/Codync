@@ -99,10 +99,15 @@ fn replay_child(hub: &Hub, run_id: &str) -> Result<ReplayBody> {
         return Ok(ReplayBody::Idle);
     }
     let history = script_journal::history(&hub.store, run_id)?;
-    let script = rewrite(&row.script)?;
+    let children = super::worker::children(&hub.store, run_id)?;
+    let script = if children.is_empty() {
+        rewrite(&row.script)?
+    } else {
+        super::composition::wrap(super::script::format::parts(&row.script)?.1, &children)?
+    };
     let interpreted = script_live::advance(hub, run_id, script, row.payload, history).and_then(|host| {
         if host.fresh.iter().any(|f| f.kind == "agent") {
-            let declared = super::script::requests(&row.script)?;
+            let declared = super::composition::requests(&row.script, &children)?;
             if host.fresh.iter().any(|f| f.kind == "agent" && !super::worker::declared(&declared, f)) {
                 bail!("Choose a bot for this step");
             }

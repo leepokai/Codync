@@ -43,7 +43,7 @@ Install that rather than switch the protection off for the whole computer (`kern
 What to know of the profile:
 
 - **It goes by the path**, so whatever can write a checkout's `node_modules/electron` gets the same leave.
-- **A checkout outside your home folder gets none**, and the plan doesn't say so: `tools/desktop-here.mjs` only looks whether the file is installed.
+- **A checkout outside your home folder gets none**: the plan says so, and the way out is to work from one inside it.
 - **Tried on GitHub's Ubuntu 24.04** ([run](https://github.com/leepokai/Codync/actions/runs/52769545922), 2026-12-30): a checkout's Electron opened a test window with the profile and quit without it, and `unshare` was still refused user namespaces. Not yet on a Linux computer someone works on.
 - **CI's Linux job installs the same file** before it starts the app (`desktop-e2e-platform.yml`), so a profile that stops working fails a pull request's final run.
 

@@ -1,6 +1,6 @@
 // Android doesn't run on this computer, whichever it is: cloud CI builds and tests it (docs/guides/test-stack/in-the-cloud.md).
-// An emulator holds 3 to 7 GB of a computer that several worktrees share and Gradle's Java about 2 more, a cloud
-// computer has no KVM to run one on, and a Linux runner is there within seconds. What starts either asks here:
+// An emulator holds 3 to 7 GB of a computer that several worktrees share and Gradle's Java about 2 more, a cloud VM
+// usually has no KVM to run one on, and a Linux runner is there within seconds. What starts either asks here:
 // android-emulator.mjs, the screens' pictures (ui-screenshots/android.mjs), Claude Code's hook (hooks/bash-guard.mjs),
 // and apps/android/settings.gradle.kts, which can't import this and says the same.
 

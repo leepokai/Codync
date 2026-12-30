@@ -12,7 +12,7 @@ flowchart TD
     subgraph inner [Inner loop: review, any number of rounds]
         reviewers["Greptile reads the head, Claude and Codex the opening one;<br/>CI runs the fast jobs and the host tests of what changed"] --> wait["Wait until every check and reviewer<br/>has reported on this head"]
         wait --> open_findings{"Real finding or<br/>red check open?"}
-        open_findings -- yes --> fix["Fix all of them, host tests of what changed,<br/>push once"]
+        open_findings -- yes --> fix["Fix all of them,<br/>push once"]
         fix --> reviewers
     end
     open_findings -- "no: gate says final_due" --> walk["E2e on what the review fixes touched, if they changed code<br/>(Android's in the cloud), docs"]
@@ -40,7 +40,7 @@ flowchart TD
 
 - **Pushes cancelled whole CI runs.** Pull request #1352 took 54 minutes from open to merge. A fix was pushed 21 minutes into the runs, then a docs commit a minute later, and each push cancelled the runs in progress (every workflow's `concurrency`): three runs of about 21 minutes thrown away.
 - **The slow jobs set every round's pace.** On #1352: `Android e2e` about 31 minutes, `agent-upstream` about 29, the host's test suite about 24 on each OS, `Desktop e2e` about 18; everything else under 7 (`Prove`) or 3 ([today's times](#which-jobs-run-when)). Run on every push, they made each round of review fixes cost half an hour of waiting.
-- **The final gate rarely fails.** Before its pull request, a change is walked end to end, on this computer and, for Android, [in the cloud](test-stack/in-the-cloud.md#in-a-change) ([after-code-change](after-code-change.md), step 1), so the slow jobs at the end seldom find something new. When they do, one more pass of the outer loop costs about as much as one round used to.
+- **The final gate rarely fails.** Before its pull request, a change is walked end to end, on this computer and, for Android and the host's Rust, [in the cloud](test-stack/in-the-cloud.md#in-a-change) ([after-code-change](after-code-change.md), step 1), so the slow jobs at the end seldom find something new. When they do, one more pass of the outer loop costs about as much as one round used to.
 - **Releases still run everything.** A release pull request into `main`, every push to `dev` and to a `release/*` branch, the nightly and manual runs keep every job on every run, as before: what the final gate defers on `dev`, the release checks again.
 
 ## The inner loop: review
@@ -49,7 +49,7 @@ Any number of rounds, no cap. Each round:
 
 1. **The reviewers read the head**: Greptile each one, Claude and Codex the one the pull request opened with ([the reviewers](after-code-change/reviewers.md#the-reviewers); [why Claude reads it once](#claude-reviews-once-when-the-pull-request-opens)), and CI runs the fast jobs and the host tests of what the change touched ([which jobs run when](#which-jobs-run-when)).
 2. **Wait until all of them are in** on this head: `python3 tools/pr-gate.py <n> --watch --approve-ci <sha>` settles only then. One call waits 4 minutes at most, shorter than a step's prompt cache lives, and is run again as its line says ([waiting for CI](clean-code/waiting.md#waiting-for-ci)); a build or test run here is waited for the same way, with `tools/run-long.py`.
-3. **Fix every real finding and red check together, then push once** ([one push a round](#one-push-a-round)), each finding answered in its thread. Before the push, the [host tests of what changed](#host-tests-before-each-push) run here when `host/` changed.
+3. **Fix every real finding and red check together, then push once** ([one push a round](#one-push-a-round)), each finding answered in its thread. The push runs the host tests of what changed in CI; only [what macOS alone runs](#macos-own-rust-tests-before-a-push) is tested before it, on a Mac.
 
 It ends when no reviewer has an open real finding and every fast check is green: the gate then exits 6, `final_due`. It stops unmerged only on a finding that needs the user, a real one the writer can't fix, or rounds that change nothing on the same commit.
 
@@ -57,11 +57,17 @@ It ends when no reviewer has an open real finding and every fast check is green:
 
 Every push to a pull request cancels its CI runs still in progress and starts Greptile again, so a fix pushed before every check is in throws those runs away. The rule is a script, not only this sentence: the `pre-push` hook (`.githooks/pre-push`, `tools/push-guard.py`) refuses a push to a pull request's branch while a check or reviewer is still at work on its head (`pr-gate.py`'s `busy()`: CI pending or running, Greptile hasn't scored the head, Codex hasn't reported, a final run under way), naming what it waits on. A head whose checks failed and that the gate settled without Greptile, silent for over 30 minutes, takes its fix's push, and so does a pull request with a `base_problem` (a [part of a chain](after-code-change/splitting.md#a-chain-of-pull-requests)). A branch with no open pull request, a push to another repository and a push the gate can't be read for (no `gh`, offline) pass. A push that can't wait (a conflict with `dev`) goes with `CODYNC_PUSH_UNSETTLED='<why>' git push`, which prints the reason.
 
-### Host tests before each push
+### macOS' own Rust tests before a push
 
-Before every push that changes `host/`, the writer commits and runs the tests of what the branch changed here: `python3 tools/host-tests.py`, which picks them from the diff as CI does on the push itself ([what it picks](test-stack/host-tests.md#what-runs-and-when)). A pass on a committed `host/` is recorded in the git folder by its `host/` tree, unless `HEAD` moved or a file under `host/` changed while the tests ran: then it isn't sure what they tested, so nothing is recorded and the script says what changed and how to run them again. Leave the worktree alone until they are done. The `pre-push` hook refuses a push whose `host/` tree has no passing record. A push that can't run them (a host that doesn't build on this computer) goes with `CODYNC_PUSH_UNTESTED='<why>' git push`, which prints the reason; CI runs them on the push.
+No pull request into `dev` gets a macOS machine in CI, so nothing tests the Rust that only macOS runs, but a Mac. There the `pre-push` hook (`tools/push-guard.py`) refuses a push while the branch changes such code and its tests haven't passed on that Mac. It names the files and the command, run with everything committed: `python3 tools/run-long.py --limit 3000 -- 'python3 tools/host-tests.py'`.
 
-**Decision (2026-12-22, the maintainer): a push whose host tests have waited more than 30 minutes for their turn goes without them**, with the same `CODYNC_PUSH_UNTESTED`, its reason naming the wait. A script keeps the 30 minutes: `run-long.py --queue-limit 1800` ends with `RUN no_turn` when the turn hasn't come by then. Sessions that share a computer [take turns](working-together.md#heavy-work-takes-turns), and with ten of them queued a turn took longer to come than the 60 minutes a review step has: #1453 and #1471 each lost two whole steps waiting. A broken host test then shows in the push's CI. With a shorter queue the tests run here first, as always.
+- **What counts** is a function, test module or other top-level item that names macOS (`target_os = "macos"`, or code neither Linux nor Windows builds), a file named or marked for it, and a manifest's table for it. `tools/host-tests.py` finds it in the diff (`macos()`), and runs the tests of the crates and modules it is in.
+- **What it doesn't see**, so run those tests by hand on a Mac: a module that only its parent marks (`#[cfg(target_os = "macos")] mod keys;`), unless the file's path says `macos` or the file has its own `#![cfg(target_os = "macos")]`; and the sandbox's Seatbelt profiles (`host/crates/sandbox/vendor/codex/*.sbpl`, whose `UPSTREAM.md` names the tests).
+- **On Linux and Windows the hook asks for nothing.** The tests of such code changed there first run on macOS on the release pull request into `main`, so ask for a run on a Mac.
+- **A pass counts until that code changes again**, so neither another commit nor `dev` merged in asks for a new one. It is recorded in the git folder, unless `HEAD` moved or a file under `host/` changed while the tests ran: then it isn't sure what they tested, and the script says what changed and how to run them again. Leave the worktree alone until they are done.
+- **A push that can't run them** (a host that doesn't build on this Mac) goes with `CODYNC_PUSH_UNTESTED='<why>' git push`, which prints the reason.
+
+**Decision (2026-12-30, the maintainer): no other Rust test runs on a computer before a push.** CI runs them on the push itself, whatever computer it comes from ([what runs, and when](test-stack/host-tests.md#what-runs-and-when)). It replaces the rule that every push which changed `host/` waited for its tests here, and its exception for a turn that took over 30 minutes to come (2026-12-22). In the 41 hours measured before it, Rust was 48% of the work that waited for its turn on this Mac, and of the 93 runs before a push that finished, 2 found a failing test. Code only macOS runs is rare: 13 of the 227 host changes merged in ten days touch any.
 
 ## The outer loop: final gate
 
@@ -123,7 +129,7 @@ Each step is decided by a script or a CI job reading the head's state, never by 
 | Step | Decided by |
 |---|---|
 | A push waits until every check and reviewer is in | `tools/push-guard.py` (the `pre-push` hook), from `pr-gate.py`'s `busy()` on the pull request's head |
-| A push that changes `host/` ran its host tests | `tools/host-tests.py` (records a pass by the `host/` tree), checked by `tools/push-guard.py`; `CODYNC_PUSH_UNTESTED` lets one through that can't run them or waited over 30 minutes to |
+| A Mac's push that changes Rust only macOS runs had that code's tests pass there | `tools/host-tests.py` (finds the code in the diff, records the commit that passed), checked by `tools/push-guard.py`; `CODYNC_PUSH_UNTESTED` lets one through that can't run them |
 | The inner loop is done | `tools/pr-gate.py` (`decide()`, exit 6 `final_due`): every fast check passed on the head, Greptile scored that head at its `min_score` or higher (or is [out of credits](clean-code/pull-requests.md#when-greptile-is-out-of-credits) where the gate allows that), Codex reported, it opens into `dev` and did when its checks started (`base_problem`), every reviewer's finding answered and its thread resolved, `Prove` passed on a `fix:` pull request, no conflict, a valid title |
 | Which host tests a push runs, and on how many machines | `tools/host-tests.py --since`, in `host.yml`'s `pick` job: none, one, or four when the change reaches the whole suite |
 | The label `ready-to-merge` goes on | `tools/pr-gate.py --final`, only on that `final_due` verdict. The after-code-change workflow passes `--final` once its loop has walked again and written the docs; the Codex skill runs it on exit 6 |

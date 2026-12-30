@@ -1,4 +1,7 @@
 {
+  "Sign-in reminders": "登入提醒",
+  "Keep idle tabs for 30 minutes": "保留閒置分頁 30 分鐘",
+  "Applies to all bots on this computer. When off, idle tabs close after 10 minutes.": "適用於這台電腦上的所有 Bot。關閉後，閒置分頁會在 10 分鐘後關閉。",
   "Share address": "分享網址",
   "Only this address is shared. Links can grant access. Localhost opens on the chosen computer.": "只分享這個網址。連結可能授予存取權。localhost 會在所選電腦上開啟。",
   "Opened in a new tab": "已在新分頁開啟",
@@ -1508,6 +1511,9 @@
   "This run was deleted": "這次執行已刪除",
   "This step can't run on its own": "這個步驟不能單獨執行",
   "This step was deleted": "這個步驟已刪除",
+  "Invalid workflow token budget": "工作流程的 Token 上限無效",
+  "Only script runs accept a token budget": "只有執行腳本時才能設定 Token 上限",
+  "Workflow token budget exhausted": "工作流程已達 Token 上限",
   "Start a new run to retry an optional step": "要重試選填步驟，請重新執行整個工作流程",
   "This step is still running": "這個步驟還在執行",
   "This script is too long": "這段腳本太長",

@@ -1,4 +1,7 @@
 {
+  "Sign-in reminders": "Rappels de connexion",
+  "Keep idle tabs for 30 minutes": "Garder les onglets inactifs 30 minutes",
+  "Applies to all bots on this computer. When off, idle tabs close after 10 minutes.": "Ce réglage concerne tous les bots de cet ordinateur. Sinon, les onglets inactifs se ferment après 10 minutes.",
   "Share address": "Partager l’adresse",
   "Only this address is shared. Links can grant access. Localhost opens on the chosen computer.": "Seule cette adresse est partagée. Un lien peut accorder un accès. Localhost s’ouvre sur l’ordinateur choisi.",
   "Opened in a new tab": "Ouvert dans un nouvel onglet",
@@ -1508,6 +1511,9 @@
   "This run was deleted": "Cette exécution a été supprimée",
   "This step can't run on its own": "Cette étape ne peut pas s’exécuter seule",
   "This step was deleted": "Cette étape a été supprimée",
+  "Invalid workflow token budget": "Limite de jetons du flux de travail non valide",
+  "Only script runs accept a token budget": "Seuls les scripts acceptent une limite de jetons",
+  "Workflow token budget exhausted": "Limite de jetons du flux de travail atteinte",
   "Start a new run to retry an optional step": "Lancez une nouvelle exécution pour réessayer une étape facultative",
   "This step is still running": "Cette étape est encore en cours",
   "This script is too long": "Ce script est trop long",

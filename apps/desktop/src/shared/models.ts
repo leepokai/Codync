@@ -1176,6 +1176,7 @@ export interface ScreenDisplay {
 /** The browser bots of a computer get (`hello.browser`, then the `browser` event): whether it can have one there, and how
  * its download goes, once for all of them. */
 export interface BrowserState {
+  preferences?: { idleMinutes: 10 | 30; mutedBots: string[] }
   shareAddress?: boolean
   supported: boolean
   /** `text`: why it failed, in the computer's words (English, a phrase of the catalogs). */

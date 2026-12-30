@@ -325,10 +325,18 @@ impl Workflows {
         Ok(json!({}))
     }
 
-    pub fn finish(&self, hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str>, stopped: bool) -> bool {
+    pub fn finish(
+        &self,
+        hub: &Hub,
+        step_id: &str,
+        output: Option<&str>,
+        error: Option<&str>,
+        stopped: bool,
+        usage: Option<super::Usage<'_>>,
+    ) -> bool {
         let settled = {
             let _gate = self.gate.locked();
-            agent::settle(hub, step_id, output, error, stopped)
+            agent::settle(hub, step_id, output, error, stopped, usage)
         };
         match settled {
             Ok(settled) => {
@@ -538,7 +546,7 @@ fn resume_open(hub: &Hub, run_id: Option<&str>, started: &[(String, String)]) ->
         let slot = agent::session_slot(&step);
         let key = crate::store::run_session_key(&bot, &slot);
         if began.is_some() && hub.store.kv_get(&key).is_none() {
-            if let Ok(settled) = agent::settle(hub, &step, None, Some("interrupted"), false)
+            if let Ok(settled) = agent::settle(hub, &step, None, Some("interrupted"), false, None)
                 && let Some(run_id) = settled.replay
             {
                 replay.push(run_id);
@@ -643,10 +651,7 @@ pub fn start_run(hub: &Hub, id: &str, request: &str, from: Option<&str>, input: 
 }
 
 pub fn start_request(hub: &Hub, id: &str, request: &str, from: Option<&str>, params: &Value) -> Result<Value> {
-    let input = match params.get("args") {
-        Some(value) => run::Input::Args(value),
-        None => run::Input::Text(params["input"].as_str().unwrap_or("")),
-    };
+    let input = run::Input::Request(params);
     start_with(hub, id, request, from, input)
 }
 

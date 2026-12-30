@@ -1,4 +1,7 @@
 {
+  "Sign-in reminders": "Anmeldeerinnerungen",
+  "Keep idle tabs for 30 minutes": "Inaktive Tabs 30 Minuten offen lassen",
+  "Applies to all bots on this computer. When off, idle tabs close after 10 minutes.": "Gilt für alle Bots auf diesem Computer. Sonst schließen sich inaktive Tabs nach 10 Minuten.",
   "Share address": "Adresse teilen",
   "Only this address is shared. Links can grant access. Localhost opens on the chosen computer.": "Nur diese Adresse wird geteilt. Links können Zugriff gewähren. Localhost öffnet sich auf dem gewählten Computer.",
   "Opened in a new tab": "In neuem Tab geöffnet",
@@ -1508,6 +1511,9 @@
   "This run was deleted": "Diese Ausführung wurde gelöscht",
   "This step can't run on its own": "Dieser Schritt kann nicht einzeln ausgeführt werden",
   "This step was deleted": "Dieser Schritt wurde gelöscht",
+  "Invalid workflow token budget": "Ungültiges Tokenlimit für den Workflow",
+  "Only script runs accept a token budget": "Nur Skripte unterstützen ein Tokenlimit",
+  "Workflow token budget exhausted": "Tokenlimit des Workflows erreicht",
   "Start a new run to retry an optional step": "Starte einen neuen Durchlauf, um einen optionalen Schritt zu wiederholen",
   "This step is still running": "Dieser Schritt läuft noch",
   "This script is too long": "Dieses Skript ist zu lang",

@@ -1,4 +1,7 @@
 {
+  "Sign-in reminders": "ログインのリマインダー",
+  "Keep idle tabs for 30 minutes": "未使用のタブを30分間保持",
+  "Applies to all bots on this computer. When off, idle tabs close after 10 minutes.": "このコンピュータのすべてのボットに適用されます。オフにすると未使用のタブは10分後に閉じます。",
   "Share address": "アドレスを共有",
   "Only this address is shared. Links can grant access. Localhost opens on the chosen computer.": "このアドレスだけを共有します。リンクからアクセス権が付与される場合があります。localhost は選択したコンピュータで開きます。",
   "Opened in a new tab": "新しいタブで開きました",
@@ -1508,6 +1511,9 @@
   "This run was deleted": "この実行は削除されました",
   "This step can't run on its own": "このステップは単独では実行できません",
   "This step was deleted": "このステップは削除されました",
+  "Invalid workflow token budget": "ワークフローのトークン上限が無効です",
+  "Only script runs accept a token budget": "トークン上限はスクリプトの実行時にのみ設定できます",
+  "Workflow token budget exhausted": "ワークフローのトークン上限に達しました",
   "Start a new run to retry an optional step": "任意のステップを再試行するには、ワークフローを最初から実行してください",
   "This step is still running": "このステップはまだ実行中です",
   "This script is too long": "このスクリプトは長すぎます",

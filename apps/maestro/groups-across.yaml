@@ -109,6 +109,17 @@ tags:
     visible: "Waits for laptop"
     timeout: 20000
 - takeScreenshot: groups-across-away-reopened
+
+# A new group's form says so too.
+- runFlow: subflows/bot-list.yaml
+- tapOn: "New"
+- tapOn: "New group chat"
+- extendedWaitUntil:
+    visible: "Asked once laptop is back"
+    timeout: 20000
+- takeScreenshot: groups-across-new-away
+- tapOn: "Close"
+- tapOn: "(?s)Team ${RUN}.*"
 - runScript:
     file: groups-across.js
     env:

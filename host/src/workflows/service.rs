@@ -353,7 +353,7 @@ impl Workflows {
         output: Option<&str>,
         error: Option<&str>,
         stopped: bool,
-        usage: Option<&Value>,
+        usage: Option<super::Usage<'_>>,
     ) -> bool {
         let settled = {
             let _gate = self.gate.locked();

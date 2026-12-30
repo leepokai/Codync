@@ -124,25 +124,26 @@ test('a used-up model that answers again, or is picked in the message box, is pa
       await expect(picker).toHaveCount(0)
     }
 
-    // The bot without a fallback uses the model up, so it rests for every bot on it.
-    const limit = async () => {
+    // The bot without a fallback uses the model up for the `round`th time, so it rests for every bot on it. Its chat keeps
+    // the notice of each round.
+    const limit = async (round: number) => {
       const error = useUp(alone, 'own')
       await open('No fallback e2e')
       await typeMessage(page, 'Hello')
-      await expect(chat.getByText(/^Will resend at/)).toBeVisible({ timeout: 30_000 })
+      await expect(chat.getByText(/^Will resend at/)).toHaveCount(round, { timeout: 30_000 })
       await open('Same model e2e')
       await saysItRests(true)
       return error
     }
 
-    rmSync(await limit())
+    rmSync(await limit(1))
     await open('No fallback e2e')
     await answersItself()
     await open('Same model e2e')
     await saysItRests(false)
     await answersItself()
 
-    await limit()
+    await limit(2)
     await open('Picks the model e2e')
     await page.locator('.composer-dock .thread-option[title="Model"]').click()
     // Its login's seat names a model that rests there by its id, as the provider writes it (the first test's may too).

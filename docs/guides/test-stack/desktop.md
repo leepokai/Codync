@@ -36,6 +36,8 @@ Every unpackaged sandbox app is a process named "Electron", so `find.spec.ts` pi
 
 A run's temporary files (Playwright's trace recordings of each test, about 10 GB over a full run) go in a folder of its own that its teardown deletes; what an interrupted run leaves, the daily [cleanup](../dev-app/cleaning-up.md) deletes.
 
+A spec that needs a folder outside the temporary ones, which a sandbox leaves writable, makes it in the user's cache folder (`newFolder` in `bot-sandbox.spec.ts`), never in the worktree: a Codync task's worktree lies in Codync's own data folder, and the host lets no bot add a folder there to its sandbox.
+
 | When you | Read |
 |---|---|
 | Write a spec that opens a panel, sets a pref or restarts the host, or the spelling dictionary's version is wrong | [What a spec leaves and finds](#what-a-spec-leaves-and-finds-in-the-sandbox) |

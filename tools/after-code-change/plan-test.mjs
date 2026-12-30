@@ -69,16 +69,16 @@ check(JSON.stringify(p.e2e.specs) === '["smoke.spec.ts","thread-pr.spec.ts"]', `
 p = run([{ path: 'apps/desktop/src/renderer/components/Controls.tsx', lines: 50 }])
 check(!p.e2e.wholeSuite && p.e2e.specs.join() === 'smoke.spec.ts', `a shared component in the standard tier leaves the whole suite to CI: ${p.e2e.specs}`)
 
-// Full: packaging, main process, platform, wire. Platforms widen only for the first three.
+// Full: packaging, main process, platform, wire.
 p = run(['apps/desktop/src/main/index.ts'])
-check(p.tier === 'full' && p.subagents === 4 && p.e2e.wholeSuite && p.e2e.platforms === 'all', `main process is full on every platform: ${p.tier} ${p.e2e.platforms}`)
+check(p.tier === 'full' && p.subagents === 4 && p.e2e.wholeSuite, `main process is full: ${p.tier}`)
 p = run(['host/src/compat.rs'])
-check(p.tier === 'full' && p.e2e.platforms === 'this', `the wire is full on this platform: ${p.tier} ${p.e2e.platforms}`)
+check(p.tier === 'full', `the wire is full: ${p.tier}`)
 p = run(['apps/speech-apple/Sources/SpeechListener.swift'], { flows: [...flows, { name: 'dictation-send.yaml', tags: ['dictation'] }] })
-check(p.tier === 'full' && p.e2e.platforms === 'this', `Apple's speech is full, on Apple's platforms alone: ${p.tier} ${p.e2e.platforms}`)
+check(p.tier === 'full', `Apple's speech is full: ${p.tier}`)
 check(p.e2e.maestro.includes('dictation') && !p.e2e.maestro.includes('remote-screen'), `it walks dictation on the phone: ${p.e2e.maestro}`)
 p = run(['docs/x.md'], { force: 'full' })
-check(p.tier === 'full' && p.e2e.platforms === 'all' && p.reasons.some((r) => r.includes('forced')), `a forced full tier wins, on every platform, and says so: ${p.reasons}`)
+check(p.tier === 'full' && p.reasons.some((r) => r.includes('forced')), `a forced full tier wins, and says so: ${p.reasons}`)
 p = run(['apps/desktop/src/main/index.ts'], { atLeast: 'standard' })
 check(p.tier === 'full', `atLeast never lowers the tier: ${p.tier}`)
 p = run(['docs/x.md'], { atLeast: 'standard' })
@@ -87,8 +87,6 @@ p = run(['tools/native-host.mjs'], { force: 'full' })
 check(p.e2e.walk && p.e2e.wholeSuite, `a forced tier walks even a change that reaches no app: ${p.e2e.walk}`)
 p = run(['relay/src/index.ts'], { atLeast: 'standard' })
 check(p.tier === 'standard' && p.e2e.walk, `a raised tier walks: ${p.e2e.walk}`)
-p = run(['host/src/api/events.rs'], { atLeast: 'full' })
-check(p.e2e.platforms === 'all', `asking for full gets every platform even when the diff already is full: ${p.e2e.platforms}`)
 p = run(['host/src/remote/crypto.rs'])
 check(p.tier === 'full', `the host's handshake, push and mailbox crypto is the wire: ${p.tier}`)
 p = run(['apps/android/core/src/main/kotlin/com/codync/android/core/EncryptedChannel.kt'])
@@ -158,7 +156,7 @@ try {
 const src = readFileSync(new URL('../../.claude/workflows/after-code-change.js', import.meta.url), 'utf8').replace('export const meta', 'const meta')
 const AsyncFunction = (async () => {}).constructor
 const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', src)
-// A computer walks its own app, a Mac the iPhone too; Android is the cloud's, the same pick whatever the computer.
+// A computer walks its own app, a Mac the iPhone too; Android and Rust are the cloud's, the same pick whatever the computer.
 const classes = ['ConnectorDetailTest', 'ChatLayoutTest']
 const on = (os, paths, extra = {}) => run(paths, { os, classes, ...extra }).e2e
 const view = ['apps/android/app/src/main/kotlin/com/codync/android/ConnectorDetail.kt']
@@ -171,11 +169,18 @@ const cloud = (paths, extra) => on('linux', paths, extra).cloud
 const instrumented = ['apps/android/app/src/androidTest/kotlin/com/codync/android/ChatLayoutTest.kt']
 let command = cloud(instrumented)
 check(command === 'node tools/cloud-tests.mjs --instrumented ChatLayoutTest --gradle all' && on('linux', instrumented).walk, `a changed instrumented test runs itself, in a walk of its own: ${command}`)
-const unitTest = on('linux', ['apps/android/app/src/test/kotlin/com/codync/android/RosterTest.kt'])
-check(!unitTest.walk && unitTest.cloud === '', `a unit test alone is left to the pull request's push: ${unitTest.cloud}`)
+for (const name of ['RosterTest', 'ConnectorDetailRowsTest']) {
+  const unitTest = on('linux', [`apps/android/app/src/test/kotlin/com/codync/android/${name}.kt`])
+  check(!unitTest.walk && unitTest.cloud === '', `a unit test alone, ${name}, is left to the pull request's push: ${unitTest.cloud}`)
+}
+command = cloud(['apps/android/app/src/androidTest/kotlin/com/codync/android/ConnectorFixture.kt'])
+check(command === 'node tools/cloud-tests.mjs --instrumented ConnectorDetailTest --gradle all', `a helper of the instrumented tests runs those it names: ${command}`)
 command = cloud(['host/src/chat/thread_pr.rs', 'apps/ios/Kit/Sources/CodyncUI/ConnectorDetail.swift'])
-check(command === 'node tools/cloud-tests.mjs --tags smoke,thread-pr', `a host change runs Android's flows, an iPhone view beside it adds none: ${command}`)
-check(cloud(['apps/ios/Kit/Sources/CodyncUI/ConnectorDetail.swift']) === '' && cloud(['host/src/tui/app.rs']) === '', 'a change that reaches no Android code starts no run')
+check(command === 'node tools/cloud-tests.mjs --rust --tags smoke,thread-pr', `a host change runs its Rust tests and Android's flows, an iPhone view beside it adds none: ${command}`)
+command = cloud(['host/src/tui/app.rs', 'apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx'])
+check(command === 'node tools/cloud-tests.mjs --rust', `the terminal UI is no Android code: ${command}`)
+check(cloud(['apps/ios/Kit/Sources/CodyncUI/ConnectorDetail.swift']) === '' && cloud(['host/AGENTS.md']) === '', 'a change that reaches neither starts no run')
+check(cloud(['host/src/tui/app.rs']) === '' && cloud(['host/tests/turns_e2e.rs']) === '', "with nothing to walk, the pull request's push runs the host's tests")
 command = cloud(['apps/maestro/thread-pr.yaml'], { flows: [{ name: 'thread-pr.yaml', tags: ['thread-pr'], notInCI: true }] })
 check(command === '', `a flow CI can't run starts no run: ${command}`)
 // What a computer lacks for its own app is said with the specs that need it, and only then.
@@ -274,7 +279,7 @@ w = await flow({ change: 'docs', ship: true }, run(['docs/a.md']), { 'gate:1': s
 check(!w.calls.includes('review') && w.r.pr.merged, `a diff of docs alone has no reviewer, skipped or not: ${w.calls}`)
 w = await flow({ change: 'main', tier: 'full' }, run(['apps/desktop/src/main/index.ts']))
 check(w.prompts.plan.includes('--tier full'), 'a forced tier reaches the plan script')
-check(w.prompts['e2e:1'].includes('Linux') && w.prompts['e2e:1'].includes('whole Playwright suite') && w.prompts['e2e:1'].includes('computer use'), 'full walks every platform, the whole suite and what CI can\'t')
+check(w.prompts['e2e:1'].includes('whole Playwright suite') && w.prompts['e2e:1'].includes('computer use') && !/Lima|codync-linux|Linux too/.test(w.prompts['e2e:1']), 'full walks the whole suite and what CI can\'t, on this computer alone')
 w = await flow({ change: 'x', atLeast: 'standard' }, small)
 check(w.prompts.plan.includes('--at-least standard'), `atLeast reaches the plan script: ${w.prompts.plan}`)
 w = await flow({ change: 'x' }, null)
@@ -334,7 +339,7 @@ check(w.calls.join().endsWith('e2e:2,docs,gate:3,gate-fix:3,gate:4,e2e:2,docs,ga
 // No cap on rounds: fixes go on, one push a round, until no real finding is left.
 w = await go({ 'gate:1': red, 'gate:2': red, 'gate:3': red, 'gate:4': red })
 check(w.calls.includes('merge') && w.r.pr.rounds === 4 && w.calls.filter((c) => c.startsWith('gate-fix')).length === 4, `four rounds of real fixes, then the merge: ${w.calls}`)
-check(w.prompts['gate-fix:4'].includes('tools/host-tests.py') && w.prompts['gate:1'].includes('tools/host-tests.py'), 'every push runs the host tests of what changed first')
+for (const label of ['gate-fix:4', 'gate:1']) check(w.prompts[label].includes('refuse the push on a Mac') && !w.prompts[label].includes('host-tests.py'), `${label}'s push waits for no host tests but those a Mac's hook asks for`)
 check(/once, never forced/.test(w.prompts['gate-fix:4']) && /push-guard/.test(w.prompts['gate-fix:4']) && !/change no code/.test(w.prompts['gate-fix:4']), 'every round fixes, in one push')
 w = await go({ 'gate:1': red, 'gate:2': red, 'gate:3': { ...ready, findings: ['nit'] }, 'gate-fix:3': replied })
 check(w.calls.includes('merge'), `a finding that doesn't hold doesn't block: ${w.calls}`)

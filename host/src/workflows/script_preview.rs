@@ -1,5 +1,5 @@
 //! A read-only view of possible calls. Never feed these rows to the runner or graph serializer.
-use super::parse::{key_text, string_lit, text};
+use super::parse::{ALLOWED, key_text, string_lit, text};
 use boa_ast::{
     Spanned, StatementListItem,
     declaration::{Binding, Declaration},
@@ -36,7 +36,7 @@ struct View<'a> {
 }
 
 pub(super) fn rows(body: Items<'_>, names: &Interner, shift: i64) -> Vec<Value> {
-    let mut view = View { names, shift, rows: vec![], left: 2048, nesting: 0 };
+    let mut view = View { names, shift, rows: vec![], left: 8192, nesting: 0 };
     view.block(body, Scope::default(), 0);
     if view.left == 0 || view.rows.is_empty() {
         view.rows.push(json!({"kind":"runtime","depth":0}));
@@ -125,11 +125,12 @@ impl<'a> View<'a> {
             Statement::Return(r) => {
                 if let Some(e) = r.target() {
                     self.expr(e, scope, depth);
-                    if scope.site.is_none() {
-                        self.row("return", "", self.line(e), depth)
-                    }
-                } else if scope.site.is_none() {
-                    self.rows.push(json!({"kind":"return","depth":depth}));
+                }
+                if scope.site.is_none() {
+                    // A return value can throw before the handler or a finally block runs.
+                    let kind = if scope.caught { "runtime" } else { "return" };
+                    let line = r.target().map(|e| self.line(e));
+                    self.rows.push(json!({"kind":kind,"line":line,"depth":depth}));
                 }
             }
             Statement::Throw(t) => {
@@ -142,11 +143,12 @@ impl<'a> View<'a> {
                 }
             }
             Statement::Try(t) => {
-                let body = Scope { caught: scope.caught || t.catch().is_some(), ..scope.clone() };
+                let handler = Scope { caught: scope.caught || t.finally().is_some(), ..scope.clone() };
+                let body = Scope { caught: handler.caught || t.catch().is_some(), ..scope.clone() };
                 self.block(t.block().statement_list().statements(), body, depth);
                 if let Some(catch) = t.catch() {
                     let at = self.rows.len();
-                    self.block(catch.block().statement_list().statements(), scope.clone(), depth + 1);
+                    self.block(catch.block().statement_list().statements(), handler, depth + 1);
                     if self.rows.len() > at {
                         self.rows.insert(at, json!({"kind":"catch","depth":depth}));
                     }
@@ -168,11 +170,12 @@ impl<'a> View<'a> {
             Expression::Unary(u) => self.expr(u.target(), scope, depth),
             Expression::Await(w) => self.expr(w.target(), scope, depth),
             Expression::Parenthesized(p) => self.expr(p.expression(), scope, depth),
+            Expression::New(n) => self.call(n.call(), scope, depth),
             Expression::Call(c) => self.call(c, scope, depth),
             Expression::Assign(a) => self.expr(a.rhs(), scope, depth),
             Expression::ArrayLiteral(a) => {
                 for e in a.as_ref().iter().flatten() {
-                    self.expr(e, scope, depth)
+                    self.expr(e, scope, depth);
                 }
             }
             Expression::Binary(b) => {
@@ -224,13 +227,39 @@ impl<'a> View<'a> {
         }
         self.nesting -= 1;
     }
+    fn callback_has_steps(&mut self, arg: &'a Expression, scope: &Scope<'a>, line: i64, depth: usize) -> bool {
+        let (body, captured) = match arg {
+            Expression::ArrowFunction(f) => (f.body().statements(), scope),
+            Expression::AsyncArrowFunction(f) => (f.body().statements(), scope),
+            Expression::Identifier(id) => {
+                let Some(helper) = scope.helpers.get(&id.sym()) else {
+                    return matches!(
+                        text(self.names, id.sym()).as_str(),
+                        "agent" | "approval" | "output" | "phase" | "workflow" | "parallel" | "pipeline"
+                    );
+                };
+                (helper.body, &helper.captured)
+            }
+            _ => return false,
+        };
+        let before = self.rows.len();
+        self.block(body, Scope { site: Some(line), ..captured.clone() }, depth);
+        let has_steps = self.rows.len() > before;
+        self.rows.truncate(before);
+        has_steps
+    }
     fn call(&mut self, c: &'a Call, scope: &Scope<'a>, depth: usize) {
         let line = scope.site.unwrap_or_else(|| self.line(c.function()));
         self.expr(c.function(), scope, depth);
         for arg in c.args() {
             self.expr(arg, scope, depth);
         }
-        let Expression::Identifier(id) = c.function() else { return };
+        let Expression::Identifier(id) = c.function() else {
+            if c.args().iter().any(|arg| self.callback_has_steps(arg, scope, line, depth)) {
+                self.row("runtime", "", line, depth);
+            }
+            return;
+        };
         let name = text(self.names, id.sym());
         if let Some(f) = scope.helpers.get(&id.sym()) {
             if !f.args.is_simple() {
@@ -297,7 +326,8 @@ impl<'a> View<'a> {
                 line,
                 depth,
             ),
-            "String" | "Number" | "Boolean" | "Error" | "log" => {}
+            "log" => {}
+            global if ALLOWED.contains(&global) => {}
             _ => self.row("runtime", "", line, depth),
         }
     }
@@ -361,15 +391,15 @@ for(const item of args.items) await approval(item)
 return "done""#,
         );
         assert_eq!(rows.iter().filter(|r| r["kind"] == "runtime").count(), 2, "{rows:?}");
-        assert!(presentation("broken").1.is_empty());
-        assert!(
+        assert_eq!(presentation("broken").1, Vec::<serde_json::Value>::new());
+        assert_eq!(
             presentation(
                 r#"export const meta={name:"Recur"}
 const recurse=async()=>await recurse()
 await recurse()"#
             )
-            .1
-            .is_empty()
+            .1,
+            Vec::<serde_json::Value>::new()
         );
     }
 }
@@ -438,5 +468,40 @@ return "done""#,
     assert_eq!(kinds, ["runtime", "catch", "approval", "return"]);
     for (from, to) in [("preview-1", "preview-2"), ("preview-2", "preview-3"), ("preview-3", "preview-4")] {
         assert!(graph.edges.iter().any(|e| e.from == from && e.to == to));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn callbacks_that_can_run_steps_are_dynamic_but_builtins_are_not() {
+    let (_, rows) = super::presentation(
+        r#"export const meta = {name:"Callbacks"}
+const step = async (item) => await agent(item)
+const seen = new Set()
+if (isNaN(parseInt(args.input))) throw new Error("Invalid")
+await new Promise(r => setTimeout(r, 1000))
+await Promise.all(args.items.map(i => agent(i)))
+args.items.forEach(step)
+args.items.map(i => i.trim())
+const valid = v => typeof v === "string" && v.trim().length > 0
+args.items.every(valid)
+return "done""#,
+    );
+    let dynamic: Vec<_> = rows.iter().filter(|r| r["kind"] == "runtime").map(|r| r["line"].as_i64().unwrap()).collect();
+    assert_eq!(dynamic, [6, 7], "{rows:?}");
+}
+
+#[cfg(test)]
+#[test]
+fn returning_from_try_keeps_the_handler_and_finally_reachable() {
+    let (_, rows) = super::presentation(
+        r#"export const meta = {name:"Recover"}
+try { return await agent("Check") } catch (e) { await approval("Recover?"); return }
+finally { await approval("Cleanup?") }"#,
+    );
+    let graph = super::preview_layout(&crate::workflows::default_graph(), &rows);
+    assert_eq!(rows.iter().filter(|r| r["kind"] == "approval").count(), 2, "{rows:?}");
+    for node in graph.nodes.iter().skip(1) {
+        assert!(graph.edges.iter().any(|edge| edge.to == node.id), "{rows:?}");
     }
 }

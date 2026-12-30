@@ -428,7 +428,7 @@ Each part is built whole: every phase of A, or none; every phase of B, or none.
 | B (**Built**) | Bots of other computers in a group: [groups across computers](../features/groups-across-computers.md) | decisions 8, 11, 12; A1's calls |
 
 Releases: each phase a minor bump; the crate (`codync-network`) a minor bump in A1.
-Additive on the wire: older apps don't show remote folders or remote members (unknown fields), so no `minApp` raise.
+Remote folders are additive on the wire: older apps don't show them (unknown fields). Groups raise `minApp` to 2.67.0, as an older app would keep the messages of a group another computer has ([floor history](../reference/compatibility.md#floor-history)).
 
 # Design decisions
 

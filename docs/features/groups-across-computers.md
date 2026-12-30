@@ -109,6 +109,7 @@ A file a bot shares with `send_file` in its turn goes to the group as a message 
 - **The 60 turns an hour are counted in memory**: a restart of the member's host starts the count again. A turn counts before it starts, so one that then fails to start uses one up.
 - **A bot renamed on its computer keeps its old name in the group** until its computer is asked again: when the group is renamed, or a turn is refused.
 - **Once a bot is taken out, the access rule for its computer no longer holds the owner's bots that read what it said.** Its messages keep the level its computer gave them.
+- **A bot that was declined, then allowed, then taken out reads as declined** while that first card is kept. Asking again puts up a new card either way.
 - **A group can be left with nobody**: it may have bots of other computers alone, and the last one can be declined or its computer leave.
 - **A Stop in the moment a turn is on its way out** may not reach the other computer. The bot there works on, and its answer isn't written.
 - **An export of the bots leaves them out**: the group's file names only the bots here, and a group with none here isn't in it.

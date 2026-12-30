@@ -9,7 +9,7 @@ import { AnchoredPanel } from '../../components/Menu'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
-import { OpenExtensions } from '../NavRail'
+import { OpenMarketplace } from '../NavRail'
 import { EffortTrack } from './EffortTrack'
 import { effortLevel, effortSelection, findChoices, modelChoices, type ModelOption } from '@shared/agent-models'
 import type { ModelPick } from '@shared/models'
@@ -82,7 +82,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
 }) {
   const tr = useTr()
   const store = useStore()
-  const openExtensions = useContext(OpenExtensions)
+  const openMarketplace = useContext(OpenMarketplace)
   const [open, setOpen] = useState(startOpen)
   const [query, setQuery] = useState('')
   /** A value of the footer's compaction menu, while its dialog is open. */
@@ -218,13 +218,13 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
                 {s.badge ? <span className="model-picker-badge">{s.badge}</span> : null}
               </ToggleAction>
             ))}
-            {/* Another agent or login is added (installed, signed in) in Extensions, then shows here. */}
-            {openExtensions ? (
+            {/* Another agent or login is added (installed, signed in) in Marketplace, then shows here. */}
+            {openMarketplace ? (
               <Action className="model-picker-agent model-picker-add" title={tr(adds === 'login' ? 'Add login profile' : 'Add agent')} aria-label={tr(adds === 'login' ? 'Add login profile' : 'Add agent')}
                 onClick={() => {
                   const activeLogin = (browsed ?? onSeat)?.loginProfile ?? null
                   close()
-                  openExtensions(store.computer.id, adds === 'login' ? { section: 'logins', agent: list.backend, loginProfile: activeLogin } : { section: 'agents' })
+                  openMarketplace(store.computer.id, adds === 'login' ? { section: 'logins', agent: list.backend, loginProfile: activeLogin } : { section: 'agents' })
                 }}>
                 <Icon name="plus" size={13} color="var(--secondary)" />
               </Action>

@@ -73,11 +73,11 @@ internal fun ComposeTestRule.onRowButton(label: String, text: String): Semantics
     return buttons[index]
 }
 
-/** Extensions opens from the paired computer's row in Computer management. */
-internal fun ComposeTestRule.openExtensions() {
+/** Marketplace opens from the paired computer's row in Computer management. */
+internal fun ComposeTestRule.openMarketplace() {
     computerAction("Manage computers")
-    waitUntil(10_000) { onAllNodesWithText("Extensions").fetchSemanticsNodes().size == 1 }
-    onNodeWithText("Extensions").performClick()
+    waitUntil(10_000) { onAllNodesWithText("Marketplace").fetchSemanticsNodes().size == 1 }
+    onNodeWithText("Marketplace").performClick()
 }
 
 /** The open chat's title ("<bot>, view details"): it opens the bot's details, a group's editor. */

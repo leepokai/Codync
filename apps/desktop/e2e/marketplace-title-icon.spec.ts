@@ -1,15 +1,15 @@
 import { test, expect } from '@playwright/test'
 import { appPage, attach, openPage, shoot } from './sandbox.ts'
 
-// The Extensions title wears the rail's own icon, and the computer capsule still sits beside it.
-test('the Extensions title leads with its rail icon, the computer capsule beside it', async () => {
+// The Marketplace title wears the rail's own icon, and the computer capsule still sits beside it.
+test('the Marketplace title leads with its rail icon, the computer capsule beside it', async () => {
   const { browser, page } = await attach()
   try {
-    await openPage(page, 'Extensions')
+    await openPage(page, 'Marketplace')
     const titles = appPage(page).locator('.market-heading > :first-child > *')
     const [icon, title, capsule] = [titles.nth(0), titles.nth(1), titles.nth(2)]
-    await expect(title).toHaveText('Extensions')
-    const rail = page.locator('.nav-rail').getByRole('button', { name: 'Extensions', exact: true })
+    await expect(title).toHaveText('Marketplace')
+    const rail = page.locator('.nav-rail').getByRole('button', { name: 'Marketplace', exact: true })
     // Same symbol as the rail entry: its mask on macOS, its fallback drawing elsewhere.
     const shape = (l: typeof icon) => l.evaluate((e) => (e as HTMLElement).style.maskImage || e.innerHTML)
     const drawn = await shape(icon)

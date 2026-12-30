@@ -146,13 +146,30 @@ impl Profile {
         );
         Ok(&self.prompt)
     }
-    pub(crate) fn claude(&self, options: &mut Value) -> Result<()> {
+    pub(crate) fn claude(&self, params: &mut Value) -> Result<()> {
+        if self.tools.is_some() {
+            // --tools only filters built-ins. Omit injected servers and disable discovery too.
+            params["mcpServers"] = json!([]);
+        }
+        let meta = &mut params["_meta"];
         if !self.name.is_empty() {
-            options["extraArgs"]["agents"] =
-                json!({(self.name.clone()):{"description":self.description,"prompt":self.prompt}}).to_string().into();
+            // The native launcher writes append to a file. Never put the Markdown on a batch command line.
+            let append = &mut meta["systemPrompt"]["append"];
+            let starter = append.as_str().unwrap_or_default();
+            *append = json!(format!("{starter}\n\n{}", self.prompt));
+        }
+        let options = &mut meta["claudeCode"]["options"];
+        if !self.name.is_empty() {
+            // interface-text-ok: Claude Code reads this agent definition.
+            options["extraArgs"]["agents"] = json!({(self.name.clone()):{
+                "description": "Workflow agent", "prompt": "Follow the appended workflow instructions."
+            }})
+            .to_string()
+            .into();
             options["extraArgs"]["agent"] = self.name.clone().into();
         }
         if let Some(names) = &self.tools {
+            codync_agent::own_servers::claude_options_off(options);
             let old = &options["tools"];
             ensure!(old.is_null() || old.is_array(), "unknown workflow tool policy");
             options["tools"] = json!(
@@ -193,13 +210,35 @@ mod tests {
         assert_eq!(chosen.model.as_deref(), Some("sonnet"));
         let profile = for_step(&frozen, chosen).unwrap().unwrap();
         assert!(profile.portable().is_err());
-        let mut options = json!({"tools":["Read","Write"],"extraArgs":{"disallowedTools":"Task"}});
-        profile.claude(&mut options).unwrap();
+        let mut params = json!({"_meta":{"claudeCode":{"options":{"tools":["Read","Write"],"extraArgs":{"disallowedTools":"Task"}}}}});
+        profile.claude(&mut params).unwrap();
+        let options = &params["_meta"]["claudeCode"]["options"];
         assert_eq!(options["tools"], json!(["Read"]));
         let args = &options["extraArgs"];
         assert_eq!(args["agent"], "checker");
-        assert!(args["agents"].as_str().unwrap().contains("Verify the files."));
+        assert!(params["_meta"]["systemPrompt"]["append"].as_str().unwrap().contains("Verify the files."));
         assert_eq!(args["disallowedTools"], "Task,Bash,WebFetch");
+    }
+
+    #[test]
+    fn a_tool_list_excludes_starter_and_user_mcp_servers() {
+        let mut params = json!({"mcpServers":[{"name":"browser"}]});
+        parse("checker", SAMPLE).unwrap().claude(&mut params).unwrap();
+        assert_eq!(params["mcpServers"], json!([]));
+        assert_eq!(params["_meta"]["claudeCode"]["options"]["extraArgs"].get("strict-mcp-config"), Some(&Value::Null));
+        let mut unrestricted = json!({"mcpServers":[{"name":"browser"}]});
+        parse("checker", &SAMPLE.replace("tools: Read, Edit\n", "")).unwrap().claude(&mut unrestricted).unwrap();
+        assert_eq!(unrestricted["mcpServers"], json!([{"name":"browser"}]));
+    }
+
+    #[test]
+    fn long_agent_instructions_use_the_prompt_file_even_on_batch_launchers() {
+        let mut params = json!({"_meta":{"systemPrompt":{"append":"Starter rules"}}});
+        let text = "Long agent instructions.".repeat(500);
+        let profile = parse("checker", &SAMPLE.replace("Verify the files.", &text)).unwrap();
+        profile.claude(&mut params).unwrap();
+        assert!(params["_meta"]["claudeCode"]["options"]["extraArgs"].to_string().len() < 1024);
+        assert_eq!(params["_meta"]["systemPrompt"]["append"], format!("Starter rules\n\n{text}"));
     }
 
     #[test]

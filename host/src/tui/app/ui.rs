@@ -158,6 +158,7 @@ pub enum ConfirmAct {
     },
     DeleteRoutine(String, String),
     /// What this bot keeps in its browser.
+    StopBrowser(serde_json::Value),
     DeleteBrowserData(String),
     RotateRoutineKey(String, String),
     RemoveConnector(String),

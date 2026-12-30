@@ -11,8 +11,6 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 
 | Plan | Updated | When to read it |
 |---|---|---|
-| [Review the agent MCP switch](agent-mcp-review.md) | 2026-12-30 | Read before changing how a bot shows the limits of its agent MCP switch, or reviewing the design for issue 638. |
-| [Browser sessions across computers](browser-sessions.md) | 2026-12-30 | Read before adding a Browser page that manages bot sessions across computers or sharing a private preview address with a bot. |
 | [Bot messaging limits](bot-messaging-limits.md) | 2026-12-29 | Read before you add or change a limit on bots messaging each other, or when you ask what a limit protects against. |
 | [Codync Cloud](codync-cloud.md) | 2026-12-29 | Read before you decide something about Codync Cloud, or when you ask why cloud computers work as they do and what is still missing. |
 | [codync-network and cloud assistants: what's left](codync-network-next.md) | 2026-12-29 | Read before you build what is left of the codync-network: our own relays, account networks, the roster cap or Windows. |

@@ -566,6 +566,7 @@ function ChatSplitView() {
   }
   const list = page === 'bots' || page === 'threads' || page === 'workflows' ? lists[page] : null
   const listed = list !== null || page === 'browser'
+  const titleClass = list ? 'sidebar-title crowded' : 'sidebar-title'
   const [browserPlace, selectBrowser] = useState<BrowserPlace | null>(null)
   useEffect(() => { if (page !== 'browser') selectBrowser(null) }, [page])
   const browserStore = browserPlace && stores.includes(browserPlace.store) ? browserPlace.store : null
@@ -640,8 +641,8 @@ function ChatSplitView() {
           <aside ref={sidebar} className={`sidebar ${resizing ? 'resizing' : ''}`} style={{ width }} inert={listHidden}>
             {/* Keeps its width while the sidebar opens or closes: the list slides under the edge instead of squeezing. */}
             <ListFrame width={listWidth} header={<>
-                <Icon name={pageIcon(page)} size={18} weight="semibold" className={list ? 'sidebar-title crowded' : 'sidebar-title'} />
-                <Text size="title3" weight="semibold" tone="text" truncate="whole" className={list ? 'sidebar-title crowded' : 'sidebar-title'}>{tr(list?.title ?? 'Browser')}</Text>
+                <Icon name={pageIcon(page)} size={18} weight="semibold" className={titleClass} />
+                <Text size="title3" weight="semibold" tone="text" truncate="whole" className={titleClass}>{tr(list?.title ?? 'Browser')}</Text>
                 <Spacer />
                 {list && <HStack gap={6} className="no-drag">
                   <ComputerFilterHeader hidden={hidden} setHidden={setHidden} manage={() => setPage('computers')} options={listOptions} />

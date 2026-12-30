@@ -1,7 +1,7 @@
 """ACP agent that begins turns by itself in a bot's chat and reports them as the agent its argument names does: as
 Codync's Claude Code adapter to a client that asks (`_meta.codync.ownTurns`), without one; `qwen` as Qwen Code;
 `opencode` as OpenCode, whose whole goal is one turn and which only a `session/close` stops between prompts; `kilo` as
-Kilo, which says nothing of them; `dsh` as DeepSeek Harness, which only says that it took a goal on, in each prompt.
+Kilo, which says nothing of them; `dsh` as DeepSeek Harness, which can miss a cancel between rounds.
 Any other argument only makes the command one of its own, as the desktop's fallback spec does.
 
 After each prompt it answers, it waits for the file `wake` in its folder, which holds what the turn says (`pass` ends a
@@ -138,19 +138,23 @@ for line in sys.stdin:
         answers.put(message["result"])
     if method in ("session/cancel", "session/close"):
         log({method.split("/")[1]: params.get("sessionId")})
-        if speaks != "opencode" or method == "session/close":
+        if speaks not in ("opencode", "dsh") or method == "session/close":
             cancelled.set()
     if method is None or rid is None:
         continue
     if method == "initialize":
         log({"asks": params["clientCapabilities"].get("_meta")})
         can = {"loadSession": True, "sessionCapabilities": {"close": {}} if speaks == "opencode" else {}}
+        if speaks == "dsh":
+            can = {"sessionCapabilities": {"resume": {}, "close": {}}}
         send({"id": rid, "result": {"protocolVersion": 1, "agentCapabilities": can,
                                     "agentInfo": {"name": NAMES.get(speaks, "claude"), "version": "2.7.0"}}})
-    elif method in ("session/new", "session/load"):
+    elif method in ("session/new", "session/load", "session/resume"):
+        if method == "session/resume":
+            log({"resume": params["sessionId"]})
         send({"id": rid, "result": {"sessionId": "s1"}})
     elif method == "session/prompt":
-        if speaks == "dsh":
+        if speaks == "dsh" and not cancelled.is_set():
             took = {"type": "content", "content": {"type": "text", "text": json.dumps(ARMED, separators=(",", ":"))}}
             update("s1", {"sessionUpdate": "tool_call", "toolCallId": "g1", "title": "create_goal", "status": "in_progress"})
             update("s1", {"sessionUpdate": "tool_call_update", "toolCallId": "g1", "status": "completed", "content": [took]})

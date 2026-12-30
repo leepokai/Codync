@@ -8,7 +8,7 @@
 //
 // A phone's shards name their flows, split by how long each took in the last runs (--times: tools/maestro-times.mjs), so
 // every shard comes from one plan and one run again gets the same flows. --flows plans a run of those flows alone
-// (tools/android-cloud.mjs), on as few phones as keep it short; without any, no phone.
+// (tools/cloud-tests.mjs), on as few phones as keep it short; without any, no phone.
 //
 // Run at the checkout's root, on the pull request's merge commit (HEAD^1 is the base). Without --burn-in (a push, the
 // nightly run, a release pull request) there are only the suite's shards. Writes `jobs` (the job matrix: name, id,

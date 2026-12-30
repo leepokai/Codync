@@ -109,7 +109,7 @@ cargo add codync-agent --features usage
 - **`usage`** (the `usage` feature) reads each agent's plan limits the way the agent itself reports them (below);
   **`codex_app`** is Codex's own API (`codex app-server`), which it reads Codex's through, and which files a session in
   a section of Codex's own apps.
-- **`opencode`** (the `usage` feature) finds OpenCode's data folder, and has an OpenCode 2 database import the
+- **`opencode`** finds OpenCode's data folder and, with the `usage` feature, has an OpenCode 2 database import the
   `auth.json` logins an OpenCode 1.x beside it added after that database was made.
 
 ## Use
@@ -268,9 +268,10 @@ let env = claude.env(&slot, &account.id);
 # Ok::<(), codync_agent::accounts::Error>(())
 ```
 
-What stays with the app: where the `Account` records are saved, running the agent's sign-in (`Agent::sign_in`) and
-its CLI's sign-in check (`Agent::signed_in`; `Agent::signed_in_on_disk` answers for a login kept in a file), and refusing to remove an account something still runs on. After a sign-in,
-`Agent::identity` reads who the slot is signed in as from the agent's own files.
+What stays with the app: where the `Account` records are saved, running the agent's sign-in (`Agent::sign_in`,
+`Agent::sign_in_flag` at the end of its command) and its CLI's sign-in check (`Agent::signed_in`;
+`Agent::signed_in_on_disk` answers for a login kept in files), and refusing to remove an account something still runs
+on. After a sign-in, `Agent::identity` reads who the slot is signed in as from the agent's own files.
 
 Folders are linked (a junction on Windows, which needs no privilege), so both sides see one copy. Files an agent
 rewrites by rename are copied before each start, since a rename replaces a link.

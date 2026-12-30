@@ -225,9 +225,10 @@ class AppStore internal constructor(
         floors.keys.retainAll(oldest.keys)
         floors.putAll(oldest)
         published = wanted
-        // Rows the window no longer reaches are paged back from the phone again, even after the host had nothing older.
+        // Rows the window no longer reaches are paged back again, even after the host had nothing older: from the phone, or
+        // from the host those of another computer's group, which the phone doesn't keep.
         val open = state.value.selectedBot
-        val stranded = open != null && state.value.historyEnd[open] == HistoryEnd.Complete && floors[open]?.let { withContext(Dispatchers.IO) { mirror.hasOlder(open, it) } } == true
+        val stranded = open != null && state.value.historyEnd[open] == HistoryEnd.Complete && floors[open]?.let { withContext(Dispatchers.IO) { mirror.hasOlder(open, it) || !mirror.historyComplete(open) } } == true
         val retainedDraftFiles = state.value.drafts.values.flatMap { it.files }.map { it.path }.toSet()
         val retired = state.value.pending.filter { old -> snapshot.pending.none { it.nonce == old.nonce } }.flatMap { it.files }.filter { it.path !in retainedDraftFiles }
         withContext(Dispatchers.IO) { retired.forEach(attachments::discard) }

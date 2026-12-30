@@ -30,7 +30,8 @@ Each step is safe to run again, and daily as a routine:
    simulator or `codync-<name>` Android emulator that is booted while its sandbox's host isn't running shuts down.
    Gradle and Kotlin daemons are only listed: they end by themselves when idle.
 6. Temporary e2e output untouched for --stale-hours: Playwright's artifacts, tracing and profile folders and the e2e
-   runs' own (`codync-e2e-*`) in the temporary folder, and Maestro's test output in ~/.maestro/tests.
+   runs' own (`codync-e2e-*`) in the temporary folder and the user's cache folder, and Maestro's test output in
+   ~/.maestro/tests.
 
 --worktree <path> limits step 1 to that worktree (repeatable).
 
@@ -887,7 +888,10 @@ def temp_dir():
 
 def clean_temp(r, hours):
     now = time.time()
-    folders = [entry for entry in temp_dir().iterdir() if entry.name.startswith(TEMP_PATTERNS)]
+    # The cache folder holds what a spec needs outside the temporary ones (apps/desktop/e2e/bot-sandbox.spec.ts).
+    cache = HOME / ("Library/Caches" if sys.platform == "darwin" else ".cache")
+    places = [place for place in (temp_dir(), cache) if place.is_dir()]
+    folders = [entry for place in places for entry in place.iterdir() if entry.name.startswith(TEMP_PATTERNS)]
     maestro = HOME / ".maestro" / "tests"
     if maestro.is_dir():
         folders += list(maestro.iterdir())

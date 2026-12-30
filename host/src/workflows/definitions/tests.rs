@@ -606,3 +606,34 @@ fn an_unassigned_agent_can_be_saved_and_reopened_but_cannot_run() {
     assert!(script::agent_ids(source).is_err());
     assert!(script::requests(source).unwrap()[0].check().is_err());
 }
+
+#[test]
+fn a_drawable_project_script_keeps_local_triggers_when_saved_and_restored() {
+    let home = Home::new();
+    let project = Home::new();
+    let db = home.open();
+    let root = register_project(&db, &project);
+    let dir = project.0.join(".claude/workflows");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("verify.js");
+    let script = "export const meta = {name:'Verify'}\nawait approval('Continue?')\nreturn ''";
+    assert!(crate::workflows::script::draws(script).unwrap());
+    fs::write(&file, script).unwrap();
+    let preview = super::project::review(&db, &root, "verify.js", None).unwrap();
+    let approved = super::project::review(&db, &root, "verify.js", preview["digest"].as_str()).unwrap();
+    let id = approved["id"].as_str().unwrap();
+    let (_, original) = store::load(&db, id).unwrap().unwrap();
+    let mut changed = original.clone();
+    changed.nodes[0].fields.insert("trigger".into(), serde_json::json!("webhook"));
+    store::save_script(&db, id, 1, Some(script), Some(&changed)).unwrap();
+    assert_eq!(store::load(&db, id).unwrap().unwrap().1, changed);
+    let history = store::versions(&db, id).unwrap();
+    assert!(store::restore_saved(&db, id, 2, &original, &script.replace("Continue?", "Other?"), "script").is_err());
+    assert_eq!(store::versions(&db, id).unwrap(), history);
+    store::restore_saved(&db, id, 2, &original, script, "script").unwrap();
+    let (saved, graph) = store::load(&db, id).unwrap().unwrap();
+    assert_eq!(saved["revision"], 3);
+    assert_eq!(saved["source"], "script");
+    assert_eq!(graph, original);
+    assert_eq!(fs::read_to_string(file).unwrap(), script);
+}

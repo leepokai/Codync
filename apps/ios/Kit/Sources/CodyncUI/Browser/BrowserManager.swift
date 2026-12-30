@@ -29,16 +29,12 @@ extension BotStore {
 }
 
 /// Only the selected conversation is inspected. Watching it requires a separate tap.
-public struct BrowserManager<AccountButton: View>: View {
+public struct BrowserManager: View {
     @Environment(AccountStore.self) private var accounts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var place: BotReference?
 
-    private let accountButton: AccountButton
-
-    public init(@ViewBuilder accountButton: () -> AccountButton) {
-        self.accountButton = accountButton()
-    }
+    public init() {}
 
     public var body: some View {
         VStack(spacing: 0) {
@@ -46,23 +42,20 @@ public struct BrowserManager<AccountButton: View>: View {
                store.shownConnection == .online, let row = store.openBrowser(place.botId) {
                 BrowserInspector(store: store, row: row) { self.place = nil }
                     .id(place).id(row.instance)
+                    .toolbarVisibility(.hidden, for: .navigationBar)
                     .transition(.move(edge: .trailing))
             } else {
-                NavigationStack {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: Space.s16) {
-                            if accounts.computers.isEmpty { Text(L10n.tr("No computer yet")) }
-                            ForEach(accounts.computers, id: \.id) { computer in
-                                if let store = accounts.store(for: computer.id) { rows(store) }
-                            }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Space.s16) {
+                        if accounts.computers.isEmpty { Text(L10n.tr("No computer yet")) }
+                        ForEach(accounts.computers, id: \.id) { computer in
+                            if let store = accounts.store(for: computer.id) { rows(store) }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(Space.s16)
                     }
-                    .background(Palette.background)
-                    .listTitle(L10n.tr("Browser"), over: .words(accounts.connectionSummary(hidden: "")))
-                    .toolbar { ToolbarItem(placement: .topBarLeading) { accountButton } }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Space.s16)
                 }
+                .background(Palette.background)
             }
         }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: place)
@@ -151,13 +144,17 @@ private struct BrowserInspector: View {
                 if let seconds = details.inactiveSeconds { Text("\(L10n.tr("Idle")) · \(seconds)s") }
                 if let instance = details.instance, instance == row.instance,
                    let target = details.tabs?.first(where: { $0.id == selected }) ?? details.tabs?.first {
-                    IconButton("Close tab", systemImage: "xmark") {
+                    Button(L10n.tr("Close tab"), systemImage: "xmark", role: .close) {
                         Task {
                             await store.closeBrowserTab(row.botId, instance: instance, tab: target.id)
                             selected = nil
                             revision += 1
                         }
-                    }.disabled(row.control != .bot || store.isOffline)
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(IconButtonStyle())
+                    .help(L10n.tr("Close tab"))
+                    .disabled(row.control != .bot || store.isOffline)
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: Space.s12) {

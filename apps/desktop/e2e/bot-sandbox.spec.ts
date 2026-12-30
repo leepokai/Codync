@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { animationsDone, api, attach, openDetails, openPage, planUnavailable, rosterRow, sandbox, setPref, sidePanel } from './sandbox.ts'
@@ -44,6 +45,15 @@ async function makeBot(page: Page, name: string) {
   })).bot
 }
 
+/** A new folder a bot may be given or kept out of, in the user's cache folder: outside the temporary folders, which a
+ * sandbox leaves writable, and outside Codync's data folders, which it protects and a Codync task's worktree is in.
+ * tools/cleanup-dev-leftovers.py finds what a killed run leaves by this place and name. */
+function newFolder() {
+  const cache = join(homedir(), process.platform === 'darwin' ? 'Library/Caches' : '.cache')
+  mkdirSync(cache, { recursive: true })
+  return realpathSync(mkdtempSync(join(cache, 'codync-e2e-')))
+}
+
 /** The open bot's Sandbox section, unfolded. */
 async function section(page: Page) {
   const details = await openDetails(page, 'Settings')
@@ -57,9 +67,7 @@ test('the Codync sandbox holds a bot to its folders, added and removed in its se
   test.setTimeout(120_000)
   const { browser, page } = await attach()
   const name = `Sandbox e2e ${Date.now()}`
-  // Outside the temporary folders, which a sandbox leaves writable.
-  mkdirSync(join(root, 'build'), { recursive: true })
-  const place = realpathSync(mkdtempSync(join(root, 'build/sandbox-e2e-')))
+  const place = newFolder()
   const [added, outside] = ['added', 'outside'].map((n) => { const dir = join(place, n); mkdirSync(dir); return dir })
   let botId: string | undefined
   try {
@@ -201,8 +209,7 @@ test("a thread outside the bot's folders says why it stopped, and its button ope
   test.setTimeout(60_000)
   const { browser, page } = await attach()
   const name = `Sandbox thread e2e ${Date.now()}`
-  mkdirSync(join(root, 'build'), { recursive: true })
-  const outside = realpathSync(mkdtempSync(join(root, 'build/sandbox-e2e-')))
+  const outside = newFolder()
   let botId: string | undefined
   try {
     const bot = await makeBot(page, name)

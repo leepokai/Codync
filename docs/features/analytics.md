@@ -181,7 +181,8 @@ builds PostHog frames itself (oldest first, the failing one last): generic `cust
   (`NotificationFailed`, `main/notifications.ts`: the step Electron names and its HRESULT,
   `Toast failed 0x803E0207`, once per run and value), and a chat's *Load earlier messages* that lost the row
   the reader was at (`EarlierPageLostRow`, mechanism `chat-load-earlier`, the row's kind as its value, #1385:
-  `views/chat/chat-pages.ts`), through `reportError`. A toast Windows
+  `views/chat/chat-pages.ts`), and a bot's settings opened for a group chat (`GroupInBotSettings`, as the sidebar's
+  *Edit Profile…* once did), through `reportError`. A toast Windows
   settings turned off (`0x803E0111`, `0x803E0114`) is a setting, not a fault: it goes out as
   `notifications_blocked` (once per run and HRESULT) and Settings says Windows notifications are off.
   A host call that failed reports as `HostError` with its method and status

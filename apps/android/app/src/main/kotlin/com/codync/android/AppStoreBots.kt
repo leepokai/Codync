@@ -433,7 +433,15 @@ internal fun AppStore.controlBrowser(id: String, take: Boolean, instance: String
     if (!started) browserTaking.remove(id)
 }
 
-internal fun AppStore.stopBrowser(id: String) = command("browserStop", body("botId" to id), "browserStop:$id")
+internal fun AppStore.stopBrowser(id: String, rows: List<BrowserState.Open>) = command("browserStop", buildJsonObject {
+    put("botId", id)
+    if (rows.firstOrNull()?.instance != null) putJsonObject("instances") {
+        for (row in rows) put(row.botId, row.instance.orEmpty())
+    }
+}, "browserStop:$id")
+
+internal fun AppStore.closeBrowserTab(id: String, instance: String, tab: String, refresh: () -> Unit) =
+    command("browserCloseTab", body("botId" to id, "instance" to instance, "tab" to tab), "browserCloseTab:$id", onSuccess = refresh)
 
 /** *Show bot threads' status* as this computer keeps it for the account (iOS `hello.botThreadStatus`); missing from older hosts. */
 internal fun botThreadStatus(hello: JsonObject?): Boolean? = hello?.get("botThreadStatus")?.jsonPrimitive?.booleanOrNull

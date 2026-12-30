@@ -115,7 +115,8 @@ pub(super) fn sessions(
         let status = state(&app.browser).unwrap_or_else(|| {
             tr(if app.browser["setup"]["state"] == "missing" { "Not installed" } else { "Ready" }).into_owned()
         });
-        title.push_str(&format!(" · {status}"));
+        title.push_str(" · ");
+        title.push_str(&status);
     }
     let inner = frame_box(buf, centered(area, 80, 22), t.text, t.panel, Some((&title, t.text)));
     if inner.height < 3 || inner.width == 0 {

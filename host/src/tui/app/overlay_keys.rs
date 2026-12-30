@@ -241,7 +241,7 @@ impl App {
                         details = None;
                     }
                     KeyCode::Char('t') if self.online && crate::tui::view::browser::failed(&self.browser) => {
-                        self.call("browserInstall", json!({}), After::Nothing)
+                        self.call("browserInstall", json!({}), After::Nothing);
                     }
                     KeyCode::Char('c') if self.online => {
                         if let Some(confirm) =

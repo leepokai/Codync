@@ -485,7 +485,14 @@ extension BotStore {
         }
     }
 
-    func stopBrowser(_ id: String) { perform { try await $0.stopBrowser(botId: id) } }
+    func stopBrowser(_ id: String, rows: [BrowserState.Open]) {
+        let instances = rows.first?.instance == nil ? nil : Dictionary(rows.map { ($0.botId, $0.instance ?? "") }, uniquingKeysWith: { a, _ in a })
+        perform { try await $0.stopBrowser(botId: id, instances: instances) }
+    }
+
+    func closeBrowserTab(_ id: String, instance: String, tab: String) async {
+        await attempt { try await $0.closeBrowserTab(botId: id, instance: instance, tab: tab) }
+    }
 
     /// Whether the bot uses the memory all bots share.
     public func setSharedMemory(_ bot: Bot, _ shared: Bool) {

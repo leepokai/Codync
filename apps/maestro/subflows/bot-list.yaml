@@ -1,22 +1,9 @@
-# Starts the Dev app, which lands on the bot list: how a flow begins, and the way back from a chat that works the same on
-# both phones. Waits for the bot a flow's helper script left in `output.bot` (up to a minute: the list comes once the app
-# has reached its computer, and a busy phone is slow to start and to read).
+# Starts the app and shows its bot list, up to the bot a flow's helper script left in `output.bot`: how most flows begin,
+# and the way back from a chat that works the same on both phones.
 appId: com.pokai.Codync.ios.dev
 ---
+- runFlow: start-app.yaml
 - runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-- extendedWaitUntil:
-    visible: "${output.bot.name}.*"
-    timeout: 60000
+    file: show-bots.yaml
+    env:
+      ROW: "${output.bot.name}.*"

@@ -13,20 +13,7 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: hidden-section.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/start-app.yaml
 # A bot hidden a moment ago can take a while to reach the phone's list; folded, the section shows only its heading.
 # The heading reads "Hidden" with its count ("Hidden, 1 bot" where it speaks as one, on Android).
 - scrollUntilVisible:
@@ -50,20 +37,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "${output.bot.name}, view details"
     timeout: 10000
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/start-app.yaml
 - scrollUntilVisible:
     element: ${output.bot.name}
     timeout: 20000

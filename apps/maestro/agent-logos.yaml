@@ -13,18 +13,7 @@ appId: com.pokai.Codync.ios.dev
 tags:
   - settings
 ---
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/start-app.yaml
 # `when` doesn't wait: first let the spinner give way to one page or the other.
 - extendedWaitUntil:
     visible: "(Connect a computer|Settings)"
@@ -66,20 +55,7 @@ tags:
       - assertNotVisible:
           containsChild: "Show agent logos"
           checked: true
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - stopApp: com.pokai.Codync.ios.dev
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - stopApp: com.pokai.Codync.android.dev
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/start-app.yaml
 - tapOn: "Settings"
 - runFlow:
     when:
@@ -119,20 +95,7 @@ tags:
 - tapOn: "Icon with badge"
 - tapOn: "Original picture"
 - assertVisible: "Original picture"
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - stopApp: com.pokai.Codync.ios.dev
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - stopApp: com.pokai.Codync.android.dev
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/start-app.yaml
 - tapOn: "Settings"
 - scrollUntilVisible:
     element: "Original picture"

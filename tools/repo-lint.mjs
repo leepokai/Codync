@@ -122,12 +122,17 @@ export const CHECKS = [
   {
     name: 'maestro-first-tap',
     run: (src) => maestroFirstAfterStart(src, /^\s*-\s+tapOn:.*\$\{/),
-    message: 'A Maestro flow that has just started the app waits for the bot or group it made before tapping it: `runFlow: subflows/bot-list.yaml` starts the app and waits for the bot in `output.bot`, or give the tap an `extendedWaitUntil` with a timeout of 60000. The list comes once the app has reached its computer, and a tap alone looks for 17 seconds (docs/guides/test-stack/flaky.md).',
+    message: 'A Maestro flow that has just started the app waits for the bot or group it made before tapping it: `runFlow: subflows/bot-list.yaml` starts the app and waits for the bot in `output.bot`, `subflows/show-bots.yaml` waits for the row its `ROW` names. The list comes once the app has reached its computer, and a tap alone looks for 17 seconds (docs/guides/test-stack/flaky.md).',
+  },
+  {
+    name: 'maestro-own-start',
+    run: (src) => maestroOwnStart(src),
+    message: 'A Maestro flow starts the app with `runFlow: subflows/start-app.yaml`, or with `subflows/bot-list.yaml`, which waits for its bot too; it has a `launchApp` of its own only to give the app arguments, permissions or a state. How the app starts and where it lands is written once (docs/guides/test-stack/maestro.md#writing-maestro-flows).',
   },
   {
     name: 'maestro-rating-window',
     run: (src) => maestroRatingWindow(src),
-    message: 'A Maestro flow that sends from the message box starts the iPhone app with the argument `"-reviewInvitationOff": true`: the App Store\'s rating window comes up after a few messages on that phone, whichever flow sent them, and covers what the flow taps next. `runFlow: subflows/bot-list.yaml` starts it so (docs/features/review-invitation.md#testing).',
+    message: 'A Maestro flow that sends from the message box starts the iPhone app with the argument `"-reviewInvitationOff": true`: the App Store\'s rating window comes up after a few messages on that phone, whichever flow sent them, and covers what the flow taps next. `runFlow: subflows/start-app.yaml` starts it so (docs/features/review-invitation.md#testing).',
   },
   {
     name: 'maestro-centered-row',
@@ -539,18 +544,34 @@ const maestroShortWaits = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap(
   })
 })
 
+/** The shared step that starts the app and waits for nothing. */
+const MAESTRO_START = /^\s*(-\s+runFlow|file):\s*\S*\bstart-app\.yaml/
+
 /** A command like `wrong` as the first thing after the app was started, with no wait before it. */
 const maestroFirstAfterStart = (src, wrong) => src.list(['apps/maestro/**/*.yaml']).flatMap((file) => {
   let started = false
   return src.read(file).split('\n').flatMap((line, i) => {
     // Another subflow looks at the screen itself; a `runFlow` with its own commands, or a script, doesn't.
-    if (/^\s*(-\s+runFlow|file):\s*\S+\.yaml/.test(line)) started = false
+    if (/^\s*(-\s+runFlow|file):\s*\S+\.yaml/.test(line)) started = MAESTRO_START.test(line)
     const command = line.match(/^\s*-\s+(\w+)/)?.[1]
     if (command === 'launchApp') started = true
     if (!started || !command || ['launchApp', 'runFlow', 'runScript', 'evalScript'].includes(command)) return []
     started = false
     return wrong.test(line) ? [`${file}:${i + 1}:${line.trim()}`] : []
   })
+})
+
+/** A start of the app that gives it nothing of its own, outside the shared step for that. The two phones' starts stand
+ * one after the other, and either may be the one with the arguments. */
+const maestroOwnStart = (src) => src.list(['apps/maestro/**/*.yaml']).filter((file) => !file.endsWith('/start-app.yaml')).flatMap((file) => {
+  const lines = src.read(file).split('\n')
+  const starts = lines.flatMap((line, i) => {
+    const start = line.match(/^(\s*-\s+)launchApp\b/)
+    const bare = /^\s*(#.*|appId:.*|stopApp: true|arguments:|"-reviewInvitationOff": true)?$/
+    return start ? [{ i, plain: under(lines, i, start[1].length).every((l) => bare.test(l)) }] : []
+  })
+  return starts.filter((_, k) => starts.slice(Math.max(k - 1, 0), k + 2).every(({ plain }) => plain))
+    .map(({ i }) => `${file}:${i + 1}:${lines[i].trim()}`)
 })
 
 /** A start of the iPhone app that lets the rating window come up, in a flow that sends from the message box. */
@@ -572,7 +593,7 @@ const maestroCenteredRows = (src) => src.list(['apps/maestro/**/*.yaml']).flatMa
   let inDetails = false
   return lines.flatMap((line, i) => {
     if (/^\s*(-\s+tapOn|text):.*, view details/.test(line)) inDetails = true
-    else if (/^\s*(-\s+tapOn|text):.*Close details|^\s*(-\s+runFlow|file):.*bot-list\.yaml|^\s*-\s+launchApp\b/.test(line)) inDetails = false
+    else if (/^\s*(-\s+tapOn|text):.*Close details|^\s*(-\s+runFlow|file):.*(bot-list|start-app)\.yaml|^\s*-\s+launchApp\b/.test(line)) inDetails = false
     const start = line.match(/^(\s*-\s+)scrollUntilVisible:/)
     if (!inDetails || !start) return []
     const block = under(lines, i, start[1].length)

@@ -17,20 +17,7 @@ onFlowComplete:
     file: computer-name.js
     env:
       NAME: ""
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/start-app.yaml
 - extendedWaitUntil:
     visible: "(Settings|Skip)"
     timeout: 20000
@@ -50,9 +37,10 @@ onFlowComplete:
       visible: "Manage computers"
     commands:
       - tapOn: "Manage computers"
-- extendedWaitUntil:
-    visible: ${output.hostname}
-    timeout: 20000
+- runFlow:
+    file: subflows/show-bots.yaml
+    env:
+      ROW: "${output.hostname}"
 - longPressOn: ${output.hostname}
 - tapOn: "Rename…"
 - assertVisible: "Computer name"

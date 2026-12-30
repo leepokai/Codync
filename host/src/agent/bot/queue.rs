@@ -1390,6 +1390,9 @@ pub(super) mod turbo_tests {
         fixture.actor.on_cmd(Cmd::KeysChanged(own), &done_tx).await;
         assert!(fixture.actor.restart_before_turn, "the next turn starts with the new ones");
         assert!(fixture.actor.conn.is_some(), "a turn that runs keeps its process");
+        let told = crate::analytics::tests::drained(&fixture.actor.hub);
+        let retired = told.iter().filter(|e| e["event"] == "agent_retired").map(|e| &e["properties"]["reason"]);
+        assert_eq!(retired.collect::<Vec<_>>(), ["keys_changed"], "counted for the login it runs on alone");
     }
 
     /// The servers each session request of `log` sent: (method, each server's name and arguments).

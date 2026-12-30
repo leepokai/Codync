@@ -45,6 +45,8 @@ If you open one:
 - Open it against `dev`, never `main`.
 - Give it a [Conventional Commit](https://www.conventionalcommits.org/) title, such as `fix(host): keep the queue`,
   and fill in the template's *Validation* section: CI checks both.
+- Android is built and tested by CI, on your pull request too, so Gradle and the emulator refuse to start here without
+  a reason. To run them on your own computer, put `CODYNC_ANDROID_HERE='a fork'` before the command.
 - Read [AGENTS.md](AGENTS.md) for how the code is laid out and what a change has to include (tests, every client a UI
   change reaches, docs).
 

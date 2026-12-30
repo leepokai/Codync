@@ -352,7 +352,7 @@ def codex_pending(comments):
 
 def waited_out(since, now):
     """Whether the head became the pull request's (`since`: head_since()) over REVIEW_WAIT ago. A run dispatched on the
-    commit before the pull request opened (tools/android-cloud.mjs) says nothing: no reviewer was reading then."""
+    commit before the pull request opened (tools/cloud-tests.mjs) says nothing: no reviewer was reading then."""
     return bool(since) and (now - datetime.datetime.fromisoformat(since.replace("Z", "+00:00"))).total_seconds() > REVIEW_WAIT
 
 

@@ -78,7 +78,7 @@ Every client in the same change (iOS, Android, desktop on macOS/Linux/Windows, T
 - Unit: the crate's session detection (table of env combinations), the cua line protocol (moved), AT-SPI and UIA readers (moved), how the pointer gets to a point at any scale, the capability table; the host's policy tests (plan thread look-only, takeover look-only, type_login, lock) stay where they are.
 - Protocol: the fixture tests in the host, `codync-screen` and Swift, in CI.
 - Desktop Playwright: the Computers page's two rows from a stand-in host state for each capability; `remote-screen.spec.ts` against the stand-in helper as today.
-- Maestro: the two rows on both phones (`computer-tab.yaml` or a new flow), on the computer's own phone locally and the other in CI.
+- Maestro: the two rows on both phones (`computer-tab.yaml` or a new flow), the iPhone's on a Mac's simulator and Android's [in the cloud](../../guides/test-stack/in-the-cloud.md).
 - Linux: X11 with and without `codync-screen` in the `codync-linux` VM (24.04).
 - **Headless GNOME in CI**, in `screen-linux.yml`: `gnome-shell --headless --virtual-monitor` with the portals on `ubuntu-22.04` (GNOME 42) and `ubuntu-24.04` (46), a script approving the dialogs. The spike's jobs took about two minutes each. They replace the GNOME VMs this plan asked for: set up once, still and click, restart and restore (46) or ask again (42), fractional scaling, a viewer.
 - KDE: headless KWin 5.27 starts and takes clicks, but screenshots and frames failed there, so it isn't a CI check until someone knows why.

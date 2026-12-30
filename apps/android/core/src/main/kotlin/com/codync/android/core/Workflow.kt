@@ -95,7 +95,10 @@ data class WorkflowSummary(
     val running: String? = null,
     val lastRun: WorkflowLastRun? = null,
     val location: WorkflowLocation? = null,
-)
+) {
+    /** Its run waits for an approval. */
+    val needsYou: Boolean get() = running == "approval"
+}
 
 @Serializable
 data class WorkflowDetail(

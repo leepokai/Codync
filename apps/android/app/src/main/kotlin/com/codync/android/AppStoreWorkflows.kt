@@ -40,12 +40,8 @@ internal object WorkflowPins {
     private fun key(computerId: String) = "pinnedWorkflows.$computerId"
 }
 
-/** Opens the list and leaves the chat. */
-fun AppStore.openWorkflows() {
-    mutableState.update { it.copy(selectedBot = null, workflow = WorkflowRoute(), workflowMessage = null) }
-}
-
-/** Opens one workflow, and a run when [runId] is set (or a step run on its own, [stepId]). Clears the open chat. */
+/** Puts the Workflows page on one workflow, and a run when [runId] is set (or a step run on its own, [stepId]); without an
+ *  [id], back on the list. Clears the open chat. */
 fun AppStore.showWorkflow(id: String?, runId: String? = null, stepId: String? = null) {
     mutableState.update { it.copy(selectedBot = null, workflow = workflowRoute(id, runId, stepId), workflowMessage = null) }
 }
@@ -58,11 +54,7 @@ internal fun workflowRoute(id: String?, runId: String?, stepId: String?): Workfl
     return WorkflowRoute(id, run, stepId?.takeIf { it.isNotBlank() && run == null })
 }
 
-fun AppStore.closeWorkflows() {
-    mutableState.update { it.copy(workflow = null) }
-}
-
-/** A notification that names a workflow: leave the chat, land on Bots, open the workflow, its run or a step run on its own. */
+/** A notification that names a workflow: leave the chat and open the workflow, its run or a step run on its own. */
 fun AccountStore.openWorkflowLink(uri: android.net.Uri, workflowId: String, runId: String?, stepId: String? = null) =
     openNotification(uri) { destination -> focusWorkflows(destination.computerId, workflowId, runId, stepId) }
 
@@ -75,7 +67,7 @@ internal suspend fun AppStore.refreshWorkflows() {
     } catch (cancelled: CancellationException) { throw cancelled }
     catch (error: HostError) {
         if (error.status == 404) mutableState.update {
-            it.copy(workflowsSupported = false, workflows = emptyList(), workflow = null, workflowMessage = error.message)
+            it.copy(workflowsSupported = false, workflows = emptyList(), workflow = WorkflowRoute(), workflowMessage = error.message)
         } else throw error
     }
 }
@@ -88,7 +80,7 @@ internal fun AppStore.receiveWorkflows(events: List<MirrorEvent>) {
     if (deleted != null) {
         WorkflowPins.forget(application, state.value.computer.id, deleted.workflowId)
         mutableState.update {
-            val open = it.workflow?.id == deleted.workflowId
+            val open = it.workflow.id == deleted.workflowId
             it.copy(
                 workflows = it.workflows.filter { row -> row.id != deleted.workflowId },
                 workflow = if (open) WorkflowRoute() else it.workflow,

@@ -4,8 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -40,20 +42,28 @@ import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 
+/** [NetworkPage] as a sheet, over a bot's details. */
+@Composable internal fun NetworkSheet(view: NetworkView, store: AppStore) {
+    AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Network))
+    NetworkPage(view, store) { PageHeader("Network", icon = "codync.network") }
+}
+
 /**
- * The paired computer's networks, read-only (iOS `NetworkSheet`): in each, the computers with the bots each offers
+ * One computer's networks, a page of the Extensions tab, read-only (iOS `NetworkPage`): in each, the computers with the bots each offers
  * and who may message the bots here; the account's cloud assistant apps (renamed or forgotten here: a name, not access);
  * whether cloud assistants may reach its bots; and who else may reach it (cloud assistants, sessions, apps). Other changes
  * are made on a computer.
  */
-@Composable internal fun NetworkSheet(view: NetworkView, store: AppStore) {
-    AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Network))
+@Composable internal fun NetworkPage(view: NetworkView?, store: AppStore, padding: PaddingValues = PaddingValues(Space.s20), header: @Composable () -> Unit = {}) {
     // Presence as of now: the host asks the others when stale, and its event updates this.
     LaunchedEffect(Unit) { store.refreshNetwork() }
     var showOlder by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
-        PageHeader("Network", icon = "codync.network")
-        CardForm {
+        header()
+        CardForm(padding = padding) {
+            if (view?.shown != true) EmptyState("codync.network", "No network yet", Modifier.fillMaxWidth().padding(vertical = Space.s24),
+                "Add this computer to a network to let its bots work on other computers.")
+            if (view == null) return@CardForm
             // One section per network; who may message the bots here where it has rules or says its default.
             for (network in view.networks) {
                 CardSection(network.name) {

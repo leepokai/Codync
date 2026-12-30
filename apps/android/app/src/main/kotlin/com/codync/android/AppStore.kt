@@ -267,14 +267,15 @@ class AppStore internal constructor(
         @Suppress("UNREACHABLE_CODE") error("Unreachable") // The loop only leaves by return; the compiler still wants the block to end in a value.
     } ?: throw waitedTooLong(channel?.state?.value)
 
-    /** Runs [operation] as [key], its error shown; not while loading or while [key] still runs. Whether it started. */
-    internal fun action(key: String, operation: suspend () -> Unit): Boolean {
+    /** Runs [operation] as [key], its error shown ([quiet]: only logged, and one that shows stays); not while loading or while [key] still runs.
+     *  Whether it started. */
+    internal fun action(key: String, quiet: Boolean = false, operation: suspend () -> Unit): Boolean {
         if (state.value.loading || key in state.value.busy) return false
-        mutableState.update { it.copy(busy = it.busy + key, error = null) }
+        mutableState.update { it.copy(busy = it.busy + key, error = it.error.takeIf { quiet }) }
         val job = contextScope.launch(start = CoroutineStart.LAZY) {
             try { operation() }
             catch (error: CancellationException) { throw error }
-            catch (error: Exception) { showError(error) }
+            catch (error: Exception) { if (quiet) android.util.Log.i("Codync", "$key failed: ${error.message}") else showError(error) }
             finally { actions.remove(key); mutableState.update { it.copy(busy = it.busy - key) } }
         }
         actions[key] = job

@@ -5,15 +5,17 @@ import com.codync.android.openScreen
 import com.codync.android.refreshPlugins
 import org.junit.Test
 
-/** The computers, and what's on them: network, voice, agents, connectors and skills. */
+/** The computers, and what's on them: browsers, network, voice, agents, connectors and skills. */
 class ComputerScreensTest : Screens() {
     @Test fun computers() = screen(2400, twist = { tell(SCREEN) }) { page(LinkPage.Computers) }
     @Test fun `computer-menu`() = screen { page(LinkPage.Computers); reach("Mac mini"); hold("Mac mini") }
     @Test fun `computer-color`() = screen { page(LinkPage.Computers); reach("Mac mini"); hold("Mac mini"); tap("Color") }
     @Test fun `computer-rename`() = screen { page(LinkPage.Computers); reach("Mac mini"); hold("Mac mini"); tap("Rename…") }
     @Test fun `computer-remove`() = screen { page(LinkPage.Computers); reach("Mac mini"); hold("Mac mini"); tap("Remove") }
-    @Test fun network() = screen(1500) { page(LinkPage.Computers); reach("Network"); tap("Network") }
-    @Test fun `network-agents`() = screen(2100, twist = { answer("networkView", NETWORK) }) { page(LinkPage.Computers); reach("Network"); tap("Network"); tap("Older sessions: 1") }
+    @Test fun extensions() = screen { tap("Extensions") }
+    @Test fun browsers() = screen { tap("Extensions"); tap("Browser") }
+    @Test fun network() = screen(1500) { tap("Extensions"); tap("Network") }
+    @Test fun `network-agents`() = screen(2100, twist = { answer("networkView", NETWORK) }) { tap("Extensions"); tap("Network"); tap("Older sessions: 1") }
     @Test fun `screen-off`() = screen(twist = { tell(SCREEN.replace("\"capture\": true", "\"capture\": false")) }) { look() }
     @Test fun `screen-failed`() = screen(twist = { control() }) { look() }
     @Test fun `screen-keys`() = screen(twist = { control() }) { look(); tap("Keyboard") }

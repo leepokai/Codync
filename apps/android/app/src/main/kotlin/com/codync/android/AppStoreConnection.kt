@@ -312,7 +312,7 @@ private fun AppStore.noteHello(hello: JsonObject) {
     }
     val offered = hello["workflows"]?.jsonPrimitive?.booleanOrNull == true
     if (!offered) {
-        mutableState.update { it.copy(workflows = emptyList(), workflow = null, workflowsSupported = true) }
+        mutableState.update { it.copy(workflows = emptyList(), workflow = WorkflowRoute(), workflowsSupported = true) }
         return
     }
     contextScope.launch {

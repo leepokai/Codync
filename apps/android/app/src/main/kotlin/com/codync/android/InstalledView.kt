@@ -1,12 +1,9 @@
 package com.codync.android
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -29,7 +26,7 @@ import kotlinx.coroutines.launch
 private data class Removal(val id: String, val name: String, val skill: Boolean)
 
 /** What's installed on the computer: connectors (their page, sign in, reconnect, remove) and skills (details, remove) (iOS `InstalledView`). */
-@Composable internal fun InstalledView(state: AppState, store: AppStore, back: () -> Unit) {
+@Composable internal fun InstalledView(state: AppState, store: AppStore, bottomInset: Dp, back: () -> Unit) {
     val scope = rememberCoroutineScope()
     var removing by remember { mutableStateOf<Removal?>(null) }
     var signingIn by remember { mutableStateOf<String?>(null) }
@@ -39,16 +36,14 @@ private data class Removal(val id: String, val name: String, val skill: Boolean)
     var error by remember { mutableStateOf<String?>(null) }
     val connectors = state.plugins?.connectors.orEmpty()
     val skills = state.plugins?.skills.orEmpty()
-    BackHandler(onBack = back)
     fun run(work: suspend () -> Unit) = scope.launch {
         error = null
         try { work() }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { error = failure.message ?: "That didn't go through." }
     }
-    Column(Modifier.fillMaxSize().background(Palette.background)) {
-        ScreenHeader("Connectors & skills", { BackButton(back) })
-        CardForm(Modifier.weight(1f)) {
+    HeaderStage(bottomInset, { ListHeader({ GlassBackButton(back) }, tr("Connectors & skills"), TitleLine.Name(state.hostName)) }) { room ->
+        CardForm(padding = room) {
             if (connectors.isEmpty() && skills.isEmpty()) MarketEmpty("shippingbox", "Nothing installed", "Connectors and skills you add show up here.")
             if (connectors.isNotEmpty()) CardSection("Connectors") {
                 for (c in connectors) row {

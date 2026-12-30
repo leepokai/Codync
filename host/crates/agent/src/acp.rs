@@ -32,6 +32,7 @@ pub mod first_session;
 mod kimi;
 mod late_stop;
 pub mod models;
+mod opencode_failure;
 pub mod own_turns;
 pub mod provider_auth;
 pub mod refusal;
@@ -193,8 +194,8 @@ pub struct RpcError {
     pub message: String,
     /// The adapter's own category (`data.errorKind`: Claude's `rate_limit`, `overloaded`, …, Codex's
     /// `usage_limit_exceeded`, …; `CodeBuddy`'s `data.category`: `auth`, `custom_model_auth`, …;
-    /// Mistral Vibe's exhausted allowance, read by `vibe_kind`, as the same),
-    /// kept only when it's an identifier, as it can go to usage analytics.
+    /// Mistral Vibe's exhausted allowance, read by `vibe_kind`, and `OpenCode`'s failures, by `opencode_failure`, as
+    /// the same), kept only when it's an identifier, as it can go to usage analytics.
     pub kind: Option<String>,
 }
 
@@ -353,6 +354,7 @@ pub(crate) fn rpc_error(e: &Value) -> RpcError {
         .map(str::to_owned)
         .filter(|k| !k.is_empty() && k.len() <= 40 && k.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
         .or_else(|| vibe_kind(e))
+        .or_else(|| opencode_failure::kind(e).map(str::to_owned))
         .or_else(|| (e["data"]["code"] == "turn.agent_busy").then(|| AGENT_BUSY.to_owned()));
     RpcError { code: e["code"].as_i64().unwrap_or_default(), message, kind }
 }

@@ -59,9 +59,11 @@ export function put(home, relative, text) {
 
 /** The provider whose only model the mock refuses with a 401 (the provider-auth scenario), beside the one that answers. */
 export const LOCKED = { provider: "locked", model: "refused" };
+/** The provider whose only model the mock answers with a used-up quota (the provider-limit scenario). */
+export const SPENT = { provider: "spent", model: "used-up" };
 
-/** OpenCode's providers, both on the mock at `url`: each has a key of its own, neither OpenCode's own account. */
-const providers = (url) => Object.fromEntries([["aimock", "mock"], [LOCKED.provider, LOCKED.model]].map(([name, model]) => [name,
+/** OpenCode's providers, all on the mock at `url`: each has a key of its own, none OpenCode's own account. */
+const providers = (url) => Object.fromEntries([["aimock", "mock"], [LOCKED.provider, LOCKED.model], [SPENT.provider, SPENT.model]].map(([name, model]) => [name,
   { npm: "@ai-sdk/openai-compatible", name, options: { baseURL: `${url}/v1`, apiKey: name }, models: { [model]: { name: model, tool_call: true } } }]));
 
 /** OpenCode's inline config on the mock at `url`. No OpenCode mode asks before a shell command by default: `bash` asks,

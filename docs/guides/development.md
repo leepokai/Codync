@@ -39,7 +39,7 @@ Before launching a new build, quit only that variant. Production and Dev may coe
 tools/stop-desktop.sh "/Applications/Codync Dev.app"
 ```
 
-On macOS the installer uses the same helper locally and over SSH. It matches the executable path, sends TERM to that PID and waits up to ten seconds before replacing the bundle. An absent app is fine. Stopping by name can also quit an iPhone simulator's app. For an isolated worktree use `node tools/stop-port.mjs --sandbox` instead.
+On macOS the installer uses the same helper locally and over SSH. It matches the executable path, sends TERM to that PID and waits up to ten seconds before replacing the bundle. An absent app is fine. An app that macOS paused when memory ran out never handles TERM: that one is then force-closed, and the output says so. One that is only slow stays, and the install fails. Stopping by name can also quit an iPhone simulator's app. For an isolated worktree use `node tools/stop-port.mjs --sandbox` instead.
 
 The website's live demo (`src/renderer/demo/`, served at `/demo/desktop/`) is rebuilt into `web/public/demo/` with `npm run build:demo` (macOS only: it exports the SF Symbols first); commit the rebuilt bundle with the change. Its fake host (`demo/fake-host.ts`, data in `story.ts`, `network.ts`, `catalog.ts`, …) answers every screen's reads with demo data; what only the installed app can do (sign in, pair a phone, install an agent) shows the demo's notice ("Install Codync to do this", `demo/notice.ts`) and does nothing, never an error dialog. A new host method a screen reads on open needs a demo answer there, or the page opens with that notice.
 
@@ -77,7 +77,7 @@ When the user says **install** without naming a device, it means this Mac, the c
 
 For a second private install site, see [Mirror Codync Dev for iPhone](ios-ota-mirror.md). The mirror publishes completed IPAs independently of the tailnet service.
 
-To check a change to `tools/install-dev.sh` or `tools/ios-ota.sh` without installing anything, run `node tools/install-dev-test.mjs` (CI runs it on every pull request). It runs both in a made-up checkout, with stand-ins for the builds, the phone lookup and the tailnet, and checks the build order, a Codync Screen that fails to build (both Macs keep their old app, the iPhone still gets its try) and the iPhone line with its page. Replacing the apps and hosts, the phone's own install and a tap on the page's button show only in a real install. On a Mac each run leaves two small log folders in the temp folder: `mktemp -d` there ignores the `TMPDIR` the test sets.
+To check a change to `tools/install-dev.sh` or `tools/ios-ota.sh` without installing anything, run `node tools/install-dev-test.mjs` (CI runs it on every pull request). It runs both in a made-up checkout, with stand-ins for the builds, the phone lookup and the tailnet, and checks the build order, a Codync Screen that fails to build (both Macs keep their old app, the iPhone still gets its try) and the iPhone line with its page. `node tools/stop-desktop-test.mjs` checks how the running app is stopped, on apps of its own. Replacing the apps and hosts, the phone's own install and a tap on the page's button show only in a real install. On a Mac each run leaves two small log folders in the temp folder: `mktemp -d` there ignores the `TMPDIR` the test sets.
 
 For a requested **build and install on the Mac mini** only, run `tools/install-dev-mac-mini.sh`:
 [Mac mini testing](mac-mini-testing.md).

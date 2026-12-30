@@ -649,7 +649,7 @@ pub fn saved_login_settled(hub: &Hub, agent: &str, outcome: codync_agent::backen
 }
 
 /// `agent_server_started`: which server an agent with a choice of two started on (`none`: nothing started), and why
-/// not its own CLI ([`LaunchTrail`](codync_agent::backends::LaunchTrail)); nothing for every other agent.
+/// not its own CLI ([`LaunchTrail`](codync_agent::backends::LaunchTrail)); nothing for every other agent or launch.
 pub fn agent_server_started(hub: &Hub, agent: &str, report: Option<codync_agent::backends::LaunchReport>) {
     let Some(report) = report else { return };
     let server = report.server.map_or("none", codync_agent::backends::Server::as_str);

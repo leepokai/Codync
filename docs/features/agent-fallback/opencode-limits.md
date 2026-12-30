@@ -68,8 +68,9 @@ Any other name (a request too long, a filtered answer) doesn't move the bot on: 
   words, unless those say "usage limit"; 1.x retries a used-up quota without end. A computer with OpenCode 1.x runs its
   bots on the registry's 2.x, and on 1.x only when that doesn't start ([opencode](../../upstream-agents/opencode.md)).
 
-Checked by `host/tests/opencode_limits_e2e.rs`, `apps/desktop/e2e/fallback-provider-limit.spec.ts` and
-`apps/maestro/fallback-provider-limit.yaml` on stand-ins, and by the upstream check's `provider-limit` on the real one
+Checked on stand-ins by `host/tests/opencode_limits_e2e.rs`, by `fallback-provider-limit` (limits), `provider-variable`
+(a variable the login lacks) and `fallback-provider-refused` (a refused key, on the desktop a signed-out Claude Code too)
+in `apps/desktop/e2e` and `apps/maestro`, and on the real one by the upstream check's `provider-limit` and `provider-auth`
 ([upstream agents](../../guides/test-stack/upstream-agents.md)). A limit whose name isn't in the table reads in
 `turn_finished` as `agent_reason` `quota` or `rate_limit`, a refusal as `provider_auth`, or `provider_variable_unset` when it
 names a variable ([events](../../reference/analytics-events.md)).

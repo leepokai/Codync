@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SNAP, fitCamera, previewCamera, snap, wheelZoomRatio, zoomAt } from './camera.ts'
+import { SNAP, fitCamera, previewCamera, snap, wheelZoomRatio, zoomAt, zoomStep, wheelCamera } from './camera.ts'
 
 test('fit frames nodes inside a fixed viewport', () => {
   const camera = fitCamera([{ x: 0, y: 0, width: 400, height: 200 }], { width: 800, height: 600 })
@@ -41,4 +41,16 @@ test('a narrow script preview opens at its first step and can fit its last step 
   assert.ok(start.scale >= 0.72 && start.x + start.scale * 6000 > 0)
   const fit = previewCamera(nodes, viewport, true)
   assert.ok(fit.x > 0 && fit.x + 6280 * fit.scale < viewport.width)
+})
+
+test('zooming a long preview never jumps from its overview to 25%', () => {
+  const nodes = [{ x: 0, y: 0, width: 6280, height: 150 }]
+  const fit = previewCamera(nodes, { width: 420, height: 720 }, true)
+  const center = { x: 210, y: 360 }
+  assert.ok(fit.scale < 0.25)
+  assert.equal(zoomStep(fit, center, -1).scale, fit.scale)
+  const closer = zoomStep(fit, center, 1)
+  assert.equal(closer.scale, fit.scale * 1.2)
+  const wheel = { deltaX: 0, deltaY: 300, deltaMode: 0, ctrlKey: true, metaKey: false }
+  assert.equal(wheelCamera(closer, wheel, center).scale, fit.scale)
 })

@@ -165,7 +165,7 @@ Claude Code's plans have a weekly limit per model on top of the login's (`seven_
 `seven_day_sonnet`). When a turn hits its usage limit and its model's own window is the one used up (the login's other
 windows aren't, `models_chain::model_limited`), that model rests on that login (`kv` `rest_model.<login>.<model>`, until
 that window resets) and the same login goes on with the agent's next model that isn't resting (`Family::next`:
-Fable → Opus → Sonnet, Opus → Sonnet; `default` counts as Opus; other agents' limits aren't per model). The chat says
+Fable → Opus → Sonnet, Opus → Sonnet; `default` counts as Opus; only Claude Code has such an order). The chat says
 "Fable reached its weekly limit; Opus carries on (resets in 2 d)." (`modelFallback` on the notice), the agent starts
 again on that model, and `agentStep` names it, also on the bot's own login. Its own model comes back once that rest
 ends, at a turn's start; Switch back ends it now. A settings change that leaves the step's own model as it was keeps

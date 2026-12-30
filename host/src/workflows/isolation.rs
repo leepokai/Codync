@@ -31,7 +31,7 @@ pub(super) fn dispatch(hub: &Hub, bot: &str, step: &str) -> Result<()> {
         return Ok(());
     }
     tokio::spawn(async move {
-        let made = work::create_worktree(&root, &run, &step, &format!("workflow-{step}")).await;
+        let made = work::create_worktree(&root, &run, &step, &format!("workflow-{step}"), None).await;
         let mut discard = None;
         {
             let _gate = hub.workflows.enter();

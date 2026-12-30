@@ -98,6 +98,9 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         cause: Option<SignInCause>,
     },
+    DesktopAuthIssue {
+        reason: DesktopAuthIssue,
+    },
     SignedIn {
         #[serde(skip_serializing_if = "Option::is_none")]
         provider: Option<Provider>,
@@ -822,12 +825,27 @@ pub enum SecretKind {
     Other,
 }
 
+/// The desktop app couldn't restore a session or wasn't the default for its browser callback.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DesktopAuthIssue {
+    CallbackNotDefault,
+    RestoreRejected,
+    RestoreInactive,
+    RestoreNetwork,
+    RestoreService,
+    RestoreOther,
+    #[serde(other)]
+    Other,
+}
+
 /// Why a secret wasn't kept: no OS encryption on this computer, or its saved copy couldn't be unsealed (deleted).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NotKept {
     NoEncryption,
     Unreadable,
+    ReadFailed,
     #[serde(other)]
     Other,
 }
@@ -1733,6 +1751,9 @@ mod tests {
         assert_eq!(p, json!({"app": "desktop", "link": "discord"}));
         let (_, p) = read_json(&json!({"event": "signed_out", "email": "me@example.com"})).unwrap();
         assert_eq!(p, json!({"app": "desktop"}));
+        let auth =
+            json!({"event": "desktop_auth_issue", "reason": "untrusted text", "url": "private", "token": "private"});
+        assert_eq!(read_json(&auth), Some((Event::DesktopAuthIssue, json!({"app": "desktop", "reason": "other"}))));
         let paste = json!({"event": "composer_files_pasted", "from": "field", "files": 1, "outcome": "attached",
             "text": "what is in this picture", "name": "shot.png"});
         let (_, p) = read_json(&paste).unwrap();
@@ -1782,6 +1803,10 @@ mod tests {
             (
                 json!({"event": "sign_in_failed", "app": "desktop", "provider": "google", "reason": "error", "cause": "network"}),
                 Event::SignInFailed,
+            ),
+            (
+                json!({"event": "desktop_auth_issue", "app": "desktop", "reason": "callback_not_default"}),
+                Event::DesktopAuthIssue,
             ),
             (json!({"event": "signed_in", "app": "desktop", "provider": "google"}), Event::SignedIn),
             (json!({"event": "signed_in", "app": "desktop", "provider": "github"}), Event::SignedIn),

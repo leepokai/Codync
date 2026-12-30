@@ -62,6 +62,7 @@ pub enum Event {
     ComputerAccessResumed,
     SignInStarted,
     SignInFailed,
+    DesktopAuthIssue,
     SignedIn,
     SignedOut,
     /// The desktop app couldn't keep a secret at rest sealed (`reported::Reported`), so it signs in again after a restart.
@@ -994,6 +995,7 @@ impl Event {
             Self::ComputerAccessResumed => "computer_access_resumed",
             Self::SignInStarted => "sign_in_started",
             Self::SignInFailed => "sign_in_failed",
+            Self::DesktopAuthIssue => "desktop_auth_issue",
             Self::SignedIn => "signed_in",
             Self::SignedOut => "signed_out",
             Self::SecretNotKept => "secret_not_kept",

@@ -15,7 +15,10 @@ let origin: BrowserWindow | null = null
 export { AuthenticationEnded } from './browser-authentication'
 
 export function registerSchemes() {
-  for (const scheme of SCHEMES) {
+  // The sandbox has its own userData and lock, but macOS has one default per scheme across all builds.
+  const testRun = process.env.CODYNC_HOME || process.env.CODYNC_HEADLESS || process.env.CODYNC_REMOTE_DEBUG
+  const skipDefaults = process.platform === 'darwin' && !app.isPackaged && testRun
+  for (const scheme of skipDefaults ? [] : SCHEMES) {
     if (process.defaultApp && process.argv[1]) app.setAsDefaultProtocolClient(scheme, process.execPath, [process.argv[1]])
     else app.setAsDefaultProtocolClient(scheme)
   }

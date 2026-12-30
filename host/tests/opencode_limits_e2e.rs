@@ -226,6 +226,27 @@ async fn a_refusal_names_the_variable_its_login_lacks() {
     assert!(wrong.contains("The provider gateway refused the request.") && !wrong.contains("LOGIN"), "{wrong}");
 }
 
+/// The variable a failure names, added to the login while the agent that lacks it still runs: the next message goes out
+/// with it, and isn't refused again for a key that is right.
+#[tokio::test]
+async fn the_named_variable_added_with_edit_keys_answers_the_next_message() {
+    let host = opencode_host().await;
+    let added = host.call("addLoginProfile", json!({"backend": "opencode", "kind": "apiKey"})).await;
+    let login = &added["loginProfile"]["id"];
+    let set = async |keys: Value| {
+        host.call("setLoginProfileKeys", json!({"loginProfile": login, "vars": keys})).await;
+    };
+    set(json!({"OTHER_KEY": "sk-1"})).await;
+    let bot = create(&host, "gateway/glm", json!([])).await;
+    host.call("updateBot", json!({"id": bot, "loginProfile": login})).await;
+    fails_with(&host, &bot, "own", &refused());
+    let unset = failure(&host, &bot, "Hello").await;
+    assert!(unset.contains(" LOGIN,"), "{unset}");
+
+    set(json!({"LOGIN": "second"})).await;
+    assert_eq!(answer(&host, &bot, "And now?").await, "second answered");
+}
+
 /// `OpenCode`'s Claude Agent runs Claude Code, and a sign-in to `OpenCode` doesn't sign that in: the chat keeps the words
 /// that say what does, instead of asking to sign in to `OpenCode`, and a bot with a next step moves on.
 #[tokio::test]

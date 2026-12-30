@@ -9,18 +9,18 @@ use boa_ast::{
 };
 use boa_interner::{Interner, Sym, ToIndentedString};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::{collections::HashMap, rc::Rc};
 
 type Items<'a> = &'a [StatementListItem];
-#[derive(Clone, Copy)]
 struct Helper<'a> {
     args: &'a FormalParameterList,
     body: Items<'a>,
+    captured: Scope<'a>,
 }
 
 #[derive(Clone, Default)]
 struct Scope<'a> {
-    helpers: HashMap<Sym, Helper<'a>>,
+    helpers: HashMap<Sym, Rc<Helper<'a>>>,
     labels: HashMap<Sym, String>,
     site: Option<i64>,
 }
@@ -72,12 +72,18 @@ impl<'a> View<'a> {
                             scope.labels.remove(&name);
                         }
                         let Some(init) = var.init() else { continue };
-                        if let (true, Binding::Identifier(id), Expression::AsyncArrowFunction(f)) =
-                            (lex.is_const(), var.binding(), init)
+                        let function = match init {
+                            Expression::AsyncArrowFunction(f) => Some((f.parameters(), f.body().statements())),
+                            Expression::ArrowFunction(f) => Some((f.parameters(), f.body().statements())),
+                            _ => None,
+                        };
+                        if let (true, Binding::Identifier(id), Some((args, body))) =
+                            (lex.is_const(), var.binding(), function)
                         {
-                            scope
-                                .helpers
-                                .insert(id.sym(), Helper { args: f.parameters(), body: f.body().statements() });
+                            if scope.helpers.len() < 128 {
+                                let helper = Helper { args, body, captured: scope.clone() };
+                                scope.helpers.insert(id.sym(), Rc::new(helper));
+                            }
                         } else {
                             self.expr(init, &scope, depth);
                         }
@@ -203,14 +209,23 @@ impl<'a> View<'a> {
         let Expression::Identifier(id) = c.function() else { return };
         let name = text(self.names, id.sym());
         if let Some(f) = scope.helpers.get(&id.sym()) {
-            if scope.site.is_some() || !f.args.is_simple() {
+            if !f.args.is_simple() {
                 self.row("runtime", "", line, depth);
                 return;
             }
-            let mut inner = Scope { site: Some(line), ..Scope::default() };
+            let mut inner = Scope { site: Some(line), ..f.captured.clone() };
+            for param in f.args.as_ref() {
+                if let Binding::Identifier(id) = param.variable().binding() {
+                    inner.helpers.remove(&id.sym());
+                    inner.labels.remove(&id.sym());
+                }
+            }
             for (p, v) in f.args.as_ref().iter().zip(c.args()) {
                 if let Binding::Identifier(id) = p.variable().binding()
-                    && let Some(s) = string_lit(v, self.names)
+                    && let Some(s) = match v {
+                        Expression::Identifier(arg) => scope.labels.get(&arg.sym()).cloned(),
+                        _ => string_lit(v, self.names),
+                    }
                 {
                     inner.labels.insert(id.sym(), s);
                 }
@@ -312,4 +327,23 @@ await recurse()"#
             .is_empty()
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn local_predicates_do_not_turn_static_checks_into_runtime_steps() {
+    let (_, rows) = super::presentation(
+        r#"export const meta = {name:"Review"}
+const valid = v => typeof v === "string" && v.length > 0
+const check = v => valid(v) && v.length < 12
+const step = async (label) => {
+  const r = await agent("Review", {label:label})
+  if (!check(r)) throw Error("Missing")
+}
+if (!valid(args.input)) throw Error("Invalid")
+await step("Review")
+return "done""#,
+    );
+    let kinds: Vec<_> = rows.iter().map(|v| v["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["if", "stop", "agent", "return"]);
 }

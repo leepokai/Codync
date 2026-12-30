@@ -24,6 +24,7 @@ underscores and internal dots. A link cannot supply the directory or the script.
 `approveProjectWorkflow` to pin that file in the computer list. Discovery never runs or approves a script.
 An approved reference has its own id, history, starter and local triggers. Removing it leaves the checkout alone.
 External edits block all new runs until the usual file review approves the new bytes.
+Existing content-only approvals acquire a branch on the first matching read. Earlier starter settings acquire it after their first successful preflight. A later branch change requires review even with identical bytes.
 The host reports only the outcome of project reviews in `workflow_project_reviewed`.
 
 ## Agent definitions and tool restrictions

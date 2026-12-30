@@ -1,7 +1,7 @@
 //! Reading what the user set in an agent's own config files: a missing or unreadable file reads as unset, which
 //! leaves the agent's default.
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
 /// Variable `name` of a process started with `env`, else of this one; none when unset or empty.
@@ -26,7 +26,7 @@ pub(crate) fn merge_inline_config(env: &mut Vec<(String, String)>, name: &str, s
     let theirs = env.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
     let theirs = theirs.or_else(|| std::env::var(name).ok()).filter(|c| !c.trim().is_empty());
     let mut config = match theirs {
-        None => Value::Object(serde_json::Map::new()),
+        None => Value::Object(Map::new()),
         Some(c) => match opencode_json(&c) {
             Some(config @ Value::Object(_)) => config,
             _ => return,
@@ -76,17 +76,52 @@ pub(crate) const OPENCODE_CONFIG_CONTENT: &str = "OPENCODE_CONFIG_CONTENT";
 /// `OPENCODE_CONFIG_CONTENT`, the project's `.opencode` folder, its `opencode.json(c)`, the `OPENCODE_CONFIG` file,
 /// then the user's (no `cwd`: none of a project's). <https://opencode.ai/docs/config/#precedence-order>
 pub(crate) fn opencode_configs(env: &[(String, String)], cwd: Option<&Path>) -> impl Iterator<Item = Value> {
+    opencode_configs_of(env, cwd.as_slice())
+}
+
+/// [`opencode_configs`] with each of `folders`' own as the project's, the closest folder first: OpenCode reads those of
+/// every folder up from the one it works in, any `.opencode` over any file beside one.
+fn opencode_configs_of(env: &[(String, String)], folders: &[&Path]) -> impl Iterator<Item = Value> + use<> {
     let inline = env.iter().find(|(k, _)| k == OPENCODE_CONFIG_CONTENT).map(|(_, v)| v.clone());
     let inline = inline.or_else(|| std::env::var(OPENCODE_CONFIG_CONTENT).ok()).and_then(|c| opencode_json(&c));
-    let project = [".opencode/opencode.jsonc", ".opencode/opencode.json", "opencode.jsonc", "opencode.json"];
+    let project = [[".opencode/opencode.jsonc", ".opencode/opencode.json"], ["opencode.jsonc", "opencode.json"]];
     let user = var(env, "XDG_CONFIG_HOME").or_else(|| Some(dirs::home_dir()?.join(".config")));
-    let files: Vec<PathBuf> = cwd
+    let files: Vec<PathBuf> = project
         .into_iter()
-        .flat_map(|cwd| project.map(|f| cwd.join(f)))
+        .flat_map(|names| folders.iter().flat_map(move |folder| names.map(|name| folder.join(name))))
         .chain(var(env, "OPENCODE_CONFIG"))
         .chain(user.into_iter().flat_map(|d| [d.join("opencode/opencode.jsonc"), d.join("opencode/opencode.json")]))
         .collect();
     inline.into_iter().chain(files.into_iter().filter_map(|f| opencode_file(&f)))
+}
+
+/// What an OpenCode started with `env` in `cwd` knows of `provider`: its entries in every config it reads there, laid
+/// over each other as it does, in the shape of its version 2 (`env`, `settings`, `headers`, `models`).
+pub(crate) fn opencode_provider(provider: &str, env: &[(String, String)], cwd: &Path) -> Value {
+    let folders: Vec<&Path> = cwd.ancestors().collect();
+    let configs: Vec<Value> = opencode_configs_of(env, &folders).collect();
+    let mut merged = Value::Object(Map::new());
+    for config in configs.iter().rev() {
+        let older = config["provider"][provider].as_object().map(from_opencode_1);
+        let newer = config["providers"][provider].as_object().cloned();
+        for entry in older.into_iter().chain(newer) {
+            overlay(&mut merged, &Value::Object(entry));
+        }
+    }
+    merged
+}
+
+/// A provider in the shape of OpenCode 1 in that of 2, which reads it so: `options` hold its settings, and its headers
+/// and body among them.
+fn from_opencode_1(provider: &Map<String, Value>) -> Map<String, Value> {
+    let mut provider = provider.clone();
+    if let Some(Value::Object(mut options)) = provider.remove("options") {
+        for apart in ["headers", "body"] {
+            provider.extend(options.remove_entry(apart));
+        }
+        provider.insert("settings".to_owned(), options.into());
+    }
+    provider
 }
 
 /// The variables OpenCode fills in anywhere in `settings` of its config (`{env:NAME}`).

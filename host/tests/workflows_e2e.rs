@@ -1228,3 +1228,72 @@ return budget.total === null && budget.remaining() === Infinity ? String(budget.
     assert_eq!(done["run"]["output"], "0", "{done}");
     assert_eq!(done["run"]["budget"], json!({"total":null,"spent":0,"incomplete":true}));
 }
+
+#[tokio::test]
+async fn a_changed_agent_definition_needs_fresh_approval_before_a_prompt() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let bot=host.call("createBot",json!({"name":"Starter","backend":"custom","command":common::fixture_command("relay_agent.py","profile"),"connectors":[],"notify":false})).await;
+    let starter = bot["bot"]["id"].as_str().unwrap();
+    let repo = host.home.join("profile-project");
+    let dir = repo.join(".claude/agents");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("checker.md");
+    let definition = "---\nname: checker\ndescription: Check changes\n---\nCheck for broken links.";
+    std::fs::write(&path, definition).unwrap();
+    host.call("updateBot", json!({"id":starter,"projects":[repo]})).await;
+    let script =
+        "export const meta = {name:'Profile'}\nreturn await agent('Read the docs',{agentType:'checker',required:true})";
+    let made = host.call("createWorkflow", json!({"title":"Profile","script":script})).await;
+    let id = &made["workflow"]["id"];
+    let binding = json!({"id":id,"starter":starter,"baseRevision":made["workflow"]["revision"]});
+    host.call("setWorkflowStarter", binding.clone()).await;
+    std::fs::write(&path, definition.replace("broken links", "missing chapters")).unwrap();
+    let failure = host.refused("startWorkflowRun", json!({"id":id,"requestId":"before"})).await;
+    assert!(failure.contains("review changed"), "{failure}");
+    host.call("setWorkflowStarter", binding).await;
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"after"})).await;
+    let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["output"], "profile answered", "{done}");
+    let log = host.log(starter, "profile.jsonl");
+    let prompt = log.iter().find(|e| e["method"] == "session/prompt").unwrap().to_string();
+    assert!(prompt.contains("Check for missing chapters.") && prompt.contains("Read the docs"), "{prompt}");
+}
+
+#[tokio::test]
+async fn approving_a_project_file_runs_in_place_and_removing_it_leaves_the_checkout_alone() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    let starter = host.fixture_bot("Project", "instructions_agent.py", "standard").await;
+    let repo = std::env::temp_dir().join(format!("codync-source-{}", uuid::Uuid::new_v4()));
+    let dir = repo.join(".claude/workflows");
+    std::fs::create_dir_all(&dir).unwrap();
+    let root = dunce::canonicalize(&repo).unwrap();
+    let path = dir.join("sample.js");
+    let original = "export const meta = {name:'Sample'}\nreturn args.value";
+    std::fs::write(&path, original).unwrap();
+    host.call("updateBot", json!({"id":starter,"projects":[root]})).await;
+    let list = host.call("workflowProjectFiles", json!({})).await;
+    assert_eq!(list["files"][0]["file"], "sample.js", "{list}");
+    let mut file = json!({"root":root,"file":"sample.js"});
+    let preview = host.call("previewProjectWorkflow", file.clone()).await;
+    file["digest"] = preview["digest"].clone();
+    let made = host.call("approveProjectWorkflow", file).await;
+    let id = &made["id"];
+    host.restart(|_| {}).await;
+    let info = host.call("workflow", json!({"id":id})).await;
+    assert_eq!(info["workflow"]["location"]["readOnly"], true, "{info}");
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"first","args":{"value":"expected"}})).await;
+    let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["output"], "expected", "{done}");
+    let changed = original.replace("args.value", "'updated'");
+    std::fs::write(&path, &changed).unwrap();
+    host.refused("startWorkflowRun", json!({"id":id,"requestId":"second"})).await;
+    host.call("deleteWorkflow", json!({"id":id})).await;
+    assert_eq!(std::fs::read_to_string(path).unwrap(), changed);
+    std::fs::remove_dir_all(repo).unwrap();
+}

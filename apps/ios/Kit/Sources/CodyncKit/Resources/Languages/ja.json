@@ -3749,6 +3749,7 @@
   "From the ACP registry. Codync downloads it the first time it runs.": "ACP レジストリから。初回実行時に Codync がダウンロードします。",
   "Codync runs the CLI's own ACP mode.": "Codync は CLI 自身の ACP モードで実行します。",
   "Codync runs the ACP build, which uses this CLI.": "Codync は ACP ビルドを実行し、それがこの CLI を使います。",
+  "Codync runs the ACP build in place of this CLI until you update the CLI. Plugins made for this CLI may not work there.": "この CLI をアップデートするまで、Codync は代わりに ACP ビルドを実行します。この CLI 用のプラグインは、そこでは動作しないことがあります。",
   "Brought in by default": "デフォルトで持ち込まれるもの",
   "Build this workflow by talking": "会話でこのワークフローを作成",
   "What should this workflow do?": "このワークフローで何をしますか？",

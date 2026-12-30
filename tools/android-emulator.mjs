@@ -5,8 +5,8 @@
 // first boot), boots it headless and prints its adb serial; `serial`, `stop` and `delete` do what they say. `name` is the
 // sandbox's, by default this worktree's folder name. Never touches another AVD (your own `codync_api36`).
 //
-// On a Mac it starts only with CODYNC_ANDROID_HERE='<why>' (android-here.mjs) and closes by itself: when a flow run on it
-// ends (maestro-run.mjs), with the agent that started it, and an hour after its boot at the latest (`--minutes=<n>`).
+// It starts only with CODYNC_ANDROID_HERE='<why>' (android-here.mjs) and closes by itself: when a flow run on it ends
+// (maestro-run.mjs), with the agent that started it, and an hour after its boot at the latest (`--minutes=<n>`).
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -87,8 +87,8 @@ async function deleteAvd(avd) {
   return existed
 }
 
-/** How long an emulator stays up on a Mac, in minutes, unless its start said otherwise. */
-const MAC_MINUTES = 60
+/** How long an emulator stays up, in minutes, unless its start said otherwise. */
+const MINUTES = 60
 
 /**
  * Runs the emulator for `minutes` at most, as its parent: this process ends with it, and asked to end (the agent that
@@ -98,7 +98,7 @@ async function keep(avd, minutes, args) {
   mustBeOurs(androidEmulator, avd)
   const child = spawn(tool('emulator', 'emulator'), args, { stdio: 'ignore' })
   const close = () => stopAvd(avd).catch(() => false).then((stopped) => stopped || child.kill())
-  // sleep-ok: how long an emulator may stay up on a Mac; it ends with the emulator.
+  // sleep-ok: how long an emulator may stay up; it ends with the emulator.
   const limit = setTimeout(close, minutes * 60_000)
   for (const name of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.once(name, close)
   await new Promise((ended) => { child.once('exit', ended); child.once('error', ended) })
@@ -106,7 +106,7 @@ async function keep(avd, minutes, args) {
 }
 
 /** Boots the AVD headless (made first when missing) and returns its serial once Android has booted. */
-async function startAvd(avd, { window = false, minutes = MAC_MINUTES } = {}) {
+async function startAvd(avd, { window = false, minutes = MINUTES } = {}) {
   mustBeOurs(androidEmulator, avd)
   let serial = serialOf(avd)
   if (!serial) {
@@ -115,8 +115,7 @@ async function startAvd(avd, { window = false, minutes = MAC_MINUTES } = {}) {
     if (fresh) createAvd(avd)
     // ponytail: the emulator picks the first free console port itself; a shared snapshot isn't kept, every boot is cold (~1.5 min).
     const args = ['-avd', avd, ...(window ? [] : ['-no-window']), '-no-snapshot', '-no-audio', '-no-boot-anim', '-gpu', 'swangle_indirect', '-camera-back', 'none', '-camera-front', 'none', ...(fresh ? ['-wipe-data'] : [])]
-    const [program, ...rest] = process.platform === 'darwin' ? [process.execPath, fileURLToPath(import.meta.url), 'keep', avd, String(minutes), ...args] : [tool('emulator', 'emulator'), ...args]
-    spawn(program, rest, { detached: true, stdio: 'ignore' }).unref()
+    spawn(process.execPath, [fileURLToPath(import.meta.url), 'keep', avd, String(minutes), ...args], { detached: true, stdio: 'ignore' }).unref()
     serial = await until(() => serialOf(avd), { timeout: 120_000, every: 1000, what: `${avd} in adb devices` })
   }
   await until(() => adb('-s', serial, 'shell', 'getprop', 'sys.boot_completed') === '1', { timeout: 240_000, every: 1000, what: `${avd} (${serial}) finishing its boot` })

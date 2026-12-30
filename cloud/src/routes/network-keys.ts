@@ -1,6 +1,6 @@
 // Which computers of a codync-network are the user's own: a host says which keys it has in its networks, and its state
 // lists those of the account's other computers. A network may hold somebody else's computer, whose key is on no such
-// list, so a host lets only its own account's computers share a group (docs/plans/remote-computers-and-groups/groups.md).
+// list, so a host lets only its own account's computers share a group (docs/features/groups-across-computers.md).
 
 import type { Env } from "../index";
 import { ApiError, body, host, notifyAccount, type ComputerRow, type Ctx } from "./common";

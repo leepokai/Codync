@@ -40,13 +40,14 @@ export function mustStillRun({ kind, id, device }) {
 }
 
 /**
- * Closes the emulators a Mac's flow run was allowed (android-here.mjs): each holds gigabytes until someone does. They keep
- * their app and data. A phone someone plugged in, and the iPhone's simulator, stay as they are.
+ * Closes the emulators this flow run was allowed (android-here.mjs): each holds gigabytes until someone does. They keep
+ * their app and data. A phone someone plugged in, and the iPhone's simulator, stay as they are; so does CI's, which the
+ * job closes.
  */
-export async function closeAfterWalk(phones, os = process.platform) {
-  if (os !== 'darwin') return
+export async function closeAfterWalk(phones) {
+  if (process.env.CI) return
   for (const { device } of phones.filter((phone) => phone.kind === 'android' && phone.device)) {
-    if (await kinds.android.stop(device)) console.log(`\n== Closed the Android emulator ${device}: on a Mac it runs for one walk`)
+    if (await kinds.android.stop(device)) console.log(`\n== Closed the Android emulator ${device}: it runs for one walk`)
   }
 }
 

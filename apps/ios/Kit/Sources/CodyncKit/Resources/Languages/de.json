@@ -3749,6 +3749,7 @@
   "From the ACP registry. Codync downloads it the first time it runs.": "Aus der ACP-Registry. Codync lädt es beim ersten Start herunter.",
   "Codync runs the CLI's own ACP mode.": "Codync startet den eigenen ACP-Modus der CLI.",
   "Codync runs the ACP build, which uses this CLI.": "Codync startet den ACP-Build, der diese CLI nutzt.",
+  "Codync runs the ACP build in place of this CLI until you update the CLI. Plugins made for this CLI may not work there.": "Codync startet den ACP-Build anstelle dieser CLI, bis du die CLI aktualisierst. Für diese CLI entwickelte Plugins funktionieren dort möglicherweise nicht.",
   "Brought in by default": "Standardmäßig mitgebracht",
   "Build this workflow by talking": "Diesen Workflow im Gespräch erstellen",
   "What should this workflow do?": "Was soll dieser Workflow tun?",

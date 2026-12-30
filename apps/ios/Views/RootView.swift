@@ -183,8 +183,12 @@ struct RootView: View {
                     .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
             }
             Tab(L10n.tr("Browser"), systemImage: "globe", value: AppTab.browser) {
-                BrowserManager { AccountSwitcherButton() }
-                    .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
+                NavigationStack {
+                    BrowserManager()
+                        .listTitle(L10n.tr("Browser"), over: .words(accounts.connectionSummary(hidden: "")))
+                        .toolbar { ToolbarItem(placement: .topBarLeading) { AccountSwitcherButton() } }
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
             }
             Tab(L10n.tr("Settings"), systemImage: "gearshape", value: AppTab.settings) {
                 SettingsView()

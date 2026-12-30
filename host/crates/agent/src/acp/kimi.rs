@@ -1,7 +1,6 @@
 //! Kimi Code's compactions (MoonshotAI/kimi-code#6974, docs/upstream-agents/kimi-code.md). It tells of them in chat
-//! text where ACP has `compaction_update`, and answers `/compact` as soon as it began: until it is done it refuses
-//! every prompt of that session, a cancel doesn't stop it, and a process stopped meanwhile has compacted nothing. So
-//! its words are read as the updates they stand for, and the command counts as answered once the compaction is over.
+//! text where ACP has `compaction_update`. Version 2.11 can answer before it finishes. Version 2.12 waits for
+//! settlement, which also covers cancellation. Only the completion event confirms success.
 
 use super::{Acp, INTERNAL_ERROR, NO_ANSWER, Pending, Waiter};
 use crate::LockExt;
@@ -139,10 +138,13 @@ impl Ended {
     }
 }
 
-/// What `update` says of a compaction, and why it failed, if it is text of Kimi Code's own: that names no message, as
-/// the model's does. `runs`: whether one runs already.
+/// Kimi 2.11 omits the ID on local status text. In 2.12 each such chunk has its own local UUID.
+/// Model messages have other IDs, even when quoting the exact status text.
 fn said(update: &Value, runs: bool) -> Option<(CompactionState, Option<String>)> {
-    let own = update["sessionUpdate"] == "agent_message_chunk" && update["messageId"].is_null();
+    let id = &update["messageId"];
+    let local = id.is_null()
+        || id.as_str().and_then(|s| s.strip_prefix("local_")).is_some_and(|s| uuid::Uuid::try_parse(s).is_ok());
+    let own = update["sessionUpdate"] == "agent_message_chunk" && local;
     let words = update["content"]["text"].as_str().filter(|_| own)?;
     if BEGAN.iter().any(|began| words.starts_with(began)) {
         return Some((CompactionState::Running, None));
@@ -325,6 +327,27 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn kimis_local_chunks_distinguish_a_completed_command_from_a_cancelled_one() {
+        for (last, state, stop) in
+            [(COMPLETED, CompactionState::Done, "end_turn"), (CANCELLED, CompactionState::Failed, "cancelled")]
+        {
+            let mut app = App::of(NAME);
+            let mut answer = app.sends("/compact");
+            for text in ["Compacting conversation context…", last] {
+                app.updated(
+                    &json!({"sessionUpdate":"agent_message_chunk","messageId":format!("local_{}", uuid::Uuid::new_v4()),
+                    "content":{"type":"text","text":text}}),
+                );
+            }
+            app.reads(&json!({"id":app.asked, "result":{"stopReason":stop}}));
+            assert_eq!(answer.try_recv(), Ok(Ok(json!({"stopReason":stop}))));
+            let events = app.compactions();
+            assert_eq!(events.iter().map(|e| e.state).collect::<Vec<_>>(), [CompactionState::Running, state]);
+            assert_eq!(events[0].id, events[1].id);
+        }
+    }
+
     /// The reason comes behind the words that it is over, and the app hears it before the answer.
     #[tokio::test(start_paused = true)]
     async fn one_that_failed_is_answered_with_its_reason() {
@@ -406,7 +429,9 @@ mod tests {
         let mut kimi = App::of(NAME);
         for words in [STARTED, COMPLETED] {
             let content = json!({"type": "text", "text": words});
-            kimi.updated(&json!({"sessionUpdate": "agent_message_chunk", "messageId": "msg_0_1", "content": content}));
+            for id in ["msg_0_1", "local_invalid"] {
+                kimi.updated(&json!({"sessionUpdate": "agent_message_chunk", "messageId": id, "content": content}));
+            }
         }
         let mut other = App::of("OpenCode");
         let mut answer = other.sends("/compact");

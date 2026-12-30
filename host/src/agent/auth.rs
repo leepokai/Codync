@@ -14,6 +14,8 @@
 //!   environment on every launch (on a Codync Cloud computer, provider keys through its keeper: `proxied`).
 
 use crate::LockExt;
+use crate::agent::bot::Cmd;
+use crate::agent::login_profiles::Login;
 use crate::hub::Hub;
 use crate::keeper::client::Grants;
 use crate::remote::managed::is_managed;
@@ -213,9 +215,9 @@ pub(crate) async fn prompt_result<T>(
     };
     let (hub, bot, model) = (hub.clone(), bot.clone(), model.map(str::to_owned));
     let named = move || {
-        acp::provider_auth::prompt_error(error, &bot.backend, model.as_deref(), |provider| {
+        acp::provider_auth::prompt_error(error, &bot.backend, model.as_deref(), |model| {
             match launch_env(&hub.store, &bot.backend, bot.login_profile.as_deref()) {
-                Ok((env, _grants)) => acp::provider_auth::unset_variables(provider, &env, Path::new(&bot.cwd)),
+                Ok((env, _grants)) => acp::provider_auth::unset_variables(model, &env, Path::new(&bot.cwd)),
                 Err(e) => {
                     tracing::info!(error = format!("{e:#}"), "can't tell which variables the refused provider lacks");
                     Vec::new()
@@ -388,11 +390,19 @@ pub fn terminal_command(backend: &str, method: &str) -> Option<String> {
 }
 
 /// Saves the keys for an env-var method (empty values remove them), then re-checks.
-pub async fn set_env(store: &Store, backend: &str, vars: &Map<String, Value>) -> Result<Value> {
-    save_env(store, &env_slot(backend), &env_changes(vars)?)?;
+pub async fn set_env(hub: &Hub, backend: &str, vars: &Map<String, Value>) -> Result<Value> {
+    save_env(&hub.store, &env_slot(backend), &env_changes(vars)?)?;
+    keys_changed(hub, backend, None);
     // New keys are a new sign-in: the prompt the old ones got refused no longer counts.
     backends::clear_prompt_refused(backend);
-    check(store, backend).await
+    check(&hub.store, backend).await
+}
+
+/// The user changed the keys `backend` starts with on `login_profile`, or on its default login: the bots it runs
+/// there start it again before their next turn, so with the new ones.
+pub fn keys_changed(hub: &Hub, backend: &str, login_profile: Option<&str>) {
+    let login = Login { backend: backend.to_owned(), profile: login_profile.map(str::to_owned) };
+    hub.send_each(|| Cmd::KeysChanged(login.clone()));
 }
 
 #[cfg(test)]

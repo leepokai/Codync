@@ -39,9 +39,9 @@ usage: the test hosts' default, so a test never starts one on the user's login) 
 `INVOCATION_ID` (a host run by systemd starts its shims in a scope of their own). It sets `CODYNC_AGENT_ACCOUNT` on
 an agent that runs on an account, so its helpers know they don't report for the computer's own login.
 
-Cargo features: `usage` (the plan readers, and `opencode`: OpenCode's data folder and the import that hands an OpenCode 2
-database the `auth.json` logins an OpenCode 1.x beside it added later; pulls in `portable-pty` and `rusqlite`, whose linking is left
-to the app) and `test-support` (what an app's own tests use: `backends::TestSearchPath`, `shell::python`,
+Cargo features: `usage` (the plan readers, and what `opencode` does in an OpenCode 2 database: whose logins it holds, and
+the import of the `auth.json` logins an OpenCode 1.x beside it added later; pulls in `portable-pty` and `rusqlite`, whose
+linking is left to the app) and `test-support` (what an app's own tests use: `backends::TestSearchPath`, `shell::python`,
 `codex_app::fixture`). The host turns on `usage`, and both in its tests.
 
 ## Supported agents
@@ -138,9 +138,9 @@ named `codebuddy`, so it is looked up only under a WorkBuddy install (macOS and 
 `list()` leaves out an agent whose CLI doesn't ship for this computer (`catalog::offered`): WorkBuddy off macOS and
 Windows, Doubao off macOS arm64, Windows x64 and Linux x64.
 
-`backends::install_info` (the agent's sheet, `api/marketplace.rs`) says where one agent comes from: the CLI found
-(path, `--version`, whether Codync added it) and the registry build it runs through (version, whether it is
-downloaded). It runs for one agent on demand: `--version` is never run for the whole list. An archive counts as
+`backends::install_info` (the agent's sheet, on the desktop only; `api/marketplace.rs`) says where one agent comes from: the CLI found
+(path, `--version`, whether Codync added it) and the registry build (version, whether it is downloaded) that runs it, or
+runs in place of one too old (`replacesCli`: `agy`, OpenCode 1.x). It runs for one agent on demand: `--version` is never run for the whole list. An archive counts as
 downloaded once its installer marked it finished (`.installed`; a download cut short doesn't), an npm or Python package once
 its `.installed` names the package the registry lists now. `registry::Candidate::on_computer` says whether one way to
 start an agent downloads nothing first: the host reads an agent's models only in those ways, or when a bot has run on
@@ -191,7 +191,7 @@ its build ([model selection](marketplace.md#model-selection)).
 
 `backends::launch_candidates(id)` returns the ways to start an agent, best first: the installed CLI's own ACP mode
 (`Candidate::Ready`), then its registry build (`Candidate::Build`, resolved, which can mean a download, only when it
-is tried). An installed CLI that starts never downloads a second copy; one that is missing, has no ACP mode or is too
+is tried). An installed CLI that starts never downloads a second copy, except [OpenCode 1.x](../upstream-agents/opencode.md); one that is missing, has no ACP mode or is too
 old for it falls through to the build. With neither, the error is `FailureKind::NotSetUp` with the catalog's setup
 sentence. The host tries them in order (`agent/bot/launch.rs` `start_first`; `agent/auth/agent.rs` for sign-in
 checks and model lists).
@@ -498,7 +498,8 @@ token to use it, never stores one and never asks a provider who an account is; t
 Seven agents can have accounts (`accounts/agents.rs`): Claude Code, Codex, OpenCode, Devin, Google Antigravity, Pi
 and Gemini CLI. For each, `Agent` says which variables point at the slot, which keys must be cleared so they don't
 choose another login, how it signs in (its CLI in a terminal, or ACP `authenticate`), how to tell it is signed in
-(the CLI's check, a CLI listing, a file) and where its files say who it is (`identity`, never a provider call).
+(the CLI's check, or the login's own files) and where its files say who it is (`identity`, never a provider call).
+An OpenCode account signs in on [a server of its own](login-profiles/opencode.md) (`Agent::sign_in_flag`, `end_service`).
 
 `Agent::share` runs before each start and gives the slot the user's own setup, everything but the login: folders
 are linked (a junction on Windows, which needs no privilege) and files an agent rewrites by rename are copied.

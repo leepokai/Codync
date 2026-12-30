@@ -740,11 +740,8 @@ pub fn record_version(store: &Store, id: &str, revision: i64, kind: VersionKind,
     store.with_immediate(|tx| maybe_version(tx, id, revision, kind, graph, now))
 }
 
-pub fn published_hooks(store: &Store) -> Vec<crate::routines::Hook> {
-    hook_rows(store).unwrap_or_default()
-}
-
-fn hook_rows(store: &Store) -> Result<Vec<crate::routines::Hook>> {
+/// Only a complete read can replace the relay's registered hooks.
+pub fn published_hooks(store: &Store) -> Result<Vec<crate::routines::Hook>> {
     store.with_immediate(|tx| {
         let mut st = tx.prepare(
             "SELECT s.hook_id, s.secret, w.enabled FROM workflow_webhook_secrets s JOIN workflows w ON w.id = s.workflow_id",

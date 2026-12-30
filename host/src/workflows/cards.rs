@@ -3,6 +3,7 @@
 use crate::hub::Hub;
 use crate::store::{Entry, EntryKind, Lane};
 use anyhow::{Result, ensure};
+use rusqlite::OptionalExtension as _;
 use serde_json::Value;
 
 fn key(step: &str) -> String {
@@ -69,15 +70,57 @@ pub(super) fn sync(hub: &Hub) -> Result<()> {
 
 /// The starting chat can differ from the executing bot. Never read either
 /// of these ids from the script or from an agent's request.
-pub(crate) fn destination(hub: &Hub, step: &str) -> Result<Option<String>> {
-    use rusqlite::OptionalExtension as _;
+pub(crate) fn destination(hub: &Hub, step: &str, kind: EntryKind) -> Result<Option<String>> {
+    // Choice cards, shared files and notices stay with their own actor.
+    if kind != EntryKind::Permission {
+        return Ok(None);
+    }
     hub.store.with_immediate(|tx| {
         Ok(tx
             .query_row(
-                "SELECT w.home FROM workflow_returns w JOIN workflow_steps s ON s.run_id=w.run_id WHERE s.id=?1",
+                "SELECT w.home FROM workflow_returns w JOIN workflow_steps s ON s.run_id=w.run_id JOIN bots b ON b.id=w.home AND b.deleted=0 WHERE s.id=?1",
                 [step],
                 |row| row.get(0),
             )
             .optional()?)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::calls::context::tests::{bot, hub};
+
+    #[tokio::test]
+    async fn only_permissions_follow_the_origin_and_choices_stay_with_the_executor() {
+        let hub = hub();
+        hub.store.save_bot(&bot("home", "Origin", "/tmp")).unwrap();
+        hub.store.save_bot(&bot("executor", "Runner", "/tmp")).unwrap();
+        let script = r#"export const meta = {name:"Check"}
+await approval(args.input);
+return "finished";"#;
+        let made = hub.workflows.create(&hub, "Check", None, Some(script), None, None).unwrap();
+        let id = made["workflow"]["id"].as_str().unwrap();
+        let started = super::super::run::start(
+            &hub,
+            id,
+            "ask",
+            None,
+            super::super::model::RunSource::Manual,
+            super::super::run::Input::Text("Continue?"),
+            None,
+        )
+        .unwrap();
+        let run = started["run"]["id"].as_str().unwrap();
+        hub.store
+            .with_immediate(|tx| {
+                tx.execute("INSERT INTO workflow_returns(run_id,home,title) VALUES(?1,'home','Check')", [run])?;
+                Ok(())
+            })
+            .unwrap();
+        let detail = super::super::run::run_detail(&hub, run).unwrap();
+        let step = detail["run"]["steps"][0]["id"].as_str().unwrap();
+        assert_eq!(destination(&hub, step, EntryKind::Permission).unwrap().as_deref(), Some("home"));
+        assert_eq!(destination(&hub, step, EntryKind::Notice).unwrap(), None);
+    }
 }

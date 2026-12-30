@@ -25,13 +25,37 @@ fn count(usage: &Value) -> Option<i64> {
     (0..=MAX_TOKENS).contains(&tokens).then_some(tokens)
 }
 
-pub(super) fn record(tx: &Transaction<'_>, step: &str, usage: Option<&Value>) -> Result<()> {
-    let tokens = usage.and_then(count);
+pub(crate) struct Usage<'a> {
+    pub report: &'a Value,
+    pub cumulative_session: Option<&'a str>,
+}
+
+pub(super) fn record(tx: &Transaction<'_>, step: &str, usage: Option<Usage<'_>>) -> Result<()> {
+    let mut tokens = usage.as_ref().and_then(|u| count(u.report));
+    // A schema correction uses the same session. A handoff may start a new counter.
+    let baseline = usage.and_then(|u| u.cumulative_session).zip(tokens);
+    if let Some((session, total)) = baseline {
+        let previous: Option<i64> = tx
+            .query_row(
+                "SELECT tokens FROM workflow_usage_baselines WHERE step_id=?1 AND session=?2",
+                [step, session],
+                |row| row.get(0),
+            )
+            .optional()?;
+        tokens = Some(total - previous.filter(|n| *n <= total).unwrap_or_default());
+    }
     tx.execute(
         "INSERT INTO workflow_usage(step_id,tokens,incomplete) VALUES(?1,?2,?3)
          ON CONFLICT(step_id) DO UPDATE SET tokens=tokens+excluded.tokens,incomplete=incomplete OR excluded.incomplete",
         params![step, tokens.unwrap_or_default(), tokens.is_none()],
     )?;
+    if let Some((session, total)) = baseline {
+        tx.execute(
+            "INSERT INTO workflow_usage_baselines(step_id,session,tokens) VALUES(?1,?2,?3)
+            ON CONFLICT(step_id,session) DO UPDATE SET tokens=excluded.tokens",
+            params![step, session, total],
+        )?;
+    }
     Ok(())
 }
 
@@ -72,6 +96,26 @@ pub(super) fn detail(store: &Store, run: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_cumulative_session_charges_only_new_tokens_on_correction() {
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        store
+            .with_immediate(|tx| {
+                for (session, total, expected) in [("a", 100, 100), ("a", 150, 150), ("b", 40, 190), ("b", 10, 200)] {
+                    record(
+                        tx,
+                        "step",
+                        Some(Usage { report: &json!({"totalTokens":total}), cumulative_session: Some(session) }),
+                    )?;
+                    let spent: i64 =
+                        tx.query_row("SELECT tokens FROM workflow_usage WHERE step_id='step'", [], |r| r.get(0))?;
+                    assert_eq!(spent, expected);
+                }
+                Ok(())
+            })
+            .unwrap();
+    }
+
     #[test]
     fn reported_total_wins_over_partial_counts_and_missing_is_unknown() {
         assert_eq!(count(&json!({"totalTokens":22,"inputTokens":2,"outputTokens":4})), Some(22));

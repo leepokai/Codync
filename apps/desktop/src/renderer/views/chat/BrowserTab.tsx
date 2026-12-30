@@ -8,6 +8,7 @@ import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { analytics, useScreenViewed } from '../../store/analytics'
 import { useApp, useStore } from '../../store/context'
+import { ShareAddress } from './ShareAddress'
 import './browser-tab.css'
 
 /** The address each bot's browser tab shows, kept while the app runs: a tab left and shown again is where it was. */
@@ -35,12 +36,14 @@ export function BrowserTab({ bot, tab }: { bot: Bot; tab: string }) {
   const app = useApp()
   const [address, setAddress] = useState(() => shown.get(`${bot.id}/${tab}`) ?? '')
   const [typed, setTyped] = useState(address)
+  const [sharing, share] = useState(false)
   const [refused, setRefused] = useState(false)
   // Refresh loads the page again in a new frame.
   const [turn, setTurn] = useState(0)
   useScreenViewed('bot_browser')
   const open = (text: string, from: 'address' | 'dev_server') => {
     const next = previewAddress(text, location.origin)
+    share(false)
     setRefused(!next)
     if (!next) return
     shown.set(`${bot.id}/${tab}`, next)
@@ -59,9 +62,11 @@ export function BrowserTab({ bot, tab }: { bot: Bot; tab: string }) {
         <EntryForm className="browser-form" onSubmit={(e) => { e.preventDefault(); open(typed, 'address') }}>
           <TextInput className="browser-address selectable" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={tr('Web address')} aria-label={tr('Web address')} aria-invalid={refused} spellCheck={false} autoCapitalize="off" />
         </EntryForm>
+        <IconButton title="Share address" icon="square.and.arrow.up" size={26} disabled={!address || typed !== address || sharing} onClick={() => share(true)} />
         <IconButton title="Refresh" icon="arrow.clockwise" size={26} disabled={!address} onClick={() => setTurn((t) => t + 1)} />
         <IconButton title="Open in browser" icon="safari" size={26} disabled={!address} onClick={() => window.codync.app.openExternal(address)} />
       </div>
+      {sharing && <ShareAddress key={address} address={address} close={() => share(false)} />}
       {refused ? <Text as="div" size="caption" tone="danger" className="browser-note">{tr('That is not a web address')}</Text> : null}
       {address ? (
         <iframe key={turn} className="browser-frame" src={address} title={tr('Preview')} sandbox="allow-scripts allow-same-origin allow-forms" referrerPolicy="no-referrer" />

@@ -1,5 +1,9 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Locator } from '@playwright/test'
+import { standIn } from './app-model.ts'
 import { appPage, attach, openPage, shoot } from './sandbox.ts'
+
+/** The symbol drawn: its mask on macOS, its fallback drawing elsewhere. */
+const shape = (l: Locator) => l.evaluate((e) => (e as HTMLElement).style.maskImage || e.innerHTML)
 
 // The Marketplace title wears the rail's own icon, and the computer capsule still sits beside it.
 test('the Marketplace title leads with its rail icon, the computer capsule beside it', async () => {
@@ -10,8 +14,6 @@ test('the Marketplace title leads with its rail icon, the computer capsule besid
     const [icon, title, capsule] = [titles.nth(0), titles.nth(1), titles.nth(2)]
     await expect(title).toHaveText('Marketplace')
     const rail = page.locator('.nav-rail').getByRole('button', { name: 'Marketplace', exact: true })
-    // Same symbol as the rail entry: its mask on macOS, its fallback drawing elsewhere.
-    const shape = (l: typeof icon) => l.evaluate((e) => (e as HTMLElement).style.maskImage || e.innerHTML)
     const drawn = await shape(icon)
     expect(drawn).not.toBe('')
     expect(drawn).toBe(await shape(rail.locator('svg, span[aria-hidden]').first()))
@@ -22,10 +24,30 @@ test('the Marketplace title leads with its rail icon, the computer capsule besid
       expect(t.x + t.width).toBeLessThanOrEqual(c.x + 1)
       for (const b of [i, c]) expect(Math.abs(b.y + b.height / 2 - (t.y + t.height / 2))).toBeLessThan(4)
       await expect(capsule).toHaveClass(/choice-picker|market-computer/)
-      if (process.env.SHOT_DIR) await shoot(appPage(page).locator('.market-heading'), `${process.env.SHOT_DIR}/extensions-heading-${scheme}.png`)
+      if (process.env.SHOT_DIR) await shoot(appPage(page).locator('.market-heading'), `${process.env.SHOT_DIR}/marketplace-heading-${scheme}.png`)
     }
   } finally {
     await page.emulateMedia({ colorScheme: null })
+    await openPage(page, 'Bots').catch(() => {})
+    await browser.close()
+  }
+})
+
+// Headings show with several computers; each has a button to its own Marketplace.
+test("a computer's heading in the bot list opens that computer's Marketplace, by the page's own icon", async () => {
+  const { browser, page } = await attach()
+  try {
+    await standIn(page, true)
+    const open = page.getByRole('region', { name: 'Other Mac', exact: true }).getByRole('button', { name: 'Marketplace', exact: true })
+    const drawn = await shape(open.locator('svg, span[aria-hidden]').first())
+    expect(drawn).not.toBe('')
+    await open.click()
+    const [icon, title, capsule] = [0, 1, 2].map((at) => appPage(page).locator('.market-heading > :first-child > *').nth(at))
+    await expect(title).toHaveText('Marketplace')
+    await expect(capsule).toContainText('Other Mac')
+    expect(await shape(icon)).toBe(drawn)
+  } finally {
+    await standIn(page, false).catch(() => {})
     await openPage(page, 'Bots').catch(() => {})
     await browser.close()
   }

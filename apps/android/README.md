@@ -8,9 +8,10 @@ motion and the Liquid Glass look), built from the iOS sources in
 
 ## Build
 
-On a Mac, Android is built and tested in cloud CI, and Gradle refuses to start from a shell there (Android Studio
-may): [Android in the cloud](../../docs/guides/test-stack/android-in-the-cloud.md). The commands here are for Linux,
-Windows and CI, and for `--gradle '<tasks>'` of `tools/android-cloud.mjs`.
+Our changes are built and tested in cloud CI, and Gradle refuses to start from a shell without a reason (Android
+Studio may): [in the cloud](../../docs/guides/test-stack/in-the-cloud.md). The commands here are what CI runs, for
+`--gradle '<tasks>'` of `tools/cloud-tests.mjs`, and for a fork, with
+`CODYNC_ANDROID_HERE='a fork: I can't start your runs'` in front.
 
 Use JDK 21, Android SDK 37.2 (`platforms;android-37.2`) and Build Tools 37.0.0. Set `JAVA_HOME` and
 `ANDROID_HOME`, or set `sdk.dir` in ignored `local.properties`.
@@ -152,9 +153,8 @@ host (`.github/workflows/android-e2e.yml`): the instrumented suite through
 and the tests `tools/ci-android-instrumented-skip.txt` lists skipped, and every Maestro flow CI can run on six emulators
 ([phones in CI](../../docs/guides/test-stack/phones-in-ci.md)).
 
-On a branch, `node tools/android-cloud.mjs --instrumented <Class>` runs one of them. On Linux and Windows use
-the worktree's own [test emulator](../../docs/guides/dev-app.md#worktree-sandboxes) for ordinary instrumentation: it includes local reset and
-credential fixtures. Do not run it against a personal phone's
+On a branch, `node tools/cloud-tests.mjs --instrumented <Class>` runs one of them. The suite includes local reset and
+credential fixtures: do not run it against a personal phone's
 saved accounts. Mutating live suites require `fixtureComputerId` matching an
 isolated fake-agent host. Shared vectors come from
 [remote-relay-vectors.json](../../docs/reference/fixtures/remote-relay-vectors.json).

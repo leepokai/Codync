@@ -26,9 +26,9 @@ Phones follow the same rule. In the main checkout, a simulator's or emulator's C
 
 Test devices for a worktree:
 
-- **Phones: an iPhone simulator and an Android emulator of its own**, `Codync <name>` and `codync-<name>` (`<name>` is the sandbox's, by default this worktree's folder). Either is used the same way, from the repository root. On a Mac only the iPhone's: Android runs [in the cloud](../test-stack/android-in-the-cloud.md), and `start` refuses there.
+- **Phones: an iPhone simulator and an Android emulator of its own**, `Codync <name>` and `codync-<name>` (`<name>` is the sandbox's, by default this worktree's folder). Either is used the same way, from the repository root, but the emulator's `start` refuses without [a reason](../test-stack/in-the-cloud.md#android-on-this-computer-after-all): Android runs in the cloud.
 
-  | Step | iPhone simulator (a Mac with Xcode) | Android emulator (Linux, Windows) |
+  | Step | iPhone simulator (a Mac with Xcode) | Android emulator (with a reason) |
   | --- | --- | --- |
   | 1. Start it and get its serial | `node tools/ios-simulator.mjs start [name]` (its udid) | `node tools/android-emulator.mjs start [name]` (its adb serial) |
   | 2. Install the worktree's build | `xcrun simctl install <udid> <the iOS Dev app>` | `adb -s <serial> install -r -d <the debug APK>` |

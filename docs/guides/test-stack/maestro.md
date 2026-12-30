@@ -4,14 +4,14 @@ description: Read before you run, write or fix a Maestro flow on the iPhone simu
 
 # Phones: Maestro
 
-One flow in `apps/maestro/` serves both phones: it launches the iPhone or Android Dev app by platform (`runFlow` with `when: platform`) and asserts the same copy, since the apps match screen for screen. Run the tags [the check needs](e2e-checks.md#e2e-checks-by-tool) with the runner, on the phone this computer covers ([minimal e2e](e2e-checks.md#minimal-e2e-by-the-computers-os)):
+One flow in `apps/maestro/` serves both phones: it launches the iPhone or Android Dev app by platform (`runFlow` with `when: platform`) and asserts the same copy, since the apps match screen for screen. Run the tags [the check needs](e2e-checks.md#e2e-checks-by-tool) with the runner, on a Mac's iPhone simulator; Android's run [in the cloud](in-the-cloud.md):
 
 ```sh
 node tools/maestro-run.mjs --tags smoke,<area>   # --dry-run prints the runs without starting them
 node tools/maestro-run.mjs --flows new-session.yaml   # those flows only, to rerun a failure
 ```
 
-It finds the worktree's sandbox, which must run with `--cdp` so that no flow reaches [a real agent's account](stand-ins.md#no-message-to-an-installed-agent) (port, token; `--name <name>` picks another of this worktree's) and that sandbox's running phone (on a Mac its simulator, elsewhere its emulator; `--phones ios,android` picks one or both; on a Mac Android's flows run [in the cloud](android-in-the-cloud.md); and `--devices "<udid>,<serial>"` names any others), waits for [its turn](#several-runs-at-once), and passes each flow what its header asks for on a `# maestro-run:` line: the stand-in agents (`-e TASK_AGENT="$PWD/…"`), a value only you can give (`-e BOAT_KEY=<…>`, taken from the environment), a script to start first (`setup <script>`; on a sandbox it can't set up it says why, and the flow is left out, which fails the run with `--ci` or when no other flow ran), or a phone with nothing beside it (`alone`).
+It finds the worktree's sandbox, which must run with `--cdp` so that no flow reaches [a real agent's account](stand-ins.md#no-message-to-an-installed-agent) (port, token; `--name <name>` picks another of this worktree's) and that sandbox's running phone (on a Mac its simulator, elsewhere, as in CI, its emulator; `--phones ios,android` picks one or both, and `--devices "<udid>,<serial>"` names any others), waits for [its turn](#several-runs-at-once), and passes each flow what its header asks for on a `# maestro-run:` line: the stand-in agents (`-e TASK_AGENT="$PWD/…"`), a value only you can give (`-e BOAT_KEY=<…>`, taken from the environment), a script to start first (`setup <script>`; on a sandbox it can't set up it says why, and the flow is left out, which fails the run with `--ci` or when no other flow ran), or a phone with nothing beside it (`alone`).
 
 One `-e` holds one value for a whole Maestro run, so flows naming one variable for different scripts go in runs of their own, and flows that clear the app's state (`clearState: true`: `welcome`, `continue-without-account`, `sign-in-cancel`, …) run last in a run of their own: mixed into one `--include-tags` run they signed the phones out under the others (85 failures in one run, Dec 2026).
 
@@ -19,7 +19,7 @@ When two phones share the sandbox's one host, a flow that reads state of the hos
 
 Don't run a plain `maestro test --include-tags` over several tags. A run's `commands*.json` and `maestro.log` can hold the sandbox host's token (`HOST_TOKEN`): attach only its pictures to a pull request.
 
-The phones are the sandbox's own simulator `Codync <sandbox name>` (`node tools/ios-simulator.mjs start`) and emulator `codync-<sandbox name>` (`node tools/android-emulator.mjs start`), used [the same way](../dev-app/worktree-sandboxes.md). Install the worktree's builds first: `tools/xcodebuild.sh … -scheme "iOS Dev" -configuration DevDebug -derivedDataPath build/dd` for the simulator, `./gradlew :app:assembleDebug` for the emulator (Linux, Windows).
+The phones are the sandbox's own simulator `Codync <sandbox name>` (`node tools/ios-simulator.mjs start`) and emulator `codync-<sandbox name>` (`node tools/android-emulator.mjs start`), used [the same way](../dev-app/worktree-sandboxes.md). Install the worktree's builds first: `tools/xcodebuild.sh … -scheme "iOS Dev" -configuration DevDebug -derivedDataPath build/dd` for the simulator, `./gradlew :app:assembleDebug` for the emulator (Gradle and the emulator [need a reason](in-the-cloud.md#android-on-this-computer-after-all)).
 
 Finish Playwright and its cleanup before Maestro on the same host, including reruns: Playwright removes the bots created during its run.
 

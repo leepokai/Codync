@@ -63,7 +63,7 @@ Its diff: \`git diff $(git merge-base ${base} HEAD)\` (committed and uncommitted
 const COMMIT = `commit whatever of the change is uncommitted (\`git status\`; a Conventional Commit in English; never build output, screenshots or linked folders such as node_modules; ${untrusted ? 'with the hooks off as OUTSIDE CODE says, after their checks passed in the VM' : 'the hooks run: fix what they report, never `--no-verify`'}), and return head: the full \`git rev-parse HEAD\`.`
 
 // Minutes per step, by tier where it matters. An e2e step walks and fixes; the whole Playwright suite alone takes about 45.
-const LIMITS = { plan: 3, commit: 5, e2e: { light: 30, standard: 60, full: 120 }, android: 60, review: { light: 15, standard: 30, full: 45 }, simplify: 20, docs: 20, gate: 60, gateFix: 40, merge: 20 }
+const LIMITS = { plan: 3, commit: 5, e2e: { light: 30, standard: 60, full: 120 }, cloud: 60, review: { light: 15, standard: 30, full: 45 }, simplify: 20, docs: 20, gate: 60, gateFix: 40, merge: 20 }
 
 // Steps that passed their limit or returned nothing: the report lists them, and callers treat them as unfinished.
 const unfinished = []
@@ -134,12 +134,12 @@ const PLAN = {
       properties: {
         walk: { type: 'boolean' },
         platforms: { type: 'string', enum: ['this', 'all'] },
-        phone: { type: 'string', enum: ['ios', 'android'] },
-        desktop: { type: 'string', enum: ['macos', 'linux', 'windows'] },
+        app: { type: 'string', enum: ['macos', 'linux', 'windows'] },
         wholeSuite: { type: 'boolean' },
         specs: STRINGS,
+        lacks: { type: 'string', description: 'what this computer lacks to start the desktop app, or empty' },
         maestro: STRINGS,
-        android: { type: 'string', description: 'the command that runs Android in the cloud, or empty' },
+        cloud: { type: 'string', description: 'the command that starts the tests cloud CI runs, or empty' },
         unmapped: { ...STRINGS, description: 'changed files no test names' },
       },
       required: ['walk', 'platforms', 'wholeSuite', 'specs', 'maestro'],
@@ -237,13 +237,6 @@ const FALLBACK = {
   code: true,
   subagents: 4,
   e2e: { walk: true, platforms: 'this', wholeSuite: true, specs: [], maestro: ['smoke'] },
-}
-// The phone this computer walks (docs/guides/test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os). Without the plan's answer
-// (FALLBACK), the walker reads its own OS: the script has no way to.
-const PHONE = {
-  ios: { name: 'the iPhone simulator', other: 'Android, which runs in cloud CI' },
-  android: { name: 'the Android emulator', other: 'the iPhone, which CI runs on the release pull request into main' },
-  unknown: { name: 'the iPhone simulator on a Mac, the Android emulator on Linux or Windows (check `uname`)', other: 'the other phone, which CI runs' },
 }
 
 phase('Plan')
@@ -573,11 +566,12 @@ if (!planned.code) {
   return input.ship === false ? skipped : ship(skipped)
 }
 
-// Android's walk of our own change made on a Mac, in cloud CI (docs/guides/test-stack/android-in-the-cloud.md). It needs a
-// push, which a caller that stops before the pull request and someone else's branch don't get: their final run covers it.
-const androidCloud = !theirs && !untrusted && input.ship !== false && e2e.android ? e2e.android : ''
+// What cloud CI runs of our own change's walk, whatever computer it is made on (docs/guides/test-stack/in-the-cloud.md).
+// It needs a push, which a caller that stops before the pull request and someone else's branch don't get: their final
+// run covers it.
+const inCloud = !theirs && !untrusted && input.ship !== false && e2e.cloud ? e2e.cloud : ''
 // The cloud's runs go beside the walk; what they add is the wait after it, and up to three rounds of fixing.
-const e2eMinutes = LIMITS.e2e[tier] + (androidCloud ? LIMITS.android : 0)
+const e2eMinutes = LIMITS.e2e[tier] + (inCloud ? LIMITS.cloud : 0)
 // Each command ends well inside the step's limit, so the step reports instead of being left behind.
 const commandSeconds = (LIMITS.e2e[tier] - 10) * 60
 const platformsText = e2e.platforms === 'all'
@@ -588,23 +582,26 @@ const desktopText = e2e.wholeSuite
   : e2e.specs.length
     ? `Desktop: only these Playwright specs, \`${long(Math.min(commandSeconds, 1200), `cd apps/desktop && npm run e2e -- ${e2e.specs.join(' ')}`)}\`, plus any spec you add for a changed flow; no other spec (CI runs the suite on the pull request).`
     : 'Desktop: no Playwright spec (the change reaches no desktop view).'
+const lacksText = e2e.lacks
+  ? `This computer can't start the desktop app yet: ${e2e.lacks} (docs/guides/test-stack/desktop.md#on-a-linux-computer). Put right what needs no root; for the rest report the specs not_run with what a person has to install: the pull request's final run covers them.`
+  : ''
 const remoteScreenText = e2e.maestro.includes('remote-screen')
   ? ' The `remote-screen` flow needs the stand-in screen helper on the sandbox\'s `screen.sock` and `-e HOST_PORT=… -e HOST_TOKEN=…`, as the top of apps/maestro/remote-screen.yaml says.'
   : ''
-const phone = PHONE[e2e.phone] ?? PHONE.unknown
+// Without the plan's answer (FALLBACK) the walker reads its own OS: the script has no way to.
 const phonesText = e2e.maestro.length
-  ? `Phones: only ${phone.name}, the phone this computer covers; not ${phone.other} (docs/guides/test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os). Sign it in and pair it with the sandbox first (below), then \`${long(commandSeconds, `node tools/maestro-run.mjs --minutes ${Math.min(commandSeconds, 1800) / 60} --tags ${e2e.maestro.join(',')}`)}\`: it may first wait for its turn on this computer's phones (it says what for; that doesn't count towards its minutes), gives each flow the sandbox's HOST_PORT/HOST_TOKEN and the stand-in agents its header names (split into several Maestro runs where flows need different ones), and runs the flows that clear the apps' state (\`smoke\`: welcome, continue-without-account) last, since they sign the phone out (the runner picks this computer's phone by itself); never the whole Maestro suite, and never one \`maestro --include-tags\` run mixing them.${remoteScreenText}`
-  : 'Phones: no Maestro run (the change reaches no phone flow).'
-const androidText = (round) => {
-  if (!androidCloud) return ''
+  ? `Phones: only the iPhone simulator${e2e.app ? '' : ', and only on a Mac (check `uname`)'}; Android runs in cloud CI (docs/guides/test-stack/who-tests-what.md). Sign it in and pair it with the sandbox first (below), then \`${long(commandSeconds, `node tools/maestro-run.mjs --minutes ${Math.min(commandSeconds, 1800) / 60} --tags ${e2e.maestro.join(',')}`)}\`: it may first wait for its turn on this computer's phones (it says what for; that doesn't count towards its minutes), gives each flow the sandbox's HOST_PORT/HOST_TOKEN and the stand-in agents its header names (split into several Maestro runs where flows need different ones), and runs the flows that clear the apps' state (\`smoke\`: welcome, continue-without-account) last, since they sign the phone out (the runner picks this computer's phone by itself); never the whole Maestro suite, and never one \`maestro --include-tags\` run mixing them.${remoteScreenText}`
+  : 'Phones: no Maestro run here (the change picks none for this computer).'
+const cloudText = (round) => {
+  if (!inCloud) return ''
   const start = round === 1
-    ? `First of all, before the walk here: commit, \`git push -u origin HEAD\` ${HOST_TESTS}, and start \`${androidCloud} --no-wait\` (with \`--flows <file>.yaml\` for a flow you add or change).`
-    : `Only what the fixes touch, not the first walk's whole pick (\`${androidCloud}\`): none when they reach neither apps/android, apps/maestro, apps/shared nor host/ code the phones use. Before the walk here, push what GitHub doesn't have yet and start \`node tools/android-cloud.mjs\` with those \`--flows\`, \`--instrumented\` classes and \`--gradle all\` for app code, and \`--no-wait\`.`
-  return `Android: in cloud CI, never on this Mac: no emulator and no \`gradlew\` here (docs/guides/test-stack/android-in-the-cloud.md). ${start} Walk the rest meanwhile, then \`${long(3600, 'node tools/android-cloud.mjs --run <id>')}\`, and look at the screens it leaves in build/android-cloud/<id>. What failed is fixed in the same three rounds as the rest: commit, push, and start only the flows and tests that failed or that the fix touches, never the whole pick again. A fix from the walk here that reaches Android goes through the same. When the push is refused because the pull request's gate waits: \`CODYNC_PUSH_UNSETTLED='the walk fixed Android' git push\`. One check for each flow, instrumented class and Gradle job you asked for, platform Android, the run's link as evidence; a run that GitHub couldn't start or finish is not_run with why.`
+    ? `First of all, before the walk here: commit, \`git push -u origin HEAD\` ${HOST_TESTS}, and start \`${inCloud} --no-wait\` (with \`--flows <file>.yaml\` for a flow you add or change).`
+    : `Only what the fixes touch, not the first walk's whole pick (\`${inCloud}\`): none when they reach neither apps/android, apps/maestro, apps/shared nor host/ code the phones use. Before the walk here, push what GitHub doesn't have yet and start \`node tools/cloud-tests.mjs\` with those \`--flows\`, \`--instrumented\` classes and \`--gradle all\` for app code, and \`--no-wait\`.`
+  return `Android: in cloud CI, never here: no emulator and no \`gradlew\` on any computer (docs/guides/test-stack/in-the-cloud.md). ${start} Walk the rest meanwhile, then \`${long(3600, 'node tools/cloud-tests.mjs --run <id>')}\`, and look at the screens it leaves in build/cloud-tests/<id>. What failed is fixed in the same three rounds as the rest: commit, push, and start only the flows and tests that failed or that the fix touches, never the whole pick again. A fix from the walk here that reaches Android goes through the same. When the push is refused because the pull request's gate waits: \`CODYNC_PUSH_UNSETTLED='the walk fixed Android' git push\`. One check for each flow, instrumented class and Gradle job you asked for, platform Android, the run's link as evidence; a run that GitHub couldn't start or finish is not_run with why.`
 }
 // CI draws the iPhone's screens only for a release (docs/guides/ui-screenshots.md#the-iphone); their pictures are kept, so
 // the step that posts them needn't draw them again.
-const screensText = e2e.phone === 'ios' && !untrusted
+const screensText = e2e.app === 'macos' && !untrusted
   ? `The iPhone's screens before and after, \`${long(1800, 'node tools/ui-screenshots/run.mjs ios')}\` with everything committed (it ends at once when the change touches nothing they show): look at each picture its report.json names, in tools/ui-screenshots/out/ios (before/ and after/). One the change doesn't mean is a flow it broke. One check for it: how many changed and why, or that none did.`
   : ''
 // Below the full tier no suite catches these, so someone has to walk them.
@@ -626,14 +623,15 @@ const desktopVm = e2e.wholeSuite || e2e.specs.length
   : 'no desktop spec (the change reaches no desktop view)'
 const vmText = `OUTSIDE CODE: walk in the VM only. There: the builds and unit tests of the parts the diff touches (host: \`cd host && cargo test -p <crate> <filter>\`; desktop: \`cd apps/desktop && npm ci && npm run typecheck && npm run lint && npm test\`; web or cloud: their own npm checks), the reproduction (below the UI when the VM can't show it), and ${desktopVm}. ${unmappedText} Android runs in CI on the pull request. ${macSteps.length ? `Not here, because only this Mac can run them and that waits for the maintainer: ${macSteps.join('; ')}. List each as a not_run check whose detail starts with "waits for the maintainer".` : 'Nothing else needs this Mac.'}`
 const appsText = (round) => untrusted ? vmText : `${platformsText}
-${androidText(round)}
+${cloudText(round)}
 ${desktopText}
+${lacksText}
 ${phonesText}
 ${screensText}
 ${unmappedText}
 Computer Use (cua-driver, in the background) only for the native steps docs/guides/test-stack/e2e-checks.md#what-computer-use-covers lists, and only for a changed flow that needs one.${nativeText}`
 
-const SANDBOX = `Keep it quick: short messages to bots, no sleeps or long-running tasks to stretch a turn, and when \`host/\` is unchanged start \`npm run dev\` with \`CODYNC_HOST_BIN\` pointing at an already built host instead of building one (docs/guides/dev-app.md). Stop the old build before installing the new one. In this worktree \`npm run dev\` in apps/desktop runs an isolated sandbox (docs/guides/dev-app/worktree-sandboxes.md); never stop or replace the shared Codync Dev, the production Codync app or another session's sandbox. In a worktree every client signs into the sandbox's Clerk test account, never the maintainer's: the sandbox runs with \`--cloud\` (without it when the change touches \`cloud/\`: the sandbox then starts its own local cloud, never \`dev-api\`, and the phones go on that cloud with the lines \`npm run dev\` prints, docs/guides/cloudflare-testing.md#which-cloud-a-change-is-tested-on), and the phone this computer covers is the worktree's own, never one signed into the maintainer's account (\`codync_api36\`): the iPhone simulator \`Codync <sandbox name>\` (a Mac) or the Android emulator \`codync-<sandbox name>\` (Linux, Windows). \`node tools/ios-simulator.mjs start\` or \`node tools/android-emulator.mjs start\` boots it, makes it first when it is missing and prints its udid or adb serial, which every \`simctl\` and \`adb\` call names; \`npm run phone-account -- --ios\` or \`-- --android\` signs it in, Android after \`pm clear\` and the notification grant; \`--prune\` deletes it later (docs/guides/dev-app/worktree-sandboxes.md). `
+const SANDBOX = `Keep it quick: short messages to bots, no sleeps or long-running tasks to stretch a turn, and when \`host/\` is unchanged start \`npm run dev\` with \`CODYNC_HOST_BIN\` pointing at an already built host instead of building one (docs/guides/dev-app.md). Stop the old build before installing the new one. In this worktree \`npm run dev\` in apps/desktop runs an isolated sandbox (docs/guides/dev-app/worktree-sandboxes.md); never stop or replace the shared Codync Dev, the production Codync app or another session's sandbox. In a worktree every client signs into the sandbox's Clerk test account, never the maintainer's: the sandbox runs with \`--cloud\` (without it when the change touches \`cloud/\`: the sandbox then starts its own local cloud, never \`dev-api\`, and the phones go on that cloud with the lines \`npm run dev\` prints, docs/guides/cloudflare-testing.md#which-cloud-a-change-is-tested-on), and on a Mac the iPhone simulator is the worktree's own, \`Codync <sandbox name>\`, never one signed into the maintainer's account: \`node tools/ios-simulator.mjs start\` boots it, makes it first when it is missing and prints its udid, which every \`simctl\` call names; \`npm run phone-account -- --ios\` signs it in; \`--prune\` deletes it later (docs/guides/dev-app/worktree-sandboxes.md). `
 const walk = (intro, round, name) => withLimit(e2eMinutes, `e2e:${round}`, agent(`Make a code change work end to end on the real apps, as its writer: walk it, fix what it broke, walk that again. The tier is ${tier} (docs/guides/after-code-change.md); tools/after-code-change/plan.mjs picked the tests from the diff: ${planned.reasons.join(' ')}
 ${scope}
 ${shell(`e2e:${round}`, e2eMinutes)}

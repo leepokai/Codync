@@ -671,7 +671,7 @@ s = gated(rebased=["2026-12-20T23:00:00Z"])
 assert not s["ready"] and "merge origin/dev in and push" in s["base_problem"], s
 assert gated(rebased=["2026-12-20T01:00:00Z"])["ready"]
 # The wait for a silent reviewer starts with the pull request, not with a run dispatched on its commit before it opened
-# (tools/android-cloud.mjs beside the walk): Codex, still reading, is waited for.
+# (tools/cloud-tests.mjs beside the walk): Codex, still reading, is waited for.
 def minutes_ago(minutes, event="pull_request"):
     at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=minutes)
     return started(at.strftime("%Y-%m-%dT%H:%M:%SZ"), event, "feat/x")

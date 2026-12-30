@@ -105,7 +105,11 @@ impl Overrides {
             ensure!(
                 !key.trim().is_empty()
                     && key.chars().count() <= 80
-                    && requests.iter().filter(|r| r.bot.is_none() && r.label.as_ref() == Some(key)).count() == 1
+                    && requests
+                        .iter()
+                        .filter(|r| r.bot.is_none() && !r.repeated_label_in_call && r.label.as_ref() == Some(key))
+                        .count()
+                        == 1
                     && requests.iter().filter(|r| r.bot.is_none()).all(|r| r.label.is_some()),
                 "review step labels before applying an override"
             );
@@ -413,6 +417,19 @@ mod tests {
         assert_eq!(fingerprint(&cfg).unwrap(), approved);
         cfg.shared_folders.insert("extra".into(), vec!["/tmp".into()]);
         assert_ne!(fingerprint(&cfg).unwrap(), approved);
+    }
+
+    #[test]
+    fn conditional_models_share_one_step_label_but_separate_calls_do_not() {
+        let settings = json!({"steps":{"verify":{"id":"codex"}}});
+        let call = r#"await agent("check",{label:"verify", ...(args.fast ? {model:"sonnet"} : {model:"opus"})})"#;
+        let script = format!("export const meta={{name:'Test'}}\n{call}");
+        let requests = crate::workflows::script::requests(&script).unwrap();
+        assert_eq!(requests.len(), 2);
+        let picks = Overrides::checked(Some(&settings), &requests).unwrap();
+        assert!(requests.iter().all(|r| picks.apply(r).1 == Some("step")));
+        let repeated = crate::workflows::script::requests(&format!("{script}\n{call}")).unwrap();
+        assert!(Overrides::checked(Some(&settings), &repeated).is_err());
     }
 
     #[test]

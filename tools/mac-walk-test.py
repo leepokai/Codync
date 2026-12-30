@@ -28,18 +28,15 @@ with tempfile.TemporaryDirectory() as tmp:
         return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null", *args],
                               cwd=cwd, check=True, capture_output=True, text=True, env=env).stdout.strip()
 
-    def commit(**files):
-        """The commit that writes these files, `__` for a slash in their names."""
-        for name, text in files.items():
-            file = here / name.replace("__", "/")
+    def commit(files):
+        """The commit that writes these files, their text by path."""
+        for path, text in files.items():
+            file = here / path
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text(text)
         sh("add", "-A")
         sh("commit", "-qm", "x")
         return sh("rev-parse", "HEAD")
-
-    def put(path, text):
-        return commit(**{path.replace("/", "__"): text})
 
     here.mkdir()
     sh("init", "-q", "--bare", "-b", "dev", str(github))
@@ -47,8 +44,7 @@ with tempfile.TemporaryDirectory() as tmp:
     sh("remote", "add", "origin", str(github))
     PROJECT = "    MARKETING_VERSION: 2.67.0\n    IPHONEOS_DEPLOYMENT_TARGET: 27.0\n"
     XCODE = "\t\t\t\tMARKETING_VERSION = 2.67.0;\n\t\t\t\tSWIFT_VERSION = 6.0;\n"
-    for path, text in ((SWIFT, "one"), (HOST, RUST), (WINDOW, WINDOWS), ("apps/project.yml", PROJECT), ("apps/Codync.xcodeproj/project.pbxproj", XCODE)):
-        base = put(path, text)
+    base = commit({SWIFT: "one", HOST: RUST, WINDOW: WINDOWS, "apps/project.yml": PROJECT, "apps/Codync.xcodeproj/project.pbxproj": XCODE})
 
     # What only a Mac builds: the iPhone app and what is built with it, the desktop app's and the host's own code for macOS.
     # Not the texts every client shows, a page, a version bump, or the rest of a file.
@@ -76,16 +72,16 @@ with tempfile.TemporaryDirectory() as tmp:
         ("docs/macos.md", "x", False),
     ]:
         sh("checkout", "-q", "--detach", base)
-        assert mw.files(base, put(path, text)) == ([path] if own else []), (path, text)
+        assert mw.files(base, commit({path: text})) == ([path] if own else []), (path, text)
 
     # The walk of a branch that left dev before dev went on.
     sh("push", "-q", "origin", f"{base}:refs/heads/dev")
     sh("checkout", "-q", "-B", "feat/x", base)
-    walked = commit(**{SWIFT.replace("/", "__"): "two", HOST.replace("/", "__"): RUST.replace("one()", "uno()")})
-    other = put("host/src/hub.rs", "fn a() {}\n")
-    again = put(SWIFT, "three")
+    walked = commit({SWIFT: "two", HOST: RUST.replace("one()", "uno()")})
+    other = commit({"host/src/hub.rs": "fn a() {}\n"})
+    again = commit({SWIFT: "three"})
     sh("checkout", "-q", "--detach", base)
-    sh("push", "-q", "origin", f"{put('apps/ios/App/Other.swift', 'x')}:refs/heads/dev", f"{again}:refs/heads/feat/x")
+    sh("push", "-q", "origin", f"{commit({'apps/ios/App/Other.swift': 'x'})}:refs/heads/dev", f"{again}:refs/heads/feat/x")
     fetched, git_run = [], mw.run
     mw.run = lambda *command: fetched.append(command) or git_run(*command)
     own = [SWIFT, HOST]

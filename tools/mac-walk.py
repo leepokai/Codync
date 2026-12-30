@@ -35,22 +35,24 @@ git = host_tests.git
 
 REPO = "leepokai/Codync"
 CONTEXT = "walk on a Mac"
-# The iPhone app, what is built with it, and the desktop app's files for macOS that don't say so in their name (those
-# that do are in host-tests.py's macos()). The texts in it are every client's.
+# The iPhone app, what is built with it, and the desktop app's files for macOS that don't say so in their name
+# (host-tests.py's only_macos() finds those that do). The texts in it are every client's.
 APPLE = re.compile(r"^apps/(ios/(?!.*/Resources/(Languages|Announcements)/)|ios-screenshots/|Codync\.xcodeproj/|project\.yml$"
                    r"|speech-apple/|desktop/resources/(mac/|entitlements))")
 # A changed line of the desktop app that says what it does on macOS.
 DESKTOP = re.compile(r"^apps/desktop/src/(?!.*\.test\.tsx?$).*\.tsx?$")
 DARWIN = re.compile(r"^[+-].*\b(darwin|isMac|macDev)\b", re.M)
 LONG = "python3 tools/run-long.py --limit"
+HOST_TESTS = f"{LONG} 3000 -- 'python3 tools/host-tests.py'"
 OUTSIDE = "It is someone else's code, which runs on a Mac only once the maintainer approved it (docs/guides/security-check/outside-code.md#running-outside-code)."
 
 
 def files(since, head, paths=("apps", "host")):
     """What changed between two commits, among `paths`, of the code only a Mac builds."""
-    macos = set(host_tests.macos(since, head, paths))
+    span = [since, head]
     return [p for p in host_tests.changed(since, head, paths) if not p.endswith(".md")
-            and (p in macos or APPLE.search(p) or DESKTOP.match(p) and DARWIN.search(git("diff", "-U0", since, head, "--", p)))]
+            and (APPLE.match(p) or host_tests.only_macos(p, span)
+                 or (DESKTOP.match(p) and DARWIN.search(git("diff", "-U0", *span, "--", p))))]
 
 
 def run(*command):
@@ -79,8 +81,8 @@ def say(head, state, text):
     run("gh", "api", "-X", "POST", f"repos/{REPO}/statuses/{head}", "-f", f"state={state}", "-f", f"context={CONTEXT}", "-f", f"description={text[:140]}")
 
 
-def shown(paths, most=3):
-    return ", ".join(paths[:most]) + (f" and {len(paths) - most} more" if len(paths) > most else "")
+def shown(paths):
+    return ", ".join(paths[:3]) + (f" and {len(paths) - 3} more" if len(paths) > 3 else "")
 
 
 def message(pr, view):
@@ -106,7 +108,7 @@ def steps(pr, own):
     if e2e["wholeSuite"] or e2e["specs"]:
         out.append(f"The macOS app: {LONG} 3000 -- 'cd apps/desktop && npm run e2e{'' if e2e['wholeSuite'] else ' -- ' + ' '.join(e2e['specs'])}'")
     if any(p.startswith("host/") for p in own):
-        out.append(f"The host's Rust for macOS: {LONG} 3000 -- 'python3 tools/host-tests.py'")
+        out.append(f"The host's Rust for macOS: {HOST_TESTS}")
     return "\n".join([*(f"- {step}" for step in out), "", "How a walk is done: docs/guides/test-stack/e2e-checks.md. Once all of it passed:",
                       f"python3 tools/mac-walk.py {pr} --passed '<what ran>'"])
 
@@ -135,7 +137,7 @@ def main():
         print(steps(a.pr, own))
         return
     if left := host_tests.untested(head, "origin/dev"):
-        sys.exit(f"mac-walk: the tests of {shown(left)} haven't passed here: {LONG} 3000 -- 'python3 tools/host-tests.py'")
+        sys.exit(f"mac-walk: the tests of {shown(left)} haven't passed here: {HOST_TESTS}")
     say(head, "success", a.passed)
     print(f"mac-walk: recorded on {head[:7]}; the merge gate asks again only when that code changes")
 

@@ -436,6 +436,7 @@ host answers and sends it once the host is up.
 | `browser_started` | host | A bot's browser opened, or couldn't | `ok`, `ms`, `failure` (as `browser_installed`) |
 | `browser_closed` | host | A bot's browser closed | `reason` (`idle`: 10 or 30 minutes without a call or a look, `off`: its switch, `deleted`: the bot or its browser data, `shutdown`: the host stopped, `bot`: the bot closed it, `user`: the user did, `crashed`), `calls`, `failed` (how many of its calls), `minutes` (how long it was open). Never an address or what a call held |
 | `browser_refused` | host | A `browser` call refused before it ran | `reason` (`bot_off`, `limited_network`: the bot's sandbox limits its network, `plan`: a plan thread's call that would change something, `user_in_control`: the user had the browser for longer than the call waited, `browser_busy`: another viewer has control) |
+| `browser_tab_closed` | host | Closing one inspected tab | `outcome`: closed or refused. No tab ID, site or address. |
 | `browser_preferences` | host | Change idle time or sign-in reminders | `scope` (computer or bot), `outcome` (saved or refused). No identifiers or values. |
 | `browser_shared` | host | A confirmed preview address handoff | `outcome`: opened, invalid or unavailable. No destination or address. |
 | `browser_inspected` | host | A client requested a conversation’s browser details | `outcome`: open, unavailable or refused |

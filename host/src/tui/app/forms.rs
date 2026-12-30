@@ -8,6 +8,7 @@ use super::{
     After, AgentSwitch, App, Brake, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, IdlePart, MAX_THREADS,
     Overlay, Runs, SHAPES, Scope, Threads, Toggle, cycle, merge_toggles, pressed,
 };
+use crate::tui::l10n::{fill, tr};
 use crate::tui::manage::Page;
 
 impl App {
@@ -21,12 +22,17 @@ impl App {
     pub(in crate::tui) fn edit_bot_of(&mut self, id: &str) {
         // A conversation has no settings of its own.
         let Some(b) = self.bots.get(id).filter(|b| !b.conversation).cloned() else { return };
+        // A group another computer has is changed there.
+        if let Some(owner) = &b.owned_by {
+            self.flash(&fill(&tr("This group is on {computer}: change it there."), &[("computer", &owner.computer)]));
+            return;
+        }
         if b.group {
             self.overlays.push(Overlay::Group(GroupForm {
                 group_id: Some(b.id.clone()),
                 name: Editor::with(&b.name),
                 about: Editor::with(&b.description),
-                members: b.members.clone(),
+                members: b.everyone().map(str::to_owned).collect(),
                 limits: b
                     .limits
                     .iter()
@@ -38,6 +44,7 @@ impl App {
                 error: None,
                 saving: false,
             }));
+            self.load_elsewhere();
             return;
         }
         self.refresh_sandbox(&b.id);

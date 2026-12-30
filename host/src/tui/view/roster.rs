@@ -7,9 +7,9 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
 use super::super::app::{
-    App, Bot, Click, Focus, Mark, RosterLine, Status, WorkStatus, counts, cursor_line, roster_lines, stops,
+    App, Bot, Click, Focus, Mark, Reach, RosterLine, Status, WorkStatus, counts, cursor_line, roster_lines, stops,
 };
-use super::super::l10n::{keys, tr};
+use super::super::l10n::{self, keys, tr};
 use super::super::md::{self, truncate, width as w};
 use super::avatar::{avatar, avatar_large};
 use super::buffer::{fill, hline, put, put_line, restyle, rput, u};
@@ -182,7 +182,10 @@ fn bot_row(buf: &mut Buffer, row: Rect, app: &mut App, b: &Bot, bar: Option<Styl
     if b.lead {
         app.hits.clicks.push((Rect::new(x0 + 5, y + 1, 1, 1), Click::LeadAgent));
     }
-    put(buf, name_x, y, gx.saturating_sub(name_x + 1), &b.name, t.bold);
+    let named = put(buf, name_x, y, gx.saturating_sub(name_x + 1), &b.name, t.bold);
+    if let Some(place) = b.place() {
+        put(buf, named + 1, y, gx.saturating_sub(named + 2), &place, t.secondary);
+    }
     let (pv, ps) = preview(b);
     let badge = if b.dot.is_some() { DOT } else { "" };
     let room = usize::from(row.width.saturating_sub(9)).saturating_sub(w(badge) + usize::from(!badge.is_empty()));
@@ -209,6 +212,9 @@ pub(super) fn preview(b: &Bot) -> (String, Style) {
 
 fn preview_raw(b: &Bot) -> (String, Style) {
     let t = theme();
+    if let Some(owner) = b.owned_by.as_ref().filter(|owner| owner.reach == Reach::Away) {
+        return (l10n::fill(&tr("{computer} is away"), &[("computer", &owner.computer)]), t.secondary);
+    }
     // The most pressing first: it needs the user (its chat, then a task of its box), what its chat does, how many
     // tasks work and wait; else the row reads as usual.
     let background = counts(&b.work);

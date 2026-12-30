@@ -4,7 +4,7 @@ description: Read when changing a group that has bots of another computer, for w
 
 # Groups across computers
 
-A group can have bots of several of the user's computers. One computer has the group; the others take part and read it from there. How a group answers is in [groups and replies](groups-and-replies.md) and [rounds](conversations/rounds.md); this page is what more than one computer adds. Users read about it in the [manual](../../web/content/docs/groups.mdx). It was built from part B of [other computers](../plans/remote-computers-and-groups.md), whose [decisions](../plans/remote-computers-and-groups.md#design-decisions) it follows.
+A group can have bots of several of the user's computers. One computer has the group; the others take part and read it from there. How a group answers is in [groups and replies](groups-and-replies.md) and [rounds](conversations/rounds.md); this page is what more than one computer adds. Users read about it in the [manual](../../web/content/docs/groups.mdx). It was built from part B of [other computers](../archive/remote-computers-and-groups.md), whose [decisions](../archive/remote-computers-and-groups.md#decided) it follows.
 
 ## Contents
 
@@ -38,7 +38,7 @@ A group can have bots of several of the user's computers. One computer has the g
 
 ## How it works
 
-All of it goes over calls ([A.2](../plans/remote-computers-and-groups.md#a2-transport-a-call-on-codync-network)), not letters: a call is answered or fails at once, so nothing waits in an outbox behind the user's back, and the letters' limits stay as they are for bots that write to each other.
+All of it goes over calls ([why](../archive/remote-computers-and-groups/tools-and-calls.md#a2-transport-a-call-on-codync-network)), not letters: a call is answered or fails at once, so nothing waits in an outbox behind the user's back, and the letters' limits stay as they are for bots that write to each other.
 
 ### Which computers are the user's own
 

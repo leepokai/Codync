@@ -93,6 +93,18 @@ impl Capabilities {
         self.name.as_deref() == Some("Kilo")
     }
 
+    /// Kilo and `DeepSeek` Harness go on towards a goal by themselves and never say that such a turn began or ended: only
+    /// what they do in it shows.
+    pub fn own_turns_untold(&self) -> bool {
+        matches!(self.name.as_deref(), Some("Kilo" | "deepseek-harness-acp"))
+    }
+
+    /// OpenCode ignores `session/cancel` outside a prompt. On `DeepSeek` Harness it can miss the gap between
+    /// goal rounds. Close the session before reporting that the agent's own turn has stopped.
+    pub fn stop_own_turn_by_closing(&self) -> bool {
+        self.is_opencode() || self.name.as_deref() == Some("deepseek-harness-acp")
+    }
+
     fn is_opencode(&self) -> bool {
         self.name.as_deref() == Some("OpenCode")
     }

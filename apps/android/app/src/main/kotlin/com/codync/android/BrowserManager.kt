@@ -33,19 +33,24 @@ private suspend fun AppStore.inspectBrowser(id: String): BrowserDetails =
 
 private data class BrowserPlace(val computer: String, val conversation: String)
 
-@Composable internal fun BrowserManager(states: List<AppState>, accounts: AccountStore, bottom: Dp) {
+@Composable internal fun BrowserManager(app: AccountContext, account: () -> Unit, states: List<AppState>, accounts: AccountStore, bottom: Dp) {
     var place by remember { mutableStateOf<BrowserPlace?>(null) }
     val chosen = place
     val host = states.firstOrNull { it.computer.id == chosen?.computer && it.actualConnection is LinkState.Ready }
     val store = host?.let { accounts.store(it.computer.id) }
     val row = chosen?.let { host?.openBrowser(it.conversation) }
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = bottom).padding(horizontal = Space.s16)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = bottom)) {
         if (host != null && store != null && row != null) {
             BackHandler { place = null }
-            key(chosen) { BrowserInspector(host, store, row) { place = null } }
+            Column(Modifier.padding(horizontal = Space.s16)) {
+                key(chosen) { BrowserInspector(host, store, row) { place = null } }
+            }
         } else {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
-                Text(tr("Browser"), style = Type.headline, color = Palette.text)
+            val summary = connectionSummary(states)
+            ListHeader(app, account, "Browser", TitleLine.Words(summary.filled(tr(summary.template))), searching = false,
+                query = "", setQuery = {}, close = {}) {}
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(Space.s16),
+                verticalArrangement = Arrangement.spacedBy(Space.s12)) {
                 if (states.isEmpty()) Text(tr("No computer yet"), style = Type.body, color = Palette.secondary)
                 for (state in states) {
                     Text(state.hostName, style = Type.headline, color = Palette.text)

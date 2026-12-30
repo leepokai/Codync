@@ -45,7 +45,7 @@ export const pageIcon = (page: AppPage) => ENTRIES.find((entry) => entry.id === 
 
 /**
  * The window's pages down its leading edge, icons only: Bots, Threads, Workflows (`workflows`: while a computer
- * offers them), Computers, Network, Extensions and Usage,
+ * offers them), Browser, Computers, Network, Extensions and Usage,
  * then an available update, the account notice, Settings and the account's avatar, which opens the account's menu. `dots`
  * marks an entry with the highest notification dot of what is in it (Bots, Threads, Extensions), no count;
  * `approvals` counts the devices waiting to be let in (on Computers).

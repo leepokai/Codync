@@ -21,14 +21,14 @@ A change to how an app looks hides well in a diff: one number in a shared style 
 ```sh
 node tools/ui-screenshots/run.mjs desktop               # this checkout, uncommitted changes included, against its merge base with origin/dev
 node tools/ui-screenshots/run.mjs desktop --base HEAD   # against the last commit
-node tools/ui-screenshots/run.mjs android               # the same for the Android app, on Linux or Windows
-node tools/ui-screenshots/run.mjs ios                   # and the iPhone app, on a Mac
+node tools/ui-screenshots/run.mjs ios                   # the same for the iPhone app, on a Mac
+node tools/ui-screenshots/run.mjs android               # and the Android app: CI's (below)
 ```
 
 It says how many screens differ (`Desktop screens: 88 changed, 48 the same`) and where the report is: one page with both sides of every changed screen. A click opens a picture large, another swaps before and after in place, and *What differs, lit up* shows only the pixels that changed.
 
 - **Allow about half a minute per desktop build and several minutes per phone build** on a Mac. The base's pictures are kept (`~/Library/Caches/codync-ui-screenshots`, `~/.cache` on Linux), separately by app, source files and drawing environment, so the next run draws only the change.
-- **Not Android on a Mac**: the command refuses there, since [Android runs in the cloud](test-stack/android-in-the-cloud.md). Its pictures and measured texts come from [CI](#in-ci), on the pull request.
+- **Android is CI's**: here the command refuses, since [Android runs in the cloud](test-stack/in-the-cloud.md). Its pictures and measured texts come from [CI](#in-ci), on the pull request.
 - **Android needs an OpenJDK build** (`JAVA_HOME`; CI has Temurin 21): on Oracle's JDK 21 most screens fail with "No bots yet".
 - **Nothing is drawn** when no file changed that a picture can show (`sources` and `except` in each platform module under `tools/ui-screenshots/`).
 - **Both sides are drawn here, one after the other.** Fonts and graphics differ from one computer to another, so a picture is only ever compared with one from the same computer. That is also why no picture is committed: the base's come from its own code, checked out in a temporary folder.
@@ -67,7 +67,7 @@ Every screen above, and every page and sheet of the terminal, is also drawn wher
 and also where its neighbours press an icon flat (on Android a switch or a whole text too), on the desktop where a list scrolls through a slit a line or two high, or a text lies where no scrolling reaches it: out of the window, or above the start of its list, and in the terminal where the row that is picked, or the field typed in, is out of sight.
 
 ```sh
-node tools/ui-screenshots/text-fit.mjs desktop   # or android (not on a Mac), or ios on a Mac; leaves a picture of each finding
+node tools/ui-screenshots/text-fit.mjs desktop   # or ios, on a Mac (android's are CI's); leaves a picture of each finding
 cd host && cargo nextest run -E 'test(/^tui::story/)'   # the terminal, with its host tests
 ```
 

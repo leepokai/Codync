@@ -42,7 +42,16 @@ onFlowComplete:
     env:
       FIRST: "Sign-in reminders.*"
       LAST: "Keep idle tabs for 30 minutes.*"
+# iOS can report the bottom switch before the sheet has scrolled past its rounded edge.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: "50%, 75%"
+          end: "50%, 52%"
 - assertVisible: "Sign-in reminders.*"
+- assertVisible: "Keep idle tabs for 30 minutes.*"
 - takeScreenshot: ${maestro.platform}-browser-preferences
 - scrollUntilVisible:
     element: "Try again"

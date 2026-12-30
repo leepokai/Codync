@@ -34,10 +34,15 @@ async function keyLogin(page: Page, agent: Agent, vars: Record<string, string>) 
   return loginProfile.id
 }
 
-/** Edit keys on login profile `id`: types `key` over its saved one, or removes it (null), and saves. */
+/** Edit keys on login profile `id`, with `key` for its saved one (`saveKey`). */
 async function editKey(page: Page, agent: Agent, id: string, key: string | null) {
   await openLoginProfiles(page, agent)
   await loginProfileRow(page, id).getByRole('button', { name: 'Edit keys' }).click()
+  await saveKey(page, key)
+}
+
+/** In a login profile's open key form: types `key` over its saved one, or removes it (null), and saves. */
+async function saveKey(page: Page, key: string | null) {
   const saved = page.locator('.login-profile-key').last()
   if (key === null) await saved.getByRole('button', { name: 'Remove' }).click()
   else await saved.getByLabel('Value').fill(key)
@@ -106,6 +111,35 @@ test('a key edited in a login profile answers the next message, and one on anoth
   } finally {
     for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
     for (const id of logins) await dropLoginProfile(page, id).catch(() => {})
+    await browser.close()
+  }
+})
+
+test("a login profile's refused key, replaced from its card, answers the message the card held", async () => {
+  const { browser, page } = await attach()
+  const name = `Refused key e2e ${Date.now()}`
+  let botId: string | undefined
+  let login: string | undefined
+  try {
+    await withStandIn(page, 'gemini', `${fixture('keyed_agent.py')} GEMINI_API_KEY`, async (gemini) => {
+      login = await keyLogin(page, gemini, { GEMINI_API_KEY: 'old' })
+      const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', { name, backend: gemini.id, loginProfile: login, connectors: [], skills: [], notify: false })
+      botId = bot.id
+      // The app hears of a login profile it didn't add itself once it reads the agents again.
+      await page.reload()
+      await ask(page, name, 'Which key?', 'old answered, 1 since it started, new session')
+      await typeMessage(page, 'And today? [old expired]')
+      await chat(page).locator('.request-card').getByRole('button', { name: 'Sign in' }).click({ timeout: 30_000 })
+      await saveKey(page, 'new')
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      // The message the card held goes out again, to an agent that has the new key.
+      await expect(chat(page).getByText('new answered, 1 since it started, same session')).toBeVisible({ timeout: 30_000 })
+      await page.screenshot({ path: test.info().outputPath('held.png') })
+    })
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    if (login) await dropLoginProfile(page, login).catch(() => {})
     await browser.close()
   }
 })

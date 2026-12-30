@@ -150,6 +150,7 @@ impl<'a> View<'a> {
         }
         self.nesting += 1;
         match e {
+            Expression::Unary(u) => self.expr(u.target(), scope, depth),
             Expression::Await(w) => self.expr(w.target(), scope, depth),
             Expression::Parenthesized(p) => self.expr(p.expression(), scope, depth),
             Expression::Call(c) => self.call(c, scope, depth),
@@ -291,15 +292,24 @@ return "done""#;
         assert_eq!(rows[5]["depth"], 1);
     }
     #[test]
-    fn preview_does_not_guess_loop_counts_or_invoke_recursive_helpers() {
+    fn preview_marks_dynamic_calls_and_loops_and_rejects_recursion() {
         let (_, rows) = presentation(
             r#"export const meta = {name:"Check"}
-const step=async () => {await step()}
-await step()
+const step=async (fn) => {await fn()}
+await step(args.handler)
 for(const item of args.items) await approval(item)
 return "done""#,
         );
         assert_eq!(rows.iter().filter(|r| r["kind"] == "runtime").count(), 2, "{rows:?}");
         assert!(presentation("broken").1.is_empty());
+        assert!(
+            presentation(
+                r#"export const meta={name:"Recur"}
+const recurse=async()=>await recurse()
+await recurse()"#
+            )
+            .1
+            .is_empty()
+        );
     }
 }

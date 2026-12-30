@@ -65,7 +65,7 @@ impl Layout<'_> {
                 let no = vec![(id, Some(Branch::No))];
                 if self.rows.get(self.cursor).is_some_and(|r| r["depth"] == depth && r["kind"] == "else") {
                     self.cursor += 1;
-                    let (other, x, y) = self.path(depth + 1, no, column, lane);
+                    let (other, x, y) = self.path(depth + 1, no, column, last + 1);
                     inputs.extend(other);
                     column = x;
                     bottom = bottom.max(y);

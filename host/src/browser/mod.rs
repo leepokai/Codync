@@ -4,6 +4,7 @@
 pub(crate) mod call;
 mod files;
 mod setup;
+pub(crate) mod share;
 pub(crate) mod tools;
 pub(crate) mod user;
 
@@ -141,7 +142,7 @@ impl Browsers {
     pub fn state(&self) -> Value {
         let open: Vec<Value> = self.open.locked().values().flatten().cloned().collect();
         let setup = *self.setup.locked();
-        let mut state = json!({"supported": codync_browser::install::supported(), "setup": setup, "open": open});
+        let mut state = json!({"supported": codync_browser::install::supported(), "setup": setup, "open": open, "shareAddress": true});
         if let Setup::Failed { reason } = setup {
             state["setup"]["text"] = reason.sentence().into();
         }

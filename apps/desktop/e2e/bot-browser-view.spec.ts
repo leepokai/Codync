@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join, resolve } from 'node:path'
 import type { BrowserState } from '../src/shared/models.ts'
-import { api, attach, openDetails, openPage, rosterRow, typeMessage } from './sandbox.ts'
+import { api, attach, openDetails, openPage, rosterRow, shoot, typeMessage } from './sandbox.ts'
 import { fixtureCommand } from './fixture-command.ts'
 
 const PAGE = `<title>Shop</title><body style="font:28px sans-serif;margin:60px"><h1>Sign in to the shop</h1>
@@ -114,6 +114,53 @@ test('the user signs in on the page a bot asks them to, and the bot goes on', as
     })
     await expect(page.locator('.browser-view')).toHaveCount(0)
     await expect.poll(async () => (await state()).open?.find((open) => open.botId === bot.id)?.control).toBe('bot')
+  } finally {
+    site.close()
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test('a blocked private preview shares only its confirmed address in a new bot tab', async ({}, info) => {
+  const { browser, page } = await attach()
+  const seen: string[] = []
+  const site = createServer((request, response) => {
+    if (request.url?.startsWith('/demo')) seen.push([request.url, request.headers.cookie, request.headers.referer].join('|'))
+    response.setHeader('X-Frame-Options', 'DENY').setHeader('Set-Cookie', 'private=1').end('Demo')
+  }).listen(0, '127.0.0.1')
+  const name = 'Preview ' + Date.now()
+  let botId: string | undefined
+  try {
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name, backend: 'custom', command: fixtureCommand(resolve(__dirname, '../../../host/tests/fixtures/team_agent.py')), connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    await api(page, 'updateBot', { id: bot.id, browser: true })
+    const state = async () => (await api<{ browser: BrowserState }>(page, 'hello', {})).browser
+    await expect.poll(async () => (await state()).setup.state).toMatch(/ready|failed/)
+    test.skip((await state()).setup.state !== 'ready', 'This sandbox has no browser.')
+    await openPage(page, 'Bots')
+    await rosterRow(page, name).click()
+    const panel = await openDetails(page, 'Browser')
+    const input = panel.getByLabel('Web address')
+    const url = `http://127.0.0.1:${(site.address() as AddressInfo).port}/demo`
+    await input.fill(url + '?token=signed#notes')
+    await input.press('Enter')
+    const sheet = panel.locator('.share-address')
+    const choose = async () => {
+      await panel.getByRole('button', { name: 'Share address' }).click()
+      await expect(sheet.getByText(url, { exact: true })).toBeVisible()
+      await sheet.getByRole('button', { name: new RegExp(name) }).click()
+    }
+    await choose()
+    await sheet.getByRole('button', { name: 'Cancel' }).click()
+    expect((await state()).open?.some((row) => row.botId === bot.id)).toBe(false)
+    await choose()
+    await shoot(sheet, info.outputPath('confirmation.png'))
+    await sheet.getByRole('button', { name: 'Open in new tab' }).click()
+    await expect(sheet.getByRole('status')).toHaveText('Opened in a new tab', { timeout: 30_000 })
+    expect(seen.filter((value) => value.startsWith('/demo|'))).toEqual(['/demo||'])
+    await expect(input).toHaveValue(url + '?token=signed#notes')
   } finally {
     site.close()
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})

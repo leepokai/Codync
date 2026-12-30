@@ -43,6 +43,7 @@ test('the Browser switch turns on, says why the download failed and offers to tr
       await setting.click()
       await expect(setting).toHaveAttribute('aria-checked', String(initial))
     }
+    await page.screenshot({ path: '../../host/target/browser-preferences.png' })
     await card.getByRole('button', { name: 'Try again' }).click()
     await expect(card.getByRole('alert')).toBeVisible()
 

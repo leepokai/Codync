@@ -140,8 +140,9 @@ try {
   check(paths.join() === 'b.txt,c.txt,untracked.txt', `the diff since the fork point, renames by their new name: ${paths}`)
   const cli = fileURLToPath(new URL('./plan.mjs', import.meta.url))
   const planned = (...more) => JSON.parse(execFileSync(process.execPath, [cli, '--dir', repo, '--commit', 'HEAD', ...more], { encoding: 'utf8', env: gitEnv })).files.sort().join()
-  check(planned() === 'b.txt,c.txt', `--commit plans that commit alone: ${planned()}`)
-  check(planned('--only', 'c.txt,later.txt') === 'c.txt', `--only plans those of the changed files: ${planned('--only', 'c.txt,later.txt')}`)
+  const [whole, some] = [planned(), planned('--only', 'c.txt,later.txt')]
+  check(whole === 'b.txt,c.txt', `--commit plans that commit alone: ${whole}`)
+  check(some === 'c.txt', `--only plans those of the changed files: ${some}`)
   let refused = false
   try {
     execFileSync(process.execPath, [cli, '--dir', repo, '--files', 'x'], { stdio: 'pipe', env: gitEnv })

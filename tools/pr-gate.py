@@ -485,8 +485,7 @@ def final_status(check):
 
 def walks(commits):
     """The state of the Mac's walk (mac-walk.py) on each of these commits that has one."""
-    found = {c["commit"]["oid"]: (c["commit"]["status"] or {}).get("context") for c in commits}
-    return {sha: status["state"] for sha, status in found.items() if status}
+    return {c["commit"]["oid"]: walk["state"] for c in commits if (walk := (c["commit"]["status"] or {}).get("context"))}
 
 
 def deferred(rollup):
@@ -639,7 +638,7 @@ def decide(s):
     passes = (ci_done and reviews_in and scored and not s["unhandled"]
               and (s["proven"] or not s["require_proven"]))
     settled = reviews_in and ((ci_done and reported) or (checks_in and s["ci"] == "fail"))
-    due = s["mac"] or s["deferred"] and not s["labeled"]
+    due = s["mac"] or (s["deferred"] and not s["labeled"])
     return passes and not s["deferred"] and not s["mac"], settled, passes and bool(due)
 
 

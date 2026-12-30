@@ -50,7 +50,7 @@ import { FindBar } from './FindBar'
 import { useFindBar } from './use-conversation-find'
 import { SearchPalette } from './SearchPalette'
 import { WorkflowsView, type WorkflowFocus } from './workflows/WorkflowsView'
-import { BrowserManager } from './browser/BrowserManager'
+import { BrowserIndex, BrowserDetail, type BrowserPlace } from './browser/BrowserManager'
 import { WorkflowList, type WorkflowPlace } from './workflows/WorkflowList'
 import { computerSymbol } from './ComputerBadge'
 import { canOpenWorkflows } from './workflows/pins'
@@ -452,7 +452,8 @@ function ChatSplitView() {
     offersDelete(bot, store) ? [{ title: 'Delete', icon: 'trash', destructive: true, action: () => setConfirmDelete({ bot, store }) }] : []
   const sharedBotActions = (bot: Bot, store: BotStore): MenuItem[] => [
     { title: 'Mark as Read', icon: 'bell.badge', action: () => store.markAllRead(bot.id) },
-    { title: 'Edit Profile…', icon: 'square.and.pencil', action: () => setEditing({ id: crypto.randomUUID(), draft: draftOf(bot), store }) },
+    // A group another computer has is changed there.
+    ...(bot.ownedBy ? [] : [{ title: 'Edit Profile…', icon: 'square.and.pencil', action: () => setEditing({ id: crypto.randomUUID(), draft: draftOf(bot), store }) }]),
     { title: 'Copy conversation ID', icon: 'square.on.square', action: () => window.codync.app.copy(bot.id) },
     // A group has no agent session of its own.
     ...(isGroup(bot) ? [] : [{ title: 'New session', icon: 'arrow.counterclockwise', action: () => setNewSessionBot({ bot, store }) }]),
@@ -564,7 +565,12 @@ function ChatSplitView() {
     },
   }
   const list = page === 'bots' || page === 'threads' || page === 'workflows' ? lists[page] : null
-  const listed = list !== null
+  const listed = list !== null || page === 'browser'
+  const titleClass = list ? 'sidebar-title crowded' : 'sidebar-title'
+  const [browserPlace, selectBrowser] = useState<BrowserPlace | null>(null)
+  useEffect(() => { if (page !== 'browser') selectBrowser(null) }, [page])
+  const browserStore = browserPlace && stores.includes(browserPlace.store) ? browserPlace.store : null
+  const session = browserStore?.shownConnection.kind === 'online' && browserPlace ? browserStore.openBrowser(browserPlace.id) : null
   // Search away from a list (its command) finds the bots.
   const search = (list ?? lists.bots).search
   // How the list shown is laid out, each list its own choice: the Threads list one grouping at a time.
@@ -629,23 +635,25 @@ function ChatSplitView() {
         setEnd={setBarEnd}
       />
       <NavRail page={page} go={go} dots={railDots} approvals={app.approvals.length} workflows={!!workflowStore} />
-      <div className="page-frame">
-      {list ? (
+      <div className={page === 'browser' ? 'page-frame browser-manager' : 'page-frame'}>
+      {listed ? (
         <>
           <aside ref={sidebar} className={`sidebar ${resizing ? 'resizing' : ''}`} style={{ width }} inert={listHidden}>
             {/* Keeps its width while the sidebar opens or closes: the list slides under the edge instead of squeezing. */}
             <ListFrame width={listWidth} header={<>
-                <Icon name={pageIcon(page)} size={18} weight="semibold" className="sidebar-title crowded" />
-                <Text size="title3" weight="semibold" tone="text" truncate="whole" className="sidebar-title crowded">{tr(list.title)}</Text>
+                <Icon name={pageIcon(page)} size={18} weight="semibold" className={titleClass} />
+                <Text size="title3" weight="semibold" tone="text" truncate="whole" className={titleClass}>{tr(list?.title ?? 'Browser')}</Text>
                 <Spacer />
-                <HStack gap={6} className="no-drag">
+                {list && <HStack gap={6} className="no-drag">
                   <ComputerFilterHeader hidden={hidden} setHidden={setHidden} manage={() => setPage('computers')} options={listOptions} />
                   <IconButton title="Search" icon="magnifyingglass" size={32} className="sidebar-header-action" onClick={() => setSearching(true)} />
                   {list.add}
-                </HStack>
-                {list.menu ? <AnchoredMenu open={newMenu} onClose={() => setNewMenu(false)} anchor={newButton} items={list.menu} /> : null}
+                </HStack>}
+                {list?.menu ? <AnchoredMenu open={newMenu} onClose={() => setNewMenu(false)} anchor={newButton} items={list.menu} /> : null}
               </>}>
-              {page === 'bots' ? (
+              {page === 'browser' ? (
+                <BrowserIndex stores={stores} store={browserStore} picked={session} select={selectBrowser} />
+              ) : page === 'bots' ? (
                 <div className="roster" ref={listRef} tabIndex={0} onKeyDown={onListKey}>
                   <BotRoster roster={roster}
                     onContext={(bot, store, x, y) => setContext({ items: botActions(bot, store), x, y })}
@@ -698,7 +706,9 @@ function ChatSplitView() {
           </WindowBarSlots.Provider>
         </main>
       ) : page === 'browser' ? (
-        <main className="detail"><BrowserManager stores={stores} /></main>
+        <main className="detail">
+          <BrowserDetail store={browserStore} picked={session} back={() => { selectBrowser(null); setListHidden(false) }} />
+        </main>
       ) : page === 'workflows' && workflowStore ? (
         <main className="detail">
           <StoreContext.Provider value={workflowStore}>

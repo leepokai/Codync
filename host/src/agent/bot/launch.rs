@@ -30,7 +30,7 @@ pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str, compac
         acp::claude::set_compact_window(&mut options["settings"], tokens);
     }
     codync_agent::idle_compaction::claude_settings_off(&mut options["settings"]);
-    crate::agent::own_servers::claude_options(&mut options);
+    crate::agent::own_servers::claude_options(cfg, &mut options);
     acp::claude::session_meta(system, &options)
 }
 

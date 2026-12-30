@@ -54,11 +54,11 @@ before the prompt and refuse a step that requires tool restrictions. Command cla
 Use `await agent("Check the patch", { isolation: "worktree" })` for a one-off agent.
 Codync starts from the current commit, without uncommitted edits. It uses the workflow’s linked project
 or the starter’s default Git project. The starter must have access to that project.
-A clean checkout is removed. If the agent leaves changes or unmerged commits, the run keeps the folder and branch.
+If Codync restarts during setup, it checks that the checkout belongs to the same project and step before using it again. A clean checkout is removed. If the agent leaves changes or unmerged commits, the run keeps the folder and branch. Find both at the top of the step’s output.
 
 ## Limit token use for one run
 
-When asking a bot to run a script, give it a token limit to pass as `budget` to `run_workflow`.
+You can give the bot a token limit to pass as `budget` to `run_workflow` for scripts that run outside the canvas. If the canvas can draw the script, the bot gets an explanation before you see an approval card. Retrying a step keeps the tokens already used.
 The script can check `budget.spent()` and `budget.remaining()`. Once reported use reaches the limit,
 the next call to `agent()` throws an error. Steps already in progress can still finish.
 Some agents don’t report token use. Codync marks those counts as incomplete and counts missing reports as zero.
@@ -92,7 +92,9 @@ On the desktop, a chat sits beside the canvas (the button at the top right of th
 
 ### From a bot's chat
 
-You can also ask any bot in its own chat to make a workflow or run one. The bot asks before every save and every run with an approval card, even when its permissions are set to skip approvals. The card for a new workflow says what starts it: a time, a webhook or only you (Manual). A bot sees and changes only the workflows it made; the ones you made in the apps stay out of its reach. To use another bot's workflow, ask that bot.
+You can also ask any bot in its own chat to make a workflow or run one. If you set the bot to skip approvals, it can create, save and run its own workflows without waiting for you. The chat notice lists any triggers the bot sets, including when a schedule runs or whether a webhook can start the workflow.
+
+Other modes, network restrictions and the chat beside the canvas still require approval. A step that asks for your approval still waits for you. The card for a new workflow says what starts it: a time, a webhook or only you (Manual). A bot sees and changes only the workflows it made; the ones you made in the apps stay out of its reach. To use another bot's workflow, ask that bot.
 
 ## Run
 
@@ -104,7 +106,7 @@ Pause keeps schedules and webhooks from starting a new run. You can still run it
 
 When you ask a bot to run a workflow in chat, its result comes back to that chat. You get one record for the run. If your script returns an agent’s answer, you get that answer even when another step finishes later. If the file moves or the workflow changes before you approve, ask the bot to run it again so you can review the current version.
 
-If you started a run from chat, you can approve or decline a step there or in the run. Answer once. When a step needs permission to use a tool, its request comes to the starting chat too.
+If you started a run from chat, you can approve or decline a step there or in the run. Answer once. When a step needs permission to use a tool, its request comes to the starting chat too. If you deleted that chat, look in the running bot’s chat. That’s also where you’ll find choices and shared files.
 
 An assistant step runs in its own session. Look in the run for its answer. The bot’s chat shows a workflow notice and anything you need to answer. Intermediate replies stay with the step. If its agent can't start, the step fails with the reason, and the bot goes on with your next message. An approval waits until you accept or reject it. Rejecting stops the run. On iPhone and Android, open the run (a notification for it opens it too) and tap **Approve** or **Reject** on the step; that is the one thing a phone does in a run. A step you ran on its own from the desktop has no run: its notification opens the step by itself, with the same two buttons. On the desktop, clicking a workflow's system notification opens that workflow. An output either posts into a bot's chat or sends you a notification.
 
@@ -117,6 +119,8 @@ A trigger can be manual, a schedule, or a webhook. The schedule uses the same ti
 A schedule or a webhook runs the steps its trigger leads to. A workflow made in a chat or from a script has a line from the trigger to its first step; on the canvas, you draw it. If a scheduled run ends without doing anything, that line is missing.
 
 A schedule skips a time if the workflow is already running. Someone calling a workflow’s webhook while a run is already going gets a busy response and can try again later. A paused workflow refuses the call.
+
+If your computer temporarily can’t read the webhook secret, Codync Cloud retries the delivery automatically. If you use the local URL, your sender gets HTTP 503 and should try again later with the same delivery ID.
 
 ## Versions
 

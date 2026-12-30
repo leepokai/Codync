@@ -2,7 +2,8 @@
 //! then the user's other computers it may work on (`botComputers`). The cursor picks a line; the keys act on the
 //! computer it belongs to: Space its switch, `f` / `s` / `u` Files, Shell, Use the computer, `a` adds a folder, `x`
 //! removes a folder or stops a job. On this computer `b` / `t` / `d` are the bot's own browser: its switch, trying a
-//! failed download again, deleting its data. The apps' live picture of the screen isn't here: a terminal can't draw it.
+//! failed download again, deleting its data. `i` changes idle time and `r` changes sign-in reminders.
+//! The apps' live picture of the screen isn't here: a terminal can't draw it.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
@@ -89,7 +90,7 @@ impl App {
                 return Some(Overlay::Computer(page));
             }
             KeyCode::Char(' ' | 'u') if line == Line::Own => self.switch_own(&page.bot),
-            KeyCode::Char(c @ ('b' | 't' | 'd' | 'c')) if line == Line::Own => {
+            KeyCode::Char(c @ ('b' | 't' | 'd' | 'c' | 'i' | 'r')) if line == Line::Own => {
                 if let Some(confirm) = self.browser_key(&page.bot, c) {
                     self.overlays.push(Overlay::Computer(page));
                     self.overlays.push(Overlay::Confirm(confirm));
@@ -124,6 +125,15 @@ impl App {
         match key {
             'b' if on || browser::supported(&self.browser) => {
                 self.call("updateBot", json!({"id": id, "browser": !on}), After::Nothing);
+            }
+            'i' | 'r' if on && self.browser["preferences"].is_object() => {
+                let prefs = &self.browser["preferences"];
+                let body = if key == 'i' {
+                    json!({"idleMinutes": if prefs["idleMinutes"] == 30 { 10 } else { 30 }})
+                } else {
+                    json!({"botId": id, "reminders": !browser::reminds(prefs, id)})
+                };
+                self.call("browserPreferences", body, After::Nothing);
             }
             't' if on && browser::failed(&self.browser) => self.call("browserInstall", json!({}), After::Nothing),
             'c' if browser::open(&self.browser, id).is_some() => {
@@ -572,6 +582,21 @@ mod tests {
         press(&mut app, ' ');
         let sent = next_request(&mut requests).await;
         assert!(sent.contains("updateBot") && sent.contains(r#""computer":false"#), "only off is sent: {sent}");
+    }
+
+    #[tokio::test]
+    async fn idle_time_goes_to_the_computer_and_reminders_to_just_the_selected_bot() {
+        let (mut app, mut requests) = listed(json!([])).await;
+        app.bots.insert("b".into(), Bot::parse(&json!({"id": "b", "name": "B", "browser": true})).expect("a bot"));
+        app.browser = json!({"supported": true, "setup": {"state": "ready"}});
+        press(&mut app, 'r'); // An older host does not offer these controls.
+        app.browser["preferences"] = json!({"idleMinutes":10,"mutedBots":["b"]});
+        press(&mut app, 'i');
+        let idle = next_request(&mut requests).await;
+        assert!(idle.contains("browserPreferences") && idle.contains(r#""idleMinutes":30"#) && !idle.contains("botId"));
+        press(&mut app, 'r');
+        let reminders = next_request(&mut requests).await;
+        assert!(reminders.contains(r#""reminders":true"#) && reminders.contains(r#""botId":"b""#));
     }
 
     #[tokio::test]

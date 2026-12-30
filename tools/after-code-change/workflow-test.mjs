@@ -94,6 +94,16 @@ check(x.prompts['gate-fix:1'].includes('end that thread reply with `@greptileai`
 const due = { ...held, status: 'final_due', findings: [], claudeSkipped: false, needsReader: false }
 x = await run({ change: 'ours' }, { ...shipping, 'gate:1': due, 'gate:2': { ...due, status: 'ready' } })
 check(x.prompts['gate:2'].includes('--final') && x.prompts['gate:2'].includes('starts the slow jobs this head deferred, and waits') && !x.ran('review') && x.result.pr?.merged === true, `the final wait is for the slow jobs only: ${x.result.next}`)
+// Code only a Mac builds, in a change made elsewhere: the session is told how to ask a Mac, whose answer reaches it alone,
+// and how to finish. What waits for the user is still asked.
+const noMac = { ...due, status: 'needs_mac' }
+x = await run({ change: 'ours' }, { ...shipping, 'gate:1': due, 'gate:2': noMac })
+check(!x.ran('merge') && !x.ran('gate:3') && x.result.pr?.number === 9 && x.result.blocked === 'no Mac has walked it yet', `a change no Mac has walked isn't merged: ${x.result.blocked}`)
+check(x.result.next.includes('tools/mac-walk.py <n>') && x.result.next.includes('--approve-ci <sha> --final') && x.result.next.includes('gh pr merge <n>') && !x.result.next.includes('Ask the user'), `the session asks a Mac, then finishes: ${x.result.next}`)
+check(x.prompts['gate:2'].includes('Exit 7: status needs_mac'), 'the gate step reports the missing walk')
+const unwalked = { ...walked, checks: [{ platform: 'linux', flow: 'chat', result: 'not_run', detail: 'no display' }] }
+x = await run({ change: 'ours' }, { ...shipping, 'e2e:': unwalked, 'gate:1': due, 'gate:2': noMac })
+check(x.result.blocked === 'no end-to-end check ran' && x.result.next.startsWith(`Not merged: ${x.result.blocked}. Ask the user`) && x.result.next.includes('mac-walk.py'), `what waits for the user is asked beside it: ${x.result.next}`)
 // On an outside pull request the same replies are posted and resolved, so its gate can pass too.
 x = await run({ ...outside, ship: true }, shipping)
 check(x.result.pr?.merged === true && x.prompts['gate-fix:1'].includes('in its thread and then resolve it') && x.prompts['gate-fix:1'].includes('gets no second one') && !x.prompts['gate-fix:1'].includes('post nothing'), `replies on an outside pull request are posted, once: ${x.result.next}`)

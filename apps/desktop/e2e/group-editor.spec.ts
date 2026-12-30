@@ -27,16 +27,31 @@ test("a group's long name and description are read whole in its editor, and its 
     expect(await isWhole(name), 'the name').toBe(true)
     expect(await isWhole(editor.getByPlaceholder('What this group works on')), 'the description').toBe(true)
 
-    // Each line break of a paste becomes a space, and Return ends the typing.
+    // Each line break of a paste becomes a space. Undo takes the paste back, and the typing goes on after it.
+    const paste = () => name.evaluate((el: HTMLTextAreaElement) => {
+      el.focus()
+      el.setSelectionRange('Release'.length, 'Release'.length)
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text/plain', ' notes\nand')
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+    })
+    await paste()
+    await page.evaluate(() => document.execCommand('undo'))
+    await expect(name).toHaveValue(long)
+    await paste()
+    await page.keyboard.type(' store')
+    const renamed = long.replace('Release', 'Release notes and store')
+    await expect(name).toHaveValue(renamed)
+    // So does each that comes in another way, and Return ends the typing.
     await name.press('ControlOrMeta+a')
     await name.press('ArrowRight')
     await page.keyboard.insertText(' for May\nand June\n')
-    await expect(name).toHaveValue(`${long} for May and June`)
+    await expect(name).toHaveValue(`${renamed} for May and June`)
     await name.press('Enter')
     await expect(name).not.toBeFocused()
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(editor).toHaveCount(0)
-    expect((await api<{ bot: Group }>(page, 'updateBot', { id: group })).bot).toMatchObject({ name: `${long} for May and June`, description })
+    expect((await api<{ bot: Group }>(page, 'updateBot', { id: group })).bot).toMatchObject({ name: `${renamed} for May and June`, description })
   } finally {
     for (const botId of made.reverse()) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

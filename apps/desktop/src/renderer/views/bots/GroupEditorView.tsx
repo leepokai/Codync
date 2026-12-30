@@ -189,6 +189,14 @@ function NameField({ name, prompt, onChange }: { name: string; prompt: string; o
       placeholder={prompt}
       aria-label={tr('Name')}
       onChange={(e) => onChange(oneLine(e.target.value))}
+      onPaste={(e) => {
+        const text = e.clipboardData.getData('text/plain')
+        const line = oneLine(text)
+        if (line === text) return
+        // Put in the way typing would, so the caret stays after it and Undo takes it back.
+        e.preventDefault()
+        document.execCommand('insertText', false, line)
+      }}
       onKeyDown={(e) => {
         if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
         e.preventDefault()

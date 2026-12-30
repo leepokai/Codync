@@ -119,8 +119,8 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
 }
 
 /**
- * Another computer's bot asking to use this computer (a `remoteGrant` stored action): who asks for what, a line for
- * what each grant gives, then Allow and Decline. Nothing is granted until someone answers here.
+ * Another computer's bot asking to use this computer, or its group asking for a bot here (`isGrantRequest`): who asks for
+ * what, a line for what each grant gives, then Allow and Decline. Nothing is granted until someone answers here.
  */
 function GrantCard({ entry, answering, respond }: { entry: Entry; answering: string | null; respond: (option: string | null) => void }) {
   const tr = useTr()

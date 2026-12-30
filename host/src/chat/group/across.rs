@@ -37,6 +37,11 @@ use std::time::Duration;
 pub use joining::join;
 pub use turns::{Served, Turns, ended};
 
+/// Whether the apps offer other computers' bots for a group: not before every app shows such a group. Tests ask for it.
+pub fn offered() -> bool {
+    std::env::var_os("CODYNC_GROUPS_ACROSS").is_some()
+}
+
 /// What the owner of a group asks a computer whose bot takes part, and that one the owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {

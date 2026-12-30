@@ -406,6 +406,7 @@ impl Conn {
             locks: None,
             proxy: None,
             under: None,
+            scope: None,
         }
     }
 }

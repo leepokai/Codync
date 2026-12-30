@@ -92,11 +92,14 @@ pub(crate) struct Kept {
     /// The cards the agent's own requests left waiting (permission requests, questions): the next host keeps them open,
     /// and the shim's requests, sent again, come back to them (`agent::bot::kept_cards`).
     pub cards: Vec<String>,
+    /// The scoped-mode state its servers were made under (`api::agent_scope::scope_of`): the next host keeps the agent
+    /// only when that is still the mode.
+    pub scope: Option<String>,
 }
 
 impl Durable for Kept {
     const KIND: &'static str = "actor";
-    const VERSION: u32 = 7;
+    const VERSION: u32 = 8;
 
     fn upgrade(from: u32, value: Value) -> Result<Value> {
         match from {
@@ -145,6 +148,12 @@ impl Durable for Kept {
                         "row": kept("row"), "started": kept("started"),
                     });
                 }
+                Ok(value)
+            }
+            // Version 7 didn't keep the scoped-access mode: read as none, which is the mode off.
+            7 => {
+                let mut value = value;
+                value["scope"] = Value::Null;
                 Ok(value)
             }
             _ => crate::store::no_upgrade(Self::KIND, from),
@@ -202,6 +211,9 @@ pub(crate) enum Unkept {
     RowLowered,
     /// The host stopped while something tied the agent to it, so the agent stopped with it.
     Tied(Tie),
+    /// Scoped agent access was turned on or off (or the mode couldn't be read) since the agent started: its servers
+    /// and tokens are the other mode's.
+    ScopeChanged,
 }
 
 /// What tied an agent to the host that stopped, so it stopped with that host instead of staying in its shim.
@@ -316,6 +328,7 @@ impl Unkept {
             Self::PlanThread => "plan_thread",
             Self::RowLowered => "row_lowered",
             Self::Tied(tie) => tie.name(),
+            Self::ScopeChanged => "scope_changed",
         }
     }
 }
@@ -505,6 +518,7 @@ mod tests {
             fast_option: None,
             model: None,
             cards: vec!["card-1".into()],
+            scope: None,
         }
     }
 
@@ -564,7 +578,11 @@ mod tests {
         let side = upgrade(6, v6).side.expect("a side's turn");
         assert_eq!((side.why.as_str(), side.page.as_str()), ("question", "talk"));
 
-        let sample = stored(include_str!("../../../tests/fixtures/durable/actor/v7.json"));
+        let v7 = stored(include_str!("../../../tests/fixtures/durable/actor/v7.json"));
+        let upgraded = upgrade(7, v7);
+        assert_eq!(upgraded.scope, None, "v7 rows were made with the scoped mode off");
+
+        let sample = stored(include_str!("../../../tests/fixtures/durable/actor/v8.json"));
         let read: Kept = serde_json::from_value(sample.clone()).unwrap();
         assert_eq!(serde_json::to_value(&read).unwrap(), sample);
         let unset = sample.as_object().unwrap().iter().filter(|(_, v)| v.is_null() || *v == &json!([])).count();
@@ -605,5 +623,21 @@ mod tests {
         let said: Vec<_> = orphans.map(|e| (&e["properties"]["count"], &e["properties"]["outcome"])).collect();
         assert_eq!(said, [(&json!(2), &json!("stopped")), (&json!(1), &json!("failed"))]);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_record_from_before_the_mode_field_reads_as_the_mode_off() {
+        let read = Kept::upgrade(7, serde_json::to_value(kept(None)).unwrap()).unwrap();
+        let read: Kept = serde_json::from_value(read).unwrap();
+        assert_eq!(read.scope, None);
+        assert!(crate::api::agent_scope::scope_unchanged(read.scope.as_deref(), Some("off")), "default operation");
+        assert!(!crate::api::agent_scope::scope_unchanged(read.scope.as_deref(), Some("on:synthetic-epoch")));
+    }
+
+    #[test]
+    fn the_mode_survives_the_record() {
+        let saved = serde_json::to_string(&Kept { scope: Some("on:synthetic-epoch".into()), ..kept(None) }).unwrap();
+        let read: Kept = serde_json::from_str(&saved).unwrap();
+        assert_eq!(read.scope.as_deref(), Some("on:synthetic-epoch"));
     }
 }

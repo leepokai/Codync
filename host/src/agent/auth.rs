@@ -15,6 +15,7 @@
 
 use crate::LockExt;
 use crate::agent::bot::Cmd;
+use crate::agent::login_profiles::Login;
 use crate::hub::Hub;
 use crate::keeper::client::Grants;
 use crate::remote::managed::is_managed;
@@ -373,8 +374,8 @@ pub async fn set_env(hub: &Hub, backend: &str, vars: &Map<String, Value>) -> Res
 /// The user changed the keys `backend` starts with on `login_profile`, or on its default login: the bots it runs
 /// there start it again before their next turn, so with the new ones.
 pub fn keys_changed(hub: &Hub, backend: &str, login_profile: Option<&str>) {
-    let (backend, login_profile) = (backend.to_owned(), login_profile.map(str::to_owned));
-    hub.send_each(|| Cmd::KeysChanged { backend: backend.clone(), login_profile: login_profile.clone() });
+    let login = Login { backend: backend.to_owned(), profile: login_profile.map(str::to_owned) };
+    hub.send_each(|| Cmd::KeysChanged(login.clone()));
 }
 
 #[cfg(test)]

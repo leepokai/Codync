@@ -1,5 +1,6 @@
 //! What reaches a bot's actor ([`Cmd`]) and the turns that wait in its queue ([`Queued`]).
 
+use crate::agent::login_profiles::Login;
 use crate::analytics::TurnSource;
 use crate::chat::group::GroupTurn;
 use crate::store::{BotConfig, Lane};
@@ -31,12 +32,8 @@ pub enum Cmd {
     RefreshTools(Refresh),
     /// A cloud computer's keeper started again, forgetting the grants the agent was started with.
     KeeperRestarted,
-    /// The user changed the keys of agent `backend`'s `login_profile`, or without one, of its default login: an agent
-    /// that runs there was started with the old ones.
-    KeysChanged {
-        backend: String,
-        login_profile: Option<String>,
-    },
+    /// The user changed the keys of this login: an agent that runs on it was started with the old ones.
+    KeysChanged(Login),
     /// A follow-up the bot set for itself is due (`routines::follow_up`): a turn in its own chat.
     FollowUp(String),
     /// One assistant step of a workflow. `step_id` is `workflow_steps.id`.

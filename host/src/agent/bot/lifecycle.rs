@@ -8,6 +8,7 @@
 
 use super::background_work::{background_work, what_holds};
 use super::{Actor, Conn};
+use crate::agent::login_profiles::Login;
 use crate::analytics::{IdleHold, IdleStop, IdleTimer, RebaseCause, Retired};
 use crate::chat::work::SettleWhy;
 use codync_mem::cache_ttl::CacheTtl;
@@ -221,12 +222,11 @@ impl Actor {
         }
     }
 
-    /// The user changed the keys of `backend`'s `login_profile` (`Cmd::KeysChanged`): an agent running there keeps the
-    /// ones it was started with, being variables of its process, so the next turn starts a new one.
-    pub(super) fn keys_changed(&mut self, backend: &str, login_profile: Option<&str>) {
-        let runs_there = self.cfg.backend == backend && self.cfg.login_profile.as_deref() == login_profile;
-        if runs_there && self.conn.is_some() {
-            crate::analytics::agent_retired(&self.hub, backend, Retired::KeysChanged, None);
+    /// The user changed the keys of `login` (`Cmd::KeysChanged`): an agent running on it keeps the ones it was started
+    /// with, being variables of its process, so the next turn starts a new one.
+    pub(super) fn keys_changed(&mut self, login: &Login) {
+        if self.conn.is_some() && Login::of(&self.hub.store, &self.cfg) == *login {
+            crate::analytics::agent_retired(&self.hub, &login.backend, Retired::KeysChanged, None);
             self.restart_stale();
         }
     }

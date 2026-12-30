@@ -108,7 +108,7 @@ node tools/ui-screenshots/run.mjs ios                                     # with
 node tools/ui-screenshots/post.mjs <n> --from tools/ui-screenshots/out/ios   # lists what changed, together with what CI drew
 ```
 
-The second line then takes `--meant` as for any other app ([how](after-code-change.md#ui-screenshots)). When no iPhone screen changed there is nothing to say, and it posts that. A report drawn from other files than the pull request's head has is refused, and a push that changes those files asks for the pictures again. The gate holds nothing on it, so a pull request run on Linux or Windows says that nobody drew them.
+The second line then takes `--meant` as for any other app ([how](after-code-change.md#ui-screenshots)). When no iPhone screen changed there is nothing to say, and it posts that. A report drawn from other files than the pull request's head has is refused, and a push that changes those files asks for the pictures again. The gate holds nothing on it. When a pull request run on Linux or Windows changes the iPhone app's own code, [the Mac that walks it](test-stack/who-tests-what.md#a-mac-walks-what-only-it-builds) draws the screens and looks at each changed one; any other says that nobody drew them.
 
 At night `.github/workflows/ios-e2e-nightly.yml` compares `dev` with where it stood a day before; what changed is in the summary of its job *pictures*.
 

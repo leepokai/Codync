@@ -720,9 +720,9 @@ const source = (cwd, staged, base, description, branch) => {
     },
     /**
      * `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. The locale is
-     * set, for an agent's shell on a Mac has none: there `[’]` is three bytes to an `-E` pattern, and a rule misses what
-     * CI finds. A `-P` one runs in the C locale: under a UTF-8 one git turns on PCRE's UTF mode, where `\xE2` is the
-     * character U+00E2, not a byte.
+     * the pattern's, never the shell's, which has none under launchd: there `[’']` would match half a character. A `-P`
+     * pattern runs in the C locale: under a UTF-8 one git turns on PCRE's UTF mode, where `\xE2` is the character U+00E2,
+     * not a byte.
      */
     grep(pattern, paths, extra = [], syntax = '-E') {
       const options = { emptyOnNoMatch: true, env: { LC_ALL: syntax === '-P' ? 'C' : 'C.UTF-8' } }

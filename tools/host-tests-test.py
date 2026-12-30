@@ -4,6 +4,7 @@ import importlib.util
 import itertools
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,12 @@ assert ht.command([]) is None
 # A module with no test of its own selects none: that passes (nextest's default fails it), so its pass is recorded.
 assert ht.command(["host/src/hub.rs"])[-3:] == ["-E", "(package(codync-host) & test(/^hub::/))", "--no-tests=pass"]
 assert "-E" not in ht.command(["host/Cargo.toml"])
+
+# A module only macOS builds says so in its name: only_macos() reads the file that changed, not the one that declares it.
+for path in ht.git("ls-files", "host/*.rs", ":!host/vendor").splitlines():
+    for marks, name in re.findall(r"((?:^[ \t]*#\[.*\]\n)+)[ \t]*(?:pub(?:\([a-z ]+\))? )?mod (\w+);", (ht.ROOT / path).read_text(), re.M):
+        assert "macos" in f"{path} {name}" or not ht.ONLY_MACOS.search(marks), (
+            f"{path}: call `mod {name}` something with `macos` in it, or a push from a Mac won't ask for its tests")
 
 # In CI one machine runs the parts a change picks, and several share the whole suite; nothing under host/ takes none.
 assert ht.machines([]) == []
@@ -146,10 +153,12 @@ with tempfile.TemporaryDirectory() as tmp:
         write(path, text.replace(old, new))
         assert ht.macos(base) == ([path] if own else []), f"{old} -> {new}: {ht.macos(base)}"
         write(path, text)
+    profile = "host/crates/sandbox/vendor/codex/base.sbpl"
+    write(profile, "(version 1)\n")
     write("host/src/proxy/macos.rs", "fn a() {}\n")
     write("host/src/new.rs", UNIX)
     write("host/src/shared.rs", "fn a() {}\n")
-    assert ht.macos(base) == ["host/src/new.rs", "host/src/proxy/macos.rs"], ht.macos(base)
+    assert ht.macos(base) == [profile, "host/src/new.rs", "host/src/proxy/macos.rs"], ht.macos(base)
     sh("clean", "-qfd")
 
     shared = commit("host/src/hub.rs", "fn a() {}\n")
@@ -185,7 +194,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert ht.changed(before, bumped) == []
     assert ht.changed(before, commit(manifest, versioned("2.0.1").replace('"1"', '"2"'))) == [manifest]
 
-    # A crate only macOS builds reaches the whole workspace: a Mac runs the parts that have code of its own.
+    # A crate only macOS builds reaches the whole workspace: a Mac runs the parts that have code of its own, not those
+    # that only leave it out.
+    write("host/src/desktop.rs", '#[cfg(not(target_os = "macos"))]\nfn a() {}\n')
+    sh("add", "-A")
     assert ht.macos_parts([unix]) == [unix]
     assert ht.macos_parts([manifest]) == [unix, watchdog], ht.macos_parts([manifest])
 

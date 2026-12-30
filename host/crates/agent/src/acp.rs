@@ -39,6 +39,7 @@ pub mod refusal;
 mod request;
 mod script_call;
 mod session;
+pub(crate) use capabilities::outdated_opencode;
 pub use capabilities::{Adapter, Capabilities, Reopen, opens_session};
 pub use exit::{exit_tail, stderr_reason};
 pub use late_stop::StoppedPrompt;

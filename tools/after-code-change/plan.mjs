@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { desktopProblem } from '../desktop-here.mjs'
 import { readFlow } from '../maestro-flows.mjs'
 
 export const TIERS = ['light', 'standard', 'full']
@@ -217,32 +218,33 @@ const pickTags = (runtime, tier, flows, history) => {
   return [...tags].filter((t) => known.has(t)).sort()
 }
 
-/**
- * The cloud run that walks Android for a change made on a Mac (docs/guides/test-stack/android-in-the-cloud.md), as the
- * command that starts it: the flows, instrumented tests and Gradle checks its Android side picks. '' when it reaches none.
- */
-const androidRun = (runtime, tier, flows, classes, history) => {
-  const reaching = runtime.filter((k) => REACHES_ANDROID.test(k.path) && k.area !== 'unit-tests' && k.area !== 'tui')
-  const own = runtime.filter((k) => k.path.startsWith('apps/android/'))
-  const tags = reaching.length ? pickTags(reaching, tier, flows.filter((f) => !f.notInCI), history) : []
-  const tests = classes.filter((name) => own.some((k) => k.path.match(INSTRUMENTED)?.[1] === name || matches(name, featureWords(k.path)) || coChanged(history, k.path, INSTRUMENTED).includes(name)))
-  const options = [tags.length && `--tags ${tags.join(',')}`, tests.length && `--instrumented ${tests.join(',')}`, own.length && '--gradle all'].filter(Boolean)
-  return options.length ? `node tools/android-cloud.mjs ${options.join(' ')}` : ''
+/** A file of the Android app, which its Gradle checks and instrumented tests are for. */
+const isAndroid = (k) => k.path.startsWith('apps/android/')
+
+/** Android's instrumented tests: the ones a change edits, and the ones its paths' words or history name. */
+const pickInstrumented = (runtime, classes, history) => {
+  const own = runtime.filter(isAndroid)
+  return classes.filter((name) => own.some((k) => k.path.match(INSTRUMENTED)?.[1] === name || matches(name, featureWords(k.path)) || coChanged(history, k.path, INSTRUMENTED).includes(name)))
 }
 
-/** The phone a computer on `os` (a `process.platform`) walks: the iPhone simulator only on a Mac. */
-export const localPhone = (os) => (os === 'darwin' ? 'ios' : 'android')
-
-/** The desktop app a computer on `os` walks: its own. */
-export const localDesktop = (os) => ({ darwin: 'macos', win32: 'windows' })[os] ?? 'linux'
+/**
+ * The command that has cloud CI run what a change picks of Android (docs/guides/test-stack/in-the-cloud.md), or '': the
+ * flows CI can run, these instrumented tests and the Gradle checks.
+ */
+const pickCloud = (runtime, tier, flows, instrumented, history) => {
+  const reaching = runtime.filter((k) => REACHES_ANDROID.test(k.path) && k.area !== 'unit-tests' && k.area !== 'tui')
+  const tags = reaching.length ? pickTags(reaching, tier, flows.filter((f) => !f.notInCI), history) : []
+  const options = [tags.length && `--tags ${tags.join(',')}`, instrumented.length && `--instrumented ${instrumented.join(',')}`, runtime.some(isAndroid) && '--gradle all'].filter(Boolean)
+  return options.length ? `node tools/cloud-tests.mjs ${options.join(' ')}` : ''
+}
 
 /**
  * The plan for a set of changed files. `files`: [{path, lines, versionOnly}]; `specs`: Playwright spec names
  * (`foo.spec.ts`); `flows`: Maestro flows [{name, tags, notInCI}]; `classes`: Android's instrumented tests;
- * `history`: the file lists of earlier small commits.
- * Pure, so tests feed it canned input.
+ * `history`: the file lists of earlier small commits; `lacks`: what this computer lacks to start the desktop app
+ * (desktop-here.mjs). Pure, so tests feed it canned input.
  */
-export const plan = ({ files, specs, flows, classes = [], history = [], force, atLeast, os = process.platform }) => {
+export const plan = ({ files, specs, flows, classes = [], history = [], force, atLeast, os = process.platform, lacks = null }) => {
   const changed = files.filter((f) => !f.versionOnly)
   const kinds = changed.map((f) => ({ ...f, ...classify(f.path) }))
   const runtime = kinds.filter((k) => !k.inert)
@@ -251,6 +253,10 @@ export const plan = ({ files, specs, flows, classes = [], history = [], force, a
   // Linux too for platform code, packaging and the main process, or when someone asked for the full tier (Windows runs
   // in CI: desktop-e2e.yml's Windows job, docs/guides/test-stack/desktop.md#windows-in-ci).
   const platforms = tier === 'full' && (asked === 'full' || runtime.some((k) => k.platforms === 'all')) ? 'all' : 'this'
+  const instrumented = pickInstrumented(runtime, classes, history)
+  // A caller that asks for more than light gets a walk of the flows its change names, even with no test picked. An
+  // instrumented test runs on an emulator, which its pull request starts only at the end.
+  const walk = (asked !== null && asked !== 'light') || instrumented.length > 0 || runtime.some((k) => k.specs !== 'none' || k.phones !== 'none')
   return {
     tier,
     reasons,
@@ -262,18 +268,17 @@ export const plan = ({ files, specs, flows, classes = [], history = [], force, a
     size: sizeOf(files),
     subagents: SUBAGENTS[tier],
     e2e: {
-      // A caller that asks for more than light gets a walk of the flows its change names, even with no test picked.
-      walk: (asked !== null && asked !== 'light') || runtime.some((k) => k.specs !== 'none' || k.phones !== 'none'),
+      walk,
       platforms,
-      // The phone and desktop this computer walks (docs/guides/test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os): a Mac the
-      // iPhone simulator and the macOS app, Linux and Windows the Android emulator and their own app. CI covers the
-      // other phone: Android in the run `android` starts and on every pull request, the iPhone on the release's.
-      phone: localPhone(os),
-      desktop: localDesktop(os),
+      // A computer tests its own app, a Mac the iPhone's too, on its simulator; Android is cloud CI's, whatever the
+      // computer (docs/guides/test-stack/who-tests-what.md).
+      app: { darwin: 'macos', win32: 'windows' }[os] ?? 'linux',
       wholeSuite: desktop.whole,
       specs: desktop.specs,
-      maestro: pickTags(runtime, tier, flows, history),
-      android: localPhone(os) === 'ios' ? androidRun(runtime, tier, flows, classes, history) : '',
+      lacks: ((desktop.whole || desktop.specs.length) && lacks) || '',
+      maestro: os === 'darwin' ? pickTags(runtime, tier, flows, history) : [],
+      // With nothing to walk, the pull request opens at once, and its push runs the same Gradle checks.
+      cloud: walk ? pickCloud(runtime, tier, flows, instrumented, history) : '',
       unmapped: desktop.unmapped,
     },
   }
@@ -381,7 +386,7 @@ const cli = () => {
   const commit = opt('commit')
   const from = commit ? `${commit}^` : forkPoint(dir, base)
   const files = changedFiles(dir, from, commit)
-  console.log(JSON.stringify({ base: from, ...plan({ files, ...inventory(dir), history: history(dir, from), force, atLeast }) }, null, 2))
+  console.log(JSON.stringify({ base: from, ...plan({ files, ...inventory(dir), history: history(dir, from), force, atLeast, lacks: desktopProblem() }) }, null, 2))
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) cli()

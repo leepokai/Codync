@@ -322,6 +322,21 @@ with tempfile.TemporaryDirectory() as scratch:
     ps = subprocess.run(["ps", "-o", "stat=", "-p", str(helper_pid)], capture_output=True, text=True).stdout.strip()
     assert not ps or ps.startswith("Z"), f"the helper is still running: {ps}"
 
+# What a killed e2e run left in the user's cache folder goes like what it left in the temporary one, once it is old.
+with tempfile.TemporaryDirectory() as scratch:
+    home, temporary = P(scratch) / "home", P(scratch) / "tmp"
+    cache = home / ("Library/Caches" if sys.platform == "darwin" else ".cache")
+    left = [place / name for place in (temporary, cache) for name in ("codync-e2e-old", "codync-e2e-new", "another-apps")]
+    then = time.time() - 2 * 86400
+    for folder in left:
+        folder.mkdir(parents=True)
+        if not folder.name.endswith("-new"):
+            os.utime(folder, (then, then))
+    with mock.patch.multiple(mod, HOME=home, temp_dir=lambda: temporary):
+        mod.clean_temp(mod.Run(apply=True), 24)
+    kept = [folder.name for folder in left if folder.exists()]
+    assert kept == ["codync-e2e-new", "another-apps"] * 2, kept
+
 if sys.platform != "darwin":
     print("cleanup-dev-leftovers: decision checks pass (Apple's Python, process listing and the scratch repo are macOS only)")
     sys.exit(0)

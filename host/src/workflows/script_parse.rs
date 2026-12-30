@@ -37,7 +37,7 @@ pub struct Checked {
 }
 
 const PARAMS: [&str; 9] = ["budget", "agent", "parallel", "pipeline", "phase", "log", "args", "approval", "output"];
-const ALLOWED: [&str; 23] = [
+pub(super) const ALLOWED: [&str; 23] = [
     "setTimeout",
     "clearTimeout",
     "Set",
@@ -127,7 +127,8 @@ fn inspect_with(script: &str, preview: bool) -> Result<(Checked, Vec<Value>)> {
 
 fn parse_checked(script: &str, preview: bool) -> Result<(Checked, Vec<Value>)> {
     let (meta, body) = super::format::parts(script)?;
-    let shift = 2 - script[meta.len()..script.len() - body.len()].bytes().filter(|b| *b == b'\n').count() as i64;
+    let gap = &script[meta.len()..script.len() - body.len()];
+    let shift = 2 - i64::try_from(gap.bytes().filter(|b| *b == b'\n').count())?;
     let wrapped = format!("{meta};\nexport default async function ({{ {} }}) {{\n{body}\n}}", PARAMS.join(", "));
     let script = wrapped.as_str();
     let mut interner = Interner::default();
@@ -723,6 +724,14 @@ fn agent_request(options: &Expression, interner: &Interner) -> Result<Request> {
         match key {
             "bot" => request.bot = Some(text()?),
             "model" => request.model = Some(text()?),
+            "agentType" => request.agent_type = Some(text()?),
+            "disallowedTools" => {
+                request.disallowed_tools = serde_json::from_value(
+                    literal_json(value, interner)
+                        .ok_or_else(|| anyhow::anyhow!("use literal workflow tool restrictions"))?,
+                )?;
+            }
+            "bashCommandClamp" => bail!("this harness cannot enforce bashCommandClamp"),
             "isolation" => request.isolation = Some(text()?),
             "effort" => request.effort = Some(text()?),
             "harness" => {

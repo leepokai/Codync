@@ -482,8 +482,8 @@ mod tests {
         let shown = |i: usize| crate::tui::view::step_item(&app, bot, i, &f.fallbacks[i], true);
         assert_eq!(shown(0), "1 Claude Code (New login profile) · Default");
         assert_eq!(shown(1), "2 Claude Code (New login profile) · haiku (In use)", "in use by its place, not by login");
-        assert!(crate::tui::view::rest_note(bot.expect("the bot"), "claude", Some("a1")).is_some());
-        assert!(crate::tui::view::rest_note(bot.expect("the bot"), "claude", None).is_none(), "resting by login");
+        assert!(crate::tui::view::rest_note(bot.expect("the bot"), "claude", Some("a1"), None).is_some());
+        assert!(crate::tui::view::rest_note(bot.expect("the bot"), "claude", None, None).is_none(), "resting by login");
     }
 
     #[tokio::test]

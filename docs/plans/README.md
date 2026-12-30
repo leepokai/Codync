@@ -11,6 +11,7 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 
 | Plan | Updated | When to read it |
 |---|---|---|
+| [Unified conversations](unified-conversations.md) | 2026-12-31 | Read before you work on what is left of unified conversations, or ask what was decided when talks between bots, threads and groups became one kind. |
 | [Preview a workflow and read its script](workflow-preview.md) | 2026-12-31 | Read before changing how the canvas previews dynamic scripts or the Workflow script editor wraps long lines. |
 | [Bot messaging limits](bot-messaging-limits.md) | 2026-12-29 | Read before you add or change a limit on bots messaging each other, or when you ask what a limit protects against. |
 | [Codync Cloud](codync-cloud.md) | 2026-12-29 | Read before you decide something about Codync Cloud, or when you ask why cloud computers work as they do and what is still missing. |
@@ -25,7 +26,6 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 | [Optional sign-in](optional-sign-in.md) | 2026-12-28 | Read when you ask why an app or a computer may stay signed out, or before you turn on or remove the relay's account check (RELAY_NEEDS_ACCOUNT). |
 | [Personal agent: daily and project work](personal-agent-experience.md) | 2026-12-28 | Read before you plan work on the roadmap's first milestone, the personal agent: intended behavior, order and acceptance. |
 | [Cloud review and CI automation](review-and-ci-flow.md) | 2026-12-28 | Read before you add a review, a scanner or a deploy to CI, to see what is built, planned and decided against. |
-| [Unified conversations](unified-conversations.md) | 2026-12-28 | Read before you work on what is left of unified conversations, or ask what was decided when talks between bots, threads and groups became one kind. |
 
 ### Approved
 
@@ -42,9 +42,3 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 | [Windows remote screen](windows-remote-screen.md) | 2026-12-28 | Read before you build viewing and controlling a Windows computer from the phone. Not built. |
 
 <!-- /plans -->
-
-## Not in the new format yet
-
-The plan still being built, converted when its work ends:
-
-- [Other computers, and groups across them](remote-computers-and-groups.md): part A built, part B being built

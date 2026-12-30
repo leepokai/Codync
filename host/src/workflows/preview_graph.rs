@@ -1,6 +1,6 @@
 //! A disposable layout. The saved graph still contains only the user's triggers.
 use super::{Branch, Graph, NodeKind, edge, node};
-use serde_json::{Value, json};
+use serde_json::{Map, Value};
 
 type Inputs = Vec<(String, Option<Branch>)>;
 
@@ -46,14 +46,12 @@ impl Layout<'_> {
             while self.graph.nodes.iter().any(|n| n.id == id) {
                 id.push('_');
             }
-            let fields = json!({"previewKind":tag,"label":row["label"],"sourceLine":row["line"]});
-            self.graph.nodes.push(node(
-                id.clone(),
-                kind,
-                column as f64 * 380.,
-                lane as f64 * 320.,
-                fields.as_object().unwrap().clone(),
-            ));
+            let fields = Map::from_iter([
+                ("previewKind".into(), tag.into()),
+                ("label".into(), row["label"].clone()),
+                ("sourceLine".into(), row["line"].clone()),
+            ]);
+            self.graph.nodes.push(node(id.clone(), kind, column as f64 * 380., lane as f64 * 320., fields));
             column += 1;
             for (from, branch) in inputs.drain(..) {
                 self.graph.edges.push(edge(&from, &id, branch));

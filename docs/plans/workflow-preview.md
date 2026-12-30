@@ -22,9 +22,9 @@ Before starting a script, see its possible steps, their order and which actions 
 
 | Part | State | Pull request |
 |---|---|---|
-| Read-only host preview with source locations and explicit unknowns | building | |
-| Canvas, step navigation and accessible ordered views | building | |
-| Script editing with stable line numbers and visual wrapping | building | |
+| Read-only host preview with source locations and explicit unknowns | built | #1881 |
+| Canvas, step navigation and accessible ordered views | building | #1882 |
+| Script editing with stable line numbers and visual wrapping | building | #1883 |
 
 ## Open decisions
 

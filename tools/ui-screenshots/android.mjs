@@ -1,7 +1,7 @@
 // The Android app's pictures: the app itself on made-up data, drawn by Android's own code on this computer's JVM
 // (Robolectric, apps/android/app/src/test/kotlin/com/codync/android/screenshots), so without an emulator. A minute a side
 // and the time a build takes; their texts are measured in about three. Needs what building the app needs
-// (apps/android/README.md). On a Mac it is CI that draws them (tools/android-here.mjs).
+// (apps/android/README.md). It is CI that draws them (tools/android-here.mjs).
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'

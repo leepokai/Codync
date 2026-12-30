@@ -145,7 +145,7 @@ directory, not the bot's working directory, and separate from input uploads
 The authenticated `readFile {entryId, fileId, offset}` API requires a nonnegative
 integer offset within the saved size and a file belonging to that final agent entry
 in an undeleted bot's own chat, or in a group it posted there ([across
-computers](../plans/remote-computers-and-groups/group-files.md) too). Existing caller permissions apply: paired
+computers](group-files.md) too). Existing caller permissions apply: paired
 clients need Control access. It returns `{data: <base64>, size}` in chunks of at most
 384 KiB over loopback, SSH, direct encrypted and relay transports.
 

@@ -9,7 +9,7 @@
 import { createServer } from "node:http";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, openCodeConfig, put, SKILL, SKILL_WORD } from "./agents.mjs";
+import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, openCodeConfig, put, SKILL, SKILL_WORD, SPENT } from "./agents.mjs";
 import { completed, sleep } from "./driver.mjs";
 import { goal } from "./goal.mjs";
 import { markOf, mcpCall, namedBridge, readCall, shellCall, textOf, toolCall, toolResult, writeCall } from "./model.mjs";
@@ -511,6 +511,32 @@ const providerAuth = {
     if (!said.includes(LOCKED.provider)) throw new Error(`the chat didn't name the provider: ${said}`);
     completed(await t.send(other.id, `${mark}-OTHER: hello`).done);
     return said.slice(0, 200);
+  },
+};
+
+/** One of OpenCode's providers is out of quota: OpenCode says so only in its error's data, beside the provider's own
+ * words, so the host has to read it there for the bot's next step, another provider's model on the same login, to answer
+ * in the same session (#1690, a row of opencode.md). That model rests, not the login. */
+const providerLimit = {
+  name: "provider-limit",
+  agents: ["opencode"],
+  model: (request) => (request.model === SPENT.model
+    ? { error: { type: "insufficient_quota", message: "You exceeded your current quota, please check your plan and billing details." }, status: 429 }
+    : { content: "fallback-ok" }),
+  async run(t, mark) {
+    const spent = `${SPENT.provider}/${SPENT.model}`;
+    const bot = await t.bot({ model: spent, fallbacks: [{ backend: t.backend, model: "aimock/mock" }] });
+    const answer = await t.send(bot.id, `${mark}: hello`).done;
+    const entries = await t.history(bot.id);
+    completed(answer, entries);
+    if (!t.requests(mark).some((r) => r.model === SPENT.model)) throw new Error("the model out of quota was never asked");
+    if (!/fallback-ok/u.test(answer.reply ?? "")) throw new Error(`the next step's answer is missing: ${answer.reply}`);
+    const moved = entries.map((e) => e.data.agentSwitch).find(Boolean);
+    if (moved?.reason !== "usageLimit") throw new Error(`the bot moved for another reason: ${JSON.stringify(moved)}`);
+    // A model another scenario saw refused may still rest beside it, but never the whole login.
+    const resting = (await t.state(bot.id))?.resting ?? [];
+    if (!resting.some((r) => r.model === spent) || resting.some((r) => !r.model)) throw new Error(`the model ${spent} should rest, not its login: ${JSON.stringify(resting)}`);
+    return `moved to aimock/mock (${moved.reason}), ${spent} rests`;
   },
 };
 
@@ -1613,6 +1639,7 @@ export const SCENARIOS = [
   model,
   providers,
   providerAuth,
+  providerLimit,
   mode,
   modeSwitch,
   thinkingModes,

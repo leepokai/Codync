@@ -90,10 +90,10 @@ def macos(since, head=None, paths=("host",)):
 
 
 def only_macos(path, span):
-    """Whether the change of `path` touches code only macOS runs: a file named or marked (`#![cfg(...)]`) for it, or an item
-    that names it. An item is a top-level one of a Rust file (a function, an impl, a test module) with the attributes over
-    it, or a table of a manifest."""
-    if "macos" in path:
+    """Whether the change of `path` touches code only macOS runs: a file named or marked (`#![cfg(...)]`) for it, a profile of
+    its sandbox (Seatbelt), or an item that names it. An item is a top-level one of a Rust file (a function, an impl, a
+    test module) with the attributes over it, or a table of a manifest."""
+    if "macos" in path or path.endswith(".sbpl"):
         return True
     if not path.endswith((".rs", ".toml")):
         return False

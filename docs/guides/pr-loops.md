@@ -83,7 +83,7 @@ Once the inner loop is done, on that one head:
 
 ## Which jobs run when
 
-On a pull request into `dev`, each only when the pull request touches its paths. The times are medians of our own, 2026-12-29 and 30; the two marked "one run" are new and measured once:
+On a pull request into `dev`, each only when the pull request touches its paths. The times are medians of our own, 2026-12-29 and 30, for the host tests of the first 12 to 20 runs in their new shape:
 
 | Job | Each round of the inner loop | The final gate | About |
 |---|---|---|---|
@@ -92,12 +92,12 @@ On a pull request into `dev`, each only when the pull request touches its paths.
 | `UI screenshots` (the desktop's and Android's main screens before and after; a difference fails nothing: [how](ui-screenshots.md). A [text that doesn't fit](ui-screenshots.md#text-that-fits) on one does, in jobs of their own) | yes | from the round before | desktop 4 min, Android 19; the texts 4 and 22 |
 | `Android` (build, unit tests), `codync-cloud` | yes | from the round before | 8 and 5 min |
 | `codync-host / lint` (formatting, clippy) | yes | from the round before | 3 min |
-| `codync-host / changed` ([the host tests of what the change touched](test-stack/host-tests.md#what-runs-and-when)) | yes | from the round before | 10 min, 17 when it is the whole suite ([one run](https://github.com/leepokai/Codync/actions/runs/52749856950)) |
+| `codync-host / changed` ([the host tests of what the change touched](test-stack/host-tests.md#what-runs-and-when)) | yes | from the round before | 7 min, 15 when it is the whole suite |
 | `Prove` (a `fix:` pull request) | yes | from the round before | 9 min |
 | Greptile | yes | from the round before | minutes |
 | Codex | the opening one only | from the opening | minutes |
 | `Claude review` | [the opening one only](#claude-reviews-once-when-the-pull-request-opens) | from the opening | minutes |
-| `codync-host / test` (the whole suite on Linux and Windows, [four machines each](test-stack/host-tests.md#what-runs-and-when)) | deferred | yes | Linux 17 min, Windows 25 ([one run](https://github.com/leepokai/Codync/actions/runs/52745630000)) |
+| `codync-host / test` (the whole suite on Linux and Windows, [four machines each](test-stack/host-tests.md#what-runs-and-when)) | deferred | yes | Linux 15 min, Windows 19 |
 | `Desktop e2e` (Linux; Windows when it touches Windows) | deferred | yes | 26 min |
 | `Android e2e` (the instrumented suite and every Maestro flow) | deferred | yes | 26 min |
 | `agent-upstream` (every agent) | deferred | yes | 55 min |

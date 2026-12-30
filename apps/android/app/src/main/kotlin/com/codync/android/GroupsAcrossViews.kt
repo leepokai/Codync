@@ -59,8 +59,8 @@ internal fun deleteMessage(bot: Bot, tr: (String) -> String): String = bot.owned
 }
 
 /** Over the bots of a computer that a group can take in: its name, and who else reads the group then. */
-@Composable internal fun CandidatesHeading(computer: String, bots: List<RemoteBot>, modifier: Modifier = Modifier) {
-    Text(computer, modifier, style = Type.footnote.medium, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+@Composable internal fun CandidatesHeading(computer: String, bots: List<RemoteBot>) {
+    Text(computer, style = Type.footnote.medium, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (bots.any { it.cloud }) Text(tr("A cloud computer: its provider can read what is said in the group."), style = Type.caption, color = Palette.tertiary)
 }
 

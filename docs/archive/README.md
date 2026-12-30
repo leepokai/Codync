@@ -16,6 +16,8 @@ Every plan that was built or dropped, kept for its decisions and their reasons (
 
 | Plan | Updated | How it works now |
 |---|---|---|
+| [Review the agent MCP switch](agent-mcp-review.md) | 2026-12-30 | [Agent MCP settings](../features/marketplace/agent-mcp.md) explain the selected agent's limitations on all four clients. |
+| [Browser sessions across computers](browser-sessions.md) | 2026-12-30 | [Browser sessions](../features/bot-browser.md) describes controls, isolation and recovery. |
 | [Agent sessions: a mailbox per coding agent's session](agent-sessions.md) | 2026-12-28 | [coding agents' sessions](../features/codync-network.md#coding-agents-sessions). |
 | [Bots, projects and threads](bots-projects-threads.md) | 2026-12-28 | [work](../features/work.md) ([where a thread works](../features/work.md#where-a-thread-works), [how its session begins](../features/work.md#how-a-threads-session-begins)) and [bot workspaces](../features/bot-workspaces.md); how it all fits: [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). |
 | [Codync Cloud: providers](codync-cloud-providers.md) | 2026-12-28 | [Codync Cloud: providers](../features/codync-cloud/providers.md) and [boxd](../features/codync-cloud/boxd.md) say how each works today and how to add another. |

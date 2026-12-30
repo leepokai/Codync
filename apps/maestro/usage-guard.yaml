@@ -135,6 +135,7 @@ onFlowComplete:
     direction: DOWN
     timeout: 60000
 - tapOn: "Use the agent's MCP servers.*"
+- assertVisible: ".*Claude Code skips account connectors.*"
 - takeScreenshot: agent-mcp-off
 - tapOn: "Use the agent's MCP servers.*"
 # On GitHub's Mac one swipe and the look after it take 11-14 s, so 20 s ended with the title on screen (2026-12-25).

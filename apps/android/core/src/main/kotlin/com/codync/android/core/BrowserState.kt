@@ -15,7 +15,8 @@ import kotlinx.serialization.json.JsonElement
     /** One conversation's tabs in its bot's browser: [botId] is the chat or thread, [site] the one in front (null: a blank page), [control]
      *  who has it (`bot`, `user`, or `elsewhere`: the user, in another conversation of the bot), and [asks] that the bot asked
      *  the user to do something there. */
-    @Serializable data class Open(val botId: String, val site: String? = null, val control: String, val asks: Boolean = false) {
+    @Serializable data class Open(val botId: String, val site: String? = null, val control: String, val asks: Boolean = false,
+        val ownerId: String? = null, val instance: String? = null) {
         val mine: Boolean get() = control == "user"
         val needsYou: Boolean get() = asks && !mine
 

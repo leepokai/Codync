@@ -28,7 +28,6 @@ struct ExtensionsTab: View {
     var body: some View {
         NavigationStack(path: Bindable(app).extensions) {
             onComputer("Extensions", named: accounts.computers.count > 1) { store in
-                let words = query.trimmingCharacters(in: .whitespaces)
                 // One view for both: a box put on each of them would be another box, without the keyboard.
                 ZStack {
                     if words.isEmpty {
@@ -47,6 +46,8 @@ struct ExtensionsTab: View {
         }
     }
 
+    private var words: String { query.trimmingCharacters(in: .whitespaces) }
+
     private func opened(from search: AnalyticsEvent.ExtensionSearch) {
         opened = true
         typing = false
@@ -54,7 +55,7 @@ struct ExtensionsTab: View {
     }
 
     private func closeSearch() {
-        if !query.isEmpty, !opened { Analytics.shared.capture(.extensionsSearched(found ? .left : .nothing)) }
+        if !words.isEmpty, !opened { Analytics.shared.capture(.extensionsSearched(found ? .left : .nothing)) }
         query = ""
         opened = false
         typing = false

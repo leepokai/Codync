@@ -132,6 +132,7 @@ class LayoutTest {
             compose.mainClock.advanceTimeBy(1_000)
         }
         compose.onNode(tab("Extensions")).performClick()
+        compose.onNodeWithText("Marketplace").assertIsDisplayed()
         val box = compose.onNode(hasSetTextAction())
         val result = compose.onNodeWithText("Weekly release")
         // The results wait for the registry under a spinner, which never stands still: step the clock by hand.

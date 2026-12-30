@@ -7,6 +7,13 @@ use anyhow::{Context as _, Result, ensure};
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
+pub(crate) fn active_steps(store: &Store, run: &str) -> Result<Vec<String>> {
+    store.with_immediate(|tx| {
+        let mut query = tx.prepare("SELECT step_id FROM workflow_worktrees WHERE run_id=?1 AND settled=0")?;
+        Ok(query.query_map([run], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
+    })
+}
+
 fn send(hub: &Hub, bot: &str, step: &str) -> Result<()> {
     super::worker::prepare(hub, bot, step)?;
     hub.send_cmd(bot, crate::agent::bot::Cmd::WorkflowStep { step_id: step.to_owned() })
@@ -31,7 +38,7 @@ pub(super) fn dispatch(hub: &Hub, bot: &str, step: &str) -> Result<()> {
         return Ok(());
     }
     tokio::spawn(async move {
-        let made = work::create_worktree(&root, &run, &step, &format!("workflow-{step}"), None).await;
+        let made = work::workflow_checkout(&root, &run, &step).await;
         let mut discard = None;
         {
             let _gate = hub.workflows.enter();

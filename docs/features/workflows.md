@@ -53,6 +53,7 @@ Each script run keeps one `codync-host workflow-script` child. The parent allows
 A linked project must belong to the starter. A named bot keeps its own workspace, so the two options cannot be combined.
 The host reserves the agent slot before Git starts. It rechecks the starter before dispatch and uses the source project for folder trust.
 The thread worktree code creates `worktrees/<run-id>/<step-id>` in the computer data folder.
+An interrupted checkout is reclaimed only when its location, Git registration and branch match that step. The orphan sweep skips reserved and active steps.
 After the worker exits, remove clean checkouts and their branches. Keep unmerged commits or changes in place.
 `workflowRun` lists the checkout path, branch and step in `run.worktrees`. A result returning to chat waits for that decision.
 

@@ -84,6 +84,7 @@ pub use tools::thread_may;
 pub use tools::{SEND, TOOLS, acting_as, call, chat_owner, own_thread, refuse_chat_only, tools};
 pub use update::by_app;
 pub use watch::{look_prompt, tried};
+pub(crate) use worktree::for_step as workflow_checkout;
 pub use worktree::{
     Left, Worktree, create as create_worktree, enter as enter_worktree, in_repo, is_worktree,
     settle as settle_worktree, usable as usable_worktree,

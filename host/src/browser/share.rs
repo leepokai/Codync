@@ -41,13 +41,21 @@ async fn open(hub: &Arc<Hub>, id: &str, address: &str) -> Result<()> {
     let program = setup::ready(hub)?;
     let on = conversation(hub, &cfg, &program).await?;
     // Don't queue a navigation behind a sign-in or a running tool.
-    {
+    let mut turn = on.turn.try_lock().ok().context("Browser busy.")?;
+    let first = {
         let slot = hub.browsers.slot(cfg.owner());
         let guard = slot.0.try_lock().ok().context("Browser busy.")?;
-        ensure!(guard.as_ref().is_some_and(|b| b.control.is_none()), "Browser busy.");
+        let live = guard.as_ref().filter(|b| b.control.is_none()).context("Browser busy.")?;
+        ensure!(live.conversations.get(id).is_some_and(|current| Arc::ptr_eq(current, &on)), "Browser unavailable.");
+        live.chrome.board().front(&on.address).is_none()
+    };
+    // The first navigation creates a tab itself. Asking for a second on startup can leave a blank page in front.
+    let command = if first {
+        tools::commands("navigate", &json!({"url":address}))?
+    } else {
+        tools::commands("tabs", &json!({"action":"open","url":address}))?
     }
-    let mut turn = on.turn.try_lock().ok().context("Browser busy.")?;
-    let command = tools::commands("tabs", &json!({"action":"open","url":address}))?.context("Missing command.")?;
+    .context("Missing command.")?;
     ensure!(allowed(hub, id)?.owner() == cfg.owner(), "Browser unavailable.");
     let result = on.session.run(&[command.command], command.limit).await;
     *turn = Instant::now();

@@ -489,12 +489,21 @@ async fn a_shared_address_opens_a_fresh_tab_only_for_an_enabled_bot() {
     assert!(!rejected.contains("secret"));
     assert_eq!(host.call("browserSession", json!({"botId":bot})).await["open"], false);
     host.call("browserShare", share.clone()).await;
-    let details = host.call("browserSession", json!({"botId":bot})).await;
-    assert_eq!(details["control"], "bot");
-    assert_eq!(details["tabs"][0]["site"], "127.0.0.1");
+    // A target may be announced before Chrome supplies its URL. Check the front tab and the whole set.
+    let arrived = async |expected: usize| {
+        common::eventually("the shared page in a new tab", Duration::from_secs(10), async || {
+            let details = host.call("browserSession", json!({"botId":bot})).await;
+            details["control"] == "bot"
+                && details["tabs"][0]["site"] == "127.0.0.1"
+                && details["tabs"]
+                    .as_array()
+                    .is_some_and(|tabs| tabs.len() == expected && tabs.iter().all(|tab| tab["site"] == "127.0.0.1"))
+        })
+        .await;
+    };
+    arrived(1).await;
     host.call("browserShare", share.clone()).await;
-    let again = host.call("browserSession", json!({"botId":bot})).await;
-    assert_eq!(again["tabs"].as_array().unwrap().len(), details["tabs"].as_array().unwrap().len() + 1);
+    arrived(2).await;
     host.call("browserControl", json!({"botId":bot, "take":true})).await;
     host.refused("browserShare", share).await;
     host.call("browserStop", json!({"botId":bot})).await;

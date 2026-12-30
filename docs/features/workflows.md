@@ -47,6 +47,17 @@ With a JSON Schema, the first prompt and every retry describe the required JSON.
 
 Each script run keeps one `codync-host workflow-script` child. The parent allows two seconds per slice of JavaScript. Time waiting for people and agents is separate. After ten idle minutes the host releases the child. On the next answer, or on restart, it reconstructs the script from recorded calls and results in settlement order. A mismatch stops the run. The child caps its address space, and Boa limits recursion and stack depth. Each pipeline item advances independently. Results retain input order. An agent failure gives `null` unless the call specifies `required: true`. The slice deadline applies to loops and regular expressions too. The host's `match()` is the linear matcher. The replay does not hold the workflow gate.
 
+### Agent definitions and tool restrictions
+
+One-off steps can choose a literal `agentType`. Read the linked or default project's
+`.claude/agents/<name>.md` before the home folder's. Only plain files up to 16 KiB are accepted.
+A run pins up to 16 definitions, including the prompt and YAML name, description, model, tools and disallowedTools.
+The starter approval covers their digest. Edits block new runs until the starter is approved again.
+Explicit model choices override a definition's model. An inherited model uses the starter.
+Claude Code receives a named definition and the intersection of tool lists. The approved prompt travels in the appended system prompt file, outside the command line. An explicit `tools` list permits built-ins only. The host removes session MCP servers and disables Claude Code server discovery for that step. Step denials extend existing denials.
+Other adapters receive the text before the step prompt and refuse restricted steps, including on fallback.
+Reject unsupported frontmatter, nonliteral options, tool patterns and `bashCommandClamp` before execution.
+
 ### Isolated agent steps
 
 `agent(prompt, { isolation: "worktree" })` checks out the current commit of the linked project or the starter’s default Git project.

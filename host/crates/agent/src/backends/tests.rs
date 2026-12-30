@@ -314,6 +314,21 @@ async fn the_page_of_an_outdated_opencode_names_the_build_that_runs_in_its_place
     assert_eq!(shown, [json!(["build", true, "2.7.0"]), cli.clone(), cli]);
 }
 
+/// Pi's CLI has no ACP mode, so its build starts that CLI: the page mustn't say that the build runs in its place.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_page_of_an_agent_whose_build_uses_its_cli_says_that_nothing_replaces_it() {
+    let dir = TempDir::new();
+    write_versioned_cli(&dir.0, "pi", "0.73.1");
+    let _path = TestSearchPath::set(dir.0.clone());
+    let build = json!({"id": "pi-acp", "version": "0.0.36", "distribution": {"npx": {"package": "pi-acp"}}});
+    registry::set_cache(Some(json!({"agents": [build]})));
+    let info = install_info("pi").await;
+    registry::set_cache(None);
+    let shown = json!([info["cli"]["version"], info["runs"], info["replacesCli"], info["build"]["version"]]);
+    assert_eq!(shown, json!(["0.73.1", "build", false, "0.0.36"]));
+}
+
 #[test]
 fn a_launch_says_when_the_registry_build_took_an_outdated_clis_place() {
     assert_eq!(LaunchTrail::new("opencode", None).started(Server::Cli), None, "its own CLI runs, nothing to report");

@@ -29,12 +29,16 @@ extension BotStore {
 }
 
 /// Only the selected conversation is inspected. Watching it requires a separate tap.
-public struct BrowserManager: View {
+public struct BrowserManager<AccountButton: View>: View {
     @Environment(AccountStore.self) private var accounts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var place: BotReference?
 
-    public init() {}
+    private let accountButton: AccountButton
+
+    public init(@ViewBuilder accountButton: () -> AccountButton) {
+        self.accountButton = accountButton()
+    }
 
     public var body: some View {
         VStack(spacing: 0) {
@@ -44,16 +48,20 @@ public struct BrowserManager: View {
                     .id(place)
                     .transition(.move(edge: .trailing))
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Space.s16) {
-                        Text(L10n.tr("Browser")).font(.largeTitle.bold())
-                        if accounts.computers.isEmpty { Text(L10n.tr("No computer yet")) }
-                        ForEach(accounts.computers, id: \.id) { computer in
-                            if let store = accounts.store(for: computer.id) { rows(store) }
+                NavigationStack {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: Space.s16) {
+                            if accounts.computers.isEmpty { Text(L10n.tr("No computer yet")) }
+                            ForEach(accounts.computers, id: \.id) { computer in
+                                if let store = accounts.store(for: computer.id) { rows(store) }
+                            }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(Space.s16)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(Space.s16)
+                    .background(Palette.background)
+                    .listTitle(L10n.tr("Browser"), over: .words(accounts.connectionSummary(hidden: "")))
+                    .toolbar { ToolbarItem(placement: .topBarLeading) { accountButton } }
                 }
             }
         }

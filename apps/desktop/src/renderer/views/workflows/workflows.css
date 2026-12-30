@@ -703,3 +703,12 @@
   .workflow-empty,
   .workflow-banner { animation: none; }
 }
+
+.workflow-node .workflow-source {
+  width: 100%;
+  height: auto;
+  justify-content: space-between;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: start;
+}

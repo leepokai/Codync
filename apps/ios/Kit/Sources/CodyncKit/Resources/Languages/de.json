@@ -1,4 +1,8 @@
 {
+  "Determined at runtime": "Wird zur Laufzeit bestimmt",
+  "Return": "Rückgabe",
+  "Phase": "Phase",
+  "On error": "Bei Fehler",
   "Claude Code skips account connectors. Built-in tools may remain.": "Claude Code überspringt Kontokonnektoren. Integrierte Werkzeuge bleiben eventuell verfügbar.",
   "Codex disables entire plugins, including their other features.": "Codex deaktiviert ganze Plugins mit allen Funktionen.",
   "Copilot plugins can still load MCP servers.": "Copilot-Plugins können weiterhin MCP-Server laden.",
@@ -1392,7 +1396,7 @@
   "This package type isn't supported.": "Dieser Pakettyp wird nicht unterstützt.",
   "That isn't valid JSON: {error}": "Das ist kein gültiges JSON: {error}",
   "There are no MCP servers in that config.": "In dieser Konfiguration gibt es keine MCP-Server.",
-  "A connector named \"{name}\" is already installed. Sign in to it or remove it in your library, or choose another name.": "Ein Konnektor namens „{name}“ ist bereits installiert. Melde dich unter Erweiterungen bei ihm an oder entferne ihn dort, oder wähle einen anderen Namen.",
+  "A connector named \"{name}\" is already installed. Sign in to it or remove it in your library, or choose another name.": "Ein Konnektor namens „{name}“ ist bereits installiert. Melde dich unter Marketplace bei ihm an oder entferne ihn dort, oder wähle einen anderen Namen.",
   "Codync can't install this connector: it has no supported way to run.": "Codync kann diesen Konnektor nicht installieren: Er lässt sich auf keine unterstützte Weise ausführen.",
   "The skill {name} written in Codync has the id {id}. Remove it to add this one.": "Der in Codync geschriebene Skill {name} hat die ID {id}. Entferne ihn, um diesen hinzuzufügen.",
   "Could not start the connector. Install its runtime on this computer and retry.": "Der Konnektor konnte nicht gestartet werden. Installiere seine Laufzeitumgebung auf diesem Computer und versuche es erneut.",

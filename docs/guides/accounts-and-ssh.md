@@ -18,6 +18,14 @@ only that run (`no_encryption`); that case is recognised by Electron's error tex
 since Electron exposes no flag for it. A worktree sandbox seals with a mock Keychain on macOS; on Linux
 (`password-store=basic`, the shared key) it keeps nothing and signs in with its test ticket on every start.
 
+A file read error reports `secret_not_kept` with `read_failed`. An absent file is normal.
+When restoring a saved account session, the desktop app reports `desktop_auth_issue` with
+`restore_rejected` for HTTP 401, 403 or 404, or `restore_inactive` when Clerk returns no active user.
+Other failures retry every 30 seconds and report each category once per restore attempt
+(`restore_network`, `restore_service` or `restore_other`). Before opening the browser, the installed
+Mac app also reports `callback_not_default` if it isn't the default for the account link.
+Only the category is sent. None of these reports establishes that the session expired.
+
 Limits: a device key made in a run where it couldn't be kept (no OS encryption, or the key held back) is lost at
 the restart, and the cloud keeps that device entry with nobody holding its key; nothing revokes those entries, so a
 Linux computer without a secret service adds one each run it signs a cloud request. Linux installs without a secret

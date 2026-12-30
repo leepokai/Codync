@@ -1,6 +1,6 @@
 ---
 description: Read before changing how the canvas previews dynamic scripts or the Workflow script editor wraps long lines.
-status: proposed
+status: building
 updated: 2026-12-31
 ---
 
@@ -12,6 +12,9 @@ Before starting a script, see its possible steps, their order and which actions 
 
 ## Decided
 
+- 2026-12-31: Keep the existing WorkflowCanvas, WorkflowNodes, WorkflowEdges, navigation tools, zoom and minimap in read-only mode. Why: the user wants the same canvas before execution, with source links and explicit branches.
+- 2026-12-31: Keep Script separate with line numbers, syntax colors and indentation-aware wrapping. Why: reading a long prompt must not modify it.
+
 - 2026-12-31: Derive the preview in the host without evaluating the script or changing its source. Why: opening an unapproved file must have no side effects.
 - 2026-12-31: Keep the source authoritative. Why: a partial preview cannot safely round-trip into an executable graph.
 
@@ -19,13 +22,13 @@ Before starting a script, see its possible steps, their order and which actions 
 
 | Part | State | Pull request |
 |---|---|---|
-| Read-only host preview with source locations and explicit unknowns | open | |
-| Canvas, step navigation and accessible ordered views | open | |
-| Script editing with stable line numbers and visual wrapping | open | |
+| Read-only host preview with source locations and explicit unknowns | built | #1881 |
+| Canvas, step navigation and accessible ordered views | building | #1882 |
+| Script editing with stable line numbers and visual wrapping | building | #1883 |
 
 ## Open decisions
 
-- Show a vertical path with labeled conditional detours and a Script tab? Recommended: yes, so narrow windows keep the execution order legible.
+None.
 
 ## Not doing
 

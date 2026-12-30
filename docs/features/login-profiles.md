@@ -94,6 +94,7 @@ OpenCode's config that reads `"apiKey": "{env:MY_KEY}"`, a gateway's `ANTHROPIC_
   with what the form holds (one `setLoginProfileKeys` with `vars` and `import`). It is a copy taken then: nothing reads the login shell when an agent starts, and no variable reaches an agent the user
   didn't put in a profile.
 - **Set for the process**, over a same-named saved key; the agent's saved login keys are dropped as for an account.
+  A bot running there when they change starts it again before its next turn (`Cmd::KeysChanged`, 2.67.1).
 - **Counted as signed in once it has a key.** A key can't be tried without calling the provider with it. A turn
   the agent refuses for auth marks the profile signed out, and its sign-in card opens the key form. A card for a
   profile the app hasn't heard of yet (added from another app) opens no sign-in: its kind isn't known.
@@ -226,8 +227,8 @@ its fallbacks, on `agentStep`, on each `resting` entry and on a sign-in card. Al
 ## Tests
 
 - **Host**: `host/src/agent/login_profiles/tests.rs` and the `codync-agent` crate's `accounts` tests, on scratch folders; [OpenCode's](login-profiles/opencode.md#tests).
-- **Desktop, every time**: `apps/desktop/e2e/login-profiles.spec.ts` walks the screens on a stand-in Devin CLI, so
-  it starts no real agent and touches no real account: what it walks and how the stand-in works is in
+- **Desktop, every time**: `apps/desktop/e2e/login-profiles.spec.ts` and `changed-keys.spec.ts` walk the screens on
+  stand-in CLIs, so no real agent starts and no real account is touched: what they walk and how the stand-ins work is in
   [stand-in agents](../guides/test-stack/stand-ins.md). `e2e/usage-logins.spec.ts` checks the limits per login
   on the computer's real Claude Code (`claude -p /usage` on the default login, the CLI's checks on an empty throwaway
   login profile); it never signs in, and skips itself without Claude Code.

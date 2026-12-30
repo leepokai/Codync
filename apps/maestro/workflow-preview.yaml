@@ -1,0 +1,29 @@
+# Open a saved script without starting it. Both clients should show inferred calls.
+appId: com.pokai.Codync.ios.dev
+tags:
+  - workflows
+onFlowComplete:
+  - runScript:
+      file: workflows.js
+      env:
+        CLEANUP: "true"
+---
+- runScript:
+    file: workflows.js
+    env:
+      PREVIEW: "true"
+- runFlow: subflows/start-app.yaml
+- runFlow:
+    file: subflows/extension.yaml
+    env:
+      CARD: "Workflows"
+- extendedWaitUntil:
+    visible: ".*${output.workflow.title}.*"
+    timeout: 20000
+- tapOn: ".*${output.workflow.title}.*"
+- extendedWaitUntil:
+    visible: ".*Review changes.*"
+    timeout: 10000
+- assertVisible: ".*Confirm preview.*"
+- assertNotVisible: "Run 1.*"
+- takeScreenshot: workflow-preview

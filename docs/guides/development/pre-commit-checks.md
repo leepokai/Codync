@@ -12,7 +12,7 @@ Enable the repository's pre-commit hook once per checkout:
 git config core.hooksPath .githooks
 ```
 
-The same setting turns on `pre-push`, which refuses a push to an open pull request's branch while its gate still waits on a check or reviewer, so a round's fixes go up together ([one push a round](../pr-loops.md#one-push-a-round)), and a push that changes `host/` before `python3 tools/host-tests.py` passed on it ([host tests before each push](../pr-loops.md#host-tests-before-each-push)), and `post-checkout`, which seeds each new worktree's Rust builds copy-on-write from the warmest checkout ([build cache](../build-cache.md)).
+The same setting turns on `pre-push`, which refuses a push to an open pull request's branch while its gate still waits on a check or reviewer, so a round's fixes go up together ([one push a round](../pr-loops.md#one-push-a-round)), and, on a Mac, a push that changes Rust only macOS runs before `python3 tools/host-tests.py` passed on it ([macOS' own Rust tests](../pr-loops.md#macos-own-rust-tests-before-a-push)), and `post-checkout`, which seeds each new worktree's Rust builds copy-on-write from the warmest checkout ([build cache](../build-cache.md)).
 
 A commit takes seconds. The hook runs `tools/repo-lint.mjs --staged` (the repository rules, on the files the commit
 changes as the index holds them, invisible or bidi Unicode and secret files such as `.env` or private keys among

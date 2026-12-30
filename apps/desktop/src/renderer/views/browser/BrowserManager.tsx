@@ -22,47 +22,48 @@ function conversation(store: BotStore, id: string) {
   return null
 }
 
-type Place = { store: BotStore; id: string }
+export type BrowserPlace = { store: BotStore; id: string }
 
-export function BrowserManager({ stores }: { stores: BotStore[] }) {
+type Selection = { store: BotStore | null; picked: OpenBrowser | null | undefined }
+
+export function BrowserIndex({ stores, store, picked, select }: Selection & { stores: BotStore[]; select: (place: BrowserPlace) => void }) {
   const tr = useTr()
   useScreenViewed('browser_sessions')
-  const [place, select] = useState<Place | null>(null)
-  const store = place && stores.includes(place.store) ? place.store : null
-  const picked = store?.shownConnection.kind === 'online' && place ? store.openBrowser(place.id) : null
   return (
-    <div className="browser-manager">
-      <nav aria-label={tr('Browser')} className="browser-index" data-detail={!!picked}>
-        <Text size="title" weight="medium">{tr('Browser')}</Text>
-        {!stores.length && <Text>{tr('No computer yet')}</Text>}
-        {stores.map((host) => {
-          const online = host.shownConnection.kind === 'online'
-          const rows = host.browser?.open
-          return (
-            <section key={host.computer.id} aria-label={host.hostName}>
-              <div className="browser-heading"><ComputerBadge computer={host.computer} size={16} /><Text truncate weight="medium">{host.hostName}</Text></div>
-              {!online || !rows?.length ? (
-                <Text tone="secondary">{tr(!online ? host.connectionLabel : !host.browser?.supported || !rows ? 'Unavailable' : 'No open browsers')}</Text>
-              ) : rows.map((row) => {
-                const label = openBrowserLabel(row, tr)
-                return (
-                  <Action className="browser-session" key={row.botId} aria-current={store === host && picked?.botId === row.botId}
-                    onClick={() => select({ store: host, id: row.botId })}>
-                    <Text truncate>{conversation(host, row.botId) ?? tr('Thread')}</Text>
-                    <Text truncate size="callout" tone={label.needsYou ? 'attention' : 'secondary'}>{label.text}</Text>
-                  </Action>
-                )
-              })}
-            </section>
-          )
-        })}
-      </nav>
-      {store && picked ? (
-        <StoreContext.Provider value={store}>
-          <Inspector key={JSON.stringify([store.computer.id, picked.botId])} store={store} row={picked} back={() => select(null)} />
-        </StoreContext.Provider>
-      ) : <div className="empty-detail"><Text tone="secondary">{tr('Select a browser')}</Text></div>}
-    </div>
+    <nav aria-label={tr('Browser')} className="roster browser-index">
+      {!stores.length && <Text>{tr('No computer yet')}</Text>}
+      {stores.map((host) => {
+        const online = host.shownConnection.kind === 'online'
+        const rows = host.browser?.open
+        return (
+          <section key={host.computer.id} aria-label={host.hostName}>
+            <div className="browser-heading"><ComputerBadge computer={host.computer} size={16} /><Text truncate weight="medium">{host.hostName}</Text></div>
+            {!online || !rows?.length ? (
+              <Text tone="secondary">{tr(!online ? host.connectionLabel : !host.browser?.supported || !rows ? 'Unavailable' : 'No open browsers')}</Text>
+            ) : rows.map((row) => {
+              const label = openBrowserLabel(row, tr)
+              return (
+                <Action className="browser-session" key={row.botId} aria-current={store === host && picked?.botId === row.botId}
+                  onClick={() => select({ store: host, id: row.botId })}>
+                  <Text truncate>{conversation(host, row.botId) ?? tr('Thread')}</Text>
+                  <Text truncate size="callout" tone={label.needsYou ? 'attention' : 'secondary'}>{label.text}</Text>
+                </Action>
+              )
+            })}
+          </section>
+        )
+      })}
+    </nav>
+  )
+}
+
+export function BrowserDetail({ store, picked, back }: Selection & { back: () => void }) {
+  const tr = useTr()
+  if (!store || !picked) return <div className="empty-detail"><Text tone="secondary">{tr('Select a browser')}</Text></div>
+  return (
+    <StoreContext.Provider value={store}>
+      <Inspector key={JSON.stringify([store.computer.id, picked.botId])} store={store} row={picked} back={back} />
+    </StoreContext.Provider>
   )
 }
 

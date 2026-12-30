@@ -1,15 +1,39 @@
 import { test, expect } from '@playwright/test'
 import type { BrowserState } from '../src/shared/models.ts'
-import { api, attach, openDetails, openPage, rosterRow, workBot } from './sandbox.ts'
+import { api, attach, openDetails, openPage, rosterRow, withPrefs, workBot } from './sandbox.ts'
 
 test('the Browser page lists the connected computer before any browser opens', async () => {
   const { browser, page } = await attach()
+  const restore = await withPrefs(page, { listHidden: false, desktopSidebarWidth: 300 })
   try {
-    await page.locator('[data-page="browser"]').click()
+    const entry = page.locator('[data-page="browser"]')
+    const globe = entry.locator('[data-symbol="globe"]')
+    const header = page.locator('.sidebar-header')
+    await openPage(page, 'Threads')
+    await expect(globe).toBeVisible()
+    await expect(entry).not.toHaveAttribute('aria-current', 'page')
+    await expect(header).toContainText('Threads')
+    const bounds = await header.boundingBox()
+    await page.screenshot({ path: '../../host/target/header-threads.png' })
+    await entry.click()
+    await expect(entry).toHaveAttribute('aria-current', 'page')
+    await expect(globe).toBeVisible()
+    await expect(header.locator('[data-symbol="globe"]')).toBeVisible()
+    await expect(header).toHaveText('Browser')
+    await expect(header.getByRole('button')).toHaveCount(0)
+    await expect.poll(() => header.boundingBox()).toEqual(bounds)
     const manager = page.locator('.browser-manager')
     await expect(manager.getByText('No open browsers')).toBeVisible()
     await expect(manager.locator('.browser-view')).toHaveCount(0)
+    await page.screenshot({ path: '../../host/target/header-browser.png' })
+    await entry.click()
+    await expect(page.locator('.sidebar')).toHaveCSS('width', '0px')
+    await expect(globe).toBeVisible()
+    await page.screenshot({ path: '../../host/target/header-folded.png' })
+    await page.getByRole('button', { name: 'Toggle Sidebar', exact: true }).click()
+    await expect(manager.getByText('No open browsers')).toBeVisible()
   } finally {
+    await restore()
     await openPage(page, 'Bots')
     await browser.close()
   }

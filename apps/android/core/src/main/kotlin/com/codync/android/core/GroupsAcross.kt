@@ -5,7 +5,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 
-// Groups with bots of several of the user's computers (docs/plans/remote-computers-and-groups/groups.md). One computer has
+// Groups with bots of several of the user's computers (docs/features/groups-across-computers.md). One computer has
 // the group; the ones whose bots take part show it as a row of their own, read from that one.
 
 /** The computer that has a group, on the row of one whose bots take part. */

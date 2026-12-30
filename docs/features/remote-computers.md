@@ -56,7 +56,7 @@ adds its ops there and answers them in its own module. `network::calls::ask` mak
 | `instructions` | `remote_work::instructions` | a granted folder's `AGENTS.md` / `CLAUDE.md` up to the granted folder, and its skills |
 | `granted` | `remote_work::computers` | the calling computer changed what it lets one of this computer's bots (or `*`) do: this computer asks it again |
 | `screen_tools`, `screen`, `screen_release` | `remote_work::screen` | this computer's screen tools, one of them run, and the caller's turn ended ([below](#another-computers-screen)) |
-| `group_*` | `chat::group::across` | [a group's calls](../plans/remote-computers-and-groups/groups.md), no grant needed |
+| `group_*` | `chat::group::across` | [a group's calls](../features/groups-across-computers.md), no grant needed |
 
 Every other op checks the caller's grant first (`serve.rs`: `grants`, `revoke`, `request`, `granted`, `screen_release` need
 none; `jobs` any; the file ops, `worktree` and `instructions` files; `bash` and `job` shell; `screen_tools` and

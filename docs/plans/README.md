@@ -47,4 +47,4 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 
 The plan still being built, converted when its work ends:
 
-- [Other computers, and groups across them](remote-computers-and-groups.md): part A built, part B being built
+- [Other computers, and groups across them](remote-computers-and-groups.md): both built

@@ -45,8 +45,9 @@ async function makeBot(page: Page, name: string) {
   })).bot
 }
 
-/** A new folder a bot may be given or kept out of, in the computer's cache folder: outside the temporary folders, which
- * a sandbox leaves writable, and outside Codync's data folders, which it protects and a Codync task's worktree is in. */
+/** A new folder a bot may be given or kept out of, in the user's cache folder: outside the temporary folders, which a
+ * sandbox leaves writable, and outside Codync's data folders, which it protects and a Codync task's worktree is in.
+ * tools/cleanup-dev-leftovers.py finds what a killed run leaves by this place and name. */
 function newFolder() {
   const cache = join(homedir(), process.platform === 'darwin' ? 'Library/Caches' : '.cache')
   mkdirSync(cache, { recursive: true })

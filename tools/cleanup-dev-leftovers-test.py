@@ -327,13 +327,15 @@ with tempfile.TemporaryDirectory() as scratch:
     home, temporary = P(scratch) / "home", P(scratch) / "tmp"
     cache = home / ("Library/Caches" if sys.platform == "darwin" else ".cache")
     left = [place / name for place in (temporary, cache) for name in ("codync-e2e-old", "codync-e2e-new", "another-apps")]
+    then = time.time() - 2 * 86400
     for folder in left:
         folder.mkdir(parents=True)
         if not folder.name.endswith("-new"):
-            os.utime(folder, (time.time() - 2 * 86400,) * 2)
+            os.utime(folder, (then, then))
     with mock.patch.multiple(mod, HOME=home, temp_dir=lambda: temporary):
         mod.clean_temp(mod.Run(apply=True), 24)
-    assert [f.name for f in left if f.exists()] == ["codync-e2e-new", "another-apps"] * 2, left
+    kept = [folder.name for folder in left if folder.exists()]
+    assert kept == ["codync-e2e-new", "another-apps"] * 2, kept
 
 if sys.platform != "darwin":
     print("cleanup-dev-leftovers: decision checks pass (Apple's Python, process listing and the scratch repo are macOS only)")

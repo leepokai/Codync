@@ -9,7 +9,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
 /** Where a link lands once everything open is closed: the roster, or a sheet over it. */
-enum class LinkPage { Bots, Usage, Computers, Extensions, Workflows, Threads }
+enum class LinkPage { Bots, Usage, Computers, Marketplace, Workflows, Threads }
 
 /** A thread a notification asked to open on the Threads tab: [botId] is the bot it is in (for a thread without a bot,
  *  the computer's hidden box), [threadId] its thread bot. */
@@ -170,7 +170,7 @@ data class AppState(
     val agentSetups: List<AgentSetup> = emptyList(),
     /** The computer keeps an install running with no app watching (`agentSetups` in its stream's hello); an older one ends it when its terminal closes. */
     val runsSetups: Boolean = false,
-    /** Installs that ended or ask something since the user last looked: Extensions shows each until it is opened or put away. */
+    /** Installs that ended or ask something since the user last looked: Marketplace shows each until it is opened or put away. */
     val setupNotices: List<AgentSetup> = emptyList(),
     /** The remote screen viewer is open (`codync://screen`, the chat header, Computers). */
     val screenRequest: ScreenRequest? = null,

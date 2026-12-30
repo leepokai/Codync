@@ -114,7 +114,7 @@ pub(super) fn count_failure(id: &str, now: Instant) {
     *entry = (count, now);
 }
 
-/// Connector `id` just ran (a check in Extensions listed its tools, or it answered a session through
+/// Connector `id` just ran (a check in Marketplace listed its tools, or it answered a session through
 /// `codync-host mcp local`, `connectorRan`): its failures start over, and sessions take it again at once.
 pub fn ran(id: &str) {
     if let Some(all) = FAILURES.locked().as_mut() {
@@ -150,7 +150,7 @@ fn tell(hub: &Hub, bot: &str, connector: &Connector, stage: Stage, error: Option
     let text = match stage {
         Stage::Missing => format!(
             "The connector {name} isn't in this chat: it runs with {command}, which isn't installed on this computer. \
-             Install {command}, or remove {name} and add it again another way in Extensions."
+             Install {command}, or remove {name} and add it again another way in Marketplace."
         ),
         Stage::Credentials => {
             format!("The connector {name} didn't start, so this chat goes on without it: its keys couldn't be read.")
@@ -161,7 +161,7 @@ fn tell(hub: &Hub, bot: &str, connector: &Connector, stage: Stage, error: Option
         ),
         Stage::Paused => format!(
             "The connector {name} isn't in this chat: it failed to start {MAX_FAILURES} times in a row. Codync tries it \
-             again in an hour, or as soon as checking it in Extensions works."
+             again in an hour, or as soon as checking it in Marketplace works."
         ),
     };
     // The pause is quieted on its own: the failure notices that led to it were told minutes before, and would hide it.

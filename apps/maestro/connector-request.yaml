@@ -7,7 +7,7 @@
 # maestro-run: -e REQUEST_AGENT="$PWD/host/tests/fixtures/connection_request_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
-  - extensions
+  - marketplace
 onFlowComplete:
   - runScript:
       file: connector-request.js

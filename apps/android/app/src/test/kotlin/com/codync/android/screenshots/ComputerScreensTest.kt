@@ -27,67 +27,67 @@ class ComputerScreensTest : Screens() {
     }
     @Test fun `voice-settings`() = screen(1500) { page(LinkPage.Computers); tap("Voice chat") }
 
-    @Test fun extensions() = screen { page(LinkPage.Extensions) }
-    @Test fun `extensions-notices`() = screen(1400, twist = {
+    @Test fun marketplace() = screen { page(LinkPage.Marketplace) }
+    @Test fun `marketplace-notices`() = screen(1400, twist = {
         tell("""{"agentSetups": [${setup("running")}, ${setup("running", "codex")}, ${setup("running", "")}]}""")
         tell("gemini", """{"node": "missing"}""")
         send("""{"type": "agentSetups", "setups": [${setup("failed")}, ${setup("needsInput", "codex")}, ${setup("done", "")}]}""")
-    }) { page(LinkPage.Extensions) }
-    @Test fun `extensions-logins`() = screen(2700) { page(LinkPage.Extensions); tap("Login profiles") }
-    @Test fun `extensions-connectors`() = screen(1200) { page(LinkPage.Extensions); tap("Connectors") }
-    @Test fun `extensions-more`() = screen(twist = { answer("marketConnectors", MARKET) }) { page(LinkPage.Extensions); tap("Connectors") }
-    @Test fun `extensions-skills`() = screen { page(LinkPage.Extensions); tap("Skills") }
-    @Test fun `extensions-search`() = screen { page(LinkPage.Extensions); type("post") }
-    @Test fun `extensions-none`() = screen { page(LinkPage.Extensions); type("zzz") }
-    @Test fun `extensions-wide`() = screen(width = TABLET) { page(LinkPage.Extensions) }
-    @Test fun `agent-install`() = screen { page(LinkPage.Extensions); tap("Gemini CLI") }
+    }) { page(LinkPage.Marketplace) }
+    @Test fun `marketplace-logins`() = screen(2700) { page(LinkPage.Marketplace); tap("Login profiles") }
+    @Test fun `marketplace-connectors`() = screen(1200) { page(LinkPage.Marketplace); tap("Connectors") }
+    @Test fun `marketplace-more`() = screen(twist = { answer("marketConnectors", MARKET) }) { page(LinkPage.Marketplace); tap("Connectors") }
+    @Test fun `marketplace-skills`() = screen { page(LinkPage.Marketplace); tap("Skills") }
+    @Test fun `marketplace-search`() = screen { page(LinkPage.Marketplace); type("post") }
+    @Test fun `marketplace-none`() = screen { page(LinkPage.Marketplace); type("zzz") }
+    @Test fun `marketplace-wide`() = screen(width = TABLET) { page(LinkPage.Marketplace) }
+    @Test fun `agent-install`() = screen { page(LinkPage.Marketplace); tap("Gemini CLI") }
     @Test fun `agent-installing`() = screen(twist = { tell("""{"agentSetups": [${setup("running")}]}""") }) {
-        page(LinkPage.Extensions); tap("Gemini CLI"); tap("Show")
+        page(LinkPage.Marketplace); tap("Gemini CLI"); tap("Show")
     }
     @Test fun `agent-sign-in`() = screen(twist = {
         tell("codex", """{"signedIn": false}""")
         answer("agentAuth", """{"signedIn": false, "methods": [{"id": "device", "name": "Sign in with a code", "kind": "terminal"}]}""")
         answer("agentSetup", """{"term": "term-codex"}""")
-    }) { page(LinkPage.Extensions); tap("Codex"); tap("Sign in with a code") }
-    @Test fun agent() = screen { page(LinkPage.Extensions); tap("Claude Code") }
-    @Test fun `agent-logins`() = screen { page(LinkPage.Extensions); tap("Claude Code"); tap("Login profiles") }
+    }) { page(LinkPage.Marketplace); tap("Codex"); tap("Sign in with a code") }
+    @Test fun agent() = screen { page(LinkPage.Marketplace); tap("Claude Code") }
+    @Test fun `agent-logins`() = screen { page(LinkPage.Marketplace); tap("Claude Code"); tap("Login profiles") }
     @Test fun `agent-keys`() = screen(twist = {
         tell("codex", """{"signedIn": false}""")
         answer("agentAuth", """{"signedIn": false, "detail": "Not signed in.", "methods": [{"id": "browser", "name": "Sign in with ChatGPT", "kind": "agent"},
             {"id": "key", "name": "Use an API key", "kind": "envVar", "link": "https://example.com/keys", "vars": [{"name": "OPENAI_API_KEY", "label": "API key"}]}]}""")
-    }) { page(LinkPage.Extensions); tap("Codex"); tap("Use an API key") }
-    @Test fun `login-keys`() = screen { page(LinkPage.Extensions); tap("Login profiles"); tap("Edit keys") }
+    }) { page(LinkPage.Marketplace); tap("Codex"); tap("Use an API key") }
+    @Test fun `login-keys`() = screen { page(LinkPage.Marketplace); tap("Login profiles"); tap("Edit keys") }
     @Test fun `login-shell`() = screen(twist = { answer("loginShellVariables", """{"names": ["ANTHROPIC_API_KEY", "GITHUB_TOKEN"]}""") }) {
-        page(LinkPage.Extensions); tap("Login profiles"); tap("Edit keys"); tap("Import from login shell"); tap("GITHUB_TOKEN")
+        page(LinkPage.Marketplace); tap("Login profiles"); tap("Edit keys"); tap("Import from login shell"); tap("GITHUB_TOKEN")
     }
     @Test fun `agent-brings`() = screen(1600, twist = { answer("agentGear", GEAR) }) {
-        page(LinkPage.Extensions); tap("Claude Code"); tap("Login profiles"); reach("Skills"); tap("Skills")
+        page(LinkPage.Marketplace); tap("Claude Code"); tap("Login profiles"); reach("Skills"); tap("Skills")
     }
-    @Test fun connector() = screen { page(LinkPage.Extensions); tap("Connectors"); tap("GitHub") }
-    @Test fun `connector-market`() = screen { page(LinkPage.Extensions); tap("Connectors"); reach("Linear"); tap("Linear") }
+    @Test fun connector() = screen { page(LinkPage.Marketplace); tap("Connectors"); tap("GitHub") }
+    @Test fun `connector-market`() = screen { page(LinkPage.Marketplace); tap("Connectors"); reach("Linear"); tap("Linear") }
     @Test fun `connector-setup`() = screen(twist = { answer("marketConnectors", MARKET) }) {
-        page(LinkPage.Extensions); tap("Connectors"); tap("Calendar"); tap("Connect")
+        page(LinkPage.Marketplace); tap("Connectors"); tap("Calendar"); tap("Connect")
     }
     @Test fun `connector-failed`() = screen(twist = { answer("marketConnectors", MARKET); refuse("installConnector", "Calendar didn't answer.") }) {
-        page(LinkPage.Extensions); tap("Connectors"); tap("Calendar"); tap("Connect"); type("key"); tap("Connect")
+        page(LinkPage.Marketplace); tap("Connectors"); tap("Calendar"); tap("Connect"); type("key"); tap("Connect")
     }
-    @Test fun `connector-custom`() = screen { page(LinkPage.Extensions); tap("Connectors"); tap("Custom connector") }
-    @Test fun `connector-url`() = screen { page(LinkPage.Extensions); tap("Connectors"); tap("Custom connector"); tap("URL") }
-    @Test fun `connector-config`() = screen { page(LinkPage.Extensions); tap("Connectors"); tap("Custom connector"); tap("Config") }
-    @Test fun skill() = screen { page(LinkPage.Extensions); tap("Skills"); tap("webapp-testing") }
-    @Test fun `skill-new`() = screen { page(LinkPage.Extensions); tap("Skills"); tap("Your own skill") }
-    @Test fun installed() = screen { page(LinkPage.Extensions); tap("4 installed") }
-    @Test fun `installed-connector`() = screen(1000) { page(LinkPage.Extensions); tap("4 installed"); tap("Postgres") }
+    @Test fun `connector-custom`() = screen { page(LinkPage.Marketplace); tap("Connectors"); tap("Custom connector") }
+    @Test fun `connector-url`() = screen { page(LinkPage.Marketplace); tap("Connectors"); tap("Custom connector"); tap("URL") }
+    @Test fun `connector-config`() = screen { page(LinkPage.Marketplace); tap("Connectors"); tap("Custom connector"); tap("Config") }
+    @Test fun skill() = screen { page(LinkPage.Marketplace); tap("Skills"); tap("webapp-testing") }
+    @Test fun `skill-new`() = screen { page(LinkPage.Marketplace); tap("Skills"); tap("Your own skill") }
+    @Test fun installed() = screen { page(LinkPage.Marketplace); tap("4 installed") }
+    @Test fun `installed-connector`() = screen(1000) { page(LinkPage.Marketplace); tap("4 installed"); tap("Postgres") }
     @Test fun `installed-empty`() = screen {
-        page(LinkPage.Extensions); tap("4 installed")
+        page(LinkPage.Marketplace); tap("4 installed")
         computers[0].run { answer("connectors", NOTHING); answer("skills", NOTHING) }
         accounts.store(computers[0].id)?.refreshPlugins()
         settle()
     }
     @Test fun credentials() = screen(1500, twist = {
         answer("credentialLogins", """{"items": [{"id": "login-1", "site": "races.example.com", "username": "sam"}, {"id": "login-2", "site": "maps.example.com"}]}""")
-    }) { page(LinkPage.Extensions); tap("Credentials") }
-    @Test fun credential() = screen { page(LinkPage.Extensions); tap("Credentials"); tap("Postgres") }
+    }) { page(LinkPage.Marketplace); tap("Credentials") }
+    @Test fun credential() = screen { page(LinkPage.Marketplace); tap("Credentials"); tap("Postgres") }
 
     /** The computer's screen, which its helper can't send. */
     private fun StoryApp.look(watching: String? = null) {

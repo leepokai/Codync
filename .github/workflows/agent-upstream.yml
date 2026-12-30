@@ -127,7 +127,7 @@ jobs:
           set -o pipefail
           real=$(cat "$(dirname "$0")/real")
           if [[ "$1" != acp ]]; then exec "$real" "$@"; fi
-          "$real" "$@" | tee >(jq --unbuffered -c 'if .result.agentInfo then .result.agentInfo else .params.update | select(.sessionUpdate == "agent_message_chunk" or .sessionUpdate == "compaction_update") | {type:.sessionUpdate, keys:keys, tagged:(.messageId!=null), event:(.content.text // "" | if startswith("Compacting") then "start" elif startswith("Compaction completed") then "done" else "other" end)} end' >> "$(dirname "$0")/events")
+          "$real" "$@" | tee >(jq --unbuffered -c 'if .result.agentInfo then .result.agentInfo else .params.update | select(.sessionUpdate == "agent_message_chunk" or .sessionUpdate == "compaction_update") | {type:.sessionUpdate, keys:keys, id:.messageId,kind:.content.type,fields:(.content|keys), event:(.content.text // "" | if startswith("Compacting") then "start" elif startswith("Compaction completed") then "done" else "other" end)} end' >> "$(dirname "$0")/events")
           SCRIPT
           chmod +x "$RUNNER_TEMP/probe/kimi"
           echo "$RUNNER_TEMP/probe" >> "$GITHUB_PATH"
@@ -142,7 +142,7 @@ jobs:
 
       - name: Read event types
         if: always() && inputs.only == 'kimi' && inputs.scenario == 'compact-command'
-        run: sort "$RUNNER_TEMP/probe/events" | uniq -c | head -40
+        run: uniq -c "$RUNNER_TEMP/probe/events" | head -40
 
   # #762 on Windows: the registry's npm and Python builds installed as a host does and started from their install, an
   # npm launcher's `.cmd` and a uv tool's `.exe` through cmd.exe (registry/real.rs). Only the builds, no agent CLI.

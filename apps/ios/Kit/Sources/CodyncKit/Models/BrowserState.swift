@@ -28,6 +28,8 @@ public struct BrowserState: Codable, Sendable, Equatable {
     public struct Open: Codable, Sendable, Equatable {
         /// The chat or thread.
         public var botId: String
+        public var ownerId: String?
+        public var instance: String?
         /// The site in front; nil on a blank page.
         public var site: String?
         public var control: Control

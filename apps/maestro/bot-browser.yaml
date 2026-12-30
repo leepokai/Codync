@@ -98,6 +98,10 @@ tags:
     timeout: 1500
 - takeScreenshot: bot-browser-handed-back
 - tapOn: "Close the browser"
+- assertVisible: "Close all tabs.*"
+- tapOn: "Cancel"
+- tapOn: "Close the browser"
+- tapOn: "Close all tabs"
 - extendedWaitUntil:
     visible: "The browser is closed."
     timeout: 10000

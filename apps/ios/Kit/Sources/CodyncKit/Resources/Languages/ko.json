@@ -1,4 +1,10 @@
 {
+  "Close tab": "탭 닫기",
+  "Close all tabs": "모든 탭 닫기",
+  "Close all tabs?": "모든 탭을 닫을까요?",
+  "Hand back the browser first.": "먼저 브라우저 제어권을 돌려주세요.",
+  "The browser is busy. Try again.": "브라우저가 사용 중입니다. 다시 시도하세요.",
+  "The browser changed. Try again.": "브라우저 상태가 바뀌었습니다. 다시 시도하세요.",
   "Share address": "주소 공유",
   "Only this address is shared. Links can grant access. Localhost opens on the chosen computer.": "이 주소만 공유합니다. 링크가 접근 권한을 부여할 수 있습니다. localhost는 선택한 컴퓨터에서 열립니다.",
   "Opened in a new tab": "새 탭에서 열림",

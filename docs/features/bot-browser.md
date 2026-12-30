@@ -23,7 +23,7 @@ Desktop preview handoff uses [browser sharing](bot-browser/sharing.md).
 
 ## What a user gets
 
-The desktop rail and phone Browser tab group open conversations by computer. The terminal lists the connected computer with `Z`. The manager requests `browserSession` for the selected chat or thread. It reports hostnames in tab order with the current one first, idle seconds and an instance ID. Inspection does not start a frame subscription. Watch starts without requesting control. Take over is explicit. Leaving the manager does not answer a request. Host inspection outcomes use `browser_inspected`, and the manager screen is `browser_sessions` in analytics.
+See [Browser session management](bot-browser/lifecycle.md) for inspection, setup and closing tabs.
 
 1. **Browser**, a switch in a bot's settings beside *Use the computer*, off by default. Turning the first one on downloads the browser, with progress; a failure says why and offers to try again. Every agent Codync runs gets the same tools. The bot's sign-ins stay between restarts, are its own, and never touch the user's Chrome. Deleting the bot deletes them.
 2. **In the conversation**, while the bot's browser is open: a strip with the site it is on. It opens the live view, where the user watches, takes over (a sign-in, a captcha), hands back, or closes the browser.
@@ -124,7 +124,7 @@ Closing the chat viewer gives the browser back. A phone that goes to the backgro
 
 ## The view's methods, and its limits
 
-Each takes a `botId`, a bot's or a thread's: `browserFrame {after}` (the next picture, who has control, the page's address and the question it asks), `browserInput {inputs}`, `browserControl {take}`, `browserOpen` (opens it and takes over) and `browserStop`. `hello.browser.open` lists each conversation with a tab: `{botId, site, control, asks}`, `control` being `bot`, `user` or `elsewhere` (the user has it in another conversation of the bot).
+Each takes a `botId`, a bot's or a thread's: `browserFrame {after}` (the next picture, who has control, the page's address and the question it asks), `browserInput {inputs}`, `browserControl {take}`, `browserOpen` (opens it and takes over) and `browserStop`. `hello.browser.open` lists each conversation with a tab: `{botId, ownerId, instance, site, control, asks}`, `control` being `bot`, `user` or `elsewhere` (the user has it in another conversation of the bot).
 
 - **One writer**. Send frame `instance` on takeover or `leased: true` on open. Keep the returned `lease` in memory for frames, input and handback. Only owner frames show `user` and renew control. Older clients are device-bound and cannot use a leased browser.
 - **Control is the whole browser's**: while the user has it in one conversation, the bot's calls wait in all of them. Handing back answers only the card of the conversation they took over in; one in another stays for the user to answer.

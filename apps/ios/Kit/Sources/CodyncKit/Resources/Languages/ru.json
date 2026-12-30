@@ -1,4 +1,10 @@
 {
+  "Close tab": "Закрыть вкладку",
+  "Close all tabs": "Закрыть все вкладки",
+  "Close all tabs?": "Закрыть все вкладки?",
+  "Hand back the browser first.": "Сначала верните управление браузером.",
+  "The browser is busy. Try again.": "Браузер занят. Повторите попытку.",
+  "The browser changed. Try again.": "Состояние браузера изменилось. Повторите попытку.",
   "Share address": "Поделиться адресом",
   "Only this address is shared. Links can grant access. Localhost opens on the chosen computer.": "Передаётся только этот адрес. Ссылка может дать доступ. Localhost откроется на выбранном компьютере.",
   "Opened in a new tab": "Открыто в новой вкладке",

@@ -913,8 +913,15 @@ export class BotStore extends BotSync {
     return this.acquireBrowser(id, 'browserOpen')
   }
 
-  stopBrowser(id: string) {
-    void this.perform((c) => c.call('browserStop', { botId: id }))
+  stopBrowser(id: string, instances?: Record<string, string>) {
+    void this.perform((c) => c.call('browserStop', { botId: id, instances }))
+  }
+
+  closeBrowserTab(botId: string, instance: string, tab: string, refresh: () => void) {
+    void this.perform(async (c) => {
+      await c.call('browserCloseTab', { botId, instance, tab })
+      refresh()
+    })
   }
 
   /** Tries the browser's download again. */

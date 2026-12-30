@@ -1189,6 +1189,8 @@ export type BrowserControl = 'bot' | 'user' | 'elsewhere'
 
 /** One conversation's tabs in its bot's browser. */
 export interface OpenBrowser {
+  ownerId?: string
+  instance?: string
   /** The chat or thread. */
   botId: string
   /** The site in front; null on a blank page. */

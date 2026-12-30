@@ -1,4 +1,10 @@
 {
+  "Close tab": "Tab schließen",
+  "Close all tabs": "Alle Tabs schließen",
+  "Close all tabs?": "Alle Tabs schließen?",
+  "Hand back the browser first.": "Gib zuerst den Browser zurück.",
+  "The browser is busy. Try again.": "Der Browser ist beschäftigt. Versuche es erneut.",
+  "The browser changed. Try again.": "Der Browser hat sich geändert. Versuche es erneut.",
   "Share address": "Adresse teilen",
   "Only this address is shared. Links can grant access. Localhost opens on the chosen computer.": "Nur diese Adresse wird geteilt. Links können Zugriff gewähren. Localhost öffnet sich auf dem gewählten Computer.",
   "Opened in a new tab": "In neuem Tab geöffnet",

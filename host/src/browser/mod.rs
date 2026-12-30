@@ -161,7 +161,9 @@ fn show(hub: &Hub, bot: &str, open: Option<&Open>) {
             let (_, url) = open.chrome.board().front(&on.address)?;
             let site = site_of(&url);
             let asks = user::asks(hub, on);
-            Some(json!({"botId": id, "site": site, "control": user::holder(open, id), "asks": asks}))
+            Some(
+                json!({"botId": id, "ownerId": bot, "instance": on.instance.to_string(), "site": site, "control": user::holder(open, id), "asks": asks}),
+            )
         };
         open.conversations.iter().filter_map(tab).collect()
     };

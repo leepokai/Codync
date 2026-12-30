@@ -1,4 +1,10 @@
 {
+  "Close tab": "タブを閉じる",
+  "Close all tabs": "すべてのタブを閉じる",
+  "Close all tabs?": "すべてのタブを閉じますか？",
+  "Hand back the browser first.": "先にブラウザの操作を返してください。",
+  "The browser is busy. Try again.": "ブラウザは使用中です。もう一度お試しください。",
+  "The browser changed. Try again.": "ブラウザの状態が変わりました。もう一度お試しください。",
   "Share address": "アドレスを共有",
   "Only this address is shared. Links can grant access. Localhost opens on the chosen computer.": "このアドレスだけを共有します。リンクからアクセス権が付与される場合があります。localhost は選択したコンピュータで開きます。",
   "Opened in a new tab": "新しいタブで開きました",

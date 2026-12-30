@@ -164,7 +164,12 @@ async fn acts(host: &Host, bot: &str, inputs: Value) {
 async fn shown(host: &Host, bot: &str) -> Value {
     let hello = host.call("hello", json!({})).await;
     let open = hello["browser"]["open"].as_array().expect("a list").iter().find(|open| open["botId"] == bot).cloned();
-    open.unwrap_or_default()
+    let mut snapshot = open.unwrap_or_default();
+    if let Some(row) = snapshot.as_object_mut() {
+        assert!(row.remove("instance").unwrap().is_string());
+        assert_eq!(row.remove("ownerId").unwrap(), bot);
+    }
+    snapshot
 }
 
 #[tokio::test]
@@ -504,7 +509,27 @@ async fn a_shared_address_opens_a_fresh_tab_only_for_an_enabled_bot() {
     arrived(1).await;
     host.call("browserShare", share.clone()).await;
     arrived(2).await;
+    let details = host.call("browserSession", json!({"botId":bot})).await;
+    let instance = &details["instance"];
+    let tab = &details["tabs"][1]["id"];
+    host.refused("browserStop", json!({"botId":bot,"instances":{}})).await;
+    host.refused("browserCloseTab", json!({"botId":bot,"instance":"stale","tab":tab})).await;
+    host.refused("browserCloseTab", json!({"botId":bot,"instance":instance,"tab":"other"})).await;
+    let close = json!({"botId":bot,"instance":instance,"tab":tab});
+    host.call("browserCloseTab", close.clone()).await;
+    arrived(1).await;
+    host.refused("browserCloseTab", close).await;
+    let last = json!({"botId":bot,"instance":instance,"tab":details["tabs"][0]["id"]});
+    host.call("browserCloseTab", last).await;
+    assert_eq!(host.call("browserSession", json!({"botId":bot})).await["open"], false);
+    host.call("browserShare", share.clone()).await;
+    arrived(1).await;
+    let next = host.call("browserSession", json!({"botId":bot})).await;
+    assert_ne!(&next["instance"], instance);
+    host.refused("browserStop", json!({"botId":bot,"instances":{(bot.clone()):instance}})).await;
+    host.call("browserShare", share.clone()).await;
+    arrived(2).await;
     host.call("browserControl", json!({"botId":bot, "take":true})).await;
     host.refused("browserShare", share).await;
-    host.call("browserStop", json!({"botId":bot})).await;
+    host.call("browserStop", json!({"botId":bot,"instances":{(bot.clone()):next["instance"]}})).await;
 }

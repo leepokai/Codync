@@ -3,10 +3,12 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { agent as relayAgent } from './fallback-bot.ts'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, rosterRow, typeMessage } from './sandbox.ts'
+import { api, attach, hostBinary, NO_STAND_INS, rosterRow, typeMessage } from './sandbox.ts'
 
 // Begins a turn by itself when the file `wake` appears in its folder, saying what the file says.
 const agent = resolve(__dirname, '../../../host/tests/fixtures/own_turn_agent.py')
+// A Codex that goes on by itself after a message that says `goal`, driven by Codync's own adapter.
+const codex = resolve(__dirname, '../../../host/crates/agent/tests/fixtures/codex_shell.py')
 
 type Bot = { id: string; cwd: string; status: string }
 
@@ -206,6 +208,51 @@ test('a message sent while the agent says something by itself goes after its las
     await expect(replies).toHaveCount(3)
     await expect(page.locator('.queued-row')).toHaveCount(0)
     await test.info().attach('it went after the last words', { body: await page.screenshot(), contentType: 'image/png' })
+  } finally {
+    if (botId) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})
+
+// Codex begins them right behind the answer of the message before, which stays a reply of its own.
+test("Codex's turns towards a goal come after the answer before them, and Stop ends the one that runs", async () => {
+  test.skip(process.platform === 'win32', NO_STAND_INS)
+  const { browser, page } = await attach()
+  const name = `Goal e2e codex ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const { bot } = await api<{ bot: Bot }>(page, 'createBot', {
+      name, backend: 'custom', command: `'${hostBinary()}' agent-native codex '${codex}'`, connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    const row = rosterRow(page, name)
+    await row.click()
+    const replies = page.locator('.transcript .message.agent')
+    const stop = page.locator('.composer').getByRole('button', { name: 'Stop', exact: true })
+    await api(page, 'send', { botId, text: 'goal 2' })
+    await expect(replies).toHaveCount(2)
+    await expect(replies).toContainText(['ok', 'step 2'])
+    await expect.poll(() => status(page, bot.id)).toBe('idle')
+
+    await api(page, 'send', { botId, text: 'goal serve' })
+    await expect(replies.filter({ hasText: 'ok' })).toHaveCount(2)
+    // The command its own turn runs.
+    await expect(row).toContainText('serve')
+    expect(await status(page, bot.id)).toBe('working')
+    await expect(stop).toBeVisible()
+    await test.info().attach('it goes on by itself', { body: await page.screenshot(), contentType: 'image/png' })
+    await stop.click()
+    await expect.poll(() => status(page, bot.id)).toBe('idle')
+    await expect(stop).toHaveCount(0)
+    await expect(page.locator('.transcript')).toContainText('Stopped.')
+    await test.info().attach('stopped', { body: await page.screenshot(), contentType: 'image/png' })
+
+    await api(page, 'send', { botId, text: 'still there?' })
+    await expect(replies.filter({ hasText: 'ok' })).toHaveCount(3)
+    await expect.poll(() => status(page, bot.id)).toBe('idle')
   } finally {
     if (botId) {
       await api(page, 'stop', { botId }).catch(() => {})

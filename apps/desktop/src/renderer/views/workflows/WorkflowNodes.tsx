@@ -50,8 +50,8 @@ export function WorkflowNodes({ onTrigger, onSource, graph, selected, steps, rea
     <>
       {graph.nodes.map((node) => {
         const tone = node.kind === 'note' ? fieldString(node.fields, 'tone') : node.kind === 'shape' ? fieldString(node.fields, 'fill') : ''
-        const step = onSource ? undefined : steps.get(node.id)
         const tag = onSource && fieldString(node.fields, 'previewKind')
+        const step = tag ? undefined : steps.get(node.id)
         const line = node.fields.sourceLine
         const title = tag && PREVIEW[tag]
         const alone = selected.size === 1 && selected.has(node.id)
@@ -89,7 +89,7 @@ export function WorkflowNodes({ onTrigger, onSource, graph, selected, steps, rea
               <WorkflowFields node={node} readOnly={!!node.locked} onChange={onTrigger} />
             ) : <WorkflowFields node={node} readOnly={readOnly || node.locked} onChange={onEdit} />}
             <StepResult kind={node.kind} step={step} now={now} onRetry={onRetry} onDecide={onDecide} onStop={onStopStep} />
-            {node.kind === 'trigger' && !readOnly ? (
+            {node.kind === 'trigger' && (!readOnly || onSource) ? (
               <Button className="workflow-run" onClick={() => onRunFrom(node.id)}>
                 <span>{tr('Run workflow')}</span>
                 <Icon name="play.fill" size={12} />

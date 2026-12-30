@@ -29,8 +29,9 @@ const flows = [
   { name: 'thread-pr.yaml', tags: ['thread-pr'] },
   { name: 'remote-screen.yaml', tags: ['remote-screen'] },
 ]
+// As on a Mac, whatever this test runs on: only a Mac walks the iPhone. The checks of another computer name it.
 const run = (paths, extra = {}) =>
-  plan({ files: paths.map((p) => (typeof p === 'string' ? { path: p, lines: 5 } : p)), specs, flows, ...extra })
+  plan({ files: paths.map((p) => (typeof p === 'string' ? { path: p, lines: 5 } : p)), specs, flows, os: 'darwin', ...extra })
 
 check(words('apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx').join() === 'marketplace,connector,detail', 'words split a path')
 

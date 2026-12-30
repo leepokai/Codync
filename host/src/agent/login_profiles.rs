@@ -436,11 +436,17 @@ pub fn note_signed_in(store: &Store, id: &str, signed_in: bool) -> bool {
     })
 }
 
-/// Ends the services agents left running in their account profiles' folders (OpenCode's holds the computer's one port for
-/// it), so the user's own agent can start its own. Run as the host starts. Blocking.
+/// Ends the services agents left running in their account profiles' folders (OpenCode's holds the computer's one port
+/// for it), so the user's own agent can start its own. Run as the host starts. Blocking.
 pub fn end_left_services(store: &Store) {
-    let accounts = all(store).into_iter().filter(|p| p.kind == Kind::Account).map(|p| p.account);
-    account::end_services(&accounts.collect::<Vec<_>>());
+    for account in all(store).into_iter().filter(|p| p.kind == Kind::Account).map(|p| p.account) {
+        let agent = &account.agent;
+        match account::end_service(&account) {
+            Ok(true) => tracing::info!(agent, "ended the service left in a login profile's folder"),
+            Ok(false) => {}
+            Err(e) => tracing::warn!(agent, error = format!("{e:#}"), "couldn't end a login profile's service"),
+        }
+    }
 }
 
 /// Before an agent starts on a profile: an account's slot is brought up to date with the user's own setup

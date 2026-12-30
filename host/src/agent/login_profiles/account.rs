@@ -79,27 +79,17 @@ pub async fn login_command(store: &Store, id: &str, mode: LoginMode) -> Result<S
     let account = find_account(store, id)?;
     let env = env(&account)?;
     let prefix = codync_agent::shell::env_prefix(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    let command = mode.command(&account.agent).await?;
-    let flag = match accounts_of(&account.agent) {
-        Some(agent) => agent.sign_in_flag().await,
-        None => "",
-    };
-    Ok(format!("{prefix}{command}{flag}"))
+    let mut command = format!("{prefix}{}", mode.command(&account.agent).await?);
+    if let Some(agent) = accounts_of(&account.agent) {
+        command.push_str(agent.sign_in_flag().await);
+    }
+    Ok(command)
 }
 
-/// Ends what the agents left running in `accounts`' slots. Blocking.
-pub(super) fn end_services(accounts: &[Account]) {
-    for account in accounts {
-        let Some(agent) = accounts_of(&account.agent) else { continue };
-        let ended = account.slot(&slots()).map_err(anyhow::Error::from).and_then(|slot| Ok(agent.end_service(&slot)?));
-        match ended {
-            Ok(true) => tracing::info!(agent = agent.id, "ended the service left in a login profile's folder"),
-            Ok(false) => {}
-            Err(e) => {
-                tracing::warn!(agent = agent.id, error = format!("{e:#}"), "couldn't end a login profile's service")
-            }
-        }
-    }
+/// Ends the service `account`'s agent left running in its slot. Whether there was one. Blocking.
+pub(super) fn end_service(account: &Account) -> Result<bool> {
+    let Some(agent) = accounts_of(&account.agent) else { return Ok(false) };
+    Ok(agent.end_service(&account.slot(&slots())?)?)
 }
 
 /// `account`'s sign-in state (none: its check couldn't tell) and who it signs in: asked of its agent's CLI, or

@@ -15,6 +15,7 @@ import sys
 HOME = os.path.expanduser("~")
 DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local/share"), "opencode")
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local/state"), "opencode")
+AUTH = os.path.join(DATA, "auth.json")
 PORT = os.path.join(HOME, "port")
 
 
@@ -39,7 +40,6 @@ def logins():
 
 
 args = sys.argv[1:]
-first = os.path.join(DATA, "auth.json")
 if args == ["auth", "login", "--help"]:
     print("USAGE\n  opencode auth login [flags] [<target>]\n\nGLOBAL FLAGS\n  --standalone    Run with a private server")
 elif args[:2] == ["auth", "login"]:
@@ -47,8 +47,8 @@ elif args[:2] == ["auth", "login"]:
         service()
     with logins() as saved:
         saved.execute("INSERT OR REPLACE INTO credential VALUES ('cred_1', 'acme')")
-elif args == ["auth", "list"] and os.path.exists(first):
-    with open(first, encoding="utf-8") as file:
+elif args == ["auth", "list"] and os.path.exists(AUTH):
+    with open(AUTH, encoding="utf-8") as file:
         print(f"{len(json.load(file))} credentials")
 elif args == ["auth", "list"]:
     service()

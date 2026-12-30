@@ -54,13 +54,12 @@ pub fn reimport_new_logins(db: &Path, auth: &Path) -> Result<Option<Reimport>, (
     if !db.is_file() {
         return Ok(None);
     }
-    let text = match std::fs::read_to_string(auth) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err((ReimportFailure::Unreadable, anyhow::Error::new(e).context("read auth.json"))),
+    let logins = match super::read_logins(auth) {
+        Ok(Some(logins)) => logins,
+        Ok(None) => return Ok(None),
+        Err(e) if e.is::<std::io::Error>() => return Err((ReimportFailure::Unreadable, e)),
+        Err(e) => return Err((ReimportFailure::NotJson, e)),
     };
-    let logins: Map<String, Value> = serde_json::from_str(&text)
-        .map_err(|e| (ReimportFailure::NotJson, anyhow::Error::new(e).context("auth.json isn't a JSON object")))?;
     reimport_missing(db, &logins).map_err(|e| (ReimportFailure::Database, e))
 }
 
@@ -182,6 +181,7 @@ mod tests {
 
         assert_eq!(reimport_new_logins(&dir.join("none.db"), &auth).unwrap(), None, "a new database imports by itself");
         assert_eq!(reimport_new_logins(&path, &dir.join("none.json")).unwrap(), None, "no auth.json");
+        assert_eq!(reimport_new_logins(&path, &dir).unwrap_err().0, ReimportFailure::Unreadable, "a folder");
         std::fs::write(&auth, "[]").unwrap();
         assert_eq!(reimport_new_logins(&path, &auth).unwrap_err().0, ReimportFailure::NotJson);
         let _ = std::fs::remove_dir_all(&dir);

@@ -42,15 +42,8 @@ pub fn data_dir(env: &[(String, String)]) -> Option<PathBuf> {
 /// for a 1.x (`registry`). Blocking.
 pub fn signed_in(data: &Path) -> Result<bool> {
     let folder = data.join("opencode");
-    match std::fs::read(folder.join("auth.json")) {
-        Ok(text) => {
-            let logins: Map<String, Value> = serde_json::from_slice(&text).context("auth.json isn't a JSON object")?;
-            if !logins.is_empty() {
-                return Ok(true);
-            }
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e).context("read auth.json"),
+    if read_logins(&folder.join("auth.json"))?.is_some_and(|logins| !logins.is_empty()) {
+        return Ok(true);
     }
     for db in [folder.join("opencode.db"), folder.join("registry/opencode.db")] {
         if db.is_file() && database::holds_a_providers_login(&db)? {
@@ -58,6 +51,17 @@ pub fn signed_in(data: &Path) -> Result<bool> {
         }
     }
     Ok(false)
+}
+
+/// The logins in `auth` (OpenCode 1's `auth.json`), by provider; `None` while there is no such file. Fails with an I/O
+/// error only where it can't be read. Blocking.
+fn read_logins(auth: &Path) -> Result<Option<Map<String, Value>>> {
+    let text = match std::fs::read_to_string(auth) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).context("read auth.json"),
+    };
+    Ok(Some(serde_json::from_str(&text).context("auth.json isn't a JSON object")?))
 }
 
 /// What makes `opencode auth login` run on a server of its own instead of the background service, for as long as it

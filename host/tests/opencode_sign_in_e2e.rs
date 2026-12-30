@@ -28,7 +28,7 @@ async fn host() -> (Host, PathBuf) {
         // The stand-in runs no bot, and nothing real is downloaded in its place.
         ("CODYNC_REFUSE_REAL_AGENTS", refused.as_os_str()),
     ];
-    (Host::start_in(data.clone(), &env).await, home)
+    (Host::start_in(data, &env).await, home)
 }
 
 async fn add_account(host: &Host) -> String {

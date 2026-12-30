@@ -99,9 +99,10 @@ impl Capabilities {
         matches!(self.name.as_deref(), Some("Kilo" | "deepseek-harness-acp"))
     }
 
-    /// OpenCode drops a `session/cancel` while no prompt runs: only `session/close` stops what it does by itself then.
-    pub fn cancels_prompts_alone(&self) -> bool {
-        self.is_opencode()
+    /// OpenCode ignores `session/cancel` outside a prompt. On `DeepSeek` Harness it can miss the gap between
+    /// goal rounds. Close the session before reporting that the agent's own turn has stopped.
+    pub fn stop_own_turn_by_closing(&self) -> bool {
+        self.is_opencode() || self.name.as_deref() == Some("deepseek-harness-acp")
     }
 
     fn is_opencode(&self) -> bool {

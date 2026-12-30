@@ -36,6 +36,7 @@ Any other name (a request too long, a filtered answer) doesn't move the bot on: 
 - **Not read:** OpenCode 1.x and its fork Kilo call every error `APIError`. A bot never runs on OpenCode 1.x
   ([opencode](../../upstream-agents/opencode.md)); Kilo stops there with the provider's words.
 
-Checked by `host/tests/opencode_limits_e2e.rs` on a stand-in and by the upstream check's `provider-limit` on the real one
+Checked by `host/tests/opencode_limits_e2e.rs`, `apps/desktop/e2e/fallback-provider-limit.spec.ts` and
+`apps/maestro/fallback-provider-limit.yaml` on stand-ins, and by the upstream check's `provider-limit` on the real one
 ([upstream agents](../../guides/test-stack/upstream-agents.md)). A limit whose name isn't in the table reads in
 `turn_finished` as `agent_reason` `quota` or `rate_limit` ([events](../../reference/analytics-events.md)).

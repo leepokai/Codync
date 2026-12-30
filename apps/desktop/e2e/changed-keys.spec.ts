@@ -110,50 +110,59 @@ test('a key edited in a login profile answers the next message, and one on anoth
   }
 })
 
-test("a key saved again in an agent's sheet answers in every chat on the agent's default login", async () => {
-  const { browser, page } = await attach()
-  const stamp = Date.now()
-  const [refused, other] = [`Expired key e2e ${stamp}`, `Same login e2e ${stamp}`]
-  const bots: string[] = []
-  try {
-    await withStandIn(page, 'gemini', `${fixture('keyed_agent.py')} GEMINI_API_KEY`, async (gemini) => {
-      const save = (key: string) => api(page, 'setAgentEnv', { backend: gemini.id, vars: { GEMINI_API_KEY: key } })
-      try {
-        await save('old')
-        for (const name of [refused, other]) {
-          const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', { name, backend: gemini.id, connectors: [], skills: [], notify: false })
-          bots.push(bot.id)
-          await ask(page, name, 'Which key?', 'old answered, 1 since it started, new session')
+for (const { where, variable, vars } of [
+  { where: "the agent's default login", variable: 'GEMINI_API_KEY', vars: null },
+  // A login profile starts its agent with what is saved for the agent too, the login keys apart.
+  { where: 'one of its login profiles', variable: 'GOOGLE_CLOUD_PROJECT', vars: { GEMINI_API_KEY: 'key' } },
+]) {
+  test(`a key saved again in an agent's sheet answers in a chat on ${where}`, async () => {
+    const { browser, page } = await attach()
+    const stamp = Date.now()
+    const [refused, other] = [`Expired key e2e ${stamp}`, `Never refused e2e ${stamp}`]
+    const bots: string[] = []
+    let login: string | undefined
+    try {
+      await withStandIn(page, 'gemini', `${fixture('keyed_agent.py')} ${variable}`, async (gemini) => {
+        const save = (key: string) => api(page, 'setAgentEnv', { backend: gemini.id, vars: { [variable]: key } })
+        try {
+          await save('old')
+          if (vars) login = await keyLogin(page, gemini, vars)
+          for (const [name, loginProfile] of [[refused, undefined], [other, login]] as const) {
+            const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', { name, backend: gemini.id, loginProfile, connectors: [], skills: [], notify: false })
+            bots.push(bot.id)
+            await ask(page, name, 'Which key?', 'old answered, 1 since it started, new session')
+          }
+
+          // The provider refuses the old key in one chat, whose card opens the sheet: its message goes out again.
+          await openPage(page, 'Bots')
+          await page.locator('.roster-row', { hasText: refused }).click()
+          await typeMessage(page, 'And today? [old expired]')
+          await chat(page).locator('.request-card').getByRole('button', { name: 'Sign in' }).click({ timeout: 30_000 })
+          const sheet = page.getByRole('dialog')
+          await sheet.getByRole('button', { name: 'Stand-in key' }).click()
+          await sheet.getByLabel('Stand-in key').fill('new')
+          await sheet.getByRole('button', { name: 'Save', exact: true }).click()
+          await expect(sheet.getByText('Signed in.', { exact: true })).toBeVisible({ timeout: 30_000 })
+          await page.keyboard.press('Escape')
+          await expect(sheet).toHaveCount(0)
+          await expect(chat(page).getByText('new answered, 1 since it started, same session')).toBeVisible({ timeout: 30_000 })
+          await page.screenshot({ path: test.info().outputPath('refused.png') })
+
+          // The other was refused nothing: its agent still ran on the old key.
+          await ask(page, other, 'And you?', 'new answered, 1 since it started, same session')
+          await goesOn(page)
+          await page.screenshot({ path: test.info().outputPath('never-refused.png') })
+        } finally {
+          await save('')
         }
-
-        // The provider refuses the old key in one chat, whose card opens the sheet: its message goes out again.
-        await openPage(page, 'Bots')
-        await page.locator('.roster-row', { hasText: refused }).click()
-        await typeMessage(page, 'And today? [old expired]')
-        await chat(page).locator('.request-card').getByRole('button', { name: 'Sign in' }).click({ timeout: 30_000 })
-        const sheet = page.getByRole('dialog')
-        await sheet.getByRole('button', { name: 'Stand-in key' }).click()
-        await sheet.getByLabel('Stand-in key').fill('new')
-        await sheet.getByRole('button', { name: 'Save', exact: true }).click()
-        await expect(sheet.getByText('Signed in.', { exact: true })).toBeVisible({ timeout: 30_000 })
-        await page.keyboard.press('Escape')
-        await expect(sheet).toHaveCount(0)
-        await expect(chat(page).getByText('new answered, 1 since it started, same session')).toBeVisible({ timeout: 30_000 })
-        await page.screenshot({ path: test.info().outputPath('refused.png') })
-
-        // The other was refused nothing: its agent still ran on the old key.
-        await ask(page, other, 'And you?', 'new answered, 1 since it started, same session')
-        await goesOn(page)
-        await page.screenshot({ path: test.info().outputPath('default-login.png') })
-      } finally {
-        await save('')
-      }
-    })
-  } finally {
-    for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
-    await browser.close()
-  }
-})
+      })
+    } finally {
+      for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
+      if (login) await dropLoginProfile(page, login).catch(() => {})
+      await browser.close()
+    }
+  })
+}
 
 test('a bot whose provider refused a wrong key answers once the key is corrected', async () => {
   const { browser, page } = await attach()

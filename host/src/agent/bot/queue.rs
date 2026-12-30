@@ -408,6 +408,12 @@ impl Actor {
         }
         // Nor does one whose task waits on what its agent runs in the background: that stops with its agent.
         if self.turn.is_none() && self.cfg.is_thread() && self.runs_in_background() {
+            crate::workflows::native::finish(
+                &self.hub,
+                &self.id(),
+                &self.hub.runtime(&self.id()).background,
+                codync_agent::events::TaskEnd::Stopped,
+            );
             self.hub.set_runtime(&self.id(), |r| r.background.clear());
             self.kill_agent().await;
             self.turn_over(Outcome::Stopped);

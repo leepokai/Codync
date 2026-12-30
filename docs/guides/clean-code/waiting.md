@@ -22,7 +22,7 @@ Waiting costs by the wake, not by the output: each time an agent wakes to look, 
 A build, a test suite, an e2e run, a turn at a shared lock: what can take longer than 4 minutes runs through one script, from the checkout's root:
 
 ```sh
-python3 tools/run-long.py --limit 1800 -- 'cd host && cargo test'
+python3 tools/run-long.py --limit 1800 -- 'cd host && cargo build'
 ```
 
 - **It waits in pieces and stops nothing.** The command runs in the background, its output in a log file. The call returns as soon as it ends (`RUN passed …` or `RUN failed exit=101 …`, exit 0 or 1, with the log's last lines), or after 4 minutes with `RUN running … rerun="…"` (exit 2): run that `rerun=` command again at once, as it is. A command ends early only at its `--limit` (an hour by default, the wait for [its turn](../working-together.md#heavy-work-takes-turns) not counted), when that turn doesn't come within `--queue-limit` (two hours by default: `RUN no_turn waited=…`, and the log's last line names what runs), with `--stop <folder>`, or when the agent that started it is gone, as a foreground command would.

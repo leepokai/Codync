@@ -90,7 +90,7 @@ impl Actor {
     /// The running turn's agent said or did something, handled by now: in a turn of its own that it doesn't tell of, a
     /// message or a refused call (`closes`) with no call running may be its last.
     pub(super) fn untold_went_on(&mut self, closes: bool) {
-        if !self.in_untold_turn() {
+        if !self.in_untold_turn() || self.stop_requested {
             return;
         }
         let wait = if self.untold.goal.is_some() { LONGEST_THOUGHT } else { QUIET };
@@ -128,24 +128,22 @@ impl Actor {
         }
     }
 
-    /// The running turn was told to stop. No agent answers for a turn of its own that it doesn't tell of, and one that
-    /// cancels prompts alone was stopped by closing its session, which the next turn opens again: it is over now.
-    pub(super) async fn stop_unanswered(&mut self) {
-        // The agent paused its goal with the turn.
+    /// No prompt answers a turn the agent runs by itself. A quiet spell can be the gap before the next goal
+    /// round, so close the session where needed before letting the chat go idle, even during a rest.
+    pub(super) async fn stop_unanswered(&mut self, deadline: Instant) {
         self.untold = Untold { goal: None, stopped: Some(Instant::now()) };
-        // Not one that joined a prompt which still runs: the cancel reaches that.
-        if self.own_turn_alone().is_none() {
-            return;
-        }
-        if self.conn.as_ref().is_some_and(|conn| conn.sessions.cancels_prompts_alone()) {
+        if self.own_turn_alone().is_some() && self.conn.as_ref().is_some_and(|c| c.sessions.stop_own_turn_by_closing())
+        {
             let Some(session) = self.turn_session.clone() else { return };
-            self.close_reopenable(&session).await;
-            // Still open: it goes on, until the agent stops for the stop's own deadline.
-            if self.conn.as_ref().is_some_and(|conn| conn.loaded.contains_key(&session)) {
+            // A close can wait for the agent's tools. Keep the stop's deadline, not the longer session timeout.
+            let closed = tokio::time::timeout_at(deadline.into(), self.close_reopenable(&session)).await;
+            if closed.is_err() || self.conn.as_ref().is_some_and(|c| c.loaded.contains_key(&session)) {
+                // A failed close must not let a resting turn end while its agent is still running.
+                self.own_turn_rest = None;
                 return;
             }
-        } else if !self.own_turns_untold() {
-            return;
+        } else if !self.in_untold_turn() {
+            return self.end_rested_turn();
         }
         self.end_agent_turn(Ok(finished()));
     }

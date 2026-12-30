@@ -127,14 +127,18 @@ pub fn item_at(path: &str) -> Option<&'static Item> {
     ITEMS.iter().find(|item| item.path == path)
 }
 
-/// Whether `project`'s own OpenCode config sets up the provider of `model` (`company` of `company/coder`): an OpenCode
-/// that starts elsewhere, without these files, doesn't have that model. Blocking.
-pub fn sets_up_model(project: &Path, model: &str) -> bool {
-    let Some((provider, _)) = model.split_once('/') else { return false };
+/// Whether `project`'s own OpenCode config is why an OpenCode that starts elsewhere, without these files, doesn't have
+/// `model` (`company/coder`): it lists that model, or sets up a provider that OpenCode has no model of. Where it has
+/// others of the provider (`has_provider`), an entry that doesn't list the model only changes their settings. Blocking.
+pub fn sets_up_model(project: &Path, model: &str, has_provider: bool) -> bool {
+    let Some((provider, name)) = model.split_once('/') else { return false };
     let settings = ITEMS.iter().filter(|item| item.agent == "opencode" && item.category == Category::Settings);
     settings.filter_map(|item| opencode_file(&project.join(item.path))).any(|config| {
         // `provider` in the older shape, which OpenCode 2 still reads.
-        ["providers", "provider"].iter().any(|key| config[key][provider].is_object())
+        ["providers", "provider"].iter().any(|key| {
+            let entry = &config[key][provider];
+            if has_provider { entry["models"][name].is_object() } else { entry.is_object() }
+        })
     })
 }
 
@@ -258,12 +262,28 @@ mod tests {
         let guide = "{\n  \"providers\": {\n    \"company\": { \"models\": { \"coder\": {}, }, },\n  }, // ours\n}";
         std::fs::write(project.join("opencode.jsonc"), guide).expect("file");
         std::fs::write(project.join(".opencode/opencode.json"), r#"{"provider": {"older": {}}}"#).expect("file");
-        assert!(sets_up_model(&project, "company/coder"));
-        assert!(sets_up_model(&project, "older/x/y"));
+        assert!(sets_up_model(&project, "company/coder", false));
+        assert!(sets_up_model(&project, "older/x/y", false));
         for other in ["openai/gpt-6.1-sol", "company", ""] {
-            assert!(!sets_up_model(&project, other), "{other}");
+            assert!(!sets_up_model(&project, other, false), "{other}");
         }
-        assert!(!sets_up_model(&project.join("missing"), "company/coder"));
+        assert!(!sets_up_model(&project.join("missing"), "company/coder", false));
+        std::fs::remove_dir_all(project).expect("cleanup");
+    }
+
+    /// OpenCode's docs have people set a model's options in a project's config, for a provider they are signed in to.
+    #[test]
+    fn a_provider_opencode_has_elsewhere_too_is_set_up_only_for_the_models_the_project_lists() {
+        let project = std::env::temp_dir().join(format!("codync-agent-project-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&project).expect("folder");
+        let options = r#"{"provider": {"openai": {"models": {"gpt-6.1-sol": {"options": {}}}}}}"#;
+        std::fs::write(project.join("opencode.json"), options).expect("file");
+        assert!(!sets_up_model(&project, "openai/gpt-old", true));
+        assert!(sets_up_model(&project, "openai/gpt-6.1-sol", true));
+        assert!(
+            sets_up_model(&project, "openai/gpt-old", false),
+            "nothing of openai there: its key may be the project's"
+        );
         std::fs::remove_dir_all(project).expect("cleanup");
     }
 

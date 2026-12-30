@@ -77,12 +77,13 @@ pub fn linked(cfg: &BotConfig) -> Option<&str> {
     state(cfg).and_then(|(project, state)| (state == State::On).then_some(project))
 }
 
-/// The name of `cfg`'s default project where its own OpenCode config sets up the provider of `model` and the chat
-/// doesn't use the project's settings: why the chat's OpenCode doesn't have that model. Blocking.
-pub(crate) fn kept_from_chat(cfg: &BotConfig, model: &str) -> Option<String> {
+/// The name of `cfg`'s default project where its own OpenCode config, which the chat doesn't use, is why the chat's
+/// OpenCode doesn't have `model` (`project_config::sets_up_model`; `has_provider`: it has others of that provider).
+/// Blocking.
+pub(crate) fn kept_from_chat(cfg: &BotConfig, model: &str, has_provider: bool) -> Option<String> {
     let (project, _) = state(cfg).filter(|(_, state)| *state != State::On)?;
     let missing = provider_auth::on_a_providers_account(&cfg.backend, Some(model))
-        && project_config::sets_up_model(Path::new(project), model);
+        && project_config::sets_up_model(Path::new(project), model, has_provider);
     missing.then(|| offer::folder_name(project).to_owned())
 }
 

@@ -17,8 +17,9 @@ use serde_json::{Value, json};
 pub(crate) enum Picked {
     /// The bot's own (or none was set).
     Own,
-    /// The agent's default, the bot's `model` being one the agent no longer lists.
-    AgentsDefault { refused: String },
+    /// The agent's default, the bot's `model` being one the agent no longer lists; `has_provider`: it lists others of
+    /// that model's provider (`openai` of `openai/gpt-old`).
+    AgentsDefault { refused: String, has_provider: bool },
 }
 
 /// [`select_model`]; where `may_drop` and the agent refused the bot's model because it no longer lists it, the
@@ -38,7 +39,8 @@ pub(crate) async fn select_or_default(
             };
             let default = BotConfig { model: None, model_options: std::collections::BTreeMap::new(), ..cfg.clone() };
             let selected = select_model(acp, res, sid, &default).await?;
-            Ok((selected, Picked::AgentsDefault { refused: refused.to_owned() }))
+            let has_provider = lists_provider_of(res, refused);
+            Ok((selected, Picked::AgentsDefault { refused: refused.to_owned(), has_provider }))
         }
     }
 }
@@ -50,6 +52,13 @@ fn unlisted_refused(res: &Value, model: &str, error: &anyhow::Error) -> bool {
     let listed = acp::models::model_ids(res);
     let base = acp::models::cursor_variant(model).map_or(model, |(name, _)| name);
     refused && !listed.is_empty() && !listed.iter().any(|id| id == model || id == base)
+}
+
+/// Whether the session's model list (`res`) has a model of the provider `model` names (`openai` of `openai/gpt-old`).
+fn lists_provider_of(res: &Value, model: &str) -> bool {
+    let Some((provider, _)) = model.split_once('/') else { return false };
+    let listed = acp::models::model_ids(res);
+    listed.iter().any(|id| id.split_once('/').is_some_and(|(other, _)| other == provider))
 }
 
 /// Whether `model` names a family whose version the agent picks (`fable`, `opus[1m]`), not one version
@@ -107,9 +116,9 @@ impl Actor {
 
     /// The project that sets `model` up in its own agent settings, which the chat doesn't use
     /// (`project_settings::kept_from_chat`).
-    async fn project_with(&self, model: &str) -> Option<String> {
+    async fn project_with(&self, model: &str, has_provider: bool) -> Option<String> {
         let (cfg, model) = (self.cfg.clone(), model.to_owned());
-        let read = tokio::task::spawn_blocking(move || project_settings::kept_from_chat(&cfg, &model));
+        let read = tokio::task::spawn_blocking(move || project_settings::kept_from_chat(&cfg, &model, has_provider));
         read.await.unwrap_or_else(|error| {
             tracing::warn!(error = format!("{error:#}"), "couldn't read the project's agent settings");
             None
@@ -121,9 +130,9 @@ impl Actor {
     /// the bot's project sets it up. A thread's or group chat's model comes from its bot (or the user's pick for it),
     /// which gives it back, so only its session gives way.
     pub(super) async fn settle_picked(&mut self, picked: Picked) {
-        let Picked::AgentsDefault { refused } = picked else { return };
+        let Picked::AgentsDefault { refused, has_provider } = picked else { return };
         let clear = !self.cfg.is_thread() && self.clear_refused(&refused);
-        let project = self.project_with(&refused).await;
+        let project = self.project_with(&refused, has_provider).await;
         crate::analytics::bot_model_dropped(&self.hub, &self.cfg.backend, clear, is_alias(&refused), project.is_some());
         let agent = crate::agent::fallback::name(&self.cfg.backend);
         let text = match project {
@@ -161,6 +170,15 @@ mod tests {
         assert!(!unlisted_refused(&json!({}), "gpt-old", &refused), "an agent that lists none can't tell");
         let option = super::super::StartFailure::error(super::super::StartKind::OptionRefused, "effort=max");
         assert!(!unlisted_refused(&listing(&["gpt-5.5"]), "gpt-old", &option), "an option, not the model");
+    }
+
+    #[test]
+    fn a_refused_models_provider_is_there_when_another_of_its_models_is_listed() {
+        assert!(lists_provider_of(&listing(&["opencode/big-pickle", "openai/gpt-new"]), "openai/gpt-old"));
+        for list in [listing(&["opencode/big-pickle", "openai-eu/gpt-new", "openai"]), json!({})] {
+            assert!(!lists_provider_of(&list, "openai/gpt-old"), "{list}");
+        }
+        assert!(!lists_provider_of(&listing(&["gpt-new"]), "gpt-old"), "an agent whose models name no provider");
     }
 
     #[test]
@@ -206,14 +224,14 @@ mod tests {
         cfg.projects = vec![project.to_string_lossy().into_owned()];
         let hub = crate::chat::calls::context::tests::hub();
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
-        for model in ["company/coder", "other/coder"] {
-            fixture.actor.settle_picked(Picked::AgentsDefault { refused: model.into() }).await;
+        for (model, has_provider) in [("company/coder", false), ("other/coder", false), ("company/coder", true)] {
+            fixture.actor.settle_picked(Picked::AgentsDefault { refused: model.into(), has_provider }).await;
         }
 
         let events = hub.analytics.take_events();
         let dropped = events.iter().filter(|e| e["event"] == "bot_model_dropped");
         let in_project: Vec<&Value> = dropped.map(|e| &e["properties"]["in_project"]).collect();
-        assert_eq!(in_project, [true, false]);
+        assert_eq!(in_project, [true, false, false]);
         assert!(!json!(events).to_string().contains("coder"), "never which model");
         let _ = std::fs::remove_dir_all(&dir);
     }

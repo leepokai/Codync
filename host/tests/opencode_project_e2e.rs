@@ -49,3 +49,26 @@ async fn a_projects_own_provider_reaches_the_chat_once_it_uses_the_projects_sett
     host.reply(&bot, "Hello").await;
     assert_eq!(texts(&host, &bot, "agent").await, ["on current-a", "on company/coder"]);
 }
+
+/// A project that only sets options for a provider the chat's OpenCode has too isn't why OpenCode dropped a model.
+#[tokio::test]
+async fn a_model_opencode_dropped_is_not_put_down_to_a_project_that_tweaks_its_provider() {
+    let host = Host::start().await;
+    let project = host.home.join("app");
+    std::fs::create_dir_all(&project).expect("create the test folder");
+    let config = r#"{"providers": {"openai": {"models": {"gpt-new": {}}}}}"#;
+    std::fs::write(project.join("opencode.jsonc"), config).expect("write the test file");
+    let opencode = common::fixture_command("refusing_model_agent.py", "");
+    let bot = json!({"name": "Coder", "backend": "opencode", "command": opencode, "model": "openai/gpt-old",
+        "projects": [project], "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"].clone();
+    // The stand-in lists `openai/gpt-new` from the bot's own folder, as OpenCode does for a provider it is signed in to.
+    let own = std::path::Path::new(bot["cwd"].as_str().expect("cwd is a string"));
+    std::fs::write(own.join("opencode.jsonc"), config).expect("write the test file");
+    let bot = bot["id"].as_str().expect("id is a string");
+
+    host.reply(bot, "Hello").await;
+    assert_eq!(texts(&host, bot, "agent").await, ["on current-a"]);
+    let notices = texts(&host, bot, "notice").await.concat();
+    assert!(notices.contains("OpenCode no longer offers openai/gpt-old"), "{notices}");
+}

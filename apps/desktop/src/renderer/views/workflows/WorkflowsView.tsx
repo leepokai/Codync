@@ -24,7 +24,8 @@ import { WorkflowChat } from './WorkflowChat'
 import { ChatSidePanel, useSidePanelWidth } from '../chat/ChatSidePanel'
 import type { BotRef } from '../../lib/bot-ref'
 import type { RosterItem } from '../../store/app-model'
-import { cloneGraphNewIds, copyTitle, emptyGraph, latestStepByNode, runStatusLabel, stepTitle, type Graph, type RunDetail, type RunSummary, type WorkflowDetail, type WorkflowStep, type WorkflowVersion } from './workflow'
+import { replaceNode } from './edit'
+import { cloneGraphNewIds, copyTitle, emptyGraph, latestStepByNode, runStatusLabel, stepTitle, type Graph, type Node as WorkflowNode, type RunDetail, type RunSummary, type WorkflowDetail, type WorkflowStep, type WorkflowVersion } from './workflow'
 import './workflows.css'
 
 /** What the canvas keeps beside the chat. */
@@ -253,6 +254,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       dirtyRef.current = false
       sync(selected, false)
       if (result.workflow) {
+        setPathDetail(result.workflow.preview ? result.workflow : null)
         store.upsertWorkflow(result.workflow)
         if (!scriptDirty.current) setScriptText(result.workflow.script ?? '')
       }
@@ -293,6 +295,11 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
     saver.current?.mark(next)
     sync(selected, true)
     if (phase === 'end' || phase === 'text') schedule()
+  }
+
+  // Only trigger settings belong to the saved graph. Keep its original coordinates.
+  const editTrigger = ({ id, fields, schedule }: WorkflowNode) => {
+    edit(replaceNode(graphRef.current, id, (node) => ({ ...node, fields, schedule })), 'text')
   }
 
   const restoreGraph = (next: Graph) => {
@@ -411,7 +418,8 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       {selected && ready ? (
         <WorkflowCanvas
           workflowId={selected}
-          graph={paths ?? shown}
+          graph={paths ? withTriggers(paths, shown) : shown}
+          onTrigger={paths ? editTrigger : undefined}
           onSource={paths ? (line) => void openScript(line) : undefined}
           readOnly={!!paths || versionGraph !== null || historical}
           scripted={source === 'script'}
@@ -689,4 +697,13 @@ function upsertRun(current: RunSummary[], run: RunSummary): RunSummary[] {
   const next = current.filter((item) => item.id !== run.id)
   next.push({ id: run.id, number: run.number, source: run.source, status: run.status, startedAt: run.startedAt, endedAt: run.endedAt, error: run.error })
   return next.sort((a, b) => b.number - a.number)
+}
+
+function withTriggers(preview: Graph, saved: Graph): Graph {
+  const nodes = preview.nodes.map((node) => {
+    if (node.kind !== 'trigger') return node
+    const trigger = saved.nodes.find((item) => item.id === node.id)
+    return trigger ? { ...trigger, at: node.at } : node
+  })
+  return { ...preview, nodes }
 }

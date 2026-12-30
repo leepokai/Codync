@@ -268,9 +268,10 @@ let env = claude.env(&slot, &account.id);
 # Ok::<(), codync_agent::accounts::Error>(())
 ```
 
-What stays with the app: where the `Account` records are saved, running the agent's sign-in (`Agent::sign_in`) and
-its CLI's sign-in check (`Agent::signed_in`; `Agent::signed_in_on_disk` answers for a login kept in files), and refusing to remove an account something still runs on. After a sign-in,
-`Agent::identity` reads who the slot is signed in as from the agent's own files.
+What stays with the app: where the `Account` records are saved, running the agent's sign-in (`Agent::sign_in`,
+`Agent::sign_in_flag` at the end of its command) and its CLI's sign-in check (`Agent::signed_in`;
+`Agent::signed_in_on_disk` answers for a login kept in files), and refusing to remove an account something still runs
+on. After a sign-in, `Agent::identity` reads who the slot is signed in as from the agent's own files.
 
 Folders are linked (a junction on Windows, which needs no privilege), so both sides see one copy. Files an agent
 rewrites by rename are copied before each start, since a rename replaces a link.

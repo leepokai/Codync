@@ -498,7 +498,7 @@ Seven agents can have accounts (`accounts/agents.rs`): Claude Code, Codex, OpenC
 and Gemini CLI. For each, `Agent` says which variables point at the slot, which keys must be cleared so they don't
 choose another login, how it signs in (its CLI in a terminal, or ACP `authenticate`), how to tell it is signed in
 (the CLI's check, or the login's own files) and where its files say who it is (`identity`, never a provider call).
-In an OpenCode slot no [background service](../upstream-agents/opencode.md) runs (`Agent::sign_in_flag`, `end_service`).
+An OpenCode account signs in on [a server of its own](login-profiles/opencode.md) (`Agent::sign_in_flag`, `end_service`).
 
 `Agent::share` runs before each start and gives the slot the user's own setup, everything but the login: folders
 are linked (a junction on Windows, which needs no privilege) and files an agent rewrites by rename are copied.

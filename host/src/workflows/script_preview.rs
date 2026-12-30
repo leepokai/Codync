@@ -6,10 +6,11 @@ use boa_ast::{
     expression::{Call, Expression, literal::PropertyDefinition},
     function::FormalParameterList,
     statement::Statement,
+    visitor::{VisitWith, Visitor},
 };
 use boa_interner::{Interner, Sym, ToIndentedString};
 use serde_json::{Value, json};
-use std::{collections::HashMap, rc::Rc};
+use std::{collections::HashMap, ops::ControlFlow, rc::Rc};
 
 type Items<'a> = &'a [StatementListItem];
 struct Helper<'a> {
@@ -23,6 +24,7 @@ struct Scope<'a> {
     helpers: HashMap<Sym, Rc<Helper<'a>>>,
     labels: HashMap<Sym, String>,
     site: Option<i64>,
+    caught: bool,
 }
 
 struct View<'a> {
@@ -126,15 +128,22 @@ impl<'a> View<'a> {
                     if scope.site.is_none() {
                         self.row("return", "", self.line(e), depth)
                     }
+                } else if scope.site.is_none() {
+                    self.rows.push(json!({"kind":"return","depth":depth}));
                 }
             }
             Statement::Throw(t) => {
-                if scope.site.is_none() {
+                self.expr(t.target(), scope, depth);
+                if scope.caught {
+                    // The handler can recover. Never sever the edge into it.
+                    self.row("runtime", "", self.line(t.target()), depth);
+                } else if scope.site.is_none() {
                     self.row("stop", "", self.line(t.target()), depth);
                 }
             }
             Statement::Try(t) => {
-                self.block(t.block().statement_list().statements(), scope.clone(), depth);
+                let body = Scope { caught: scope.caught || t.catch().is_some(), ..scope.clone() };
+                self.block(t.block().statement_list().statements(), body, depth);
                 if let Some(catch) = t.catch() {
                     let at = self.rows.len();
                     self.block(catch.block().statement_list().statements(), scope.clone(), depth + 1);
@@ -197,12 +206,27 @@ impl<'a> View<'a> {
                     self.rows.truncate(at);
                 }
             }
-            _ => {}
+            Expression::ObjectLiteral(_)
+            | Expression::PropertyAccess(_)
+            | Expression::TemplateLiteral(_)
+            | Expression::Spread(_) => {
+                let _ = e.visit_with(&mut Children { view: self, scope, depth });
+            }
+            Expression::Identifier(_)
+            | Expression::Literal(_)
+            | Expression::RegExpLiteral(_)
+            | Expression::This(_)
+            | Expression::ArrowFunction(_)
+            | Expression::AsyncArrowFunction(_)
+            | Expression::FunctionExpression(_)
+            | Expression::AsyncFunctionExpression(_) => {}
+            _ => self.row("runtime", "", self.line(e), depth),
         }
         self.nesting -= 1;
     }
     fn call(&mut self, c: &'a Call, scope: &Scope<'a>, depth: usize) {
         let line = scope.site.unwrap_or_else(|| self.line(c.function()));
+        self.expr(c.function(), scope, depth);
         for arg in c.args() {
             self.expr(arg, scope, depth);
         }
@@ -213,7 +237,7 @@ impl<'a> View<'a> {
                 self.row("runtime", "", line, depth);
                 return;
             }
-            let mut inner = Scope { site: Some(line), ..f.captured.clone() };
+            let mut inner = Scope { site: Some(line), caught: scope.caught, ..f.captured.clone() };
             for param in f.args.as_ref() {
                 if let Binding::Identifier(id) = param.variable().binding() {
                     inner.helpers.remove(&id.sym());
@@ -276,6 +300,27 @@ impl<'a> View<'a> {
             "String" | "Number" | "Boolean" | "Error" | "log" => {}
             _ => self.row("runtime", "", line, depth),
         }
+    }
+}
+
+// Visit evaluated children in source order, stopping at each expression so that
+// branching and call-site expansion stay under the same traversal budget.
+struct Children<'v, 'a> {
+    view: &'v mut View<'a>,
+    scope: &'v Scope<'a>,
+    depth: usize,
+}
+
+impl<'a> Visitor<'a> for Children<'_, 'a> {
+    type BreakTy = ();
+
+    fn visit_expression(&mut self, expr: &'a Expression) -> ControlFlow<()> {
+        self.view.expr(expr, self.scope, self.depth);
+        if self.view.left == 0 { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+    }
+
+    fn visit_function_body(&mut self, _: &'a boa_ast::function::FunctionBody) -> ControlFlow<()> {
+        ControlFlow::Continue(())
     }
 }
 
@@ -346,4 +391,52 @@ return "done""#,
     );
     let kinds: Vec<_> = rows.iter().map(|v| v["kind"].as_str().unwrap()).collect();
     assert_eq!(kinds, ["if", "stop", "agent", "return"]);
+}
+
+#[cfg(test)]
+#[test]
+fn a_bare_return_ends_only_the_guarded_path() {
+    let (_, rows) = super::presentation(
+        r#"export const meta = {name:"Guard"}
+if (!args.input) return;
+await approval("Ship?")
+return "done""#,
+    );
+    let graph = super::preview_layout(&crate::workflows::default_graph(), &rows);
+    assert_eq!(rows[1]["kind"], "return");
+    assert!(!graph.edges.iter().any(|e| e.from == "preview-2"));
+    assert!(
+        graph.edges.iter().any(|e| e.from == "preview-1" && e.to == "preview-3" && e.branch == Some(super::Branch::No))
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn approvals_in_evaluated_children_keep_source_order() {
+    let (_, rows) = super::presentation(
+        r#"export const meta = {name:"Nested"}
+const obj = {ok: await approval("Object")}
+const msg = `result ${await approval("Template")}`
+const answer = (await approval("Target")).value
+return "done""#,
+    );
+    let labels: Vec<_> =
+        rows.iter().filter(|r| r["kind"] == "approval").map(|r| r["label"].as_str().unwrap()).collect();
+    assert_eq!(labels, ["Object", "Template", "Target"], "{rows:?}");
+}
+
+#[cfg(test)]
+#[test]
+fn a_caught_throw_keeps_the_recovery_approval_reachable() {
+    let (_, rows) = super::presentation(
+        r#"export const meta = {name:"Recover"}
+try { throw "retry" } catch (e) { await approval("Recover?") }
+return "done""#,
+    );
+    let graph = super::preview_layout(&crate::workflows::default_graph(), &rows);
+    let kinds: Vec<_> = rows.iter().map(|r| r["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["runtime", "catch", "approval", "return"]);
+    for (from, to) in [("preview-1", "preview-2"), ("preview-2", "preview-3"), ("preview-3", "preview-4")] {
+        assert!(graph.edges.iter().any(|e| e.from == from && e.to == to));
+    }
 }

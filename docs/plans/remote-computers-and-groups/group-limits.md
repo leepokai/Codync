@@ -32,7 +32,7 @@ The code is `host/src/chat/group/across/members.rs` (who they are, joining, leav
 
 ## Limits of part 4
 
-The code is `host/src/chat/group/across/telling.rs` (what the owner tells) and `reading.rs` (what the member's computer keeps and shows). The group's row there has `ownedBy`: `computer`, and `reach`: `connecting`, `here`, `away` (the owner doesn't answer; asked again every 10 seconds) or `refused` (it answers no or can't be understood, or *Reach from anywhere* is off on either; asked again every 5 minutes).
+The code is `host/src/chat/group/across/telling.rs` (what the owner tells) and `reading.rs` (what the member's computer keeps and shows). The group's row there has `ownedBy`: `computer`, and `reach`: `connecting`, `here`, `away` (the owner doesn't answer; asked again every 10 seconds) or `refused` (it answers no or can't be understood, or *Reach from anywhere* is off on either; asked again every 5 minutes). Every catch-up brings that row again (`bots_json`), as the desktop saves it without its last message. The desktop and the terminal UI then read the newest 100 messages anew once the group is open.
 
 - **After `refused`, new messages can take 5 minutes to come**, also once the switch is on again or the owner was updated. Older pages and a bot's search ask the owner at once.
 - **The phones don't know such a row yet** ([part 8](groups.md#the-parts)). They save its messages in their own copy like any chat's, and go on showing them while the owner is away.
@@ -46,3 +46,10 @@ The code is `host/src/chat/group/across/writing.rs` (the member's computer) and 
 - **A group or bot deleted while the owner is away isn't told again.** The owner learns it when that computer refuses the bot's next turn.
 - **From its own chat a bot only posts there**: naming a member beside the group's address is refused.
 - **A message there is at most 100,000 bytes long**, without its files. One with files always waits a moment, as the owner fetches them.
+
+## Limits of part 7
+
+The code is `apps/desktop/src/shared/groups-across.ts` (what the desktop reads and says), `use-group-bots.ts` in the desktop's `views/bots/`, and `host/src/tui/app/groups_across.rs` (the terminal UI). `apps/desktop/e2e/groups-across.spec.ts` walks both sides with a second host, on a sandbox started with `CODYNC_GROUPS_ACROSS=1 npm run dev -- --cdp --local-cloud`. CI starts no local cloud, so there it skips itself.
+
+- **The desktop's New group chat sheet doesn't say which computers are away**; its group editor does, and so does the terminal UI's form.
+- **In a group another computer has, the terminal UI's `/` menu still lists the skills** of the group's bots on this computer. The desktop's lists nothing there.

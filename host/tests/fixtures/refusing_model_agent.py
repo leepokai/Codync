@@ -26,7 +26,7 @@ def set_up_in(folder):
 
 
 def options():
-    listed = [{"value": id, "name": id} for id in models]
+    listed = [{"value": m, "name": m} for m in models]
     return {"configOptions": [{"id": "model", "name": "Model", "category": "model", "type": "select",
                                "currentValue": model, "options": listed}]}
 

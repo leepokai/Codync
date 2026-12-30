@@ -109,13 +109,11 @@ impl Actor {
     /// (`project_settings::kept_from_chat`).
     async fn project_with(&self, model: &str) -> Option<String> {
         let (cfg, model) = (self.cfg.clone(), model.to_owned());
-        match tokio::task::spawn_blocking(move || project_settings::kept_from_chat(&cfg, &model)).await {
-            Ok(project) => project,
-            Err(error) => {
-                tracing::warn!(error = format!("{error:#}"), "couldn't read the project's agent settings");
-                None
-            }
-        }
+        let read = tokio::task::spawn_blocking(move || project_settings::kept_from_chat(&cfg, &model));
+        read.await.unwrap_or_else(|error| {
+            tracing::warn!(error = format!("{error:#}"), "couldn't read the project's agent settings");
+            None
+        })
     }
 
     /// The session opened on the agent's default for lack of `picked`'s refused model: the bot's stored model and its
@@ -126,8 +124,7 @@ impl Actor {
         let Picked::AgentsDefault { refused } = picked else { return };
         let clear = !self.cfg.is_thread() && self.clear_refused(&refused);
         let project = self.project_with(&refused).await;
-        let (alias, in_project) = (is_alias(&refused), project.is_some());
-        crate::analytics::bot_model_dropped(&self.hub, &self.cfg.backend, clear, alias, in_project);
+        crate::analytics::bot_model_dropped(&self.hub, &self.cfg.backend, clear, is_alias(&refused), project.is_some());
         let agent = crate::agent::fallback::name(&self.cfg.backend);
         let text = match project {
             Some(project) => format!(

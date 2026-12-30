@@ -89,8 +89,8 @@ at, At most, Every) unfolds under it. A host without a brake sends no field for 
 brakes the host has. Last in Work without you, **Allow the agent's own session messaging** (`agentMessaging`, a flat
 field, off by default) is a switch with no number, shown only for an agent that has its own messaging between
 sessions Codync can close (`null` otherwise): [bot
-collaboration](bot-collaboration.md#the-agents-own-session-messaging). The group editor has the same card with the group's two limits; the Network page (phones: the
-Network sheet) has one with the session wake-up limit.
+collaboration](bot-collaboration.md#the-agents-own-session-messaging). The group editor has the same card with the group's two limits; the Network page, on
+the phones too, has one with the session wake-up limit.
 
 Usage brakes (flat fields on the bot's row; percents 50 to 95 in steps of 5, `store::BRAKE_PERCENTS`, `BRAKE_STEP`):
 

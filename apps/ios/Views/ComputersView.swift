@@ -21,7 +21,6 @@ struct ComputersView: View {
                     CardSection {
                         ComputerRows(store: store, inAccount: cloudComputer(computer.id),
                                      openScreen: { closeSheet { store.screenRequest = ScreenRequest() } },
-                                     openMarketplace: { closeSheet { app.marketplace = store.computer.id } },
                                      ask: cloudComputer(computer.id).map { c in { access = AccessTarget(computer: c) } },
                                      revoke: cloudComputer(computer.id).flatMap { c in c.isGranted ? { confirmRevoke = c } : nil },
                                      remove: { confirmForget = computer })
@@ -108,7 +107,7 @@ struct ComputersView: View {
         accounts.cloudComputers.filter { c in !accounts.computers.contains { $0.id == c.computerId } }
     }
 
-    /// The marketplace and screen open over the app, once this sheet has slid away.
+    /// The screen opens over the app, once this sheet has slid away.
     private func closeSheet(then open: @escaping @MainActor () -> Void) {
         dismissModal()
         Task {
@@ -119,15 +118,13 @@ struct ComputersView: View {
 }
 
 /// A computer this iPhone can use, as the rows of its card: its connection and whether it's in the account,
-/// then Marketplace, Voice chat (its keys live on the computer), Computer use and Remote screen (what it can do, and why not), Network, MCP access (list and revoke),
+/// then Voice chat (its keys live on the computer), Computer use and Remote screen (what it can do, and why not), MCP access (list and revoke),
 /// how long it keeps threads, whether a message out of usage resends when a limit resets, whether it sends push alerts here,
 /// how it's reached, the Codync it runs (and its update) and, for a stale pairing, Remove.
 private struct ComputerRows: View {
     let store: BotStore
     let inAccount: CloudComputer?
     let openScreen: () -> Void
-    /// Agents, connectors and skills installed on this computer.
-    let openMarketplace: () -> Void
     let ask: (() -> Void)?
     /// Set when this iPhone's access to the computer can be revoked.
     let revoke: (() -> Void)?
@@ -137,14 +134,11 @@ private struct ComputerRows: View {
     @State private var renaming = false
     @State private var newName = ""
     @State private var voiceSettings = false
-    @State private var networkSheet = false
     @State private var mcpSheet = false
 
     var body: some View {
         summary
         if store.connection == .online {
-            Button(action: openMarketplace) { RowLabel("Marketplace", systemImage: "puzzlepiece.extension", chevron: true) }
-                .buttonStyle(.plain)
             Button { voiceSettings = true } label: { RowLabel("Voice chat", systemImage: "waveform", chevron: true) }
                 .buttonStyle(.plain)
             if let screen = store.screen {
@@ -158,10 +152,6 @@ private struct ComputerRows: View {
                 .buttonStyle(.plain)
                 .disabled(!opens)
                 .accessibilityIdentifier("computer.remoteScreen")
-            }
-            if showsNetwork {
-                Button { networkSheet = true } label: { RowLabel("Network", image: .codyncNetwork, chevron: true) }
-                    .buttonStyle(.plain)
             }
             if store.hello?.mcpAccess == true {
                 Button { mcpSheet = true } label: { RowLabel("MCP access", systemImage: "key", chevron: true) }
@@ -216,14 +206,10 @@ private struct ComputerRows: View {
                 })
             }
             if store.connection == .online {
-                items.append(MenuItem("Marketplace", icon: "puzzlepiece.extension", action: openMarketplace))
                 items.append(MenuItem("Voice chat", icon: "waveform") { voiceSettings = true })
             }
             if store.screen != nil, store.connection == .online {
                 items.append(MenuItem("Remote screen", icon: "display", action: openScreen))
-            }
-            if store.connection == .online, showsNetwork {
-                items.append(MenuItem("Network", image: .codyncNetwork) { networkSheet = true })
             }
             if let revoke {
                 items.append(MenuItem("Revoke this iPhone's access", icon: "lock.slash", destructive: true, divider: true, action: revoke))
@@ -242,7 +228,6 @@ private struct ComputerRows: View {
             if limited != newName { newName = limited }
         }
         .codyncSheet(isPresented: $voiceSettings) { VoiceChatSettingsView().environment(store) }
-        .codyncSheet(isPresented: $networkSheet) { NetworkSheet().environment(store) }
         .codyncSheet(isPresented: $mcpSheet) { McpAccessSheet().environment(store) }
         .codyncOverlay(isPresented: $coloring) { close in
             ZStack {
@@ -263,9 +248,6 @@ private struct ComputerRows: View {
             .foregroundStyle(store.isUnreachable ? Palette.warning : Palette.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
-
-    /// In a network of the user's computers, or cloud assistants on (hosts before it say nothing).
-    private var showsNetwork: Bool { store.network?.hasContent == true }
 
     private var detail: String {
         guard store.connection == .online else { return L10n.tr(accounts.statusText(store)) }

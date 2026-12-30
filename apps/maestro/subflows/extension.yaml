@@ -1,0 +1,9 @@
+# Opens `CARD` (Workflows, Browser, Network or Marketplace) from the Extensions tab, once the app shows its tabs (up to a
+# minute: a busy phone is slow to start). A card reads its name and the line under it: as one element on iPhone, apart on Android.
+appId: com.pokai.Codync.ios.dev
+---
+- extendedWaitUntil:
+    visible: "Extensions.*"
+    timeout: 60000
+- tapOn: "Extensions.*"
+- tapOn: "${CARD}(, .*)?"

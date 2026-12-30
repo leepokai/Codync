@@ -2,7 +2,6 @@ import CodyncKit
 import SwiftUI
 
 struct InstalledView: View {
-    let back: () -> Void
     @Environment(BotStore.self) private var model
     private let signInFlow = ConnectorSignInFlow()
     @State private var removing: Removal?
@@ -18,27 +17,19 @@ struct InstalledView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScreenHeader {
-                BackButton(action: back).keyboardShortcut(.cancelAction)
-            } title: {
-                Text(L10n.tr("Connectors & skills")).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
-            } trailing: {
-                EmptyView()
-            }
-            list
-        }
-        .background(Palette.background)
-        .codyncSheet(item: $viewingSkill) { SkillSheet(skill: $0) }
-        .codyncSheet(item: $viewingConnector) { InstalledConnectorSheet(id: $0.id, store: model) }
-        .codyncSheet(item: $editingKeys) { ConnectorCredentialEditor(connector: $0) { Task { await model.refreshPlugins() } } }
-        .signInCodeDialog(signInFlow.codePrompt)
+        list
+            .navigationTitle(L10n.tr("Connectors & skills"))
+            .navigationBarTitleDisplayMode(.inline)
+            .codyncSheet(item: $viewingSkill) { SkillSheet(skill: $0) }
+            .codyncSheet(item: $viewingConnector) { InstalledConnectorSheet(id: $0.id, store: model) }
+            .codyncSheet(item: $editingKeys) { ConnectorCredentialEditor(connector: $0) { Task { await model.refreshPlugins() } } }
+            .signInCodeDialog(signInFlow.codePrompt)
     }
 
     private var list: some View {
         CardForm {
             if model.installedConnectors.isEmpty && model.installedSkills.isEmpty {
-                EmptyState(icon: "shippingbox", title: "Nothing installed", detail: "Connectors and skills you add show up here.")
+                EmptyState(title: "Nothing installed", systemImage: "shippingbox", message: "Connectors and skills you add show up here.")
             }
             if !model.installedConnectors.isEmpty {
                 CardSection("Connectors") {
@@ -114,23 +105,6 @@ struct InstalledView: View {
             }
             signingIn = nil
         }
-    }
-}
-
-/// A quiet "nothing here" message (replaces `ContentUnavailableView`).
-private struct EmptyState: View {
-    let icon: String
-    let title: String
-    let detail: String
-
-    var body: some View {
-        VStack(spacing: Space.s8) {
-            Image(systemName: icon).font(.system(size: 28)).foregroundStyle(Palette.tertiary).accessibilityHidden(true)
-            Text(L10n.tr(title)).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
-            Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.secondary).multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Space.s40)
     }
 }
 

@@ -197,7 +197,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// A Plan item (+ → Plan, or `/plan` in the list) chosen where the bot's chat opens no plan thread: why (the host's
     /// `planUnavailable.reason`) and where. The host's own `plan_unavailable` counts its refusals (`at`: open, turn, switch).
     case planUnavailable(reason: String, at: PlanUnavailableAt)
-    /// A tap on a computer's heading in the bot list: what it did (fold its bots, or open its Workflows or Marketplace).
+    /// A tap on a computer's heading in the bot list: what it did (fold its bots, or reconnect).
     case computerHeadingTapped(ComputerHeadingTarget)
     /// The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not.
     case memoryBothOnAnswered(confirmed: Bool)
@@ -362,7 +362,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
             self.recent = recent
         }
     }
-    public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions, reconnect }
+    public enum ComputerHeadingTarget: String, Sendable { case fold, reconnect }
     public enum ConversationFold: String, Sendable { case talks, records, steps }
     public enum OutsideThread: String, Sendable { case thread, reply, question }
     public enum PlanLink: String, Sendable { case working, plan }
@@ -398,7 +398,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum Screen: String, Sendable {
         case bots, state, chat, botDetails = "bot_details", botComputer = "bot_computer", memory, routines, marketplace
         case settings, computers, usage, account, pairing, voiceSettings = "voice_settings", remoteScreen = "remote_screen", ownBrowser = "own_browser"
-        case browserSessions = "browser_sessions"
+        case extensions, browserSessions = "browser_sessions"
         case library, artifact, network, thread, allWork = "all_work", threadUsage = "thread_usage"
         case workflows, workflow, workflowRun, workflowStep
     }

@@ -1,4 +1,4 @@
-# The Workflows tab on the phones is for looking and approving: the list, a workflow's details and its runs, with no
+# The Workflows page on the phones is for looking and approving: the list, a workflow's details and its runs, with no
 # way to edit, start, stop or delete one. A run waiting on an approval offers only Approve and Reject, and Approve lets
 # it finish. A step run on its own waits outside any run, and its push opens that step alone with the same two
 # answers: on Android through the link the push carries (`-e SCOPE`: see workflows.js);
@@ -30,7 +30,10 @@ onFlowComplete:
     commands:
       - launchApp:
           appId: com.pokai.Codync.android.dev
-- tapOn: "Workflows(, .*)?"
+- runFlow:
+    file: subflows/extension.yaml
+    env:
+      CARD: "Workflows"
 - extendedWaitUntil:
     visible: ".*${output.workflow.title}.*"
     timeout: 20000

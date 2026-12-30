@@ -66,11 +66,11 @@ fun Bot.restOf(login: Login, model: String?, now: Long = System.currentTimeMilli
     resting.firstOrNull { it.login == login && it.rests(model) && it.until > now }
 
 /** Whether it's the rest of model [runs] alone, as the host names it (`rest::model_key`): Claude Code's by family ("opus"
- *  for `claude-opus-4-5`), any other agent's by its id, `default` without one. */
+ *  for `claude-opus-4-5`, and for its default), any other agent's by its id, `default` without one. */
 private fun Resting.rests(runs: String?): Boolean = when {
     model.isNullOrEmpty() -> false
-    agent == "claude" -> runs.orEmpty().contains(model, ignoreCase = true)
-    else -> model == (runs ?: "default")
+    agent == "claude" -> (chainModel(runs) ?: "opus").contains(model, ignoreCase = true)
+    else -> model == (chainModel(runs) ?: "default")
 }
 
 /** What a login row of a model menu says of [login]'s rest ([Resting.seatLine]): the whole login's, else one of its models'. */

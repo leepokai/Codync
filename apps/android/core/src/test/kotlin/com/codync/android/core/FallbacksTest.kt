@@ -327,17 +327,26 @@ class FallbacksTest {
         assertEquals(FallbackPhrase("Resets {time}", mapOf("time" to "3:00 PM")), bot.restOf(Login("claude"), "claude-Opus-4-5")?.shortLine("3:00 PM"))
         assertEquals(FallbackPhrase("Signed out", emptyMap()), bot.restOf(Login("codex"))?.shortLine("3:00 PM"))
         assertNull(bot.restOf(Login("claude"), "claude-sonnet-4-5"))
-        assertNull(bot.restOf(Login("claude"), null as String?))
         assertNull(bot.restOf(Login("claude", "w"), "claude-opus-4-5"))
+    }
+
+    @Test fun `an agent's row with no model picked rests with the agent's default, which is Opus on Claude Code`() {
+        val later = System.currentTimeMillis() + 60_000
+        val bot = Bot("b", resting = listOf(Resting("claude", later, "usageLimit", model = "opus"), Resting("claude", later, "usageLimit", "w", "fable"),
+            Resting("kimi", later, "usageLimit", model = "default")))
+        for (none in listOf(null, "", "default")) {
+            assertNotNull(bot.restOf(Login("claude"), none))
+            assertNull("another family rests", bot.restOf(Login("claude", "w"), none))
+            assertNotNull(bot.restOf(Login("kimi"), none))
+        }
     }
 
     @Test fun `a model of another agent rests by its id`() {
         val later = System.currentTimeMillis() + 60_000
-        val bot = Bot("b", resting = listOf(Resting("opencode", later, "usageLimit", model = "gateway/glm"), Resting("kimi", later, "usageLimit", model = "default")))
+        val bot = Bot("b", resting = listOf(Resting("opencode", later, "usageLimit", model = "gateway/glm")))
         assertNotNull(bot.restOf(Login("opencode"), "gateway/glm"))
         assertNull("another model whose id starts the same", bot.restOf(Login("opencode"), "gateway/glm-5"))
         assertNull(bot.restOf(Login("opencode"), null as String?))
-        assertNotNull("the agent's default model", bot.restOf(Login("kimi"), null as String?))
     }
 
     @Test fun `a default login that isn't there is left out, unless it's in use, and an agent without a login with it`() {

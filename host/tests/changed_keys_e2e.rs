@@ -7,13 +7,20 @@ use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt as _;
 
 const KEY: &str = "GEMINI_API_KEY";
+/// A variable of Gemini CLI that is no login key: a login profile's process takes the one saved for the agent.
+const PROJECT: &str = "GOOGLE_CLOUD_PROJECT";
 
 async fn host() -> Host {
+    host_naming(KEY).await
+}
+
+/// A host whose scripted agent is named after the variable `named` it was started with.
+async fn host_naming(named: &str) -> Host {
     let data = std::env::temp_dir().join(format!("codync-keys-{}", uuid::Uuid::new_v4()));
     let bin = data.join("bin");
     std::fs::create_dir_all(&bin).expect("create the test folder");
     let gemini = bin.join("gemini");
-    let agent = common::fixture_command("relay_agent.py", &format!("\"${KEY}\""));
+    let agent = common::fixture_command("relay_agent.py", &format!("\"${named}\""));
     std::fs::write(&gemini, format!("#!/bin/sh\nexec {agent}\n")).expect("write the scripted agent");
     std::fs::set_permissions(&gemini, std::fs::Permissions::from_mode(0o755)).expect("make the script executable");
     Host::start_in(data, &[(common::PATH_FIRST, bin.as_os_str())]).await
@@ -87,4 +94,16 @@ async fn a_key_edited_in_one_login_profile_leaves_the_agent_on_another_running()
     edit_key(&host, &edited, "new").await;
     assert_eq!(answer(&host, &bot, "And now?").await, "other answered");
     assert_eq!(sessions(&host, &bot, "other", "initialize").len(), 1, "the same agent process");
+}
+
+#[tokio::test]
+async fn a_variable_saved_for_an_agent_reaches_the_one_running_on_a_login_profile() {
+    let host = host_naming(PROJECT).await;
+    host.call("setAgentEnv", json!({"backend": "gemini", "vars": {PROJECT: "old"}})).await;
+    let login = login_with(&host, "key").await;
+    let bot = bot_on(&host, Some(&login)).await;
+    assert_eq!(answer(&host, &bot, "Which project do you have?").await, "old answered");
+
+    host.call("setAgentEnv", json!({"backend": "gemini", "vars": {PROJECT: "new"}})).await;
+    assert_eq!(answer(&host, &bot, "And now?").await, "new answered");
 }

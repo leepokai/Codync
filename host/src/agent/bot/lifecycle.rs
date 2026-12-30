@@ -222,10 +222,10 @@ impl Actor {
         }
     }
 
-    /// The user changed the keys of `login` (`Cmd::KeysChanged`): an agent running on it keeps the ones it was started
-    /// with, being variables of its process, so the next turn starts a new one.
+    /// The user changed the keys of `login` (`Cmd::KeysChanged`): an agent that started with them keeps the ones it
+    /// was started with, being variables of its process, so the next turn starts a new one.
     pub(super) fn keys_changed(&mut self, login: &Login) {
-        if self.conn.is_some() && Login::of(&self.hub.store, &self.cfg) == *login {
+        if self.conn.is_some() && Login::of(&self.hub.store, &self.cfg).starts_with(login) {
             crate::analytics::agent_retired(&self.hub, &login.backend, Retired::KeysChanged, None);
             self.restart_stale();
         }

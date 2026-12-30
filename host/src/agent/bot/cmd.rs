@@ -32,7 +32,8 @@ pub enum Cmd {
     RefreshTools(Refresh),
     /// A cloud computer's keeper started again, forgetting the grants the agent was started with.
     KeeperRestarted,
-    /// The user changed the keys of this login: an agent that runs on it was started with the old ones.
+    /// The user changed the keys of this login: an agent that runs on it was started with the old ones, and so was
+    /// one on a login profile when they are the agent's own (`Login::starts_with`).
     KeysChanged(Login),
     /// A follow-up the bot set for itself is due (`routines::follow_up`): a turn in its own chat.
     FollowUp(String),

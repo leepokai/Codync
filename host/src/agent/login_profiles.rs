@@ -416,6 +416,12 @@ impl Login {
     pub fn of(store: &Store, cfg: &BotConfig) -> Self {
         Self { backend: cfg.backend.clone(), profile: of_bot(store, &cfg.backend, cfg).map(str::to_owned) }
     }
+
+    /// Whether a process on this login starts with variables saved for `changed`: its own, and the ones saved for
+    /// the agent itself, which each of its login profiles takes too, the login keys apart (`auth::launch_env`).
+    pub fn starts_with(&self, changed: &Self) -> bool {
+        self.backend == changed.backend && (changed.profile.is_none() || self.profile == changed.profile)
+    }
 }
 
 /// What a turn showed about the profile's sign-in: a prompt it refused for auth, or one it answered. Whether

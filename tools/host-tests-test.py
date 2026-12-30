@@ -28,6 +28,16 @@ assert ht.command([]) is None
 assert ht.command(["host/src/hub.rs"])[-3:] == ["-E", "(package(codync-host) & test(/^hub::/))", "--no-tests=pass"]
 assert "-E" not in ht.command(["host/Cargo.toml"])
 
+# In CI one machine runs the parts a change picks, and several share the whole suite; nothing under host/ takes none.
+assert ht.machines([]) == []
+assert ht.machines(["host/src/hub.rs", "host/tests/turns_e2e.rs"]) == [1]
+assert ht.machines(["host/src/hub.rs", "host/Cargo.toml"]) == [1, 2, 3, 4]
+assert ht.command(["host/Cargo.toml"], "2/4")[-2:] == ["--partition", "slice:2/4"]
+# The final run's machines are listed in the workflow itself: as many, each running its own share.
+workflow = pathlib.Path(__file__).parents[1].joinpath(".github/workflows/host.yml").read_text()
+assert f"machine: {ht.machines(['host/Cargo.toml'])}\n" in workflow, "host.yml's `test` job has another number of machines than MACHINES"
+assert f"--partition slice:${{{{ matrix.machine }}}}/${{{{ matrix.of || {ht.MACHINES} }}}}" in workflow
+
 # --check: a commit is pushable when it changes nothing under host/, or a recorded pass covers its host/.
 with tempfile.TemporaryDirectory() as tmp:
     env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
@@ -133,6 +143,29 @@ esac
 
     out = run(dirty="fn uncommitted() {}")
     assert not ht.passed("HEAD") and "uncommitted changes" in out, out
+
+    # CI tests a pull request's merge commit: only what it changed against its base, not what the base got meanwhile. A
+    # machine of its own waits for no turn (the queue's stand-in would fail here) and leaves no record.
+    def ci(*args):
+        return subprocess.run([sys.executable, pathlib.Path(__file__).with_name("host-tests.py"), "--since", "HEAD^1", *args], cwd=tmp,
+                              check=True, capture_output=True, text=True, env={**env, "REPO": tmp, "WHILE_TESTING": "", "WHILE_WAITING": "exit 1"}).stdout
+
+    git("checkout", "-q", ".")
+    git("checkout", "-qb", "change")
+    source.with_name("chat.rs").write_text("fn change() {}")
+    git("add", "-A")
+    git("commit", "-qm", "change")
+    git("checkout", "-q", "dev")
+    source.write_text("fn meanwhile() {}")
+    git("commit", "-qam", "meanwhile")
+    git("merge", "-q", "--no-ff", "-m", "merge", "change")
+    assert ci("--machines") == "[1]\n"
+    ci("--machine", "1/1")
+    picked = pathlib.Path(tmp, ".git/ran").read_text().splitlines()[-1]
+    assert "test(/^chat::/)" in picked and "hub" not in picked, picked
+    assert not ht.passed("HEAD"), "a pass in CI is nothing for the pre-push hook"
+    git("commit", "-q", "--allow-empty", "-m", "docs")
+    assert ci("--machines") == "[]\n" and "nothing under host/ changed" in ci("--machine", "1/1")
 
     # What changes while it waits for its turn is tested, so it counts.
     out = run(waiting="mkdir -p host/tests; echo 'fn t() {}' > host/tests/a_e2e.rs; git add -A; git commit -qm waited")

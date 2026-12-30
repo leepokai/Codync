@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Run the host tests of what a branch changed, before each push (docs/guides/pr-loops.md#host-tests-before-each-push).
+"""Run the host tests of what a branch changed, before each push (docs/guides/pr-loops.md#host-tests-before-each-push)
+and, in CI, on each push (`codync-host / changed`).
 
 python3 tools/host-tests.py [--dir WORKTREE] [--base REF] [--print]
 python3 tools/host-tests.py [--dir WORKTREE] --check SHA [--base REF]
+python3 tools/host-tests.py --since COMMIT --machines | --machine I/N        what host.yml runs
 
-The full host suite (`codync-host / test`, about 24 minutes on each OS) runs in CI only on a pull request's final run,
+The full host suite (`codync-host / test`) runs in CI only on a pull request's final run,
 so during its review rounds this is what checks the host: `cargo nextest` on the crates and modules the branch changed
 since `git merge-base <base> HEAD` (committed and uncommitted), as CI runs it (`--profile ci`, in a home of its own).
 A crate under host/crates runs whole; a top-level module of the host (`host/src/chat/...`, `host/src/hub.rs`) runs its
@@ -13,9 +15,14 @@ main.rs, the shared test code, vendor/) runs the whole workspace. A pass on a cl
 its host/ tree, unless HEAD moved or a file under host/ changed while the tests ran. The pre-push hook
 (tools/push-guard.py) refuses to push a commit that changes host/ whose host/ tree has no record: --check SHA exits 0
 when it has one or SHA changes nothing under host/, 1 when it needs a run.
+
+In CI the change is what came after COMMIT (a pull request's merge commit: `HEAD^1`, its base). --machines prints the
+machines its tests take as JSON, none when it needs none, and --machine I/N runs the share of the I-th of N. A CI machine
+has nobody to take turns with and no hook to record a pass for.
 """
 
 import argparse
+import json
 import os
 import pathlib
 import re
@@ -29,6 +36,8 @@ from typing import NamedTuple
 # main checkout's copy run against another worktree.
 ROOT = pathlib.Path.cwd()
 HOST = "codync-host"
+# The machines that share the whole suite in CI, as many as host.yml's `test` job has on each OS.
+MACHINES = 4
 # Changes that reach every test: the manifests, the entry point, the shared test code, vendored crates, nextest's config.
 EVERYTHING = re.compile(r"^host/(Cargo\.(toml|lock)|build\.rs|rust-toolchain\.toml|src/main\.rs|tests/common/|vendor/|\.config/)")
 
@@ -41,11 +50,15 @@ def git(*args):
 VERSION_LINE = re.compile(r'^[+-]version = "[^"]*"$')
 
 
-def changed(base, head=None):
-    """The host/ paths changed since the fork point: up to `head`, or HEAD with the uncommitted and untracked files. A
+def fork(base, head="HEAD"):
+    """The commit `head` left `base` at."""
+    return git("merge-base", base, head).strip()
+
+
+def changed(since, head=None):
+    """The host/ paths changed since a commit: up to `head`, or HEAD with the uncommitted and untracked files. A
     Cargo.toml or Cargo.lock whose diff only bumps versions isn't one, nor is an AGENTS.md, which no test reads."""
-    fork = git("merge-base", base, head or "HEAD").strip()
-    span = [fork, head] if head else [fork]
+    span = [since, head] if head else [since]
     paths = git("diff", "--name-only", *span, "--", "host").splitlines()
     if not head:
         paths += git("ls-files", "--others", "--exclude-standard", "--", "host").splitlines()
@@ -88,15 +101,24 @@ def filterset(paths):
     return " | ".join(sorted(parts))
 
 
-def command(paths):
-    """The command that runs `paths`' tests, or None when nothing under host/ changed."""
+def command(paths, machine=None):
+    """The command that runs `paths`' tests, or the share of one CI machine ("2/4"); None when nothing under host/ changed."""
     if not paths:
         return None
     expr = filterset(paths)
     run = ["node", "../tools/temp-home.mjs", "cargo", "nextest", "run", "--workspace", "--profile", "ci"]
+    if machine:
+        run += ["--partition", f"slice:{machine}"]
     # A changed module with no test of its own (host/src/local_api.rs) matches nothing, which nextest fails by default
     # (exit 4): it still builds, and passes.
     return run if expr is None else [*run, "-E", expr, "--no-tests=pass"]
+
+
+def machines(paths):
+    """The CI machines `paths`' tests take: one for the parts a change picks, MACHINES when it picks the whole suite."""
+    if not paths:
+        return []
+    return list(range(1, MACHINES + 1)) if filterset(paths) is None else [1]
 
 
 def stamp_file():
@@ -153,7 +175,7 @@ def moved(before, after):
 
 def check(sha, base):
     """0 when `sha` may be pushed: it changes nothing under host/, or its host tests passed here."""
-    return 0 if not changed(base, sha) or passed(sha) else 1
+    return 0 if not changed(fork(base, sha), sha) or passed(sha) else 1
 
 
 def toplevel(path):
@@ -170,18 +192,31 @@ def main():
     p.add_argument("--base", default="origin/dev")
     p.add_argument("--print", action="store_true", help="print the command, run nothing")
     p.add_argument("--check", metavar="SHA")
+    p.add_argument("--since", metavar="COMMIT", help="in CI: what changed after this commit")
+    p.add_argument("--machines", action="store_true", help="print the machines those tests take, run nothing")
+    p.add_argument("--machine", metavar="I/N", help="run the share of the I-th of N machines")
     a = p.parse_args()
     global ROOT
     ROOT = toplevel(a.dir)
     if a.check:
         sys.exit(check(a.check, a.base))
-    cmd = command(changed(a.base))
+    if a.machines:
+        print(json.dumps(machines(changed(a.since))))
+        return
+
+    def picked():
+        return command(changed(a.since or fork(a.base)), a.machine)
+
+    cmd = picked()
     if cmd is None:
         print("host-tests: nothing under host/ changed")
         return
     if a.print:
         print("host-tests: " + " ".join(cmd))
         return
+    if a.since:
+        print("host-tests: " + " ".join(cmd), flush=True)
+        sys.exit(subprocess.run(cmd, cwd=ROOT / "host").returncode)
     if not shutil.which("cargo-nextest") and subprocess.run(["cargo", "nextest", "--version"], capture_output=True).returncode:
         sys.exit("host-tests: cargo-nextest is missing: cargo install cargo-nextest --locked")
     # Its turn with this computer's other heavy work; its place is free again when this process ends.
@@ -189,7 +224,7 @@ def main():
     subprocess.run(["node", "--disable-warning=ExperimentalWarning", queue, "take", "--for", str(os.getpid()), "--label", "host tests"], cwd=ROOT, check=True)
     before = snapshot()
     # Its turn may have come long after it was asked for: test what is there now.
-    cmd = command(changed(a.base))
+    cmd = picked()
     if cmd is None:
         print("host-tests: nothing under host/ changed any more")
         return

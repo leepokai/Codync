@@ -7,7 +7,7 @@
 // account, stays paired.
 //   node apps/maestro/groups-across-setup.mjs <sandbox port> "$(cat ~/.codync-dev-<sandbox name>/token)" ~/.codync-dev-<sandbox name> &
 // The flow tells it what happens on laptop: a group made there (`/group`), Rex let into one (`/allow`), turned off
-// (`/quit`) and on (`/restart`).
+// (`/quit`) and on (`/restart`). `/away` answers once the sandbox's host lists laptop as away.
 import { createPrivateKey, createPublicKey } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -86,6 +86,12 @@ const routes = {
     return { ready: Boolean(card) }
   },
   '/quit': async () => laptop.quit().then(() => ({})),
+  // Only once a call to laptop gave up, up to a minute after it quit: a group of its reads as away before that.
+  '/away': async () => {
+    const online = async () => (await api('groupBots')).bots.some((b) => b.name === rex.name && b.online)
+    await until(async () => !(await online()), { timeout: 90_000, every: 500, what: 'laptop listed as away' })
+    return {}
+  },
   '/restart': async () => (laptop.restart(), {}),
 }
 const server = createServer(async (req, res) => {

@@ -37,7 +37,7 @@ pub struct Checked {
 }
 
 const PARAMS: [&str; 9] = ["budget", "agent", "parallel", "pipeline", "phase", "log", "args", "approval", "output"];
-const ALLOWED: [&str; 23] = [
+pub(super) const ALLOWED: [&str; 23] = [
     "setTimeout",
     "clearTimeout",
     "Set",
@@ -90,8 +90,8 @@ pub fn meta_name(script: &str) -> Option<String> {
     meta_of(&module, &interner).ok().map(|meta| meta.name)
 }
 
-pub fn phases_of(script: &str) -> Vec<String> {
-    check(script, &|_| BotState::Ok).map(|c| c.meta.phases).unwrap_or_default()
+pub fn presentation(script: &str) -> (Vec<String>, Vec<Value>) {
+    inspect_with(script, true).map(|(c, rows)| (c.meta.phases, rows)).unwrap_or_default()
 }
 
 pub fn check(script: &str, bots: &impl Fn(&str) -> BotState) -> Result<Checked> {
@@ -106,6 +106,10 @@ pub fn check(script: &str, bots: &impl Fn(&str) -> BotState) -> Result<Checked> 
 }
 
 pub(super) fn inspect(script: &str) -> Result<Checked> {
+    inspect_with(script, false).map(|(checked, _)| checked)
+}
+
+fn inspect_with(script: &str, preview: bool) -> Result<(Checked, Vec<Value>)> {
     if script.chars().count() > MAX_SCRIPT_CHARS {
         bail!("This script is too long");
     }
@@ -116,13 +120,15 @@ pub(super) fn inspect(script: &str) -> Result<Checked> {
     let built = std::thread::Builder::new()
         .name("workflow-parse".into())
         .stack_size(8 * 1024 * 1024)
-        .spawn(move || parse_checked(&owned))
+        .spawn(move || parse_checked(&owned, preview))
         .map_err(|_| anyhow::anyhow!("This script couldn't be read"))?;
     built.join().map_err(|_| anyhow::anyhow!("This script is nested too deeply"))?
 }
 
-fn parse_checked(script: &str) -> Result<Checked> {
+fn parse_checked(script: &str, preview: bool) -> Result<(Checked, Vec<Value>)> {
     let (meta, body) = super::format::parts(script)?;
+    let gap = &script[meta.len()..script.len() - body.len()];
+    let shift = 2 - i64::try_from(gap.bytes().filter(|b| *b == b'\n').count())?;
     let wrapped = format!("{meta};\nexport default async function ({{ {} }}) {{\n{body}\n}}", PARAMS.join(", "));
     let script = wrapped.as_str();
     let mut interner = Interner::default();
@@ -147,7 +153,9 @@ fn parse_checked(script: &str) -> Result<Checked> {
     let whole = drawn.filter(|steps| draw::calls(steps) == forbidden.calls);
     let kind = whole.map_or(Kind::Dynamic, Kind::Static);
     let agents = forbidden.agents.into_iter().map(|(bot, _)| bot).collect();
-    Ok(Checked { meta, kind, agents })
+    let rows =
+        if preview && matches!(kind, Kind::Dynamic) { super::preview::rows(body, &interner, shift) } else { vec![] };
+    Ok((Checked { meta, kind, agents }, rows))
 }
 
 /// Bracket depth outside strings and comments. The recursive parser never sees a deeper tree.

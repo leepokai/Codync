@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain } from 'electron'
-import type { SignInEnd, SignInProvider } from '../shared/analytics'
+import type { DesktopAuthIssue, SignInEnd, SignInProvider } from '../shared/analytics'
 import type { AccountState } from '../shared/ipc'
 import { authenticate, AuthenticationEnded } from './auth'
 import { ClerkError, signInCause } from './clerk-error'
@@ -89,6 +89,10 @@ interface SignInResource {
 }
 
 export class AccountService extends EventEmitter {
+  constructor(private readonly reportIssue: (reason: DesktopAuthIssue) => void) {
+    super()
+  }
+
   private signInAttempt = 0
   private config = loadConfig()
   private base = this.config.clerkPublishableKey ? frontendAPI(this.config.clerkPublishableKey) : null
@@ -131,12 +135,23 @@ export class AccountService extends EventEmitter {
     this.deviceToken = await readSealed(this.storePath, 'session')
     // A saved session counts until Clerk turns it down, so the app isn't shown signed out (the welcome waits
     // for `ready`) while offline, behind a captive portal or while Clerk is failing: asked again every 30 seconds.
+    const reported = new Set<DesktopAuthIssue>()
     while (this.deviceToken) {
       try {
         await this.refreshClient()
+        if (!this.state.user) this.reportIssue('restore_inactive')
         break
       } catch (error) {
-        if (error instanceof ClerkError && [401, 403, 404].includes(error.status)) break
+        if (error instanceof ClerkError && [401, 403, 404].includes(error.status)) {
+          this.reportIssue('restore_rejected')
+          break
+        }
+        const reason = signInCause(error) === 'network' ? 'restore_network'
+          : error instanceof ClerkError ? 'restore_service' : 'restore_other'
+        if (!reported.has(reason)) {
+          reported.add(reason)
+          this.reportIssue(reason)
+        }
         await new Promise((resolve) => setTimeout(resolve, 30_000))
       }
     }
@@ -161,8 +176,8 @@ export class AccountService extends EventEmitter {
     try {
       if (!this.deviceToken) return await fs.rm(this.storePath, { force: true })
       await writeSealed(this.storePath, this.deviceToken, 'session')
-    } catch (error) {
-      console.error('account: could not save the session', error)
+    } catch {
+      console.error('account: could not save the session')
     }
   }
 
@@ -273,6 +288,9 @@ export class AccountService extends EventEmitter {
       const prepared = await this.request<SignInResource>('POST', `/v1/client/sign_ins/${created.id}/prepare_first_factor`, { strategy, redirect_url: REDIRECT })
       const redirect = prepared.first_factor_verification?.external_verification_redirect_url
       if (!redirect) throw new ClerkError(0, 'Sign-in has no redirect URL', undefined, 'refused')
+      if (process.platform === 'darwin' && app.isPackaged && !app.isDefaultProtocolClient(SCHEME)) {
+        this.reportIssue('callback_not_default')
+      }
       const authenticated = await this.browserSignIn(created.id, redirect, attempt, window)
       if (!authenticated) return { reason: 'cancelled' }
       const { callback, signIn } = authenticated

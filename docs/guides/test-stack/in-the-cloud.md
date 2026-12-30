@@ -40,6 +40,8 @@ python3 tools/run-long.py -- 'node tools/cloud-tests.mjs --tags smoke,tasks --in
 - **On Windows** run `node tools/cloud-tests.mjs` by itself: `run-long.py` is for macOS and Linux only.
 - **Go on meanwhile**: start with `--no-wait` before the walk here, collect with `--run <id>,…` after.
 - **Android takes about 12 minutes** for a few flows, two instrumented classes and the Gradle checks together, each job queued 5 to 7 seconds (2026-12-28): 4 to 5 for the builds, the rest on the emulators, up to three for the flows.
+- **The host's tests take about 9 minutes** for one changed crate ([run](https://github.com/leepokai/Codync/actions/runs/52768925057)) and 15 for the whole suite on its four machines ([run](https://github.com/leepokai/Codync/actions/runs/52772972850)), both on 2026-12-30.
+- **At a busy hour a run mostly waits for machines.** From 19:07 to 20:26 UTC on 2026-12-30, half of the 29 jobs of five runs waited over 4 minutes for one, the longest 13, while no job ran longer than 17. Two Android flows took 28 and 39 minutes ([run](https://github.com/leepokai/Codync/actions/runs/52819925507), [run](https://github.com/leepokai/Codync/actions/runs/52826002326)), the host's whole suite 25 and 44 ([run](https://github.com/leepokai/Codync/actions/runs/52819922311), [run](https://github.com/leepokai/Codync/actions/runs/52825998783)). All passed: wait on, and past `run-long.py`'s hour collect the run with `--run <id>`.
 - It ends 0 when all passed, 1 when something failed, and prints each job with the time it queued and ran, and each flow.
 
 ## What comes back

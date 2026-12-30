@@ -65,3 +65,7 @@ private let row = #"{"id":"g","kind":"group","members":["r"],"lastMessage":"Secr
     let without = try JSONSerialization.jsonObject(with: JSONEncoder().encode(GroupDraft(name: "G", members: ["r"]))) as? [String: Any]
     #expect(without?["remoteMembers"] == nil)
 }
+
+@Test func aGroupsNameIsSentOnOneLine() {
+    #expect(GroupDraft(name: "Sprint\nplanning\n", members: ["r"]).name == "Sprint planning")
+}

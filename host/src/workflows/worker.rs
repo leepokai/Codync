@@ -189,7 +189,10 @@ fn project<'a>(cfg: &'a BotConfig, file: &str) -> Result<&'a str> {
     let root = if file.is_absolute() {
         cfg.projects
             .iter()
-            .find(|folder| file.parent().is_some_and(|p| p == std::path::Path::new(folder).join(".codync/workflows")))
+            .find(|folder| {
+                dunce::canonicalize(folder)
+                    .is_ok_and(|root| file.parent() == Some(root.join(".codync/workflows").as_path()))
+            })
             .map(String::as_str)
     } else {
         crate::agent::workspace::default_project(cfg)
@@ -313,10 +316,10 @@ mod tests {
     #[test]
     fn linked_workflows_never_fall_back_to_an_unrelated_checkout() {
         let mut bot = crate::chat::calls::context::tests::bot("s", "Starter", "/tmp");
-        let base = std::env::temp_dir();
-        let one = base.join("one");
-        let two = base.join("two");
-        let file = two.join(".codync/workflows/read.js");
+        let base = dunce::canonicalize(std::env::temp_dir()).unwrap();
+        let one = base.parent().unwrap();
+        let two = base.join("..").join(base.file_name().unwrap());
+        let file = base.join(".codync/workflows/read.js");
         bot.projects = vec![one.to_string_lossy().into_owned()];
         assert!(project(&bot, file.to_str().unwrap()).is_err());
         bot.projects.push(two.to_string_lossy().into_owned());

@@ -1,9 +1,11 @@
 ---
-description: Read before you build or change a bot's own browser, for the design, what was measured first, the security decisions and where each app shows it.
+description: Read before changing browser access, isolation or live viewing.
 ---
 # A bot's own browser
 
 Decided 2026-12-27. A bot can have a browser of its own, on Vercel Labs' [agent-browser](https://github.com/vercel-labs/agent-browser) (Apache-2.0) and [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/). It answers issues #314 (a persistent private browser per bot) and #392 (watch it in the conversation, take over, hand back).
+
+Desktop preview handoff uses [browser sharing](bot-browser/sharing.md).
 
 ## Contents
 

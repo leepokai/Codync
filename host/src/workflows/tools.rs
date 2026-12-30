@@ -323,6 +323,16 @@ fn triggers_of(args: &Value) -> Result<Option<Graph>> {
     Ok((!given.nodes.is_empty()).then_some(given))
 }
 
+/// Only the validated trigger descriptions belong in chat. The card detail also contains the script.
+pub(crate) fn approval_notice(title: &str, payload: &Value) -> Result<String> {
+    let mut text = format!("Approved\n{title}");
+    if let Some(given) = triggers_of(payload)? {
+        text.push('\n');
+        text.push_str(&triggers_line(&given));
+    }
+    Ok(text)
+}
+
 /// What starts the workflow, a line of its card for each: the apps translate a line whole.
 fn triggers_line(given: &Graph) -> String {
     let words = |node: &Node| match &node.schedule {
@@ -502,6 +512,28 @@ return args.input;"#;
             assert_eq!(started, kinds);
             assert!(detail.contains(said), "{detail}");
         }
+    }
+
+    #[tokio::test]
+    async fn automatic_saves_show_only_the_supplied_triggers_in_chat() {
+        let hub = hub();
+        bot(&hub, json!({"id":"dev","name":"Dev","backend":"codex","cwd":"/tmp","mode":"agent-full-access"}));
+        let script = format!("{}\n// Triggers: private script", news());
+        let save = json!({"title":"News","script":script,"triggers":[daily()]});
+        let made = call(&hub.workflows, &hub, "dev", "save_workflow", &save).await.unwrap();
+        let hook = trigger("private-id", &json!({"trigger":"webhook"}));
+        let edit = json!({"id":made["workflow"]["id"],"baseRevision":1,"script":script,"triggers":[hook]});
+        let saved = call(&hub.workflows, &hub, "dev", "save_workflow", &edit).await.unwrap();
+        assert_eq!(saved["ok"], true);
+        let entries = hub.store.entries_since(0, 100).unwrap();
+        let notices: Vec<_> = entries.iter().filter(|e| e.kind == "notice").map(|e| &e.data["text"]).collect();
+        assert_eq!(
+            notices,
+            [
+                "Approved\nSave workflow: News\nTriggers: Every day at 09:00 · UTC",
+                "Approved\nSave workflow\nTriggers: Webhook",
+            ]
+        );
     }
 
     #[tokio::test]

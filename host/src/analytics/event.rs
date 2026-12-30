@@ -271,6 +271,7 @@ pub enum Event {
     BrowserClosed,
     BrowserRefused,
     BrowserInspected,
+    BrowserShared,
     BrowserWatched,
     BrowserTakenOver,
     BrowserHandedBack,
@@ -604,6 +605,8 @@ pub enum Event {
     ThreadAgentTurn,
     /// An agent began a turn by itself that no chat shows (`agent`, `why`).
     OwnTurnUnshown,
+    /// An agent began a turn by itself right after the user stopped its last (`agent`): the Stop didn't stop it.
+    OwnTurnAfterStop,
     /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`, `hung`,
     /// `reported`, `no_report`, `ended`, `background`, `overdue`; `why`: `no_text`, `background_ended`,
     /// `background_stopped`, `detached_ended`, `question_taken_back`, `invalid`; `agent`).
@@ -1100,6 +1103,7 @@ impl Event {
             Self::BrowserStarted => "browser_started",
             Self::BrowserClosed => "browser_closed",
             Self::BrowserRefused => "browser_refused",
+            Self::BrowserShared => "browser_shared",
             Self::BrowserInspected => "browser_inspected",
             Self::BrowserWatched => "browser_watched",
             Self::BrowserTakenOver => "browser_taken_over",
@@ -1233,6 +1237,7 @@ impl Event {
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::OwnTurnUnshown => "own_turn_unshown",
+            Self::OwnTurnAfterStop => "own_turn_after_stop",
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::MessageRouted => "message_routed",

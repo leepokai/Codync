@@ -1,4 +1,9 @@
 {
+  "Share address": "分享網址",
+  "Only this address is shared. Links can grant access. Localhost opens on the chosen computer.": "只分享這個網址。連結可能授予存取權。localhost 會在所選電腦上開啟。",
+  "Opened in a new tab": "已在新分頁開啟",
+  "No available browsers": "沒有可用的瀏覽器",
+  "Open in new tab": "在新分頁開啟",
   "Use the agent's MCP servers": "使用 Agent 的 MCP 伺服器",
   "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.": "關閉後，Agent 會在支援的範圍內略過帳號、外掛與設定中的伺服器。Codync 連接器仍可使用。",
   "Unavailable": "無法使用",

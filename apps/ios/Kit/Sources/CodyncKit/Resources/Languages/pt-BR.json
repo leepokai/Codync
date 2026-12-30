@@ -1,4 +1,9 @@
 {
+  "Share address": "Compartilhar endereço",
+  "Only this address is shared. Links can grant access. Localhost opens on the chosen computer.": "Só este endereço é compartilhado. Links podem conceder acesso. Localhost abre no computador escolhido.",
+  "Opened in a new tab": "Aberto em nova guia",
+  "No available browsers": "Nenhum navegador disponível",
+  "Open in new tab": "Abrir em nova guia",
   "Use the agent's MCP servers": "Usar servidores MCP do agente",
   "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.": "Ao desativar, o agente ignora, quando possível, os servidores da conta, dos plugins e das configurações. Os conectores do Codync continuam disponíveis.",
   "Unavailable": "Indisponível",

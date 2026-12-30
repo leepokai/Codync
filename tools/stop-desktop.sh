@@ -18,12 +18,18 @@ matches() {
 
 # Sends the signal; true once the app is gone, within ten seconds.
 ends_on() {
-  if ! kill "-$1" "$2" && matches "$2"; then exit 1; fi
+  local signal=$1 pid=$2
+  if ! kill "-$signal" "$pid" && matches "$pid"; then exit 1; fi
   for ((i=0; i<100; i++)); do
-    matches "$2" || return 0
+    matches "$pid" || return 0
     sleep 0.1
   done
-  ! matches "$2"
+  ! matches "$pid"
+}
+
+give_up() {
+  echo "Timed out stopping $exe (PID $1)" >&2
+  exit 1
 }
 
 # Out of memory and swap, macOS pauses open apps until someone resumes or force-closes them. A paused app never gets to
@@ -45,14 +51,9 @@ while read -r pid path; do
   [[ "$path" == "$exe" ]] || continue
   matches "$pid" || continue
   ends_on TERM "$pid" && continue
-  if paused "$pid"; then
-    # Asked again: by now the PID may be another program's, and the app gone.
-    matches "$pid" || continue
-    if ends_on KILL "$pid"; then
-      echo "macOS had paused $exe (PID $pid) for lack of memory: force-closed it"
-      continue
-    fi
-  fi
-  echo "Timed out stopping $exe (PID $pid)" >&2
-  exit 1
+  paused "$pid" || give_up "$pid"
+  # Asked again: by now the PID may be another program's, and the app gone.
+  matches "$pid" || continue
+  ends_on KILL "$pid" || give_up "$pid"
+  echo "macOS had paused $exe (PID $pid) for lack of memory: force-closed it"
 done <<< "$processes"

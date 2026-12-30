@@ -12,10 +12,14 @@ import { promisify } from 'node:util'
 
 const isMac = process.platform === 'darwin'
 const script = readFileSync(join(import.meta.dirname, 'stop-desktop.sh'), 'utf8')
-// Linux's ps gives a program's name where macOS's gives its path, so off a Mac this one reads the path from /proc.
-const PS = `path() { readlink "/proc/$1/exe" 2>/dev/null; }
+// On Linux these answer for macOS: ps reads a program's path from /proc, where Linux's own gives its name, and python3
+// says that the app isn't paused.
+const ON_LINUX = {
+  ps: `path() { readlink "/proc/$1/exe" 2>/dev/null; }
 if [ "$2" = -p ]; then path "$3"; exit; fi
-for dir in /proc/[0-9]*; do echo "\${dir#/proc/} $(path "\${dir#/proc/}")"; done`
+for dir in /proc/[0-9]*; do echo "\${dir#/proc/} $(path "\${dir#/proc/}")"; done`,
+  python3: 'exit 1',
+}
 // What an app does, in Bash. Each says when it runs, and ends well (exit code 0) once its input does.
 const QUITS = 'echo runs; read -r _; exit 0'
 const NEVER_QUITS = `trap '' TERM; ${QUITS}`
@@ -47,17 +51,14 @@ async function stop({ bundle }, standIns = {}) {
   const parent = dirname(bundle)
   const bin = join(parent, 'bin')
   mkdirSync(bin, { recursive: true })
-  for (const [command, body] of Object.entries(isMac ? standIns : { ps: PS, ...standIns })) {
+  for (const [command, body] of Object.entries(isMac ? standIns : { ...ON_LINUX, ...standIns })) {
     writeFileSync(join(bin, command), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
   }
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` }
   const run = promisify(execFile)('bash', ['-s', '--', bundle], { cwd: parent, env, timeout: 60_000 })
   run.child.stdin.end(isMac ? script : script.replaceAll('/bin/ps', 'ps'))
-  try {
-    return { status: 0, ...await run }
-  } catch (error) {
-    return { status: error.code, stdout: error.stdout, stderr: error.stderr }
-  }
+  const { code = 0, stdout, stderr } = await run.catch((error) => error)
+  return { status: code, stdout, stderr }
 }
 
 const STOPPED = { status: 0, stdout: '', stderr: '' }
@@ -84,7 +85,7 @@ test('an app macOS paused is force-closed, and the output says why', async (t) =
 test('an app that is only slow to quit is never force-closed', async (t) => {
   const app = await startApp(t, testFolder(t), NEVER_QUITS)
   // On a Mac its own kernel answers, about an app that isn't paused.
-  const { status, stdout, stderr } = await stop(app, isMac ? NO_WAIT : { python3: 'exit 1', ...NO_WAIT })
+  const { status, stdout, stderr } = await stop(app, NO_WAIT)
   assert.deepEqual([status, stdout], [1, ''])
   assert.match(stderr, new RegExp(`^Timed out stopping ${app.bundle}/.* \\(PID ${app.child.pid}\\)$`, 'm'))
   app.child.stdin.end()

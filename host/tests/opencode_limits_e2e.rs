@@ -4,6 +4,7 @@
 #![cfg(unix)]
 
 use common::host::Host;
+use common::steer::entries;
 use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt as _;
 
@@ -26,12 +27,17 @@ async fn opencode_host() -> Host {
     .await
 }
 
-/// A new login of `OpenCode`, with a key of its own.
-async fn login(host: &Host, name: &str) -> String {
+/// A step of a bot's chain on a new login of `OpenCode`, with a key of its own.
+async fn login(host: &Host, name: &str) -> Value {
     let added = host.call("addLoginProfile", json!({"backend": "opencode", "kind": "apiKey"})).await;
-    let id = added["loginProfile"]["id"].as_str().expect("id is a string").to_owned();
+    let id = &added["loginProfile"]["id"];
     host.call("setLoginProfileKeys", json!({"loginProfile": id, "vars": {"LOGIN": name}})).await;
-    id
+    json!({"backend": "opencode", "loginProfile": id, "model": "gateway/glm"})
+}
+
+/// A chain of one step, on another agent.
+fn standin() -> Value {
+    json!([{"backend": "codex", "command": common::fixture_command("relay_agent.py", "standin")}])
 }
 
 async fn create(host: &Host, model: &str, fallbacks: Value) -> String {
@@ -53,10 +59,10 @@ async fn resting(host: &Host, bot: &str) -> Vec<Value> {
     common::bot(&host.snapshot().await, bot)["resting"].as_array().expect("resting is a list").clone()
 }
 
-/// The newest reply in `bot`'s chat.
-async fn reply(host: &Host, bot: &str) -> Value {
-    let history = host.call("history", json!({"botId": bot})).await;
-    let entries = history["entries"].as_array().expect("entries is a list");
+/// What `bot` answers to `text`.
+async fn answer(host: &Host, bot: &str, text: &str) -> Value {
+    host.reply(bot, text).await;
+    let entries = entries(host, bot).await;
     let said = entries.iter().rfind(|e| e["kind"] == "agent" && e["data"]["final"] == true).expect("a reply");
     said["data"]["text"].clone()
 }
@@ -67,20 +73,17 @@ async fn twenty_logins_at_their_limit_are_each_tried_once_in_order() {
     let names: Vec<String> = (1..=20).map(|n| format!("login{n}")).collect();
     let mut fallbacks = Vec::new();
     for name in &names {
-        let id = login(&host, name).await;
-        fallbacks.push(json!({"backend": "opencode", "loginProfile": id, "model": "gateway/glm"}));
+        fallbacks.push(login(&host, name).await);
     }
     let bot = create(&host, "gateway/glm", fallbacks.into()).await;
-    for name in std::iter::once("own").chain(names.iter().map(String::as_str)).take(20) {
+    let chain: Vec<&str> = std::iter::once("own").chain(names.iter().map(String::as_str)).collect();
+    for name in &chain[..20] {
         fails(&host, &bot, name, "provider.quota", 429);
     }
 
-    host.reply(&bot, "Fix the login tests").await;
-    assert_eq!(reply(&host, &bot).await, "login20 answered");
+    assert_eq!(answer(&host, &bot, "Fix the login tests").await, "login20 answered");
     let starts = std::fs::read_to_string(host.workspace(&bot).join("starts.txt")).expect("OpenCode was started");
-    let tried: Vec<&str> = starts.lines().collect();
-    let chain: Vec<&str> = std::iter::once("own").chain(names.iter().map(String::as_str)).collect();
-    assert_eq!(tried, chain, "every login once, in the order of the list");
+    assert_eq!(starts.lines().collect::<Vec<_>>(), chain, "every login once, in the order of the list");
     let resting = resting(&host, &bot).await;
     assert_eq!(resting.len(), 20, "each login rests by itself: {resting:?}");
     assert!(resting.iter().all(|r| r["reason"] == "usageLimit"), "{resting:?}");
@@ -91,8 +94,7 @@ async fn twenty_logins_at_their_limit_are_each_tried_once_in_order() {
 #[tokio::test]
 async fn a_providers_limit_moves_its_own_bot_on_and_leaves_the_bots_on_other_providers() {
     let host = opencode_host().await;
-    let standin = json!([{"backend": "codex", "command": common::fixture_command("relay_agent.py", "standin")}]);
-    let other = create(&host, "other/mini", standin.clone()).await;
+    let other = create(&host, "other/mini", standin()).await;
     for (kind, status, reason) in [
         ("provider.quota", 429, "usageLimit"),
         ("provider.quota", 402, "outOfCredits"),
@@ -100,17 +102,15 @@ async fn a_providers_limit_moves_its_own_bot_on_and_leaves_the_bots_on_other_pro
         ("provider.internal", 503, "overloaded"),
     ] {
         let model = format!("gateway/{reason}");
-        let bot = create(&host, &model, standin.clone()).await;
+        let bot = create(&host, &model, standin()).await;
         fails(&host, &bot, "own", kind, status);
-        host.reply(&bot, "Hello").await;
-        assert_eq!(reply(&host, &bot).await, "standin answered", "{kind} {status}");
+        assert_eq!(answer(&host, &bot, "Hello").await, "standin answered", "{kind} {status}");
         let resting = resting(&host, &bot).await;
         let own = resting.iter().find(|r| r["model"] == model.as_str()).expect("the bot's model rests");
         assert_eq!(own["reason"], reason, "{kind} {status}");
         assert!(resting.iter().all(|r| r["model"].is_string()), "the login itself doesn't rest: {resting:?}");
 
-        host.reply(&other, "Hello").await;
-        assert_eq!(reply(&host, &other).await, "own answered", "after {kind} {status} elsewhere");
+        assert_eq!(answer(&host, &other, "Hello").await, "own answered", "after {kind} {status} elsewhere");
     }
 }
 
@@ -118,11 +118,9 @@ async fn a_providers_limit_moves_its_own_bot_on_and_leaves_the_bots_on_other_pro
 #[tokio::test]
 async fn a_limit_of_opencodes_own_plan_rests_the_login() {
     let host = opencode_host().await;
-    let standin = json!([{"backend": "codex", "command": common::fixture_command("relay_agent.py", "standin")}]);
-    let bot = create(&host, "opencode/big-pickle", standin).await;
+    let bot = create(&host, "opencode/big-pickle", standin()).await;
     fails(&host, &bot, "own", "provider.free-limit", 429);
-    host.reply(&bot, "Hello").await;
-    assert_eq!(reply(&host, &bot).await, "standin answered");
+    assert_eq!(answer(&host, &bot, "Hello").await, "standin answered");
     let resting = resting(&host, &bot).await;
     assert_eq!(resting.len(), 1, "{resting:?}");
     assert_eq!((&resting[0]["reason"], &resting[0]["model"]), (&json!("usageLimit"), &Value::Null), "{resting:?}");
@@ -132,30 +130,19 @@ async fn a_limit_of_opencodes_own_plan_rests_the_login() {
 #[tokio::test]
 async fn an_unreachable_provider_moves_the_bot_on() {
     let host = opencode_host().await;
-    let second = login(&host, "second").await;
-    let bot =
-        create(&host, "gateway/glm", json!([{"backend": "opencode", "loginProfile": second, "model": "gateway/glm"}]))
-            .await;
+    let bot = create(&host, "gateway/glm", json!([login(&host, "second").await])).await;
     let error = json!({"code": -32603, "message": "Can't reach gateway.example. Check the network connection.",
         "data": {"service": "session", "errorName": "provider.transport"}});
     std::fs::write(host.workspace(&bot).join("own.error.json"), error.to_string()).expect("write the test file");
-    host.reply(&bot, "Hello").await;
-    assert_eq!(reply(&host, &bot).await, "second answered");
+    assert_eq!(answer(&host, &bot, "Hello").await, "second answered");
 }
 
 /// The provider has no such model: the next step answers, and neither the login nor another of its models rests.
 #[tokio::test]
 async fn a_model_its_provider_lacks_moves_the_bot_on_and_rests_nothing() {
     let host = opencode_host().await;
-    let second = login(&host, "second").await;
-    let bot = create(
-        &host,
-        "gateway/glm-9",
-        json!([{"backend": "opencode", "loginProfile": second, "model": "gateway/glm"}]),
-    )
-    .await;
+    let bot = create(&host, "gateway/glm-9", json!([login(&host, "second").await])).await;
     fails(&host, &bot, "own", "provider.invalid-request", 404);
-    host.reply(&bot, "Hello").await;
-    assert_eq!(reply(&host, &bot).await, "second answered");
+    assert_eq!(answer(&host, &bot, "Hello").await, "second answered");
     assert_eq!(resting(&host, &bot).await, Vec::<Value>::new());
 }

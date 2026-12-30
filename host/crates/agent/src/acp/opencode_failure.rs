@@ -129,8 +129,8 @@ mod tests {
 
     #[test]
     fn a_failed_providers_session_goes_on_and_its_refused_key_stays_a_sign_in() {
-        let quota = rpc_error(&failed("provider.rate-limit", "Slow down", 429));
-        assert!(!may_end_session(&quota.into()), "the next message goes to the same session");
+        let limited = rpc_error(&failed("provider.rate-limit", "Slow down", 429));
+        assert!(!may_end_session(&limited.into()), "the next message goes to the same session");
         let refused = json!({"code": AUTH_REQUIRED, "message": "provider authentication required", "data": {}});
         let refused = rpc_error(&refused);
         assert!(signed_out(&refused) && refused.kind.is_none(), "`provider_auth` reads it from the code");

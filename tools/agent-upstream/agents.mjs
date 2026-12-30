@@ -63,7 +63,7 @@ export const LOCKED = { provider: "locked", model: "refused" };
 export const SPENT = { provider: "spent", model: "used-up" };
 
 /** OpenCode's providers, all on the mock at `url`: each has a key of its own, none OpenCode's own account. */
-const providers = (url) => Object.fromEntries([["aimock", "mock"], [LOCKED.provider, LOCKED.model], [SPENT.provider, SPENT.model]].map(([name, model]) => [name,
+const providers = (url) => Object.fromEntries([{ provider: "aimock", model: "mock" }, LOCKED, SPENT].map(({ provider: name, model }) => [name,
   { npm: "@ai-sdk/openai-compatible", name, options: { baseURL: `${url}/v1`, apiKey: name }, models: { [model]: { name: model, tool_call: true } } }]));
 
 /** OpenCode's inline config on the mock at `url`. No OpenCode mode asks before a shell command by default: `bash` asks,

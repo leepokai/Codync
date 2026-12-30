@@ -19,8 +19,8 @@ const OPENCODE: [&str; 2] = ["opencode", "opencode-v2"];
 /// refused (its key, a limit, its credit) says nothing of the login's other models. The agent's default (`None`) counts
 /// as one, as its provider isn't known here.
 pub fn on_a_providers_account(backend: &str, model: Option<&str>) -> bool {
-    let provider = model.and_then(|m| m.split_once('/')).map(|(provider, _)| provider);
-    OPENCODE.contains(&crate::backends::agent_id(backend)) && provider.is_none_or(|p| !OWN.contains(&p))
+    OPENCODE.contains(&crate::backends::agent_id(backend))
+        && model.and_then(|m| m.split_once('/')).is_none_or(|(provider, _)| !OWN.contains(&provider))
 }
 
 /// A prompt's `error` from `backend` on `model` (`provider/model`): an auth-required answer is that provider's refusal

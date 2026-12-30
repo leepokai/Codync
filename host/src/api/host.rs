@@ -4,6 +4,7 @@
 use super::devices::Caller;
 use super::str_arg;
 use crate::LockExt;
+use crate::browser::user::Viewer;
 use crate::hub::Hub;
 use crate::usage;
 use anyhow::{Context, Result, anyhow, bail};
@@ -432,20 +433,37 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "browserSession" => crate::browser::user::session(hub, str_arg(&b, "botId")?).await?,
         "browserFrame" => {
-            crate::browser::user::frame(hub, str_arg(&b, "botId")?, b["after"].as_u64().unwrap_or(0)).await?
+            crate::browser::user::frame(
+                hub,
+                str_arg(&b, "botId")?,
+                b["after"].as_u64().unwrap_or(0),
+                Viewer::read(caller.device_key(), &b)?,
+            )
+            .await?
         }
         "browserInput" => {
-            crate::browser::user::input(hub, str_arg(&b, "botId")?, &b["inputs"]).await?;
+            crate::browser::user::input(
+                hub,
+                str_arg(&b, "botId")?,
+                &b["inputs"],
+                Viewer::read(caller.device_key(), &b)?,
+            )
+            .await?;
             json!({})
         }
         "browserControl" => {
             let take = b["take"].as_bool().context("take must be a boolean")?;
-            crate::browser::user::control(hub, str_arg(&b, "botId")?, take).await?;
-            json!({})
+            crate::browser::user::control(hub, str_arg(&b, "botId")?, take, Viewer::read(caller.device_key(), &b)?)
+                .await?
         }
         "browserOpen" => {
-            crate::browser::user::open(hub, str_arg(&b, "botId")?).await?;
-            json!({})
+            crate::browser::user::open(
+                hub,
+                str_arg(&b, "botId")?,
+                Viewer::read(caller.device_key(), &b)?,
+                b["leased"] == true,
+            )
+            .await?
         }
         "browserStop" => {
             crate::browser::user::stop(hub, str_arg(&b, "botId")?).await?;

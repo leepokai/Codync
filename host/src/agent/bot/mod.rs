@@ -70,6 +70,7 @@ pub(crate) mod tool_label;
 mod tools_change;
 mod turn;
 mod updates;
+pub(crate) use updates::approval_card as action_card;
 
 pub(crate) use approval_request::card as approval_card;
 pub(crate) use cache_ttl::{KnownCache, known_cache};

@@ -4,6 +4,11 @@ import os
 
 private let log = Logger(subsystem: "com.pokai.Codync", category: "GroupsAcross")
 
+extension Collection where Element == BotStore {
+    /// Whether one of these computers has the group `bot` stands for itself: a list of them shows it there alone.
+    @MainActor func repeats(_ bot: Bot) -> Bool { contains { $0.has(bot.ownedBy?.group) } }
+}
+
 /// The groups with bots of several computers. One of them has the group: this device reads its messages from there and
 /// keeps none.
 extension BotStore {

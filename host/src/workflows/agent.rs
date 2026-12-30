@@ -5,11 +5,10 @@ use super::model::{NodeKind, field_str};
 use super::run;
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
-use crate::store::{EntryKind, Lane, now_ms};
+use crate::store::{Lane, now_ms};
 use anyhow::Result;
 use rusqlite::OptionalExtension;
 use rusqlite::params;
-use serde_json::json;
 use std::time::Duration;
 
 /// How much of a reply that missed its schema its step is asked again with, in characters.
@@ -59,21 +58,29 @@ pub fn begin(hub: &Hub, step_id: &str) -> Result<Option<Prepared>> {
     if row.0 != "running" {
         return Ok(None);
     }
+    let lane = transcript(step_id);
+    let announce = |bot: &str| -> Result<()> {
+        let turn = hub.store.max_turn(bot) + 1;
+        let data = serde_json::json!({"text":format!("Workflow · {}",row.5),"workflowId":row.2,"workflowTitle":row.5,"runId":row.3,"stepId":step_id,"notice":"workflow"});
+        hub.add_entry_once(
+            &format!("workflow-step-{step_id}"),
+            &Lane::main(bot),
+            crate::store::EntryKind::Notice,
+            turn,
+            &data,
+        )?;
+        Ok(())
+    };
     if row.8 == "script" {
         let bot = row.7.trim();
-        if super::worker::begin(hub, bot, step_id)? {
-            let prompt = script_prompt(&row.1, row.9, &row.12, &row.10, &row.13);
-            return Ok(Some(Prepared {
-                lane: Lane::main(bot),
-                prompt: frame_prompt(hub, &row.11, bot, &row.5, &prompt, "", true),
-                timeout: STEP_TIMEOUT,
-            }));
-        }
-        if refuses_other_bot(&row.11, bot) {
+        let one_off = super::worker::begin(hub, bot, step_id)?;
+        if !one_off && refuses_other_bot(&row.11, bot) {
             run::fail_step(hub, step_id, "Name your own bot in agent()")?;
             return Ok(None);
         }
-        if bot.is_empty() || !matches!(super::store::bot_state(&hub.store, bot), super::graph::BotState::Ok) {
+        if !one_off
+            && (bot.is_empty() || !matches!(super::store::bot_state(&hub.store, bot), super::graph::BotState::Ok))
+        {
             run::fail_step(hub, step_id, "Choose a bot for this step")?;
             return Ok(None);
         }
@@ -81,12 +88,11 @@ pub fn begin(hub: &Hub, step_id: &str) -> Result<Option<Prepared>> {
             run::fail_step(hub, step_id, "The step didn't include a prompt")?;
             return Ok(None);
         }
+        if !one_off {
+            announce(bot)?;
+        }
         let prompt = script_prompt(&row.1, row.9, &row.12, &row.10, &row.13);
         let prompt = frame_prompt(hub, &row.11, bot, &row.5, &prompt, "", true);
-        let lane = Lane::main(bot);
-        let turn = hub.store.max_turn(bot) + 1;
-        let data = json!({"text": format!("Workflow · {}", row.5), "workflowId": row.2, "workflowTitle": row.5, "runId": row.3, "stepId": step_id, "notice": "workflow"});
-        hub.add_entry_once(&format!("workflow-step-{step_id}"), &lane, EntryKind::Notice, turn, &data)?;
         return Ok(Some(Prepared { lane, prompt, timeout: STEP_TIMEOUT }));
     }
     let graph: super::model::Graph = if let Some(raw) = row.4.as_deref().filter(|raw| !raw.is_empty()) {
@@ -109,12 +115,8 @@ pub fn begin(hub: &Hub, step_id: &str) -> Result<Option<Prepared>> {
         run::fail_step(hub, step_id, "This step needs instructions")?;
         return Ok(None);
     }
-    let lane = Lane::main(&bot);
-    let turn = hub.store.max_turn(&bot) + 1;
-    let data = json!({"text": format!("Workflow · {}", row.5), "workflowId": row.2, "workflowTitle": row.5, "runId": row.3, "stepId": step_id, "notice": "workflow"});
-    hub.add_entry_once(&format!("workflow-step-{step_id}"), &lane, EntryKind::Notice, turn, &data)?;
+    announce(&bot)?;
     let prompt = frame_prompt(hub, &row.11, &bot, &row.5, task, incoming, false);
-    let _ = turn;
     Ok(Some(Prepared { lane, prompt, timeout: STEP_TIMEOUT }))
 }
 
@@ -341,6 +343,12 @@ fn check_reply(tx: &rusqlite::Transaction<'_>, step: &str, output: Option<&str>)
     ).optional()? else { return Ok(Review::Accept) };
     let Some(why) = super::script_run::schema_miss(&schema, output.unwrap_or("")) else { return Ok(Review::Accept) };
     Ok(if passes >= 5 { Review::Reject } else { Review::Retry { bot, why } })
+}
+
+/// A side transcript, never a bot or a task. One per step across attempts,
+/// distinct from the one-off actor whose temporary bot row is reaped.
+pub(super) fn transcript(step_id: &str) -> Lane {
+    Lane::main(&format!("thread-workflow-log-{step_id}"))
 }
 
 pub fn session_slot(step_id: &str) -> String {

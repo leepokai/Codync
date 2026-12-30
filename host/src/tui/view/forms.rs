@@ -270,6 +270,7 @@ fn field_label(f: &Form, field: Field) -> &'static str {
         Field::Assistants => "Assistants",
         Field::Color => "Color",
         Field::Shape => "Shape",
+        Field::HarnessMcp => "Use the agent's MCP servers",
         Field::Connectors => "Connectors",
         Field::Skills => "Skills",
     }
@@ -458,6 +459,7 @@ fn said(app: &App, f: &Form, field: Field) -> Option<Said> {
         Field::Limit(key) => Said::new(f.limit(field).map(|l| limit_value(key, l)).unwrap_or_default()),
         Field::ThreadWorktrees => Said::new(switch(f.thread_worktrees == Some(true))),
         Field::AgentMessaging => Said::new(switch(f.agent_messaging == Some(true))),
+        Field::HarnessMcp => Said::new(switch(f.harness_mcp == Some(true))),
         Field::Permissions(scope) => Said::choice(&app.mode_choice(f, scope).label),
         Field::Compaction(scope) => match f.runs(scope).compaction {
             Some(at) => Said::choice(&compaction_label(at, f.own_size(scope))),
@@ -571,6 +573,7 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             let group = if key == LimitKey::BackgroundNearLimit { tr("Near usage limit") } else { tr("Work without you") };
             format!("{group} · {}", tr(limit_text(key).1))
         }
+        Field::HarnessMcp => tr("Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.").into_owned(),
         Field::AgentMessaging => format!(
             "{} · {}",
             tr("Work without you"),
@@ -691,6 +694,7 @@ fn form_keys(f: &Form) -> &'static str {
         | Field::PauseNearLimit
         | Field::Limit(_)
         | Field::AgentMessaging
+        | Field::HarnessMcp
         | Field::IdleCompaction
         | Field::CacheWarming => "space on/off · tab next",
         Field::Idle(IdlePart::Time) => "←→ change · type a number · tab next",
@@ -1000,7 +1004,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
 pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm) {
     let t = theme();
     let bots = app.group_candidates(g);
-    // The bot under the cursor, when it is of another computer.
+    // The bot on row `i`, when it is of another computer.
     let elsewhere = |i: usize| bots.get(i).and_then(|b| app.elsewhere_in(g, &b.id));
     // A new group gets its About afterwards, in the editor.
     let about = g.group_id.is_some();

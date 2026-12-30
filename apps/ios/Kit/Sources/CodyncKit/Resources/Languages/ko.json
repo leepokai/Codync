@@ -1,4 +1,6 @@
 {
+  "Use the agent's MCP servers": "에이전트의 MCP 서버 사용",
+  "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.": "끄면 에이전트가 지원하는 범위에서 계정, 플러그인 및 설정의 서버를 건너뜁니다. Codync 커넥터는 계속 사용할 수 있습니다.",
   "Unavailable": "사용할 수 없음",
   "No open browsers": "열린 브라우저 없음",
   "Select a browser": "브라우저 선택",
@@ -4491,7 +4493,7 @@
   "Apply permissions now": "권한 지금 적용",
   "You have it. {name} waits until you hand it back.": "지금은 직접 조작하고 있어요. 돌려줄 때까지 {name}이(가) 기다려요.",
   "{name} is using it. Take over to click and type.": "{name}이(가) 사용 중이에요. 넘겨받으면 클릭하고 입력할 수 있어요.",
-  "You have it in another chat or thread of {name}. Take over to use it here.": "{name}의 다른 채팅이나 thread에서 직접 조작하고 있어요. 넘겨받으면 여기서 사용할 수 있어요.",
+  "{name} is controlled elsewhere. Hand back there first or wait five minutes after leaving.": "다른 곳에서 {name}을 제어 중입니다. 그곳에서 제어권을 반환하거나 떠난 뒤 5분 동안 기다리세요.",
   "A terminal can't show the page. Open it in the Codync app.": "터미널에서는 페이지를 표시할 수 없어요. Codync 앱에서 여세요.",
   "Hand back": "돌려주기",
   "Close the browser": "브라우저 닫기",
@@ -4502,7 +4504,7 @@
   "The browser is closed.": "브라우저가 닫혀 있어요.",
   "The page asks": "페이지의 질문",
   "Blank page": "빈 페이지",
-  "You have it": "직접 조작 중",
+  "Taken over": "제어 중",
   "The browser isn't open.": "브라우저가 열려 있지 않아요.",
   "Only http and https addresses can be opened": "http와 https 주소만 열 수 있어요",
   "Next field": "다음 입력란"

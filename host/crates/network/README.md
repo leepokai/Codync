@@ -160,8 +160,8 @@ aren't built in together (rustls then can't pick a provider by itself):
 codync-network = { version = "0.6", default-features = false, features = ["tls-aws-lc-rs"] }
 ```
 
-Only aws-lc-rs has the hybrid post-quantum key exchange: with `tls-aws-lc-rs` computers agree on `X25519MLKEM768`,
-with ring on classical X25519.
+Of the two, only `tls-aws-lc-rs` has the hybrid post-quantum key exchange: with it computers agree on
+`X25519MLKEM768`, with `tls-ring` on classical X25519.
 
 ## Try it
 

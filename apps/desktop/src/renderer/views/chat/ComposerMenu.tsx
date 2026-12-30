@@ -1,5 +1,6 @@
 import { Action } from '../../components/Primitives'
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { isAddress } from '@shared/groups-across'
 import type { Bot } from '@shared/models'
 import { BotAvatar } from '../../components/Avatar'
 import { CommandIcon } from './CommandIcon'
@@ -130,6 +131,6 @@ export function MentionMenu({ menu }: { menu: ComposerMenuState<Bot> }) {
     key: m.id,
     icon: <BotAvatar bot={m} size={18} animated={false} />,
     title: m.name,
-    detail: m.description || (m.id.includes('@') ? m.id : ''),
+    detail: m.description || (isAddress(m.id) ? m.id : ''),
   })} />
 }

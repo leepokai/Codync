@@ -81,7 +81,7 @@ impl Turn {
             Cause::User => TurnKind::Room,
             Cause::Choice(_) if self.question.is_none() => TurnKind::Room,
             Cause::Question | Cause::Answers | Cause::Choice(_) => TurnKind::Exchange,
-            Cause::Report(_) | Cause::Background => TurnKind::Report,
+            Cause::Report(_) | Cause::Workflow(_) | Cause::Background => TurnKind::Report,
             Cause::FollowUp(_) => TurnKind::FollowUp,
             Cause::Watchdog(_) => TurnKind::Watchdog,
         };
@@ -223,6 +223,7 @@ pub(super) fn let_go(hub: &Hub, page: &str, side: &str, why: &Cause, question: O
         | Cause::Answers
         | Cause::FollowUp(_)
         | Cause::Choice(_)
+        | Cause::Workflow(_)
         | Cause::Watchdog(_)
         | Cause::Background => {}
     }
@@ -339,6 +340,12 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
                 of.owed = asked_at_home(&read, &replies, hops);
             }
             (opening::Lead::Answers { replies, question }, hops, hold)
+        }
+        Cause::Workflow(run) => {
+            let Some(prompt) = crate::workflows::results::prompt(hub, run, side)? else { return Ok(Ready::Over) };
+            of.about = Some(format!("workflow-{run}"));
+            brings.join(&Levels::of_others(Access::Ask));
+            (opening::Lead::Work { prompt, question: None }, 0, Hold::FREE)
         }
         Cause::Report(reports) => {
             *reports = work::unread(&hub.store, side, reports);

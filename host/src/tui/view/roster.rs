@@ -183,7 +183,7 @@ fn bot_row(buf: &mut Buffer, row: Rect, app: &mut App, b: &Bot, bar: Option<Styl
         app.hits.clicks.push((Rect::new(x0 + 5, y + 1, 1, 1), Click::LeadAgent));
     }
     let named = put(buf, name_x, y, gx.saturating_sub(name_x + 1), &b.name, t.bold);
-    if let Some(place) = App::place(b) {
+    if let Some(place) = b.place() {
         put(buf, named + 1, y, gx.saturating_sub(named + 2), &place, t.secondary);
     }
     let (pv, ps) = preview(b);

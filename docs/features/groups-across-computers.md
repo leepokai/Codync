@@ -62,7 +62,7 @@ Each turn starts from the newest messages, as a local member's first turn in a r
 
 ### Reading on a member's computer
 
-The member's host keeps one call open to the owner for each group (`group_follow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row, keeps the newest 200 in memory for an app that comes back, and drops them once the owner is away. `history` for that row, and a bot's `search_history` there, are calls too (`group_history`). Nothing is written to the database, and the apps keep these messages out of their own saved copy.
+The member's host keeps one call open to the owner for each group (`group_follow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row, keeps the newest 200 in memory for an app that comes back, and drops them once the owner is away. `history` for that row, and a bot's `search_history` there, are calls too (`group_history`). Nothing is written to the database, and the apps keep these messages, and the last one its row shows, out of their own saved copy.
 
 Only what a chat shows travels: a message's words, the ids and names of its files, who said it, what it quotes, its reactions and the level it is held to. Cards that wait on the user, `/side` questions, file paths and links into chats stay on the owner. So does what a bot there does or asks, which names files and commands: the row says only who works, and who waits for an approval and where. The bots go by the names the member's computer knows: its own by itself, the others by their address. Between the owner's messages that computer shows a line for each turn its own bot took, right after what it answered, which opens that bot's work. Reading the group marks it read on the owner (`group_seen`), where that is kept.
 
@@ -116,16 +116,17 @@ A file a bot shares with `send_file` in its turn goes to the group as a message 
 - **A reaction and a Stop are never kept for later**: while the owner is away they fail, which can take 30 seconds to show. The owner takes them from a computer that has a bot in the group, whatever its access rules say.
 - **A group or bot deleted while the owner is away isn't told again.** The owner learns it when that computer refuses the bot's next turn.
 - **From its own chat a bot only posts in such a group**: naming a member beside the group's address is refused. A message there is at most 100,000 bytes long.
+- **The desktop's New group chat sheet doesn't say which computers are away**; its group editor does, and so does the terminal UI's form.
 
 ## In the apps
 
 The same on the desktop, iPhone, Android and in the terminal UI:
 
 - The group editor lists the bots of the user's other computers (`groupBots`) with their computer's name, where the host offers them (`hello.groupsAcross`; an older one offers none). One that has to be allowed yet, or whose computer is away, says so on its row.
-- On a member's computer the group stands in the list as "Launch · on laptop". Its name and members are changed on the owner.
-- While the owner is away the chat shows that instead of the messages, and what waits to be sent, each with Delete.
-- An app that reaches the owner too shows the group once, as the owner has it (`ownedBy.group` is its id there).
-- A bot of another computer has the avatar it has there, which its computer tells once it takes part. Until then, in the group editor too, it has one made from its address.
+- On a member's computer the group stands in the list with "on laptop" beside its name. Its name and members are changed on the owner.
+- While the owner is away the chat shows that instead of the messages, and what waits to be sent, each with Remove and the user's own with Edit.
+- An app that reaches the owner too shows the group once, as the owner has it (`ownedBy.group` is its id there), unless the list leaves the owner out.
+- A bot of another computer has the avatar it has there, which its computer tells once it is asked. Until then, in the form too, it has one picked by its address.
 
 ## Analytics
 

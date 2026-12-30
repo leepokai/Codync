@@ -65,10 +65,12 @@ fn fingerprint(cfg: &BotConfig) -> Result<String> {
         cfg.project_settings,
         cfg.fast_mode
     ]);
+    // Keep existing approvals byte-for-byte for starters that still use the agent's servers.
+    let value = if cfg.harness_mcp { value } else { json!([value, {"harnessMcp": false}]) };
     Ok(crate::chat::files::digest_hex(&Sha256::digest(serde_json::to_vec(&value)?)))
 }
 
-fn file(store: &Store, id: &str) -> Result<String> {
+pub(super) fn file(store: &Store, id: &str) -> Result<String> {
     store.with_immediate(|tx| {
         let location = super::definitions::location::describe(tx, id)?;
         Ok(location["file"].as_str().context("missing workflow file")?.to_owned())
@@ -282,6 +284,10 @@ mod tests {
         cfg.browser = !cfg.browser;
         assert_ne!(fingerprint(&cfg).unwrap(), approved);
         cfg.browser = !cfg.browser;
+        cfg.harness_mcp = false;
+        assert_ne!(fingerprint(&cfg).unwrap(), approved);
+        cfg.harness_mcp = true;
+        assert_eq!(fingerprint(&cfg).unwrap(), approved);
         cfg.shared_folders.insert("extra".into(), vec!["/tmp".into()]);
         assert_ne!(fingerprint(&cfg).unwrap(), approved);
     }

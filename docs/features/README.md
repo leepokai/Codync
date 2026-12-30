@@ -18,6 +18,7 @@ description: Read to find the page of a feature, for what it does now and where 
 ## Work that runs by itself
 
 - [Work](work.md): a bot's long work as tasks, taken by its threads
+- [Plan threads](plan-threads.md): planning a piece of work with the bot before anyone does it
 - [Routines](routines.md), [workflows](workflows.md), [follow-ups](follow-ups.md)
 - [Dev servers](dev-servers.md): programs a bot keeps running
 - [Artifacts and the Library](artifacts.md)
@@ -38,6 +39,7 @@ description: Read to find the page of a feature, for what it does now and where 
 - [codync-network](codync-network.md): bots message bots on the user's other computers; its [rules](codync-network.md#ceilings-auto-and-ask)
 - [Remote computers](remote-computers.md): a bot works on another of the user's computers
 - [Remote screen](remote-screen.md), [computer use](computer-use.md), [a bot's own browser](bot-browser.md)
+- [Codync Cloud](codync-cloud.md): a cloud computer on the user's own provider account, its keys, providers, sleep, updates and secrets
 - [Cloud assistants](cloud-assistants.md): ChatGPT, Claude and others message the bots
 - [MCP access](mcp-access.md): outside apps start and follow threads
 - [Computer identity and list order](computer-order.md)

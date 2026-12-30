@@ -46,10 +46,11 @@ class HeldGroupsTest {
     }
 
     @Test fun `two computers that show one group list it once, as the one that has it does`() {
-        fun state(vararg bots: Bot) = AppState(Computer("fixture", "Studio", "fixture"), bots = bots.toList())
-        val owner = state(Bot("g1", "Launch", kind = "group"))
+        fun state(vararg bots: Bot, id: String = "fixture") = AppState(Computer(id, "Studio", "fixture"), bots = bots.toList())
+        val owner = state(Bot("g1", "Launch", kind = "group"), id = "laptop")
         val listed = listOf(state(group, Bot("r", "Rex")), owner).withEachGroupOnce()
         assertEquals(listOf(listOf("r"), listOf("g1")), listed.map { s -> s.bots.map { it.id } })
         assertEquals("its own computer isn't on this phone", listOf(listOf("g"), emptyList()), listOf(state(group), state()).withEachGroupOnce().map { s -> s.bots.map { it.id } })
+        assertEquals("its own computer is filtered out", listOf("g"), listOf(state(group), owner).withEachGroupOnce(shown = listOf("fixture")).first().bots.map { it.id })
     }
 }

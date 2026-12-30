@@ -21,6 +21,10 @@ public enum SendProgress: Sendable {
 @MainActor
 @Observable
 public final class BotStore {
+    var interruptedBrowsers: [String: String] = [:]
+    var browserGrants: [String: BrowserGrant] = [:]
+    var browserTaking: Set<String> = []
+    var browserLeaving: Set<String> = []
     public internal(set) var icons: [String: CustomIcon] = [:]
     var iconsRevision: Int64 = -1
     var iconsEpoch: UInt64 = 0

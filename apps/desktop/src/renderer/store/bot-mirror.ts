@@ -15,7 +15,7 @@ import {
   normalizeBot,
   shownEntries,
 } from '@shared/models'
-import type { RemoteBot } from '@shared/groups-across'
+import { isAddress, type RemoteBot } from '@shared/groups-across'
 import type { NetworkView, RecoveryCode } from '@shared/network'
 import { changedToNotice, type AgentSetup } from '@shared/agent-setups'
 import { HostError, type HostClient, type HostRoute, type HostTransport } from '../client/host-client'
@@ -478,17 +478,21 @@ export class BotMirror extends Observable {
     return !this.refetched && canLoadHistory(this.allEntries(botId), this.historyComplete.has(botId))
   }
 
+  /** The bots of this computer that `ids` name. */
+  botsHere(ids: string[]): Bot[] {
+    return ids.map((id) => this.bots.get(id)).filter((b): b is Bot => !!b)
+  }
+
   /** The bots that take part in `group`, those of other computers last. */
   members(group: Bot): Bot[] {
-    const here = group.members.map((id) => this.bots.get(id)).filter((b): b is Bot => !!b)
-    return [...here, ...group.remoteMembers.filter((m) => m.state === 'allowed').map(asBot)]
+    return [...this.botsHere(group.members), ...group.remoteMembers.filter((m) => m.state === 'allowed').map(asBot)]
   }
 
   /** The bot `id` names: one here, or one of another computer in a group. */
   side(id: string | null | undefined): Bot | undefined {
     if (!id) return undefined
     const here = this.bots.get(id)
-    if (here || !id.includes('@')) return here
+    if (here || !isAddress(id)) return here
     for (const bot of this.bots.values()) {
       const member = bot.remoteMembers.find((m) => m.id === id)
       if (member) return asBot(member)
@@ -501,7 +505,7 @@ export class BotMirror extends Observable {
     if (!id) return fallback || trNow('A deleted bot')
     // A conversation's other side may be on another computer: the conversation carries its name.
     // One of another computer that left the group goes by its address.
-    return this.side(id)?.name || fallback || this.conversations.find((c) => c.conversation!.peer?.id === id)?.conversation!.peer!.name || (id.includes('@') ? id : trNow('A deleted bot'))
+    return this.side(id)?.name || fallback || this.conversations.find((c) => c.conversation!.peer?.id === id)?.conversation!.peer!.name || (isAddress(id) ? id : trNow('A deleted bot'))
   }
 
   get connectionLabel() {
@@ -713,11 +717,7 @@ export class BotMirror extends Observable {
     const kept: Entry[] = []
     for (const [id, list] of this.entries) {
       // Another computer's group stays there: only what this device has yet to send is its own.
-      if (this.bots.get(id)?.ownedBy) {
-        kept.push(...list.filter((e) => e.id.startsWith('local-') && e.data.status === 'failed'))
-        continue
-      }
-      kept.push(...list.filter((e) => !e.id.startsWith('local-')).slice(-200))
+      if (!this.bots.get(id)?.ownedBy) kept.push(...list.filter((e) => !e.id.startsWith('local-')).slice(-200))
       kept.push(...list.filter((e) => e.id.startsWith('local-') && e.data.status === 'failed'))
     }
     // In the host's shape, since loading reads the cache as the host's bots.

@@ -129,7 +129,7 @@ struct BotListView: View {
 
     /// The bots a drag in `scope` moves among: one computer's, or the merged list's.
     private func scopeItems(_ scope: ComputerID) -> [RosterItem] {
-        scope == MergedRoster.scope ? mergedItems : accounts.roster.filter { $0.ref.computerId == scope }
+        scope == MergedRoster.scope ? mergedItems : accounts.roster(of: shownIDs).filter { $0.ref.computerId == scope }
     }
 
     /// Sends each computer its own bots' order and, merged, saves the interleaving here; `animated` unless the
@@ -179,7 +179,7 @@ struct BotListView: View {
                     .compactMap { item in accounts.store(for: item.ref.computerId).map { RosterLine.bot(item, $0) } }
             }
             return shownStores.flatMap { store in
-                accounts.onScreen(store.computer.id, order: sectionOrder, matching: query).map { RosterLine.bot($0, store) }
+                accounts.onScreen(store.computer.id, of: shownIDs, order: sectionOrder, matching: query).map { RosterLine.bot($0, store) }
             }
         }
         if merged {
@@ -195,7 +195,7 @@ struct BotListView: View {
     /// The Hidden section of `stores`' bots at the bottom of `scope` (a computer, or the merged list): its heading and,
     /// unfolded, its dimmed rows; nothing while no bot is hidden.
     private func hiddenLines(_ scope: ComputerID, _ stores: [BotStore]) -> [RosterLine] {
-        let items = HiddenRoster.items(stores, accountId: accounts.accountId)
+        let items = HiddenRoster.items(stores, listed: shownStores, accountId: accounts.accountId)
         guard !items.isEmpty else { return [] }
         let open = HiddenRoster.isOpen(scope, stored: openHidden)
         let heading = RosterLine.hidden(RosterSection(name: L10n.tr("Hidden"), count: items.count, dot: nil, folded: !open), scope)
@@ -239,7 +239,7 @@ struct BotListView: View {
     }
 
     var body: some View {
-        let roster = accounts.roster.filter { shownIDs.contains($0.ref.computerId) }
+        let roster = accounts.roster(of: shownIDs)
         let lines = self.lines
         let movingComputer = lines.contains { $0.id == lifted && $0.computerId != nil }
         let movingSection = lines.first { $0.id == lifted }?.sectionComputer

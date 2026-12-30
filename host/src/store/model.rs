@@ -350,6 +350,9 @@ pub struct BotConfig {
     /// without a bot keeps it, as the agent has it on its own.
     #[serde(default, deserialize_with = "null_as_false")]
     pub agent_messaging: bool,
+    /// Keep MCP servers the agent loads itself. Off uses its per-launch switches where available.
+    #[serde(default = "yes")]
+    pub harness_mcp: bool,
     /// Other computers in the user's network list this bot and may message it (`network::publish`).
     #[serde(default = "yes")]
     pub offered_to_network: bool,
@@ -708,6 +711,15 @@ pub struct Lane {
 }
 
 impl Lane {
+    pub(crate) fn workflow_log(&self) -> bool {
+        self.chat.starts_with("thread-workflow-log-")
+    }
+
+    /// A workflow keeps its messages separate. Actions still belong in the bot's chat.
+    pub(crate) fn for_user(&self, bot: &str) -> Self {
+        if self.workflow_log() { Self::main(bot) } else { self.clone() }
+    }
+
     pub fn main(chat: &str) -> Self {
         Self { chat: chat.to_owned() }
     }

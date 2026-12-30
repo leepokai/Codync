@@ -74,6 +74,21 @@ test('a failed refresh clears loading, reports the failure and can be retried', 
   assert.equal(app.lastError, null)
 })
 
+test("a group both computers show is listed once, as its owner has it, and still there with the owner filtered out", () => {
+  const app = new AppModel(false)
+  const attach = (id: string, bots: { id: string; ownedBy?: { group: string } }[]) => {
+    const computer = { id, name: id, signKey: '', urls: [] }
+    app.computers.push(computer)
+    app.stores.set(id, { computer, roster: bots, bots: new Map(bots.map((bot) => [bot.id, bot])) } as unknown as BotStore)
+    return computer
+  }
+  const desk = attach('desk', [{ id: 'row', ownedBy: { group: 'g' } }, { id: 'r' }])
+  attach('laptop', [{ id: 'g' }])
+  const ids = (items: { bot: { id: string } }[]) => items.map((item) => item.bot.id)
+  assert.deepEqual(ids(app.roster), ['r', 'g'])
+  assert.deepEqual(ids(app.botsOf([desk], (store) => store.roster)), ['row', 'r'])
+})
+
 function sync(transport: HostTransport) {
   return new BotSync({ id: 'test', name: 'Test', signKey: '', urls: [] }, false, () => transport)
 }

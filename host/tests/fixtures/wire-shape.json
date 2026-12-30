@@ -51,6 +51,7 @@
     "event:bot.bot.gitInstalled": "bool",
     "event:bot.bot.gitRepo": "bool",
     "event:bot.bot.groupChats": "array",
+    "event:bot.bot.harnessMcp": "bool",
     "event:bot.bot.harnessMemory": "bool",
     "event:bot.bot.harnessMemoryShared": "bool",
     "event:bot.bot.hidden": "bool",

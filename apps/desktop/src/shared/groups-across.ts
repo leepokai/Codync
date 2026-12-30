@@ -71,8 +71,21 @@ export function byComputer<T extends RemoteBot>(bots: T[]): { computer: string; 
   return [...all].map(([computer, list]) => ({ computer, bots: list }))
 }
 
+/** Whether `id` is the address of a bot on another computer (`name@computer`); a bot here has a plain id. */
+export const isAddress = (id: string) => id.includes('@')
+
+/** Who is in a group: this computer's bots, then those of others by their address. */
+export const everyone = (group: { members: string[]; remoteMembers: { id: string }[] }): string[] =>
+  [...group.members, ...group.remoteMembers.map((m) => m.id)]
+
 /** A message that has yet to reach the computer that has its group, or that one refused (`error`). */
 export const isUndelivered = (e: Entry) => !!e.data.waitsFor && !e.data.removed && (e.data.status === 'queued' || e.data.status === 'failed')
+
+/** What an undelivered message waits for, or why it didn't go; null for any other. */
+export function delivery(e: Entry, tr: (text: string) => string): string | null {
+  if (!isUndelivered(e)) return null
+  return e.data.error ? tr(e.data.error) : fill(tr('Waits for {computer}'), { computer: e.data.waitsFor! })
+}
 
 /** What the member's row says of it. */
 export function memberLine({ state, computer }: RemoteMember, tr: (text: string) => string): string {

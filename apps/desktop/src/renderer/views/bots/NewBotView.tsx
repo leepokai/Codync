@@ -60,7 +60,7 @@ export function NewGroupView({ computer }: { computer: ComputerChoice | null }) 
   const bots = store.roster.filter((b) => !isGroup(b))
   const offered = useGroupBots(store)
   const elsewhere = offered.filter((b) => members.includes(b.id))
-  const picked = [...members.map((id) => store.bots.get(id)).filter((b): b is Bot => !!b), ...elsewhere.map(asBot)]
+  const picked = [...store.botsHere(members), ...elsewhere.map(asBot)]
   // "Alice, Bob" when no name is typed.
   const defaultName = picked.map((b) => b.name).join(', ')
 

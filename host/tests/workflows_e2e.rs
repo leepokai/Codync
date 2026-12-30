@@ -865,7 +865,7 @@ async fn changing_or_deleting_the_starter_ends_an_active_private_step() {
         return;
     }
     let host = common::host::Host::start().await;
-    for remove in [false, true] {
+    for change in ["computer", "delete", "harnessMcp"] {
         let bot=host.call("createBot",json!({"name":"Starter","backend":"custom","command":common::fixture_command("relay_agent.py","held"),"connectors":[],"notify":false})).await;
         let starter = bot["bot"]["id"].as_str().unwrap();
         std::fs::create_dir_all(host.workspace(starter)).unwrap();
@@ -876,19 +876,310 @@ return await agent("Wait here", {required:true})"#;
         let id = &made["workflow"]["id"];
         host.call("setWorkflowStarter", json!({"id":id,"starter":starter,"baseRevision":made["workflow"]["revision"]}))
             .await;
-        let run = host.call("startWorkflowRun", json!({"id":id,"requestId":format!("held-{remove}")})).await;
+        let run = host.call("startWorkflowRun", json!({"id":id,"requestId":format!("held-{change}")})).await;
         let deadline = Instant::now() + Duration::from_secs(10);
         while !host.log(starter, "held.jsonl").iter().any(|e| e["method"] == "session/prompt") {
             assert!(Instant::now() < deadline, "step never reached the worker");
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        if remove {
+        if change == "delete" {
             host.call("deleteBot", json!({"botId":starter})).await;
         } else {
-            host.call("updateBot", json!({"id":starter,"computer":!bot["bot"]["computer"].as_bool().unwrap_or(false)}))
-                .await;
+            let before = bot["bot"][change].as_bool().expect("starter setting");
+            host.call("updateBot", json!({"id":starter, change: !before})).await;
         }
         let done = wait_status(&host, run["run"]["id"].as_str().unwrap(), "failed").await;
         assert!(done["run"]["steps"][0]["error"].as_str().unwrap().contains("starter"), "{done}");
+        if change == "harnessMcp" {
+            let failure = host.refused("startWorkflowRun", json!({"id":id,"requestId":"changed"})).await;
+            assert!(failure.contains("starter"), "{failure}");
+        }
     }
+}
+
+#[tokio::test]
+async fn named_steps_keep_their_replies_with_the_run_and_out_of_home() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    let bot = host
+        .call(
+            "createBot",
+            json!({
+                "name":"Reader", "backend":"custom",
+                "command":common::fixture_command("relay_agent.py","separate"), "connectors":[], "notify":false
+            }),
+        )
+        .await;
+    let owner = bot["bot"]["id"].as_str().unwrap();
+    let script = r#"export const meta = {name:"Independent"}
+return await agent("Check the file", {bot:"BOT",required:true});"#
+        .replace("BOT", owner);
+    let made = host.call("createWorkflow", json!({"title":"Independent","script":script})).await;
+    let id = &made["workflow"]["id"];
+    let started = host.call("startWorkflowRun", json!({"id":id,"requestId":"private"})).await;
+    let done = wait_done(&host, started["run"]["id"].as_str().unwrap()).await;
+    let agent = done["run"]["steps"].as_array().unwrap().iter().find(|s| s["kind"] == "agent").unwrap();
+    assert_eq!(agent["output"], "separate answered", "{done}");
+    let step = &agent["id"];
+    host.restart(|_| {}).await;
+    let history = host.call("workflowStepEntries", json!({"stepId":step})).await;
+    assert!(history["entries"].to_string().contains("separate answered"), "{history}");
+    let seq = history["entries"][0]["seq"].as_i64().unwrap();
+    let older = host.call("workflowStepEntries", json!({"stepId":step,"before":seq})).await;
+    assert_eq!(older["entries"], json!([]));
+    let db =
+        rusqlite::Connection::open_with_flags(host.home.join("codync.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
+    let leaked:i64=db.query_row("SELECT count(*) FROM entries WHERE bot_id=?1 AND (data LIKE '%separate answered%' OR data LIKE '%Check the file%')",[owner],|r|r.get(0)).unwrap();
+    assert_eq!(leaked, 0);
+    assert!(
+        common::steer::entries(&host, owner)
+            .await
+            .iter()
+            .any(|e| e["data"]["stepId"] == *step && e["data"]["notice"] == "workflow")
+    );
+    host.call("deleteWorkflow", json!({"id":id})).await;
+    host.refused("workflowStepEntries", json!({"stepId":step})).await;
+    // Simulate a final message racing the asynchronous stop, in this test host only.
+    let writer = rusqlite::Connection::open(host.home.join("codync.db")).unwrap();
+    let lane = format!("thread-workflow-log-{}", step.as_str().unwrap());
+    assert_eq!(writer.execute("INSERT INTO entries(id,bot_id,rev,kind,turn,data,created_at,updated_at) VALUES('late',?1,42,'notice',1,'{}',1,1)",[lane]).unwrap(),0);
+    let remaining: i64 = db
+        .query_row("SELECT count(*) FROM entries WHERE bot_id GLOB 'thread-workflow-log-*'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(remaining, 0);
+}
+
+#[tokio::test]
+async fn a_workflow_permission_reaches_the_actor_from_the_visible_chat() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    for named in [true, false] {
+        let bot = host
+            .call(
+                "createBot",
+                json!({"name":"Reviewer","backend":"custom",
+            "command":common::fixture_command("turbo_agent.py","acp"),"connectors":[],"notify":false}),
+            )
+            .await;
+        let id = bot["bot"]["id"].as_str().unwrap();
+        let options = if named { json!({"bot":id}) } else { json!({}) };
+        let script = format!(
+            r#"export const meta = {{name:"Review"}}
+return await agent("Check", {options});"#
+        );
+        let made = host.call("createWorkflow", json!({"title":"Review","script":script})).await;
+        let wf = &made["workflow"]["id"];
+        if !named {
+            host.call("setWorkflowStarter", json!({"id":wf,"starter":id,"baseRevision":made["workflow"]["revision"]}))
+                .await;
+        }
+        let run = host.call("startWorkflowRun", json!({"id":wf,"requestId":id})).await;
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let card = loop {
+            let entries = common::steer::entries(&host, id).await;
+            if let Some(card) = entries.iter().find(|e| e["data"]["workflowStepId"].is_string()) {
+                break card.clone();
+            }
+            assert!(Instant::now() < deadline, "no approval for {named}: {entries:?}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
+        host.call("respondPermission", json!({"entryId":card["id"],"optionId":"allow"})).await;
+        let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+        assert!(
+            done["run"]["steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["id"] == card["data"]["workflowStepId"] && s["output"] == "turbo: False, asked: allow"),
+            "{done}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_completed_workflow_returns_after_restart_through_the_starting_chats_fork_once() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    let bot = host
+        .call(
+            "createBot",
+            json!({"name":"Origin","backend":"custom",
+        "command":common::fixture_command("relay_agent.py","reader"),"connectors":[],"notify":false}),
+        )
+        .await;
+    let home = bot["bot"]["id"].as_str().unwrap();
+    let script = r#"export const meta = {name:"Report"}
+return args.answer;"#;
+    let made = host.call("createWorkflow", json!({"title":"Report","script":script})).await;
+    let id = &made["workflow"]["id"];
+    let started = host
+        .call(
+            "startWorkflowRun",
+            json!({"id":id,"requestId":"done","home":home,"args":{"answer":"final-only","private":"never-share"}}),
+        )
+        .await;
+    let run = started["run"]["id"].as_str().unwrap();
+    let done = wait_done(&host, run).await;
+    assert_eq!(done["run"]["output"], "final-only");
+    host.restart(|dir| {
+        // A client cannot choose a destination. Recreate the instant after
+        // a chat-launched run settled but before the next delivery sweep.
+        let db = rusqlite::Connection::open(dir.join("codync.db")).unwrap();
+        db.execute("INSERT INTO workflow_returns(run_id,home,title) VALUES(?1,?2,'Report')", [run, home]).unwrap();
+    })
+    .await;
+    common::eventually("the side session reads only the result", Duration::from_secs(20), async || {
+        host.log(home, "reader.jsonl").iter().any(|line| {
+            let prompt = line.to_string();
+            prompt.contains("final-only") && !prompt.contains("never-share")
+        })
+    })
+    .await;
+    let record = format!("workflow-{run}");
+    let count = |host: &common::host::Host| {
+        let db = rusqlite::Connection::open_with_flags(
+            host.home.join("codync.db"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        db.query_row("SELECT count(*) FROM records WHERE home=?1 AND id=?2", [home, record.as_str()], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap()
+    };
+    common::eventually("one record reaches home", Duration::from_secs(20), async || count(&host) == 1).await;
+    host.restart(|_| {}).await;
+    assert_eq!(count(&host), 1);
+}
+
+#[tokio::test]
+async fn a_drawable_script_returns_the_named_answer_even_when_another_agent_finishes_last() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let first = host.fixture_bot("First", "relay_agent.py", "first").await;
+    let last = host.fixture_bot("Last", "relay_agent.py", "last").await;
+    let script = format!(
+        r#"export const meta = {{name:"Choose"}}
+const answer = await agent("first", {{bot:"{first}",required:true}});
+await agent(answer, {{bot:"{last}",required:true}});
+return answer;"#
+    );
+    let made = host.call("createWorkflow", json!({"title":"Choose","script":script})).await;
+    let started = host.call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"choose"})).await;
+    let done = wait_done(&host, started["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["exec"], "graph", "{done}");
+    assert_eq!(done["run"]["output"], "first answered", "{done}");
+}
+
+#[tokio::test]
+async fn a_workflow_chat_card_and_run_view_decide_the_same_step_after_restart() {
+    let mut host = common::host::Host::start().await;
+    let home = host.bot("Origin", "echo").await;
+    let script = r#"export const meta = {name:"Publish"}
+await approval(args.input);
+return "finished";"#;
+    let made = host.call("createWorkflow", json!({"title":"Publish","script":script})).await;
+    let started = host
+        .call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"card","input":"Publish now?"}))
+        .await;
+    let run = started["run"]["id"].as_str().unwrap();
+    let waiting = wait_status(&host, run, "approval").await;
+    let step = waiting["run"]["steps"][0]["id"].as_str().unwrap();
+    host.restart(|dir| {
+        let db = rusqlite::Connection::open(dir.join("codync.db")).unwrap();
+        db.execute("INSERT INTO workflow_returns(run_id,home,title) VALUES(?1,?2,'Publish')", [run, &home]).unwrap();
+    })
+    .await;
+    common::eventually("a card in the starting chat", Duration::from_secs(15), async || {
+        common::steer::entries(&host, &home).await.iter().any(|e| e["data"]["workflowApproval"] == step)
+    })
+    .await;
+    host.restart(|_| {}).await;
+    let entries = common::steer::entries(&host, &home).await;
+    let cards: Vec<_> = entries.iter().filter(|e| e["data"]["workflowApproval"] == step).collect();
+    assert_eq!(cards.len(), 1);
+    let card = cards[0];
+    assert_eq!(card["data"]["status"], "pending");
+    assert_eq!(card["data"]["detail"], "Publish now?");
+    host.call("respondPermission", json!({"entryId":card["id"],"optionId":"allow"})).await;
+    host.call("decideWorkflowStep", json!({"stepId":step,"approved":false})).await;
+    let done = wait_done(&host, run).await;
+    assert_eq!(done["run"]["output"], "finished");
+    assert_eq!(common::steer::entry(&host, &home, card["id"].as_str().unwrap()).await["data"]["status"], "answered");
+}
+
+#[tokio::test]
+async fn an_executors_permission_returns_from_the_originating_chat() {
+    route_permission(false).await;
+}
+
+#[tokio::test]
+async fn an_executors_permission_stays_with_the_executor_after_the_origin_is_deleted() {
+    route_permission(true).await;
+}
+
+async fn route_permission(delete_origin: bool) {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    let home = host.bot("Origin", "echo").await;
+    let bot = host
+        .call(
+            "createBot",
+            json!({"name":"Runner","backend":"custom",
+        "command":common::fixture_command("turbo_agent.py","acp"),"connectors":[],"notify":false}),
+        )
+        .await;
+    let actor = bot["bot"]["id"].as_str().expect("executor id");
+    let script = r#"export const meta = {name:"Check"}
+await approval(args.input);
+const answer = await agent("Check", { bot:"BOT" });
+return answer;"#
+        .replace("BOT", actor);
+    let made = host.call("createWorkflow", json!({"title":"Check","script":script})).await;
+    let started = host
+        .call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"route","input":"Continue?"}))
+        .await;
+    let run = started["run"]["id"].as_str().expect("run id");
+    let waiting = wait_status(&host, run, "approval").await;
+    host.restart(|dir| {
+        let db = rusqlite::Connection::open(dir.join("codync.db")).expect("sandbox database");
+        db.execute("INSERT INTO workflow_returns(run_id,home,title) VALUES(?1,?2,'Check')", [run, &home])
+            .expect("record the origin");
+    })
+    .await;
+    let destination = if delete_origin {
+        host.call("deleteBot", json!({"botId":home})).await;
+        actor
+    } else {
+        &home
+    };
+    host.call("decideWorkflowStep", json!({"stepId":waiting["run"]["steps"][0]["id"],"approved":true})).await;
+    let mut card = None;
+    common::eventually("the permission reaches the live chat", Duration::from_secs(15), async || {
+        card = common::steer::entries(&host, destination)
+            .await
+            .into_iter()
+            .find(|e| e["kind"] == "permission" && e["data"]["workflowStepId"].is_string());
+        card.is_some()
+    })
+    .await;
+    let card = card.expect("pending permission in the live chat");
+    if !delete_origin {
+        assert_eq!(card["data"]["workflowActor"], actor);
+        assert!(!common::steer::entries(&host, actor).await.iter().any(|e| e["kind"] == "permission"));
+    }
+    host.call("respondPermission", json!({"entryId":card["id"],"optionId":"allow"})).await;
+    let done = wait_done(&host, run).await;
+    assert_eq!(done["run"]["output"], "turbo: False, asked: allow");
 }

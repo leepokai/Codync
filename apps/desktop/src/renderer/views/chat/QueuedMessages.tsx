@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { hidingCalls } from '@shared/calls'
-import { fill } from '@shared/fill'
-import { isUndelivered } from '@shared/groups-across'
+import { delivery } from '@shared/groups-across'
 import { canRecall } from '@shared/recall'
 import { isWorking, quoteOf, type Entry, type ReplyQuote } from '@shared/models'
 import { IconButton } from '../../components/Controls'
@@ -80,21 +79,20 @@ function QueuedRow({ entry, leaving, actions, edit }: { entry: Entry; leaving: b
   // Also while Send now waits on the agent (`steering`).
   const answering = store.answering.has(entry.id) || !!entry.data.steering
   // For a group on another computer: it goes once that one answers, a bot's of this computer too, which isn't the user's to edit.
-  const elsewhere = isUndelivered(entry)
+  const waiting = delivery(entry, tr)
   const author = entry.kind === 'agent' ? `${store.authorName(entry.data.author)}: ` : ''
-  const detail = !elsewhere ? null : entry.data.error ? tr(entry.data.error) : fill(tr('Waits for {computer}'), { computer: entry.data.waitsFor! })
   return (
     <div className="queued-row" role="listitem">
       <ComposerReveal open={!leaving}>
         <HStack gap={2} className="queued-row-body">
           <VStack grow>
             <Text size="callout" tone="secondary" truncate>{author + messagePreview(quoteOf(entry).text)}</Text>
-            {detail ? <Text size="caption" tone={entry.data.error ? 'danger' : 'tertiary'} truncate title={detail}>{detail}</Text> : null}
+            {waiting ? <Text size="caption" tone={entry.data.error ? 'danger' : 'tertiary'} truncate title={waiting}>{waiting}</Text> : null}
           </VStack>
           {actions ? (
             <>
               {edit && entry.kind === 'user' ? <IconButton title="Edit" icon="pencil" size={26} disabled={answering} onClick={edit} /> : null}
-              {elsewhere ? null : <IconButton title="Send now" icon="arrow.turn.down.right" size={26} disabled={answering} onClick={() => store.steer(entry)} />}
+              {waiting ? null : <IconButton title="Send now" icon="arrow.turn.down.right" size={26} disabled={answering} onClick={() => store.steer(entry)} />}
               <IconButton title="Remove" icon="trash" size={26} disabled={answering} onClick={() => store.unqueue(entry)} />
             </>
           ) : null}

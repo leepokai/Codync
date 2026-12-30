@@ -9,18 +9,14 @@ import { mountOverlay } from './overlay'
 class FakeStore extends Observable {
   hostName = 'Mac mini'
   connection = { kind: 'online' }
-  client: { call: () => Promise<AgentInstall> }
-
-  constructor(info: AgentInstall) {
-    super()
-    this.client = { call: () => Promise.resolve(info) }
-  }
+  client = { call: () => Promise.resolve(this.info) }
+  constructor(readonly info: AgentInstall) { super() }
 }
 
-export function mount(backendId: string, info: AgentInstall) {
+export function mount(info: AgentInstall) {
   return mountOverlay('e2e-agent-source', (
     <StoreContext.Provider value={new FakeStore(info) as unknown as BotStore}>
-      <AgentSource backendId={backendId} installed />
+      <AgentSource backendId="opencode" installed />
     </StoreContext.Provider>
   ))
 }

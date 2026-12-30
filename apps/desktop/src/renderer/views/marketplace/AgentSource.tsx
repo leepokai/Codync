@@ -10,7 +10,7 @@ export interface AgentInstall {
   build: { id: string; version: string | null; launch: 'download' | 'npx' | 'uvx' | null; downloaded: boolean | null } | null
   /** What Codync starts: the CLI's own ACP mode, the registry build, or nothing yet. */
   runs: 'cli' | 'build' | null
-  /** The build runs in place of a CLI too old for Codync, where others run that CLI. Absent on a host before 2.67.1. */
+  /** The build runs in place of a CLI too old for Codync (other builds use the CLI). Absent on a host before 2.67.1. */
   replacesCli?: boolean
 }
 

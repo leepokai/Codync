@@ -9,7 +9,7 @@ test('an agent whose installed CLI is too old says that another build runs in it
   try {
     await page.evaluate(async (module) => {
       const { mount } = await import(module) as typeof import('./agent-source-fixture.tsx')
-      ;(window as unknown as { unmountSource: () => void }).unmountSource = mount('opencode', {
+      ;(window as unknown as { unmountSource: () => void }).unmountSource = mount({
         cli: { path: '/opt/homebrew/bin/opencode', version: '1.19.6', addedBy: 'computer' },
         build: { id: 'opencode', version: '2.7.0', launch: 'download', downloaded: true },
         runs: 'build',

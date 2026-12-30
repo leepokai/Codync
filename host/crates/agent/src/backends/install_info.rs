@@ -3,13 +3,13 @@
 //! (its version, and whether it is downloaded yet). Read on demand for one agent: the CLI's `--version` is never run for
 //! the whole list.
 
-use super::{harness_of, installed_cli, run_cli};
+use super::{agent_id, harness_of, installed_cli, run_cli};
 use crate::{acp, registry};
 use serde_json::{Value, json};
 
 /// `{ cli, build, runs, replacesCli }` for `backend`. `cli`: `{ path, version, addedBy }` or null; `build`: `{ id,
 /// version, launch, downloaded }` or null; `runs`: `"cli"` (its own ACP mode), `"build"` or null (not set up yet);
-/// `replacesCli`: the build runs in place of an installed CLI that is too old, where another build runs that CLI.
+/// `replacesCli`: the build runs in place of an installed CLI that is too old (other builds use the CLI).
 pub async fn install_info(backend: &str) -> Value {
     let h = harness_of(backend);
     let path = h.and_then(installed_cli);
@@ -24,11 +24,9 @@ pub async fn install_info(backend: &str) -> Value {
     // As the launch does: an `agy` too old for `agy acp` runs on the registry build, and so does an OpenCode older than
     // 2 while there is one.
     let own_acp = has_acp
-        && match h.map(|h| h.id) {
-            Some("antigravity") => {
-                tokio::task::spawn_blocking(|| super::antigravity::cli().is_ok()).await.unwrap_or(false)
-            }
-            Some("opencode") => build.is_none() || !version.as_deref().is_some_and(acp::outdated_opencode),
+        && match agent_id(backend) {
+            "antigravity" => tokio::task::spawn_blocking(|| super::antigravity::cli().is_ok()).await.unwrap_or(false),
+            "opencode" => build.is_none() || !version.as_deref().is_some_and(acp::outdated_opencode),
             _ => true,
         };
     let cli = path.map(|p| {

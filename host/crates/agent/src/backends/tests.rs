@@ -292,13 +292,6 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
     registry::set_cache(None);
 }
 
-/// What runs as `backend`, by its page: `cli` or `build`, whether that is in place of the CLI, and the build's version.
-#[cfg(unix)]
-async fn runs(backend: &str) -> (Value, Value, Value) {
-    let info = install_info(backend).await;
-    (info["runs"].clone(), info["replacesCli"].clone(), info["build"]["version"].clone())
-}
-
 /// #1690: with an OpenCode older than 2 installed, whose place the registry's build takes, the page named the CLI.
 #[cfg(unix)]
 #[tokio::test]
@@ -312,12 +305,13 @@ async fn the_page_of_an_outdated_opencode_names_the_build_that_runs_in_its_place
     for (installed, builds) in [("1.19.6", vec![build.clone()]), ("1.19.6", vec![]), ("opencode v2.7.0", vec![build])] {
         write_versioned_cli(&dir.0, "opencode", installed);
         registry::set_cache(Some(json!({"agents": builds})));
-        shown.push(runs("opencode").await);
+        let info = install_info("opencode").await;
+        shown.push(json!([info["runs"], info["replacesCli"], info["build"]["version"]]));
     }
     registry::set_cache(None);
-    let cli = (json!("cli"), json!(false), Value::Null);
+    let cli = json!(["cli", false, null]);
     // Without a build to take its place the old one runs, as at a launch.
-    assert_eq!(shown, [(json!("build"), json!(true), json!("2.7.0")), cli.clone(), cli]);
+    assert_eq!(shown, [json!(["build", true, "2.7.0"]), cli.clone(), cli]);
 }
 
 #[test]

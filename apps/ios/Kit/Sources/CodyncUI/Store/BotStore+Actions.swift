@@ -682,8 +682,9 @@ extension BotStore {
     }
 
     /// Creates a group chat (or opens the one these bots already share) and selects it.
-    public func createGroup(name: String, description: String = "", members: [String]) async throws -> Bot {
-        let group = putHostBot(try await ready().createGroup(GroupDraft(name: name, description: description, members: members)))
+    public func createGroup(name: String, description: String = "", members: [String], remote: [RemoteBot] = []) async throws -> Bot {
+        let draft = GroupDraft(name: name, description: description, members: members, remote: remote.isEmpty ? nil : remote)
+        let group = putHostBot(try await ready().createGroup(draft))
         selection = group.id
         return group
     }

@@ -116,7 +116,7 @@ CODYNC_HOME=$TMP CODYNC_VAULT=folder CODYNC_CLOUD_URL=http://127.0.0.1:$PORT COD
 ```
 
 - iPhone: launch with `SIMCTL_CHILD_CODYNC_CLOUD_URL=http://127.0.0.1:$PORT` (also while running `npm run phone-account`).
-- Android (Linux, Windows; [not on a Mac](test-stack/android-in-the-cloud.md#flows-ci-cant-run)): build with `-PcodyncCloudUrl=http://127.0.0.1:$PORT` plus the dev `codyncClerkPublishableKey` and `codyncPushRelayUrl` (the three go together), and `adb reverse tcp:$PORT tcp:$PORT`.
+- Android ([with a reason](test-stack/in-the-cloud.md#android-on-this-computer-after-all): no runner reaches this cloud): build with `-PcodyncCloudUrl=http://127.0.0.1:$PORT` plus the dev `codyncClerkPublishableKey` and `codyncPushRelayUrl` (the three go together), and `adb reverse tcp:$PORT tcp:$PORT`.
 
 ## Troubleshooting
 

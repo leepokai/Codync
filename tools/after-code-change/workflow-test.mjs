@@ -126,20 +126,24 @@ x = await run({ ...outside, ship: true }, docsOnly)
 check(x.ran('read-docs') && x.result.pr?.merged === true, `outside docs without a score are read before they merge: ${x.result.next}`)
 
 // CI draws the iPhone's screens only for a release: the walk of our own change does on a Mac, never of outside code.
-x = await run({ change: 'ours', ship: false }, answers({ phone: 'ios' }))
+x = await run({ change: 'ours', ship: false }, answers({ app: 'macos' }))
 check(x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'the walk on a Mac draws the iPhone\'s screens')
-x = await run({ change: 'ours', ship: false }, answers({ phone: 'android' }))
+x = await run({ change: 'ours', ship: false }, answers({ app: 'linux' }))
 check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'the walk on another computer draws no iPhone screen')
-x = await run(outside, answers({ phone: 'ios' }))
+x = await run(outside, answers({ app: 'macos' }))
 check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'outside code is never built for the iPhone here')
 
-// Android's walk of our own change on a Mac runs in the cloud, before the pull request; whoever gets no push gets none.
-const android = 'node tools/android-cloud.mjs --tags chat --gradle all'
-x = await run({ change: 'ours' }, answers({ phone: 'ios', android }))
-check(x.prompts['e2e:1'].includes(`${android} --no-wait`) && x.prompts['e2e:1'].includes('step-clock.py start e2e:1 120'), 'the walk starts the cloud run and has the time to wait for it')
-for (const args of [{ change: 'ours', ship: false }, outside]) check(!(await run(args, answers({ phone: 'ios', android }))).prompts['e2e:1'].includes('android-cloud.mjs'), 'no cloud run where the walk may not push')
-x = await run({ change: 'ours' }, { ...shipping, plan: plan({ phone: 'ios', android }), 'gate-fix': { ...fixed, applied: ['lost a file'] } })
-check(x.prompts['e2e:2']?.includes('Only what the fixes touch') && !x.prompts['e2e:2'].includes(`${android} --no-wait`), 'the second walk runs only what the review fixes touched')
+// What the cloud runs of our own change starts before the walk here; whoever gets no push gets none.
+const cloud = 'node tools/cloud-tests.mjs --tags chat --gradle all'
+x = await run({ change: 'ours' }, answers({ cloud }))
+check(x.prompts['e2e:1'].includes(`${cloud} --no-wait`) && x.prompts['e2e:1'].includes('step-clock.py start e2e:1 120'), 'the walk starts the cloud run and has the time to wait for it')
+for (const args of [{ change: 'ours', ship: false }, outside]) check(!(await run(args, answers({ cloud }))).prompts['e2e:1'].includes('cloud-tests.mjs'), 'no cloud run where the walk may not push')
+x = await run({ change: 'ours' }, { ...shipping, plan: plan({ cloud }), 'gate-fix': { ...fixed, applied: ['lost a file'] } })
+check(x.prompts['e2e:2']?.includes('Only what the fixes touch') && !x.prompts['e2e:2'].includes(`${cloud} --no-wait`), 'the second walk runs only what the review fixes touched')
+
+// A computer that can't start its own app is told what it lacks, beside the specs it would run.
+x = await run({ change: 'ours' }, answers({ app: 'linux', lacks: 'no display' }))
+check(x.prompts['e2e:1'].includes('chat.spec.ts') && /can't start the desktop app yet: no display .*report the specs not_run/.test(x.prompts['e2e:1']), 'what the computer lacks is said, and the specs that wait for it')
 
 // Every step that works starts its clock, and a wait for a turn isn't charged to it (tools/step-clock.py).
 x = await run({ change: 'ours' }, shipping)

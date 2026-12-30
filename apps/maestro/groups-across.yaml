@@ -121,8 +121,12 @@ tags:
     timeout: 20000
 - takeScreenshot: groups-across-away-reopened
 
-# A new group's form says so too.
+# A new group's form says so too, as soon as the host lists laptop as away. It asks only when it opens.
 - runFlow: subflows/bot-list.yaml
+- runScript:
+    file: groups-across.js
+    env:
+      DO: "/away"
 - tapOn: "New"
 - tapOn: "New group chat"
 - extendedWaitUntil:

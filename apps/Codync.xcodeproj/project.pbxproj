@@ -2005,7 +2005,7 @@
 			repositoryURL = "https://github.com/clerk/clerk-ios";
 			requirement = {
 				kind = exactVersion;
-				version = 1.8.1;
+				version = 1.8.2;
 			};
 		};
 		979123F21565A4068586B502 /* XCRemoteSwiftPackageReference "WebRTC" */ = {

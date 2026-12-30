@@ -266,7 +266,7 @@ pub fn settle(
     output: Option<&str>,
     error: Option<&str>,
     stopped: bool,
-    usage: Option<&Value>,
+    usage: Option<super::Usage<'_>>,
 ) -> Result<Settled> {
     let status = if stopped {
         "stopped"

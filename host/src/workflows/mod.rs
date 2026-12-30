@@ -3,6 +3,7 @@
 mod agent;
 pub(crate) mod agent_type;
 mod budget;
+pub(crate) use budget::Usage;
 pub(crate) mod cards;
 mod composition;
 pub(crate) mod definitions;
@@ -44,5 +45,5 @@ pub use script_child::{ARG as SCRIPT_WORKER_ARG, worker as script_worker};
 pub use service::{Workflows, clear_bot, restore, start, start_request, start_run};
 pub use source::{SourceTarget, source_choices, source_target, with_source};
 pub use store::{exists, published_hooks};
-pub(crate) use tools::execute as execute_action;
 pub use tools::{INSTRUCTIONS, call as tool_call, tools as tool_list};
+pub(crate) use tools::{approval_notice, execute as execute_action};

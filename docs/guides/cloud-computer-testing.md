@@ -135,8 +135,10 @@ Cloud hidden:
   `-PcodyncClerkPublishableKey=<dev pk_test>` and `-PcodyncPushRelayUrl=<relay>` (the build refuses one override alone).
 - Sign in with a Clerk test address (`anything+clerk_test@example.com`, code `424242`; the instance asks for a
   password at sign-up, so the test hook sets a random one): no mail, no personal account. The iPhone app's debug
-  build signs it in at launch with `SIMCTL_CHILD_CODYNC_TEST_SIGN_IN=<address>`, creating it the first time; it
-  stays signed in on that simulator.
+  build signs up a **new** address at launch with `SIMCTL_CHILD_CODYNC_TEST_SIGN_IN=<address>`; it stays signed in on
+  that simulator. An address that already has an account fails with "That email address is taken": the development
+  instance has email-code sign-in off. Take another address, or sign in to the sandbox's test account with
+  [`npm run phone-account -- --ios`](dev-app/worktree-sandboxes.md).
 
 Set `CODYNC_STACK_PORT` to keep the URL stable across runs. Ctrl-C deletes the machines.
 

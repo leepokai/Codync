@@ -154,6 +154,7 @@ test("another computer's group shows here once its bot is let in, and what is wr
       await page.getByRole('menuitem', { name: 'New group chat' }).click()
       const form = page.locator('.create-sheet')
       const said = await form.getByRole('group', { name: LAPTOP }).getByText(`Asked once ${LAPTOP} is back`).waitFor({ timeout: 5_000 }).then(() => true, () => false)
+      if (said) await picture(page, 'new-group-away')
       await form.getByRole('button', { name: 'Cancel' }).click()
       expect(said).toBe(true)
     }).toPass({ timeout: 60_000 })

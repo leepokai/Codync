@@ -7,6 +7,13 @@ use anyhow::{Context as _, Result, ensure};
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
+pub(crate) fn active_steps(store: &Store, run: &str) -> Result<Vec<String>> {
+    store.with_immediate(|tx| {
+        let mut query = tx.prepare("SELECT step_id FROM workflow_worktrees WHERE run_id=?1 AND settled=0")?;
+        Ok(query.query_map([run], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
+    })
+}
+
 fn send(hub: &Hub, bot: &str, step: &str) -> Result<()> {
     super::worker::prepare(hub, bot, step)?;
     hub.send_cmd(bot, crate::agent::bot::Cmd::WorkflowStep { step_id: step.to_owned() })
@@ -31,7 +38,7 @@ pub(super) fn dispatch(hub: &Hub, bot: &str, step: &str) -> Result<()> {
         return Ok(());
     }
     tokio::spawn(async move {
-        let made = work::create_worktree(&root, &run, &step, &format!("workflow-{step}")).await;
+        let made = work::workflow_checkout(&root, &run, &step).await;
         let mut discard = None;
         {
             let _gate = hub.workflows.enter();
@@ -131,7 +138,7 @@ pub(super) async fn settle_one(hub: &Hub) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn list(store: &Store, run: &str) -> Result<Vec<Value>> {
+pub(super) fn list(store: &Store, run: &str, shown: &mut [Value]) -> Result<Vec<Value>> {
     store.with_immediate(|tx| {
         let mut query = tx.prepare(
             "SELECT step_id,tree FROM workflow_worktrees WHERE run_id=?1 AND tree IS NOT NULL ORDER BY rowid",
@@ -140,9 +147,15 @@ pub(super) fn list(store: &Store, run: &str) -> Result<Vec<Value>> {
         let mut trees = Vec::new();
         while let Some(row) = rows.next()? {
             let tree: Worktree = serde_json::from_str(&row.get::<_, String>(1)?)?;
-            trees.push(
-                json!({"stepId":row.get::<_,String>(0)?,"path":tree.path,"branch":tree.branch,"status":tree.left}),
-            );
+            let id: String = row.get(0)?;
+            // Only decorate the run view. A later step must still receive the original result.
+            if tree.left == Left::Kept
+                && let Some(step) = shown.iter_mut().find(|s| s["id"] == id)
+            {
+                let output = step["output"].as_str().unwrap_or_default();
+                step["output"] = json!(format!("{}\n{}\n\n{output}", tree.branch, tree.path));
+            }
+            trees.push(json!({"stepId":id,"path":tree.path,"branch":tree.branch,"status":tree.left}));
         }
         Ok(trees)
     })

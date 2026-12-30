@@ -477,6 +477,7 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     ("pauseNearLimit", c.pause_near_limit),
                     // The agent's own session messaging allowed or closed again (Limits).
                     ("agentMessaging", c.agent_messaging),
+                    ("harnessMcp", c.harness_mcp),
                     // *Compact while idle* and *Keep the cache warm*, beside Summarize long chats.
                     ("idleCompaction", c.idle_compaction),
                     ("cacheWarming", c.cache_warming),

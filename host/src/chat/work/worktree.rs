@@ -304,6 +304,52 @@ pub(super) fn hand_on(from: &mut Option<Worktree>) -> Option<Worktree> {
     from.take()
 }
 
+/// A workflow can restart between Git creating its checkout and the host recording it.
+/// Reclaim only a registered checkout of this project, under the exact run and step.
+pub(crate) async fn for_step(workspace: &str, run: &str, step: &str) -> Result<Worktree> {
+    let dir = folder(run, step)?;
+    let title = format!("workflow-{step}");
+    if !dir.try_exists()? {
+        return create(workspace, run, step, &title, None).await;
+    }
+    let project = Path::new(workspace);
+    let root = root().canonicalize()?;
+    let real = dir.canonicalize()?;
+    ensure!(real == root.join(run).join(step), "unexpected workflow checkout location");
+    let listed = crate::git::run(project, &["worktree", "list", "--porcelain", "-z"], LIMIT).await?;
+    let branch = listed
+        .split("\0\0")
+        .find_map(|record| {
+            let mut fields = record.split('\0');
+            let path = Path::new(fields.next()?.strip_prefix("worktree ")?);
+            if path.canonicalize().ok()? != real {
+                return None;
+            }
+            fields.find_map(|field| field.strip_prefix("branch refs/heads/"))
+        })
+        .context("workflow checkout not registered in this project")?;
+    let expected = format!("{BRANCH_PREFIX}{}", slug(&title));
+    ensure!(branch == expected || (2..=20).any(|n| branch == format!("{expected}-{n}")), "unexpected workflow branch");
+    ensure!(dir.join(".git").symlink_metadata()?.is_file(), "invalid workflow checkout");
+    let common = crate::git::rev_parse_path(project, &["--git-common-dir"], LIMIT).await?;
+    let actual = crate::git::rev_parse_path(&dir, &["--git-common-dir"], LIMIT).await?;
+    ensure!(common.canonicalize()? == actual.canonicalize()?, "workflow repository changed");
+    let within = crate::git::run(project, &["rev-parse", "--show-prefix"], LIMIT).await?;
+    let cwd = dir.join(within.trim_end_matches('/'));
+    ensure!(cwd.canonicalize()?.starts_with(real), "workflow folder leaves checkout");
+    // The original base is unknown. Only a merged tip may be removed at settlement.
+    let tree = Worktree {
+        branch: branch.to_owned(),
+        path: dir.to_string_lossy().into_owned(),
+        cwd: cwd.to_string_lossy().into_owned(),
+        base: String::new(),
+        left: Left::InUse,
+        source: Some(workspace.into()),
+    };
+    ensure!(usable(&tree), "workflow checkout unavailable");
+    Ok(tree)
+}
+
 /// Makes a worktree of the repository `workspace` is in, for `task` of `bot`, from the workspace's HEAD.
 pub async fn create(workspace: &str, bot: &str, task: &str, title: &str, suggestion: Option<&str>) -> Result<Worktree> {
     let workspace = Path::new(workspace);
@@ -593,6 +639,14 @@ pub(super) fn tidy(hub: &Arc<Hub>) {
             let mut known = known(&super::tasks::load(&hub.store, &name));
             // Another computer's threads work in the ones made for them here (`remote_work::worktrees`).
             known.extend(crate::remote_work::worktrees::tasks_in(&hub, &name));
+            // A step owns its checkout even during the gap before its path is saved.
+            match crate::workflows::isolation::active_steps(&hub.store, &name) {
+                Ok(steps) => known.extend(steps),
+                Err(error) => {
+                    tracing::warn!(error = format!("{error:#}"), "could not check workflow worktrees");
+                    continue;
+                }
+            }
             removed += tidy_orphans(&hub, &bot.path(), &known).await;
         }
         if removed > 0 {
@@ -842,6 +896,22 @@ mod tests {
         crate::git::run(repo, &["branch", "--list", "codync/*", "--format=%(refname:short)"], LIMIT)
             .await
             .expect("branches")
+    }
+
+    #[tokio::test]
+    async fn a_workflow_reclaims_its_own_checkout_after_an_interrupted_save() {
+        let Some(project) = repo().await else { return };
+        let other = repo().await.expect("second project");
+        let web = project.join("web").to_string_lossy().into_owned();
+        let (run, step) = (task(), task());
+        let made = for_step(&web, &run, &step).await.expect("checkout");
+        assert!(for_step(&other.to_string_lossy(), &run, &step).await.is_err());
+        let resumed = for_step(&web, &run, &step).await.expect("recovered");
+        assert_eq!(resumed.cwd, made.cwd);
+        assert_eq!(resumed.branch, made.branch);
+        assert_eq!(settle(None, &resumed).await, Left::Removed);
+        std::fs::remove_dir_all(project).expect("remove fixture");
+        std::fs::remove_dir_all(other).expect("remove other fixture");
     }
 
     #[test]

@@ -77,6 +77,7 @@ public final class Drawer {
     private static var motion: Animation? { Motion.reduced(Motion.drawer, UIAccessibility.isReduceMotionEnabled) }
 
     private func rest(open: Bool) {
+        let turns = open != isOpen
         isOpen = open
         if open { isShown = true }
         withAnimation(Self.motion) {
@@ -84,6 +85,8 @@ public final class Drawer {
         } completion: { [self] in
             // Unless a finger or the menu button took it back meanwhile.
             if !isOpen, x == 0 { isShown = false }
+            // VoiceOver starts over on what is in front now.
+            if turns, isOpen == open { AccessibilityNotification.ScreenChanged().post() }
         }
     }
 }
@@ -109,7 +112,8 @@ public struct DrawerStage<Panel: View, Page: View>: View {
                 .environment(\.standsStill, !drawer.isShown)
                 .frame(width: drawer.width)
                 .offset(x: (open - 1) * 34)
-                .opacity(drawer.isShown ? 1 : 0)
+                // Out of the way too, not only clear: a UI test finds its rows by where they are.
+                .animation(nil) { $0.opacity(drawer.isShown ? 1 : 0).offset(x: drawer.isShown ? 0 : -2 * drawer.width) }
                 .allowsHitTesting(drawer.isShown)
                 .accessibilityHidden(!drawer.isOpen)
                 .accessibilityAction(.escape) { drawer.close() }

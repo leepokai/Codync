@@ -48,8 +48,9 @@ Any other name (a request too long, a filtered answer) doesn't move the bot on: 
   ([login profiles](../login-profiles.md)), so a provider whose settings read `{env:MY_KEY}`, or name it in `env`, is
   asked without a key and refuses, and one whose address is `{env:MY_URL}` is never asked ("providers require a baseURL";
   "Invalid request URL" where a path follows it). `provider_auth::unset_variables` finds such a variable in the user's
-  config and those of the project (from the bot's folder up), laid over each other as OpenCode does, OpenCode itself
-  names one written `${MY_URL}`, and the failure names it and says to add it in an API key login profile. It names only
+  config and those of the project (from the folder the prompt ran in up: the bot's, or Codync's own for a background
+  job), laid over each other as OpenCode does, OpenCode itself names one written `${MY_URL}`, and the failure names it
+  and says to add it in an API key login profile. It names only
   what the model needed: none that only another model of the provider reads, and none of the key when another one went
   out. OpenCode sends the key saved with its own sign-in, else the first of the `env` list that is set, else the config's.
   Any other refusal names the model instead: the key is wrong or doesn't allow it, or a separate login lacks what

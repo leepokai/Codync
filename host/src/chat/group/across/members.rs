@@ -249,21 +249,13 @@ pub async fn invited(hub: &Arc<Hub>, group: &str, member: &str) -> bool {
             !allowed
         }
         Ok(_) => {
-            if put(hub, group, &member, None) {
-                analytics::group_remote_member(hub, GroupMember::Declined);
-                say(
-                    hub,
-                    group,
-                    &format!("{} isn't allowed into this group on {computer}, so it was taken out.", member.name),
-                );
-            }
+            let why = format!("{} isn't allowed into this group on {computer}, so it was taken out.", member.name);
+            take_out(hub, group, &member, GroupMember::Declined, &why);
             false
         }
         Err(why) => {
-            if put(hub, group, &member, None) {
-                analytics::group_remote_member(hub, GroupMember::Failed);
-                say(hub, group, &format!("{} on {computer} couldn't join: {why}", member.name));
-            }
+            let why = format!("{} on {computer} couldn't join: {why}", member.name);
+            take_out(hub, group, &member, GroupMember::Failed, &why);
             false
         }
     }
@@ -301,6 +293,14 @@ fn put(hub: &Hub, group: &str, member: &RemoteMember, now: Option<RemoteMember>)
     true
 }
 
+/// Takes `member` out of `group`, which is told `why`, unless that changed meanwhile ([`put`]).
+fn take_out(hub: &Hub, group: &str, member: &RemoteMember, what: GroupMember, why: &str) {
+    if put(hub, group, member, None) {
+        analytics::group_remote_member(hub, what);
+        say(hub, group, why);
+    }
+}
+
 /// A line of `group`'s, which the apps show in their language.
 pub fn say(hub: &Hub, group: &str, text: &str) {
     let data = json!({"text": text, "style": crate::agent::bot::NoticeStyle::Info});
@@ -312,14 +312,8 @@ pub fn prune(hub: &Hub) {
     for group in all(&hub.store) {
         for gone in group.remote_members.iter().filter(|m| is_gone(hub, &m.network, &m.key)) {
             crate::chat::rounds::let_side_go(hub, &group.id, &gone.id);
-            if put(hub, &group.id, gone, None) {
-                analytics::group_remote_member(hub, GroupMember::Removed);
-                say(
-                    hub,
-                    &group.id,
-                    &format!("{} was taken out: {} left your account or the network.", gone.name, gone.computer),
-                );
-            }
+            let why = format!("{} was taken out: {} left your account or the network.", gone.name, gone.computer);
+            take_out(hub, &group.id, gone, GroupMember::Removed, &why);
         }
     }
 }

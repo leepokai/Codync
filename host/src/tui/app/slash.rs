@@ -527,10 +527,10 @@ mod tests {
             app.drafts.insert("b".into(), super::Editor::with("/"));
             names(&app)
         };
-        assert_eq!(offered(&json!({"id": "b", "name": "Crew", "kind": "group", "members": ["a"]})), ["pdf"]);
-        let owned_by = json!({"computer": "laptop", "reach": "here", "group": "g"});
-        let there = json!({"id": "b", "name": "Crew", "kind": "group", "members": ["a"], "ownedBy": owned_by});
-        assert_eq!(offered(&there), Vec::<String>::new());
+        let mut crew = json!({"id": "b", "name": "Crew", "kind": "group", "members": ["a"]});
+        assert_eq!(offered(&crew), ["pdf"]);
+        crew["ownedBy"] = json!({"computer": "laptop", "reach": "here", "group": "g"});
+        assert_eq!(offered(&crew), Vec::<String>::new());
     }
 
     #[tokio::test]

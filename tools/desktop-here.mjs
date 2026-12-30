@@ -3,13 +3,12 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 /** Where apps/desktop/tools/codync-dev-app.apparmor goes, which lets a checkout's Electron make its sandbox. */
 const PROFILE = '/etc/apparmor.d/codync-dev-app'
 /** `1` where Ubuntu (23.10 and later) keeps user namespaces, which that sandbox is made of, from programs no profile names. */
 const RESTRICTED = '/proc/sys/kernel/apparmor_restrict_unprivileged_userns'
-const CHECKOUT = fileURLToPath(new URL('..', import.meta.url))
+const CHECKOUT = join(import.meta.dirname, '../')
 /** The folders whose checkouts the profile names: its `@{HOME}`, which is every folder in /home unless someone set it. */
 const HOMES = ['/home/', join(homedir(), '/')]
 

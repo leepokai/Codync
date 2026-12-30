@@ -89,6 +89,7 @@ mod tests {
     fn on_a_mac() {}
 }
 """
+WATCHDOG = '#![cfg(target_os = "macos")]\n\nuse std::io;\n\nfn a() {\n    one();\n}\n'
 MANIFEST = """[package]
 name = "codync-host"
 
@@ -121,10 +122,10 @@ with tempfile.TemporaryDirectory() as tmp:
         return sh("rev-parse", "HEAD")
 
     ht.ROOT, ht.MAC = pathlib.Path(tmp), True
-    unix, manifest = "host/src/service/unix.rs", "host/Cargo.toml"
+    unix, watchdog, manifest = "host/src/service/unix.rs", "host/src/watchdog.rs", "host/Cargo.toml"
     sh("init", "-q", "-b", "dev")
     write(unix, UNIX)
-    write("host/src/watchdog.rs", '#![cfg(target_os = "macos")]\n\nuse std::io;\n\nfn a() {\n    one();\n}\n')
+    write(watchdog, WATCHDOG)
     base = commit(manifest, MANIFEST)
 
     for path, text, old, new, own in [
@@ -136,6 +137,7 @@ with tempfile.TemporaryDirectory() as tmp:
         (unix, UNIX, '"open"', '"start"', True),
         (unix, UNIX, "six()", "sei()", True),  # a test beside a Mac's own, in the module both are in
         (unix, UNIX, '#[cfg(target_os = "macos")]\nfn plist', "fn plist", True),
+        (watchdog, WATCHDOG, "one()", "uno()", True),  # marked for a Mac at the top of the file alone
         (manifest, MANIFEST, 'serde = "1"', 'serde = "2"', False),
         (manifest, MANIFEST, 'libc = "1"', 'libc = "2"', True),
         (manifest, MANIFEST, 'winapi = "1"', 'winapi = "2"', False),
@@ -144,12 +146,10 @@ with tempfile.TemporaryDirectory() as tmp:
         write(path, text.replace(old, new))
         assert ht.macos(base) == ([path] if own else []), f"{old} -> {new}: {ht.macos(base)}"
         write(path, text)
-    write("host/src/watchdog.rs", '#![cfg(target_os = "macos")]\n\nuse std::io;\n\nfn a() {\n    two();\n}\n')
     write("host/src/proxy/macos.rs", "fn a() {}\n")
     write("host/src/new.rs", UNIX)
     write("host/src/shared.rs", "fn a() {}\n")
-    assert ht.macos(base) == ["host/src/new.rs", "host/src/proxy/macos.rs", "host/src/watchdog.rs"], ht.macos(base)
-    sh("checkout", "-q", ".")
+    assert ht.macos(base) == ["host/src/new.rs", "host/src/proxy/macos.rs"], ht.macos(base)
     sh("clean", "-qfd")
 
     shared = commit("host/src/hub.rs", "fn a() {}\n")
@@ -176,16 +176,18 @@ with tempfile.TemporaryDirectory() as tmp:
         "the tested checkout is the one the command runs in, not the script's own"
 
     # In CI a version bump alone needs no host tests (tools/bump-version.py), nor do agent instructions.
-    before = commit(manifest, MANIFEST.replace('host"', 'host"\nversion = "2.0.0"'))
+    def versioned(version):
+        return MANIFEST.replace('host"', f'host"\nversion = "{version}"')
+
+    before = commit(manifest, versioned("2.0.0"))
     commit("host/AGENTS.md", "rule")
-    bumped = commit(manifest, MANIFEST.replace('host"', 'host"\nversion = "2.0.1"'))
+    bumped = commit(manifest, versioned("2.0.1"))
     assert ht.changed(before, bumped) == []
-    assert ht.changed(before, commit(manifest, MANIFEST.replace('host"', 'host"\nversion = "2.0.1"').replace('"1"', '"2"'))) == [manifest]
+    assert ht.changed(before, commit(manifest, versioned("2.0.1").replace('"1"', '"2"'))) == [manifest]
 
     # A crate only macOS builds reaches the whole workspace: a Mac runs the parts that have code of its own.
-    sh("add", "-A")
     assert ht.macos_parts([unix]) == [unix]
-    assert ht.macos_parts([manifest]) == [unix, "host/src/watchdog.rs"], ht.macos_parts([manifest])
+    assert ht.macos_parts([manifest]) == [unix, watchdog], ht.macos_parts([manifest])
 
 # A pass covers only the host/ the tests started on. Runs the whole script as on a Mac, with a `node` that stands in for
 # the queue and for the tests: the "tests" pass, after doing what $WHILE_WAITING and $WHILE_TESTING say.

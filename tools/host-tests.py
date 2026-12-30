@@ -186,11 +186,12 @@ def recorded():
 
 def passed(sha, paths):
     """Whether the tests passed here on a commit with the same code for macOS in `paths` as `sha`."""
-    return any(not macos(c, sha, paths) for c in recorded())
+    # The newest pass first: it is the likeliest to hold, and each one compared takes several git calls.
+    return any(not macos(c, sha, paths) for c in reversed(recorded()))
 
 
 def record(sha):
-    stamp_file().write_text("\n".join([*recorded()[-19:], git("rev-parse", sha).strip()]) + "\n")
+    stamp_file().write_text("\n".join([*recorded()[-19:], sha]) + "\n")
 
 
 NOTHING_HERE = ("host-tests: nothing to run here: " + ("the branch changes no code that only macOS runs" if MAC else "only a Mac runs tests here")

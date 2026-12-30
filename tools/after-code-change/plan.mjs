@@ -235,8 +235,12 @@ const pickInstrumented = (runtime, classes, history) => {
 const pickCloud = (runtime, tier, flows, instrumented, history) => {
   const reaching = runtime.filter((k) => REACHES_ANDROID.test(k.path) && k.area !== 'unit-tests' && k.area !== 'tui')
   const tags = reaching.length ? pickTags(reaching, tier, flows.filter((f) => !f.notInCI), history) : []
-  const rust = runtime.some((k) => k.path.startsWith('host/'))
-  const options = [rust && '--rust', tags.length && `--tags ${tags.join(',')}`, instrumented.length && `--instrumented ${instrumented.join(',')}`, runtime.some(isAndroid) && '--gradle all'].filter(Boolean)
+  const options = [
+    runtime.some((k) => k.path.startsWith('host/')) && '--rust',
+    tags.length && `--tags ${tags.join(',')}`,
+    instrumented.length && `--instrumented ${instrumented.join(',')}`,
+    runtime.some(isAndroid) && '--gradle all',
+  ].filter(Boolean)
   return options.length ? `node tools/cloud-tests.mjs ${options.join(' ')}` : ''
 }
 

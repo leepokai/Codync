@@ -144,6 +144,14 @@ esac
     out = run(dirty="fn uncommitted() {}")
     assert not ht.passed("HEAD") and "uncommitted changes" in out, out
 
+    # One machine's share is a part of the tests: on a computer it runs nothing, so it can't record a pass.
+    git("checkout", "-q", ".")
+    source.write_text("fn share() {}")
+    git("commit", "-qam", "share")
+    share = subprocess.run([sys.executable, pathlib.Path(__file__).with_name("host-tests.py"), "--base", "base", "--machine", "1/4"], cwd=tmp,
+                           capture_output=True, text=True, env={**env, "REPO": tmp, "WHILE_TESTING": "", "WHILE_WAITING": ""})
+    assert share.returncode == 2 and "--machine needs --since" in share.stderr and not ht.passed("HEAD"), share
+
     # CI tests a pull request's merge commit: only what it changed against its base, not what the base got meanwhile. A
     # machine of its own waits for no turn (the queue's stand-in would fail here) and leaves no record.
     def ci(*args):

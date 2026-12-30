@@ -196,6 +196,9 @@ def main():
     p.add_argument("--machines", action="store_true", help="print the machines those tests take, run nothing")
     p.add_argument("--machine", metavar="I/N", help="run the share of the I-th of N machines")
     a = p.parse_args()
+    if a.machine and not a.since:
+        # A share is a part of the tests: a pass of it recorded here would let a push through on the rest untested.
+        p.error("--machine needs --since: on this computer the tests run whole")
     global ROOT
     ROOT = toplevel(a.dir)
     if a.check:
@@ -224,7 +227,7 @@ def main():
     subprocess.run(["node", "--disable-warning=ExperimentalWarning", queue, "take", "--for", str(os.getpid()), "--label", "host tests"], cwd=ROOT, check=True)
     before = snapshot()
     # Its turn may have come long after it was asked for: test what is there now.
-    cmd = command(paths(), a.machine)
+    cmd = command(paths())
     if cmd is None:
         print("host-tests: nothing under host/ changed any more")
         return

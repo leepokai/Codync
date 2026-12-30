@@ -1,8 +1,8 @@
 //! What the user picks in a bot's chat, from its message box (`setChatModel`): an agent, login and model. The chat is
 //! the bot, so the pick is the bot's own setting, step 0 of its chain, as its settings would make it. Two things make
 //! it fit a bot on a fallback: the agent it ran on before keeps a place, first of its fallbacks (nothing the user set
-//! up is dropped by a pick), and the login picked stops resting and the bot moves to it now when idle (as Switch back),
-//! else on its next turn: the user asked for it.
+//! up is dropped by a pick), and the login and model picked stop resting and the bot moves to them now when idle (as
+//! Switch back), else on its next turn: the user asked for them.
 
 use crate::agent::bot::Cmd;
 use crate::agent::fallback;

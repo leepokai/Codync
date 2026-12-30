@@ -1,6 +1,7 @@
-//! One model's own limit on a login: only that model rests (`rest_model.<login>.<model>`, `model_key`), and the login
-//! goes on with its other models: Claude Code's weekly Fable or Opus limit (`codync_agent::models_chain`), or a limit
-//! of a model the chain has another step on the same login for (`agent::bot::fallback`).
+//! One model's own rest on a login: only that model rests (`rest_model.<login>.<model>`, `model_key`), and the login
+//! goes on with its other models: Claude Code's weekly Fable or Opus limit (`codync_agent::models_chain`), a limit of a
+//! model the chain has another step on the same login for (`agent::bot::fallback`), or whatever keeps another
+//! provider's model in OpenCode from answering (its quota, credit, key or outage: `fallback::failed`).
 
 use super::{Rest, save, wait};
 use crate::agent::fallback::Reason;
@@ -52,12 +53,14 @@ pub fn clear_model(store: &Store, login: &str, model: &str) -> bool {
 }
 
 /// Ends the rests of models whose provider refused them (`Reason::ProviderAuth`) on the logins `is` picks out: the user
-/// gave the agent a key or signed in there (`fallback::given_keys`). Those logins.
+/// gave the agent a key or signed in there (`fallback::given_keys`). Those logins, each once.
 pub fn clear_refused(store: &Store, is: impl Fn(&str) -> bool) -> Vec<String> {
-    clear_where(store, |login, rest| is(login) && rest.reason == Reason::ProviderAuth)
+    let mut logins = clear_where(store, |login, rest| is(login) && rest.reason == Reason::ProviderAuth);
+    logins.dedup();
+    logins
 }
 
-/// Ends the rests of models that `ends` picks out by their login and the rest. Those logins.
+/// Ends the rests of models that `ends` picks out by their login and the rest. The login of each, in order.
 pub(super) fn clear_where(store: &Store, ends: impl Fn(&str, &Rest) -> bool) -> Vec<String> {
     let mut logins = Vec::new();
     for key in store.kv_prefix(PREFIX) {
@@ -67,7 +70,6 @@ pub(super) fn clear_where(store: &Store, ends: impl Fn(&str, &Rest) -> bool) -> 
             logins.push(login.to_owned());
         }
     }
-    logins.dedup();
     logins
 }
 

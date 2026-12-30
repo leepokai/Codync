@@ -26,7 +26,7 @@ tags:
     timeout: 20000
 - tapOn: "Skip"
 - extendedWaitUntil:
-    visible: "Settings"
+    visible: "Extensions"
     timeout: 20000
 - runFlow:
     when:
@@ -43,6 +43,6 @@ tags:
       - launchApp:
           appId: com.pokai.Codync.android.dev
 - extendedWaitUntil:
-    visible: "Settings"
+    visible: "Extensions"
     timeout: 20000
 - assertNotVisible: "Connect a computer"

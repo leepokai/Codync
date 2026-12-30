@@ -27,14 +27,14 @@ tags:
           appId: com.pokai.Codync.android.dev
 # `when` doesn't wait: first let the spinner give way to one page or the other.
 - extendedWaitUntil:
-    visible: "(Connect a computer|Settings)"
+    visible: "(Connect a computer|Extensions)"
     timeout: 20000
 - runFlow:
     when:
       visible: "Connect a computer"
     commands:
       - tapOn: "Skip"
-- tapOn: "Settings"
+- runFlow: subflows/settings.yaml
 - runFlow:
     when:
       platform: iOS
@@ -80,7 +80,7 @@ tags:
       - stopApp: com.pokai.Codync.android.dev
       - launchApp:
           appId: com.pokai.Codync.android.dev
-- tapOn: "Settings"
+- runFlow: subflows/settings.yaml
 - runFlow:
     when:
       platform: iOS
@@ -133,7 +133,7 @@ tags:
       - stopApp: com.pokai.Codync.android.dev
       - launchApp:
           appId: com.pokai.Codync.android.dev
-- tapOn: "Settings"
+- runFlow: subflows/settings.yaml
 - scrollUntilVisible:
     element: "Original picture"
 # Back to the default.

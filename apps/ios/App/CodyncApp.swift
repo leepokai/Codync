@@ -30,6 +30,11 @@ struct CodyncApp: App {
         WindowGroup {
             RootView()
                 .id("\(app.contextID)#\(app.generation)")
+                // Outside the id: it stays open while the account under it changes.
+                .codyncSheet(isPresented: Binding(
+                    get: { (onboardingCompleted || app.account.isSignedIn) && app.account.showSwitcher },
+                    set: { app.account.showSwitcher = $0 }
+                )) { AccountSwitcherView() }
                 .environment(app)
                 .environment(app.accounts)
                 .environment(app.account)
@@ -54,16 +59,6 @@ struct CodyncApp: App {
                 }
                 // No scroll indicators anywhere in the app.
                 .scrollIndicators(.never)
-                .codyncSheet(isPresented: Binding(
-                    get: { (onboardingCompleted || app.account.isSignedIn) && app.account.showSwitcher },
-                    set: { app.account.showSwitcher = $0 }
-                )) {
-                    AccountSwitcherView()
-                        .environment(app)
-                        .environment(app.accounts)
-                        .environment(app.account)
-                        .tint(Palette.accent)
-                }
                 .onChange(of: app.account.userID, initial: true) { _, userID in
                     app.switchAccount(to: userID)
                 }
@@ -101,8 +96,6 @@ struct CodyncApp: App {
                     if let email = ProcessInfo.processInfo.environment["CODYNC_TEST_SIGN_IN"] {
                         await app.account.signInTestAccount(email)
                     }
-                    if ProcessInfo.processInfo.environment["CODYNC_OPEN_USAGE"] != nil { app.tab = .settings; app.showUsage = true }
-                    if ProcessInfo.processInfo.environment["CODYNC_STATE_SURFACE"] != nil { app.tab = .settings; app.showStatus = true }
                     // Screenshots: CODYNC_OPEN_URL=codync://bot/<botId>?scope=local&computer=<id>, without the system prompt.
                     if let s = ProcessInfo.processInfo.environment["CODYNC_OPEN_URL"], let url = URL(string: s) {
                         try? await Task.sleep(for: .seconds(1))
@@ -120,7 +113,7 @@ struct CodyncApp: App {
     }
 }
 
-enum AppTab: Hashable { case bots, threads, extensions, settings }
+enum AppTab: Hashable, CaseIterable { case bots, threads, extensions }
 
 /// A thread a notification asked to open on the Threads tab: `botId` is the bot it is in (for a thread without a bot,
 /// the computer's hidden box), `threadId` its thread bot.
@@ -145,14 +138,17 @@ final class AppStore {
     private(set) var generation = 0
     var tab = AppTab.bots
     var showComputers = false
-    /// State (widgets, Live Activity, Dynamic Island), opened from Settings.
-    var showStatus = false
-    /// The usage limits sheet over State.
+    /// The usage limits, opened by a link or a widget.
     var showUsage = false
+    /// The thread open over the Threads tab's list, and the page there that starts one.
+    var thread: ThreadTarget?
+    var newThread = false
     /// The pages open over the Extensions tab's cards.
     var extensions: [ExtensionsPage] = []
     /// The computer the Extensions tab shows. Nil follows the last active one.
     var extensionsComputer: ComputerID?
+    /// Counts the taps that bring the list in front back to its start.
+    var toStart = 0
     /// While an account is being left: its stores stay open until its computers have been told.
     var leaving = false
     /// Cold launch with a computer to reach: the splash covers its connect and catch-up. Not over the sign-in
@@ -199,8 +195,31 @@ final class AppStore {
     /// The computer the Extensions tab's cards and pages are about.
     var extensionsStore: BotStore? { extensionsComputer.flatMap(accounts.store(for:)) ?? currentStore }
 
+    /// Puts aside the sheets over the tabs, for what a link, an alert or a shortcut opens under them.
+    private func closeSheets() {
+        account.showSwitcher = false
+        showComputers = false
+        showUsage = false
+    }
+
+    /// Opens a bot's chat on the Bots tab.
+    func show(_ ref: BotReference) {
+        closeSheets()
+        tab = .bots
+        accounts.selection = ref
+    }
+
+    /// Opens a thread over the Threads tab's list, once its computer has it.
+    func show(_ link: ThreadDeepLink) {
+        closeSheets()
+        accounts.selection = nil
+        pendingThread = link
+        tab = .threads
+    }
+
     /// Opens the Extensions tab at `pages`, on one computer.
     func showExtensions(_ pages: [ExtensionsPage], on computerId: ComputerID?) {
+        closeSheets()
         accounts.selection = nil
         extensionsComputer = computerId
         extensions = pages
@@ -222,16 +241,24 @@ final class AppStore {
         SharedStore.activeAccountID = userID
         storage.bots = []
         contextID = storage.id
-        tab = .bots
-        showComputers = false
-        extensions = []
-        extensionsComputer = nil
-        pendingThread = nil
+        leavePlaces()
         (accounts, cloud) = Self.makeAccounts(storage, session: account)
         if rescan { accounts.lastError = Self.scanAgain }
         BotsWidgetFeed.reset()
         IconBadge.show(0)
         WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    /// What was open, back to how the app opens: an account or computers left behind take their pages along.
+    private func leavePlaces() {
+        tab = .bots
+        showComputers = false
+        showUsage = false
+        thread = nil
+        newThread = false
+        extensions = []
+        extensionsComputer = nil
+        pendingThread = nil
     }
 
     /// Settings → Start over: signs out of every account and forgets every computer, key and cache
@@ -250,12 +277,8 @@ final class AppStore {
         SharedStore.activeAccountID = nil
         UserDefaults.standard.set(false, forKey: "onboardingCompleted")
         UserDefaults.standard.set(false, forKey: "withoutAccount")
-        showComputers = false
-        showStatus = false
         account.showSwitcher = false
-        extensions = []
-        extensionsComputer = nil
-        tab = .bots
+        leavePlaces()
         contextID = storage.id
         (accounts, cloud) = Self.makeAccounts(storage, session: account)
         generation += 1
@@ -317,18 +340,15 @@ final class AppStore {
             }
         case "bot":
             guard let ref = storage.reference(from: url), accounts.store(for: ref.computerId) != nil else { return }
-            tab = .bots
-            accounts.selection = ref
+            show(ref)
         case "plugins":
             showExtensions([.marketplace], on: currentStore?.computer.id)
+        // Both over the tab in front, which stays as it was.
         case "usage":
-            accounts.selection = nil
-            tab = .settings
-            showStatus = false
+            closeSheets()
             showUsage = true
         case "computers":
-            accounts.selection = nil
-            tab = .bots
+            closeSheets()
             showComputers = true
         case "screen":
             currentStore?.screenRequest = ScreenRequest()
@@ -395,13 +415,8 @@ final class AppStore {
     /// The app as it opens, for the next picture of the made-up computers.
     func reopen() -> AccountStore {
         accounts.retire()
-        tab = .bots
-        showComputers = false
-        showStatus = false
-        showUsage = false
-        extensions = []
-        extensionsComputer = nil
-        pendingThread = nil
+        account.showSwitcher = false
+        leavePlaces()
         (accounts, cloud) = Self.makeAccounts(storage, session: account)
         generation += 1
         return accounts
@@ -505,15 +520,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 return
             }
             guard let botId else { return }
-            // A thread's alert opens the thread, over the Threads tab's list.
             if let threadId {
-                accounts.selection = nil
-                AppStore.shared.pendingThread = ThreadDeepLink(computerId: computerId, botId: botId, threadId: threadId)
-                AppStore.shared.tab = .threads
-                return
+                AppStore.shared.show(ThreadDeepLink(computerId: computerId, botId: botId, threadId: threadId))
+            } else {
+                AppStore.shared.show(BotReference(accountId: accounts.accountId, computerId: computerId, botId: botId))
             }
-            AppStore.shared.tab = .bots
-            accounts.selection = BotReference(accountId: accounts.accountId, computerId: computerId, botId: botId)
         }
     }
 

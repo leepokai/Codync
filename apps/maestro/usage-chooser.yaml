@@ -24,7 +24,7 @@ onFlowComplete:
     commands:
       - launchApp:
           appId: com.pokai.Codync.android.dev
-- tapOn: "Settings"
+- runFlow: subflows/settings.yaml
 - tapOn: "Usage limits.*"
 - tapOn: "Choose and arrange"
 - assertVisible: "On by default for the agents your bots run."

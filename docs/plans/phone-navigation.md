@@ -34,7 +34,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 |---|---|---|
 | The page that adds agents, connectors and skills is called Marketplace, on every client and in the manual | building | |
 | Extensions' card page takes the place of the Workflows and Browser tabs, with one choice of computer for its cards; links and pinned workflows land on them | building | |
-| Three icons in a row of our own, with a search box over it on Extensions; Settings and Computers move into the account's sheet | open | |
+| Three icons in a row of our own, with a search box over it on Extensions; Settings and Computers move into the account's sheet | building | |
 | The drawer with the bot list; Bots opens on the last chat | open | |
 | Threads the same way: the last thread, its list in the drawer, a thread's bar with ＋ and ⋯ | open | |
 | A new thread's three choices over the box: who, where (computer, folder, worktree), what | open | |

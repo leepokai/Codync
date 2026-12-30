@@ -199,6 +199,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case planUnavailable(reason: String, at: PlanUnavailableAt)
     /// A tap on a computer's heading in the bot list: what it did (fold its bots, or reconnect).
     case computerHeadingTapped(ComputerHeadingTarget)
+    /// A search on the Extensions tab: what a tap opened from it, or how it was closed when nothing was.
+    case extensionsSearched(ExtensionSearch)
     /// The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not.
     case memoryBothOnAnswered(confirmed: Bool)
     /// Something from another app's share sheet handed to a bot, or why it wasn't; never names or content.
@@ -320,8 +322,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Why a picture action failed: its bytes aren't there, it couldn't be read or encoded, the pasteboard write
     /// failed, or a download failed. Never the picture or its name.
     public enum ImageError: String, Sendable { case unavailable, convert, clipboard, transfer }
-    /// Where a connector's detail sheet opened: Marketplace's catalog, or a chat's connection request.
-    public enum ConnectorFrom: String, Sendable { case extensions, chat }
+    /// Where a connector's detail sheet opened: Marketplace's catalog, the Extensions tab's search, or a chat's connection
+    /// request.
+    public enum ConnectorFrom: String, Sendable { case extensions, search, chat }
     /// What a connector's detail sheet showed as it opened.
     public enum ConnectorState: String, Sendable {
         case notConnected = "not_connected", connected, needsSignIn = "needs_sign_in", needsRuntime = "needs_runtime"
@@ -363,6 +366,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         }
     }
     public enum ComputerHeadingTarget: String, Sendable { case fold, reconnect }
+    /// `left`: closed over results; `nothing`: closed without any.
+    public enum ExtensionSearch: String, Sendable { case workflow, agent, skill, connector, left, nothing }
     public enum ConversationFold: String, Sendable { case talks, records, steps }
     public enum OutsideThread: String, Sendable { case thread, reply, question }
     public enum PlanLink: String, Sendable { case working, plan }
@@ -649,6 +654,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .planViewed: "plan_viewed"
         case .planUnavailable: "plan_unavailable"
         case .computerHeadingTapped: "computer_heading_tapped"
+        case .extensionsSearched: "extensions_searched"
         case .memoryBothOnAnswered: "memory_both_on_answered"
         case .shareSent: "share_sent"
         case .composerFilesPasted: "composer_files_pasted"
@@ -681,6 +687,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .conversationOpened(found, concluded): return ["found": .bool(found), "concluded": .bool(concluded)]
         case let .conversationUnfolded(what, count): return ["what": .string(what.rawValue), "count": .int(count)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
+        case let .extensionsSearched(outcome): return ["outcome": .string(outcome.rawValue)]
         case let .memoryBothOnAnswered(confirmed): return ["confirmed": .bool(confirmed)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .needsYouOpened(target): return ["target": .string(target.rawValue)]

@@ -116,6 +116,10 @@ import Testing
     #expect(AnalyticsEvent.chatScrollUndone.name == "chat_scroll_undone")
     #expect(try json(.agentBrowsed(.left)) == #"{"outcome":"left"}"#)
     #expect(AnalyticsEvent.agentBrowsed(.left).name == "agent_browsed")
+    // Only what kind of thing the search led to, never the words.
+    #expect(AnalyticsEvent.extensionsSearched(.skill).name == "extensions_searched")
+    #expect(try json(.extensionsSearched(.skill)) == #"{"outcome":"skill"}"#)
+    #expect(try json(.connectorDetailOpened(.search, state: .notConnected)) == #"{"from":"search","state":"not_connected"}"#)
     #expect(AnalyticsEvent.imagePreviewAction(.zoom, from: .viewer).name == "image_preview_action")
     #expect(try json(.connectorDetailOpened(.chat, state: .needsRuntime)) == #"{"from":"chat","state":"needs_runtime"}"#)
     #expect(try json(.connectorConnectTapped(.extensions, step: .signIn)) == #"{"from":"extensions","step":"sign_in"}"#)

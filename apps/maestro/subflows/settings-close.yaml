@@ -1,0 +1,5 @@
+# From Settings back to the tab under it: Back to the Account sheet, then that closed.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow: thread-back.yaml
+- tapOn: "Close"

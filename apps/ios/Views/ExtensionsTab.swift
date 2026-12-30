@@ -14,22 +14,50 @@ enum ExtensionsPage: Hashable {
 }
 
 /// The Extensions tab: a card for each thing a computer has beside its bots, opening its page over the cards. Workflows,
-/// Network and Marketplace are one computer's, picked at the top right for all three; Browser lists every computer's.
+/// Network and Marketplace are one computer's, picked at the top right for all three; Browser lists every computer's. The
+/// box at the bottom searches that computer's workflows and what Marketplace has for it, in place of the cards.
 struct ExtensionsTab: View {
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
+    @State private var query = ""
+    @FocusState private var typing: Bool
+    /// Whether the search has results, and whether one was opened from it.
+    @State private var found = false
+    @State private var opened = false
 
     var body: some View {
         NavigationStack(path: Bindable(app).extensions) {
             onComputer("Extensions", named: accounts.computers.count > 1) { store in
-                ExtensionCards(store: store) { app.extensions = [$0] }
+                let words = query.trimmingCharacters(in: .whitespaces)
+                // One view for both: a box put on each of them would be another box, without the keyboard.
+                ZStack {
+                    if words.isEmpty {
+                        ExtensionCards(store: store) { app.extensions = [$0] }
+                    } else {
+                        ExtensionResults(query: words, found: $found, opened: opened(from:)) { app.extensions = [.workflow($0.id)] }
+                    }
+                }
+                .overTabRow { SearchBox(text: $query, typing: $typing, close: closeSearch) }
             }
             .toolbar { ToolbarItem(placement: .topBarLeading) { AccountSwitcherButton() } }
             .navigationDestination(for: ExtensionsPage.self) { page in
                 // A link to another run of the page shown is another page.
-                destination(page).id(page)
+                destination(page).overTabRow().id(page)
             }
         }
+    }
+
+    private func opened(from search: AnalyticsEvent.ExtensionSearch) {
+        opened = true
+        typing = false
+        Analytics.shared.capture(.extensionsSearched(search))
+    }
+
+    private func closeSearch() {
+        if !query.isEmpty, !opened { Analytics.shared.capture(.extensionsSearched(found ? .left : .nothing)) }
+        query = ""
+        opened = false
+        typing = false
     }
 
     @ViewBuilder private func destination(_ page: ExtensionsPage) -> some View {

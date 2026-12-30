@@ -1,10 +1,28 @@
 ---
-description: Read when changing the phones' Extensions tab, one of its cards, or the way Workflows, Browser, Network and Marketplace open and pick their computer there.
+description: Read when changing the phones' row of tabs, what the Account sheet holds (Settings, Computers), the Extensions tab, one of its cards or its search, or how Workflows, Browser, Network and Marketplace pick their computer.
 ---
 
 # Phone navigation
 
 How the iPhone and Android apps are moved around in, one section for each part as it is built. What comes next: [the plan](../../plans/phone-navigation.md).
+
+## The row of tabs
+
+**Bots**, **Threads** and **Extensions** are three icons in a row of the app's own at the bottom, with no names and no bar behind them, so it can stand low under the thumb. Code: `TabRow.swift` on iPhone, over the system's `TabView`, whose bar stays hidden: `TabView` still keeps each tab's place. On Android `TabRow` in the `design` module.
+
+- **Size.** Three places of 86 by 52, wider and higher than what is drawn so a thumb finds them. Each has a ground of 64 by 40, a capsule in `fieldStrong` that slides to the chosen tab. The ground ends 26 from the bottom of the screen, 14 on a phone that keeps nothing free there.
+- **Symbols.** `bot` at 26, `checklist` at 20, `square.grid.2x2` at 21, in secondary ink; the chosen one in the text's ink, semibold or filled. They keep their size at large text sizes, as a system bar's do: touch and hold shows the tab large with its name.
+- **Its [dot](../notification-dots.md)** is 9 across in a ring of the page's color.
+- **Room.** The page under it goes to the end of the screen and fades out behind the row. `overTabRow` gives a page that room; a request for access that still waits stands right over it. The keyboard covers the row, never lifts it.
+- **It gives way**, sliding down and fading (only fading with less motion), under a chat or a thread, which have their own way back at the top, and while a tab's search box has the keyboard. The pages behind the four cards keep it.
+- **A tap on the tab in front** goes back to its first page; there already, to the start of its list.
+- VoiceOver and TalkBack read a tab bar: each tab's name, whether it is chosen, and what its dot means.
+
+## The Account sheet
+
+The avatar at the top left of every tab's first page opens it: **Settings**, **Computers** and **Scan a computer's code** in one group, then who is signed in, the other accounts, and **Sign out** and **Delete account**. Settings (this phone's own) and Computers (each computer's) are pages pushed in the sheet, and so are **State** and **Usage** over Settings, each with the system's Back.
+
+A list's filter menu (**Manage computers**), `codync://computers` and `codync://usage` open Computers and Usage as sheets of their own, over the tab in front, which stays as it was. What a link, an alert, a widget or a shortcut opens on a tab closes these sheets first (`AppStore.show`, `showExtensions`): it would open under them.
 
 ## Extensions
 
@@ -24,6 +42,8 @@ The line says what would make somebody open the card, never what the card is for
 *Needs you* is amber, with the [dot](../notification-dots.md) at the card's top right. A computer that can't be reached says why on the three cards about it. Until it has answered once, a card whose number would be none says nothing: *Nothing installed* must be true when it is read.
 
 **One computer for three cards.** Workflows, Network and Marketplace are one computer's. Its badge at the top right (`ComputerPicker`, a menu of every computer with what is wrong beside one that can't be reached) picks it for all three, on the cards and on those pages, and the line under the title names it. With one computer there is no badge, and the cards' title stands alone. It starts on the computer used last, as Usage does. Browser has no badge: it lists every computer's, each in a card of its own, because a page that needs the user can be on any of them.
+
+**Search** is a box on glass (`SearchBox`) where a chat has its message box: 48 high, 14 over the row of tabs, 8 over the keyboard. Words in it put results in place of the cards, for the picked computer: **Workflows**, **Agents**, **Skills**, then **Connectors**, last because the registry is asked only once typing pauses for 0.3 s and answers late. A row opens what its own list opens. Its × empties the box and puts the keyboard away. `extensions_searched` says what was opened from it, or that nothing was ([events](../../reference/analytics-events.md)).
 
 **Links** land on the page with the cards under it, so Back always leads to them: `codync://workflows` and a pinned workflow on Workflows (and that workflow, at the run or step they name), a workflow's notification on its run, `codync://plugins` on Marketplace. An account that is left takes the pages and the picked computer with it.
 

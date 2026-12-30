@@ -9,7 +9,6 @@ import {
   CaretRight,
   Desktop,
   FunnelSimple,
-  GearSix,
   ListChecks,
   MagnifyingGlass,
   PencilSimple,
@@ -206,20 +205,19 @@ export function Roster({ chats, open }: { chats: Chat[]; open: (id: string) => v
           </motion.li>
         ))}
       </ul>
-      <div aria-hidden className={`absolute bottom-[39px] left-1/2 flex -translate-x-1/2 gap-[4px] rounded-full p-[5px] ${glass}`}>
+      {/* TabRow.swift: the three tabs as icons alone, the one in front on a ground. */}
+      <div aria-hidden className="absolute bottom-[26px] left-1/2 flex -translate-x-1/2 gap-[22px]">
         {[
-          { t: "Bots", I: Robot, on: true },
-          { t: "Threads", I: ListChecks, on: false },
-          { t: "Extensions", I: SquaresFour, on: false },
-          { t: "Settings", I: GearSix, on: false },
-        ].map(({ t, I, on }) => (
+          { I: Robot, size: 26, on: true },
+          { I: ListChecks, size: 22, on: false },
+          { I: SquaresFour, size: 23, on: false },
+        ].map(({ I, size, on }, i) => (
           <span
-            key={t}
-            className="flex h-[50px] w-[62px] flex-col items-center justify-center gap-[3px] rounded-full text-[11px] font-medium"
-            style={{ color: on ? palette.text : palette.secondary, background: on ? "rgba(20,20,20,0.08)" : undefined }}
+            key={i}
+            className="flex h-[40px] w-[64px] items-center justify-center rounded-full"
+            style={{ color: on ? palette.text : palette.secondary, background: on ? "rgba(20,20,20,0.12)" : undefined }}
           >
-            <I size={22} weight="fill" />
-            {t}
+            <I size={size} weight={on ? "fill" : "regular"} />
           </span>
         ))}
       </div>

@@ -24,7 +24,7 @@ tags:
     commands:
       - launchApp:
           appId: com.pokai.Codync.android.dev
-- tapOn: "Settings"
+- runFlow: subflows/settings.yaml
 - tapOn: "Usage limits.*"
 - assertVisible: "Work"
 - assertVisible: "91%.*"

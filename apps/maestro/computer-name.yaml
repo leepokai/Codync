@@ -32,7 +32,7 @@ onFlowComplete:
       - launchApp:
           appId: com.pokai.Codync.android.dev
 - extendedWaitUntil:
-    visible: "(Settings|Skip)"
+    visible: "(Extensions|Skip)"
     timeout: 20000
 - runFlow:
     when:

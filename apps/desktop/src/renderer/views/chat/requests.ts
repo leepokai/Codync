@@ -33,8 +33,9 @@ export const isNetworkRequest = (data: EntryData): data is EntryData & { network
 export const networkTitle = (data: EntryData, tr: (s: string) => string): string | null =>
   isNetworkRequest(data) ? fill(tr('Connect to {host}'), { host: data.network.host }) : null
 
-/** Whether an approval card asks to let another computer's bot use this computer (a `remoteGrant` stored action). */
-export const isGrantRequest = (data: { actionKind?: string }) => data.actionKind === 'remoteGrant'
+/** Whether an approval card asks for something that lasts between computers: another one's bot using this computer (a
+ * `remoteGrant` stored action), or a bot here taking part in another one's group (`groupJoin`). */
+export const isGrantRequest = (data: { actionKind?: string }) => data.actionKind === 'remoteGrant' || data.actionKind === 'groupJoin'
 
 /** Label for an answer on a grant request's card: Allow or Decline (it is a grant, not a call to allow once). */
 export const grantOptionLabel = (o: PermissionOption, tr: (s: string) => string): string =>

@@ -21,7 +21,7 @@ export function AnsweringRows({ chat, entries }: { chat: Bot; entries: Entry[] }
 
 function AnsweringRow({ one, entries }: { one: Answering; entries: Entry[] }) {
   const tr = useTr()
-  const bot = useStore().bots.get(one.bot ?? '')
+  const bot = useStore().side(one.bot ?? one.id)
   const [details] = usePref(prefs.thinkingDetails)
   const steps = useMemo(() => (details ? stepsOf(one, entries) : []), [details, one, entries])
   return (

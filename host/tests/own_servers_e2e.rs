@@ -46,12 +46,15 @@ impl Computer {
 
     /// What a bot on `agent`'s adapter starts it with for a turn, then for a one-off job (a new session has the last one
     /// looked over): the `config` of Codex's thread, Claude Code's arguments.
-    async fn turn_and_job(&self, agent: &str) -> [Value; 2] {
+    async fn turn_and_job(&self, agent: &str, disable: bool) -> [Value; 2] {
         let cli = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/fake_{agent}.py"));
         let command = format!("'{}' agent-native {agent} '{}'", env!("CARGO_BIN_EXE_codync-host"), cli.display());
         let bot = json!({"name": agent, "backend": agent, "command": command, "notify": false,
             "connectors": [self.connector], "projects": [self.files.join("project")]});
         let bot = self.host.call("createBot", bot).await["bot"]["id"].as_str().expect("an id").to_owned();
+        if disable {
+            self.host.call("updateBot", json!({"id": bot, "harnessMcp": false})).await;
+        }
         self.host.call("setProjectSettings", json!({"botId": bot, "on": true})).await;
         let said = "Please always explain things to me concisely in Traditional Chinese.";
         self.host.call("send", json!({"botId": bot, "text": said})).await;
@@ -105,13 +108,26 @@ async fn a_tests_hosts_agents_get_codyncs_servers_alone() {
         return;
     }
     let computer = Computer::start(&[]).await;
-    let codex = computer.turn_and_job("codex").await;
+    check_off(&computer, false).await;
+}
+
+#[tokio::test]
+async fn bots_may_drop_the_agents_servers_without_losing_codyncs() {
+    if common::python_missing() {
+        return;
+    }
+    let computer = Computer::start(&[("CODYNC_USER_MCP_SERVERS", OsStr::new("on"))]).await;
+    check_off(&computer, true).await;
+}
+
+async fn check_off(computer: &Computer, disable: bool) {
+    let codex = computer.turn_and_job("codex", disable).await;
     for config in &codex {
         assert_eq!(config["features"], json!({"apps": false, "plugins": false}), "{config}");
         assert_eq!(config["mcp_servers"]["tracker"], json!({"enabled": false, "command": "true"}), "{config}");
     }
     assert_sent(&codex[0]["mcp_servers"], &["chat", &computer.connector]);
-    let claude = computer.turn_and_job("claude").await;
+    let claude = computer.turn_and_job("claude", disable).await;
     for args in &claude {
         assert!(has(args, "--strict-mcp-config"), "{args}");
     }
@@ -127,10 +143,10 @@ async fn a_test_about_the_users_own_servers_keeps_them() {
         return;
     }
     let computer = Computer::start(&[("CODYNC_USER_MCP_SERVERS", OsStr::new("on"))]).await;
-    for config in computer.turn_and_job("codex").await {
+    for config in computer.turn_and_job("codex", false).await {
         assert!(config.get("features").is_none() && config.get("mcp_servers").is_none(), "{config}");
     }
-    for args in computer.turn_and_job("claude").await {
+    for args in computer.turn_and_job("claude", false).await {
         assert!(!has(&args, "--strict-mcp-config"), "{args}");
     }
 }

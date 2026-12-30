@@ -180,3 +180,22 @@ test('a workflow a bot makes starts on the schedule it gave, which its approval 
     await expect(page.locator('.workflow-node.kind-trigger')).toContainText('Every day at 09:00 · UTC')
   }, (page, name) => steerBot(page, name, 60))
 })
+
+test('an unrestricted bot saves and runs its workflow with notices in its chat', async () => {
+  await withBot(async (page, botId, name) => {
+    await api(page, 'updateBot', { id: botId, mode: 'bypassPermissions' })
+    await openPage(page, 'Bots')
+    await rosterRow(page, name).click()
+    await api(page, 'send', { botId, text: 'Save and run the report.' })
+    await expect.poll(async () => (await api<{ bot: { status: string } }>(page, 'updateBot', { id: botId })).bot.status).toBe('working')
+    const { workflow } = await api<{ workflow: Workflow }>(page, 'workflowCall', {
+      botId, name: 'save_workflow', arguments: { title: name, script: scriptOf(name, 'return args.input;'), triggers: [trigger('webhook')] },
+    })
+    await api(page, 'workflowCall', { botId, name: 'run_workflow', arguments: { id: workflow.id } })
+    await expect(page.locator('.chat-notice', { hasText: `Save workflow: ${name}` })).toContainText('Triggers: Webhook')
+    for (const action of ['Save', 'Run']) {
+      await expect(page.locator('.chat-notice', { hasText: `${action} workflow: ${name}` })).toContainText('Approved')
+    }
+    await expect(page.locator('.permission-card')).toHaveCount(0)
+  }, (page, name) => steerBot(page, name, 60))
+})

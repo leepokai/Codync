@@ -1,6 +1,7 @@
 import { memo } from 'react'
 import { runningAgent } from '@shared/fallbacks'
 import { fill } from '@shared/fill'
+import { everyone } from '@shared/groups-across'
 import { folderName, isGroup, type Bot } from '@shared/models'
 import { lastLine, rosterLine } from '@shared/work'
 import { AvatarWithStatus, type AvatarFace } from '../components/Avatar'
@@ -29,6 +30,7 @@ export const BotRow = memo(function BotRow({ bot, store, usingComputer, members,
         <HStack align="baseline" gap={4}>
           {bot.pinned ? <Icon name="pin.fill" size={10} color="var(--tertiary)" /> : null}
           <Text size="body" weight={bot.dot ? 'semibold' : 'medium'} tone="text" truncate>{bot.name}</Text>
+          {bot.ownedBy ? <Text size="footnote" tone="secondary" truncate>{fill(tr('on {computer}'), { computer: bot.ownedBy.computer })}</Text> : null}
           {usingComputer ? <Icon name="cursorarrow.motionlines" size={10} color="var(--accent)" title={tr('Using the computer')} /> : null}
         </HStack>
         <HStack gap={6}>
@@ -48,6 +50,7 @@ function Preview({ bot, store }: { bot: Bot; store: BotStore }) {
   const tr = useTr()
   const place = folderName(bot, tr)
   const line = rosterLine(bot, tr)
+  if (bot.ownedBy?.reach === 'away') return <Text size="callout" tone="secondary" truncate>{fill(tr('{computer} is away'), { computer: bot.ownedBy.computer })}</Text>
   if (line?.kind === 'needsYou') {
     return (
       <HStack as="span" gap={6}>
@@ -66,7 +69,7 @@ function Preview({ bot, store }: { bot: Bot; store: BotStore }) {
   }
   if (line) return <Text size="callout" tone="secondary" truncate>{line.text}</Text>
   if (bot.status === 'failed') return <Text size="callout" tone="danger" truncate>{messagePreview(lastLine(bot, tr) ?? tr(`Something went wrong`))}</Text>
-  return <Text size="callout" tone="secondary" truncate>{messagePreview(lastLine(bot, tr) ?? (isGroup(bot) ? fill(tr('{count} bots'), { count: String(bot.members.length) }) : `${store.backendName(bot.backend)} · ${place}`))}</Text>
+  return <Text size="callout" tone="secondary" truncate>{messagePreview(lastLine(bot, tr) ?? (isGroup(bot) ? fill(tr('{count} bots'), { count: String(everyone(bot).length) }) : `${store.backendName(bot.backend)} · ${place}`))}</Text>
 }
 
 /** The row's avatar face: the agent's picture with `portrait`, its logo as a badge otherwise, or the character. */

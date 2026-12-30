@@ -307,6 +307,9 @@ textarea.field-box {
   color: var(--secondary);
   padding-bottom: var(--space-4);
 }
+.group-computer {
+  padding: var(--space-10) 0 var(--space-4);
+}
 .member-row {
   display: flex;
   align-items: center;

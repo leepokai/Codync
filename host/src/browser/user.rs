@@ -419,7 +419,8 @@ pub(crate) async fn stop(hub: &Hub, id: &str, expected: Option<&Value>) -> Resul
     let mut guard = slot.0.lock().await;
     if let Some(expected) = expected {
         let open = guard.as_ref().context(NOT_OPEN)?;
-        ensure!(allowed(hub, id)?.owner() == bot && open.conversations.contains_key(id), NOT_OPEN);
+        // The user can still shut down this browser after restricting the bot's network.
+        ensure!(open.conversations.contains_key(id), NOT_OPEN);
         let mut current = Map::new();
         for (key, on) in &open.conversations {
             if open.chrome.board().front(&on.address).is_some() {

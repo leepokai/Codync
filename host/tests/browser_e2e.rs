@@ -72,6 +72,10 @@ async fn site() -> String {
 
 /// A host that finds the downloaded browser in its data.
 async fn host() -> Option<Host> {
+    browser_host(None).await
+}
+
+async fn browser_host(project: Option<&Path>) -> Option<Host> {
     let program = std::env::var_os("CODYNC_TEST_BROWSER")?;
     let home = std::env::temp_dir().join(format!("cb{}", &uuid::Uuid::new_v4().simple().to_string()[..6]));
     std::fs::create_dir_all(home.join("browser")).expect("made");
@@ -79,6 +83,15 @@ async fn host() -> Option<Host> {
     std::os::unix::fs::symlink(Path::new(&program), home.join("browser/app")).expect("linked");
     #[cfg(windows)]
     junction::create(Path::new(&program), home.join("browser/app")).expect("linked");
+    // Keep the Chrome socket path short but put sandboxed workspaces outside temporary folders.
+    #[cfg(not(unix))]
+    let _ = project;
+    #[cfg(unix)]
+    if let Some(project) = project {
+        std::fs::create_dir_all(project).expect("test folder");
+        std::os::unix::fs::symlink(project, home.join("bots")).expect("linked bot workspaces");
+        return Some(Host::start_in(home, &[("CODYNC_SANDBOX", std::ffi::OsStr::new("on"))]).await);
+    }
     Some(Host::start_in(home, &[]).await)
 }
 
@@ -166,8 +179,8 @@ async fn shown(host: &Host, bot: &str) -> Value {
     let open = hello["browser"]["open"].as_array().expect("a list").iter().find(|open| open["botId"] == bot).cloned();
     let mut snapshot = open.unwrap_or_default();
     if let Some(row) = snapshot.as_object_mut() {
-        assert!(row.remove("instance").unwrap().is_string());
-        assert_eq!(row.remove("ownerId").unwrap(), bot);
+        assert!(row.remove("instance").expect("session instance").is_string());
+        assert_eq!(row.remove("ownerId").expect("owning bot"), bot);
     }
     snapshot
 }
@@ -489,7 +502,8 @@ async fn racing_viewers_cannot_type_or_hand_back_with_each_others_or_expired_rec
 
 #[tokio::test]
 async fn a_shared_address_opens_a_fresh_tab_only_for_an_enabled_bot() {
-    let Some(host) = host().await else { return };
+    let cwd = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("share-{}", uuid::Uuid::new_v4()));
+    let Some(host) = browser_host(Some(&cwd)).await else { return };
     let (site, bot) = (site().await, host.fixture_bot("Share", "team_agent.py", "").await);
     let share = json!({"botId":bot, "address":format!("{site}/login")});
     host.refused("browserShare", share.clone()).await;
@@ -535,5 +549,19 @@ async fn a_shared_address_opens_a_fresh_tab_only_for_an_enabled_bot() {
     arrived(2).await;
     host.call("browserControl", json!({"botId":bot, "take":true})).await;
     host.refused("browserShare", share).await;
+    // A restriction prevents new activity without locking the user out of shutting down.
+    let sandbox = host.call("botSandbox", json!({"botId":bot})).await;
+    if cfg!(unix)
+        && host.call("hello", json!({})).await["sandbox"]["support"] == "full"
+        && sandbox["bot"]["sandbox"]["networkUnavailable"].is_null()
+    {
+        host.call("setBotSandbox", json!({"botId":bot,"change":{"hold":"codync","network":"modelOnly"}})).await;
+        assert_eq!(host.call("browserSession", json!({"botId":bot})).await["open"], false);
+        assert!(shown(&host, &bot).await.is_object());
+    }
     host.call("browserStop", json!({"botId":bot,"instances":{(bot.clone()):next["instance"]}})).await;
+    drop(host);
+    if cwd.exists() {
+        std::fs::remove_dir_all(cwd).expect("remove project");
+    }
 }

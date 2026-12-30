@@ -44,7 +44,7 @@ Find the conversation waiting for a sign-in on another computer, take over its p
 | Private preview address handoff to a chosen conversation | built | #1840 |
 | Computer idle interval and bot sign-in reminders | built | #1855 |
 | Browser tab icons and shared headers | built | #1851 |
-| Lifecycle actions and recovery | built | `9fc2df508b` |
+| Lifecycle actions and recovery | built | #1862 |
 
 ## Open decisions
 

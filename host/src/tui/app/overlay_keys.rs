@@ -494,7 +494,9 @@ mod tests {
     async fn closing_a_browser_confirms_only_the_selected_bots_conversations() {
         let mut app = test_app();
         app.browser = json!({"open":[{"botId":"a","ownerId":"a","instance":"1"},{"botId":"b","ownerId":"a","instance":"2"},{"botId":"c","ownerId":"c","instance":"3"}]});
-        let super::ConfirmAct::StopBrowser(body) = app.confirm_browser_stop("b").unwrap().act else { panic!() };
+        let super::ConfirmAct::StopBrowser(body) = app.confirm_browser_stop("b").expect("stop confirmation").act else {
+            panic!()
+        };
         assert_eq!(body, json!({"botId":"b","instances":{"a":"1","b":"2"}}));
     }
 

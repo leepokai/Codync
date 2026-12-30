@@ -3,6 +3,7 @@
 //! (`.mcp.json`). An app that starts an agent somewhere else (its own folder for the agent) can [`find`] them in the
 //! project and link them in, so the agent reads the project's as if it started there.
 
+use crate::user_config::opencode_file;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -89,7 +90,11 @@ pub const ITEMS: &[Item] = &[
     item(".gemini/settings.json", "gemini", Kind::File, Category::Settings),
     item(".cursor/mcp.json", "cursor", Kind::File, Category::Mcp),
     item(".cursor/rules", "cursor", Kind::Entries, Category::Rules),
+    // OpenCode reads all of these that are there, a later one over an earlier one.
     item("opencode.json", "opencode", Kind::File, Category::Settings),
+    item("opencode.jsonc", "opencode", Kind::File, Category::Settings),
+    item(".opencode/opencode.json", "opencode", Kind::File, Category::Settings),
+    item(".opencode/opencode.jsonc", "opencode", Kind::File, Category::Settings),
     item(".dsh/skills", "dsh", Kind::Entries, Category::Skills),
 ];
 
@@ -98,11 +103,10 @@ pub const ITEMS: &[Item] = &[
 pub(crate) const ANTIGRAVITY: &[&str] = &["AGENTS.md", "GEMINI.md", ".agents", ".agent", "_agents", "_agent"];
 
 /// Where any agent keeps config in a project: the file or folder each of [`ITEMS`] is in (all of `.claude`),
-/// Antigravity's, and what else OpenCode and Copilot read there.
+/// Antigravity's, and what else Copilot reads there.
 pub(crate) fn any_agents() -> Vec<&'static str> {
     let items = ITEMS.iter().map(|item| item.path.split('/').next().unwrap_or(item.path));
-    let more = [".opencode", "opencode.jsonc", ".github/copilot-instructions.md"];
-    items.chain(ANTIGRAVITY.iter().copied()).chain(more).collect()
+    items.chain(ANTIGRAVITY.iter().copied()).chain([".github/copilot-instructions.md"]).collect()
 }
 
 /// Whether `folder` holds one of `paths`, or a folder above it in the same repository does: where an agent looks for
@@ -121,6 +125,17 @@ pub(crate) fn reaches(folder: &Path, paths: &[&str]) -> bool {
 /// The item at `path`.
 pub fn item_at(path: &str) -> Option<&'static Item> {
     ITEMS.iter().find(|item| item.path == path)
+}
+
+/// Whether `project`'s own OpenCode config sets up the provider of `model` (`company` of `company/coder`): an OpenCode
+/// that starts elsewhere, without these files, doesn't have that model. Blocking.
+pub fn sets_up_model(project: &Path, model: &str) -> bool {
+    let Some((provider, _)) = model.split_once('/') else { return false };
+    let settings = ITEMS.iter().filter(|item| item.agent == "opencode" && item.category == Category::Settings);
+    settings.filter_map(|item| opencode_file(&project.join(item.path))).any(|config| {
+        // `provider` in the older shape, which OpenCode 2 still reads.
+        ["providers", "provider"].iter().any(|key| config[key][provider].is_object())
+    })
 }
 
 /// One file or folder entry of a project's agent config that is there now.
@@ -218,6 +233,37 @@ mod tests {
             ]
         );
         assert_eq!(find(&project.join("missing")), [] as [Found; 0]);
+        std::fs::remove_dir_all(project).expect("cleanup");
+    }
+
+    /// Its guide tells people to add a provider of their own in the project's `opencode.jsonc` (#1690).
+    #[test]
+    fn finds_every_config_file_opencode_reads() {
+        let project = std::env::temp_dir().join(format!("codync-agent-project-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(project.join(".opencode/plugins")).expect("folders");
+        let files = ["opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc"];
+        for file in files {
+            std::fs::write(project.join(file), "{}").expect("file");
+        }
+        let found = find(&project);
+        assert_eq!(found.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), files);
+        assert!(found.iter().all(|f| (f.item.agent, f.item.category) == ("opencode", Category::Settings)));
+        std::fs::remove_dir_all(project).expect("cleanup");
+    }
+
+    #[test]
+    fn a_projects_own_provider_is_read_from_any_of_opencodes_files() {
+        let project = std::env::temp_dir().join(format!("codync-agent-project-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(project.join(".opencode")).expect("folders");
+        let guide = "{\n  \"providers\": {\n    \"company\": { \"models\": { \"coder\": {}, }, },\n  }, // ours\n}";
+        std::fs::write(project.join("opencode.jsonc"), guide).expect("file");
+        std::fs::write(project.join(".opencode/opencode.json"), r#"{"provider": {"older": {}}}"#).expect("file");
+        assert!(sets_up_model(&project, "company/coder"));
+        assert!(sets_up_model(&project, "older/x/y"));
+        for other in ["openai/gpt-6.1-sol", "company", ""] {
+            assert!(!sets_up_model(&project, other), "{other}");
+        }
+        assert!(!sets_up_model(&project.join("missing"), "company/coder"));
         std::fs::remove_dir_all(project).expect("cleanup");
     }
 

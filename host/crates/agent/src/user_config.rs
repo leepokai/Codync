@@ -64,6 +64,11 @@ fn opencode_json(text: &str) -> Option<Value> {
     parse_json(text).or_else(|| serde_json::from_str(&strip_trailing_commas(&strip_comments(text))).ok())
 }
 
+/// One of OpenCode's config files; none when it's missing or unreadable.
+pub(crate) fn opencode_file(path: &Path) -> Option<Value> {
+    opencode_json(&std::fs::read_to_string(path).ok()?)
+}
+
 /// OpenCode's inline config variable, above every file.
 pub(crate) const OPENCODE_CONFIG_CONTENT: &str = "OPENCODE_CONFIG_CONTENT";
 
@@ -81,7 +86,7 @@ pub(crate) fn opencode_configs(env: &[(String, String)], cwd: Option<&Path>) -> 
         .chain(var(env, "OPENCODE_CONFIG"))
         .chain(user.into_iter().flat_map(|d| [d.join("opencode/opencode.jsonc"), d.join("opencode/opencode.json")]))
         .collect();
-    inline.into_iter().chain(files.into_iter().filter_map(|f| opencode_json(&std::fs::read_to_string(f).ok()?)))
+    inline.into_iter().chain(files.into_iter().filter_map(|f| opencode_file(&f)))
 }
 
 /// The variables OpenCode fills in anywhere in `settings` of its config (`{env:NAME}`).

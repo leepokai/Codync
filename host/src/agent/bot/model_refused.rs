@@ -6,6 +6,7 @@
 
 use super::Actor;
 use super::launch::select_model;
+use crate::agent::project_settings;
 use crate::store::BotConfig;
 use anyhow::Result;
 use codync_agent::acp::{self, Acp, Failure, FailureKind};
@@ -104,21 +105,42 @@ impl Actor {
         }
     }
 
+    /// The project that sets `model` up in its own agent settings, which the chat doesn't use
+    /// (`project_settings::kept_from_chat`).
+    async fn project_with(&self, model: &str) -> Option<String> {
+        let (cfg, model) = (self.cfg.clone(), model.to_owned());
+        match tokio::task::spawn_blocking(move || project_settings::kept_from_chat(&cfg, &model)).await {
+            Ok(project) => project,
+            Err(error) => {
+                tracing::warn!(error = format!("{error:#}"), "couldn't read the project's agent settings");
+                None
+            }
+        }
+    }
+
     /// The session opened on the agent's default for lack of `picked`'s refused model: the bot's stored model and its
-    /// options are cleared, unless the user picked another meanwhile, and the chat says so. A thread's or group chat's
-    /// model comes from its bot (or the user's pick for it), which gives it back, so only its session gives way.
-    pub(super) fn settle_picked(&mut self, picked: Picked) {
+    /// options are cleared, unless the user picked another meanwhile, and the chat says so, and where the model is when
+    /// the bot's project sets it up. A thread's or group chat's model comes from its bot (or the user's pick for it),
+    /// which gives it back, so only its session gives way.
+    pub(super) async fn settle_picked(&mut self, picked: Picked) {
         let Picked::AgentsDefault { refused } = picked else { return };
         let clear = !self.cfg.is_thread() && self.clear_refused(&refused);
-        crate::analytics::bot_model_dropped(&self.hub, &self.cfg.backend, clear, is_alias(&refused));
+        let project = self.project_with(&refused).await;
+        let (alias, in_project) = (is_alias(&refused), project.is_some());
+        crate::analytics::bot_model_dropped(&self.hub, &self.cfg.backend, clear, alias, in_project);
         let agent = crate::agent::fallback::name(&self.cfg.backend);
-        self.notice(
-            &format!(
+        let text = match project {
+            Some(project) => format!(
+                "{agent} doesn't have {refused} in this chat: the project {project} sets it up in its own agent \
+                 settings, which the chat doesn't use. Turn on “Use the project's agent settings in the chat” in this \
+                 bot's settings, then set the model again. Until then this works on the agent's default model."
+            ),
+            None => format!(
                 "{agent} no longer offers {refused}, the model set here, so this works on {agent}'s default model \
                  now. Pick another under Model."
             ),
-            super::NoticeStyle::Info,
-        );
+        };
+        self.notice(&text, super::NoticeStyle::Info);
     }
 }
 

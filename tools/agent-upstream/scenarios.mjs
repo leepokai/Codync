@@ -548,6 +548,40 @@ const providerLimit = {
   },
 };
 
+/** A provider that only a project's own `opencode.jsonc` sets up, as OpenCode's guide writes one (comments and trailing
+ * commas): the chat says where the bot's model is while it doesn't use the project's agent settings, and runs on it once
+ * it does (#1690). */
+const projectProvider = {
+  name: "project-provider",
+  agents: ["opencode"],
+  model: () => ({ content: "ok" }),
+  async run(t, mark) {
+    const folder = path.join(t.home, "company-app");
+    put(folder, "opencode.jsonc", `{
+  // The company's own gateway.
+  "provider": {
+    "company": {
+      "npm": "@ai-sdk/openai-compatible",
+      "options": { "baseURL": "${t.url}/v1", "apiKey": "company", },
+      "models": { "coder": { "name": "coder", "tool_call": true, }, },
+    },
+  },
+}
+`);
+    const model = "company/coder";
+    const bot = await t.bot({ projects: [folder], model });
+    completed(await t.send(bot.id, `${mark}-OFF: hello`).done);
+    const notices = (await t.history(bot.id)).filter((e) => e.kind === "notice").map((e) => e.data.text ?? "").join(" / ");
+    if (!notices.includes(`${model} in this chat: the project company-app sets it up`)) throw new Error(`the chat didn't say where the model is: ${notices}`);
+    await t.api("setProjectSettings", { botId: bot.id, on: true });
+    await t.api("updateBot", { id: bot.id, model });
+    completed(await t.send(bot.id, `${mark}-ON: hello`).done);
+    const asked = t.requests(`${mark}-ON`).map((r) => r.model);
+    if (!asked.includes("coder")) throw new Error(`the project's model was never asked: ${asked.join(", ") || "no request"}`);
+    return "the chat names the project, and runs on its model once it uses its settings";
+  },
+};
+
 /** The bot's mode changed live to one that doesn't ask: the next command runs with no card (`set_permission_mode`). */
 const mode = {
   name: "mode",
@@ -1648,6 +1682,7 @@ export const SCENARIOS = [
   providers,
   providerAuth,
   providerLimit,
+  projectProvider,
   mode,
   modeSwitch,
   thinkingModes,

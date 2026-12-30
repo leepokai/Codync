@@ -228,13 +228,14 @@ pub enum ApprovalsStage {
 
 /// `bot_model_dropped`: a session of a bot on `agent` opened on the agent's default model, as it no longer offers the
 /// bot's (`agent::bot::model_refused`); `cleared` when the bot's stored model was cleared (a thread's comes from its bot
-/// and isn't), `alias` when that model names a family (`fable`), not one version. Never which model: a custom one's name
-/// can be the user's own.
-pub fn bot_model_dropped(hub: &Hub, agent: &str, cleared: bool, alias: bool) {
+/// and isn't), `alias` when that model names a family (`fable`), not one version, `in_project` when the bot's project
+/// sets it up in agent settings the chat doesn't use. Never which model: a custom one's name can be the user's own.
+pub fn bot_model_dropped(hub: &Hub, agent: &str, cleared: bool, alias: bool, in_project: bool) {
     let p = Map::from_iter([
         ("agent".to_owned(), agent.into()),
         ("cleared".to_owned(), cleared.into()),
         ("alias".to_owned(), alias.into()),
+        ("in_project".to_owned(), in_project.into()),
     ]);
     capture(hub, Event::BotModelDropped, p);
 }

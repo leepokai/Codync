@@ -29,7 +29,8 @@ use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::store::{BotConfig, ProjectChoice, Store};
 use anyhow::{Context as _, Result};
-use codync_agent::project_config::{Found, Kind};
+use codync_agent::acp::provider_auth;
+use codync_agent::project_config::{self, Found, Kind};
 use codync_agent::project_mcp::ClaudeHome;
 use links::{Planned, Record, Status};
 use serde::{Deserialize, Serialize};
@@ -74,6 +75,15 @@ pub fn state(cfg: &BotConfig) -> Option<(&str, State)> {
 /// The project whose agent config the chat uses, when it does.
 pub fn linked(cfg: &BotConfig) -> Option<&str> {
     state(cfg).and_then(|(project, state)| (state == State::On).then_some(project))
+}
+
+/// The name of `cfg`'s default project where its own OpenCode config sets up the provider of `model` and the chat
+/// doesn't use the project's settings: why the chat's OpenCode doesn't have that model. Blocking.
+pub(crate) fn kept_from_chat(cfg: &BotConfig, model: &str) -> Option<String> {
+    let (project, _) = state(cfg).filter(|(_, state)| *state != State::On)?;
+    let missing = provider_auth::on_a_providers_account(&cfg.backend, Some(model))
+        && project_config::sets_up_model(Path::new(project), model);
+    missing.then(|| offer::folder_name(project).to_owned())
 }
 
 /// The login profile (none: the default login) of each place the bot runs Codex: its own agent, a fallback, its
@@ -127,7 +137,7 @@ fn used(cfg: &BotConfig, found: Vec<Found>) -> Vec<Found> {
 
 /// The agent config of `project` that `cfg`'s chat would use. Blocking.
 fn find(cfg: &BotConfig, project: &str) -> Vec<Found> {
-    used(cfg, codync_agent::project_config::find(Path::new(project)))
+    used(cfg, project_config::find(Path::new(project)))
 }
 
 /// How one project file reaches the chat, as clients show it.

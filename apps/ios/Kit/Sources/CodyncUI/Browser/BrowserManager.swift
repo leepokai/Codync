@@ -144,13 +144,17 @@ private struct BrowserInspector: View {
                 if let seconds = details.inactiveSeconds { Text("\(L10n.tr("Idle")) · \(seconds)s") }
                 if let instance = details.instance, instance == row.instance,
                    let target = details.tabs?.first(where: { $0.id == selected }) ?? details.tabs?.first {
-                    IconButton("Close tab", systemImage: "xmark.rectangle") {
+                    Button(L10n.tr("Close tab"), systemImage: "xmark", role: .close) {
                         Task {
                             await store.closeBrowserTab(row.botId, instance: instance, tab: target.id)
                             selected = nil
                             revision += 1
                         }
-                    }.disabled(row.control != .bot || store.isOffline)
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(IconButtonStyle())
+                    .help(L10n.tr("Close tab"))
+                    .disabled(row.control != .bot || store.isOffline)
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: Space.s12) {

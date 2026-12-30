@@ -62,6 +62,7 @@ pub enum Event {
     ComputerAccessResumed,
     SignInStarted,
     SignInFailed,
+    DesktopAuthIssue,
     SignedIn,
     SignedOut,
     /// The desktop app couldn't keep a secret at rest sealed (`reported::Reported`), so it signs in again after a restart.
@@ -398,6 +399,7 @@ pub enum Event {
     /// Creation of a workflow file (outcome only).
     WorkflowFileCreated,
     WorkflowFileMoved,
+    WorkflowProjectReviewed,
     /// A script step's reply didn't match its schema (`asked`: `once`, so its bot is asked again, or `again`, so the
     /// step failed).
     WorkflowStepMismatched,
@@ -994,6 +996,7 @@ impl Event {
             Self::ComputerAccessResumed => "computer_access_resumed",
             Self::SignInStarted => "sign_in_started",
             Self::SignInFailed => "sign_in_failed",
+            Self::DesktopAuthIssue => "desktop_auth_issue",
             Self::SignedIn => "signed_in",
             Self::SignedOut => "signed_out",
             Self::SecretNotKept => "secret_not_kept",
@@ -1164,6 +1167,7 @@ impl Event {
             Self::WorkflowModelsChecked => "workflow_models_checked",
             Self::WorkflowLimitChanged => "workflow_limit_changed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
+            Self::WorkflowProjectReviewed => "workflow_project_reviewed",
             Self::WorkflowFileMoved => "workflow_file_moved",
             Self::WorkflowFileCreated => "workflow_file_created",
             Self::WorkflowScriptSubmitted => "workflow_script_submitted",

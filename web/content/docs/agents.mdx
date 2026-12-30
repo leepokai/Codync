@@ -101,7 +101,11 @@ To run an agent that isn't listed, open the bot's settings, set **Agent** to **C
 
 ## How Codync finds installed agents
 
-The host looks for each agent's command on the same `PATH` your login shell uses, plus the usual install folders (Homebrew, `~/.local/bin`, nvm, bun, volta, asdf, mise, pnpm and others). Claude Code and Codex run through Codync's own adapter, built into the host, which speaks each CLI's own protocol: there's nothing extra to install. When another installed agent has its own ACP mode, Codync runs it directly. Otherwise it runs the agent's ACP adapter from the registry. OpenCode older than 2 is the exception: it keeps retrying a model that refused it, so a reply never comes, and Codync runs the registry's OpenCode instead, downloaded into `~/.codync/agents`. That copy uses your OpenCode sign-in but keeps its sessions apart from yours. Update OpenCode to 2 or later and Codync runs yours again.
+The host looks for each agent's command on the same `PATH` your login shell uses, plus the usual install folders (Homebrew, `~/.local/bin`, nvm, bun, volta, asdf, mise, pnpm and others). Claude Code and Codex run through Codync's own adapter, built into the host, which speaks each CLI's own protocol: there's nothing extra to install. When another installed agent has its own ACP mode, Codync runs it directly. Otherwise it runs the agent's ACP adapter from the registry.
+
+OpenCode older than 2 is the exception: it keeps retrying a model that refused it, so a reply never comes, and Codync runs the registry's OpenCode instead, downloaded into `~/.codync/agents`. That copy uses your OpenCode sign-in but keeps its sessions apart from yours, and a plugin written for OpenCode 1 may not work in it, such as one that switches between your accounts. Codync runs your own OpenCode only if the copy can't start, or once you update it to 2 or later; a plugin written for OpenCode 1 may then need its version for OpenCode 2.
+
+On the desktop, the agent's setup sheet in **Marketplace** says when a build from the registry runs in place of yours, under **Where it comes from**: for an OpenCode older than 2, or an `agy` older than 1.5.5. It goes by the version, so it says so even when that build couldn't start.
 
 Opening **Marketplace** checks again, so an agent you installed or signed in to outside Codync shows up without restarting anything.
 
@@ -146,6 +150,8 @@ A login profile is one more login to an agent, so two bots can work at the same 
 
 - **An account:** the agent's own sign-in, again. Claude Code, Codex, OpenCode, Pi, Google Antigravity, Devin and Gemini CLI can be signed in to more than one account. Choose **Add account**: the agent's sign-in follows, in a terminal on the computer for most agents and in a browser on the computer for Google Antigravity. The login profile then shows who it's signed in as, where the agent says. An account needs the agent installed on the computer.
 - **An API key:** for any agent. Choose **Add API key** and type the variables the agent reads its key from, such as `ANTHROPIC_API_KEY`, or a name of your own for a custom model (a config like OpenCode's `"apiKey": "{env:MY_KEY}"` reads `MY_KEY`). **Import from login shell** lists the variables your terminal sets, such as a key you `export` in `~/.zshrc`; tick the ones to use and Codync copies their values then. Nothing from your shell reaches an agent unless you import it, and changing the variable in your shell later doesn't change the login profile: use **Edit keys** and import again.
+
+An OpenCode account counts as signed in once you've signed in to a provider on it. A key in OpenCode's own config file works on every login but doesn't count, so an account without a sign-in isn't offered for a bot. If signing in ends with "Is port 49374 in use?" (28894 on Windows), or your own OpenCode says that port is already in use, update Codync on that computer and sign in again. Before 2.67.1, an OpenCode account couldn't sign in while another OpenCode was open there, and your own couldn't start once Codync had checked an account.
 
 What you can do with a login profile:
 

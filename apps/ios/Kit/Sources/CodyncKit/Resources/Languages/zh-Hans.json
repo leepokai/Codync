@@ -3747,6 +3747,7 @@
   "From the ACP registry. Codync downloads it the first time it runs.": "来自 ACP registry。首次运行时由 Codync 下载。",
   "Codync runs the CLI's own ACP mode.": "Codync 运行 CLI 自己的 ACP 模式。",
   "Codync runs the ACP build, which uses this CLI.": "Codync 运行 ACP 版本，由它调用这个 CLI。",
+  "Codync runs the ACP build in place of this CLI until you update the CLI. Plugins made for this CLI may not work there.": "在你更新这个 CLI 之前，Codync 会改用 ACP 版本运行。为这个 CLI 制作的插件在那里可能无法使用。",
   "Brought in by default": "默认带入的项目",
   "Build this workflow by talking": "通过对话搭建这个工作流",
   "What should this workflow do?": "这个工作流要做什么？",

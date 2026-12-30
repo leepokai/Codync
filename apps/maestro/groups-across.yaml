@@ -40,6 +40,24 @@ tags:
     timeout: 90000
 - takeScreenshot: groups-across-answered
 
+# Its form: Rex taken out and picked again says where he is, not that laptop is away.
+- tapOn: "${ADA}, ${REX}, view details"
+- extendedWaitUntil:
+    visible: "On laptop"
+    timeout: 15000
+- tapOn: "Remove ${REX}"
+- assertNotVisible: "On laptop"
+- tapOn: "Add Member"
+- scrollUntilVisible:
+    element: "Add ${REX}"
+- tapOn: "Add ${REX}"
+- scrollUntilVisible:
+    element: "On laptop"
+    direction: UP
+- assertNotVisible: "Asked once laptop is back"
+- takeScreenshot: groups-across-form
+- tapOn: "Close"
+
 # The other way: laptop has the group.
 - runScript:
     file: groups-across.js

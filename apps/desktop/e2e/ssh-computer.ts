@@ -61,7 +61,7 @@ class Link {
  * either. It stands in for a slow network or a jump host; nothing in ~/.ssh or the system's Remote Login is touched.
  */
 export async function sshComputer(id: string) {
-  const host = await secondHost()
+  const host = await secondHost(hostBinary())
   const dir = mkdtempSync(join(tmpdir(), 'codync-e2e-sshd-'))
   const file = (name: string) => join(dir, name)
   for (const key of ['host_key', 'user_key']) execFileSync('/usr/bin/ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', file(key)])

@@ -28,14 +28,14 @@ The code is `host/src/chat/group/across/members.rs` (who they are, joining, leav
 - **Once a bot is taken out, the access rule for its computer no longer holds the owner's bots that read what it said.** Its messages keep the level its computer gave them.
 - **A group can be left with nobody**: it may have bots of other computers alone, and the last one can be declined or its computer leave.
 - **A Stop in the moment a turn is on its way out** may not reach the other computer. The bot there works on, and its answer isn't written.
+- **The line that a bot takes part can come twice.** The group's computer can ask after it from two places at once (`invited`), and each answer adds the line. The bot is in the group once.
 - **An export of the bots leaves them out**: the group's file names only the bots here, and a group with none here isn't in it.
 
 ## Limits of part 4
 
-The code is `host/src/chat/group/across/telling.rs` (what the owner tells) and `reading.rs` (what the member's computer keeps and shows). The group's row there has `ownedBy`: `computer`, and `reach`: `connecting`, `here`, `away` (the owner doesn't answer; asked again every 10 seconds) or `refused` (it answers no or can't be understood, or *Reach from anywhere* is off on either; asked again every 5 minutes). Every catch-up brings that row again (`bots_json`), as the desktop saves it without its last message. The desktop and the terminal UI then read the newest 100 messages anew once the group is open.
+The code is `host/src/chat/group/across/telling.rs` (what the owner tells) and `reading.rs` (what the member's computer keeps and shows). The group's row there has `ownedBy`: `computer`, and `reach`: `connecting`, `here`, `away` (the owner doesn't answer; asked again every 10 seconds) or `refused` (it answers no or can't be understood, or *Reach from anywhere* is off on either; asked again every 5 minutes). Every catch-up brings that row again (`bots_json`), as the apps save it without its last message. They then read the newest 100 messages anew once the group is open.
 
 - **After `refused`, new messages can take 5 minutes to come**, also once the switch is on again or the owner was updated. Older pages and a bot's search ask the owner at once.
-- **The phones don't know such a row yet** ([part 8](groups.md#the-parts)). They save its messages in their own copy like any chat's, and go on showing them while the owner is away.
 
 ## Limits of part 5
 
@@ -53,3 +53,11 @@ The code is `apps/desktop/src/shared/groups-across.ts` (what the desktop reads a
 
 - **The desktop's New group chat sheet doesn't say which computers are away**; its group editor does, and so does the terminal UI's form.
 - **In a group another computer has, the terminal UI's `/` menu still lists the skills** of the group's bots on this computer. The desktop's lists nothing there.
+
+## Limits of part 8
+
+The code is `GroupsAcross.swift`, `GroupsAcrossViews.swift` and `BotStore+GroupsAcross.swift` in the iPhone's Kit, and Android's `GroupsAcross.kt`, `GroupsAcrossViews.kt` and `HeldGroups.kt`, which holds such a group's messages in memory, no more of them than of any other chat. `apps/maestro/groups-across.yaml` walks both sides on either phone, with a second host, on a sandbox started as for part 7 and [in CI](../../guides/test-stack/phones-in-ci.md#the-flows-ci-runs).
+
+- **New group chat doesn't say which computers are away** on either phone, as on the desktop; the group editor does.
+- **Android shows "A bot on another computer takes part once you allow it there." more often**: in New group chat before such a bot is picked, and in the group editor. The iPhone and the desktop show it only in New group chat, once one is picked.
+- **Unverified: the face of a bot on another computer in a real notification.** It needs a physical phone. A host test covers what the alert carries (`faces` in `host/src/remote/push.rs`).

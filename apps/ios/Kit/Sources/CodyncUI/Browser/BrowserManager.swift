@@ -48,21 +48,24 @@ public struct BrowserManager<AccountButton: View>: View {
                     .id(place).id(row.instance)
                     .transition(.move(edge: .trailing))
             } else {
-                NavigationStack {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: Space.s16) {
-                            if accounts.computers.isEmpty { Text(L10n.tr("No computer yet")) }
-                            ForEach(accounts.computers, id: \.id) { computer in
-                                if let store = accounts.store(for: computer.id) { rows(store) }
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(Space.s16)
-                    }
-                    .background(Palette.background)
-                    .listTitle(L10n.tr("Browser"), over: .words(accounts.connectionSummary(hidden: "")))
-                    .toolbar { ToolbarItem(placement: .topBarLeading) { accountButton } }
+                ScreenHeader {
+                    accountButton
+                } title: {
+                    ListTitle(title: L10n.tr("Browser"), line: .words(accounts.connectionSummary(hidden: "")))
+                } trailing: {
+                    EmptyView()
                 }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Space.s16) {
+                        if accounts.computers.isEmpty { Text(L10n.tr("No computer yet")) }
+                        ForEach(accounts.computers, id: \.id) { computer in
+                            if let store = accounts.store(for: computer.id) { rows(store) }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Space.s16)
+                }
+                .background(Palette.background)
             }
         }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: place)
@@ -151,7 +154,7 @@ private struct BrowserInspector: View {
                 if let seconds = details.inactiveSeconds { Text("\(L10n.tr("Idle")) · \(seconds)s") }
                 if let instance = details.instance, instance == row.instance,
                    let target = details.tabs?.first(where: { $0.id == selected }) ?? details.tabs?.first {
-                    IconButton("Close tab", systemImage: "xmark") {
+                    IconButton("Close tab", systemImage: "xmark.rectangle") {
                         Task {
                             await store.closeBrowserTab(row.botId, instance: instance, tab: target.id)
                             selected = nil

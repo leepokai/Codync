@@ -18,6 +18,8 @@ tags:
 - extendedWaitUntil:
     visible: ".*Current.*"
     timeout: 10000
+- assertVisible: "Close tab"
+- assertVisible: "Close the browser"
 - takeScreenshot: browser-session-details
 - tapOn: "Watch"
 - extendedWaitUntil:

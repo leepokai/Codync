@@ -189,4 +189,32 @@ mod tests {
         login.login_profile = Some("work".into());
         assert!(!still_refused(&login, &opened, "gpt-old"), "another login stays");
     }
+
+    /// The *Bug fixes* insight of #1690 tells a model only the project sets up from one the agent dropped.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_dropped_model_is_reported_with_whether_the_bots_project_sets_it_up() {
+        use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-dropped-model-{}", uuid::Uuid::new_v4()));
+        let project = dir.join("app");
+        std::fs::create_dir_all(&project).expect("create the project");
+        std::fs::write(project.join("opencode.jsonc"), r#"{"providers": {"company": {}}}"#).expect("write its config");
+        let mut cfg = turbo_cfg("dropped", &dir, None, false);
+        cfg.backend = "opencode".into();
+        cfg.projects = vec![project.to_string_lossy().into_owned()];
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+        for model in ["company/coder", "other/coder"] {
+            fixture.actor.settle_picked(Picked::AgentsDefault { refused: model.into() }).await;
+        }
+
+        let events = hub.analytics.take_events();
+        let dropped = events.iter().filter(|e| e["event"] == "bot_model_dropped");
+        let in_project: Vec<&Value> = dropped.map(|e| &e["properties"]["in_project"]).collect();
+        assert_eq!(in_project, [true, false]);
+        assert!(!json!(events).to_string().contains("coder"), "never which model");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -1,3 +1,9 @@
+const budget = Object.freeze({
+  total: TOKEN_LIMIT,
+  spent: __spent,
+  remaining() { return budget.total === null ? Infinity : Math.max(0, budget.total - budget.spent()) }
+})
+
 // These functions run in the isolated child. The host supplies the numeric limits.
 // Errors travel to the clients as exact translation keys.
 function parallel(steps) {

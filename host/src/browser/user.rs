@@ -1,6 +1,6 @@
 //! The user in a bot's browser: watching a conversation's tab, taking the browser over, giving it back.
 
-use super::{Closed, Conversation, Open, Slot, allowed, close_of, conversation, setup, show};
+use super::{Closed, Conversation, Open, Slot, allowed, conversation, setup, show};
 use crate::LockExt;
 use crate::analytics::Event;
 use crate::chat::decision;
@@ -376,7 +376,13 @@ pub(super) async fn ask(hub: &Arc<Hub>, id: &str, on: &Conversation, args: &Valu
         open.chrome.board().front(&on.address).is_some_and(|(_, url)| !url.is_empty() && url != "about:blank")
     };
     ensure!(slot.0.lock().await.as_ref().is_some_and(shows_a_page), "Open the page they are to act on first.");
-    let card = decision::ask(hub, id, &json!({"question": reason, "options": [done, cannot]})).await?;
+    let card = decision::post_question(
+        hub,
+        id,
+        &json!({"question": reason, "options": [done, cannot]}),
+        hub.browsers.reminds(&bot),
+    )
+    .await?;
     let card = card["decisionId"].as_str().context("the card wasn't posted")?.to_owned();
     *on.card.locked() = Some((card, done.trim().to_owned()));
     crate::analytics::capture(hub, Event::BrowserUserAsked, Map::new());
@@ -408,10 +414,59 @@ pub(crate) async fn open(hub: &Arc<Hub>, id: &str, viewer: Viewer<'_>, leased: b
 }
 
 /// `browserStop`: the user closes the browser `id`'s tabs are in.
-pub(crate) async fn stop(hub: &Hub, id: &str) -> Result<()> {
-    let (_, bot) = slot_of(hub, id)?;
-    close_of(hub, &bot, Closed::ByUser).await;
+pub(crate) async fn stop(hub: &Hub, id: &str, expected: Option<&Value>) -> Result<()> {
+    let (slot, bot) = slot_of(hub, id)?;
+    let mut guard = slot.0.lock().await;
+    if let Some(expected) = expected {
+        let open = guard.as_ref().context(NOT_OPEN)?;
+        // The user can still shut down this browser after restricting the bot's network.
+        ensure!(open.conversations.contains_key(id), NOT_OPEN);
+        let mut current = Map::new();
+        for (key, on) in &open.conversations {
+            if open.chrome.board().front(&on.address).is_some() {
+                current.insert(key.clone(), on.instance.to_string().into());
+            }
+        }
+        ensure!(current.contains_key(id) && expected.as_object() == Some(&current), "The browser changed. Try again.");
+    }
+    if let Some(open) = guard.take() {
+        super::close(hub, &bot, open, Closed::ByUser).await;
+    }
     Ok(())
+}
+
+/// Only a tab in the inspected instance can be closed. Do not wait behind an agent holding the turn.
+pub(crate) async fn close_tab(hub: &Hub, id: &str, instance: &str, tab: &str) -> Result<()> {
+    let result = on_open(hub, id, async |bot, open, on| {
+        ensure!(allowed(hub, id)?.owner() == bot && on.instance.to_string() == instance, NOT_OPEN);
+        ensure!(open.control.is_none(), "Hand back the browser first.");
+        let _turn = on.turn.try_lock().context("The browser is busy. Try again.")?;
+        let board = open.chrome.board();
+        let pages = board.pages_of(&on.address);
+        ensure!(pages.iter().any(|(target, _)| target == tab), NOT_OPEN);
+        if pages.len() == 1 {
+            open.leave(id).await;
+        } else {
+            let mut changes = board.changes();
+            board.call(None, "Target.closeTarget", json!({"targetId":tab})).await?;
+            tokio::time::timeout(BUSY, async {
+                while board.pages_of(&on.address).iter().any(|(target, _)| target == tab) {
+                    changes.changed().await?;
+                }
+                anyhow::Ok(())
+            })
+            .await
+            .context("The browser is busy. Try again.")??;
+        }
+        show(hub, bot, Some(open));
+        Ok(())
+    })
+    .await
+    .and_then(|result| result.context(NOT_OPEN));
+    let outcome = if result.is_ok() { "closed" } else { "refused" };
+    let props = Map::from_iter([("outcome".into(), outcome.into())]);
+    crate::analytics::capture(hub, Event::BrowserTabClosed, props);
+    result
 }
 
 #[cfg(test)]

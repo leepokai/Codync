@@ -27,6 +27,8 @@ pub enum Event {
     RelayConnectionDead,
     /// The relay closed a device's link for sending more than it allows in 10 s (`relay`).
     RelayLinkRateLimited,
+    /// A webhook snapshot could not be read. Count the first deferral until sync succeeds.
+    RelayHookSyncDeferred,
     /// `host.log` passed its 10 MB while the host ran and moved to `host.log.1` (`logging::rotate_loop`).
     HostLogRotated,
     /// The host answered its own probe over 5 s late, once per run: it can't keep up with its bots
@@ -268,9 +270,12 @@ pub enum Event {
     BrowserSwitched,
     BrowserInstalled,
     BrowserStarted,
+    BrowserTabClosed,
     BrowserClosed,
     BrowserRefused,
     BrowserInspected,
+    BrowserShared,
+    BrowserPreferences,
     BrowserWatched,
     BrowserTakenOver,
     BrowserHandedBack,
@@ -377,6 +382,8 @@ pub enum Event {
     /// aborting under its memory cap as the async runtime's threads started (fixed in #784).
     WorkflowScriptFailed,
     /// Reconstruct a script after restart or idle eviction (outcome only).
+    WorkflowBudget,
+    WorkflowWorktree,
     WorkflowReplayed,
     /// Final result of one scripted agent call, excluding schema retries.
     WorkflowStepRan,
@@ -603,6 +610,8 @@ pub enum Event {
     ThreadAgentTurn,
     /// An agent began a turn by itself that no chat shows (`agent`, `why`).
     OwnTurnUnshown,
+    /// An agent began a turn by itself right after the user stopped its last (`agent`): the Stop didn't stop it.
+    OwnTurnAfterStop,
     /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`, `hung`,
     /// `reported`, `no_report`, `ended`, `background`, `overdue`; `why`: `no_text`, `background_ended`,
     /// `background_stopped`, `detached_ended`, `question_taken_back`, `invalid`; `agent`).
@@ -969,6 +978,7 @@ impl Event {
             Self::HostRestartedStuck => "host_restarted_stuck",
             Self::RelayConnectionDead => "relay_connection_dead",
             Self::RelayLinkRateLimited => "relay_link_rate_limited",
+            Self::RelayHookSyncDeferred => "relay_hook_sync_deferred",
             Self::HostLogRotated => "host_log_rotated",
             Self::HostFellBehind => "host_fell_behind",
             Self::DatabaseUpgraded => "database_upgraded",
@@ -1097,8 +1107,11 @@ impl Event {
             Self::BrowserSwitched => "browser_switched",
             Self::BrowserInstalled => "browser_installed",
             Self::BrowserStarted => "browser_started",
+            Self::BrowserTabClosed => "browser_tab_closed",
             Self::BrowserClosed => "browser_closed",
             Self::BrowserRefused => "browser_refused",
+            Self::BrowserPreferences => "browser_preferences",
+            Self::BrowserShared => "browser_shared",
             Self::BrowserInspected => "browser_inspected",
             Self::BrowserWatched => "browser_watched",
             Self::BrowserTakenOver => "browser_taken_over",
@@ -1144,6 +1157,8 @@ impl Event {
             Self::RoutineReportFailed => "routine_report_failed",
             Self::RoutineScheduleUnreadable => "routine_schedule_unreadable",
             Self::RoutineSetupResumed => "routine_setup_resumed",
+            Self::WorkflowBudget => "workflow_budget",
+            Self::WorkflowWorktree => "workflow_worktree",
             Self::WorkflowReplayed => "workflow_replayed",
             Self::WorkflowStepRan => "workflow_step_ran",
             Self::WorkflowModelsChecked => "workflow_models_checked",
@@ -1231,6 +1246,7 @@ impl Event {
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::OwnTurnUnshown => "own_turn_unshown",
+            Self::OwnTurnAfterStop => "own_turn_after_stop",
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::MessageRouted => "message_routed",

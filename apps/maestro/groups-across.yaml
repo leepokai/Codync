@@ -40,6 +40,24 @@ tags:
     timeout: 90000
 - takeScreenshot: groups-across-answered
 
+# Its form: Rex taken out and picked again says where he is, not that laptop is away.
+- tapOn: "${ADA}, ${REX}, view details"
+- extendedWaitUntil:
+    visible: "On laptop"
+    timeout: 15000
+- tapOn: "Remove ${REX}"
+- assertNotVisible: "On laptop"
+- tapOn: "Add Member"
+- scrollUntilVisible:
+    element: "Add ${REX}"
+- tapOn: "Add ${REX}"
+- scrollUntilVisible:
+    element: "On laptop"
+    direction: UP
+- assertNotVisible: "Asked once laptop is back"
+- takeScreenshot: groups-across-form
+- tapOn: "Close"
+
 # The other way: laptop has the group.
 - runScript:
     file: groups-across.js
@@ -80,6 +98,17 @@ tags:
     visible: "Waits for laptop"
     timeout: 20000
 - takeScreenshot: groups-across-away
+
+# The phone saves nothing of that group, and shows what waits again when it is opened anew.
+- runFlow: subflows/bot-list.yaml
+- extendedWaitUntil:
+    visible: "(?s)Team ${RUN}.*"
+    timeout: 60000
+- tapOn: "(?s)Team ${RUN}.*"
+- extendedWaitUntil:
+    visible: "Waits for laptop"
+    timeout: 20000
+- takeScreenshot: groups-across-away-reopened
 - runScript:
     file: groups-across.js
     env:

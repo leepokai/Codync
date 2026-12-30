@@ -101,7 +101,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     /// to the next one: its new card is below.
     public var askedAgain: Bool?
     /// permission: the kind of Codync's own action an approval card asks about (`remoteGrant`: another computer's bot
-    /// asks to use this one; `groupJoin`: another computer's group asks for a bot here); nil for an agent's request, and from a host that doesn't say.
+    /// asks to use this one; `groupJoin`: another computer's group asks for a bot here); nil for an agent's request, and
+    /// from a host that doesn't say.
     public var actionKind: String?
     public var command: String?
     public var detail: String?
@@ -297,7 +298,8 @@ public extension EntryData {
 
     /// An approval card asking for something that lasts between computers: another one's bot using this computer
     /// (`remoteGrant`), or a bot here taking part in another one's group (`groupJoin`).
-    var isGrantRequest: Bool { actionKind == "remoteGrant" || actionKind == "groupJoin" }
+    var isGrantRequest: Bool { actionKind == "remoteGrant" || isGroupJoin }
+    var isGroupJoin: Bool { actionKind == "groupJoin" }
 }
 
 /// A memory line from an older host, known only to keep it out of the chat.

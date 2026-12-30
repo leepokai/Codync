@@ -173,7 +173,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
             if (shown != null && store != null) WorkflowsView(app, account, shown, store, listed, barSpace) { accounts.focusWorkflows(it) }
             else EmptyState("workflow", "No computer yet", Modifier.fillMaxSize().statusBarsPadding())
         }
-        if (tab == AppTab.Browser) BrowserManager(states, accounts, barSpace)
+        if (tab == AppTab.Browser) BrowserManager(app, account, states, accounts, barSpace)
         TabLayer(tab == AppTab.Settings) { SettingsView(app, listed, accounts, barSpace, status, usage) }
     }
 }

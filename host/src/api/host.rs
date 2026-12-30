@@ -431,6 +431,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             crate::browser::delete_data(hub, str_arg(&b, "botId")?).await?;
             json!({})
         }
+        "browserPreferences" => {
+            crate::browser::preferences::change(hub, &b)?;
+            json!({})
+        }
+        "browserShare" => {
+            crate::browser::share::share(hub, str_arg(&b, "botId")?, str_arg(&b, "address")?).await?;
+            json!({})
+        }
         "browserSession" => crate::browser::user::session(hub, str_arg(&b, "botId")?).await?,
         "browserFrame" => {
             crate::browser::user::frame(
@@ -465,8 +473,13 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             )
             .await?
         }
+        "browserCloseTab" => {
+            crate::browser::user::close_tab(hub, str_arg(&b, "botId")?, str_arg(&b, "instance")?, str_arg(&b, "tab")?)
+                .await?;
+            json!({})
+        }
         "browserStop" => {
-            crate::browser::user::stop(hub, str_arg(&b, "botId")?).await?;
+            crate::browser::user::stop(hub, str_arg(&b, "botId")?, b.get("instances")).await?;
             json!({})
         }
         "browserCall" => {

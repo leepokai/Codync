@@ -49,6 +49,11 @@ private let row = #"{"id":"g","kind":"group","members":["r"],"lastMessage":"Secr
     #expect(entries.hidingQueue(working: false).map(\.id) == ["said", "taken"])
 }
 
+@Test func aMentionNamesAnotherComputersBotByAddressOnlyWhereItsNameIsTaken() throws {
+    let bots = try decode([Bot].self, #"[{"id":"r","name":"Rex"},{"id":"rex@desk","name":"rex"},{"id":"ada@studio","name":"Ada"}]"#)
+    #expect(bots.map(bots.mention) == ["Rex", "rex@desk", "Ada"])
+}
+
 @Test func aGroupAskingForABotHereIsAnsweredWithAllowAndDecline() throws {
     #expect(try decode(EntryData.self, #"{"actionKind":"groupJoin"}"#).isGrantRequest)
 }

@@ -79,6 +79,9 @@ class MirrorDatabaseTest {
         assertEquals("again", shown().single().text)
         assertTrue(mirror.snapshot().entries.isEmpty())
         assertTrue(mirror.historyComplete("bot"))
+        for (n in 1L..500) mirror.apply(MirrorEvent.EntryChanged(entry(n, "more").copy(id = "m$n", seq = n)))
+        assertEquals("a chat that isn't open", 30, mirror.snapshot(Residency(emptySet())).entries.size)
+        assertFalse("the rest is asked of its computer", mirror.historyComplete("bot") || mirror.hasOlder("bot", 471))
     }
 
     @Test fun rpcRepliesAndHelloCannotCheckpointPastUnseenEvents() {

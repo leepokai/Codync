@@ -1,12 +1,15 @@
 //! Workflows: a graph on this computer, its runs, and the steps that call bots.
 
 mod agent;
+mod budget;
+pub(crate) use budget::Usage;
 pub(crate) mod cards;
 pub(crate) mod definitions;
 pub(crate) use store::migrate_files;
 pub(crate) mod executor;
 mod graph;
 mod hooks;
+pub(crate) mod isolation;
 mod limits;
 mod model;
 pub use model::RunStatus;
@@ -39,5 +42,5 @@ pub use script_child::{ARG as SCRIPT_WORKER_ARG, worker as script_worker};
 pub use service::{Workflows, clear_bot, restore, start, start_request, start_run};
 pub use source::{SourceTarget, source_choices, source_target, with_source};
 pub use store::{exists, published_hooks};
-pub(crate) use tools::execute as execute_action;
 pub use tools::{INSTRUCTIONS, call as tool_call, tools as tool_list};
+pub(crate) use tools::{approval_notice, execute as execute_action};

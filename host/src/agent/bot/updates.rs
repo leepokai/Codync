@@ -46,6 +46,9 @@ pub(super) fn permission_card(permission: &Permission, title: &str, cwd: &str, h
 
 impl Actor {
     pub(super) async fn on_incoming(&mut self, inc: Option<Incoming>) {
+        if inc.as_ref().is_some_and(|inc| self.begins_untold(inc)) {
+            self.begin_untold().await;
+        }
         match inc {
             None | Some(Incoming::Closed { .. }) => {
                 let tail = match inc {
@@ -58,12 +61,13 @@ impl Actor {
                 self.exit_tail = Some(tail);
                 self.background_lost();
             }
-            Some(Incoming::Update(update)) if self.turn.is_some() && update.session == self.turn_session => {
-                if !self.on_session_wide(&update).await {
+            Some(Incoming::Update(update)) => {
+                if self.turn.is_none() || update.session != self.turn_session {
+                    self.on_update_at_rest(update).await;
+                } else if !self.on_session_wide(&update).await {
                     self.on_update(update.event);
                 }
             }
-            Some(Incoming::Update(update)) => self.on_update_at_rest(update).await,
             Some(Incoming::Notification { .. }) => {}
             Some(Incoming::Request(request)) if self.turn.is_some() => match request.permission() {
                 Some(permission) => self.on_permission(request, permission).await,
@@ -133,6 +137,10 @@ impl Actor {
     }
 
     pub(super) fn on_update(&mut self, event: Event) {
+        let message = matches!(event, Event::Text { .. });
+        if message {
+            self.untold_says_more();
+        }
         self.heard = Instant::now();
         // A reply means Codex has saved the prompt. Don't wait for a long-running tool or the end of the turn.
         if matches!(event, Event::Text { .. } | Event::Thought { .. } | Event::ToolStarted(_)) {
@@ -141,7 +149,11 @@ impl Actor {
         let turn = self.turn.unwrap_or(0);
         if let Event::ToolStarted(call) | Event::ToolUpdated(call) = &event {
             self.scripts.hear(call);
+            self.hear_of_goal(call);
         }
+        // Kilo says nothing more once the user refused a call.
+        let failed = matches!(&event, Event::ToolUpdated(call) if call.status.as_deref() == Some("failed"));
+        let works = message || matches!(event, Event::Thought { .. } | Event::ToolStarted(_) | Event::ToolUpdated(_));
         match event {
             Event::Text { text, notice } => {
                 if let Some(error) =
@@ -234,6 +246,9 @@ impl Actor {
                 }
             }
             _ => {}
+        }
+        if works {
+            self.untold_went_on(message || failed);
         }
     }
 

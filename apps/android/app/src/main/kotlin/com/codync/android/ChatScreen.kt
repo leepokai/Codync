@@ -119,9 +119,9 @@ import kotlinx.coroutines.delay
     val rewind = { entry: Entry -> rewinding = RewindTarget(entry, bot.id, taskId = null, draftKey = bot.id) }.takeIf {
         bot.kind != "group" && state.rewinds
     }
-    // The messages of another computer's group are read from it as the chat opens, and again once either link is back.
-    val readable = state.actualConnection is LinkState.Ready && bot.ownedBy?.isHere == true
-    LaunchedEffect(readable) { if (readable) store.readGroup(bot.id) }
+    // The messages of another computer's group are read as the chat opens, and again once either link is back or gone.
+    val owner = bot.ownedBy?.takeIf { state.actualConnection is LinkState.Ready && !it.isConnecting }
+    LaunchedEffect(owner?.reach) { if (owner != null) store.readGroup(bot.id, owner) }
     // Find in the conversation: null while its bar is closed; each step bumps `findStep` to bring the match into view.
     var find by remember(bot.id) { mutableStateOf<ConversationFind?>(null) }
     var findStep by remember(bot.id) { mutableIntStateOf(0) }

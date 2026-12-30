@@ -29,31 +29,39 @@ extension BotStore {
 }
 
 /// Only the selected conversation is inspected. Watching it requires a separate tap.
-public struct BrowserManager: View {
+public struct BrowserManager<AccountButton: View>: View {
     @Environment(AccountStore.self) private var accounts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var place: BotReference?
 
-    public init() {}
+    private let accountButton: AccountButton
+
+    public init(@ViewBuilder accountButton: () -> AccountButton) {
+        self.accountButton = accountButton()
+    }
 
     public var body: some View {
         VStack(spacing: 0) {
             if let place, let store = accounts.store(for: place.computerId),
                store.shownConnection == .online, let row = store.openBrowser(place.botId) {
                 BrowserInspector(store: store, row: row) { self.place = nil }
-                    .id(place)
+                    .id(place).id(row.instance)
                     .transition(.move(edge: .trailing))
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Space.s16) {
-                        Text(L10n.tr("Browser")).font(.largeTitle.bold())
-                        if accounts.computers.isEmpty { Text(L10n.tr("No computer yet")) }
-                        ForEach(accounts.computers, id: \.id) { computer in
-                            if let store = accounts.store(for: computer.id) { rows(store) }
+                NavigationStack {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: Space.s16) {
+                            if accounts.computers.isEmpty { Text(L10n.tr("No computer yet")) }
+                            ForEach(accounts.computers, id: \.id) { computer in
+                                if let store = accounts.store(for: computer.id) { rows(store) }
+                            }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(Space.s16)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(Space.s16)
+                    .background(Palette.background)
+                    .listTitle(L10n.tr("Browser"), over: .words(accounts.connectionSummary(hidden: "")))
+                    .toolbar { ToolbarItem(placement: .topBarLeading) { accountButton } }
                 }
             }
         }
@@ -65,6 +73,16 @@ public struct BrowserManager: View {
         if store.shownConnection != .online {
             Text(L10n.tr("Offline")).foregroundStyle(Palette.secondary)
         } else if let browser = store.hello?.browser, browser.supported, let open = browser.open {
+            HStack {
+                if let failure = browser.failure {
+                    Text(L10n.tr(failure)).foregroundStyle(Palette.danger)
+                    IconButton("Try again", systemImage: "arrow.clockwise") { store.installBrowser() }
+                } else if let percent = browser.downloading {
+                    Text(L10n.fill(L10n.tr("Downloading the browser: {percent}%"), ["percent": "\(percent)"]))
+                } else {
+                    Text(L10n.tr(browser.setup.state == "missing" ? "Not installed" : "Ready"))
+                }
+            }.font(.footnote).foregroundStyle(Palette.secondary)
             if open.isEmpty { Text(L10n.tr("No open browsers")).foregroundStyle(Palette.secondary) }
             ForEach(open, id: \.botId) { row in
                 Button {
@@ -85,6 +103,25 @@ public struct BrowserManager: View {
     }
 }
 
+struct BrowserStop: View {
+    let id: String
+    let store: BotStore
+    @State private var confirming = false
+    @State private var rows: [BrowserState.Open] = []
+
+    var body: some View {
+        IconButton("Close the browser", systemImage: "power") {
+            guard let current = store.openBrowser(id) else { return }
+            rows = current.ownerId == nil ? [current] : (store.hello?.browser?.open ?? []).filter { $0.ownerId == current.ownerId }
+            confirming = true
+        }
+        .disabled(store.isOffline)
+        .confirmation("Close all tabs?", isPresented: $confirming, message: rows.map { store.browserTitle($0.botId) }.joined(separator: " · ")) {
+            [DialogAction("Close all tabs", destructive: true) { store.stopBrowser(id, rows: rows) }]
+        }
+    }
+}
+
 private struct BrowserInspector: View {
     let store: BotStore
     let row: BrowserState.Open
@@ -101,6 +138,7 @@ private struct BrowserInspector: View {
                 BackButton(action: back)
                 Text(store.hostName).lineLimit(1)
                 Spacer()
+                BrowserStop(id: row.botId, store: store)
                 IconButton("Refresh", systemImage: "arrow.clockwise") { revision += 1 }
                 IconButton("Watch", systemImage: "eye") { watching = true }
             }
@@ -111,6 +149,16 @@ private struct BrowserInspector: View {
             else if let details {
                 if !details.open { Text(L10n.tr("The browser is closed.")) }
                 if let seconds = details.inactiveSeconds { Text("\(L10n.tr("Idle")) · \(seconds)s") }
+                if let instance = details.instance, instance == row.instance,
+                   let target = details.tabs?.first(where: { $0.id == selected }) ?? details.tabs?.first {
+                    IconButton("Close tab", systemImage: "xmark") {
+                        Task {
+                            await store.closeBrowserTab(row.botId, instance: instance, tab: target.id)
+                            selected = nil
+                            revision += 1
+                        }
+                    }.disabled(row.control != .bot || store.isOffline)
+                }
                 ScrollView {
                     VStack(alignment: .leading, spacing: Space.s12) {
                         ForEach(Array((details.tabs ?? []).enumerated()), id: \.element.id) { index, tab in
@@ -136,10 +184,11 @@ private struct BrowserInspector: View {
             do {
                 let value = try await store.inspectBrowser(row.botId)
                 guard !Task.isCancelled else { return }
-                if details?.instance != value.instance { selected = nil }
+                if details?.instance != value.instance || value.tabs?.contains(where: { $0.id == selected }) != true { selected = nil }
                 details = value
             } catch { if !Task.isCancelled { failed = true } }
         }
+        .onChange(of: watching) { if !watching { revision += 1 } }
         .onChange(of: row) { revision += 1 }
         .codyncSheet(isPresented: $watching) {
             BrowserView(id: row.botId, name: store.browserTitle(row.botId), watching: true).environment(store)

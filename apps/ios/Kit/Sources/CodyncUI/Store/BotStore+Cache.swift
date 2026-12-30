@@ -72,7 +72,7 @@ extension BotStore {
         guard !retired else { return }
         let entries = entries
         let cachedBots = bots.values.map { bot in var bot = bot.kept; bot.customIcon = nil; return bot }
-        let elsewhere = Set(bots.values.filter { $0.ownedBy != nil }.map(\.id))
+        let elsewhere = groupsElsewhere
         // Saved partway through a refetch, the cache says so: the next launch begins it again.
         let stamp = refetched == nil ? cacheStamp ?? "" : ""
         let (hostId, rev, icons, botThreadStatus, olderThreads) = (hostId, rev, icons, knownBotThreadStatus, olderThreads.shown)

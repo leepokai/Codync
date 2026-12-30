@@ -28,12 +28,6 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         internal const val HISTORY_PAGE = 100
         /** Hidden rows read per chat row before a resident window stops. Keeps a tool-heavy chat bounded. */
         private const val RAW_PER_SHOWN = 10
-        /** Characters of stored payload one chat may hold in memory, so a run of very large rows can't outgrow the heap by itself. */
-        private const val RESIDENT_BYTES = 6_000_000L
-        private const val RESIDENT_BYTES_MAX = 24_000_000L
-        private const val BYTES_PER_SHOWN = 20_000L
-        /** Characters of stored payload a chat that isn't open may hold as its preview. */
-        private const val PREVIEW_BYTES = 150_000L
         /** Characters the previews hold together. Past it a chat keeps its newest row, so a large roster can't fill the heap. */
         private const val PREVIEWS_BYTES = 3_000_000L
 
@@ -129,7 +123,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
             rows(db, "SELECT payload FROM bots WHERE deleted=0") { WireJson.decodeFromString<Bot>(it) }
                 .map { held.shown(it).copy(customIcon = icons["bot:${it.id}"]) },
             entries(db, residency).also { rows -> decoded = rows.associateByTo(HashMap()) { it.id } }
-                .let { rows -> held.entries().let { if (it.isEmpty()) rows else (rows + it).sortedBy(Entry::seq) } },
+                .let { rows -> held.entries(residency).let { if (it.isEmpty()) rows else (rows + it).sortedBy(Entry::seq) } },
             pending(db, "ORDER BY created"),
             meta(db, "rev")?.toLong() ?: 0,
             meta(db, "usage")?.let { WireJson.parseToJsonElement(it).jsonObject } ?: JsonObject(emptyMap()),
@@ -370,15 +364,13 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         var left = PREVIEWS_BYTES
         return botIds(db).flatMap { bot ->
             if (bot in residency.full) residentEntries(db, bot, residency.limit(bot))
-            else previewEntries(db, bot, residency.preview, minOf(PREVIEW_BYTES, left)) { left -= it }
+            else previewEntries(db, bot, residency.preview, minOf(Residency.PREVIEW_BYTES, left)) { left -= it }
         }.sortedBy { it.seq }
     }
 
-    /** A tool run stops after [RAW_PER_SHOWN] rows per chat row instead of the whole table; the budget grows with the window, up to a fixed ceiling. */
-    private fun residentEntries(db: SQLiteDatabase, bot: String, target: Int): List<Entry> {
-        val budget = (target * BYTES_PER_SHOWN).coerceIn(RESIDENT_BYTES, RESIDENT_BYTES_MAX)
-        return newestRows(db, bot, target.toLong() * RAW_PER_SHOWN) { newestWindow(it, target, budget) }
-    }
+    /** A tool run stops after [RAW_PER_SHOWN] rows per chat row instead of the whole table. */
+    private fun residentEntries(db: SQLiteDatabase, bot: String, target: Int): List<Entry> =
+        newestRows(db, bot, target.toLong() * RAW_PER_SHOWN) { newestWindow(it, target, Residency.budget(target)) }
 
     /** A chat that isn't open keeps its newest [limit] rows, fewer when they pass [budget]; its newest always. [spent] hears how much they hold. */
     private fun previewEntries(db: SQLiteDatabase, bot: String, limit: Int, budget: Long, spent: (Long) -> Unit): List<Entry> =

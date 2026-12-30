@@ -99,7 +99,7 @@ public struct GroupEditorView: View {
                             ForEach(GroupCandidate.byComputer(elsewhere), id: \.computer) { computer, bots in
                                 CandidatesHeading(computer: computer, bots: bots).padding(.top, Space.s6)
                                 ForEach(bots) { one in
-                                    candidate(one.bot.face, line: one.online ? nil : L10n.fill(L10n.tr("Asked once {computer} is back"), ["computer": computer])) {
+                                    candidate(one.bot.face, line: one.online ? nil : RemoteMember.State.asking.line(on: computer)) {
                                         toggle(one.bot)
                                     }
                                 }
@@ -170,7 +170,7 @@ public struct GroupEditorView: View {
 
     /// What the row of another computer's bot says under its name: how it stands, once it was added.
     private func standing(_ bot: RemoteBot) -> String {
-        model.bots[groupId]?.remoteMembers.first { $0.id == bot.id }?.line() ?? L10n.fill(L10n.tr("On {computer}"), ["computer": bot.computer])
+        model.bots[groupId]?.remoteMembers.first { $0.id == bot.id }?.line() ?? RemoteMember.State.allowed.line(on: bot.computer)
     }
 
     private func candidate(_ bot: Bot, line: String? = nil, add: @escaping () -> Void) -> some View {

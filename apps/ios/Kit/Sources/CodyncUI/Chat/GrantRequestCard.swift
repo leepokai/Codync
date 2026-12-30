@@ -26,7 +26,7 @@ struct GrantRequestCard: View {
                 }
             }
             VStack(spacing: Space.s2) {
-                if let allow { row(1, "Allow", option: allow) { if data.actionKind == "groupJoin" { respond(allow.optionId) } else { confirming = true } } }
+                if let allow { row(1, "Allow", option: allow) { if data.isGroupJoin { respond(allow.optionId) } else { confirming = true } } }
                 if let decline { row(2, "Decline", option: decline) { respond(decline.optionId) } }
             }
             .padding(.horizontal, -Space.s8)

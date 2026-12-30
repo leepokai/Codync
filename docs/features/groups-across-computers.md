@@ -62,7 +62,7 @@ Each turn starts from the newest messages, as a local member's first turn in a r
 
 ### Reading on a member's computer
 
-The member's host keeps one call open to the owner for each group (`group_follow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row, keeps the newest 200 in memory for an app that comes back, and drops them once the owner is away. `history` for that row, and a bot's `search_history` there, are calls too (`group_history`). Nothing is written to the database, and the apps keep these messages, and the last one its row shows, out of their own saved copy.
+The member's host keeps one call open to the owner for each group (`group_follow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row, keeps the newest 200 in memory for an app that comes back, and drops them once the owner is away. `history` for that row, and a bot's `search_history` there, are calls too (`group_history`). While the owner is away or refuses, `history` answers with what waits for it here and what it refused, so an app opened anew shows those too. Nothing is written to the database, and the apps keep these messages, and the last one its row shows, out of their own saved copy.
 
 Only what a chat shows travels: a message's words, the ids and names of its files, who said it, what it quotes, its reactions and the level it is held to. Cards that wait on the user, `/side` questions, file paths and links into chats stay on the owner. So does what a bot there does or asks, which names files and commands: the row says only who works, and who waits for an approval and where. The bots go by the names the member's computer knows: its own by itself, the others by their address. Between the owner's messages that computer shows a line for each turn its own bot took, right after what it answered, which opens that bot's work. Reading the group marks it read on the owner (`group_seen`), where that is kept.
 
@@ -116,6 +116,7 @@ A file a bot shares with `send_file` in its turn goes to the group as a message 
 - **A reaction and a Stop are never kept for later**: while the owner is away they fail, which can take 30 seconds to show. The owner takes them from a computer that has a bot in the group, whatever its access rules say.
 - **A group or bot deleted while the owner is away isn't told again.** The owner learns it when that computer refuses the bot's next turn.
 - **From its own chat a bot only posts in such a group**: naming a member beside the group's address is refused. A message there is at most 100,000 bytes long.
+- **Not checked on a physical phone: the face of a bot on another computer in a notification.** A host test covers what the alert carries (`faces` in `host/src/remote/push.rs`).
 
 ## In the apps
 

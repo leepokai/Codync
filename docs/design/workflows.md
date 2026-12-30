@@ -60,7 +60,6 @@ Not in this version:
 | A canvas, or editing, on the phone | The phone views and approves; building is the desktop's and the terminal's. |
 | One graph across computers | The product is one computer. Bots on another computer are not in the agent picker. |
 | A script calling another workflow | One run freezes one script. Nesting would open another workflow's run. |
-| A token budget, or a git worktree per step | Usage still comes from each bot's harness. |
 | Running the script with Node or a bot's shell | The host runs it with `boa_engine`, in a child process. The editable script lives in a computer file or a linked project. |
 
 ## Architecture
@@ -233,7 +232,7 @@ A schema miss on a script agent asks again up to four times, for JSON only, with
 
 ### Webhook
 
-A workflow webhook is one more row in the hook list the computer already publishes (`{"t":"hooks"}`). The public URL stays `POST /v1/hooks/{computerId}/{hookId}`. On the computer the path is `POST /hooks/workflows/{hookId}`. A private relay does not serve public webhooks. No new cloud route.
+A workflow webhook is one more row in the hook list the computer already publishes (`{"t":"hooks"}`). The public URL stays `POST /v1/hooks/{computerId}/{hookId}`. On the computer the path is `POST /hooks/workflows/{hookId}`. A private relay does not serve public webhooks. If the host cannot read a webhook key, the local endpoint returns HTTP 503 and the public relay retries the delivery. An unknown hook or a wrong key still returns HTTP 401.
 
 `receive` follows the routine order. Look up the secret. Check the signature. An unknown hook and a bad signature are both `Unauthorized`. Parse the event. A GitHub `ping` returns `{"ping": true}` and does not start a run. Only then does a paused workflow return `Paused`, and a busy one return `Busy`. The body the run stores is the event JSON from `hooks::event`, not the raw bytes. The agent still sees that payload as untrusted trigger data.
 
@@ -313,5 +312,5 @@ The implementation order that used to live here is done. What is left:
 
 - Walk the changed flow on the desktop app, the iPhone simulator, and the Android emulator, and record the result. The Android SDK is not on every machine; say so when that pass cannot run.
 - Confirm a webhook `ping` does not start a run, and that a delivery with no id can run again, against a live host.
-- A phone canvas or phone editing, a model node, image nodes, message triggers, output beyond a notification or a chat, condition `ask`, a script calling another workflow, a token budget, and worktree isolation. Those stay in the table above.
+- A phone canvas or phone editing, a model node, image nodes, message triggers, output beyond a notification or a chat, condition `ask`, and a script calling another workflow. Those stay in the table above.
 - Keep the user manual (`web/content/docs/workflows.mdx`) aligned when a person can see the change. This design file stays the spec.

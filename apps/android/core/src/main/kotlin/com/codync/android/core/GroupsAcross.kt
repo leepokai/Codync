@@ -17,6 +17,8 @@ import kotlinx.serialization.json.jsonObject
     val group: String = "",
 ) {
     val isHere: Boolean get() = reach == "here"
+    /** Not known yet: any other word than those three reads as this one. */
+    val isConnecting: Boolean get() = reach !in setOf("here", "away", "refused")
 
     /** Why the group can't be read now; null while it can. */
     fun unreadable(tr: (String) -> String): String? = when (reach) {
@@ -51,6 +53,11 @@ import kotlinx.serialization.json.jsonObject
         "pending" -> "Allow it on {computer}"
         else -> "Asked once {computer} is back"
     }), "computer" to computer)
+
+    /** What its row says in a group's form: how it stands among [members], the group's as its computer has them now. One
+     *  only just picked, which nobody was asked about yet, says where it is. */
+    fun standing(members: List<RemoteBot>, tr: (String) -> String): String =
+        (members.firstOrNull { it.id == id } ?: copy(state = "allowed")).line(tr)
 }
 
 /** The bots in a `groupBots` answer. */

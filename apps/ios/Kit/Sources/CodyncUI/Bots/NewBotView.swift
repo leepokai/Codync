@@ -82,13 +82,12 @@ public struct NewGroupView: View {
     @Environment(\.dismissModal) private var dismiss
     @State private var name = ""
     @State private var members: [String] = []
+    /// The bots of the user's other computers it could take in.
+    @State private var offered: [GroupCandidate] = []
     @State private var saving = false
     @State private var error: String?
 
     public init() {}
-
-    /// The bots of the user's other computers it could take in.
-    @State private var offered: [GroupCandidate] = []
 
     private var elsewhere: [RemoteBot] { offered.map(\.bot).filter { members.contains($0.id) } }
     private var picked: [Bot] { members.compactMap { model.bots[$0] } + elsewhere.map(\.face) }

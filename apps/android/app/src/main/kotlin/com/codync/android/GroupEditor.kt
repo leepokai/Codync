@@ -83,7 +83,7 @@ import com.codync.android.design.*
             Column(Modifier.fillMaxWidth().animateContentSize(Motion.layoutSize)) {
                 Text(tr("Members"), Modifier.padding(bottom = Space.s4), style = Type.subheadline.semibold, color = Palette.secondary)
                 for (bot in picked) MemberRow(bot, state.bots) { IconButton("Remove ${bot.name}", "xmark") { toggle(bot.id) } }
-                for (bot in remote) MemberRow(bot.face, state.bots, bot.line(translator())) { IconButton("Remove ${bot.name}", "xmark") { toggle(bot) } }
+                for (bot in remote) MemberRow(bot.face, state.bots, bot.standing(group?.remoteMembers.orEmpty(), translator())) { IconButton("Remove ${bot.name}", "xmark") { toggle(bot) } }
                 if (adding) {
                     Box(Modifier.padding(vertical = Space.s6)) {
                         FieldBox(query, { query = it }, "Search bots", fill = Palette.surface, imeAction = ImeAction.Done,

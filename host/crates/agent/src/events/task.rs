@@ -39,6 +39,8 @@ pub enum TaskKind {
     Monitor,
     /// A turn the agent began by itself, with no prompt: it answers what background work said as it ended.
     Turn,
+    /// A turn it began by itself to go on towards a goal of its session's: as one ends it may begin the next.
+    Goal,
     /// A kind this crate doesn't know yet.
     Other,
 }
@@ -105,6 +107,7 @@ impl TaskKind {
             Some("workflow") => Self::Workflow,
             Some("monitor") => Self::Monitor,
             Some("turn") => Self::Turn,
+            Some("goal") => Self::Goal,
             _ => Self::Other,
         }
     }

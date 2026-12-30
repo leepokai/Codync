@@ -1,6 +1,6 @@
 //! A Claude project owns its source. Codync stores only a reference,
 //! an approved digest, and this computer's trigger and layout choices.
-use super::{Definition, approved, bytes, digest_of, location, verify};
+use super::{Definition, approved, bytes, digest_of, location};
 use crate::store::{Store, now_ms};
 use crate::workflows::{default_graph, model::new_id, script, store};
 use anyhow::{Context as _, Result, ensure};
@@ -44,6 +44,25 @@ fn layout(tx: &Transaction<'_>, id: &str) -> Result<super::Graph> {
     Ok(serde_json::from_str(&raw)?)
 }
 
+/// A branch switch is a new authority boundary even if the file hasn't changed.
+pub(crate) fn branch(root: &Path) -> Result<String> {
+    if !root.join(".git").try_exists()? {
+        return Ok(String::new());
+    }
+    let head = crate::git::blocking_command(root).args(["symbolic-ref", "--quiet", "HEAD"]).output()?;
+    let out = if head.status.code() == Some(1) {
+        crate::git::blocking_command(root).args(["rev-parse", "--verify", "HEAD"]).output()?
+    } else {
+        head
+    };
+    ensure!(out.status.success(), "cannot verify the workflow branch");
+    Ok(String::from_utf8(out.stdout)?)
+}
+
+fn stamp(root: &str, file: &str, data: &[u8]) -> Result<String> {
+    Ok(digest_of(&serde_json::to_vec(&(root, file, branch(Path::new(root))?, digest_of(data)))?))
+}
+
 impl Project {
     pub(super) fn location(&self) -> Value {
         let root = Path::new(&self.root);
@@ -57,7 +76,13 @@ impl Project {
 
     pub(super) fn read(&self, tx: &Transaction<'_>, id: &str) -> Result<Definition> {
         let digest = approved(tx, id)?.context("review this project's workflow first")?;
-        let data = verify(&self.folder(tx)?, &self.file, &digest)?;
+        let data = bytes(&self.folder(tx)?, &self.file)?;
+        let current = stamp(&self.root, &self.file, &data)?;
+        if current != digest {
+            // Earlier references approved only the bytes. Upgrade once, never after an edit.
+            ensure!(digest_of(&data) == digest, "This workflow was edited somewhere else");
+            tx.execute("UPDATE workflow_files SET digest=?2 WHERE workflow_id=?1", params![id, current])?;
+        }
         Ok(Definition { script: String::from_utf8(data)?, graph: layout(tx, id)?, source: "script".into() })
     }
 
@@ -75,7 +100,7 @@ impl Project {
 
     pub(super) fn candidate(&self, tx: &Transaction<'_>, id: &str) -> Result<(String, super::Graph, String)> {
         let data = bytes(&self.folder(tx)?, &self.file)?;
-        Ok((digest_of(&data), layout(tx, id)?, String::from_utf8(data)?))
+        Ok((stamp(&self.root, &self.file, &data)?, layout(tx, id)?, String::from_utf8(data)?))
     }
 }
 
@@ -122,7 +147,7 @@ pub(crate) fn review(db: &Store, root: &str, file: &str, approval: Option<&str>)
     let choices = location::choices(db)?;
     ensure!(choices["projects"].as_array().is_some_and(|a| a.iter().any(|v| v == root)), "unknown project");
     let data = db.with_immediate(|tx| bytes(&open(tx, root)?, file))?;
-    let digest = digest_of(&data);
+    let digest = stamp(root, file, &data)?;
     let script = String::from_utf8(data)?;
     let graph = default_graph();
     let applied = script::prepare(&script, &graph, "", &|id| store::bot_state(db, id))?;
@@ -132,7 +157,7 @@ pub(crate) fn review(db: &Store, root: &str, file: &str, approval: Option<&str>)
     let id = new_id();
     let now = now_ms();
     db.with_immediate(|tx|{
-        verify(&open(tx,root)?,file,&digest)?;
+        ensure!(stamp(root,file,&bytes(&open(tx,root)?,file)?)?==digest,"This workflow was edited somewhere else");
         tx.execute("INSERT INTO workflows(id,title,revision,enabled,strokes_json,next_run_number,created_at,updated_at,source,script_text)
             VALUES(?1,?2,1,1,'[]',1,?3,?3,'script','')",params![id,title,now])?;
         tx.execute("INSERT INTO workflow_references(workflow_id,root,file,layout) VALUES(?1,?2,?3,?4)",

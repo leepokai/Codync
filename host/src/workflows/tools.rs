@@ -358,7 +358,8 @@ mod tests {
         let id = &made["workflow"]["id"];
         let edit = json!({"id":id,"baseRevision":1,"script":format!("{script}\n// edit")});
         assert_eq!(call(&hub.workflows, &hub, "dev", "save_workflow", &edit).await.unwrap()["ok"], true);
-        assert_eq!(call(&hub.workflows, &hub, "dev", "save_workflow", &edit).await.unwrap()["conflict"], true);
+        let stale = json!({"id":id,"baseRevision":1,"script":script});
+        assert_eq!(call(&hub.workflows, &hub, "dev", "save_workflow", &stale).await.unwrap()["conflict"], true);
         let run = json!({"id":id,"input":"private"});
         assert!(call(&hub.workflows, &hub, "dev", "run_workflow", &run).await.unwrap()["run"]["id"].is_string());
         let entries = hub.store.entries_since(0, 100).unwrap();

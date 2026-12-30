@@ -530,7 +530,7 @@ mod tests {
         assert_eq!(offered(&json!({"id": "b", "name": "Crew", "kind": "group", "members": ["a"]})), ["pdf"]);
         let owned_by = json!({"computer": "laptop", "reach": "here", "group": "g"});
         let there = json!({"id": "b", "name": "Crew", "kind": "group", "members": ["a"], "ownedBy": owned_by});
-        assert!(offered(&there).is_empty());
+        assert_eq!(offered(&there), Vec::<String>::new());
     }
 
     #[tokio::test]

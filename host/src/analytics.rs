@@ -292,6 +292,7 @@ pub fn own_action_approval(hub: &Hub, action: OwnAction, how: Approved) {
     let action = match action {
         OwnAction::DevServer => "dev_server",
         OwnAction::Team => "team",
+        OwnAction::Workflow => "workflow",
     };
     let how = match how {
         Approved::Mode => "mode",

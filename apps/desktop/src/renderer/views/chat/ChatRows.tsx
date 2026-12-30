@@ -68,6 +68,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
   openArtifact?: (artifactId: string) => void
 }) {
   const store = useStore()
+  const tr = useTr()
   const selected = useSelectedPart()
   const [expanded, setExpanded] = useState(false)
   const foldable = !!chat?.conversation && entry.data.foldable
@@ -77,6 +78,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
       return (
         <VStack align="flex-end" gap={4} className={groupStart ? 'chat-row group-start' : 'chat-row'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
           {chat?.conversation ? <Text size="caption" tone="secondary">{relativeTime.time(entry.createdAt)}</Text> : null}
+          {entry.data.fromComputer ? <Text size="caption" tone="secondary">{fill(tr('From {computer}'), { computer: entry.data.fromComputer })}</Text> : null}
           <UserBubble entry={entry} reply={reply} rewind={onRewind && rewindable(entry) ? () => onRewind(entry) : undefined} />
           <ReactionsRow entry={entry} />
         </VStack>
@@ -186,7 +188,7 @@ export function StepsLine({ steps }: { steps: Entry[] }) {
  * is named by its title under its bot's avatar, with its bot's name after it where `owned`: a page with two bots'. */
 export function AuthorLabel({ botId, name, from, owned = true }: { botId?: string | null; name?: string; from?: Entry['data']['fromThread']; owned?: boolean }) {
   const store = useStore()
-  const bot = store.bots.get(botId ?? '') ?? store.bots.get(from?.botId ?? '')
+  const bot = store.side(botId) ?? store.bots.get(from?.botId ?? '')
   const style = bot ? { color: avatarColor(bot.avatarColor) } : undefined
   return (
     <HStack gap={8} className="author-label">
@@ -449,7 +451,7 @@ export function ReactionsRow({ entry }: { entry: Entry }) {
   const tr = useTr()
   const mine = entry.data.reactions ?? []
   const theirs = groupBotReactions(entry.data.botReactions ?? [])
-    .map(({ emoji, bots }) => ({ emoji, bots: bots.map((id) => store.bots.get(id)).filter((b): b is Bot => !!b) }))
+    .map(({ emoji, bots }) => ({ emoji, bots: bots.map((id) => store.side(id)).filter((b): b is Bot => !!b) }))
     .filter((g) => g.bots.length)
   if (!mine.length && !theirs.length) return null
   return (

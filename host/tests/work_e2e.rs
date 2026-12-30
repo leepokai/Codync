@@ -4616,7 +4616,11 @@ async fn workflow_steps_keep_changed_worktrees_and_remove_clean_ones() {
         assert_eq!(path.exists(), dirty, "{done}");
         assert!(!repo.join("requests.jsonl").exists());
         assert_eq!(done["run"]["worktrees"].as_array().unwrap().len(), usize::from(dirty));
+        let shown = done["run"]["steps"][0]["output"].as_str().unwrap();
+        assert_eq!(shown.contains(path.to_str().unwrap()), dirty);
+        assert!(!done["run"]["output"].to_string().contains(path.to_str().unwrap()));
         if dirty {
+            assert!(shown.starts_with(done["run"]["worktrees"][0]["branch"].as_str().unwrap()));
             assert!(path.join("requests.jsonl").exists());
             assert_eq!(done["run"]["worktrees"][0]["path"], path.to_string_lossy().as_ref());
         }

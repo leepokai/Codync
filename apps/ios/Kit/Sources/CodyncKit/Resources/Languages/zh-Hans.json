@@ -1,4 +1,11 @@
 {
+  "Claude Code skips account connectors. Built-in tools may remain.": "Claude Code 会跳过账号连接器，内置工具仍可能可用。",
+  "Codex disables entire plugins, including their other features.": "Codex 会停用整个插件，包括其他功能。",
+  "Copilot plugins can still load MCP servers.": "Copilot 插件仍可加载 MCP 服务器。",
+  "Managed settings may still load MCP servers.": "受管理的设置仍可能加载 MCP 服务器。",
+  "Servers in config.toml may still load.": "仍可能加载 config.toml 中的服务器。",
+  "Servers listed in mcp.acpServers may still load.": "仍可能加载 mcp.acpServers 列出的服务器。",
+  "This agent may still load all its MCP servers.": "此 Agent 仍可能加载所有自带的 MCP 服务器。",
   "Use the agent's MCP servers": "使用 Agent 的 MCP 服务器",
   "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.": "关闭后，Agent 会在支持的范围内跳过账号、插件和设置中的服务器。Codync 连接器仍可使用。",
   "Unavailable": "不可用",

@@ -1,4 +1,11 @@
 {
+  "Claude Code skips account connectors. Built-in tools may remain.": "Claude Code는 계정 커넥터를 건너뜁니다. 기본 도구는 남을 수 있습니다.",
+  "Codex disables entire plugins, including their other features.": "Codex는 다른 기능을 포함한 플러그인 전체를 비활성화합니다.",
+  "Copilot plugins can still load MCP servers.": "Copilot 플러그인은 여전히 MCP 서버를 불러올 수 있습니다.",
+  "Managed settings may still load MCP servers.": "관리 설정에서 MCP 서버를 계속 불러올 수 있습니다.",
+  "Servers in config.toml may still load.": "config.toml의 서버가 계속 로드될 수 있습니다.",
+  "Servers listed in mcp.acpServers may still load.": "mcp.acpServers에 나열된 서버가 계속 로드될 수 있습니다.",
+  "This agent may still load all its MCP servers.": "이 에이전트는 자체 MCP 서버를 모두 불러올 수 있습니다.",
   "Use the agent's MCP servers": "에이전트의 MCP 서버 사용",
   "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.": "끄면 에이전트가 지원하는 범위에서 계정, 플러그인 및 설정의 서버를 건너뜁니다. Codync 커넥터는 계속 사용할 수 있습니다.",
   "Unavailable": "사용할 수 없음",

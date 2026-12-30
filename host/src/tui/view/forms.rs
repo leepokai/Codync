@@ -573,7 +573,11 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             let group = if key == LimitKey::BackgroundNearLimit { tr("Near usage limit") } else { tr("Work without you") };
             format!("{group} · {}", tr(limit_text(key).1))
         }
-        Field::HarnessMcp => tr("Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.").into_owned(),
+        Field::HarnessMcp => {
+            let hint = app.backends.iter().find(|b| b["id"] == f.backend && f.harness_mcp == Some(false))
+                .and_then(|b| b["agentMcpOffHint"].as_str());
+            tr(hint.unwrap_or("Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.")).into_owned()
+        }
         Field::AgentMessaging => format!(
             "{} · {}",
             tr("Work without you"),

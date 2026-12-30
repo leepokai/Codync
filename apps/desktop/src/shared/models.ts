@@ -1129,6 +1129,7 @@ export interface Backend {
   loginKeys?: string[]
   /** True when the host lists this agent's MCP servers per login (`agentMcp`). Absent on older hosts. */
   agentMcp?: boolean
+  agentMcpOffHint?: string
 }
 
 /** One more login to an agent, beside the one the computer already has: the agent's own sign-in in a folder of the profile's (`account`), or named environment variables (`apiKey`). */

@@ -1,4 +1,11 @@
 {
+  "Claude Code skips account connectors. Built-in tools may remain.": "Claude Code ignore les connecteurs du compte. Des outils intégrés peuvent rester disponibles.",
+  "Codex disables entire plugins, including their other features.": "Codex désactive les extensions avec toutes leurs fonctionnalités.",
+  "Copilot plugins can still load MCP servers.": "Les extensions Copilot peuvent encore charger des serveurs MCP.",
+  "Managed settings may still load MCP servers.": "Les paramètres gérés peuvent encore charger des serveurs MCP.",
+  "Servers in config.toml may still load.": "Les serveurs de config.toml peuvent encore se charger.",
+  "Servers listed in mcp.acpServers may still load.": "Les serveurs de mcp.acpServers peuvent encore se charger.",
+  "This agent may still load all its MCP servers.": "Cet agent peut encore charger tous ses serveurs MCP.",
   "Use the agent's MCP servers": "Utiliser les serveurs MCP de l’agent",
   "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.": "Si cette option est désactivée, l’agent ignore si possible les serveurs de son compte, de ses extensions et de ses réglages. Les connecteurs Codync restent disponibles.",
   "Unavailable": "Indisponible",

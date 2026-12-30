@@ -71,22 +71,19 @@ pub(crate) const OPENCODE_CONFIG_CONTENT: &str = "OPENCODE_CONFIG_CONTENT";
 /// `OPENCODE_CONFIG_CONTENT`, the project's `.opencode` folder, its `opencode.json(c)`, the `OPENCODE_CONFIG` file,
 /// then the user's (no `cwd`: none of a project's). <https://opencode.ai/docs/config/#precedence-order>
 pub(crate) fn opencode_configs(env: &[(String, String)], cwd: Option<&Path>) -> impl Iterator<Item = Value> {
-    opencode_configs_of(env, cwd.into_iter())
+    opencode_configs_of(env, cwd.as_slice())
 }
 
 /// [`opencode_configs`] with each of `folders`' own as the project's, the closest folder first: OpenCode reads those of
 /// every folder up from the one it works in, any `.opencode` over any file beside one.
-fn opencode_configs_of<'a>(
-    env: &[(String, String)],
-    folders: impl Iterator<Item = &'a Path> + Clone,
-) -> impl Iterator<Item = Value> {
+fn opencode_configs_of(env: &[(String, String)], folders: &[&Path]) -> impl Iterator<Item = Value> + use<> {
     let inline = env.iter().find(|(k, _)| k == OPENCODE_CONFIG_CONTENT).map(|(_, v)| v.clone());
     let inline = inline.or_else(|| std::env::var(OPENCODE_CONFIG_CONTENT).ok()).and_then(|c| opencode_json(&c));
     let project = [[".opencode/opencode.jsonc", ".opencode/opencode.json"], ["opencode.jsonc", "opencode.json"]];
     let user = var(env, "XDG_CONFIG_HOME").or_else(|| Some(dirs::home_dir()?.join(".config")));
     let files: Vec<PathBuf> = project
         .into_iter()
-        .flat_map(|names| folders.clone().flat_map(move |folder| names.map(|name| folder.join(name))))
+        .flat_map(|names| folders.iter().flat_map(move |folder| names.map(|name| folder.join(name))))
         .chain(var(env, "OPENCODE_CONFIG"))
         .chain(user.into_iter().flat_map(|d| [d.join("opencode/opencode.jsonc"), d.join("opencode/opencode.json")]))
         .collect();
@@ -96,7 +93,8 @@ fn opencode_configs_of<'a>(
 /// What an OpenCode started with `env` in `cwd` knows of `provider`: its entries in every config it reads there, laid
 /// over each other as it does, in the shape of its version 2 (`env`, `settings`, `headers`, `models`).
 pub(crate) fn opencode_provider(provider: &str, env: &[(String, String)], cwd: &Path) -> Value {
-    let configs: Vec<Value> = opencode_configs_of(env, cwd.ancestors()).collect();
+    let folders: Vec<&Path> = cwd.ancestors().collect();
+    let configs: Vec<Value> = opencode_configs_of(env, &folders).collect();
     let mut merged = Value::Object(Map::new());
     for config in configs.iter().rev() {
         let older = config["provider"][provider].as_object().map(from_opencode_1);

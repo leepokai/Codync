@@ -51,12 +51,16 @@ async function openWorkflow(page: Page, title: string, nodes: Node[], edges: unk
 }
 
 /** Saves what `edit` makes of the shown workflow's script, in the script editor. */
-async function editScript(page: Page, edit: (script: string) => string) {
+async function editScript(page: Page, id: string, edit: (script: string) => string) {
   await page.locator('.workflow-script-button').click()
   const editor = page.getByRole('textbox', { name: 'Script', exact: true })
-  const before = await editor.locator('.cm-line').allTextContents()
+  await expect(editor.locator('.cm-line').first()).toBeVisible()
+  // CodeMirror only renders its visible lines. Read the entire saved source for this edit.
+  const { workflow } = await api<{ workflow: { script: string } }>(page, 'workflow', { id })
+  const next = edit(workflow.script)
+  expect(next).not.toBe(workflow.script)
   await editor.press('ControlOrMeta+a')
-  await page.keyboard.insertText(edit(before.join('\n')))
+  await page.keyboard.insertText(next)
   await page.locator('.workflow-script-dialog').getByRole('button', { name: 'Save', exact: true }).click()
   await expect(editor).toHaveCount(0)
 }
@@ -88,7 +92,7 @@ test('a script with two steps on each side of a condition is drawn, and a run ma
   await withBot(async (page, botId, name) => {
     const id = await openWorkflow(page, name, [trigger('manual')])
     const bot = JSON.stringify(botId)
-    await editScript(page, () => scriptOf(name, `  const seen = await agent("Look.\\n\\n" + args.input, { bot: ${bot}, required: true })
+    await editScript(page, id, () => scriptOf(name, `  const seen = await agent("Look.\\n\\n" + args.input, { bot: ${bot}, required: true })
   if (seen.includes("ship it")) {
     const reply = await agent("Fix it.\\n\\n" + seen, { bot: ${bot}, required: true })
     await output({ target: "notify", text: reply })
@@ -125,7 +129,7 @@ test('a condition drawn on the canvas stays there with its steps and lines when 
     const output = (id: string, y: number): Node => ({ id, kind: 'output', at: { x: at(3).x, y }, fields: { target: 'notify' } })
     const line = (from: string, to: string, branch?: string) =>
       ({ id: `${from}${branch ? `.${branch}` : ''}>${to}:text`, from, to, type: 'text', branch })
-    await openWorkflow(page, name, [
+    const id = await openWorkflow(page, name, [
       trigger('manual'),
       { id: 'a', kind: 'agent', at: at(1), fields: { botId, task: 'Look.' } },
       { id: 'c', kind: 'condition', at: at(2), fields: { op: 'contains', value: 'ship it' } },
@@ -135,7 +139,7 @@ test('a condition drawn on the canvas stays there with its steps and lines when 
       nodes.map((node) => `${node.getAttribute('data-node')} ${(node as HTMLElement).style.transform}`).sort())
     const drawn = await places()
 
-    await editScript(page, (script) => script.replace('Look.', 'Look twice.'))
+    await editScript(page, id, (script) => script.replace('Look.', 'Look twice.'))
     await expect.poll(() => linesShown(page)).toEqual([
       'Look twice. > condition', 'condition no > output', 'condition yes > output', 'trigger > Look twice.',
     ])
@@ -146,7 +150,7 @@ test('a condition drawn on the canvas stays there with its steps and lines when 
 test('a webhook starts a script whose first step does not read what it sent', async () => {
   await withBot(async (page, botId, name) => {
     const id = await openWorkflow(page, name, [trigger('webhook')])
-    await editScript(page, () => newsScript(name, botId))
+    await editScript(page, id, () => newsScript(name, botId))
     await expect.poll(() => linesShown(page)).toEqual(NEWS_LINES)
 
     const { workflow } = await api<{ workflow: Workflow }>(page, 'workflow', { id, reveal: true })

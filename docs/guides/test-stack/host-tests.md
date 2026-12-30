@@ -52,6 +52,8 @@ description: Read before you write or run a Rust host test or a test of `tools/`
 | The [final run](../pr-loops.md#the-outer-loop-final-gate) | `codync-host / test`, Linux and Windows | the whole suite, on four machines each |
 | Every push of a release pull request into `main` | the same, and macOS | the whole suite; macOS on one machine, since the account has [five at once](ci-jobs.md#keeping-the-five-macos-runners-busy) |
 
+**A push asks for all four machines at once**, and one with nothing to run ends within seconds. A short job before them, to say whether it is the final run or how many the pick needs, waits for a machine of its own first: with two such jobs, a push's tests ended 17 minutes after it on average in the first busy night, where one wait would have made it 13 (18 pushes, the second number calculated from their times).
+
 The machines that share a run each build for themselves from the `host-test` cache, and nextest's `--partition slice:<i>/4` gives every test to exactly one of them. clippy on Windows and macOS, the sandbox's tests under bubblewrap and the real browser have a machine of their own per OS at the final gate (`clippy, sandbox and browser`, the job `once`).
 
 **What a push leaves to the final gate**, so a break there shows only then and costs one more pass of the outer loop:

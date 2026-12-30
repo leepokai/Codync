@@ -246,6 +246,14 @@ return "complete"`)
     expect(current.workflow.revision).toBe(1)
     expect(current.workflow.graph.nodes).toHaveLength(1)
     expect((await api<{ runs: Run[] }>(page, 'workflowRuns', { id: workflow.id, limit: 1 })).runs).toEqual([])
+
+    await canvas.locator('.kind-trigger').getByText('Webhook', { exact: true }).click()
+    await expect.poll(async () => {
+      const saved = await api<{ workflow: { graph: { nodes: Node[] }; script: string } }>(page, 'workflow', { id: workflow.id })
+      return saved.workflow.graph.nodes.map((node) => [node.fields.trigger, node.at, saved.workflow.script === script])
+    }).toEqual([['webhook', current.workflow.graph.nodes[0].at, true]])
+    await expect(canvas.locator('.kind-agent .workflow-source')).toHaveCount(7)
+    expect((await api<{ runs: Run[] }>(page, 'workflowRuns', { id: workflow.id, limit: 1 })).runs).toEqual([])
   })
 })
 

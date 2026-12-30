@@ -25,7 +25,8 @@ const KIND: Record<string, { title: string; icon: string }> = {
   shape: { title: 'Shape', icon: 'circle' },
 }
 
-export function WorkflowNodes({ onSource, graph, selected, steps, readOnly, now, onEdit, onRunFrom, onRunStep, onRetry, onDecide, onStopStep, onCopy, onLock, onDelete, onHeight }: {
+export function WorkflowNodes({ onTrigger, onSource, graph, selected, steps, readOnly, now, onEdit, onRunFrom, onRunStep, onRetry, onDecide, onStopStep, onCopy, onLock, onDelete, onHeight }: {
+  onTrigger?: (node: Node) => void
   onSource?: (line: number) => void
   graph: Graph
   selected: Set<string>
@@ -84,6 +85,8 @@ export function WorkflowNodes({ onSource, graph, selected, steps, readOnly, now,
                 <Text>{fieldString(node.fields, 'label') || tr(title || kind?.title || node.kind)}</Text>
                 {typeof line === 'number' ? <Text mono tone="secondary" size="caption">L{line}</Text> : null}
               </Button>
+            ) : node.kind === 'trigger' && onTrigger ? (
+              <WorkflowFields node={node} readOnly={!!node.locked} onChange={onTrigger} />
             ) : <WorkflowFields node={node} readOnly={readOnly || node.locked} onChange={onEdit} />}
             <StepResult kind={node.kind} step={step} now={now} onRetry={onRetry} onDecide={onDecide} onStop={onStopStep} />
             {node.kind === 'trigger' && !readOnly ? (

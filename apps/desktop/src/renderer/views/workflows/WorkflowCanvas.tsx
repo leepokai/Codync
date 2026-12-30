@@ -34,7 +34,8 @@ interface MenuAt {
   link?: { from: string; branch?: Branch | null }
 }
 
-export function WorkflowCanvas({ onSource, workflowId, graph, readOnly, scripted, ready, steps, now, onEdit, onUndo, onRedo, onRun, onRunFrom, onRunStep, onRetry, onDecide, onStopStep, onChrome }: {
+export function WorkflowCanvas({ onTrigger, onSource, workflowId, graph, readOnly, scripted, ready, steps, now, onEdit, onUndo, onRedo, onRun, onRunFrom, onRunStep, onRetry, onDecide, onStopStep, onChrome }: {
+  onTrigger?: (node: Node) => void
   onSource?: (line: number) => void
   workflowId: string
   graph: Graph
@@ -433,6 +434,7 @@ export function WorkflowCanvas({ onSource, workflowId, graph, readOnly, scripted
         </svg>
         <WorkflowEdges edges={draws} selected={selectedEdge} draft={draft} />
         <WorkflowNodes
+          onTrigger={onTrigger}
           onSource={onSource}
           graph={graph}
           selected={selected}

@@ -46,7 +46,7 @@ pub fn set(hub: &Arc<Hub>, id: &str, pick: &Pick) -> Result<Value> {
     let saved = hub.store.bot(id)?.map(|row| row.config).unwrap_or(row.config);
     // The user asked for it: its rest is over, and the bot goes to it now when idle.
     let on_fallback = hub.runtime(id).agent_step.is_some();
-    fallback::end_rest(hub, &fallback::login(&saved, 0));
+    fallback::end_rest(hub, &saved);
     if on_fallback {
         hub.send_cmd(id, Cmd::SwitchBack)?;
     }

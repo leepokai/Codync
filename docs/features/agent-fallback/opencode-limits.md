@@ -31,6 +31,9 @@ Any other name (a request too long, a filtered answer) doesn't move the bot on: 
 - **How long.** The times of the [table of reasons](../agent-fallback.md#when-the-bot-moves-on-fallbackreason): OpenCode
   has no usage reading per provider, so a used-up quota rests an hour at a time. `retryAfterMs` isn't read: OpenCode
   already waited for it as often as it retries.
+- **What ends it sooner.** What ends a login's rest: a turn that ends normally on that model, a pick of it or Switch back
+  (`fallback::end_rest`), and the network back after an outage that caused it (`rest::end_outage`). An answer on another
+  model of the login leaves it resting.
 - **How soon.** A quota, a refusal or a missing model is answered at once. A rate limit or an outage only after OpenCode's
   own retries, about 80 seconds (2.7.0), so a list of such logins takes that long for each.
 - **Not read:** OpenCode 1.x and its fork Kilo call every error `APIError`. A bot never runs on OpenCode 1.x

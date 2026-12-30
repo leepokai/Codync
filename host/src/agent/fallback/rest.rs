@@ -170,14 +170,20 @@ pub fn signed_out(store: &Store, backend: &str, login_profile: Option<&str>) -> 
 }
 
 /// The network, down since `since`, is back: the rests it caused end (an overload or a start failure from about then;
-/// a network failure reads as either). The logins whose rest ended.
+/// a network failure reads as either), a login's or one of its models'. The logins they were on.
 pub fn end_outage(store: &Store, since: i64) -> Vec<String> {
     let now = crate::store::now_ms();
     // A signed-out rest stays: a sign-in ends it (`signed_in`).
-    let caused =
-        |r: &Rest| r.reason.may_be_network() && r.reason != Reason::SignedOut && r.since >= since - OUTAGE_LEAD;
-    let logins: Vec<String> = all(store).filter(|(_, r)| r.until > now && caused(r)).map(|(login, _)| login).collect();
-    logins.into_iter().filter(|login| clear(store, login)).collect()
+    let caused = |r: &Rest| {
+        let network = r.reason.may_be_network() && r.reason != Reason::SignedOut;
+        network && r.until > now && r.since >= since - OUTAGE_LEAD
+    };
+    let own: Vec<String> = all(store).filter(|(_, r)| caused(r)).map(|(login, _)| login).collect();
+    let models = model::clear_where(store, |_, r| caused(r));
+    let mut logins: Vec<String> = own.into_iter().filter(|login| clear(store, login)).chain(models).collect();
+    logins.sort();
+    logins.dedup();
+    logins
 }
 
 /// The agent answered (or the user asked for it again): its rest and backoff are over. Whether it was resting.
@@ -211,11 +217,15 @@ mod tests {
             flapped: false,
         };
         save(&store, &key("qwen"), &long_before);
-        let mut ended = end_outage(&store, now - 2 * MINUTE);
-        ended.sort();
-        assert_eq!(ended, ["claude", "gemini"], "a usage limit stays, and so does a rest from long before");
+        for (model, reason) in [("gateway/glm", Reason::Overloaded), ("gateway/used-up", Reason::UsageLimit)] {
+            record_model(&store, "opencode", model, reason, now - 10_000, None);
+        }
+        let ended = end_outage(&store, now - 2 * MINUTE);
+        assert_eq!(ended, ["claude", "gemini", "opencode"], "a usage limit stays, and so does a rest from long before");
         assert!(get(&store, "claude", now).is_none());
         assert!(get(&store, "codex", now).is_some());
+        let models: Vec<String> = model_rests(&store, "opencode", now).into_iter().map(|(model, _)| model).collect();
+        assert_eq!(models, ["gateway/used-up"], "one model's rest ends as its login's would");
     }
 
     #[test]

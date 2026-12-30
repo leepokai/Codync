@@ -38,20 +38,31 @@ pub fn record_model(
     Some(rest)
 }
 
-/// Model `model`'s rest on `login` is over: the user asked for it again (Switch back, a pick).
-pub fn clear_model(store: &Store, login: &str, model: &str) {
-    if let Err(error) = store.kv_delete(&key(login, model)) {
+/// Model `model` answered on `login`, or the user asked for it again: its rest and backoff are over. Whether it was
+/// resting.
+pub fn clear_model(store: &Store, login: &str, model: &str) -> bool {
+    let key = key(login, model);
+    if store.kv_get(&key).is_none() {
+        return false;
+    }
+    if let Err(error) = store.kv_delete(&key) {
         tracing::warn!(login, model, error = format!("{error:#}"), "couldn't clear a model's rest");
     }
+    true
 }
 
 /// Ends the rests of models whose provider refused them (`Reason::ProviderAuth`) on the logins `is` picks out: the user
 /// gave the agent a key or signed in there (`fallback::given_keys`). Those logins.
 pub fn clear_refused(store: &Store, is: impl Fn(&str) -> bool) -> Vec<String> {
+    clear_where(store, |login, rest| is(login) && rest.reason == Reason::ProviderAuth)
+}
+
+/// Ends the rests of models that `ends` picks out by their login and the rest. Those logins.
+pub(super) fn clear_where(store: &Store, ends: impl Fn(&str, &Rest) -> bool) -> Vec<String> {
     let mut logins = Vec::new();
     for key in store.kv_prefix(PREFIX) {
         let Some((login, model)) = key.strip_prefix(PREFIX).and_then(|k| k.split_once('.')) else { continue };
-        if is(login) && store.kv_get_json::<Rest>(&key).is_some_and(|r| r.reason == Reason::ProviderAuth) {
+        if store.kv_get_json::<Rest>(&key).is_some_and(|rest| ends(login, &rest)) {
             clear_model(store, login, model);
             logins.push(login.to_owned());
         }

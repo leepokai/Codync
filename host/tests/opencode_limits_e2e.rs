@@ -7,6 +7,7 @@ use common::host::Host;
 use common::steer::entries;
 use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt as _;
+use std::time::Duration;
 
 /// A host whose `opencode` is the relay fixture named after its login: `own`, or what the login's `LOGIN` key says. Each
 /// start is a line of `starts.txt` in the folder it works in.
@@ -112,6 +113,39 @@ async fn a_providers_limit_moves_its_own_bot_on_and_leaves_the_bots_on_other_pro
 
         assert_eq!(answer(&host, &other, "Hello").await, "own answered", "after {kind} {status} elsewhere");
     }
+}
+
+/// A model that answers again is at its limit no more, for every bot on it.
+#[tokio::test]
+async fn a_model_that_answers_again_rests_no_more() {
+    let host = opencode_host().await;
+    let alone = create(&host, "gateway/glm", json!([])).await;
+    let other = create(&host, "gateway/glm", standin()).await;
+    fails(&host, &alone, "own", "provider.quota", 429);
+    host.call("send", json!({"botId": alone, "text": "Hello", "clientNonce": "limited"})).await;
+    common::eventually("the used-up model rests", Duration::from_secs(30), async || {
+        !resting(&host, &alone).await.is_empty()
+    })
+    .await;
+    std::fs::remove_file(host.workspace(&alone).join("own.error.json")).expect("the quota is back");
+
+    assert_eq!(answer(&host, &alone, "Hello again").await, "own answered");
+    assert_eq!(resting(&host, &alone).await, Vec::<Value>::new());
+    assert_eq!(answer(&host, &other, "Hello").await, "own answered", "a bot with a fallback doesn't pass it over");
+}
+
+/// The user asks for a resting model again: the chat runs on it, not on its fallback.
+#[tokio::test]
+async fn a_pick_of_a_resting_model_runs_it() {
+    let host = opencode_host().await;
+    let limited = create(&host, "gateway/glm", standin()).await;
+    fails(&host, &limited, "own", "provider.quota", 429);
+    assert_eq!(answer(&host, &limited, "Hello").await, "standin answered");
+
+    let bot = create(&host, "other/mini", standin()).await;
+    let pick = json!({"botId": bot, "backend": "opencode", "loginProfile": null, "model": {"id": "gateway/glm"}});
+    host.call("setChatModel", pick).await;
+    assert_eq!(answer(&host, &bot, "Hello").await, "own answered");
 }
 
 /// Zen and Go run on `OpenCode`'s own account, so their limit is every such bot's.

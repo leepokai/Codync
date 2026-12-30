@@ -59,7 +59,7 @@ When a provider refuses, its key in OpenCode is missing or wrong, or doesn't all
 
 OpenCode runs models of many providers, each on an account of its own. When one of them is used up, out of credits, rate limited or can't be reached, only that provider's model rests on that login: OpenCode's other models go on, and so do the bots that use them. Models of OpenCode's own plans (Zen and Go) share one account, so their limit rests the whole login. With many OpenCode logins in the list, each is tried once, in order. Earlier versions stopped at the first login instead: update Codync on that computer to fix it.
 
-A rest also ends early when any turn on that agent finishes normally. **Switch back** ends the rest of the bot's own agent.
+A rest also ends early when any turn on that agent finishes normally: on that model, when only one of its models rests. **Switch back** ends the rest of the bot's own agent.
 
 Before going back to an agent whose rest is over, Codync reads its usage again: if it's still used up, the agent rests until its reset instead. An agent that fails again within 10 minutes of being gone back to rests twice as long as before, so a conversation doesn't swing between two agents.
 

@@ -136,9 +136,7 @@ impl App {
                 self.call("browserPreferences", body, After::Nothing);
             }
             't' if on && browser::failed(&self.browser) => self.call("browserInstall", json!({}), After::Nothing),
-            'c' if browser::open(&self.browser, id).is_some() => {
-                self.call("browserStop", json!({"botId": id}), After::Nothing);
-            }
+            'c' => return self.confirm_browser_stop(id),
             'd' if on && !self.browser.is_null() => {
                 let gone = tr(
                     "{name} is signed out of every site, and its cookies and downloads are deleted. This can't be undone.",
@@ -155,6 +153,30 @@ impl App {
             _ => {}
         }
         None
+    }
+
+    pub(in crate::tui) fn confirm_browser_stop(&self, id: &str) -> Option<Confirm> {
+        let current = browser::open(&self.browser, id)?;
+        let mut names = Vec::new();
+        let mut body = json!({"botId":id});
+        for row in self.browser["open"].as_array()? {
+            let chat = row["botId"].as_str()?;
+            if chat != id && (current["ownerId"].is_null() || current["ownerId"] != row["ownerId"]) {
+                continue;
+            }
+            names.push(browser::conversation(self, chat));
+            if current["instance"].is_string() {
+                body["instances"][chat] = row["instance"].clone();
+            }
+        }
+        Some(Confirm {
+            title: tr("Close all tabs?").into_owned(),
+            detail: names.join(" · "),
+            note: String::new(),
+            button: "Close all tabs",
+            act: ConfirmAct::StopBrowser(body),
+            scroll: Scroll::default(),
+        })
     }
 
     /// A key on another computer's lines: what it changes there, unless that computer can't be changed now.

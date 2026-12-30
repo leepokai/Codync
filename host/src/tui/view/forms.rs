@@ -573,7 +573,12 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             let group = if key == LimitKey::BackgroundNearLimit { tr("Near usage limit") } else { tr("Work without you") };
             format!("{group} · {}", tr(limit_text(key).1))
         }
-        Field::HarnessMcp => tr("Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.").into_owned(),
+        Field::HarnessMcp => {
+            let hint = f.harness_mcp.filter(|on| !on)
+                .and_then(|_| app.backends.iter().find(|b| b["id"] == f.backend))
+                .and_then(|b| b["agentMcpOffHint"].as_str());
+            tr(hint.unwrap_or("Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.")).into_owned()
+        }
         Field::AgentMessaging => format!(
             "{} · {}",
             tr("Work without you"),
@@ -1146,6 +1151,29 @@ mod tests {
         form.field = FIELDS.iter().position(|f| *f == field).expect("a field of the form");
         let area = Rect::new(0, 0, width, 44);
         screen(area, |buf| form_view(buf, area, &app, &form))
+    }
+
+    #[tokio::test]
+    async fn mcp_limits_follow_the_selected_agent_only_when_off() {
+        set_language("en");
+        let mut app = test_app();
+        app.backends = vec![json!({"id":"claude"}), json!({"id":"codex"})];
+        crate::agent::mcp_status::annotate(&mut app.backends);
+        let bot = json!({"id":"b","name":"B","backend":"claude","harnessMcp":false});
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("bot"));
+        app.edit_bot_of("b");
+        let Some(Overlay::Form(mut form)) = app.overlays.pop() else { panic!("editor opens") };
+        form.field = FIELDS.iter().position(|f| *f == Field::HarnessMcp).expect("switch");
+        let help = |app: &App, f: &Form| field_help(app, f, "").expect("hint").0;
+        assert!(help(&app, &form).starts_with("Claude Code skips"));
+        form.backend = "codex".into();
+        assert!(help(&app, &form).starts_with("Codex disables"));
+        form.harness_mcp = Some(true);
+        let general = help(&app, &form);
+        assert!(general.contains("Codync connectors"));
+        form.harness_mcp = Some(false);
+        app.backends.clear();
+        assert_eq!(help(&app, &form), general);
     }
 
     #[tokio::test]

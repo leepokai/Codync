@@ -344,7 +344,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
           {draft.harnessMcp !== undefined ? (
             <SwitchRow
               title="Use the agent's MCP servers"
-              detail="Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available."
+              detail={(!draft.harnessMcp && backend?.agentMcpOffHint) || "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available."}
               on={draft.harnessMcp}
               onChange={(on) => set('harnessMcp', on)}
             />

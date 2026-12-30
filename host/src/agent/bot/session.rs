@@ -803,7 +803,7 @@ impl Actor {
             let profile = crate::workflows::worker::profile(&self.hub.store, step, &self.cfg.id)?;
             if self.conn.as_ref().is_some_and(|c| c.adapter() == Adapter::Claude) {
                 if let Some(profile) = profile {
-                    profile.claude(&mut params["_meta"]["claudeCode"]["options"])?;
+                    profile.claude(&mut params)?;
                 }
                 if let Some(schema) = crate::workflows::output_schema(&self.hub, step)? {
                     params["_meta"]["claudeCode"]["options"]["outputSchema"] = schema;

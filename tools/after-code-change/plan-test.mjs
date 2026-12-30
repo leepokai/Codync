@@ -167,8 +167,11 @@ for (const [os, app, tags] of [['darwin', 'macos', 'extensions'], ['linux', 'lin
   check(there.cloud === 'node tools/cloud-tests.mjs --tags extensions --instrumented ConnectorDetailTest --gradle all', `an Android view's flows, tests and build run in the cloud: ${there.cloud}`)
 }
 const cloud = (paths, extra) => on('linux', paths, extra).cloud
-let command = cloud(['apps/android/app/src/androidTest/kotlin/com/codync/android/ChatLayoutTest.kt'])
-check(command === 'node tools/cloud-tests.mjs --instrumented ChatLayoutTest --gradle all', `a changed instrumented test runs itself: ${command}`)
+const instrumented = ['apps/android/app/src/androidTest/kotlin/com/codync/android/ChatLayoutTest.kt']
+let command = cloud(instrumented)
+check(command === 'node tools/cloud-tests.mjs --instrumented ChatLayoutTest --gradle all' && on('linux', instrumented).walk, `a changed instrumented test runs itself, in a walk of its own: ${command}`)
+const unitTest = on('linux', ['apps/android/app/src/test/kotlin/com/codync/android/RosterTest.kt'])
+check(!unitTest.walk && unitTest.cloud === '', `a unit test alone is left to the pull request's push: ${unitTest.cloud}`)
 command = cloud(['host/src/chat/thread_pr.rs', 'apps/ios/Kit/Sources/CodyncUI/ConnectorDetail.swift'])
 check(command === 'node tools/cloud-tests.mjs --tags smoke,thread-pr', `a host change runs Android's flows, an iPhone view beside it adds none: ${command}`)
 check(cloud(['apps/ios/Kit/Sources/CodyncUI/ConnectorDetail.swift']) === '' && cloud(['host/src/tui/app.rs']) === '', 'a change that reaches no Android code starts no run')

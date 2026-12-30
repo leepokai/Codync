@@ -218,16 +218,23 @@ const pickTags = (runtime, tier, flows, history) => {
   return [...tags].filter((t) => known.has(t)).sort()
 }
 
+/** A file of the Android app, which its Gradle checks and instrumented tests are for. */
+const isAndroid = (k) => k.path.startsWith('apps/android/')
+
+/** Android's instrumented tests: the ones a change edits, and the ones its paths' words or history name. */
+const pickInstrumented = (runtime, classes, history) => {
+  const own = runtime.filter(isAndroid)
+  return classes.filter((name) => own.some((k) => k.path.match(INSTRUMENTED)?.[1] === name || matches(name, featureWords(k.path)) || coChanged(history, k.path, INSTRUMENTED).includes(name)))
+}
+
 /**
  * The command that has cloud CI run what a change picks of Android (docs/guides/test-stack/in-the-cloud.md), or '': the
- * flows CI can run, the instrumented tests and the Gradle checks.
+ * flows CI can run, these instrumented tests and the Gradle checks.
  */
-const pickCloud = (runtime, tier, flows, classes, history) => {
+const pickCloud = (runtime, tier, flows, instrumented, history) => {
   const reaching = runtime.filter((k) => REACHES_ANDROID.test(k.path) && k.area !== 'unit-tests' && k.area !== 'tui')
   const tags = reaching.length ? pickTags(reaching, tier, flows.filter((f) => !f.notInCI), history) : []
-  const own = runtime.filter((k) => k.path.startsWith('apps/android/'))
-  const tests = classes.filter((name) => own.some((k) => k.path.match(INSTRUMENTED)?.[1] === name || matches(name, featureWords(k.path)) || coChanged(history, k.path, INSTRUMENTED).includes(name)))
-  const options = [tags.length && `--tags ${tags.join(',')}`, tests.length && `--instrumented ${tests.join(',')}`, own.length && '--gradle all'].filter(Boolean)
+  const options = [tags.length && `--tags ${tags.join(',')}`, instrumented.length && `--instrumented ${instrumented.join(',')}`, runtime.some(isAndroid) && '--gradle all'].filter(Boolean)
   return options.length ? `node tools/cloud-tests.mjs ${options.join(' ')}` : ''
 }
 
@@ -246,6 +253,10 @@ export const plan = ({ files, specs, flows, classes = [], history = [], force, a
   // Linux too for platform code, packaging and the main process, or when someone asked for the full tier (Windows runs
   // in CI: desktop-e2e.yml's Windows job, docs/guides/test-stack/desktop.md#windows-in-ci).
   const platforms = tier === 'full' && (asked === 'full' || runtime.some((k) => k.platforms === 'all')) ? 'all' : 'this'
+  const instrumented = pickInstrumented(runtime, classes, history)
+  // A caller that asks for more than light gets a walk of the flows its change names, even with no test picked. An
+  // instrumented test runs on an emulator, which its pull request starts only at the end.
+  const walk = (asked !== null && asked !== 'light') || instrumented.length > 0 || runtime.some((k) => k.specs !== 'none' || k.phones !== 'none')
   return {
     tier,
     reasons,
@@ -257,8 +268,7 @@ export const plan = ({ files, specs, flows, classes = [], history = [], force, a
     size: sizeOf(files),
     subagents: SUBAGENTS[tier],
     e2e: {
-      // A caller that asks for more than light gets a walk of the flows its change names, even with no test picked.
-      walk: (asked !== null && asked !== 'light') || runtime.some((k) => k.specs !== 'none' || k.phones !== 'none'),
+      walk,
       platforms,
       // A computer tests its own app, a Mac the iPhone's too, on its simulator; Android is cloud CI's, whatever the
       // computer (docs/guides/test-stack/who-tests-what.md).
@@ -267,7 +277,8 @@ export const plan = ({ files, specs, flows, classes = [], history = [], force, a
       specs: desktop.specs,
       lacks: ((desktop.whole || desktop.specs.length) && lacks) || '',
       maestro: os === 'darwin' ? pickTags(runtime, tier, flows, history) : [],
-      cloud: pickCloud(runtime, tier, flows, classes, history),
+      // With nothing to walk, the pull request opens at once, and its push runs the same Gradle checks.
+      cloud: walk ? pickCloud(runtime, tier, flows, instrumented, history) : '',
       unmapped: desktop.unmapped,
     },
   }

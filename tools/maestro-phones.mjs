@@ -16,7 +16,7 @@ const REDUCE_MOTION = ['com.apple.Accessibility', 'ReduceMotionEnabled']
 const LINK_ANSWER = ['com.apple.launchservices.schemeapproval', 'com.apple.CoreSimulator.CoreSimulatorBridge-->codync-dev', IOS_APP]
 /** Where iOS keeps that it has shown how to type by sliding, which it does once per simulator. */
 const TYPING_TIP_SHOWN = ['com.apple.keyboard.preferences', 'DidShowContinuousPathIntroduction', '-bool', 'true']
-/** The first port of Maestro's iPhone drivers: below the ones the system hands out, away from the sandboxes' own. */
+/** The first port of Maestro's simulator and emulator drivers: below the ones the system hands out, away from the sandboxes' own. */
 export const DRIVER_PORT = 28_100
 
 const run = promisify(execFile)
@@ -90,13 +90,20 @@ async function adbReachesAll(signal) {
  * Maestro takes whichever phone it finds first.
  */
 export async function reach({ kind, id }, lane, signal) {
-  if (kind === 'ios') {
-    let port = DRIVER_PORT + lane
-    while (await inUse(port)) port += 100
-    return ['--driver-host-port', String(port)]
+  const options = []
+  const occupied = new Set()
+  if (kind === 'android') {
+    await adbReachesAll(signal)
+    options.push('--host', 'localhost')
+    if (!id.startsWith('emulator-')) return options
+    // Maestro 2.14 picks a free port on the computer but binds that same number inside Android.
+    // Check the emulator's local TCP endpoints too, including sockets still in TIME_WAIT.
+    const { stdout } = await run(adbPath(), ['-s', id, 'shell', 'netstat', '-ant'], { signal })
+    for (const row of stdout.matchAll(/^tcp6?\s+\d+\s+\d+\s+\S+:(\d+)\s/gm)) occupied.add(Number(row[1]))
   }
-  await adbReachesAll(signal)
-  return ['--host', 'localhost']
+  let port = DRIVER_PORT + lane
+  while (occupied.has(port) || await inUse(port)) port += 100
+  return [...options, '--driver-host-port', String(port)]
 }
 
 /**

@@ -18,7 +18,7 @@
 // - Start as many of these as you like: each waits for its turn (work-queue.mjs) while another run is on its phones
 //   or its sandbox's host, or as many phones run flows as this computer carries.
 // - Each phone gets a Maestro process of its own, with its own home folder (sessions, driver files) and output folder in
-//   ~/.maestro/tests, and on an iPhone its own driver port, so phones side by side share nothing. It is the Maestro
+//   ~/.maestro/tests, and on a simulator or emulator its own driver port, so phones side by side share nothing. It is the Maestro
 //   tools/maestro.json names.
 // - Every flow gets the sandbox's HOST_PORT and HOST_TOKEN, and the stand-in agents its header names
 //   (`# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"`): one Maestro `-e` holds one value for every

@@ -1,22 +1,24 @@
-import { test, expect, type Locator } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import { standIn } from './app-model.ts'
 import { appPage, attach, openPage, shoot } from './sandbox.ts'
 
 /** The symbol drawn: its mask on macOS, its fallback drawing elsewhere. */
 const shape = (l: Locator) => l.evaluate((e) => (e as HTMLElement).style.maskImage || e.innerHTML)
+const iconOn = (button: Locator) => button.locator('svg, span[aria-hidden]').first()
+/** The page's heading, in its order: the icon, the title and the computer capsule. */
+const heading = (page: Page) => [0, 1, 2].map((at) => appPage(page).locator('.market-heading > :first-child > *').nth(at))
 
 // The Marketplace title wears the rail's own icon, and the computer capsule still sits beside it.
 test('the Marketplace title leads with its rail icon, the computer capsule beside it', async () => {
   const { browser, page } = await attach()
   try {
     await openPage(page, 'Marketplace')
-    const titles = appPage(page).locator('.market-heading > :first-child > *')
-    const [icon, title, capsule] = [titles.nth(0), titles.nth(1), titles.nth(2)]
+    const [icon, title, capsule] = heading(page)
     await expect(title).toHaveText('Marketplace')
     const rail = page.locator('.nav-rail').getByRole('button', { name: 'Marketplace', exact: true })
     const drawn = await shape(icon)
     expect(drawn).not.toBe('')
-    expect(drawn).toBe(await shape(rail.locator('svg, span[aria-hidden]').first()))
+    expect(drawn).toBe(await shape(iconOn(rail)))
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme })
       const [i, t, c] = await Promise.all([icon, title, capsule].map(async (l) => (await l.boundingBox())!))
@@ -39,10 +41,10 @@ test("a computer's heading in the bot list opens that computer's Marketplace, by
   try {
     await standIn(page, true)
     const open = page.getByRole('region', { name: 'Other Mac', exact: true }).getByRole('button', { name: 'Marketplace', exact: true })
-    const drawn = await shape(open.locator('svg, span[aria-hidden]').first())
+    const drawn = await shape(iconOn(open))
     expect(drawn).not.toBe('')
     await open.click()
-    const [icon, title, capsule] = [0, 1, 2].map((at) => appPage(page).locator('.market-heading > :first-child > *').nth(at))
+    const [icon, title, capsule] = heading(page)
     await expect(title).toHaveText('Marketplace')
     await expect(capsule).toContainText('Other Mac')
     expect(await shape(icon)).toBe(drawn)

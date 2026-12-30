@@ -385,7 +385,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
         previewLabel={versionLabelText}
         pinned={pinned}
         notice={notice}
-        scripted={source === 'script'}
+        scripted={source === 'script' && !paths}
         canUndo={undoable.undo}
         canRedo={undoable.redo}
         onUndo={undo}

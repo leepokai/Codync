@@ -80,7 +80,7 @@ export function WorkflowNodes({ onSource, graph, selected, steps, readOnly, now,
               {parents ? <Text className="workflow-parent" size="caption" mono tone="tertiary">{parents}</Text> : null}
             </div>
             {tag && onSource ? (
-              <Button className="workflow-source" disabled={typeof line !== 'number'} onClick={() => { if (typeof line === 'number') onSource(line) }}>
+              <Button kind="secondary" className="workflow-source" disabled={typeof line !== 'number'} onClick={() => { if (typeof line === 'number') onSource(line) }}>
                 <Text>{fieldString(node.fields, 'label') || tr(title || kind?.title || node.kind)}</Text>
                 {typeof line === 'number' ? <Text mono tone="secondary" size="caption">L{line}</Text> : null}
               </Button>

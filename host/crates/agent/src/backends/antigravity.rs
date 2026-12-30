@@ -34,7 +34,7 @@ const AUTH_CHECK: Duration = Duration::from_secs(10);
 pub enum Fallback {
     /// No `agy` on the search path or in `~/.local/bin`.
     NotInstalled,
-    /// `agy` is older than 1.5.5, which has no usable ACP server.
+    /// `agy` is older than 1.5.5, which has no usable ACP server, or the installed OpenCode is older than 2.
     TooOld,
     /// `agy --version` failed or printed no version.
     VersionCheckFailed,

@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 
-// The pieces a screen's header shares (the chat, the Bots and Threads tabs, and the Extensions tab with its pages).
+// The pieces a screen's header shares (the chat, and the tabs with their pages).
 
 /** A glass button in a header. */
 internal val HEADER_BUTTON = 44.dp
@@ -48,8 +48,8 @@ internal sealed interface TitleLine {
 }
 
 /**
- * A tab's header, and that of a page of Extensions: the [leading] button (the account, or Back), the [title] as given over a
- * quiet [line] about it (iOS `listTitle`), then the [actions]; while [searching], the search field and Cancel, which [close]s it.
+ * A tab's header, and that of a page in one: the [leading] button (the account, or Back), the [title] as given over a quiet
+ * [line] about it (iOS `listTitle`), then the [actions]; while [searching], the search field and Cancel, which [close]s it.
  */
 @Composable internal fun ListHeader(leading: @Composable () -> Unit, title: String, line: TitleLine?, searching: Boolean = false, query: String = "",
     setQuery: (String) -> Unit = {}, close: () -> Unit = {}, modifier: Modifier = Modifier, prompt: String = "Search", actions: (@Composable RowScope.() -> Unit)? = null) {

@@ -3747,6 +3747,7 @@
   "From the ACP registry. Codync downloads it the first time it runs.": "ACP 레지스트리 제공. 처음 실행할 때 Codync가 다운로드합니다.",
   "Codync runs the CLI's own ACP mode.": "Codync는 CLI 자체의 ACP 모드를 실행합니다.",
   "Codync runs the ACP build, which uses this CLI.": "Codync는 이 CLI를 사용하는 ACP 빌드를 실행합니다.",
+  "Codync runs the ACP build in place of this CLI until you update the CLI. Plugins made for this CLI may not work there.": "이 CLI를 업데이트할 때까지 Codync는 대신 ACP 빌드를 실행합니다. 이 CLI용 플러그인은 거기서 작동하지 않을 수 있습니다.",
   "Brought in by default": "기본으로 가져오는 항목",
   "Build this workflow by talking": "대화로 이 워크플로 만들기",
   "What should this workflow do?": "이 워크플로는 무엇을 해야 하나요?",

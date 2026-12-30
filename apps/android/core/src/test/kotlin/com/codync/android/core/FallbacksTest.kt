@@ -62,6 +62,14 @@ class FallbacksTest {
         assertNull(bot.seatRest(Login("claude"), now = 2500))
     }
 
+    @Test fun `a resting model is named by its family on Claude Code, and by its id as it is written on any other agent`() {
+        fun named(agent: String, model: String?) = Resting(agent = agent, until = 2000, reason = "usageLimit", model = model).modelName(default = "Default")
+        assertEquals("Fable", named("claude", "fable"))
+        assertEquals("gateway/glm", named("opencode", "gateway/glm"))
+        assertEquals("Default", named("kimi", "default"))
+        assertNull("the whole login rests", named("codex", null))
+    }
+
     @Test fun `a model menu on a fallback says why, until when, and once its own login is back`() {
         val clock = { _: Long -> "3:00 PM" }
         fun line(rest: HeadRest?, back: Boolean = false) = fallbackStatusPhrase("Codex", "Claude Code", rest, back, clock).let { fill(it.key, it.values) }
@@ -327,8 +335,26 @@ class FallbacksTest {
         assertEquals(FallbackPhrase("Resets {time}", mapOf("time" to "3:00 PM")), bot.restOf(Login("claude"), "claude-Opus-4-5")?.shortLine("3:00 PM"))
         assertEquals(FallbackPhrase("Signed out", emptyMap()), bot.restOf(Login("codex"))?.shortLine("3:00 PM"))
         assertNull(bot.restOf(Login("claude"), "claude-sonnet-4-5"))
-        assertNull(bot.restOf(Login("claude"), null as String?))
         assertNull(bot.restOf(Login("claude", "w"), "claude-opus-4-5"))
+    }
+
+    @Test fun `an agent's row with no model picked rests with the agent's default, which is Opus on Claude Code`() {
+        val later = System.currentTimeMillis() + 60_000
+        val bot = Bot("b", resting = listOf(Resting("claude", later, "usageLimit", model = "opus"), Resting("claude", later, "usageLimit", "w", "fable"),
+            Resting("kimi", later, "usageLimit", model = "default")))
+        for (none in listOf(null, "", "default")) {
+            assertNotNull(bot.restOf(Login("claude"), none))
+            assertNull("another family rests", bot.restOf(Login("claude", "w"), none))
+            assertNotNull(bot.restOf(Login("kimi"), none))
+        }
+    }
+
+    @Test fun `a model of another agent rests by its id`() {
+        val later = System.currentTimeMillis() + 60_000
+        val bot = Bot("b", resting = listOf(Resting("opencode", later, "usageLimit", model = "gateway/glm")))
+        assertNotNull(bot.restOf(Login("opencode"), "gateway/glm"))
+        assertNull("another model whose id starts the same", bot.restOf(Login("opencode"), "gateway/glm-5"))
+        assertNull(bot.restOf(Login("opencode"), null as String?))
     }
 
     @Test fun `a default login that isn't there is left out, unless it's in use, and an agent without a login with it`() {

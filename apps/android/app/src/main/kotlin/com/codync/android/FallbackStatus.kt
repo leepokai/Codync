@@ -34,7 +34,7 @@ import com.codync.android.core.fallbackStatusPhrase
 import com.codync.android.core.headRest
 import com.codync.android.core.fill
 import com.codync.android.core.login
-import com.codync.android.core.modelFamilyName
+import com.codync.android.core.modelName
 import com.codync.android.core.restOf
 import com.codync.android.core.seatRest
 import com.codync.android.design.*
@@ -183,10 +183,11 @@ internal fun statusHead(state: AppState, login: Login, back: Boolean): StatusHea
 @Composable internal fun seatNotes(bot: Bot?): (Login) -> String? {
     val translate = translator()
     val format = appFormat()
+    val default = tr("Default")
     return { login ->
         bot?.seatRest(login)?.let { rest: Resting ->
             val line = rest.seatLine(format.clock(rest.until)).let { fill(translate(it.key), it.values) }
-            rest.model?.let { modelFamilyName(it) + " · " + line } ?: line
+            rest.modelName(default)?.let { "$it · $line" } ?: line
         }
     }
 }

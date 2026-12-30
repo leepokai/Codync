@@ -96,7 +96,7 @@ final class Screenshots: XCTestCase {
 
         .page("extensions", "Extensions", shows: "Marketplace, *"),
         .page("network", .then, "Network, *", shows: "Who may message bots here"),
-        .page("browsers", "Extensions", "Browser, *", shows: "No open browsers"),
+        .page("browsers", "Extensions", "Browser, *", shows: "*ci.pace.example.com"),
 
         .page("workflows", "Extensions", "Workflows, *", shows: "Weekly release, *"),
         .page("workflow", .then, "Weekly release, *", shows: "Run 11, *"),

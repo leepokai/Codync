@@ -79,7 +79,27 @@ pub async fn login_command(store: &Store, id: &str, mode: LoginMode) -> Result<S
     let account = find_account(store, id)?;
     let env = env(&account)?;
     let prefix = codync_agent::shell::env_prefix(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    Ok(format!("{prefix}{}", mode.command(&account.agent).await?))
+    let command = mode.command(&account.agent).await?;
+    let flag = match accounts_of(&account.agent) {
+        Some(agent) => agent.sign_in_flag().await,
+        None => "",
+    };
+    Ok(format!("{prefix}{command}{flag}"))
+}
+
+/// Ends what the agents left running in `accounts`' slots. Blocking.
+pub(super) fn end_services(accounts: &[Account]) {
+    for account in accounts {
+        let Some(agent) = accounts_of(&account.agent) else { continue };
+        let ended = account.slot(&slots()).map_err(anyhow::Error::from).and_then(|slot| Ok(agent.end_service(&slot)?));
+        match ended {
+            Ok(true) => tracing::info!(agent = agent.id, "ended the service left in a login profile's folder"),
+            Ok(false) => {}
+            Err(e) => {
+                tracing::warn!(agent = agent.id, error = format!("{e:#}"), "couldn't end a login profile's service")
+            }
+        }
+    }
 }
 
 /// `account`'s sign-in state (none: its check couldn't tell) and who it signs in: asked of its agent's CLI, or
@@ -89,13 +109,9 @@ pub(super) async fn state(account: &Account) -> Result<(Option<bool>, Option<Str
         .zip(backends::harness_of(&account.agent))
         .ok_or_else(|| anyhow!("{} has no accounts", account.agent))?;
     let dir = account.slot(&slots())?;
-    let env = env(account)?;
     let said = match agent.signed_in {
-        SignedIn::AgentCheck => backends::cli_signed_in(h, &env).await,
-        SignedIn::Lists { args, none } => backends::run_cli(h, args, &env)
-            .await
-            .map(|out| out.status.success() && !String::from_utf8_lossy(&out.stdout).contains(none)),
-        SignedIn::File(_) | SignedIn::Files(_) | SignedIn::Logins(_) => None,
+        SignedIn::AgentCheck => backends::cli_signed_in(h, &env(account)?).await,
+        SignedIn::OpenCode | SignedIn::File(_) | SignedIn::Files(_) | SignedIn::Logins(_) => None,
     };
     let (on_disk, email) =
         tokio::task::spawn_blocking(move || (agent.signed_in_on_disk(&dir), agent.identity(&dir))).await?;

@@ -16,9 +16,11 @@ onFlowComplete:
 - runScript: fallback-provider-limit.js
 - runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
+# Each by itself: Android gives the line's agents and its reason as texts of their own.
 - extendedWaitUntil:
-    visible: ".*Codex.*Usage limit.*"
+    visible: ".*Usage limit.*"
     timeout: 10000
+- assertVisible: ".*Codex.*"
 - takeScreenshot: fallback-provider-limit
 - tapOn: "${output.bot.name}, view details"
 - tapOn: "Settings"

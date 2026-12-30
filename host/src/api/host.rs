@@ -174,7 +174,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // Thread settings have their own (`threadMode`, `threadFastMode`, `threadCompaction`).
             hello["threadOptions"] = true.into();
             // A group here takes bots of the user's other computers (`groupBots`, a bot's `remoteMembers`).
-            hello["groupsAcross"] = crate::chat::group::across::offered().into();
+            hello["groupsAcross"] = true.into();
             hello
         }
         "refreshBackends" => {

@@ -1,6 +1,7 @@
 //! Workflows: a graph on this computer, its runs, and the steps that call bots.
 
 mod agent;
+pub(crate) mod agent_type;
 mod budget;
 pub(crate) use budget::Usage;
 pub(crate) mod cards;

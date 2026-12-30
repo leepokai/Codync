@@ -26,8 +26,7 @@ const notHere = (why) => {
   console.log(`not here: ${why}`)
   process.exit(0)
 }
-const { computerId, groupsAcross } = await api('hello')
-if (!groupsAcross) notHere('the sandbox offers no groups across computers yet (CODYNC_GROUPS_ACROSS=1 npm run dev -- --cdp --local-cloud)')
+const { computerId } = await api('hello')
 const record = join(home, 'cloud/local-cloud.json')
 const account = existsSync(record) ? onLocalCloud(JSON.parse(readFileSync(record, 'utf8'))) : withoutCloud()
 
@@ -36,7 +35,7 @@ leavingNothing(async () => {
   for (const step of undo.reverse()) await step().catch((error) => console.error(error))
 })
 
-const laptop = await secondHost(binaryOn(port), { ...account.env, CODYNC_GROUPS_ACROSS: '1' })
+const laptop = await secondHost(binaryOn(port), account.env)
 undo.push(laptop.stop)
 await until(laptop.answers, { timeout: 30_000, what: 'laptop answering' })
 await account.takes?.()

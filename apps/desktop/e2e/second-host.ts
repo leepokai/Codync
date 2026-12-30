@@ -4,7 +4,6 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { hostBinary } from './sandbox.ts'
 
 /** Marks a host's store as a cloud computer's (`remote::managed::set_managed`), or as one of the user's own again. */
 export function markCloud(db: DatabaseSync, cloud: boolean) {
@@ -20,17 +19,17 @@ const freePort = () => new Promise<number>((resolve, reject) => {
   })
 })
 
-/** Another computer for the sandbox's to be in a network with: a second host of the same build, on data of its own
- * that goes with it, as host/tests start theirs (`serve_on`), with the cloud off unless `env` says which it uses. Not on
- * Windows, like `hostBinary`. */
-export async function secondHost(env: Record<string, string> = { CODYNC_CLOUD: 'off' }) {
+/** Another computer for the sandbox's to be in a network with: a second host on `binary` (the sandbox's own:
+ * `hostBinary()`, so not on Windows), on data of its own that goes with it, as host/tests start theirs (`serve_on`), with
+ * the cloud off unless `env` says which it uses. */
+export async function secondHost(binary: string, env: Record<string, string> = { CODYNC_CLOUD: 'off' }) {
   const home = mkdtempSync(join(tmpdir(), 'codync-e2e-host-'))
   const shared = join(home, 'shared')
   mkdirSync(shared)
   const port = await freePort()
   const start = () => {
     const log = openSync(join(home, 'host.log'), 'a')
-    const child = spawn(hostBinary(), ['serve', '--bind', '127.0.0.1', '--port', String(port)], {
+    const child = spawn(binary, ['serve', '--bind', '127.0.0.1', '--port', String(port)], {
       env: {
         ...process.env, CODYNC_HOME: home, CODYNC_AGENT_CHECKS: 'off', CODYNC_VAULT: 'folder',
         CODYNC_AGENT_SHIMS: 'off', CODYNC_NET_PROBE: `127.0.0.1:${port}`, ...env,
@@ -69,7 +68,7 @@ export async function secondHost(env: Record<string, string> = { CODYNC_CLOUD: '
     /** `codync-host <args>` against it, with no terminal: what it printed and how it ended. */
     cli: (...args: string[]) => {
       try {
-        return { ok: true, out: execFileSync(hostBinary(), [...args, '--port', String(port)], { env: { ...process.env, CODYNC_HOME: home }, encoding: 'utf8', stdio: 'pipe' }) }
+        return { ok: true, out: execFileSync(binary, [...args, '--port', String(port)], { env: { ...process.env, CODYNC_HOME: home }, encoding: 'utf8', stdio: 'pipe' }) }
       } catch (error) {
         const { stdout, stderr } = error as { stdout?: string; stderr?: string }
         return { ok: false, out: `${stdout}${stderr}` }

@@ -174,8 +174,12 @@ const cloud = (paths, extra) => on('linux', paths, extra).cloud
 const instrumented = ['apps/android/app/src/androidTest/kotlin/com/codync/android/ChatLayoutTest.kt']
 let command = cloud(instrumented)
 check(command === 'node tools/cloud-tests.mjs --instrumented ChatLayoutTest --gradle all' && on('linux', instrumented).walk, `a changed instrumented test runs itself, in a walk of its own: ${command}`)
-const unitTest = on('linux', ['apps/android/app/src/test/kotlin/com/codync/android/RosterTest.kt'])
-check(!unitTest.walk && unitTest.cloud === '', `a unit test alone is left to the pull request's push: ${unitTest.cloud}`)
+for (const name of ['RosterTest', 'ConnectorDetailRowsTest']) {
+  const unitTest = on('linux', [`apps/android/app/src/test/kotlin/com/codync/android/${name}.kt`])
+  check(!unitTest.walk && unitTest.cloud === '', `a unit test alone, ${name}, is left to the pull request's push: ${unitTest.cloud}`)
+}
+command = cloud(['apps/android/app/src/androidTest/kotlin/com/codync/android/ConnectorFixture.kt'])
+check(command === 'node tools/cloud-tests.mjs --instrumented ConnectorDetailTest --gradle all', `a helper of the instrumented tests runs those it names: ${command}`)
 command = cloud(['host/src/chat/thread_pr.rs', 'apps/ios/Kit/Sources/CodyncUI/ConnectorDetail.swift'])
 check(command === 'node tools/cloud-tests.mjs --rust --tags smoke,thread-pr', `a host change runs its Rust tests and Android's flows, an iPhone view beside it adds none: ${command}`)
 command = cloud(['host/src/tui/app.rs', 'apps/desktop/src/renderer/views/marketplace/ConnectorDetail.tsx'])

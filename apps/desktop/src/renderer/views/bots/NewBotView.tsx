@@ -1,5 +1,6 @@
 import { TextInput, ToggleAction } from '../../components/Primitives'
 import { useState, type ReactNode } from 'react'
+import { fill } from '@shared/fill'
 import { byComputer } from '@shared/groups-across'
 import { isGroup, type Bot } from '@shared/models'
 import { BotAvatar, CharacterAvatar, GroupAvatar } from '../../components/Avatar'
@@ -87,6 +88,7 @@ export function NewGroupView({ computer }: { computer: ComputerChoice | null }) 
       {byComputer(offered).map(({ computer, bots }) => (
         <VStack key={computer} role="group" aria-label={computer} align="center" gap={8}>
           <Text size="footnote" weight="medium" tone="secondary">{computer}</Text>
+          {bots.some((b) => b.online) ? null : <Text size="caption" tone="tertiary">{fill(tr('Asked once {computer} is back'), { computer })}</Text>}
           <CloudNote bots={bots} />
           <MemberChoices bots={bots.map(asBot)} members={members} toggle={toggle} />
         </VStack>

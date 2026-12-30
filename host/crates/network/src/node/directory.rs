@@ -82,6 +82,14 @@ impl Inner {
         }
     }
 
+    /// Notes whether a call got through to `id`, which says nothing of what it offers.
+    pub(super) fn reached(&self, id: EndpointId, answered: bool) {
+        let before = std::mem::replace(&mut locked(&self.seen).entry(id).or_default().answered, answered);
+        if before != answered {
+            self.changed.send_replace(());
+        }
+    }
+
     /// Takes in which members `from` says are cloud computers; true when that taught this one something. Being one is
     /// only ever added: it makes a member trusted less, so a wrong word costs a warning, never hides one. A cloud
     /// computer is heard about itself alone, and never on who runs it.

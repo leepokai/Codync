@@ -396,9 +396,10 @@ choices ([decided 9, 13, 14 and 15](../plans/codync-sandbox.md#decided)), saved 
   is off. Settings that can't be read count as not known, and the bot stays in Codync's.
 - **Folders** (`Profile::Bot`): the bot's own folder, its projects, a thread's worktree and up to 32 the user adds. A
   folder is saved as its real path. Refused, when added and again at each start: a relative path or one with `..`, a
-  drive's root, the home folder, system folders, Codync's data folder, credentials, agents' own folders, or any folder
-  that holds one of these. The [locked files](#host-integration) stay read only inside them. A project that fails
-  the check stays in the list, read only, with the reason.
+  drive's root, the home folder, system folders, Codync's data folder and any other Codync's in the home folder (the
+  worktrees in them too), credentials, agents' own folders, or any folder that holds one of these. The
+  [locked files](#host-integration) stay read only inside them. A project that fails the check stays in the list,
+  read only, with the reason.
 - **Threads, routines and groups** run as their bot does; plan threads and `/side` keep their read-only profiles. A
   fallback follows the setting too: an agent the sandbox can't hold doesn't run.
 - **It never runs outside instead.** A sandbox that can't start or can't hold the agent, or a folder outside the list, ends

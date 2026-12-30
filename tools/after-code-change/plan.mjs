@@ -221,9 +221,9 @@ const pickTags = (runtime, tier, flows, history) => {
 /** A file of the Android app, which its Gradle checks and instrumented tests are for. */
 const isAndroid = (k) => k.path.startsWith('apps/android/')
 
-/** Android's instrumented tests: the ones a change edits, and the ones its paths' words or history name. */
+/** Android's instrumented tests: the ones a change edits, and the ones its paths' words or history name. A unit test names none. */
 const pickInstrumented = (runtime, classes, history) => {
-  const own = runtime.filter(isAndroid)
+  const own = runtime.filter((k) => isAndroid(k) && (k.area !== 'unit-tests' || k.path.startsWith(ANDROID_TESTS)))
   return classes.filter((name) => own.some((k) => k.path.match(INSTRUMENTED)?.[1] === name || matches(name, featureWords(k.path)) || coChanged(history, k.path, INSTRUMENTED).includes(name)))
 }
 
@@ -235,8 +235,12 @@ const pickInstrumented = (runtime, classes, history) => {
 const pickCloud = (runtime, tier, flows, instrumented, history) => {
   const reaching = runtime.filter((k) => REACHES_ANDROID.test(k.path) && k.area !== 'unit-tests' && k.area !== 'tui')
   const tags = reaching.length ? pickTags(reaching, tier, flows.filter((f) => !f.notInCI), history) : []
-  const rust = runtime.some((k) => k.path.startsWith('host/'))
-  const options = [rust && '--rust', tags.length && `--tags ${tags.join(',')}`, instrumented.length && `--instrumented ${instrumented.join(',')}`, runtime.some(isAndroid) && '--gradle all'].filter(Boolean)
+  const options = [
+    runtime.some((k) => k.path.startsWith('host/')) && '--rust',
+    tags.length && `--tags ${tags.join(',')}`,
+    instrumented.length && `--instrumented ${instrumented.join(',')}`,
+    runtime.some(isAndroid) && '--gradle all',
+  ].filter(Boolean)
   return options.length ? `node tools/cloud-tests.mjs ${options.join(' ')}` : ''
 }
 

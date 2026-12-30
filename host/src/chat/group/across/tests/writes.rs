@@ -200,6 +200,23 @@ async fn what_has_yet_to_reach_the_laptop_keeps_its_place_among_the_messages() {
     two.ends().await;
 }
 
+/// An app that was closed as they were written has them only from there: it saves nothing of such a group.
+#[tokio::test]
+async fn while_the_laptop_is_away_an_app_opened_anew_gets_what_waits_and_what_was_refused() {
+    let two = Two::allowed().await;
+    let row = two.reading().await;
+    two.goes_away().await;
+    two.app("send", json!({"botId": row, "text": "waits"})).await.unwrap();
+    let refused = json!({"text": "refused", "status": "failed", "waitsFor": "laptop", "error": "No", "after": 1});
+    two.desk.add_entry(&Lane::main(&row), EntryKind::User, 1, &refused).unwrap();
+    two.desk.add_entry(&Lane::main(&row), EntryKind::Notice, 1, &json!({"text": "a line"})).unwrap();
+    until("away", || (!reading::is_here(&two.desk, &row)).then_some(())).await;
+    let page = two.app("history", json!({"botId": row})).await.unwrap()["entries"].clone();
+    let texts: Vec<&Value> = page.as_array().unwrap().iter().map(|e| &e["data"]["text"]).collect();
+    assert_eq!(texts, ["waits", "refused"]);
+    two.ends().await;
+}
+
 #[tokio::test]
 async fn a_bot_of_the_desk_writes_only_as_itself_and_where_it_was_let_in() {
     let two = Two::allowed().await;

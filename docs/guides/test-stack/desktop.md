@@ -16,6 +16,7 @@ npm run e2e            # in a second shell: e2e/*.spec.ts against that sandbox
 
 ## Contents
 
+- [On a Linux computer](#on-a-linux-computer)
 - [Menu shortcuts and System Events](#menu-shortcuts-and-system-events)
 - [Temporary files](#temporary-files)
 - [What a spec leaves and finds in the sandbox](#what-a-spec-leaves-and-finds-in-the-sandbox)
@@ -23,6 +24,21 @@ npm run e2e            # in a second shell: e2e/*.spec.ts against that sandbox
 - [A shard of the desktop e2e](#a-shard-of-the-desktop-e2e)
 - [Windows in CI](#windows-in-ci)
 - [The app's own host on Windows](#the-apps-own-host-on-windows)
+
+## On a Linux computer
+
+The app and its specs run there as on a Mac, once the computer has three things. `tools/desktop-here.mjs` looks for them, and [the plan](../after-code-change/tiers-and-tests.md#how-tests-are-picked) names what is missing beside the specs it picks (`e2e.lacks`).
+
+1. **A user that isn't root**: Electron doesn't start as root.
+2. **A display.** A cloud computer has none, so give it one that is only in memory, as CI does: `Xvfb :99 -screen 0 1920x1080x24 &`, then `export DISPLAY=:99`. `tools/untrusted-vm.yaml` lists the packages for Ubuntu 24.04 (`xvfb`, and the libraries Electron needs).
+3. **Leave for the app's sandbox.** Ubuntu 23.10 and later keep user namespaces, which that sandbox is made of, from every program no AppArmor profile names, and the app quits as it starts. Our profile names the Electron of a checkout in your home folder:
+
+```sh
+sudo install -m 644 apps/desktop/tools/codync-dev-app.apparmor /etc/apparmor.d/codync-dev-app
+sudo apparmor_parser -r /etc/apparmor.d/codync-dev-app
+```
+
+Install that rather than switch the protection off for the whole computer (`kernel.apparmor_restrict_unprivileged_userns=0`), as many guides say: then every program on it can make user namespaces, which "have been repeatedly used to exploit kernel vulnerabilities" ([Ubuntu](https://discourse.ubuntu.com/t/understanding-apparmor-user-namespace-restriction/58007)). The profile's limit: it goes by the path, so whatever can write a checkout's `node_modules/electron` gets the same leave. CI's Linux runners start the app with this very profile, so one that stops working fails a pull request's final run.
 
 ## Menu shortcuts and System Events
 

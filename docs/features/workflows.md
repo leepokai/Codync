@@ -125,4 +125,4 @@ The signature is checked before the workflow gate, and before a paused workflow 
 
 ## Next
 
-Still to walk on the real apps: desktop create, connect, run and history; on the iPhone simulator and, where the SDK is installed, the Android emulator, the list, a workflow, a run and an approval. Still out of this version: a phone canvas, a model node, image nodes, message triggers, output beyond a notification or a chat, a condition that asks a bot, and a script that calls another workflow. Details are in the design.
+Still to walk on the real apps: desktop create, connect, run and history; on the iPhone simulator, and on Android [in the cloud](../guides/test-stack/in-the-cloud.md), the list, a workflow, a run and an approval. Still out of this version: a phone canvas, a model node, image nodes, message triggers, output beyond a notification or a chat, a condition that asks a bot, and a script that calls another workflow. Details are in the design.

@@ -21,10 +21,12 @@ A change goes through the same stages whatever computer it is made on. **A compu
 - **Before the merge**, at night and at a release, whole suites run, before the merge only those the change can reach ([which jobs](../pr-loops.md#which-jobs-run-when)).
 - **What no job covers**: native steps, such as permission prompts and the tray, are checked on a Mac's screen, the microphone and real push messages on a real phone ([which](e2e-checks.md#what-computer-use-covers)).
 
-**Working on Linux**, the app needs [a display and its sandbox's profile](desktop.md#on-a-linux-computer); `tools/after-code-change/plan.mjs` says what is missing with the specs it picks (`e2e.lacks`).
+**Working on Linux**, the app needs [a user that isn't root, a display and, on Ubuntu, an AppArmor profile](desktop.md#on-a-linux-computer); `tools/after-code-change/plan.mjs` says what is missing with the specs it picks (`e2e.lacks`).
+
+**Not tried yet on a Linux or Windows computer someone works on.** The plan ran only on a Mac, with Linux and Windows given as its system, and the setup for Linux on GitHub's Ubuntu 24.04.
 
 ## Decisions
 
-- **2026-12-30, the maintainer: one flow for every computer.** Android moved off the Mac on 2026-12-28 ([why](in-the-cloud.md#why-android-runs-there)), and the same now holds on Linux and Windows. An emulator needs KVM, which a cloud computer usually lacks, so there a change would have waited for one that can't start. It replaces the rule of 2026-12-11, by which Linux and Windows walked Android on an emulator of their own.
+- **2026-12-30, the maintainer: one flow for every computer.** Android moved off the Mac on 2026-12-28 ([why](in-the-cloud.md#why-android-runs-there)), and the same now holds on Linux and Windows. An emulator needs KVM, which a cloud VM usually lacks, so there a change would have waited for one that can't start. It replaces the rule of 2026-12-11, by which Linux and Windows walked Android on an emulator of their own.
 - **2026-12-30: the cloud doesn't run the desktop specs in a computer's place.** It would help only a Linux computer that isn't set up yet. That one is told what it lacks, and the whole suite runs on Linux before the merge anyway.
 - **2026-12-11: the iPhone and the macOS app have no job on a pull request into `dev`.** The account has [five macOS runners at once](ci-jobs.md#keeping-the-five-macos-runners-busy), so a Mac walks them before the pull request, and the night and the release run them whole.

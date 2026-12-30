@@ -43,7 +43,6 @@ APPLE = re.compile(r"^apps/(ios/(?!.*/Resources/(Languages|Announcements)/)|ios-
 DESKTOP = re.compile(r"^apps/desktop/src/(?!.*\.test\.tsx?$).*\.tsx?$")
 DARWIN = re.compile(r"^[+-].*\b(darwin|isMac|macDev)\b", re.M)
 LONG = "python3 tools/run-long.py --limit"
-HOST_TESTS = f"{LONG} 3000 -- 'python3 tools/host-tests.py'"
 OUTSIDE = "It is someone else's code, which runs on a Mac only once the maintainer approved it (docs/guides/security-check/outside-code.md#running-outside-code)."
 
 
@@ -81,10 +80,6 @@ def say(head, state, text):
     run("gh", "api", "-X", "POST", f"repos/{REPO}/statuses/{head}", "-f", f"state={state}", "-f", f"context={CONTEXT}", "-f", f"description={text[:140]}")
 
 
-def shown(paths):
-    return ", ".join(paths[:3]) + (f" and {len(paths) - 3} more" if len(paths) > 3 else "")
-
-
 def message(pr, view):
     """What anyone without a Mac does: the message for one."""
     outside = view["isCrossRepository"]
@@ -108,7 +103,7 @@ def steps(pr, own):
     if e2e["wholeSuite"] or e2e["specs"]:
         out.append(f"The macOS app: {LONG} 3000 -- 'cd apps/desktop && npm run e2e{'' if e2e['wholeSuite'] else ' -- ' + ' '.join(e2e['specs'])}'")
     if any(p.startswith("host/") for p in own):
-        out.append(f"The host's Rust for macOS: {HOST_TESTS}")
+        out.append(f"The host's Rust for macOS: {host_tests.ON_A_MAC}")
     return "\n".join([*(f"- {step}" for step in out), "", "How a walk is done: docs/guides/test-stack/e2e-checks.md. Once all of it passed:",
                       f"python3 tools/mac-walk.py {pr} --passed '<what ran>'"])
 
@@ -125,7 +120,7 @@ def main():
     if not own:
         print(f"mac-walk: pull request #{a.pr} changes no code only a Mac builds: nothing to walk")
         return
-    print(f"Pull request #{a.pr} changes code only a Mac builds: {shown(own)}." + (f" {OUTSIDE}" if view["isCrossRepository"] else ""))
+    print(f"Pull request #{a.pr} changes code only a Mac builds: {host_tests.shown(own)}." + (f" {OUTSIDE}" if view["isCrossRepository"] else ""))
     if not host_tests.MAC:
         if a.passed:
             sys.exit("mac-walk: only a Mac can walk it")
@@ -137,7 +132,7 @@ def main():
         print(steps(a.pr, own))
         return
     if left := host_tests.untested(head, "origin/dev"):
-        sys.exit(f"mac-walk: the tests of {shown(left)} haven't passed here: {HOST_TESTS}")
+        sys.exit(f"mac-walk: the tests of {host_tests.shown(left)} haven't passed here: {host_tests.ON_A_MAC}")
     say(head, "success", a.passed)
     print(f"mac-walk: recorded on {head[:7]}; the merge gate asks again only when that code changes")
 

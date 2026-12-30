@@ -39,6 +39,8 @@ from typing import NamedTuple
 ROOT = pathlib.Path.cwd()
 HOST = "codync-host"
 MAC = sys.platform == "darwin"
+# How a Mac is asked for the tests of its own code, before a push and in its walk (push-guard.py, mac-walk.py).
+ON_A_MAC = "python3 tools/run-long.py --limit 3000 -- 'python3 tools/host-tests.py'"
 # Changes that reach every test: the manifests, the entry point, the shared test code, vendored crates, nextest's config.
 EVERYTHING = re.compile(r"^host/(Cargo\.(toml|lock)|build\.rs|rust-toolchain\.toml|src/main\.rs|tests/common/|vendor/|\.config/)")
 
@@ -215,15 +217,17 @@ def snapshot():
     return Snapshot(files, head, bool(git("status", "--porcelain", "--", "host")))
 
 
+def shown(paths):
+    """These files in a message: the first three, and how many more."""
+    return ", ".join(paths[:3]) + (f" and {len(paths) - 3} more" if len(paths) > 3 else "")
+
+
 def moved(before, after):
     """Why a pass says nothing sure about any commit: what changed while the tests ran, None when nothing did."""
     if before.head != after.head:
         return f"HEAD moved from {before.head[:7]} to {after.head[:7]}"
     touched = sorted(p for p in before.files.keys() | after.files.keys() if before.files.get(p) != after.files.get(p))
-    if not touched:
-        return None
-    more = f" and {len(touched) - 3} more" if len(touched) > 3 else ""
-    return f"{', '.join(touched[:3])}{more} changed"
+    return f"{shown(touched)} changed" if touched else None
 
 
 def untested(sha, base):

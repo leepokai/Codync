@@ -36,12 +36,16 @@ public struct BrowserManager: View {
     public init(open: @escaping (BotReference) -> Void) { self.open = open }
 
     public var body: some View {
-        CardForm {
-            ForEach(accounts.computers) { computer in
-                if let store = accounts.store(for: computer.id) { section(store) }
+        if accounts.computers.isEmpty {
+            EmptyState(title: "No computer yet", systemImage: "globe").background(Palette.background)
+        } else {
+            CardForm {
+                ForEach(accounts.computers) { computer in
+                    if let store = accounts.store(for: computer.id) { section(store) }
+                }
             }
+            .scrollEdgeEffectStyle(.soft, for: .top)
         }
-        .scrollEdgeEffectStyle(.soft, for: .top)
     }
 
     private func section(_ store: BotStore) -> some View {

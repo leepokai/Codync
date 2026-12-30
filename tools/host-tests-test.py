@@ -35,8 +35,8 @@ assert ht.machines(["host/src/hub.rs", "host/Cargo.toml"]) == [1, 2, 3, 4]
 assert ht.command(["host/Cargo.toml"], "2/4")[-2:] == ["--partition", "slice:2/4"]
 # The final run's machines are listed in the workflow itself: as many, each running its own share.
 workflow = pathlib.Path(__file__).parents[1].joinpath(".github/workflows/host.yml").read_text()
-assert f"machine: {ht.machines(['host/Cargo.toml'])}\n" in workflow, "host.yml's `test` job has another number of machines than MACHINES"
-assert f"--partition slice:${{{{ matrix.machine }}}}/${{{{ matrix.of || {ht.MACHINES} }}}}" in workflow
+assert f"machine: {ht.machines(['host/Cargo.toml'])}\n        of: [{ht.MACHINES}]\n" in workflow, "host.yml's `test` job has another number of machines than MACHINES"
+assert "--partition slice:${{ matrix.machine }}/${{ matrix.of }}\n" in workflow
 
 # --check: a commit is pushable when it changes nothing under host/, or a recorded pass covers its host/.
 with tempfile.TemporaryDirectory() as tmp:

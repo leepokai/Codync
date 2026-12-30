@@ -50,7 +50,7 @@ def git(*args):
 VERSION_LINE = re.compile(r'^[+-]version = "[^"]*"$')
 
 
-def fork(base, head="HEAD"):
+def fork_point(base, head="HEAD"):
     """The commit `head` left `base` at."""
     return git("merge-base", base, head).strip()
 
@@ -175,7 +175,7 @@ def moved(before, after):
 
 def check(sha, base):
     """0 when `sha` may be pushed: it changes nothing under host/, or its host tests passed here."""
-    return 0 if not changed(fork(base, sha), sha) or passed(sha) else 1
+    return 0 if not changed(fork_point(base, sha), sha) or passed(sha) else 1
 
 
 def toplevel(path):
@@ -200,14 +200,14 @@ def main():
     ROOT = toplevel(a.dir)
     if a.check:
         sys.exit(check(a.check, a.base))
+
+    def paths():
+        return changed(a.since or fork_point(a.base))
+
     if a.machines:
-        print(json.dumps(machines(changed(a.since))))
+        print(json.dumps(machines(paths())))
         return
-
-    def picked():
-        return command(changed(a.since or fork(a.base)), a.machine)
-
-    cmd = picked()
+    cmd = command(paths(), a.machine)
     if cmd is None:
         print("host-tests: nothing under host/ changed")
         return
@@ -224,7 +224,7 @@ def main():
     subprocess.run(["node", "--disable-warning=ExperimentalWarning", queue, "take", "--for", str(os.getpid()), "--label", "host tests"], cwd=ROOT, check=True)
     before = snapshot()
     # Its turn may have come long after it was asked for: test what is there now.
-    cmd = picked()
+    cmd = command(paths(), a.machine)
     if cmd is None:
         print("host-tests: nothing under host/ changed any more")
         return

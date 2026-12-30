@@ -129,7 +129,7 @@ jobs:
   # The whole suite on each OS, on a pull request's final run (every push of a release PR into main). Four machines
   # share it: one took 41 minutes on Linux and 43 on Windows (docs/guides/test-stack/host-tests.md#what-runs-and-when).
   test:
-    name: test (${{ matrix.os }}) · ${{ matrix.machine }} of ${{ matrix.of || 4 }}
+    name: test (${{ matrix.os }}) · ${{ matrix.machine }} of ${{ matrix.of }}
     needs: final
     if: needs.final.outputs.run == 'true' && !inputs.since
     strategy:
@@ -139,6 +139,7 @@ jobs:
         # Windows hosts ship inside the desktop app (release-desktop.yml), so no release archive below.
         os: [ubuntu-latest, windows-latest]
         machine: [1, 2, 3, 4]
+        of: [4]
         # macOS only on release pull requests (docs/guides/test-stack/ci-jobs.md#macos-only-on-release-pull-requests),
         # on one machine: the account has five at once.
         include: ${{ fromJSON(github.base_ref == 'main' && '[{"os":"macos-latest","machine":1,"of":1}]' || '[]') }}
@@ -173,7 +174,7 @@ jobs:
       # on a retry shows as FLAKY instead of failing the run. The host has no doctests. In an empty home of
       # their own (tools/temp-home.mjs), never the runner's: the host's `tests_run_in_a_temporary_home` checks it.
       - name: Run this machine's share
-        run: node ../tools/temp-home.mjs cargo nextest run --workspace --profile ci --partition slice:${{ matrix.machine }}/${{ matrix.of || 4 }}
+        run: node ../tools/temp-home.mjs cargo nextest run --workspace --profile ci --partition slice:${{ matrix.machine }}/${{ matrix.of }}
 
   # What one more machine of each OS does beside them: clippy, which also reads each OS's own cfg code (Linux's is the
   # lint job's), the sandbox's tests under bubblewrap, and a real browser.

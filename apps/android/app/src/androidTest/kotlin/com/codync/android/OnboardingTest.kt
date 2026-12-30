@@ -144,7 +144,7 @@ class OnboardingTest {
 
     @Test fun pairingAnotherComputerFromTheAccountHasNoCloudComputerRow() {
         compose.setContent { Hosted { CodyncApp(withCloud(signedIn()), emptyMap(), viewModel()) } }
-        compose.onNodeWithContentDescription("Switch account").performClick()
+        compose.onNodeWithContentDescription("Account").performClick()
         compose.onNodeWithText("Scan a computer's code").performClick()
         // The install page under the sheets and the sheet's own: only the first-run page offers a cloud computer.
         compose.onAllNodesWithContentDescription("Step 1 of 2").assertCountEquals(2)

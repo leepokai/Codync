@@ -58,6 +58,12 @@ abstract class Screens {
         settle()
     }
 
+    /** Settings, a page of the Account sheet: Back leaves it, and then the sheet. */
+    internal fun StoryApp.openSettings() {
+        tap("Account")
+        tap("Settings")
+    }
+
     /** [bot]'s details, which open on their first tab. */
     internal fun StoryApp.details(bot: String, tab: String? = null) {
         chat(bot.lowercase())

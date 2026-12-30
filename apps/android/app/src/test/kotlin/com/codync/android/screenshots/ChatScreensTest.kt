@@ -56,7 +56,7 @@ class ChatScreensTest : Screens() {
     @Test fun `dictation-menu`() = screen { chat("relay"); tap("Dictation engine") }
     @Test fun conversation() = screen { chat("scout-pacer") }
     @Test fun `conversation-thread`() = screen { chat("relay-notes") }
-    @Test fun `chat-steps`() = screen { tap("Settings"); reach(DETAILS); tap(DETAILS); chat("pilot"); tap("Running npm test") }
+    @Test fun `chat-steps`() = screen { openSettings(); reach(DETAILS); tap(DETAILS); back(); back(); chat("pilot"); tap("Running npm test") }
     @Test fun `chat-lines`() = screen(1400, twist = {
         tell("l2", """{"data": {"text": "$LONG", "final": true, "author": "relay", "foldable": true}}""")
         tell("l4", """{"data": {"text": "The summary, read out.", "author": "relay", "final": true, "voiceNote": true,

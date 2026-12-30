@@ -15,7 +15,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 
 /**
- * The tab bar's two symbols, drawn here because no icon set has their shapes: overlapping speech
+ * Two symbols drawn here because no icon set has their shapes: overlapping speech
  * bubbles and a stack of cards. Original drawings in each symbol's proportions.
  */
 internal class DrawnSymbol(private val width: Float, private val height: Float, private val shape: () -> Path) : Painter() {

@@ -18,6 +18,7 @@ import com.codync.android.core.HostRoute
 import com.codync.android.core.LinkState
 import com.codync.android.core.VersionMismatch
 import com.codync.android.design.Space
+import com.codync.android.design.TabRowGround
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -62,6 +63,8 @@ class FloatingTapsTest {
     @Test fun aPendingApprovalKeepsATapOnItsWords() = tapStays(on("Approve on Studio")) {
         AccessBanner(AccessTicket("request", Long.MAX_VALUE, "123456", "computer", "key"), "Studio") {}
     }
+
+    @Test fun theGroundUnderTheTabsKeepsATapBesideThem() = tapStays({ compose.onRoot().performTouchInput { click(center) } }) { TabRowGround(Space.s24) }
 
     /** Shows [floating] over something that takes taps: a [tap] on it doesn't get there, and one above it does. */
     private fun tapStays(tap: () -> Unit, floating: @Composable (AppStore) -> Unit) {

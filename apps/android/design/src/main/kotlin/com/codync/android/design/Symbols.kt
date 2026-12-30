@@ -52,6 +52,7 @@ import androidx.annotation.DrawableRes
     "chart.bar.doc.horizontal" -> R.drawable.sf_chart_bar_doc_horizontal
     "chart.bar.fill" -> R.drawable.sf_chart_bar_fill
     "checklist" -> R.drawable.sf_checklist
+    "checklist.bold" -> R.drawable.sf_checklist_bold
     "checkmark" -> R.drawable.sf_checkmark
     "checkmark.circle" -> R.drawable.sf_checkmark_circle
     "checkmark.circle.fill" -> R.drawable.sf_checkmark_circle_fill
@@ -191,6 +192,7 @@ import androidx.annotation.DrawableRes
     "square.and.arrow.up" -> R.drawable.sf_square_and_arrow_up
     "square.and.pencil" -> R.drawable.sf_square_and_pencil
     "square.grid.2x2" -> R.drawable.sf_square_grid_2x2
+    "square.grid.2x2.fill" -> R.drawable.sf_square_grid_2x2_fill
     "square.grid.3x3" -> R.drawable.sf_square_grid_3x3
     "square.on.square" -> R.drawable.sf_square_on_square
     "star" -> R.drawable.sf_star

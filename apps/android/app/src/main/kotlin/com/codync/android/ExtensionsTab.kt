@@ -109,12 +109,14 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
         ExtensionsPage.Marketplace to ofComputer(ExtensionLine.marketplace(installed, translate), known = installed > 0),
     )
     val measurer = rememberTextMeasurer()
+    val scroll = rememberScrollState()
+    ReturnsToStart { scroll.animateScrollTo(0) }
     BoxWithConstraints {
         // Four in a row, two, or one with a large text: as many as leave every name whole.
         val name = cards.maxOf { (page) -> measurer.measure(translate(page.title), Type.body.semibold).multiParagraph.minIntrinsicWidth }
         val fit = (maxWidth - Space.s16 * 2 + Space.s12) / (with(LocalDensity.current) { name.toDp() } + Space.s16 * 2 + Space.s12)
         val columns = if (fit >= 4) 4 else if (fit >= 2) 2 else 1
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.s16)
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = Space.s16)
             .padding(top = room.calculateTopPadding(), bottom = room.calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
             for (row in cards.chunked(columns)) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
                 for ((page, line) in row) ExtensionCard(page, line, Modifier.weight(1f).fillMaxHeight()) { open(page) }

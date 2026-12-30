@@ -9,7 +9,7 @@ import com.codync.android.core.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-// Accounts, account computers and starting over: what the account sheet, Computer management and Settings ask for.
+// Accounts, account computers and starting over: what the Account sheet and its pages ask for.
 
 internal fun AccountStore.signIn(provider: SignInProvider) = sessionAction {
     Analytics.capture(AnalyticsEvent.SignInStarted(provider))

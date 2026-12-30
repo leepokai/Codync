@@ -138,9 +138,9 @@ named `codebuddy`, so it is looked up only under a WorkBuddy install (macOS and 
 `list()` leaves out an agent whose CLI doesn't ship for this computer (`catalog::offered`): WorkBuddy off macOS and
 Windows, Doubao off macOS arm64, Windows x64 and Linux x64.
 
-`backends::install_info` (the agent's sheet, `api/marketplace.rs`) says where one agent comes from: the CLI found
-(path, `--version`, whether Codync added it) and the registry build it runs through (version, whether it is
-downloaded). It runs for one agent on demand: `--version` is never run for the whole list. An archive counts as
+`backends::install_info` (the agent's sheet, on the desktop only; `api/marketplace.rs`) says where one agent comes from: the CLI found
+(path, `--version`, whether Codync added it) and the registry build (version, whether it is downloaded) that runs it, or
+runs in place of one too old (`replacesCli`: `agy`, OpenCode 1.x). It runs for one agent on demand: `--version` is never run for the whole list. An archive counts as
 downloaded once its installer marked it finished (`.installed`; a download cut short doesn't), an npm or Python package once
 its `.installed` names the package the registry lists now. `registry::Candidate::on_computer` says whether one way to
 start an agent downloads nothing first: the host reads an agent's models only in those ways, or when a bot has run on
@@ -191,7 +191,7 @@ its build ([model selection](marketplace.md#model-selection)).
 
 `backends::launch_candidates(id)` returns the ways to start an agent, best first: the installed CLI's own ACP mode
 (`Candidate::Ready`), then its registry build (`Candidate::Build`, resolved, which can mean a download, only when it
-is tried). An installed CLI that starts never downloads a second copy; one that is missing, has no ACP mode or is too
+is tried). An installed CLI that starts never downloads a second copy, except [OpenCode 1.x](../upstream-agents/opencode.md); one that is missing, has no ACP mode or is too
 old for it falls through to the build. With neither, the error is `FailureKind::NotSetUp` with the catalog's setup
 sentence. The host tries them in order (`agent/bot/launch.rs` `start_first`; `agent/auth/agent.rs` for sign-in
 checks and model lists).

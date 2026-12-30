@@ -20,8 +20,9 @@ request FINAL_LABEL, which runs those workflows in full on the same head, and wa
 fail, each run on its first attempt, it reruns those runs' failed jobs once (rerun_final()): a pass is `flaky` and
 holds nothing, a second failure is red. Every later push takes the label off (final-run.yml): back to the inner loop.
 `mac` lists the files a Mac still has to walk (tools/mac-walk.py): code only a Mac builds, asked for by a gate run on
-another system, and from then on by every gate. The inner loop is done without that walk (exit 6 too), but --final
-starts nothing and exits 7 (needs_mac) until it is recorded; its line's `walk=` is the command that says how.
+another system, and from then on by every gate. The inner loop is done without that walk (exit 6 too). --final starts the
+slow jobs all the same and exits 7 (needs_mac) at once, so that a Mac walks while they run; run again, it waits for them,
+and isn't ready before both are in. That line's `walk=` is the command that says how.
 It settles only once everything is in, so one round of fixes takes all of it: every check and workflow run on the head
 finished, also when one already failed, Greptile's review of the head and Codex's review. The Claude review's model
 run (ADVISORY) is waited for while it runs, but its failing or never running holds nothing: a missing or refused
@@ -655,7 +656,7 @@ def exit_code(s):
         return 4
     if not s["settled"] and s["awaiting_approval"]:
         return 5
-    # The inner loop is done: what --final starts the final run on, once a Mac has walked what only it builds.
+    # The inner loop is done: what --final starts the final run on.
     if s.get("final_due"):
         return 7 if s["final"] and s["mac"] else 6
     return 0 if s["ready"] else 1 if s["settled"] else 2
@@ -721,10 +722,12 @@ def state(pr, expected, require_proven=False, require_score=False, final=False):
     if s["mac"] and expected == head and head not in walked:
         mac_walk.say(head, "pending", f"Waits for a Mac: {mac_walk.shown(s['mac'])}")
     judge(s)
-    if final and s["final_due"] and not s["mac"]:
+    if final and s["final_due"] and s["deferred"] and not s["labeled"]:
         start_final(pr)
         s["labeled"] = True
-        judge(s)
+        # A Mac's walk that is missing is said now, not once the slow jobs are in: it runs beside them.
+        if not s["mac"]:
+            judge(s)
     elif final and s["settled"] and s["ci"] == "fail":
         s["reran"] = rerun_final(view["statusCheckRollup"], failing, runs, final_runs)
         judge(s)

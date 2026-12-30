@@ -372,10 +372,11 @@ assert decided(deferred=["Android e2e"], labeled=True) == (False, False, 2)
 assert decided(labeled=True) == (True, True, 0)
 assert decided(labeled=True, ci="fail") == (False, True, 1)
 # Code only a Mac builds, not walked on one yet: the inner loop is done without that walk, and the final gate says it needs
-# it (7) instead of starting the slow jobs. Whatever else is still out or red comes first.
+# it (7), whether the slow jobs have run or not. Whatever else is still out or red comes first.
 swift = ["apps/ios/App/CodyncApp.swift"]
 assert decided(mac=swift) == (False, True, 6) == decided(mac=swift, deferred=["Android e2e"])
 assert decided(mac=swift, final=True) == (False, True, 7) == decided(mac=swift, final=True, deferred=["Android e2e"])
+assert decided(mac=swift, final=True, labeled=True) == (False, True, 7)
 assert decided(mac=swift, final=True, ci="fail") == (False, True, 1)
 assert decided(mac=swift, final=True, deferred=["Android e2e"], labeled=True) == (False, False, 2)
 assert gate.exit_code({"pr": 1, "error": "HTTP 502"}) == 3
@@ -490,20 +491,30 @@ assert s["ci"] == "fail" and s["failing"] == ["final run: Android e2e (no slow j
 gate.gh = final_gh(["ready-to-merge"], posted, [host_ok, ran, {**ok, **in_run, "workflowName": "Android e2e", "name": "flows"}])
 assert gate.exit_code(gate.state(1, None)) == 0
 
-# A change that waits for a Mac's walk starts no final run. Named the head, the gate leaves the walk's status pending on
-# it, once: a gate run on a Mac, which asks for nothing by itself, reads it there.
+# A change that waits for a Mac's walk starts its final run, once, and says so at once: both run side by side. Named the
+# head, the gate leaves the walk's status pending on it, once: a gate run on a Mac, which asks for nothing by itself,
+# reads it there.
 asked, statuses, before = [], [], "b" * 40
 real_waiting, gate.mac_walk.waiting = gate.mac_walk.waiting, lambda sha, walks: asked.append((sha, walks)) or swift
 gate.mac_walk.run = lambda *command: statuses.append(command) or ""
 gate.gh = final_gh([], posted, commits=[walked(before, "SUCCESS"), walked(head, others=True)])
 s = gate.state(1, None, final=True)
-assert gate.exit_code(s) == 7 and not s["labeled"] and posted == [] == statuses and asked == [(head, {before: "SUCCESS"})], (s, posted, statuses, asked)
+assert gate.exit_code(s) == 7 and s["labeled"] and len(posted) == 1 and statuses == [] and asked == [(head, {before: "SUCCESS"})], (s, posted, statuses, asked)
+gate.gh = final_gh(["ready-to-merge"], posted)
+assert gate.exit_code(gate.state(1, None, final=True)) == 2 and len(posted) == 1, "labeled once, then waited for"
+gate.gh = final_gh(["ready-to-merge"], posted, [host_ok])
+assert gate.exit_code(gate.state(1, None, final=True)) == 7, "the slow jobs are in, the walk is not"
+gate.gh = final_gh([], posted, [host_ok])
+assert gate.exit_code(gate.state(1, None, final=True)) == 7 and len(posted) == 1, "no slow job to start"
+posted.clear()
+gate.gh = final_gh([], posted, commits=[walked(before, "SUCCESS"), walked(head, others=True)])
 assert gate.exit_code(gate.state(1, before, final=True)) == 4 and statuses == [], "a head nobody named gets no status"
 assert gate.exit_code(gate.state(1, head)) == 6 and posted == []
 assert len(statuses) == 1 and f"repos/leepokai/Codync/statuses/{head}" in statuses[0], statuses
 assert {"state=pending", "context=walk on a Mac", "description=Waits for a Mac: apps/ios/App/CodyncApp.swift"} < set(statuses[0]), statuses
 gate.gh = final_gh([], posted, commits=[walked(head, "PENDING")])
 assert gate.exit_code(gate.state(1, head, final=True)) == 7 and len(statuses) == 1, "said once"
+posted.clear()
 # Walked, it merges like any other change.
 gate.mac_walk.waiting = lambda sha, walks: []
 assert gate.exit_code(gate.state(1, head, final=True)) == 2 and len(posted) == 1 and len(statuses) == 1

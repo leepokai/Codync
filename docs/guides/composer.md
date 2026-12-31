@@ -153,7 +153,9 @@ like `recallQueued` and fills the box the same way.
 
 Text is saved exactly, including leading/trailing whitespace, blank lines and emoji.
 Each chat has its own draft. Switching chats or reopening the client restores its
-text and its attached files. Deleting a bot removes its drafts, files included.
+text and its attached files. Deleting a bot removes its drafts, files included. A new
+thread's box on the phones has one per computer, which can still hold words just sent
+([known limits](../features/work/in-the-apps.md#a-threads-page)).
 
 Desktop stores text in a versioned localStorage record per account context and
 computer, independently of transcript caches. iOS uses its account-scoped

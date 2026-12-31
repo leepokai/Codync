@@ -1,8 +1,9 @@
 // Run only on a fresh hosted Mac, never in the maintainer's Applications folder.
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
-import { setTimeout as delay } from 'node:timers/promises'
+import { existsSync, openSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { chromium } from 'playwright'
+import { until } from '../../../tools/until.mjs'
 import { macOrigin, macPrefix, macTip, readMacRelease } from '../src/shared/mac-release.ts'
 
 if (process.env.RUNNER_ENVIRONMENT !== 'github-hosted' || process.platform !== 'darwin') throw new Error('Requires a disposable Mac')
@@ -39,7 +40,10 @@ if (old) {
 exec('hdiutil', 'detach', mount)
 verify(app)
 const plist = app + '/Contents/Info.plist'
-const bundle = () => exec('/usr/libexec/PlistBuddy', '-c', 'Print :CFBundleVersion', plist)
+// Null while macOS's installer has the old app moved away and the new one not in its place yet.
+const bundle = () => {
+  try { return exec('/usr/libexec/PlistBuddy', '-c', 'Print :CFBundleVersion', plist) } catch { return null }
+}
 const before = bundle()
 if (candidate) {
   download('https://github.com/leepokai/Codync/releases/latest/download/codync-macos.zip', 'stable.zip')
@@ -49,7 +53,9 @@ if (candidate) {
   spawn(stable + '/Contents/MacOS/Codync', ['--use-mock-keychain'], { stdio: 'ignore' }).unref()
 }
 const health = port => JSON.parse(exec('curl', '--retry', '30', '--retry-delay', '1', '--retry-connrefused', '-fsS', `http://127.0.0.1:${port}/health`))
-const child = spawn(app + '/Contents/MacOS/Codync Dev', ['--remote-debugging-port=9431', '--use-mock-keychain'], { stdio: 'ignore' })
+const appLog = process.env.RUNNER_TEMP + '/app.log'
+const output = openSync(appLog, 'w')
+const child = spawn(app + '/Contents/MacOS/Codync Dev', ['--remote-debugging-port=9431', '--use-mock-keychain'], { stdio: ['ignore', output, output] })
 child.unref()
 exec('curl', '--retry', '12', '--retry-delay', '1', '--retry-connrefused', '-fsS', 'http://127.0.0.1:9431/json/version')
 const browser = await chromium.connectOverCDP('http://127.0.0.1:9431', { timeout: 60_000 })
@@ -58,7 +64,7 @@ const page = context.pages()[0] ?? await context.waitForEvent('page')
 await page.waitForFunction(() => window.codync?.updates)
 const installed = await page.evaluate(() => window.codync.appVersion)
 if (installed !== (old ?? expected)) throw new Error('Unexpected app identity: ' + installed)
-await page.waitForFunction(async () => (await window.codync.host.snapshot()).local?.baseURL === 'http://127.0.0.1:19223', undefined, { timeout: 90_000 })
+await until(() => page.evaluate(async () => (await window.codync.host.snapshot()).local?.baseURL === 'http://127.0.0.1:19223'), { timeout: 90_000, what: "The app's own host answering" })
 if (candidate) {
   const compat = JSON.parse(exec(app + '/Contents/Resources/codync-host', 'compat'))
   if (compat.environment !== 'dev' || compat.version !== expected.split('-')[0]) throw new Error('Mismatched bundled Host')
@@ -68,17 +74,30 @@ if (candidate) {
   await browser.close()
   process.exit(0)
 }
-await page.evaluate(() => window.codync.updates.check())
-await page.waitForFunction(async updating => {
-  const s = await window.codync.updates.state()
-  if (s.error || !s.supported) throw new Error(s.error ?? 'Updater unavailable')
-  return updating ? s.staged : s.lastCheck && !s.checking && !s.availableVersion
-}, Boolean(old), { timeout: 300_000 })
-if (old) {
-  await page.evaluate(() => window.codync.updates.install())
-  for (let i = 0; i < 120 && (!existsSync(plist) || bundle() === before); i++) await delay(1000)
-  verify(app)
-  if (bundle() !== process.env.GITHUB_RUN_NUMBER + '.' + process.env.GITHUB_RUN_ATTEMPT) throw new Error('ShipIt did not install the new bundle')
+const updates = () => page.evaluate(() => window.codync.updates.state())
+/** A failed update says why: what the app shows, whether it still runs, its own output and that of macOS's installer. */
+async function explain() {
+  const installer = homedir() + '/Library/Caches/com.pokai.Codync.dev.ShipIt'
+  const running = child.exitCode === null && child.signalCode === null
+  console.log({ running, state: running ? await updates().catch(String) : null, asked: existsSync(installer + '/ShipItState.plist'), bundle: bundle() })
+  for (const file of [appLog, installer + '/ShipIt_stderr.log']) console.log(`--- ${file}\n${existsSync(file) ? readFileSync(file, 'utf8').slice(-20_000) : 'missing'}`)
+}
+try {
+  await page.evaluate(() => window.codync.updates.check())
+  await until(async () => {
+    const s = await updates()
+    if (s.error || !s.supported) throw new Error(s.error ?? 'Updater unavailable')
+    return old ? s.staged : s.lastCheck && !s.checking && !s.availableVersion
+  }, { timeout: 300_000, what: old ? 'An update ready to install' : 'A check that finds nothing newer' })
+  if (old) {
+    await page.evaluate(() => window.codync.updates.install())
+    await until(() => ![before, null].includes(bundle()), { timeout: 120_000, every: 1000, what: 'The new bundle in place' })
+    verify(app)
+    if (bundle() !== process.env.GITHUB_RUN_NUMBER + '.' + process.env.GITHUB_RUN_ATTEMPT) throw new Error('ShipIt installed another bundle: ' + bundle())
+  }
+} catch (error) {
+  await explain()
+  throw error
 }
 console.log({ installed, expected, bundle: bundle() })
 await browser.close()

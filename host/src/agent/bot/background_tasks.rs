@@ -306,7 +306,7 @@ impl Actor {
     /// the turn it ended (`after_stop`), and a thread's task goes on with its agent.
     pub(super) fn own_turn_comes(&mut self, session: Option<&str>, kind: TaskKind, answered: Option<i64>) {
         let prompt_over = self.agent_turn.is_none() && answered.is_some() && answered == self.prompt_id;
-        let over = self.turn.is_some() && (prompt_over || self.ending == Ending::Sent);
+        let over = prompt_over || self.ending == Ending::Sent;
         let in_turn = session.is_some_and(|session| self.turn_in(session).is_some());
         let stopped = kind == TaskKind::Goal && self.turns_held_stop().is_some();
         if over && in_turn && !stopped && !self.cfg.is_thread() {

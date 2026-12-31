@@ -705,14 +705,15 @@ fn dispatch(
 /// Queues `update` in `inbox`: one that says the agent began a turn by itself behind the word of which prompt it had
 /// `answered` by then.
 fn queue_update(update: Update, answered: Option<i64>, inbox: &mpsc::UnboundedSender<Incoming>) -> Dispatched {
-    let own_turn = match &update.event {
-        Event::Task(task) => task.own_turn(),
-        _ => None,
-    };
-    let word = own_turn.map(|kind| Incoming::OwnTurn { session: update.session.clone(), kind, answered });
-    let done = if word.is_some() { Dispatched::OwnTurn } else { Dispatched::Queued };
-    let sent = word.into_iter().chain([Incoming::Update(update)]).all(|message| inbox.send(message).is_ok());
-    if sent { done } else { Dispatched::None }
+    let mut done = Dispatched::Queued;
+    if let Event::Task(task) = &update.event
+        && let Some(kind) = task.own_turn()
+    {
+        let _ = inbox.send(Incoming::OwnTurn { session: update.session.clone(), kind, answered });
+        done = Dispatched::OwnTurn;
+    }
+    // A closed inbox takes neither.
+    if inbox.send(Incoming::Update(update)).is_ok() { done } else { Dispatched::None }
 }
 
 /// Waits until every agent being stopped has exited or been killed: at most [`EXIT_GRACE`], then

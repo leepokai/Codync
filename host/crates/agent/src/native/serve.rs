@@ -180,7 +180,7 @@ pub async fn serve(
                     let answer = agent.clone().request(client.clone(), method.clone(), params, answered).await;
                     let result = answer.as_ref().ok().cloned();
                     let sent = client.answer(id, answer).await;
-                    drop::<oneshot::Sender<()>>(answering);
+                    drop(answering);
                     if let Err(e) = sent {
                         tracing::debug!(target: "agent", error = format!("{e:#}"), "answering the client");
                         return;

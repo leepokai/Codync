@@ -2,20 +2,13 @@
 // Runs the job's own condition and steps (read from the file, so the test can't drift from them) against a fake gh.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { delimiter, join } from 'node:path'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
-const workflow = readFileSync(new URL('../.github/workflows/pr-validation.yml', import.meta.url), 'utf8')
-const job = workflow.split(/^ {2}(?=[\w-]+:\n)/m).find((part) => part.startsWith('to-dev:\n'))
-const condition = job.match(/ {4}if: >-\n((?: {6}.*\n)+)/)[1]
-const steps = job.split(/^ {6}- /m).slice(1).map((step) => ({
-  env: [...step.matchAll(/^ {10}(\w+): \$\{\{ (.+) \}\}$/gm)].map(([, name, expression]) => [name, expression]),
-  script: step.match(/^ {8}run: (?:\|\n((?: {10}.*(?:\n|$))+)|(.+))/m).slice(1).find(Boolean),
-}))
-
 const repository = 'o/r'
-const event = (pull) => ({
+/** An expression of the workflow, evaluated for a pull request Dependabot opened on main; `pull` changes its fields. */
+const evaluate = (expression, pull) => new Function('github', `return ${expression}`)({
   token: 't',
   repository,
   event: {
@@ -23,81 +16,76 @@ const event = (pull) => ({
     pull_request: { number: 7, base: { ref: 'main' }, user: { login: 'dependabot[bot]', type: 'Bot' }, head: { sha: 'abc', repo: { full_name: repository } }, ...pull },
   },
 })
-const evaluate = (expression, github) => new Function('github', `return ${expression}`)(github)
 
-const moves = (pull) => evaluate(condition, event(pull))
-assert.ok(moves(), "Dependabot's own into main")
-assert.ok(!moves({ base: { ref: 'dev' } }), "Dependabot's into dev")
-assert.ok(!moves({ user: { login: 'someone', type: 'User' } }), 'a release or any other pull request into main')
+const workflow = readFileSync(new URL('../.github/workflows/pr-validation.yml', import.meta.url), 'utf8')
+const job = workflow.split(/^ {2}(?=[\w-]+:\n)/m).find((part) => part.startsWith('to-dev:\n'))
+const condition = job.match(/ {4}if: >-\n((?: {6}.*\n)+)/)[1]
+const steps = job.split(/^ {6}- /m).slice(1).map((step) => ({
+  env: Object.fromEntries([...step.matchAll(/^ {10}(\w+): \$\{\{ (.+) \}\}$/gm)].map(([, name, expression]) => [name, evaluate(expression)])),
+  script: step.match(/^ {8}run: (?:\|\n)?(.+\n(?: {10}.+\n)*)/m)[1],
+}))
 
-// Answers the calls the steps make from the runs in runs.json, and writes each call down. `refuses`: GitHub won't cancel.
-const GH = `#!/usr/bin/env node
-const { appendFileSync, readFileSync, writeFileSync } = require('node:fs')
+assert.ok(evaluate(condition), "Dependabot's own into main")
+assert.ok(!evaluate(condition, { base: { ref: 'dev' } }), "Dependabot's into dev")
+assert.ok(!evaluate(condition, { user: { login: 'someone', type: 'User' } }), 'a release or any other pull request into main')
+
+// Answers the calls the steps make from $RUNS, and writes each change they ask for in $CHANGES. GitHub won't cancel a run
+// that has a `refused`: its status when the job looks at it again.
+const GH = String.raw`#!/usr/bin/env node
 const { execFileSync } = require('node:child_process')
+const { appendFileSync } = require('node:fs')
 const args = process.argv.slice(2)
-const file = process.env.FAKE + '/runs.json'
-const runs = JSON.parse(readFileSync(file, 'utf8'))
+const option = (name) => args[args.indexOf(name) + 1]
 const url = new URL(args.find((arg) => arg.startsWith('repos/')), 'https://api.github.com')
-const method = args.includes('--method') ? args[args.indexOf('--method') + 1] : 'GET'
-appendFileSync(process.env.FAKE + '/calls', method + ' ' + url.pathname + '\\n')
-const [, id, cancel] = url.pathname.match(/^\\/repos\\/o\\/r\\/actions\\/runs(?:\\/(\\d+)(\\/cancel)?)?$/) ?? []
+if (args.includes('--method')) appendFileSync(process.env.CHANGES, option('--method') + ' ' + url.pathname + '\n')
+const answer = (json) => process.stdout.write(execFileSync('jq', ['-r', option('--jq')], { input: JSON.stringify(json) }))
+const runs = JSON.parse(process.env.RUNS)
+const [, id, cancel] = url.pathname.match(/\/actions\/runs\/(\d+)(\/cancel)?$/) ?? []
 const run = runs.find((one) => String(one.id) === id)
-let answer
-if (method === 'PATCH') answer = { number: 7, base: { ref: args.find((arg) => arg.startsWith('base=')).slice(5) } }
-else if (cancel) {
-  run.status = run.endsMeanwhile || !run.refuses ? 'completed' : run.status
-  writeFileSync(file, JSON.stringify(runs))
-  if (run.endsMeanwhile || run.refuses) { console.error('gh: refused'); process.exit(1) }
-} else if (run) answer = run
-else answer = { workflow_runs: runs.filter((one) => ['head_sha', 'event'].every((key) => one[key] === url.searchParams.get(key))) }
-if (answer) process.stdout.write(execFileSync('jq', ['-r', args[args.indexOf('--jq') + 1]], { input: JSON.stringify(answer), encoding: 'utf8' }))
+if (args.includes('PATCH')) answer({ number: 7, base: { ref: option('-f').slice('base='.length) } })
+else if (cancel) process.exitCode = run.refused ? 1 : 0
+else if (run) answer({ status: run.refused })
+else answer({ workflow_runs: runs.filter((one) => ['head_sha', 'event'].every((key) => one[key] === url.searchParams.get(key))) })
 `
 
-/** The runs as the job leaves them, with its exit code, its output and the calls it made. */
+/** Runs the job with `runs` on GitHub: how it ends, what it prints and the changes it asks for, in order. */
 function toDev(runs) {
   const fake = mkdtempSync(join(tmpdir(), 'codync-to-dev-'))
+  const changes = join(fake, 'changes')
   try {
-    writeFileSync(join(fake, 'gh'), GH)
-    chmodSync(join(fake, 'gh'), 0o755)
-    writeFileSync(join(fake, 'runs.json'), JSON.stringify(runs))
-    const outputs = []
+    writeFileSync(join(fake, 'gh'), GH, { mode: 0o755 })
+    let status
+    let output = ''
     for (const { env, script } of steps) {
-      const values = Object.fromEntries(env.map(([name, expression]) => [name, String(evaluate(expression, event()))]))
-      const { status, stdout, stderr } = spawnSync('bash', ['-e', '-c', script], {
+      const step = spawnSync('bash', ['-e', '-c', script], {
         encoding: 'utf8',
-        env: { ...process.env, ...values, FAKE: fake, GITHUB_REPOSITORY: repository, PATH: `${fake}${delimiter}${process.env.PATH}` },
+        env: { ...process.env, ...env, GITHUB_REPOSITORY: repository, RUNS: JSON.stringify(runs), CHANGES: changes, PATH: `${fake}:${process.env.PATH}` },
       })
-      outputs.push(stdout + stderr)
-      if (status) return { status, output: outputs.join(''), after: JSON.parse(readFileSync(join(fake, 'runs.json'), 'utf8')) }
+      status = step.status
+      output += step.stdout + step.stderr
+      if (status !== 0) break
     }
-    return {
-      status: 0,
-      output: outputs.join(''),
-      after: JSON.parse(readFileSync(join(fake, 'runs.json'), 'utf8')),
-      calls: readFileSync(join(fake, 'calls'), 'utf8').trim().split('\n'),
-    }
+    return { status, output, changes: readFileSync(changes, 'utf8').trim().split('\n') }
   } finally {
     rmSync(fake, { recursive: true, force: true })
   }
 }
 const run = (id, status, more) => ({ id, status, head_sha: 'abc', event: 'pull_request', ...more })
-const unfinished = ({ after }) => after.filter((one) => one.status !== 'completed').map((one) => one.id)
+const moveThenCancel = (...ids) => [`PATCH /repos/${repository}/pulls/7`, ...ids.map((id) => `POST /repos/${repository}/actions/runs/${id}/cancel`)]
 
 const moved = toDev([
-  run(1, 'completed'), run(2, 'in_progress'), run(3, 'queued'), run(4, 'in_progress', { endsMeanwhile: true }),
+  run(1, 'completed'), run(2, 'in_progress'), run(3, 'queued'), run(4, 'in_progress', { refused: 'completed' }),
   run(5, 'queued', { head_sha: 'def' }), run(6, 'in_progress', { event: 'pull_request_target' }),
 ])
 assert.equal(moved.status, 0, moved.output)
 assert.match(moved.output, /#7 now targets dev/)
-assert.deepEqual(unfinished(moved), [5, 6], "only what opening it started stops: not another commit's runs, nor this job's own")
-assert.ok(moved.calls.indexOf('PATCH /repos/o/r/pulls/7') < moved.calls.indexOf('POST /repos/o/r/actions/runs/2/cancel'), 'moved first')
-assert.ok(!moved.calls.includes('POST /repos/o/r/actions/runs/1/cancel'), 'a finished run is left alone')
+assert.deepEqual(moved.changes, moveThenCancel(2, 3, 4), "moved first, then only what opening it started stops: not a finished run, another commit's, nor this job's own")
 
 assert.equal(toDev([]).status, 0, 'nothing running is fine')
 
-const refused = toDev([run(1, 'in_progress', { refuses: true }), run(2, 'queued')])
+const refused = toDev([run(1, 'in_progress', { refused: 'in_progress' }), run(2, 'queued')])
 assert.equal(refused.status, 1, 'a run GitHub will not cancel turns the job red')
 assert.match(refused.output, /still running for main: 1\n/)
-assert.deepEqual(unfinished(refused), [1], 'the others are cancelled all the same')
+assert.deepEqual(refused.changes, moveThenCancel(1, 2), 'the others are cancelled all the same')
 
 console.log('dependabot-to-dev: ok')

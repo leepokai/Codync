@@ -19,9 +19,10 @@ appId: com.pokai.Codync.ios.dev
           appId: com.pokai.Codync.android.dev
           arguments:
             cameraStandIn: ${STAND_IN}
-- extendedWaitUntil:
-    visible: "${output.bot.name}.*"
-    timeout: 60000
+- runFlow:
+    file: show-bots.yaml
+    env:
+      ROW: "${output.bot.name}.*"
 - tapOn: ${output.bot.name}
 - extendedWaitUntil:
     visible: "Ask ${output.bot.name}"

@@ -1407,6 +1407,71 @@ async fn a_thread_waiting_on_a_long_workflow_outlives_its_idle_stop_and_a_host_r
     assert_eq!(thread_agents_started(&host, &bot), 1, "the thread's agent never started again");
 }
 
+/// `title`'s thread, whose agent works in a turn it began by itself about the command it had left running, until
+/// `release-woken` is there: that agent's process.
+async fn in_its_agents_own_turn(host: &Host, bot: &str, title: &str) -> String {
+    host.reply(bot, &format!("ADD {title}|SHELL:tests WOKEN:woken")).await;
+    let thread = task(host, bot, title, "working").await["thread"].clone();
+    thread_turn_ended(host, bot, &thread).await;
+    release(host, bot, "tests");
+    wait_for_row(host, bot, title, |i| i["phase"] == "turn").await;
+    task_prompts(host, bot, title)[0]["pid"].to_string()
+}
+
+/// A restart, or a crash, in the middle of a turn its agent began by itself (Claude Code works on in one after each piece
+/// of background work): the agent works on, and the next host takes that turn over, whose end is the task's report
+/// (2026-12-31: the agent stopped with the host, and the task ended as cut off).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_thread_in_a_turn_its_agent_began_by_itself_works_on_across_a_host_restart() {
+    for crash in [false, true] {
+        let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new("on"))]).await;
+        let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+        let agent = in_its_agents_own_turn(&host, &bot, "Review").await;
+        if crash {
+            host.crash();
+        }
+        host.restart(|_| {}).await;
+        assert!(common::alive(&agent), "crash {crash}: the agent outlived the host");
+        let row = wait_for_row(&host, &bot, "Review", |i| i["phase"] == "turn").await;
+        assert_eq!(row["status"], "working", "crash {crash}: {row}");
+        // An update has nothing to wait for: the next host would take the turn over too.
+        common::eventually("a restart would cut nothing off", Duration::from_secs(20), async || {
+            let health = reqwest::get(format!("{}/health", host.base)).await.expect("the host answers");
+            health.json::<Value>().await.expect("the host answers in JSON")["busy"] == false
+        })
+        .await;
+        release(&host, &bot, "woken");
+        let done = task(&host, &bot, "Review", "done").await;
+        assert_eq!(done["result"], "Report Review: the tests passed", "crash {crash}: {done}");
+        let report = relayed_for(&host, &bot, "Review").await;
+        assert!(!report.contains("Codync restarted"), "crash {crash}: {report}");
+        let prompts = host.log(&bot, "prompts.jsonl");
+        let thread = &task_prompts(&host, &bot, "Review")[0]["session"];
+        let to_thread = prompts.iter().filter(|p| &p["session"] == thread).count();
+        assert_eq!(to_thread, 1, "crash {crash}: the thread was told nothing again: {prompts:?}");
+    }
+}
+
+/// Without a shim the agent stops with the host, so the turn it began by itself is resumed in its session, as one a prompt
+/// began is: the task neither starts again from its brief nor ends as cut off.
+#[tokio::test]
+async fn a_turn_a_threads_agent_began_by_itself_is_resumed_after_a_host_restart() {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    in_its_agents_own_turn(&host, &bot, "Review").await;
+
+    host.restart(|_| {}).await;
+    let done = task(&host, &bot, "Review", "done").await;
+    let result = done["result"].as_str().expect("a result");
+    assert!(result.starts_with("reply: Codync restarted"), "{done}");
+    let briefed = task_prompts(&host, &bot, "Review");
+    assert_eq!(briefed.len(), 1, "it didn't start again from its brief: {briefed:?}");
+    let prompts = host.log(&bot, "prompts.jsonl");
+    let resumed = prompts.iter().find(|p| p["text"].as_str().is_some_and(|t| t.contains("kind=\"restart\"")));
+    assert_eq!(resumed.expect("it was resumed")["session"], briefed[0]["session"], "in its own session");
+}
+
 /// A thread whose task still waits keeps its agent across a host restart whatever its agent still reports running:
 /// here a command beside the server it left listening (2026-12-03: such a thread's agent stopped with the host,
 /// `waits_on_background` being false beside a server, and its task failed as cut off by the restart).
@@ -1519,7 +1584,6 @@ async fn a_thread_whose_agent_never_takes_up_its_ended_work_is_asked_for_its_rep
 }
 
 /// Waits for `thread`'s turn to end.
-#[cfg(unix)]
 async fn thread_turn_ended(host: &Host, bot: &str, thread: &Value) {
     wait("the thread's turn to end", async || (!finals(host, bot, thread).await.is_empty()).then_some(())).await;
 }

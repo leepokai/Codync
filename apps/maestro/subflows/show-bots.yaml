@@ -1,0 +1,8 @@
+# Shows the bot list and waits for the row that reads ROW, a bot or a group. For an app that has just started, or already
+# has the list on the screen. Up to a minute: the list comes once the app has reached its computer, and a busy phone is
+# slow to start and to read.
+appId: com.pokai.Codync.ios.dev
+---
+- extendedWaitUntil:
+    visible: "${ROW}"
+    timeout: 60000

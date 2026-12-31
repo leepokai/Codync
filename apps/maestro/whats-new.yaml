@@ -41,20 +41,7 @@ tags:
 - tapOn: "Close"
 - assertNotVisible: "What's new"
 # The next launch, without the argument: this version is recorded, so the window stays away.
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/start-app.yaml
 # Past the launch: the window would have come by now.
 - extendedWaitUntil:
     visible: "What's new"

@@ -78,9 +78,10 @@ onFlowComplete:
       - launchApp:
           appId: com.pokai.Codync.ios.dev
           stopApp: false
-      - extendedWaitUntil:
-          visible: ${output.bots[0].name}
-          timeout: 60000
+      - runFlow:
+          file: subflows/show-bots.yaml
+          env:
+            ROW: "${output.bots[0].name}"
       - tapOn: ${output.bots[0].name}
       # Its chat is open on the card (the turn waits on it, so the composer queues).
       - extendedWaitUntil:

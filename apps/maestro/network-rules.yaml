@@ -14,20 +14,7 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: network-rules.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/start-app.yaml
 # `when` doesn't wait: first let the spinner give way to first-run setup or the tabs.
 - extendedWaitUntil:
     visible: "(Connect a computer|Settings)"

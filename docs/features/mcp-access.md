@@ -111,7 +111,8 @@ each level is reached and what runs at which level, with examples: [permissions]
   writes the owner's work (routines and workflows run with the bot's own setup, so they need Allow). `send_message` is
   classed by its recipient: a thread is a thread write and needs the `threads` scope, a bot goes by the messaging tools'
   rules, so an app let do one can't do the other through it.
-- **Writing to a thread** (`control/threads/send.rs`): `send_message` asks its side session, and `thread_update {thread,
+- **Writing to a thread** (`control/threads/send.rs`): `send_message` asks its side session, which answers whoever
+  started the thread [after it ended too](conversations.md#an-outside-party-and-a-thread), and `thread_update {thread,
   text, title?}` changes the work of one the caller started, as [the bot's `update_task`](work/updates.md) does: a working
   one reads it at its next step, an ended one takes its work up again. An option that does nothing for the recipient
   (`clientRequestId` for a bot, `replyTo` for a thread) is refused, never ignored. `thread_steer`'s `retry` refuses work
@@ -120,7 +121,8 @@ each level is reached and what runs at which level, with examples: [permissions]
   for sessions on this computer without a token; first so a flood costs nothing) → level ceiling → read-only refusal → class and scope → bot, folder and no-bot
   allowances → the tool.
 - **Refusals** carry a code: `capability_denied`, `mode_escalation_denied`, `cant_hold`, `not_found` (also for a thread the
-  caller can't see, including one on a bot it may no longer use: hidden, or out of its bots or the cloud's reach), `invalid_request`, `rate_limited`, `revoked`, `expired`.
+  caller can't see, including one on a bot it may no longer use: hidden, or out of its bots or the cloud's reach; one
+  text names every reason, a deleted or expired thread's too, so it tells nobody whether a thread exists), `invalid_request`, `rate_limited`, `revoked`, `expired`.
 - **Idempotency**: `thread_launch`, `thread_update`, `send_message` to a thread, `routine_run` and `workflow_run` take `clientRequestId`. The same
   id from the same principal and tool returns the first result with `replayed: true` (kept 7 days: an older one counts as
   never made, even before a newer write sweeps it away).

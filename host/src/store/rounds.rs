@@ -552,7 +552,8 @@ pub enum Via {
     ToBot,
     /// `send_message` to another thread of the box (`work::asks`), or from outside to one.
     ToThread,
-    /// `send_message` from a bot to its own thread, whose work goes on, or ended.
+    /// `send_message` to a thread from whoever has it work, its bot or the outside party that started it: that work goes
+    /// on, or ended.
     OwnThread,
 }
 

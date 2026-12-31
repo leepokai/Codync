@@ -3,8 +3,9 @@
 use super::background_work::Left;
 use super::fallback::History;
 use super::held::Held;
+use super::held_up::watched;
 use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg, SegKind};
-use crate::analytics::{self, AlertSkip, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
+use crate::analytics::{self, AlertSkip, HeldUpBy, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::team::{Hold, conclusion};
 use crate::chat::work::{self, Failure, Outcome, Source};
@@ -432,7 +433,8 @@ impl Actor {
         let acp = self.conn.as_ref().ok_or_else(super::StartFailure::not_running)?.acp.clone();
         let prompt = json!([{"type": "text", "text": prompt}]);
         // The bot's own folder is saved as it is, so what this turn changes there is a version of its own.
-        if let Some(version) = self.versions.before(&self.hub, &self.cfg, text).await {
+        let saved = self.versions.before(&self.hub, &self.cfg, text);
+        if let Some(version) = watched(&self.hub, &self.cfg.id, HeldUpBy::FolderVersion, saved).await {
             self.note_version(&version);
         }
         // From here what changes in its memory folders is the bot's, however it changed them: a thread's too, as

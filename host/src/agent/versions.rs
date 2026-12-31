@@ -128,21 +128,19 @@ impl Saves {
         self.turn = workspace::own_folder(cfg).map(|dir| (dir, title(text)));
         let (dir, title) = self.turn.clone()?;
         let hub = hub.clone();
-        let saved = dir.clone();
-        let (outcome, told) = tokio::sync::oneshot::channel();
+        let (version, told) = tokio::sync::oneshot::channel();
         let saving = self.then(async move {
+            let saved = save(&hub, &dir, &format!("Before: {title}")).await;
+            let at = if matches!(saved, Outcome::Failed | Outcome::Behind) { None } else { current(&dir).await };
             // Unheard only once `before` stopped waiting.
-            let _ = outcome.send(save(&hub, &saved, &format!("Before: {title}")).await);
+            let _ = version.send(at);
         });
         if tokio::time::timeout(BEFORE_WAIT, saving).await.is_err() {
             return None;
         }
         // Done: a finished task is never awaited again.
         self.last = None;
-        if matches!(told.await.ok()?, Outcome::Failed | Outcome::Behind) {
-            return None;
-        }
-        current(&dir).await
+        told.await.ok()?
     }
 
     /// After the turn: saves what it did.

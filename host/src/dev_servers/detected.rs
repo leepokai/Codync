@@ -276,19 +276,24 @@ async fn agent_trees(agents: &[RunningAgent]) -> Option<Vec<Vec<JobProcess>>> {
         .await
         .inspect_err(|error| tracing::debug!(error = format!("{error:#}"), "couldn't list processes"))
         .ok()?;
-    Some(agents.iter().map(|agent| started_by(agent, &everything)).collect())
+    let mut trees = Vec::new();
+    for agent in agents {
+        trees.push(started_by(agent, &everything).await);
+    }
+    Some(trees)
 }
 
 /// What one agent started, for a stop: unlike a scan's read, a failed one is an error.
 #[cfg(unix)]
 async fn agent_tree(agent: &RunningAgent) -> Result<Vec<JobProcess>> {
-    Ok(started_by(agent, &process::list_processes().await?))
+    Ok(started_by(agent, &process::list_processes().await?).await)
 }
 
 #[cfg(unix)]
-fn started_by(agent: &RunningAgent, everything: &[JobProcess]) -> Vec<JobProcess> {
+async fn started_by(agent: &RunningAgent, everything: &[JobProcess]) -> Vec<JobProcess> {
     let (Some(leader), Some(own_program)) = (agent.acp.pid(), own_program()) else { return Vec::new() };
-    without_launchers(process::descendants(everything, leader), everything, leader, &own_program)
+    let tree = process::tree(everything, leader).await;
+    without_launchers(process::descendants(&tree, leader), &tree, leader, &own_program)
 }
 
 /// Everything in each of `agents`' jobs ([`agent_tree`]). A failed read shows nothing.

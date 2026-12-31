@@ -2566,6 +2566,56 @@ async fn a_threads_sign_in_is_asked_in_the_chat_and_its_task_goes_on_in_the_same
     assert_eq!(card["data"]["connectionRequest"]["status"], "ready");
 }
 
+/// A `ps` that answers nothing while a file named `hold` sits beside it, in a folder of its own to put first on a host's
+/// PATH. The folder goes with it, which lets go of every one still waiting.
+#[cfg(unix)]
+struct HeldPs(PathBuf);
+
+#[cfg(unix)]
+impl HeldPs {
+    fn new() -> Self {
+        use std::os::unix::fs::PermissionsExt as _;
+        let folder = std::env::temp_dir().join(format!("codync-ps-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).expect("create the test folder");
+        let hold = folder.join("hold");
+        let script = format!("#!/bin/sh\nwhile [ -e '{}' ]; do sleep 0.1; done\nexec /bin/ps \"$@\"\n", hold.display());
+        let ps = folder.join("ps");
+        std::fs::write(&ps, script).expect("write the test file");
+        std::fs::set_permissions(&ps, std::fs::Permissions::from_mode(0o755)).expect("make the script executable");
+        Self(folder)
+    }
+
+    fn hold(&self) {
+        std::fs::write(self.0.join("hold"), "").expect("write the test file");
+    }
+}
+
+#[cfg(unix)]
+impl Drop for HeldPs {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// On a busy Mac `ps` took up to 36 s to list what runs, and a thread waited for it as its turn began and again as it
+/// ended: signed in, its task stood still, and nothing said why.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_task_goes_on_after_its_sign_in_and_is_reported_while_ps_doesnt_answer() {
+    let ps = HeldPs::new();
+    let host = Host::start_with(&[(common::PATH_FIRST, ps.0.as_os_str())]).await;
+    let bot = kimi_bot(&host, "Mika", json!([])).await;
+    let signed_out = flag(&host, &bot, "thread-signedout");
+    host.reply(&bot, "ADD Login|anything").await;
+    task(&host, &bot, "Login", "needsYou").await;
+
+    ps.hold();
+    std::fs::remove_file(signed_out).unwrap();
+    host.reply(&bot, "hello again").await;
+    task(&host, &bot, "Login", "done").await;
+    assert!(reply(&host, &bot, "Relayed:").await.contains("Login"));
+}
+
 #[tokio::test]
 async fn a_threads_sign_in_on_an_agent_that_cant_reopen_a_session_tells_the_new_one_nothing_of_the_chat() {
     let host = Host::start().await;

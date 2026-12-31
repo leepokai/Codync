@@ -151,9 +151,7 @@ struct RootView: View {
         let botsDot = accounts.roster(of: Set(shown)).highestDot(\.bot.dot)
         let threadsDot = ThreadSections.dot(in: threads) { $0.bot }
         // A workflow's run waits for an approval, on any computer.
-        let extensionsDot: NotificationDot? = accounts.computers.contains {
-            accounts.store(for: $0.id)?.workflows.contains(where: \.needsYou) == true
-        } ? .needsYou : nil
+        let extensionsDot: NotificationDot? = accounts.computers.contains { accounts.store(for: $0.id)?.runWaits == true } ? .needsYou : nil
         return TabView(selection: Bindable(app).tab) {
             Tab(value: AppTab.bots) {
                 NavigationStack(path: path) {

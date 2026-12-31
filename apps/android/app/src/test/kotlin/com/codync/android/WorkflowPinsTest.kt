@@ -1,6 +1,7 @@
 package com.codync.android
 
 import android.app.Application
+import android.content.Context
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.test.core.app.ApplicationProvider
@@ -27,6 +28,12 @@ class WorkflowPinsTest {
         assertEquals(listOf("triage", "release"), drawn)
         WorkflowPins.forget(context, "mac", "release")
         assertEquals(listOf("triage"), drawn)
+    }
+
+    @Test fun aPinNoLongerStoredIsGone() {
+        WorkflowPins.toggle(context, "mac", "release")
+        context.getSharedPreferences("codync-workflows", Context.MODE_PRIVATE).edit().clear().commit()
+        assertEquals(emptyList<String>(), WorkflowPins.load(context, "mac"))
     }
 
     @Test fun aComputersPinsAreItsOwn() {

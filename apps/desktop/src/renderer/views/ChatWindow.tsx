@@ -4,7 +4,7 @@ import { alertAnalyticsKind } from '@shared/alerts'
 import type { WindowCommand } from '@shared/ipc'
 import { isSSHConnecting, showsChat as shouldShowChat } from '@shared/ssh-startup'
 import { sidebarMinWidth } from '@shared/chat-layout'
-import { draftOf, isGroup, type Bot, type BotDraft } from '@shared/models'
+import { draftOf, isGroup, type Bot } from '@shared/models'
 import { isLive, type WorkTask } from '@shared/work'
 import { CharacterAvatar } from '../components/Avatar'
 import { Button, IconButton, ResizeHandle } from '../components/Controls'
@@ -38,6 +38,7 @@ import { queueVoiceKey } from './chat/voice-shortcut-keys'
 import { NewBotView, NewGroupView } from './bots/NewBotView'
 import { ImportBotsSheet } from './bots/ImportBotsView'
 import { BotEditorView } from './bots/BotEditorView'
+import { GroupEditorView } from './bots/GroupEditorView'
 import { DeleteBotDialog } from './bots/DeleteBotDialog'
 import type { ExtensionFocus } from './marketplace/market-models'
 import { MarketplaceView } from './marketplace/MarketplaceView'
@@ -220,10 +221,9 @@ interface BotTarget {
   store: BotStore
 }
 
-interface EditTarget {
+/** A bot or a group chat whose editor is open. Each opening has its own `id`, so its form starts over. */
+interface EditTarget extends BotTarget {
   id: string
-  draft: BotDraft
-  store: BotStore
 }
 
 /** A new bot or group chat being made, and the computer it goes to. */
@@ -253,6 +253,7 @@ function ChatSplitView() {
   const [context, setContext] = useState<{ items: MenuItem[]; x: number; y: number } | null>(null)
   const [naming, setNaming] = useState<Naming | null>(null)
   const [editing, setEditing] = useState<EditTarget | null>(null)
+  const [editingGroup, setEditingGroup] = useState<EditTarget | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<BotTarget | null>(null)
   const [newSessionBot, setNewSessionBot] = useState<BotTarget | null>(null)
   const [page, setPage] = useState<AppPage>('bots')
@@ -450,10 +451,12 @@ function ChatSplitView() {
 
   const deleteItems = (bot: Bot, store: BotStore): MenuItem[] =>
     offersDelete(bot, store) ? [{ title: 'Delete', icon: 'trash', destructive: true, action: () => setConfirmDelete({ bot, store }) }] : []
+  // A group has an editor of its own: its name, what it's for and who's in it.
+  const edit = (bot: Bot, store: BotStore) => (isGroup(bot) ? setEditingGroup : setEditing)({ id: crypto.randomUUID(), bot, store })
   const sharedBotActions = (bot: Bot, store: BotStore): MenuItem[] => [
     { title: 'Mark as Read', icon: 'bell.badge', action: () => store.markAllRead(bot.id) },
     // A group another computer has is changed there.
-    ...(bot.ownedBy ? [] : [{ title: 'Edit Profile…', icon: 'square.and.pencil', action: () => setEditing({ id: crypto.randomUUID(), draft: draftOf(bot), store }) }]),
+    ...(bot.ownedBy ? [] : [{ title: 'Edit Profile…', icon: 'square.and.pencil', action: () => edit(bot, store) }]),
     { title: 'Copy conversation ID', icon: 'square.on.square', action: () => window.codync.app.copy(bot.id) },
     // A group has no agent session of its own.
     ...(isGroup(bot) ? [] : [{ title: 'New session', icon: 'arrow.counterclockwise', action: () => setNewSessionBot({ bot, store }) }]),
@@ -682,7 +685,7 @@ function ChatSplitView() {
                     pick={setPicked}
                     start={startThread}
                     openChat={(ref) => { app.select(ref); setPage('bots') }}
-                    editBot={(of) => setEditing({ id: crypto.randomUUID(), draft: draftOf(of.bot), store: of.store })}
+                    editBot={(of) => edit(of.bot, of.store)}
                   />
                 </div>
               )}
@@ -761,7 +764,14 @@ function ChatSplitView() {
       <Sheet open={editing !== null} onClose={() => setEditing(null)} width={520} height={Math.min(680, sheetHeight)}>
         {editing ? (
           <StoreContext.Provider value={editing.store}>
-            <BotEditorView key={editing.id} draft={editing.draft} />
+            <BotEditorView key={editing.id} draft={draftOf(editing.bot)} />
+          </StoreContext.Provider>
+        ) : null}
+      </Sheet>
+      <Sheet open={editingGroup !== null} onClose={() => setEditingGroup(null)} width={420} height={560}>
+        {editingGroup ? (
+          <StoreContext.Provider value={editingGroup.store}>
+            <GroupEditorView key={editingGroup.id} group={editingGroup.bot} />
           </StoreContext.Provider>
         ) : null}
       </Sheet>

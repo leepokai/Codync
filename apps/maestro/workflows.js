@@ -21,6 +21,12 @@ if (typeof CLEANUP !== 'undefined') {
   const workflow = api('createWorkflow', { title, script }).workflow
   output.workflow = { id: workflow.id, title }
   api('startWorkflowRun', { id: workflow.id, requestId: 'phases-' + Date.now() })
+} else if (typeof PREVIEW !== 'undefined') {
+  const title = 'Preview e2e ' + Date.now()
+  const script = 'export const meta = {name: "' + title + '"}\n' +
+    'const step = async (label) => { await agent("Check", { label: label }) }\n' +
+    'await step("Review changes")\nif (args.input) await approval("Confirm preview")\nreturn "done"'
+  output.workflow = api('createWorkflow', { title, script }).workflow
 } else if (typeof SOLO !== 'undefined') {
   const step = api('runWorkflowStep', { id: output.workflow.id, nodeId: 'a', requestId: 'e2e-solo-' + Date.now() }).step
   const computer = api('hello', {}).computerId

@@ -177,6 +177,85 @@ async fn read_replies_tells_a_failed_request_from_a_stopped_one() {
     f.shutdown().await;
 }
 
+/// Starts `end` and holds the store, which it needs to leave the letter: what `asker` is shown of its requests right
+/// before that, and the end itself, which goes on once this returns.
+fn before_its_letter(
+    hub: &Arc<Hub>,
+    asker: &str,
+    end: impl FnOnce(&Hub) + Send + 'static,
+) -> (Vec<Value>, tokio::task::JoinHandle<()>) {
+    let held = hub.store.memory_read(|_| {
+        let ending = tokio::task::spawn_blocking({
+            let hub = hub.clone();
+            move || end(&hub)
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while hub.assistant.running(asker) > 0 {
+            assert!(std::time::Instant::now() < deadline, "the request never ended");
+            std::thread::yield_now();
+        }
+        Ok((hub.assistant.running_of(asker, None), ending))
+    });
+    held.unwrap()
+}
+
+/// Every way a request ends, whether its letter has a mailbox to go to or that went meanwhile.
+#[tokio::test]
+async fn a_request_never_reads_as_ended_before_its_answer_is_there() {
+    type End = fn(&Hub, Asked);
+    let f = Fixture::new();
+    let hub = &f.hub;
+    let me = cloud_id(GPT);
+    let kept = crate::remote::assistants::mailbox(hub, GPT, "chatgpt", "ChatGPT").unwrap().key;
+    let ends: [(RequestStatus, &str, End); 4] = [
+        (RequestStatus::Completed, "all green", |hub, asked| answered(hub, &asked.request, Ok("all green".into()))),
+        (RequestStatus::Failed, "tests fail", |hub, asked| answered(hub, &asked.request, Err("tests fail".into()))),
+        (RequestStatus::Cancelled, STOPPED, |hub, asked| cancelled(hub, &asked.request)),
+        (RequestStatus::Completed, "the thread's words", |hub, asked| {
+            thread_answered(hub, &[asked], "mine", RequestStatus::Completed, "the thread's words");
+        }),
+    ];
+    for (status, words, end) in ends {
+        for mailbox in [kept.as_str(), "cloud:forgotten"] {
+            let request = uuid::Uuid::new_v4().to_string();
+            let _ = hub.assistant.add(Reply::queued(&me, mailbox, &request, "b", "b", "status?"));
+            let asked = Asked { request: request.clone(), mailbox: mailbox.into(), entry: "e1".into() };
+            let (shown, ending) = before_its_letter(hub, &me, move |hub| end(hub, asked));
+            assert_eq!(shown.len(), 1, "neither lost nor listed twice: {shown:?}");
+            assert_eq!((&shown[0]["requestId"], &shown[0]["status"]), (&json!(request), &json!("sent")), "{status:?}");
+            // It ends once: another end that comes now brings nothing.
+            cancelled(hub, &request);
+            ending.await.unwrap();
+            let letters = hub.network.sessions.letters(&hub.store, mailbox);
+            let answers = letters.iter().filter(|m| m.reply_to.as_deref() == Some(request.as_str()));
+            let answers: Vec<_> = answers.map(|m| (m.status, m.body.as_str())).collect();
+            assert_eq!(answers, if mailbox == kept { vec![(Some(status), words)] } else { vec![] });
+            assert!(hub.assistant.running_of(&me, None).is_empty(), "{status:?}");
+        }
+    }
+    f.shutdown().await;
+}
+
+/// The letter is there and the request not forgotten yet, as in the moment between the two.
+#[tokio::test]
+async fn a_request_whose_answer_just_came_is_listed_once() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    in_account(hub);
+    set_enabled(hub, true).unwrap();
+    let mailbox = crate::remote::assistants::mailbox(hub, GPT, "chatgpt", "ChatGPT").unwrap();
+    for request in ["r1", "r2"] {
+        let _ = hub.assistant.add(Reply::queued(&cloud_id(GPT), &mailbox.key, request, "b", "b", "status?"));
+    }
+    let answer = Mail { status: Some(RequestStatus::Completed), ..Mail::new(None, "b", "all green", Some("r1")) };
+    crate::chat::team::mailbox::post(hub, &mailbox, answer).unwrap();
+    let read = call(hub, "user_1", "read_replies", &json!({})).await["result"].clone();
+    let listed: Vec<_> = read["replies"].as_array().unwrap().iter().map(|r| (&r["requestId"], &r["status"])).collect();
+    assert_eq!(listed, [(&json!("r2"), &json!("queued")), (&json!("r1"), &json!("completed"))], "{read}");
+    assert_eq!((&read["replies"][1]["reply"], &read["running"]), (&json!("all green"), &json!(1)), "{read}");
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn phones_hear_the_switch_through_the_network_view() {
     let f = Fixture::new();

@@ -10,13 +10,9 @@ Use the Codync editor for changes. The apps cannot yet approve outside edits. If
 new runs stop, including schedules and webhooks. Save any outside edits separately and restore the original file
 from your backup. Back up the Codync data folder and any linked files together.
 
-## Runs started by Claude Code
-
-Claude Code controls runs it starts with its own Workflow tool. Codync can record the steps and models
-Claude Code reports while connected. These records are read-only. A missing update doesn’t mean a step failed.
-If Codync reconnects to the same agent after a restart, its running workflows keep their history.
-Stopping a thread that’s waiting for a workflow marks the run as stopped.
-If Codync loses contact before it sees the result, the final status is unknown.
+Claude Code controls runs started with its own Workflow tool. The Workflows screen doesn’t list those runs yet.
+The host keeps the reported task title, steps, models and statuses locally with the bot. It leaves prompt and
+output previews out of these records. Deleting the bot also deletes its records.
 
 ## Call another workflow
 
@@ -51,6 +47,10 @@ keeps the order you supplied.
 
 If an agent fails, its step shows the error and the script receives `null`. Use `required: true` to stop on failure.
 Steps drawn on the canvas already use this setting. Declining an approval still stops the run.
+
+Opening a workflow lets Codync inspect its script without starting a run or changing the file. On the desktop, select a step with a line number on the read-only canvas to open its source. You can pan, search, zoom and use the minimap. The phone and terminal show possible steps in the workflow details. “Determined at runtime” marks steps the script decides as it runs. Only a run can tell you which branches it takes and how many times a loop repeats.
+
+The desktop Script editor shows line numbers and highlights JavaScript. Long prompts wrap without adding line breaks to the file. If saving fails, your draft stays open. Correct the script and save again. If someone else saved first, copy your edits before you choose Cancel and reopen Script to see the new version.
 
 In the script editor, name the bot for each agent step. A script without a named bot needs a starter approved on this computer through the local API before it can run.
 
@@ -106,7 +106,7 @@ When upgrading, retry any run interrupted by the upgrade. Codync converts older 
 
 Start with `export const meta = { name: "Review" }`, then write the steps directly. For example, `return await agent(args.input, { bot: "bot-id", required: true })` sends the input to the bot you specify. Replace `bot-id` with its ID.
 
-A workflow is also a script. On the desktop, the script button opens it. A script the canvas can draw stays a graph, a condition with several steps on a side included. A script it can't draw, such as one that decides its steps while it runs, keeps its trigger on the canvas, and the steps show up on the run. Saving the script changes the next run. If it was saved somewhere else, the message is "This workflow was edited somewhere else".
+A workflow is also a script. On the desktop, the script button opens it. A script the canvas can draw stays a graph, a condition with several steps on a side included. For a dynamic script, you can still change the trigger. The inferred steps are read-only and the run shows which ones actually ran. Saving the script changes the next run. If it was saved somewhere else, the message is "This workflow was edited somewhere else".
 
 ## Build it by talking
 

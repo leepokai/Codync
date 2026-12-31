@@ -102,9 +102,9 @@ async function runAgent(backend, mode, scenarios, server, real) {
   const asked = [];
   const mock = new LLMock({ port: 0, responsesTools: "extended" });
   // Each scenario answers its own mark; a request of none (titles, summaries) gets "ok".
-  // Every request's mark, model and text as the agent sent it (aimock's shape leaves some out: Claude Code's list of
-  // skills) first, in a predicate that never matches, for scenarios that check what reached the model.
-  mock.on({ predicate: (request, sent) => void asked.push({ mark: turnOf(request).mark, model: request.model, raw: sent?.raw ?? "" }) }, () => ({ content: "never" }));
+  // Every request's mark, model, key and text as the agent sent it (aimock's shape leaves some out: Claude Code's list
+  // of skills) first, in a predicate that never matches, for scenarios that check what reached the model.
+  mock.on({ predicate: (request, sent) => void asked.push({ mark: turnOf(request).mark, model: request.model, authorization: sent?.headers.authorization, raw: sent?.raw ?? "" }) }, () => ({ content: "never" }));
   // The longest match: one scenario's mark may open another's (`mcp`, `mcp-approval`).
   const longest = scenarios.toSorted((a, b) => b.mark.length - a.mark.length);
   const of = (request) => {

@@ -1,4 +1,5 @@
 @testable import CodyncUI
+import Foundation
 import SwiftUI
 import Testing
 import UIKit
@@ -83,5 +84,24 @@ import UIKit
         drawer.close()
         #expect(hidden() == true, "still on its way back")
         #expect(await until { hidden() == false })
+    }
+
+    @Test func aChatCountsAsReadOnlyWhileNoDrawerCoversIt() async throws {
+        let (storage, suite) = context()
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let store = BotStore(computer: randomComputer("Mac"), storage: storage) { _ in FakeRemote(.ready(.direct)) }
+        let drawer = Drawer()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        window.rootViewController = UIHostingController(rootView: DrawerStage(drawer, swipes: true) { Text(verbatim: "List") } page: {
+            NavigationStack { Text(verbatim: "Chat").readingConversation("b1") }
+        }.environment(store).environment(\.scenePhase, .active))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        #expect(await until { store.readingViews.values.contains("b1") })
+        drawer.open()
+        #expect(await until { store.readingViews.isEmpty })
+        drawer.close()
+        #expect(await until { store.readingViews.values.contains("b1") })
     }
 }

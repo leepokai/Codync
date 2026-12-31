@@ -136,7 +136,10 @@ final class AppStore {
     private(set) var contextID: String
     /// Bumped by Start over so the whole UI is rebuilt, even though the local context keeps its id.
     private(set) var generation = 0
-    var tab = AppTab.bots
+    var tab = AppTab.bots {
+        didSet { if tab != .bots { accounts.cancelVoiceCallRequests() } }
+    }
+
     /// The bot list, under the page at its left.
     let drawer = Drawer()
     /// A page opened from the Bots tab's chat stands over it; set to false, it closes.
@@ -215,7 +218,7 @@ final class AppStore {
         clearTheWay()
         tab = .bots
         chatCovered = false
-        accounts.selection = ref
+        accounts.show(ref)
     }
 
     /// Opens the chat of the bot tapped in the drawer.

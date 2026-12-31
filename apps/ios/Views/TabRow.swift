@@ -78,12 +78,14 @@ private struct WithTabRow: ViewModifier {
     @State private var kept: CGFloat = 34
     /// The same with a keyboard on the screen.
     @State private var covered: CGFloat = 0
+    private var keyboardIsUp: Bool { covered > kept + 1 }
 
     func body(content: Content) -> some View {
         content
             .environment(\.tabRowRoom, TabRow.room(over: kept, covered: covered))
+            .environment(\.keyboardIsUp, keyboardIsUp)
             .overlay {
-                let gone = away || covered > kept + 1
+                let gone = away || keyboardIsUp
                 ZStack {
                     if !gone {
                         TabRow(dots: dots, choose: choose)

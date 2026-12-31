@@ -148,7 +148,7 @@ struct RootView: View {
             BotListView().tracked(app.drawer.isOpen ? .screenViewed(.bots) : nil)
         } page: {
             TabView(selection: Bindable(app).tab) {
-                Tab(value: AppTab.bots) { BotsTab(others: others).toolbar(.hidden, for: .tabBar) }
+                Tab(value: AppTab.bots) { BotsTab(others: others, shown: shownComputers).toolbar(.hidden, for: .tabBar) }
                 Tab(value: AppTab.threads) { ThreadsTab(roster: threads).toolbar(.hidden, for: .tabBar) }
                 Tab(value: AppTab.more) { ExtensionsTab(others: others).toolbar(.hidden, for: .tabBar) }
             }

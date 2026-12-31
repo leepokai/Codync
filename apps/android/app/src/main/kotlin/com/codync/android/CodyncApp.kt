@@ -95,6 +95,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
             handledNavigation = accounts.activityOwnerId to app.navigationRequest
         }
     }
+    LaunchedEffect(tab) { if (tab != AppTab.Bots) accounts.dropCallRequests() }
     val signedIn = app.account.userId != null
     // Signed out, a build with accounts offers signing in or going on without one (iOS `mustSignIn`).
     val required = app.account.configured && !app.withoutAccount

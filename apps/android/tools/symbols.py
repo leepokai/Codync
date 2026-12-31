@@ -87,6 +87,7 @@ MAP = {
     "crop": "crop",
     "cursorarrow.motionlines": "arrow_selector_tool",
     "desktopcomputer": "desktop_mac",
+    "desktopcomputer.trianglebadge.exclamationmark": "desktop_access_disabled",
     "display": "monitor",
     "display.2": "desktop_windows",
     "doc": "draft",

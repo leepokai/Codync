@@ -1,7 +1,7 @@
 ---
 description: Read before you change how the iPhone and Android apps are moved around in (their tabs, the drawer with the lists, the cards of the third), or ask why a phone screen moved.
 status: building
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Phone navigation: three tabs, a drawer and a card page
@@ -24,6 +24,8 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 - 2026-12-31: Settings and Computers are the first two rows of the account's sheet, which the avatar opens. Why: a phone's settings are opened once a month, and the avatar is where people look for them.
 - 2026-12-31: What moves keeps its name and icon: Computers opens Computer management, with its gear, as before. Why: people find a page by them, so a new name or icon is a change of its own, asked for on its own.
 - 2026-12-31: A bot's row in the drawer has its name, and a second line only while it works or needs the user. No time, last message or "Online"; a computer says something only when it can't be reached. Why: the row is there to find a bot, and the chat behind it says the rest.
+- 2026-12-31: What the design doesn't mention stays as the phones have it, and the new pages make room for it. Why: a change that is in no design is asked for on its own.
+- 2026-12-31: What the bot list told as the app opened, the chat tells now: a new version of the app and the computers to update stand under its header, the code a computer waits with stays at the bottom of the page, and a computer taken off the phone still leaves a page that says so. Why: the list is no longer the first page, and none of these may wait for the drawer.
 - 2026-12-31: The two phone apps change together in every part. Why: they are one design.
 - 2026-12-31: The system `TabView` stays under the iPhone's own row of icons. Why: it keeps each tab's place and tells a chat when it is no longer on the screen, which is how messages are marked read; its own bar can't be drawn without its glass capsule.
 - 2026-12-31: The drawer and its gesture are ours on both phones. Why: iOS has no drawer, and Android's is a Material part, which this app doesn't use.

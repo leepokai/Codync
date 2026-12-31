@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,9 @@ import com.codync.android.design.tr
 import com.kyant.shapes.UnevenRoundedRectangle
 import kotlin.math.roundToInt
 
+/** The page this is in stands aside for the drawer: what comes to a chat there isn't read yet (iOS `standsAside`). */
+internal val LocalStandsAside = compositionLocalOf { false }
+
 /**
  * The [drawer] under a tab's [page], which moves aside as a whole (iOS `DrawerStage`); [panel] is its list, which TalkBack calls
  * [title] as it comes. [swipes]: whether a swipe on the page opens it. Both are placed anew at each step, not moved by a layer: a menu
@@ -64,7 +68,7 @@ import kotlin.math.roundToInt
             Box(Modifier.underPage(drawer).readOut(drawer.isOpen).semantics { paneTitle = called }) { panel() }
         }
         Box(Modifier.fillMaxSize().absoluteOffset { IntOffset(drawer.x.roundToInt(), 0) }) {
-            Box(Modifier.fillMaxSize().readOut(!drawer.isShown)) { CompositionLocalProvider(LocalSwipeKeeper provides keeper, content = page) }
+            Box(Modifier.fillMaxSize().readOut(!drawer.isShown)) { CompositionLocalProvider(LocalSwipeKeeper provides keeper, LocalStandsAside provides drawer.isOpen, content = page) }
             if (drawer.isShown) PageEdge(drawer)
         }
     }

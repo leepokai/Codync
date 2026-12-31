@@ -1,7 +1,7 @@
-# The phones' row of tabs around a bot's chat: away while the chat is open, back on the Bots list after Back, and
-# (iPhone) still away after a swipe-back let go midway. On iPhone the row goes by which chat is open, so it comes in with
-# Back's transition instead of after it (#789). The flow guards only away/there, not that timing: Maestro's assertions
-# wait, so a row arriving 0.4 s late passes too; the timing shows only in a screen recording.
+# The phones' row of tabs: with a bot's chat, the Bots tab's first page, away under a page over a tab's first one, back
+# after Back, and (iPhone) still away after a swipe-back let go midway. On iPhone the row goes by which page is open, so it
+# comes in with Back's transition instead of after it (#789). The flow guards only away/there, not that timing: Maestro's
+# assertions wait, so a row arriving 0.4 s late passes too; the timing shows only in a screen recording.
 # The phone must already be signed in and paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes its own bot there:
 #   node tools/maestro-run.mjs --flows root-tab-bar.yaml
@@ -16,12 +16,20 @@ onFlowComplete:
 ---
 - runScript: root-tab-bar.js
 - runFlow: subflows/bot-list.yaml
-# The Extensions tab stands for the row: nothing else on the list or the chat reads so.
-- assertVisible: "Extensions"
 - tapOn: ${output.bot.name}
-- assertVisible: "${output.bot.name}, view details"
-- assertNotVisible: "Extensions"
-# A swipe-back let go early leaves the chat open, the row still away.
+- extendedWaitUntil:
+    visible: "${output.bot.name}, view details"
+    timeout: 10000
+# The Extensions tab stands for the row: nothing else on these pages reads so.
+- assertVisible: "Extensions(, .*)?"
+- takeScreenshot: root-tab-bar
+- runFlow: subflows/show-threads.yaml
+- tapOn: "New thread"
+- extendedWaitUntil:
+    visible: "What should it work on\\?"
+    timeout: 10000
+- assertNotVisible: "Extensions(, .*)?"
+# A swipe-back let go early leaves the page open, the row still away.
 - runFlow:
     when:
       platform: iOS
@@ -31,9 +39,9 @@ onFlowComplete:
           end: 20%, 50%
           duration: 800
       - waitForAnimationToEnd
-      - assertVisible: "${output.bot.name}, view details"
-      - assertNotVisible: "Extensions"
+      - assertVisible: "What should it work on\\?"
+      - assertNotVisible: "Extensions(, .*)?"
 - runFlow: subflows/thread-back.yaml
-- assertVisible: ${output.bot.name}
-- assertVisible: "Extensions"
-- takeScreenshot: root-tab-bar
+- extendedWaitUntil:
+    visible: "Extensions(, .*)?"
+    timeout: 10000

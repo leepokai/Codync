@@ -52,7 +52,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Remove .*\\.png"
     timeout: 10000
-# Relaunched (the app starts on the bot list, so the chat was left too), the chat's draft still holds the picture.
+# Relaunched, the chat's draft still holds the picture.
 - runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
 - extendedWaitUntil:

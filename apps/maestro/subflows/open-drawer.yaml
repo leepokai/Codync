@@ -1,0 +1,24 @@
+# Opens the drawer with the bot list and its bar (the account, the computers, Search, New) on a tab's first page, unless it
+# is open: a page over that one has a Back in the button's place (thread-back.yaml). Up to a minute, since a flow's app may
+# just have started and a busy phone is slow to. `close-drawer`, over what is left of the page, says that it is open: the
+# iPhone still lists the page's own button then, and a tap on it would close the drawer.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      notVisible:
+        id: "close-drawer"
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "open-drawer"
+          timeout: 60000
+      - tapOn:
+          id: "open-drawer"
+      - extendedWaitUntil:
+          visible:
+            id: "close-drawer"
+          timeout: 10000
+      # It slides in. Not for longer: a bot at work in the list never lets the screen settle.
+      - waitForAnimationToEnd:
+          timeout: 2000

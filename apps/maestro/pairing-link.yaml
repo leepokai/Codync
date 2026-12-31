@@ -14,7 +14,7 @@ tags:
 - runFlow:
     file: subflows/open-link.yaml
     env:
-      FROM: ".*Filter conversations.*"
+      FROM: "Extensions.*"
       LINK: ${output.pairingUrl}
       EXPECT: "Pair with .*"
 - assertVisible: "A link or code opened outside this app asks to pair this phone.*"
@@ -28,8 +28,7 @@ tags:
 - runScript: signed-out-approve.js
 - assertTrue: ${!output.approved}
 # Over an open sheet too.
-- tapOn: "Computers, .*Filter conversations"
-- tapOn: "Manage computers"
+- runFlow: subflows/computers.yaml
 - extendedWaitUntil:
     visible: "Voice chat"
     timeout: 20000

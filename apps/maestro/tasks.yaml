@@ -25,20 +25,21 @@ onFlowComplete:
 ---
 - runScript: tasks.js
 - runFlow: subflows/bot-list.yaml
-# Search, in the Bots tab's header, keeps the bots whose name has what's typed; closing it (Close on iPhone, Cancel on
+# Search, in the bot list's bar, keeps the bots whose name has what's typed; closing it (Close search on iPhone, Cancel on
 # Android) brings the list back.
 - tapOn: "Search"
 - inputText: "no such bot"
 - extendedWaitUntil:
     notVisible: ${output.bot.name}
     timeout: 10000
-- tapOn: "(Close|Cancel)"
+- tapOn: "(Close search|Cancel)"
 - extendedWaitUntil:
     visible: ${output.bot.name}
     timeout: 10000
 # Every thread, on the Threads tab: the working task is a row of its own (the coding agent's icon, its title and its mark), with no Free rows.
 # (The tab's dot may be said after its name.) Its filter button offers the list's groupings. The row
 # pushes its thread over the list, in the chat's form, and Back returns to the list.
+- runFlow: subflows/close-drawer.yaml
 - runFlow: subflows/show-threads.yaml
 - extendedWaitUntil:
     visible: ".*Audit the repo.*"
@@ -77,7 +78,7 @@ onFlowComplete:
 # New thread, in the Threads header, pushes the new-thread page (a chat nothing was said in yet) and, sent, becomes the
 # thread's chat once it has its thread; Back goes to the list. It opens on No bot (as the desktop's), and the bot chip
 # in the composer's row picks the bot. It ends at once, so one task still works below.
-- runFlow: subflows/bot-list.yaml
+- runFlow: subflows/start-app.yaml
 - runFlow: subflows/show-threads.yaml
 - tapOn: "New thread"
 - assertVisible: "New thread with .*"
@@ -303,7 +304,7 @@ onFlowComplete:
 - assertVisible: "Run the tests"
 - takeScreenshot: tasks-card
 # Its row on the Threads tab opens its thread, where the card is the chat's own row and is answered.
-- runFlow: subflows/bot-list.yaml
+- runFlow: subflows/start-app.yaml
 - runFlow: subflows/show-threads.yaml
 - tapOn: ".*Run the suite.*"
 - extendedWaitUntil:
@@ -346,7 +347,7 @@ onFlowComplete:
     file: tasks.js
     env:
       ROUTINE: "Digest"
-- runFlow: subflows/bot-list.yaml
+- runFlow: subflows/start-app.yaml
 - runFlow: subflows/show-threads.yaml
 - extendedWaitUntil:
     visible: ".*Digest.*"

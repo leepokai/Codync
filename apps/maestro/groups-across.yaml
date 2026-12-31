@@ -66,17 +66,17 @@ tags:
     file: groups-across.js
     env:
       DO: "/group"
-- runFlow: subflows/thread-back.yaml
+- runFlow: subflows/open-drawer.yaml
 - tapOn: "${ADA}(?!, ${REX}).*" # not the group both are in, "Ada, Rex"
 - extendedWaitUntil:
     visible: ".*Let ${ADA} take part in the group Team ${RUN} on laptop.*"
     timeout: 60000
 - takeScreenshot: groups-across-allow
 - tapOn: "Allow"
-- runFlow: subflows/thread-back.yaml
-- extendedWaitUntil:
-    visible: "(?s)Team ${RUN}.*"
-    timeout: 60000
+- runFlow:
+    file: subflows/show-bots.yaml
+    env:
+      ROW: "(?s)Team ${RUN}.*"
 - tapOn: "(?s)Team ${RUN}.*"
 - assertVisible: "on laptop"
 - tapOn: "Team ${RUN}.*view details"

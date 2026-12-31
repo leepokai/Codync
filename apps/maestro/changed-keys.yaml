@@ -23,12 +23,11 @@ onFlowComplete:
       - extendedWaitUntil:
           visible: ".*, key old"
           timeout: 60000
-      # Extensions > Login profiles, which the link opens from the bot list.
-      - runFlow: subflows/bot-list.yaml
+      # Extensions > Login profiles.
       - runFlow:
           file: subflows/open-link.yaml
           env:
-            FROM: ".*Filter conversations.*"
+            FROM: ".*, key old"
             LINK: codync-dev://plugins
             EXPECT: "Credentials"
       - tapOn: "Login profiles"

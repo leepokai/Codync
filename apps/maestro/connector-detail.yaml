@@ -16,7 +16,7 @@ tags:
 - runFlow:
     file: subflows/open-link.yaml
     env:
-      FROM: ".*Filter conversations.*"
+      FROM: "Extensions.*"
       LINK: codync-dev://plugins
       EXPECT: "Credentials"
 # The tab, not the "Connectors & skills" row above the search that shows once anything is installed.

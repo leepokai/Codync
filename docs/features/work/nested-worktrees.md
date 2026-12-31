@@ -27,7 +27,7 @@ Before Codync removes a worktree that is over, it looks at every other worktree 
 - The one check covers every way a worktree goes: the end of its task, the hourly look, host start, a thread or a
   bot that was deleted, a workflow's step, a thread from another computer.
 - A folder whose own `.git` is gone (what a removal cut short left) is asked the same, with its worktrees looked for
-  on disk. No thread starts in such a folder.
+  on disk. No thread starts in such a folder, and one that worked there goes on in its task's folder.
 
 ## When it goes after all
 

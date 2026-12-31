@@ -109,9 +109,10 @@ impl Worktree {
         &self.base
     }
 
-    /// Whether a thread that works in `cwd` works in this one, and it went or is about to.
+    /// Whether a thread that works in `cwd` works in this one, and can't go on there: it went or is about to, or is no
+    /// checkout any more ([`cut_short`]).
     pub(super) fn leaves(&self, cwd: &str) -> bool {
-        !self.left.there() && self.cwd == cwd
+        self.cwd == cwd && (!self.left.there() || cut_short(Path::new(&self.path)))
     }
 
     /// `work[].worktree`, while there is one to go to.
@@ -290,10 +291,16 @@ fn ours(worktree: &Worktree) -> bool {
 }
 
 /// Whether `worktree` is still there to work in (one being looked over too: `dispatch` holds work back until that
-/// is done), and a checkout: what a removal cut short left, kept for a worktree inside it, is none.
+/// is done), and a checkout ([`cut_short`]).
 pub fn usable(worktree: &Worktree) -> bool {
-    let path = Path::new(&worktree.path);
-    worktree.left.there() && ours(worktree) && Path::new(&worktree.cwd).is_dir() && path.join(".git").exists()
+    let there = worktree.left.there() && ours(worktree) && Path::new(&worktree.cwd).is_dir();
+    there && !cut_short(Path::new(&worktree.path))
+}
+
+/// Whether the worktree folder `dir` lost its `.git` and is still there: what a removal cut short left, kept for a
+/// worktree inside it. It is no checkout, so nothing starts or goes on in it.
+fn cut_short(dir: &Path) -> bool {
+    dir.is_dir() && !dir.join(".git").exists()
 }
 
 /// Whether `worktree`, held for the work that follows its task, was removed meanwhile (by its thread, as the
@@ -1332,6 +1339,34 @@ mod tests {
         assert_eq!(tidy().await, 1, "nothing would be lost any more");
         assert!(!Path::new(&outer.path).exists());
         let _ = std::fs::remove_dir_all(root().join(&bot));
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    /// The folder is there, and kept for good reason, but its thread would work outside any checkout, in a folder that
+    /// goes once the worktree inside it is saved.
+    #[tokio::test]
+    async fn a_thread_written_to_works_in_its_tasks_folder_once_its_worktree_is_no_checkout_any_more() {
+        let Some(repo) = repo().await else { return };
+        let mut done = finished(&repo).await;
+        let (outer, before) = (PathBuf::from(&done.claimed.path), done.thread.clone());
+        let add = ["worktree", "add", "-q", "-b", "inner", ".claude/worktrees/inner"];
+        crate::git::run(&outer, &add, LIMIT).await.expect("one inside it");
+        let unsaved = outer.join(".claude/worktrees/inner/new_test.rs");
+        std::fs::write(&unsaved, "x").expect("a new file");
+        std::fs::remove_file(outer.join(".git")).expect("no checkout any more");
+        let left = settle(None, &done.claimed).await;
+        assert_eq!(left, Left::Kept, "the one inside holds it");
+        super::super::tasks::change(&done.hub, &done.owner.id, |all| {
+            all[0].worktree.as_mut().expect("its worktree").left = left;
+            Ok(())
+        })
+        .expect("noted");
+
+        done.reopen();
+        assert_eq!(done.thread.cwd, done.owner.cwd, "it works in its task's folder");
+        assert!(super::super::leaves_worktree(&done.hub, &before), "an actor from before moves too");
+        assert!(unsaved.exists(), "what is inside stays");
+        let _ = std::fs::remove_dir_all(outer);
         let _ = std::fs::remove_dir_all(repo);
     }
 

@@ -34,7 +34,9 @@ interface MenuAt {
   link?: { from: string; branch?: Branch | null }
 }
 
-export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, steps, now, onEdit, onUndo, onRedo, onRun, onRunFrom, onRunStep, onRetry, onDecide, onStopStep, onChrome }: {
+export function WorkflowCanvas({ onTrigger, onSource, workflowId, graph, readOnly, scripted, ready, steps, now, onEdit, onUndo, onRedo, onRun, onRunFrom, onRunStep, onRetry, onDecide, onStopStep, onChrome }: {
+  onTrigger?: (node: Node) => void
+  onSource?: (line: number) => void
   workflowId: string
   graph: Graph
   readOnly: boolean
@@ -112,7 +114,8 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
     const pending = graphRef.current.nodes.some((node) => node.size?.height == null && !heights.current.has(node.id))
     const timer = window.setTimeout(() => {
       if (moved.current || settled.current) return
-      glide(fitCamera(graphRef.current.nodes.map((node) => nodeBox(node, heights.current.get(node.id))), size), setCamera, cameraRef)
+      const bounds = graphRef.current.nodes.map((node) => nodeBox(node, heights.current.get(node.id)))
+      glide(onSource ? fitCamera(bounds, size, 32, 'start') : fitCamera(bounds, size), setCamera, cameraRef)
       settled.current = true
     }, pending ? 200 : 32)
     return () => window.clearTimeout(timer)
@@ -124,10 +127,11 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
   const grid = {
     '--workflow-x': `${camera.x}px`,
     '--workflow-y': `${camera.y}px`,
-    '--workflow-grid': `${20 * camera.scale}px`,
+    '--workflow-grid': `${Math.max(5, 20 * camera.scale)}px`,
   } as CSSProperties
 
   const publish = (next: Graph, phase: Phase) => {
+    if (readOnly) return
     graphRef.current = next
     onEdit(next, phase)
   }
@@ -161,8 +165,8 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
     const action = keyAction(event)
     if (!action) return
     event.preventDefault()
-    if (readOnly && action.type !== 'zoom' && action.type !== 'fit' && action.type !== 'search' && action.type !== 'tool' && action.type !== 'chrome') return
-    if (action.type === 'tool') setTool(action.tool)
+    if (readOnly && !(onSource && action.type === 'run') && action.type !== 'zoom' && action.type !== 'fit' && action.type !== 'search' && action.type !== 'tool' && action.type !== 'chrome') return
+    if (action.type === 'tool' && (!readOnly || action.tool === 'select' || action.tool === 'pan')) setTool(action.tool)
     if (action.type === 'search') { reveal(); setQuery('') }
     if (action.type === 'chrome') toggleChrome()
     if (action.type === 'zoom') zoom(action.direction)
@@ -217,7 +221,7 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
   }
   function fit() {
     moved.current = true
-    glide(fitCamera([...boxes.values()], size), setCamera, cameraRef)
+    glide(onSource ? fitCamera([...boxes.values()], size, 32, 'overview') : fitCamera([...boxes.values()], size), setCamera, cameraRef)
   }
   function copySelection(cut: boolean) {
     const nodes = graph.nodes.filter((node) => selected.has(node.id))
@@ -251,7 +255,7 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
     if (target.closest('.workflow-tools, .workflow-zoom, .workflow-minimap, .workflow-search, .workflow-empty')) return
     viewport.current?.focus()
     const point = world(event)
-    if (target.closest('[data-port="out"]')) {
+    if (!readOnly && target.closest('[data-port="out"]')) {
       const port = target.closest('[data-port]') as HTMLElement
       const from = port.dataset.node ?? ''
       const branch = (port.dataset.branch || null) as Branch | null
@@ -430,6 +434,8 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
         </svg>
         <WorkflowEdges edges={draws} selected={selectedEdge} draft={draft} />
         <WorkflowNodes
+          onTrigger={onTrigger}
+          onSource={onSource}
           graph={graph}
           selected={selected}
           steps={steps}
@@ -490,8 +496,9 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
           </WorkflowTip>
         </div>
       ) : null}
-      {chrome && !folded && !readOnly ? (
+      {chrome && !folded && (!readOnly || onSource) ? (
         <WorkflowTools
+          readOnly={readOnly}
           tool={tool}
           onTool={setTool}
           searching={query !== null}

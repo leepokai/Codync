@@ -142,7 +142,7 @@ Unlock the phone when required; when it is locked or away, report it and move on
 | Component | Commands | Requirements |
 | --- | --- | --- |
 | Host | `cd host && cargo build` | rustup; `host/rust-toolchain.toml` pins the version CI uses (a Homebrew `rust` ahead of rustup on PATH ignores it) |
-| Host checks | `cd host && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` | Local agent credentials are unnecessary for unit tests |
+| Host checks | `cd host && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`. Our tests run [in the cloud](test-stack/in-the-cloud.md): `node tools/cloud-tests.mjs --rust` | Local agent credentials are unnecessary for unit tests |
 | iOS Kit | `cd apps/ios/Kit && ../../../tools/xcodebuild.sh test -scheme CodyncKit-Package -destination 'platform=iOS Simulator,id=<sim-id>'` | Swift 6 / Xcode; iOS-only package |
 | Desktop | `cd apps/desktop && npm ci && npm run typecheck && npm run lint && npm test` | Node and npm; CI uses Node 24 |
 | Apple speech | `swift test --package-path apps/speech-apple` ([and the rest](../features/on-device-speech/checking.md)) | macOS |
@@ -178,7 +178,7 @@ Develop on that same pinned toolchain (now 1.99.0), so local clippy, tests and b
 
 ### Pre-commit checks
 
-Turn the hooks on once per checkout with `git config core.hooksPath .githooks`, and never skip one. A commit takes seconds; clippy, the whole test suites and builds run in CI, so run only the tests of what you change (a push that changes `host/` needs `python3 tools/host-tests.py` to pass first). [What each hook and CI job checks](development/pre-commit-checks.md#pre-commit-checks).
+Turn the hooks on once per checkout with `git config core.hooksPath .githooks`, and never skip one. A commit takes seconds; clippy, the whole test suites and builds run in CI, so run only the tests of what you change (on a Mac, a push that changes Rust only macOS runs needs `python3 tools/host-tests.py` to pass first). [What each hook and CI job checks](development/pre-commit-checks.md#pre-commit-checks).
 
 ## Visual checks
 

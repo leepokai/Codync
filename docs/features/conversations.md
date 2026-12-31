@@ -162,9 +162,10 @@ sent into it.
   started takes no `thread_update` from it, though both count as "a session on this computer" for `thread_list` and
   `thread_steer`. It stays the same party, in the same conversation, once `set_name` gave it another address
   (`access::Sender::parse`).
-- For a thread the party started, a side session answers after it ended too. For any other it answers only while that
-  works, as between threads: a waiting, ended or stopped one, and a plan thread, refuse. An ended thread's result is in
-  `thread_read`.
+- For a thread the party started, a side session should answer after it ended too. Known gap: it is refused then
+  (`<bot> isn't running`), since the thread's actor stops with its work (`team::runs`). For any other it answers only
+  while that works, as between threads: a waiting, ended or stopped one, and a plan thread, refuse. An ended thread's
+  result is in `thread_read`.
 - An ended thread whose session went on with a task that followed it (`add_task`'s `after`) takes no update,
   interrupt or choice from the party that started it until that one ends too: that work is someone else's
   (`threads::not_followed`).

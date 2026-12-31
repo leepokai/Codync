@@ -100,6 +100,10 @@ pub fn draws(script: &str) -> Result<bool> {
     Ok(matches!(parse::check(script, &|_| BotState::Ok)?.kind, Kind::Static(_)))
 }
 
+pub(super) fn children(script: &str) -> Result<std::collections::BTreeSet<String>> {
+    Ok(parse::inspect(script)?.children)
+}
+
 pub(super) fn requests(script: &str) -> Result<Vec<super::executor::Request>> {
     Ok(parse::inspect(script)?.agents)
 }

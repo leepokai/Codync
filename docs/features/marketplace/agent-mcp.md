@@ -4,7 +4,7 @@ description: Read when changing which MCP servers an agent loads for a bot, incl
 
 # A bot's agent MCP setting
 
-**Use the agent's MCP servers** in bot settings controls what the agent loads itself. The inventory in Extensions still
+**Use the agent's MCP servers** in bot settings controls what the agent loads itself. The inventory in Marketplace still
 describes the login, not the tools a running session has. The bot field `harnessMcp` defaults to true when absent.
 Older clients omit it on edits. New clients omit the switch when the host doesn't send it. A bot created by a
 manager inherits the manager's value at creation. A change invalidates a pending creation based on the old value.

@@ -60,7 +60,7 @@ work nobody asked for; or a design the maintainer wouldn't write.
 | `changes` | Only a PR being [merged itself](outside-pull-requests.md#merging-a-pull-request-itself): it changes what CI's outside-files check blocks ([why](../security-check/outside-code.md#build-and-dependency-changes-from-outside)), its approach is wrong, it conflicts with `dev`, it is more than a routine bug fix and below its Greptile score, with unanswered reviewer findings or with defects of its own, or it is on a fork we can't push to and the shortcut didn't merge it | The workflow posts the review requesting changes (none on a PR of ours). |
 | `merged` | The PR, or the issue's fix, is on `dev` | The workflow posts the thank-you, or the issue comment with its [link to our pull request](outside-pull-requests.md#closing-comments), and closes that issue. The session closes the other linked issues the merge fixes the same way: a fix merged into `dev` closes its issue. |
 | `approve_mac` | An outside PR's walk needs this Mac (the iPhone simulator, the macOS app, the full tier's native checks); everything else ran in the VM | Show the maintainer the whole diff and the VM's results and ask on a decision card whether its code may run on this Mac. Only on a yes, rerun with `mergePr: [N]` and `runOnMac: [{number: N, head: <full sha read>}]`. The worktree is kept, and the rerun continues it (its earlier fixes, unpushed) instead of stopping on it as leftover work. |
-| `unfinished` | The head moved or the item's text changed (nobody security-checked that), an earlier worktree holds our unpushed work, after-code-change didn't merge it (e2e failing, a question for the maintainer, a gate still failing), or a step didn't finish | Report it to the maintainer. The worktree is kept (stop its `npm run dev`). A moved head gets a fresh run, never a resumed one. |
+| `unfinished` | The head moved or the item's text changed (nobody security-checked that), an earlier worktree holds our unpushed work, after-code-change didn't merge it (e2e failing, a question for the maintainer, a gate still failing, a Mac's walk missing), or a step didn't finish | Report it to the maintainer; with only a Mac's walk missing, finish it as `afterCodeChange.next` says. The worktree is kept (stop its `npm run dev`). A moved head gets a fresh run, never a resumed one. |
 
 An outside PR's copy in the `codync-untrusted` VM is deleted once it ends `merged`, `changes`, `reply` or `close` (a reviewed
 PR is over): `python3 -I tools/untrusted-vm.py remove pr-<N>` ([its disk](../security-check/outside-code.md#running-outside-code)).
@@ -70,7 +70,8 @@ after a week; a copy left behind never fails the review.
 Fork CI runs are approved only for the head that was security-checked, or for a commit we pushed on top of it:
 `pr-gate.py --approve-ci <sha>` pins the gate to that commit, approves its waiting runs, and exits 4 for any other
 head (exit codes: 0 ready, 1 settled but not ready, 2 not settled, 3 a GitHub call failed, 5 fork runs await an
-approval this call can't give); `--watch` waits for it ([waiting for CI](../clean-code/waiting.md#waiting-for-ci)). Greptile reviews each
+approval this call can't give, 6 only [the final gate](../pr-loops.md#the-outer-loop-final-gate) is left, 7 [a Mac's
+walk](../test-stack/who-tests-what.md#a-mac-walks-what-only-it-builds) is missing); `--watch` waits for it ([waiting for CI](../clean-code/waiting.md#waiting-for-ci)). Greptile reviews each
 push itself; `@greptileai review` is commented once, and only when the head is stable and every check has finished;
 while [it is out of credits](../clean-code/pull-requests.md#when-greptile-is-out-of-credits) the gate needs no score.
 

@@ -23,6 +23,8 @@ An app left running in it doesn't keep it open. Asking about it again and again 
 
 The hook takes a `simctl` command that names no simulator (`simctl io "$SIM" …`) for one on that of the checkout it starts in, `Codync <its folder>`, unless another udid stands in it. So write the udid or the simulator's name in the command when it starts elsewhere and does `cd` first, or when the sandbox has a `--name` of its own: otherwise it counts as no use, and you aren't told that the simulator was shut down.
 
+The hook that runs is the one of the checkout the session started in, not of the worktree it works in; in a bot's chat it is the one of the project's folder ([hooks](../../features/project-agent-settings.md#hooks)). While that checkout is from before all this, `simctl boot` goes through, a short `simctl` command counts as no use, and you aren't told that a simulator was shut down. Bring it up to `dev`. Until then open one with `start`, and run `serial` every few minutes while you work by hand.
+
 ## What stays open
 
 - One opened with `--window`, since somebody looks at it. `stop` closes it, and [the clean-up](cleaning-up.md) deletes it with its worktree's sandbox.

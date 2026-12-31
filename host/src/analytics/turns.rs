@@ -307,6 +307,8 @@ pub enum Missed {
     OwnTurnNoReason,
     NotResent,
     Unread,
+    /// An agent the turn failed on could answer again (it signed in, its limit reset), and the turn ended all the same.
+    CameBack,
 }
 
 /// `fallback_missed`: a bot with fallbacks had a turn fail on `agent` that the chain couldn't take on.

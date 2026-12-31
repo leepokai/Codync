@@ -18,7 +18,7 @@ const REDUCE_MOTION = ['com.apple.Accessibility', 'ReduceMotionEnabled']
 const LINK_ANSWER = ['com.apple.launchservices.schemeapproval', 'com.apple.CoreSimulator.CoreSimulatorBridge-->codync-dev', IOS_APP]
 /** Where iOS keeps that it has shown how to type by sliding, which it does once per simulator. */
 const TYPING_TIP_SHOWN = ['com.apple.keyboard.preferences', 'DidShowContinuousPathIntroduction', '-bool', 'true']
-/** The first port of Maestro's iPhone drivers: below the ones the system hands out, away from the sandboxes' own. */
+/** The first port of Maestro's simulator and emulator drivers: below the ones the system hands out, away from the sandboxes' own. */
 export const DRIVER_PORT = 28_100
 
 const run = promisify(execFile)
@@ -89,6 +89,26 @@ async function adbReachesAll(signal) {
 }
 
 /**
+ * The TCP ports in use inside an emulator, sockets still in TIME_WAIT included. None once adb has lost it since it was
+ * listed (another emulator boots or shuts down): Maestro doesn't find it then either, and is started again.
+ */
+async function portsInside(id, signal) {
+  const { stdout } = await run(adbPath(), ['-s', id, 'shell', 'netstat', '-ant'], { signal }).catch((error) => {
+    signal.throwIfAborted()
+    console.error(`Maestro's port is only checked on this computer, not inside ${id}: ${error.message.trim()}`)
+    return { stdout: '' }
+  })
+  return new Set([...stdout.matchAll(/^tcp6?\s+\d+\s+\d+\s+\S+:(\d+)\s/gm)].map(([, port]) => Number(port)))
+}
+
+/** The option for a driver port of `lane`'s own, which nothing on this computer uses and which isn't among `taken`. */
+async function driverPort(lane, taken = new Set()) {
+  let port = DRIVER_PORT + lane
+  while (taken.has(port) || await inUse(port)) port += 100
+  return ['--driver-host-port', String(port)]
+}
+
+/**
  * What points Maestro at this phone alone: the options beside its `--device`. `lane` is a number no other run's
  * phone has.
  *
@@ -101,13 +121,13 @@ async function adbReachesAll(signal) {
  * Maestro takes whichever phone it finds first.
  */
 export async function reach({ kind, id }, lane, signal) {
-  if (kind === 'ios') {
-    let port = DRIVER_PORT + lane
-    while (await inUse(port)) port += 100
-    return ['--driver-host-port', String(port)]
-  }
+  if (kind === 'ios') return driverPort(lane)
   await adbReachesAll(signal)
-  return ['--host', 'localhost']
+  const host = ['--host', 'localhost']
+  // A plugged-in phone keeps the port Maestro picks.
+  if (!id.startsWith('emulator-')) return host
+  // Maestro 2.14 picks a free port on the computer but binds that same number inside Android.
+  return [...host, ...await driverPort(lane, await portsInside(id, signal))]
 }
 
 /**

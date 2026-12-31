@@ -1402,6 +1402,53 @@ async fn a_nested_call_uses_approved_bytes_and_a_private_argument_scope() {
 }
 
 #[tokio::test]
+async fn a_reviewed_run_pins_the_plan_and_only_remembers_an_explicit_grant() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    let bot = host.call("createBot",json!({"name":"Review","backend":"custom","command":common::fixture_command("relay_agent.py","review"),"connectors":[],"notify":false})).await;
+    let script = r#"export const meta = {name:"Check"}
+return await agent(args.input, {label:"Read", required:true})"#;
+    let made = host.call("createWorkflow", json!({"title":"Check","script":script})).await;
+    let id = &made["workflow"]["id"];
+    let mut body = json!({"id":id,"starter":bot["bot"]["id"],"baseRevision":made["workflow"]["revision"],"args":{"input":"help"},"requestId":"once","remember":false});
+    let preview = host.call("previewWorkflowRun", body.clone()).await;
+    assert_eq!(preview["steps"][0]["label"], "Read");
+    assert!(!preview.to_string().contains("relay_agent.py"));
+    assert!(host.refused("startReviewedWorkflowRun", body.clone()).await.contains("edited"));
+    body["digest"] = preview["digest"].clone();
+    let mut missing_choice = body.clone();
+    missing_choice.as_object_mut().unwrap().remove("remember");
+    assert!(host.refused("startReviewedWorkflowRun", missing_choice).await.contains("remember"));
+    let history = host.call("workflowRuns", json!({"id":id})).await;
+    assert_eq!(history["runs"], json!([]));
+    host.call("setWorkflowModelNames", json!({"modelNames":{"opus":{"id":"custom"}}})).await;
+    assert!(host.refused("startReviewedWorkflowRun", body.clone()).await.contains("edited"));
+    body["digest"] = host.call("previewWorkflowRun", body.clone()).await["digest"].clone();
+    let run = host.call("startReviewedWorkflowRun", body.clone()).await;
+    let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["output"], "review answered");
+    assert!(host.refused("startWorkflowRun", json!({"id":id,"requestId":"unapproved"})).await.contains("starter"));
+    body["remember"] = json!(true);
+    body["requestId"] = json!("always");
+    let run = host.call("startReviewedWorkflowRun", body).await;
+    wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    let legacy = |home: &std::path::Path| {
+        let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+        let key = format!("workflow.starter.{}", id.as_str().unwrap());
+        assert_eq!(db.execute("UPDATE kv SET v=json_remove(v,'$.mapping') WHERE k=?1", [key]).unwrap(), 1);
+    };
+    host.restart(legacy).await;
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"next","input":"again"})).await;
+    wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    // Even an edit before the first post-upgrade run must invalidate the grant.
+    host.restart(legacy).await;
+    host.call("setWorkflowModelNames", json!({"modelNames":{}})).await;
+    assert!(host.refused("startWorkflowRun", json!({"id":id,"requestId":"changed"})).await.contains("review"));
+}
+
+#[tokio::test]
 async fn retrying_an_isolated_failure_uses_a_new_checkout_and_leaves_the_old_attempt_alone() {
     if common::python_missing() {
         return;

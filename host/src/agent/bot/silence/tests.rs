@@ -4,10 +4,11 @@ use super::super::queue::turbo_tests::fixture_dir;
 use super::super::test_support::{TurboFixture, turbo_cfg, turbo_test_actor};
 use super::*;
 use crate::agent::fallback::failed::Failing;
-use crate::agent::fallback::{key_of, login, reason};
+use crate::agent::fallback::{end_rest, key_of, login, reason};
 use crate::chat::calls::context::tests::hub;
 use crate::chat::work::Source;
-use crate::store::now_ms;
+use crate::store::{Fallback, now_ms};
+use codync_agent::acp::RpcError;
 use codync_network::Access;
 use std::path::Path;
 
@@ -113,4 +114,31 @@ fn a_silent_login_rests_for_five_minutes_or_the_one_model_whose_provider_is_sile
     cfg.backend = "opencode".into();
     cfg.model = Some("gateway/glm".into());
     assert_eq!(rested(&cfg), (key_of(&cfg), 5 * 60_000), "OpenCode's other providers may answer");
+}
+
+/// An agent that failed a turn may take it once more when its rest ends before the turn does. The one the user gave up
+/// on may not: they had the turn go on without it.
+#[tokio::test]
+async fn a_turn_doesnt_go_back_to_the_agent_the_user_gave_up_on() {
+    crate::agent::init_runtime();
+    let dir = fixture_dir("silent-given-up");
+    let mut cfg = turbo_cfg("silent-given-up", &dir, None, false);
+    cfg.fallbacks = vec![Fallback {
+        backend: cfg.backend.clone(),
+        command: Some(format!("python3 -X utf8 -u '{}'", dir.join("turbo_acp.py").display())),
+        ..Fallback::default()
+    }];
+    let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+    let actor = &mut fixture.actor;
+    let (lane, (done_tx, _done_rx)) = (actor.lane.clone(), mpsc::unbounded_channel());
+    actor.start_turn(lane, &["m1".into()], "count the walnuts", false, &done_tx).await.expect("the turn starts");
+
+    assert!(actor.next_agent_after(Reason::Silent).is_some(), "the card offers the next agent");
+    assert!(Box::pin(actor.fall_back(&WentSilent.into(), &done_tx)).await, "which takes the turn");
+    end_rest(&actor.hub, &actor.base);
+    assert_eq!(actor.next_agent_after(Reason::Silent), None, "a card of this one offers no way back");
+    let limit = RpcError { code: -32603, message: "out of usage".into(), kind: Some("rate_limit".into()) };
+    assert!(!Box::pin(actor.fall_back(&limit.into(), &done_tx)).await, "and no failure leads there");
+    let events = actor.hub.analytics.take_events();
+    assert!(events.iter().all(|event| event["event"] != "fallback_missed"), "as it should be: {events:?}");
 }

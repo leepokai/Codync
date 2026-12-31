@@ -1,8 +1,19 @@
 ---
-description: Read when reviewing project workflow sources, agent restrictions, isolation or token budgets.
+description: Read when reviewing execution settings, project dependencies, Claude observations, restrictions or budgets.
 ---
 
 # Workflow execution
+
+## Reviewing a run
+
+The local API accepts `previewWorkflowRun` for scripts with `id`, `baseRevision`, `starter` and optional `overrides`.
+The host reads the approved files. The preview includes the script, branch, called workflow names and actual agent chains.
+To start, repeat those fields in `startReviewedWorkflowRun` with the returned `digest`, a unique `requestId`,
+the run arguments and an explicit boolean `remember`. Omitting the digest or the choice blocks the run.
+The host resolves the plan again under the run lock. A change to the version, location, branch, model mapping, starter
+settings, step choices, agent definitions or nested workflows invalidates that preview.
+Only `remember: true` saves the binding in the same transaction that creates the run. A one-time run keeps its plan
+in the run snapshot and never replaces an earlier binding. Neither method is available to paired devices.
 
 ## Claude Code native runs
 
@@ -36,7 +47,7 @@ underscores and internal dots. A link cannot supply the directory or the script.
 `approveProjectWorkflow` to pin that file in the computer list. Discovery never runs or approves a script.
 An approved reference has its own id, history, starter and local triggers. Removing it leaves the checkout alone.
 External edits block all new runs until the usual file review approves the new bytes.
-Existing content-only approvals acquire a branch on the first matching read. Earlier starter settings acquire it after their first successful preflight. A later branch change requires review even with identical bytes.
+Existing content-only approvals acquire a branch on the first matching read. On upgrade the host pins the current model mapping for older starter approvals before accepting edits or running schedules. A matching starter without a recorded branch acquires it after its first successful preflight. A later branch change requires review even with identical bytes.
 The host reports only the outcome of project reviews in `workflow_project_reviewed`.
 
 ## Agent definitions and tool restrictions

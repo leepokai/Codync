@@ -218,6 +218,10 @@ const systemAnswered = (id) => [
   `write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true on ${id}`,
 ]
 
+/** What it says once the simulator is readied for flows that clear the app's state, and once that is undone. */
+const readied = (id) => [`emptied the Keychain of ${id}`, `write com.apple.Accessibility ReduceMotionEnabled -bool true on ${id}`]
+const putBack = (id) => [`delete com.apple.Accessibility ReduceMotionEnabled on ${id}`]
+
 // Each on a computer of its own, so a few at a time.
 describe('whole runs', { skip, concurrency: 4 }, () => {
   test("one run's two phones go side by side, each with a Maestro that shares nothing with the other", async () => {
@@ -230,7 +234,8 @@ describe('whole runs', { skip, concurrency: 4 }, () => {
     assert.equal(mac.runs().length, 2)
     assert.equal(ios.port % 100, 0)
     // With its host, Maestro takes no other phone when it doesn't find this one.
-    assert.deepEqual([android.device, android.host, android.port], ['emulator-5554', 'localhost', undefined])
+    assert.deepEqual([android.device, android.host], ['emulator-5554', 'localhost'])
+    assert.equal(android.port % 100, 1)
     assert.notEqual(ios.output, android.output)
     assert.equal(dirname(ios.output), join(mac.home, '.maestro/tests'))
     assert.notEqual(ios.home, android.home)
@@ -241,13 +246,13 @@ describe('whole runs', { skip, concurrency: 4 }, () => {
     assert.match(said, /^\[android emulator-5554\] \[Passed\] new-session/m)
   })
 
-  test('runs on different sandboxes go side by side, each iPhone on a port of its own', async () => {
+  test('runs on different sandboxes go side by side, each driver on a port of its own', async () => {
     const mac = lab(['a', 'b', 'c'])
     const runs = [['a', 'ios'], ['b', 'ios'], ['c', 'android']].map(([name, phone]) => mac.run([...FLOW, '--name', name, '--phones', phone], HELD))
     await mac.started(3)
     mac.letGo()
     await Promise.all(runs.map(passes))
-    assert.equal(new Set(mac.runs().flatMap((r) => r.port ?? [])).size, 2)
+    assert.equal(new Set(mac.runs().flatMap((r) => r.port ?? [])).size, 3)
   })
 
   test('a second run on a sandbox waits for the first, on its other phone too', async () => {
@@ -379,7 +384,7 @@ else console.log('up')
     await failsWith(ended, 'Stopped by SIGTERM.')
     assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'stopped'])
     const id = mac.ios[0].serial
-    assert.deepEqual(mac.log('ios'), [`emptied the Keychain of ${id}`, `write com.apple.Accessibility ReduceMotionEnabled -bool true on ${id}`, ...systemAnswered(id), `delete com.apple.Accessibility ReduceMotionEnabled on ${id}`])
+    assert.deepEqual(mac.log('ios'), [...readied(id), ...systemAnswered(id), ...putBack(id)])
     // Its time limit ends it the same way.
     await failsWith(mac.run([...FLOW, '--name', 'a', '--phones', 'ios', '--minutes', '0.01'], HELD).ended, 'Stopped: its 0.01 minutes are up.')
     assert.equal(mac.notes().at(-1).event, 'stopped')
@@ -446,6 +451,67 @@ else console.log('up')
       [{ flow: 'history.yaml', ok: false, attempt: 1 }, { flow: 'new-session.yaml', ok: true, attempt: 1 }, { flow: 'history.yaml', ok: true, attempt: 2 }])
   })
 
+  /** A run of a flow that clears the app's state, whose simulator stops answering under it. */
+  const hangs = async (retries, fails) => {
+    const mac = lab(['a'])
+    if (fails) writeFileSync(join(mac.home, 'fails.json'), JSON.stringify({ welcome: fails }))
+    const { ended } = mac.run(['--flows', 'welcome.yaml', '--name', 'a', '--phones', 'ios', '--retries', retries], HELD)
+    await mac.started(1)
+    mac.setDevices('ios', [{ ...mac.ios[0], hung: true }])
+    mac.letGo()
+    return { mac, ended, id: mac.ios[0].serial }
+  }
+
+  test('a simulator that stopped answering boots again before it is put back, for the retry or whatever runs next', async () => {
+    const gone = 'Device became unreachable during tap'
+    const [again, last] = await Promise.all([hangs('1', gone), hangs('0', gone)])
+    await passes(again)
+    assert.deepEqual(again.mac.log('ios'), [...readied(again.id), ...systemAnswered(again.id), `stopped ${again.id}`, ...systemAnswered(again.id), ...putBack(again.id)])
+    await failsWith(last.ended, '1 Maestro run(s) failed.')
+    assert.deepEqual(last.mac.log('ios'), [...readied(last.id), ...systemAnswered(last.id), `stopped ${last.id}`, ...putBack(last.id)])
+  })
+
+  test("a simulator that can't be put back fails its run, though the flow passed", async () => {
+    const { ended } = await hangs('1')
+    await failsWith(ended, '1 Maestro run(s) failed.')
+    assert.match((await ended).stderr, /simctl spawn got no answer/)
+  })
+
+  /** The sandbox's host, for the setup scripts: `answer` replies to each call of its API, by name. */
+  const host = async (t, mac, answer) => {
+    const server = createHttpServer((req, res) => res.end(JSON.stringify(answer(basename(req.url)))))
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(() => server.close())
+    writeFileSync(join(mac.home, '.codync-dev-a/sandbox.json'), JSON.stringify({ worktree: root, port: server.address().port }))
+  }
+
+  /** Whether the lab's iPhone was booted again, as it is before a retry. */
+  const bootedAgain = (mac) => existsSync(join(mac.home, 'ios.log')) && mac.log('ios').includes(`stopped ${mac.ios[0].serial}`)
+
+  test("a retry gets a setup of its own, and its phone boots again once the app has heard the first one's bots go", async (t) => {
+    const mac = lab(['a'])
+    const calls = []
+    await host(t, mac, (method) => {
+      calls.push(bootedAgain(mac) ? `${method} after the boot` : method)
+      return { bot: { id: String(calls.length) } }
+    })
+    writeFileSync(join(mac.home, 'fails.json'), JSON.stringify({ 'project-provider': 'Assertion is false' }))
+    await passes(mac.run(['--flows', 'project-provider.yaml', '--name', 'a', '--phones', 'ios', '--retries', '1']))
+    const setup = ['createBot', 'createBot', 'deleteBot', 'deleteBot']
+    assert.deepEqual(calls, [...setup, ...setup.map((method) => `${method} after the boot`)])
+    assert.equal(mac.runs().length, 2)
+  })
+
+  test("a flow that failed isn't left out when its setup finds less on the retry", async (t) => {
+    const mac = lab(['a'])
+    await host(t, mac, () => ({ bot: { id: '1', cwd: mac.home }, browser: { setup: { state: bootedAgain(mac) ? 'missing' : 'ready' }, open: [{ botId: '1', asks: true }] } }))
+    writeFileSync(join(mac.home, 'fails.json'), JSON.stringify({ 'bot-browser': 'Assertion is false' }))
+    const { ended } = mac.run(['--flows', 'bot-browser.yaml', '--name', 'a', '--phones', 'ios', '--retries', '1'])
+    await failsWith(ended, '1 Maestro run(s) failed.')
+    assert.match((await ended).stderr, /bot-browser\.yaml not run: this sandbox has no browser for its bots/)
+  })
+
   test('a stand-in reading the devices while a test changes them finds the whole list', () => {
     const mac = lab(['a'])
     const reading = openSync(join(mac.home, 'android.json'), 'r')
@@ -457,6 +523,18 @@ else console.log('up')
       closeSync(reading)
     }
     assert.deepEqual(mac.on('android'), [])
+  })
+
+  test('the Android driver passes over ports held only on the selected emulator', async () => {
+    const mac = lab(['a', 'b'])
+    const sockets = [
+      `tcp   0  0 127.0.0.1:${DRIVER_PORT}  0.0.0.0:*  LISTEN`,
+      `tcp6  0  0 :::${DRIVER_PORT + 100}  :::*       LISTEN`,
+    ]
+    mac.setDevices('android', [mac.android[0], { ...mac.android[1], sockets }])
+    await passes(mac.run([...FLOW, '--name', 'b', '--phones', 'android']))
+    const port = Number(mac.runs()[0].port)
+    assert.ok(port >= DRIVER_PORT + 200 && port % 100 === 0, `unexpected driver port ${port}`)
   })
 
   test('Maestro starts on an Android once adb reaches every phone it lists', async () => {
@@ -480,6 +558,17 @@ else console.log('up')
     writeFileSync(join(mac.home, 'down'), '2')
     await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'android']))
     assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'never up', 'start', 'never up', 'start', 'end'])
+  })
+
+  test('an emulator adb loses before its ports are read is looked for again too', async () => {
+    const mac = lab(['a'])
+    writeFileSync(join(mac.home, 'down'), '1')
+    const { status, stderr } = await mac.run([...FLOW, '--name', 'a', '--phones', 'android'], { FAIL: 'netstat' }).ended
+    assert.equal(status, 0, stderr)
+    assert.match(stderr, /device 'emulator-5554' not found/)
+    assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'never up', 'start', 'end'])
+    // Still a port of its own: one free on this computer.
+    for (const { port } of mac.runs()) assert.ok(port >= DRIVER_PORT && port % 100 === 0, `unexpected driver port ${port}`)
   })
 
   test('a driver that never came up is started again, which is no try of the flows', async () => {

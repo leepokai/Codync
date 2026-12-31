@@ -149,7 +149,7 @@ caught: [offline](agent-fallback/network.md).
 bot finds Claude Code out of usage, every bot on that login skips it until it resets. Each login rests by itself: a usage
 limit or sign-out on a login profile leaves the computer's own login, and the bots on it, alone, and the other way
 round. A login's usage limit rests until any `Resets in …` wait the error itself named (`fallback::reason::resets_at`), else the reset its own windows give ([usage limits](usage-limits.md#login-profiles)), or for an hour at a time while it has no reading (an API key, an account of an agent whose accounts aren't read). A rest ends at its time, when a turn on that agent (or model) ends normally, or with Switch back.
-A signed-out rest also ends when the agent is signed in (`agent_sign_in::signed_in`: the card, Marketplace, a turn of it
+A signed-out rest also ends when the agent is signed in (`agent_sign_in::signed_in`: the card, Extensions, a turn of it
 finishing, a re-check), on that login: the computer's own (with the custom commands of the agent), or the one login
 profile; a usage rest stays.
 Usage windows time a usage limit's rest. They never skip an agent on their own (extra usage can go past 100%), with
@@ -219,7 +219,7 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   `async_task_state_update`); other agents don't say one ([own turns](chat-messages/own-turns.md)).
 - **Sessions per agent.** `bots.session_id` is always the session of the agent the bot is on. Moving to another agent
   parks it (`kv` `fallback.session.<bot>.<agent>`) and resumes that agent's own parked session, if any. `newSession`
-  clears them all, and no agent is told what was said before it (`kv` `fallback.fresh.<bot>`); changing a step's agent
+  clears them all, including logins removed from the chain, and no agent is told what was said before it (`kv` `fallback.fresh.<bot>`); changing a step's agent
   or model forgets its login's parked session, unless another step on that login is still in the chain as it was (one
   login's steps share its session, `Actor::forget_changed`).
 - **What the next agent hears**, before the turn's messages (`fallback::carry`), decided once its session is up. Only

@@ -173,10 +173,16 @@ impl Actor {
     /// a new start, so a rewind's recap still reads what came before.
     pub(in crate::agent::bot) fn drop_parked(&mut self) {
         let bot = self.base.id.clone();
-        for step in 0..fallback::steps(&self.base) {
-            let forgot = self.hub.store.kv_delete(&parked_key(&bot, &fallback::login(&self.base, step)));
-            logged(&bot, "forget a parked session", forgot);
+        // A login removed while active may have been parked after the chain changed.
+        let forgot = self.hub.store.kv_delete_prefix(&parked_key(&bot, ""));
+        if forgot.is_err() {
+            crate::analytics::capture(
+                &self.hub,
+                crate::analytics::Event::ParkedSessionResetFailed,
+                serde_json::Map::new(),
+            );
         }
+        logged(&bot, "forget parked sessions", forgot);
         self.relay.recap = None;
         self.handed_off(false);
     }

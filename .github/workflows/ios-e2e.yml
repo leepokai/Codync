@@ -90,9 +90,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
-          shared-key: mobile-e2e-macos
-          # Saved at night, on the default branch, where a release pull request can read it.
-          save-if: ${{ github.event_name == 'schedule' }}
+          shared-key: host-test
+          save-if: false
       - name: Build the host
         working-directory: host
         run: cargo build --locked
@@ -257,7 +256,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
-          shared-key: mobile-e2e-macos
+          shared-key: host-test
           save-if: false
       - name: Restart the host under a connected iPhone
         working-directory: host

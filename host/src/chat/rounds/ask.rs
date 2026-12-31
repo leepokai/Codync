@@ -955,6 +955,14 @@ pub fn waiting(hub: &Hub) -> HashMap<String, Vec<WaitsFor>> {
             all.entry(thread).or_default().push(if own { WaitsFor::ItsBot } else { WaitsFor::Another });
         }
     }
+    match hub.store.workflow_waiters() {
+        Ok(homes) => {
+            for home in homes {
+                all.entry(home).or_default().push(WaitsFor::Another);
+            }
+        }
+        Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't list workflow waiters"),
+    }
     all
 }
 
@@ -973,6 +981,7 @@ pub fn waits(hub: &Hub, thread: &str) -> bool {
 pub fn task_over(hub: &Hub, thread: &str) {
     let _pages = hub.rounds.locked();
     let over = hub.change_rounds(|c| {
+        c.detach_workflows(thread)?;
         for mut question in c.open_questions()? {
             if question.waiter.as_deref() == Some(thread) {
                 question.waiter = None;

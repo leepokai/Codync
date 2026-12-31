@@ -6,7 +6,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
 
-// Marketplace on the computer: agent setup, connectors, skills, credentials and Composio apps.
+// Extensions on the computer: agent setup, connectors, skills, credentials and Composio apps.
 
 suspend fun AppStore.agentAuth(backend: String): AgentAuth {
     val response = hostQuery("agentAuth", body("backend" to backend), 300_000)

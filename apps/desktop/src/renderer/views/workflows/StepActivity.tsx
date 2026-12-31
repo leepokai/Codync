@@ -1,3 +1,4 @@
+import { appFormat } from '@shared/app-format'
 import { useEffect, useState } from 'react'
 import { Button } from '../../components/Controls'
 import { VStack } from '../../components/Stack'
@@ -6,6 +7,11 @@ import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { workflowActivity } from './api'
 import type { WorkflowStep } from './workflow'
+
+export function StepDuration({ step }: { step: WorkflowStep }) {
+  if (step.startedAt == null || step.endedAt == null) return null
+  return <Text tone="secondary" size="caption">{appFormat.length(Math.max(0, (step.endedAt - step.startedAt) / 1000))}</Text>
+}
 
 export function StepActivity({ step }: { step: WorkflowStep & { supportsActivity?: boolean } }) {
   return step.supportsActivity ? <Activity step={step} /> : null

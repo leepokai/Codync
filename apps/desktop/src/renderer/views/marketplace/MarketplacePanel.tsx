@@ -15,7 +15,7 @@ import type { ConnectorCatalog } from './connector-catalog'
 import { MARKETPLACE_SECTIONS, type MarketplaceSection, type MarketConnector, type MarketSkill } from './market-models'
 import { ItemGrid, LoadMoreRow, MarketRow, ServiceLogo, SkeletonGrid, SkillGlyph, TileIcon } from './pieces'
 
-/** One tab of Marketplace: the line saying where its items come from, the tab, and an error under it. */
+/** One tab of Extensions: the line saying where its items come from, the tab, and an error under it. */
 export function MarketPanel({ section, hostName, error, children }: { section: MarketplaceSection; hostName: string; error: string | null; children: ReactNode }) {
   const tr = useTr()
   const source = MARKETPLACE_SECTIONS.find((s) => s.id === section)?.source ?? ''

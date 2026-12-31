@@ -249,7 +249,7 @@ pub fn cli_path(id: &str) -> Option<std::path::PathBuf> {
 /// Node.js (`node`, missing here), or has no build the registry names yet.
 fn cant_run(name: &str, node: Option<node::State>) -> String {
     if node == Some(node::State::Missing) {
-        format!("{name} is installed, but it needs Node.js to run in Codync. Add Node.js from {name} in Marketplace.")
+        format!("{name} is installed, but it needs Node.js to run in Codync. Add Node.js from {name} in Extensions.")
     } else {
         format!(
             "{name} is installed, but Codync can't run it yet. Update {name} and check this computer's internet connection."

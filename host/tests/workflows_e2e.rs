@@ -1,5 +1,8 @@
 //! Workflow create, save, conflict and a run that does not need an agent.
 
+#[path = "workflows_e2e/project_thread.rs"]
+mod project_thread;
+
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -346,7 +349,7 @@ async fn wait_status(host: &common::host::Host, run_id: &str, status: &str) -> V
 }
 
 #[tokio::test]
-async fn a_bots_migrated_canvas_runs_after_restart_and_stays_private() {
+async fn a_migrated_canvas_runs_after_restart_and_shares_only_run_metadata() {
     let mut host = common::host::Host::start().await;
     let owner = host.bot("Owner", "echo").await;
     let other = host.bot("Other", "echo").await;
@@ -374,10 +377,10 @@ async fn a_bots_migrated_canvas_runs_after_restart_and_stays_private() {
     assert!(!host.home.join("bots").join(&owner).join("workflows").exists());
     assert!(std::fs::read_to_string(&path).unwrap().contains("export const meta"));
     assert_eq!(host.call("workflow", json!({"id":id})).await["workflow"]["graph"], created["workflow"]["graph"]);
-    assert_eq!(
-        host.call("workflowCall", json!({"botId":other,"name":"list_workflows","arguments":{}})).await["workflows"],
-        json!([])
-    );
+    let listed = host.call("workflowCall", json!({"botId":other,"name":"list_workflows","arguments":{}})).await;
+    assert_eq!(listed["workflows"][0]["id"], id);
+    assert_eq!(listed["workflows"][0]["runOnly"], true);
+    assert!(listed["workflows"][0].get("lastRun").is_none());
     let own = host.call("workflowCall", json!({"botId":owner,"name":"list_workflows","arguments":{}})).await;
     assert_eq!(own["workflows"][0]["id"], id);
     host.restart(|_| {}).await;
@@ -1026,7 +1029,15 @@ async fn a_completed_workflow_returns_after_restart_through_the_starting_chats_f
     let home = bot["bot"]["id"].as_str().unwrap();
     let script = r#"export const meta = {name:"Report"}
 return args.answer;"#;
-    let made = host.call("createWorkflow", json!({"title":"Report","script":script})).await;
+    // Only a bot running its own workflow uses a conversation fork.
+    host.call("updateBot", json!({"id":home,"mode":"bypassPermissions"})).await;
+    let made = host
+        .call(
+            "workflowCall",
+            json!({"botId":home,"name":"save_workflow",
+        "arguments":{"title":"Report","script":script}}),
+        )
+        .await;
     let id = &made["workflow"]["id"];
     let started = host
         .call(

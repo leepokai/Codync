@@ -73,10 +73,10 @@ internal fun ComposeTestRule.onRowButton(label: String, text: String): Semantics
     return buttons[index]
 }
 
-/** The paired computer's Marketplace, from its card on the Extensions tab. */
+/** The paired computer's agents, connectors and skills, from their card on the Extensions tab (both are called Extensions). */
 internal fun ComposeTestRule.openMarketplace() {
     onNode(hasText("Extensions") and isSelectable()).performClick()
-    onNode(hasText("Marketplace") and hasClickAction()).performClick()
+    onNodeWithTag("card-extensions").performClick()
     waitUntil(10_000) { onAllNodesWithText("Credentials").fetchSemanticsNodes().size == 1 }
 }
 

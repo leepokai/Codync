@@ -362,7 +362,7 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
         }
         _ => status.into_owned(),
     };
-    let progress = progress(run).unwrap_or_default();
+    let progress = progress(page.full.as_ref().unwrap_or(run)).unwrap_or_default();
     let end = rput(buf, inner.x + 4, inner.right(), inner.y, &progress, t.dim.patch(t.panel)).saturating_sub(2);
     let face = status_face(run["status"].as_str().unwrap_or(""));
     put(buf, inner.x, inner.y, end.saturating_sub(inner.x), &sub, face.patch(t.panel));
@@ -385,6 +385,22 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
             if let Some(agents) = step["agents"].as_array().filter(|list| !list.is_empty()) {
                 let names = agents.iter().filter_map(serde_json::Value::as_str).collect::<Vec<_>>().join(" → ");
                 put(buf, r.x + 2, y, r.width.saturating_sub(2), &names, t.secondary.patch(t.panel));
+                y += 1;
+            }
+            if let (Some(start), Some(end)) = (step["startedAt"].as_i64(), step["endedAt"].as_i64()) {
+                let elapsed = format!("{}s", end.saturating_sub(start).max(0) / 1000);
+                put(buf, r.x + 2, y, r.width.saturating_sub(2), &elapsed, t.secondary.patch(t.panel));
+                y += 1;
+            }
+            if let Some(counts) = step["moreStates"].as_object() {
+                let open = step["id"].as_str().is_some_and(|id| page.unfolded.contains(id));
+                let toggle = if open { tr("Show less") } else { tr("Show more") };
+                let counts = counts
+                    .iter()
+                    .map(|(state, n)| format!("{n} {}", tr(status_word(state))))
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                put(buf, r.x, y, r.width, &format!("␣ {toggle} · {counts}"), t.secondary.patch(t.panel));
                 y += 1;
             }
             let output = step["output"].as_str();
@@ -591,10 +607,15 @@ fn next_run(node: &Node) -> String {
 
 fn progress(run: &serde_json::Value) -> Option<String> {
     let steps = run["steps"].as_array()?;
-    let graph = run["graph"].as_object();
-    let total = graph.and_then(|g| g.get("nodes")).and_then(|n| n.as_array()).map_or(steps.len(), |nodes| {
-        nodes.iter().filter(|n| !matches!(n["kind"].as_str(), Some("text" | "note" | "shape"))).count()
-    });
+    let graph =
+        run["graph"].as_object().filter(|_| !steps.iter().any(|s| s["phase"].as_str().is_some_and(|p| !p.is_empty())));
+    let total = graph
+        .and_then(|g| g.get("nodes"))
+        .and_then(|n| n.as_array())
+        .filter(|nodes| !nodes.is_empty())
+        .map_or(steps.len(), |nodes| {
+            nodes.iter().filter(|n| !matches!(n["kind"].as_str(), Some("text" | "note" | "shape"))).count()
+        });
     let done = steps
         .iter()
         .filter(|s| matches!(s["status"].as_str(), Some("done" | "failed" | "skipped" | "stopped")))
@@ -725,6 +746,17 @@ mod tests {
         let shown = shown(&on(WorkflowPage::Detail(Box::new(WorkflowDetail { graph: Some(graph), ..pending }))));
         assert!(shown.contains("Trigger") && shown.contains("Schedule"), "{shown}");
         assert!(!shown.contains("Manual"), "{shown}");
+    }
+
+    #[tokio::test]
+    async fn folded_steps_still_count_towards_run_progress() {
+        let steps = vec![json!({"title":"Read","status":"done","phase":"Check"}); 51];
+        let full = json!({"number":1,"status":"done","graph":{"nodes":[]},"steps":steps});
+        let mut visible = full.clone();
+        visible["steps"].as_array_mut().unwrap().truncate(50);
+        let page = WorkflowRun { full: Some(full), run: Some(visible), ..WorkflowRun::default() };
+        let app = on(WorkflowPage::Run(Box::new(page)));
+        assert!(shown(&app).contains("51/51"));
     }
 
     #[tokio::test]

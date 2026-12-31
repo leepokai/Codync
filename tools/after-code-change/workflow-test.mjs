@@ -136,13 +136,17 @@ check(!x.ran('read-docs') && x.result.pr?.merged === true, `other docs go straig
 x = await run({ ...outside, ship: true }, docsOnly)
 check(x.ran('read-docs') && x.result.pr?.merged === true, `outside docs without a score are read before they merge: ${x.result.next}`)
 
-// iPhone screenshots are opt-in even when the walk runs on a Mac.
-x = await run({ change: 'ours', ship: false }, answers({ app: 'macos' }))
-check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'the Mac walk skips automatic iPhone screenshots')
-x = await run({ change: 'ours', ship: false }, answers({ app: 'linux' }))
-check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'the walk on another computer draws no iPhone screen')
-x = await run(outside, answers({ app: 'macos' }))
-check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'outside code is never built for the iPhone here')
+// No step draws an app's screens or measures their texts unasked (docs/guides/ui-screenshots.md#why-by-hand).
+for (const [whose, input, given] of [
+  ['the walk on a Mac', { change: 'ours', ship: false }, answers({ app: 'macos' })],
+  ['the walk on another computer', { change: 'ours', ship: false }, answers({ app: 'linux' })],
+  ['the walk of outside code', outside, answers({ app: 'macos' })],
+  ['our pull request', { change: 'ours' }, shipping],
+]) {
+  x = await run(input, given)
+  const drawing = Object.keys(x.prompts).filter((step) => x.prompts[step].includes('ui-screenshots/'))
+  check(x.ran('e2e') && !drawing.length, `${whose} draws no screens: ${drawing}`)
+}
 
 // What the cloud runs of our own change starts before the walk here; whoever gets no push gets none.
 const cloud = 'node tools/cloud-tests.mjs --rust --tags chat --gradle all'

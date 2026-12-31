@@ -1,5 +1,5 @@
 ---
-description: Read when a tool refuses to run Android on this computer, or to have cloud CI run chosen Android flows or host tests on a branch before its pull request.
+description: Read when a tool refuses to run Android on this computer, or to have cloud CI run chosen Android flows or host tests on a branch before its pull request, or draw Android's screens.
 ---
 
 # Tests in the cloud, before the pull request
@@ -31,6 +31,8 @@ python3 tools/run-long.py -- 'node tools/cloud-tests.mjs --tags smoke,tasks --in
 | `--instrumented <Class>,…` | instrumented tests: `Class`, `Class#method` or `all` |
 | `--gradle all` | what `android.yml` runs on a pull request: build, unit tests, lint |
 | `--gradle '<tasks>'` | these Gradle tasks, such as `':app:testDebugUnitTest --tests *Roster*'` |
+| `--pictures` | the app's main screens, [before and after the branch's change](../ui-screenshots.md#android-in-the-cloud) |
+| `--text-fit` | the texts on those screens that [don't fit their box](../ui-screenshots.md#text-that-fits) |
 | `--all-android` | everything Android has on a pull request's final run (about half an hour, 8 emulators) |
 | `--rust` | the host tests of what the branch changed ([what is picked](host-tests.md#what-runs-and-when)) |
 | `--no-wait` | starts the runs, prints their ids and ends |
@@ -46,9 +48,9 @@ python3 tools/run-long.py -- 'node tools/cloud-tests.mjs --tags smoke,tasks --in
 
 ## What comes back
 
-`build/cloud-tests/<run>/` holds one folder per artifact: Maestro's folder of every flow (its report, each `takeScreenshot`, the screen at a failure), logcat, the host's log and the instrumentation output. An `--all-android` run brings back only the folders of jobs where something failed, and each flow's result; the host's tests leave none. A failed job's log is in the file the last line names.
+`build/cloud-tests/<run>/` holds one folder per artifact: Maestro's folder of every flow (its report, each `takeScreenshot`, the screen at a failure), logcat, the host's log, the instrumentation output, and what `--pictures` and `--text-fit` drew (`android-screens`). An `--all-android` run brings back only the folders of jobs where something failed, and each flow's result; the host's tests leave none. A failed job's log is in the file the last line names.
 
-- **To see a screen**, add `- takeScreenshot: <name>` to the flow that reaches it. The app's screens in both themes and every language are also [drawn without an emulator](../ui-screenshots.md#in-ci) on each pull request into `dev`.
+- **To see a screen**, add `- takeScreenshot: <name>` to the flow that reaches it. The app's main screens in both themes need no flow: `--pictures` [draws them](../ui-screenshots.md#android-in-the-cloud) without an emulator.
 - **Drawing speed can't be measured there**: `gfxinfo.txt` counts the app's frames, but two runs of the same app and flows gave 833 frames with a median of 89 ms and 695 with 150 ms (2026-12-28). The emulator draws in software, on a runner of varying speed.
 - **An APK** is in the artifact `android-e2e-apks` of a run with flows: `gh run download <run> -n android-e2e-apks`.
 - **A fault before and after its fix** takes two runs: push the test alone, run it, push the fix, run it again. Both links are the evidence.

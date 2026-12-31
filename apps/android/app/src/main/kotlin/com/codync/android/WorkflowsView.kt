@@ -63,6 +63,10 @@ import kotlinx.coroutines.CancellationException
     val pages = buildList {
         add(WorkflowPage.List)
         val id = route.id ?: return@buildList
+        if (id.startsWith("claude:")) {
+            add(WorkflowPage.Run(id, id))
+            return@buildList
+        }
         add(WorkflowPage.Detail(id))
         if (runsOn) add(WorkflowPage.Runs(id))
         route.runId?.let { add(WorkflowPage.Run(id, it)) }
@@ -152,7 +156,7 @@ private sealed class WorkflowPage {
         else -> Palette.secondary
     }
     Row(Modifier.fillMaxWidth().contextActions(onClick = onOpen, items = {
-        listOf(MenuItem(if (pinned) "Unpin" else "Pin", icon = if (pinned) "pin.slash" else "pin", action = onTogglePin))
+        if (workflow.id.startsWith("claude:")) emptyList() else listOf(MenuItem(if (pinned) "Unpin" else "Pin", icon = if (pinned) "pin.slash" else "pin", action = onTogglePin))
     }).then(if (inCard) Modifier else Modifier.padding(vertical = Space.s8)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         Box(Modifier.size(32.dp).background(if (inCard) Palette.background else Palette.surface, RoundedCornerShape(Radius.tile(32.dp))), contentAlignment = Alignment.Center) {
             Symbol("workflow", size = 16.dp, tint = Palette.text)

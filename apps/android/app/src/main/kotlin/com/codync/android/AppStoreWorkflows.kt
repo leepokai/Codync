@@ -65,7 +65,7 @@ fun AccountStore.openWorkflowLink(uri: android.net.Uri, workflowId: String, runI
 internal suspend fun AppStore.refreshWorkflows() {
     if (state.value.hello?.get("workflows")?.jsonPrimitive?.booleanOrNull != true) return
     try {
-        val response = ready().call("workflows", buildJsonObject { })
+        val response = ready().call("workflows", buildJsonObject { put("includeNative", true) })
         val list = WireJson.decodeFromJsonElement<WorkflowList>(response).workflows.listed()
         mutableState.update { it.copy(workflows = list, workflowsSupported = true) }
     } catch (cancelled: CancellationException) { throw cancelled }

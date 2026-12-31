@@ -1,0 +1,54 @@
+# The phones' Extensions tab: each of its four cards opens its own page and Back leads to the cards again, and a link to
+# Marketplace lands on its page with the cards under it. A sandbox has one computer, so nothing offers to pick another.
+# The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`:
+#   node tools/maestro-run.mjs --flows extensions.yaml
+appId: com.pokai.Codync.ios.dev
+tags:
+  - extensions
+---
+- runFlow: subflows/start-app.yaml
+- runFlow:
+    file: subflows/extension.yaml
+    env:
+      CARD: "Workflows"
+# Its search is in no other page's bar.
+- extendedWaitUntil:
+    visible: "Search"
+    timeout: 10000
+- runFlow: subflows/thread-back.yaml
+- extendedWaitUntil:
+    visible: "Marketplace(, .*)?"
+    timeout: 10000
+- assertNotVisible: "Computer: .*"
+- takeScreenshot: ${maestro.platform}-extensions
+- runFlow:
+    file: subflows/extension.yaml
+    env:
+      CARD: "Browser"
+- extendedWaitUntil:
+    visible: ".*[0-9]+ connected.*"
+    timeout: 10000
+- takeScreenshot: ${maestro.platform}-extensions-browser
+- runFlow: subflows/thread-back.yaml
+- runFlow:
+    file: subflows/extension.yaml
+    env:
+      CARD: "Network"
+- extendedWaitUntil:
+    visible: "Who may do what here"
+    timeout: 10000
+- takeScreenshot: ${maestro.platform}-extensions-network
+- runFlow: subflows/thread-back.yaml
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: codync-dev://plugins
+      FROM: "Network(, .*)?"
+      EXPECT: "Credentials"
+- takeScreenshot: ${maestro.platform}-extensions-marketplace
+- runFlow: subflows/thread-back.yaml
+- extendedWaitUntil:
+    visible: "Workflows(, .*)?"
+    timeout: 10000
+- assertNotVisible: "Credentials"

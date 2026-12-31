@@ -15,21 +15,24 @@ before and after 2026-12-24 apart.
 
 ## Contents
 
-- [Where it stands on 2026-12-28](#where-it-stands-on-2026-12-28)
+- [Where it stands on 2026-12-31](#where-it-stands-on-2026-12-31)
 - [The flow under review](#the-flow-under-review)
 - [Not yet verified](#not-yet-verified)
 - [Checklist for 2026-12-27](#checklist-for-2026-12-27)
 
-## Where it stands on 2026-12-28
+## Where it stands on 2026-12-31
 
-No results are written down. Decisions taken inside the window answered part of the list; the rest is unanswered.
+Decisions taken inside the window answered part of the list. The numbers counted since are on one page,
+[the results of the merge process](../../guides/merging-many-prs/results.md), each with its own days. Nothing has been
+decided from them yet, and the rest of the list is unanswered.
 
 | Question | Answered |
 |---|---|
 | How often Claude reviews | Yes: once, at the opening, from its counts of 12-17 to 12-24 ([why](../../guides/pr-loops.md#claude-reviews-once-when-the-pull-request-opens)) |
 | Whether wrong behavior was lost among the nits | Yes: Claude has a P2 since 2026-12-22. Whether that P2 holds only wrong behavior was not counted since |
-| Rounds | In part: no cap since 2026-12-20. Their number and the time to merge were not counted |
-| False positives by reviewer, missed bugs, Greptile's nits, usage by account, local reviewer runs, `/simplify`, a verify stage or finders by angle | No |
+| Fix rounds and time to merge | Yes: no cap since 2026-12-20, and [both are counted](../../guides/merging-many-prs/results.md#how-long-one-takes). Why the slowest five took so long is not looked into |
+| False positives by reviewer | In part: [how many findings were answered with a fix](../../guides/merging-many-prs/results.md#what-each-stage-catches), by reviewer. Nobody judged those answers, and Claude's are not counted before and after 2026-12-24 apart |
+| Missed bugs, Greptile's nits, usage by account, local reviewer runs, `/simplify`, a verify stage or finders by angle | No |
 
 ## The flow under review
 

@@ -4539,5 +4539,8 @@
   "Taken over": "제어 중",
   "The browser isn't open.": "브라우저가 열려 있지 않아요.",
   "Only http and https addresses can be opened": "http와 https 주소만 열 수 있어요",
-  "Next field": "다음 입력란"
+  "Next field": "다음 입력란",
+  "{count} open": "{count}개 열림",
+  "{online} of {count} online": "{count}대 중 {online}대 온라인",
+  "No network yet": "아직 네트워크가 없습니다"
 }

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -33,7 +32,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.kyant.shapes.Capsule
 
@@ -64,7 +62,7 @@ val SEARCH_ROOM = BOX_HEIGHT + Space.s8
         Symbol("magnifyingglass", size = 20.dp, tint = Palette.secondary)
         PlainTextField(text, onChange, Modifier.weight(1f).focusRequester(field).onFocusChanged { typing = it.isFocused }
             .semantics { contentDescription = name }, "Search", singleLine = true,
-            keyboard = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Search),
+            keyboard = plainKeyboard(ImeAction.Search),
             actions = KeyboardActions(onSearch = { focus.clearFocus() }))
         AnimatedVisibility(open, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
             IconButton("Close search", "xmark", Modifier.size(34.dp), action = leave)

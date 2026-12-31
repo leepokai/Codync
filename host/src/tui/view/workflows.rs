@@ -361,11 +361,22 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
         let (mut y, mut on) = (r.y, r.y..r.y);
         for (i, step) in steps.iter().enumerate() {
             let (top, chosen) = (y, i == page.cursor);
+            if let Some(phase) = step["phase"].as_str().filter(|s| !s.is_empty())
+                && (i == 0 || steps[i - 1]["phase"] != phase)
+            {
+                put(buf, r.x, y, r.width, phase, t.secondary.patch(t.panel));
+                y += 1;
+            }
             let base = hilite(buf, r, y, chosen);
             let face = status_face(step["status"].as_str().unwrap_or(""));
             let end = rput(buf, r.x + 8, r.right(), y, &state(step), face.patch(base)).saturating_sub(2);
             put(buf, r.x, y, end.saturating_sub(r.x), &title(step), t.text.patch(base));
             y += 1;
+            if let Some(agents) = step["agents"].as_array().filter(|list| !list.is_empty()) {
+                let names = agents.iter().filter_map(serde_json::Value::as_str).collect::<Vec<_>>().join(" → ");
+                put(buf, r.x + 2, y, r.width.saturating_sub(2), &names, t.secondary.patch(t.panel));
+                y += 1;
+            }
             let output = step["output"].as_str();
             if chosen && page.output {
                 let whole = output.map(Cow::Borrowed).or_else(|| step["error"].as_str().map(tr)).unwrap_or_default();
@@ -681,6 +692,18 @@ mod tests {
         let shown = shown(&on(WorkflowPage::Detail(Box::new(WorkflowDetail { graph: Some(graph), ..pending }))));
         assert!(shown.contains("Trigger") && shown.contains("Schedule"), "{shown}");
         assert!(!shown.contains("Manual"), "{shown}");
+    }
+
+    #[tokio::test]
+    async fn a_phase_is_shown_once_above_the_steps_and_their_handoff() {
+        let run = json!({"number":1,"status":"done","steps":[
+            {"phase":"Verify","title":"Read","agents":["Claude","Codex"],"status":"done"},
+            {"phase":"Verify","title":"Check","status":"done"}
+        ]});
+        let app = on(WorkflowPage::Run(Box::new(WorkflowRun { run: Some(run), ..WorkflowRun::default() })));
+        let text = shown(&app);
+        assert_eq!(text.matches("Verify").count(), 1, "{text}");
+        assert!(text.contains("Claude → Codex"), "{text}");
     }
 
     #[tokio::test]

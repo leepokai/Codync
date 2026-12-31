@@ -29,7 +29,7 @@ tags:
 - assertVisible: "Take over"
 - assertNotVisible: "Hand back"
 - tapOn: "Close"
-- tapOn: "Back"
+- runFlow: subflows/thread-back.yaml
 - assertVisible: "Switch account.*"
 - assertVisible: ".*[0-9]+ connected.*"
 - tapOn: "Bots"

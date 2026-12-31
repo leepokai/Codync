@@ -1,0 +1,47 @@
+# A script keeps the completed phase on screen while the next one waits for approval.
+appId: com.pokai.Codync.ios.dev
+tags:
+  - workflows
+onFlowComplete:
+  - runScript:
+      file: workflows.js
+      env:
+        CLEANUP: "true"
+---
+- runScript:
+    file: workflows.js
+    env:
+      PHASES: "true"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: "Workflows(, .*)?"
+- extendedWaitUntil:
+    visible: ".*${output.workflow.title}.*"
+    timeout: 20000
+- tapOn: ".*${output.workflow.title}.*"
+- extendedWaitUntil:
+    visible: "Run 1.*"
+    timeout: 10000
+- tapOn: "Run 1.*"
+- extendedWaitUntil:
+    visible: "Build"
+    timeout: 10000
+- tapOn: "Approve"
+- extendedWaitUntil:
+    visible: "Review"
+    timeout: 15000
+- assertVisible: "Build"
+- assertVisible: "Approve"
+- takeScreenshot: workflow-phases

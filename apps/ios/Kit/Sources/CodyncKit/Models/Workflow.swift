@@ -297,6 +297,8 @@ public struct WorkflowRunPage: Decodable, Sendable {
 }
 
 public struct WorkflowStep: Decodable, Identifiable, Hashable, Sendable {
+    public var phase: String?
+    public var agents: [String]?
     public var id: String
     public var nodeId: String
     public var attempt: Int64

@@ -46,8 +46,8 @@ test('known chrome becomes Chinese and everything else stays', () => {
   assert.equal(translate('Pi (needs Node.js)', 'zh', false), 'Pi（需要 Node.js）')
   assert.equal(translate("Antigravity (can't run yet)", 'zh', false), 'Antigravity（还不能运行）')
   assert.equal(
-    translate('Pi is installed, but it needs Node.js to run in Codync. Add Node.js from Pi in Extensions.', 'zh', false),
-    'Pi 已安装，但需要 Node.js 才能在 Codync 中运行。请在“扩展”里的 Pi 添加 Node.js。',
+    translate('Pi is installed, but it needs Node.js to run in Codync. Add Node.js from Pi in Marketplace.', 'zh', false),
+    'Pi 已安装，但需要 Node.js 才能在 Codync 中运行。请在“市场”里的 Pi 添加 Node.js。',
   )
   assert.equal(translate('Copy template', 'zh', false), '复制模板')
   assert.equal(translate('Siri and Dictation are disabled', 'zh', false), 'Siri 和听写已关闭')
@@ -82,7 +82,7 @@ test('known chrome becomes Chinese and everything else stays', () => {
   assert.equal(translate('Tool', 'zh-Hant', 'en'), '工具')
   assert.equal(translate('Computer access is ready.', 'zh', false), '电脑访问已就绪。')
   assert.equal(translate('Storage', 'zh', false), '存储')
-  assert.equal(translate('Extensions sections', 'zh', false), '扩展分类')
+  assert.equal(translate('Marketplace sections', 'zh', false), '市场分类')
   assert.equal(
     translate('listing skills on GitHub: https://api.github.com/repos/anthropics/skills answered 403 Forbidden', 'zh', false),
     '无法列出 GitHub 上的技能：https://api.github.com/repos/anthropics/skills 返回了 403 Forbidden',

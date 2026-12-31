@@ -13,7 +13,7 @@ that already cover one part in depth are linked instead of repeated:
 
 | Part | Its page |
 |---|---|
-| What the apps show for installing, signing in, models, Fast mode and modes | [extensions and agent setup](marketplace.md) |
+| What the apps show for installing, signing in, models, Fast mode and modes | [Marketplace and agent setup](marketplace.md) |
 | More than one login per agent | [login profiles](login-profiles.md) |
 | Plan limits in the apps | [usage limits](usage-limits.md) |
 | An agent that keeps working through a host restart | [agent shim](../architecture/agent-shim.md) |
@@ -46,7 +46,7 @@ linking is left to the app) and `test-support` (what an app's own tests use: `ba
 
 ## Supported agents
 
-Two lists make up what a bot can run on (`backends::list`, which Extensions shows; an agent picker
+Two lists make up what a bot can run on (`backends::list`, which Marketplace shows; an agent picker
 lists those with a [login](login-profiles.md) to run on):
 
 1. **The catalog** (`backends/catalog.rs` `HARNESSES`): 30 agents Codync knows by name, each with its CLI names, its
@@ -435,7 +435,7 @@ Two agents lose servers an app asks for, and the crate gets them through.
   project: `project_config::find` lists the files and folder entries each agent reads from the folder it starts in
   (`CLAUDE.md`, `.claude/skills/*`, `AGENTS.md`, `.codex/config.toml`…), with where a second copy layers under the
   folder's own, which file stands in for another (`stands_in_for`: Claude Code reads `AGENTS.md` only where there is
-  no `CLAUDE.md`; `item_at` looks an item up by path) and which need Codex's trust. Each item has a `Category` (instructions, settings, mcp, skills, agents,
+  no `CLAUDE.md`; `item_at` looks an item up by path; `sets_up_model`: OpenCode's files there are why one started elsewhere lacks a model) and which need Codex's trust. Each item has a `Category` (instructions, settings, mcp, skills, agents,
   commands, rules; serialized lowercase) and `Found::name()` gives an entry's name within it (`review` for
   `.claude/skills/review`), for an app that groups them; `project_mcp::parse` reads Claude Code's `.mcp.json` (local and remote
   servers), `expand` fills in its `${VAR}` / `${VAR:-default}` as Claude Code does, and `disabled` gives the servers

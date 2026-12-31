@@ -35,9 +35,10 @@ tags:
     file: subflows/extension.yaml
     env:
       CARD: "Network"
-- extendedWaitUntil:
-    visible: "Who may do what here"
-    timeout: 10000
+# The page's last card: a computer with many agent sessions has it far down.
+- scrollUntilVisible:
+    element: "Who may do what here"
+    timeout: 120000
 - takeScreenshot: ${maestro.platform}-extensions-network
 - runFlow: subflows/thread-back.yaml
 - runFlow:

@@ -89,10 +89,10 @@ always passes, so only an Xcode Cloud archive counts.
 declaration to `Foundation.swiftmodule/*.swiftinterface` (`@backDeployed(before:)` at or below the running OS,
 body as in the thunk's fallback) and its symbol to `Foundation.tbd`. Anything built against that copy
 (`swiftc -sdk`, or `xcodebuild … SDKROOT=<copy>`) gets the same thunk and, run on that OS, the same crash. On a
-simulator of that version, a Codync Dev signed in with `npm run phone-account` then crashes as #350 did, at
-sign-in, at every launch and after a reinstall. Keep the copy under `<name>.platform/Developer/SDKs/` with
-`Developer/usr` linked to Xcode's, or macro plugins aren't found (a simulator SDK looks in the sibling
-`iPhoneOS.platform`).
+[simulator of that version](dev-app/idle-simulators.md#how-many-are-open-at-once), a Codync Dev signed in with
+`npm run phone-account` then crashes as #350 did, at sign-in, at every launch and after a reinstall. Keep the copy
+under `<name>.platform/Developer/SDKs/` with `Developer/usr` linked to Xcode's, or macro plugins aren't found (a
+simulator SDK looks in the sibling `iPhoneOS.platform`).
 
 ## A crash where an old value is let go of
 

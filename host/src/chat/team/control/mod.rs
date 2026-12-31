@@ -87,6 +87,11 @@ fn usable(hub: &Hub, p: &Principal, id: &str) -> Option<BotConfig> {
     p.uses(&cfg).then_some(cfg)
 }
 
+/// [`usable`], or a refusal that says there is none.
+fn named(hub: &Hub, p: &Principal, id: &str) -> Result<BotConfig> {
+    usable(hub, p, id).ok_or_else(|| Refusal::err(Code::NotFound, "no such bot you may use"))
+}
+
 pub fn tools() -> Vec<Value> {
     schema::tools()
 }

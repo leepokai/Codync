@@ -21,10 +21,10 @@ import { hasConnectorPage, rowAction } from './installed-connector'
 import { SkillSheet, type SkillRef } from './SkillSheet'
 import { useModel } from '../../lib/observable'
 import { ConnectorCatalog } from './connector-catalog'
-import { errorText, market, needsSignIn, type ExtensionFocus, type InstalledConnector, type ExtensionSection, type MarketConnector, type MarketSkill } from './market-models'
+import { errorText, market, needsSignIn, type MarketplaceFocus, type InstalledConnector, type MarketplaceSection, type MarketConnector, type MarketSkill } from './market-models'
 import { LoginProfilesPanel } from './LoginProfilesPanel'
 import { AgentsPanel, ConnectorsPanel, MarketPanel, SkillsPanel } from './MarketplacePanel'
-import { AppLogo, ExtensionTabs, FormSheet, ItemGrid, ItemRow, MarketSection, ScreenHeader, ServiceLogo, SkillGlyph, SlideStack } from './pieces'
+import { AppLogo, MarketplaceTabs, FormSheet, ItemGrid, ItemRow, MarketSection, ScreenHeader, ServiceLogo, SkillGlyph, SlideStack } from './pieces'
 import { usePlugins } from './plugins'
 import { useTr } from '../../lib/use-language'
 import { pageIcon } from '../NavRail'
@@ -37,7 +37,7 @@ import { fill } from '@shared/fill'
  * turns connectors and skills on in its settings. Each computer has its own: the heading names it, and with
  * several online (`computer`) picks another's.
  */
-export function MarketplaceView({ computer, focus = null }: { computer: ComputerChoice | null; focus?: ExtensionFocus | null }) {
+export function MarketplaceView({ computer, focus = null }: { computer: ComputerChoice | null; focus?: MarketplaceFocus | null }) {
   const store = useStore()
   const app = useApp()
   const tr = useTr()
@@ -60,7 +60,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
   /** The agent sheet open; `install`: on its install's progress (from a notice). */
   const [agent, setAgent] = useState<{ backend: Backend; install: boolean } | null>(null)
   const [addingNode, setAddingNode] = useState(false)
-  const [section, setSection] = useState<ExtensionSection>(focus?.section ?? 'agents')
+  const [section, setSection] = useState<MarketplaceSection>(focus?.section ?? 'agents')
   // Sent here from elsewhere (a bot's Add login profile…): that tab, over whatever sheet was open.
   useEffect(() => {
     if (!focus) return
@@ -115,7 +115,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
     <div className="market-heading">
       {/* Everything here lives on one computer: which, in a capsule beside the title, its menu the others. */}
       <HStack gap={10}>
-        <Icon name={pageIcon('extensions')} size={26} weight="medium" />
+        <Icon name={pageIcon('marketplace')} size={26} weight="medium" />
         <Text size="title" weight="semibold" tone="text">{tr(`Extensions`)}</Text>
         {computer ? (
           <ChoicePicker
@@ -186,7 +186,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
       <ScrollPage className="market-frame">
         {header}
         {searchField}
-        <ExtensionTabs selection={section} onChange={setSection} />
+        <MarketplaceTabs selection={section} onChange={setSection} />
         <MarketPanel section={section} hostName={store.hostName} error={error ?? connectors.error}>
           {section === 'agents' ? (
             <AgentsPanel

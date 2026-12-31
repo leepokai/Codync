@@ -22,7 +22,8 @@ The four clients opt in to the latest 50 observations with `workflows({includeNa
 `workflowNativeRuns` pages 50 summaries using the previous page’s last sequence as `before`.
 `workflowNativeRun` takes a run id. These records have no run, retry, permission or stop operation.
 Only reported properties are shown. The adapter discards prompt and output previews. Each update retains
-up to 256 phase and agent changes, with up to 2,048 entries per run. A missing end after restart is marked lost.
+up to 256 phase and agent changes, with up to 2,048 entries per run. After a restart, runs in a kept agent’s background list stay open by bot and task id.
+Unclaimed or failed handoffs and missing processes are marked lost. Stopping a waiting thread closes its runs as stopped.
 Deleting the bot removes its observations.
 
 ## Nested workflows
@@ -45,6 +46,7 @@ underscores and internal dots. A link cannot supply the directory or the script.
 `approveProjectWorkflow` to pin that file in the computer list. Discovery never runs or approves a script.
 An approved reference has its own id, history, starter and local triggers. Removing it leaves the checkout alone.
 External edits block all new runs until the usual file review approves the new bytes.
+Existing content-only approvals acquire a branch on the first matching read. Earlier starter settings acquire it after their first successful preflight. A later branch change requires review even with identical bytes.
 The host reports only the outcome of project reviews in `workflow_project_reviewed`.
 
 ## Agent definitions and tool restrictions
@@ -64,6 +66,7 @@ Reject unsupported frontmatter, nonliteral options, tool patterns and `bashComma
 A linked project must belong to the starter. A named bot keeps its own workspace, so the two options cannot be combined.
 The host reserves the agent slot before Git starts. It rechecks the starter before dispatch and uses the source project for folder trust.
 The thread worktree code creates `worktrees/<run-id>/<step-id>` in the computer data folder.
+Retrying a failed isolated step creates a new checkout for the new attempt. Any changes kept in the earlier checkout stay there.
 An interrupted checkout is reclaimed only when its location, Git registration and branch match that step. The orphan sweep skips reserved and active steps.
 After the worker exits, remove clean checkouts and their branches. Keep unmerged commits or changes in place.
 `workflowRun` lists the checkout path, branch and step in `run.worktrees`. The run view prefixes the step output with the kept branch and path without changing the script result. A result returning to chat waits for that decision.

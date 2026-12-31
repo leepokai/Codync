@@ -1,4 +1,8 @@
 {
+  "Determined at runtime": "运行时决定",
+  "Return": "返回",
+  "Phase": "阶段",
+  "On error": "出错时",
   "Claude Code skips account connectors. Built-in tools may remain.": "Claude Code 会跳过账号连接器，内置工具仍可能可用。",
   "Codex disables entire plugins, including their other features.": "Codex 会停用整个插件，包括其他功能。",
   "Copilot plugins can still load MCP servers.": "Copilot 插件仍可加载 MCP 服务器。",
@@ -975,6 +979,7 @@
   "Install the Antigravity CLI (curl -fsSL https://antigravity.google/cli/install.sh | bash), then sign in from Codync with Log in with Google.": "安装 Antigravity CLI（curl -fsSL https://antigravity.google/cli/install.sh | bash），然后在 Codync 里用“Log in with Google”登录。",
   "This login was signed in through the Antigravity registry build, which `agy` can't read. Sign it in again.": "这个登录是通过注册表版本的 Antigravity 完成的，`agy` 无法读取。请重新登录。",
   "The provider {provider} refused the request. Its key in OpenCode is missing or wrong, or doesn't allow the model {model}.": "供应商 {provider} 拒绝了请求。它在 OpenCode 里的密钥缺失、不正确，或无权使用模型 {model}。",
+  "The request to the provider {provider} failed. Its settings in OpenCode read {variables}, which agents Codync starts don't have, even when your terminal does. Under “Login profiles” in Extensions, choose “Add API key” for OpenCode and import it from your login shell, then pick that login profile for this bot.": "发给供应商 {provider} 的请求失败了。这个供应商在 OpenCode 里的设置会读取 {variables}，但 Codync 启动的智能体拿不到，即使你的终端里有。请到“扩展”的“登录配置”，在 OpenCode 选择“添加 API 密钥”，从登录 shell 导入它，再为这个 Bot 选择那个登录配置。",
   "Claude Code refused {request}: {error}": "Claude Code 拒绝了 {request}：{error}",
   "The Claude Code session has ended.": "Claude Code 会话已结束。",
   "The Claude Code session has ended: {reason}": "Claude Code 会话已结束：{reason}",
@@ -1017,6 +1022,7 @@
   "Couldn't select model {model}: {error}": "无法选用模型 {model}：{error}",
   "Couldn't select model {model} with {option}={value}: {error}": "无法以 {option}={value} 选用模型 {model}：{error}",
   "{agent} no longer offers {model}, the model set here, so this works on {agent}'s default model now. Pick another under Model.": "{agent} 已不再提供这里设置的模型 {model}，所以现在改用 {agent} 的默认模型。请在“模型”里另选一个。",
+  "{agent} doesn't have {model} in this chat: the project {project} sets it up in its own agent settings, which the chat doesn't use. Turn on “Use the project's agent settings in the chat” in this bot's settings, then set the model again. Until then this works on the agent's default model.": "这个对话里的 {agent} 没有 {model}：项目 {project} 在自己的智能体设置里配置了它，而这个对话没有使用那些设置。请在这个 Bot 的设置里打开“在聊天中使用项目的代理设置”，再重新设置模型。在那之前会使用智能体的默认模型。",
   "{agent} can't run Turbo here, the mode this bot works in; it runs this bot as {mode} instead.": "这个 Bot 使用 Turbo 模式，但 {agent} 在这里无法使用它，所以改用 {mode} 模式运行。",
   "{agent} doesn't have {wanted}, the mode this bot works in; it runs this bot as {mode} instead.": "{agent} 没有这个 Bot 使用的 {wanted} 模式，所以改用 {mode} 模式运行。",
   "{agent} doesn't have {wanted}, the mode this bot works in, so this turn didn't start. Pick another under Permissions (Auto carries over to every agent that has one).": "{agent} 没有这个 Bot 使用的 {wanted} 模式，所以这一轮没有开始。请在“权限”里另选一个（“自动”会沿用到每个有这个模式的智能体）。",
@@ -2553,7 +2559,6 @@
   "Codync reads ~/.ssh/config on {name} to list its hosts. Nothing is sent anywhere, and nothing connects until you add one.": "Codync 会读取{name}上的 ~/.ssh/config，列出其中的主机。不会发送到任何地方，你添加之前也不会连接。",
   "In your SSH config": "在你的 SSH 配置文件中",
   "Allow": "允许",
-  "Extensions moved to each computer": "扩展移到各台电脑了",
   "Each computer has its own. Open them with the button on the computer's heading.": "每台电脑都有自己的一份，用电脑标题栏上的按钮打开。",
   "Nothing was said on this call.": "这通电话没有说话。",
   "Open the call": "打开这通电话",
@@ -3747,6 +3752,7 @@
   "From the ACP registry. Codync downloads it the first time it runs.": "来自 ACP registry。首次运行时由 Codync 下载。",
   "Codync runs the CLI's own ACP mode.": "Codync 运行 CLI 自己的 ACP 模式。",
   "Codync runs the ACP build, which uses this CLI.": "Codync 运行 ACP 版本，由它调用这个 CLI。",
+  "Codync runs the ACP build in place of this CLI until you update the CLI. Plugins made for this CLI may not work there.": "在你更新这个 CLI 之前，Codync 会改用 ACP 版本运行。为这个 CLI 制作的插件在那里可能无法使用。",
   "Brought in by default": "默认带入的项目",
   "Build this workflow by talking": "通过对话搭建这个工作流",
   "What should this workflow do?": "这个工作流要做什么？",
@@ -4532,5 +4538,8 @@
   "Taken over": "已接管",
   "The browser isn't open.": "浏览器没有打开。",
   "Only http and https addresses can be opened": "只能打开 http 和 https 网址",
-  "Next field": "下一个输入框"
+  "Next field": "下一个输入框",
+  "{count} open": "{count} 个已打开",
+  "{online} of {count} online": "{online} / {count} 台在线",
+  "No network yet": "还没有网络"
 }

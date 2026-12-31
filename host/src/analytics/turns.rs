@@ -394,6 +394,8 @@ pub enum Resend {
 /// How a turn the network went down under stands (`network_wait`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetworkWait<'a> {
+    /// The offline turn couldn't be saved for retry.
+    SaveFailed,
     /// It failed offline on `agent`, which would otherwise have moved on for `reason`.
     Waiting {
         agent: &'a str,
@@ -411,6 +413,7 @@ pub fn network_wait(hub: &Hub, state: NetworkWait) {
     let p = match state {
         NetworkWait::Waiting { agent, reason } => json!({"outcome": "waiting", "agent": agent, "reason": reason}),
         NetworkWait::Resent { rests_ended } => json!({"outcome": "resent", "restsEnded": rests_ended}),
+        NetworkWait::SaveFailed => json!({"outcome":"save_failed"}),
         NetworkWait::Cancelled => json!({"outcome": "cancelled"}),
     };
     capture(hub, Event::NetworkWait, obj(p));
@@ -505,6 +508,9 @@ pub enum Retired {
     /// A sandboxed plan thread's turn ended where its settings can only be put back afterwards (Landlock): the next turn
     /// starts a new process, whose sandbox takes them as they are then.
     SandboxTurnEnded,
+    /// The user changed the keys it was started with: its next turn starts a new process with them, where before 2.67.1
+    /// it went on with the old ones until it stopped. Sent as they change.
+    KeysChanged,
 }
 
 /// What set how long an unused agent waits before it stops (`agent_retired`'s `timer`).
@@ -646,7 +652,7 @@ pub fn saved_login_settled(hub: &Hub, agent: &str, outcome: codync_agent::backen
 }
 
 /// `agent_server_started`: which server an agent with a choice of two started on (`none`: nothing started), and why
-/// not its own CLI ([`LaunchTrail`](codync_agent::backends::LaunchTrail)); nothing for every other agent.
+/// not its own CLI ([`LaunchTrail`](codync_agent::backends::LaunchTrail)); nothing for every other agent or launch.
 pub fn agent_server_started(hub: &Hub, agent: &str, report: Option<codync_agent::backends::LaunchReport>) {
     let Some(report) = report else { return };
     let server = report.server.map_or("none", codync_agent::backends::Server::as_str);
@@ -1270,7 +1276,7 @@ mod tests {
         use crate::LockExt as _;
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        let own = bot("b1", "Ada", "/tmp");
+        let own = bot("b1", "Ada", "/nowhere");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..own.clone() };
         // Its box holds no task at work any more: a run the user stopped has ended by the time its turn does.
         let turn = TurnEnd {
@@ -1345,7 +1351,7 @@ mod tests {
         use crate::chat::calls::context::tests::{bot, hub};
 
         let hub = hub();
-        let cfg = bot("b-turbo", "Turbo", "/tmp");
+        let cfg = bot("b-turbo", "Turbo", "/nowhere");
         let base = TurnEnd {
             outcome: TurnOutcome::Done,
             stop_reason: "end_turn",
@@ -1400,7 +1406,7 @@ mod tests {
         use crate::chat::calls::context::tests::{bot, hub};
 
         let hub = hub();
-        let cfg = BotConfig { backend: "antigravity".into(), ..bot("b-agy", "Agy", "/tmp") };
+        let cfg = BotConfig { backend: "antigravity".into(), ..bot("b-agy", "Agy", "/nowhere") };
         let base = TurnEnd {
             outcome: TurnOutcome::Done,
             stop_reason: "end_turn",

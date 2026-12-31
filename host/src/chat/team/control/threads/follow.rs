@@ -64,7 +64,7 @@ pub async fn wait(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value
     // Subscribed before the first look, so no change between the look and the wait is missed.
     let mut events = hub.events.subscribe();
     loop {
-        let Now { target, activity, needs, cursor, .. } = state(hub, &cfg.id, &task).ok_or_else(not_found)?;
+        let Now { target, activity, needs, cursor, .. } = state(hub, &cfg.id, &task).ok_or_else(|| not_found(hub))?;
         let settled = !matches!(target.status, work::Status::Waiting | work::Status::Working);
         let changed = since.as_deref().is_some_and(|c| c != cursor);
         let timed_out = tokio::time::Instant::now() >= deadline;

@@ -62,6 +62,7 @@ impl App {
                 };
                 sheet.page = WorkflowPage::Detail(Box::new(WorkflowDetail {
                     id: opened,
+                    preview: body.get("preview").and_then(|g| serde_json::from_value(g.clone()).ok()),
                     body: Some(body),
                     graph: Some(graph),
                     runs,
@@ -88,6 +89,7 @@ impl App {
             if let WorkflowPage::Detail(d) = &mut sheet.page
                 && d.id == id
             {
+                d.preview = body.get("preview").and_then(|g| serde_json::from_value(g.clone()).ok());
                 d.body = Some(body);
                 d.graph = Some(graph);
             } else if let Some(edit) = sheet.edit_mut()
@@ -220,11 +222,18 @@ impl App {
                 }
             }
         }
-        self.sheet("workflows", json!({}), Reply::Workflow(WorkflowReply::List));
+        self.request_workflow_list();
     }
 }
 
 impl WorkflowRun {
+    pub(in crate::tui) fn can_retry_selected(&self) -> bool {
+        let Some(run) = &self.run else { return false };
+        let step = &run["steps"][self.cursor];
+        !self.workflow.starts_with("claude:")
+            && step["canRetry"].as_bool().unwrap_or_else(|| step["status"] == "failed")
+    }
+
     pub(super) fn refresh_folds(&mut self) {
         let Some(mut run) = self.full.clone() else { return };
         if let Some(steps) = run["steps"].as_array_mut() {
@@ -278,7 +287,7 @@ pub(super) fn detail_snapshot(sheet: &WorkflowSheet) -> Option<DetailSnap> {
     Some(DetailSnap {
         id: d.id.clone(),
         title: d.body.as_ref().map(|b| text(b, "title")).unwrap_or_default(),
-        steps: d.graph.as_ref().map_or(0, |g| step_rows(g).len()),
+        steps: d.preview.as_ref().or(d.graph.as_ref()).map_or(0, |g| step_rows(g).len()),
         running: d.body.as_ref().is_some_and(|b| open_status(b["running"].as_str())),
         enabled: d.body.as_ref().is_none_or(|b| b["enabled"].as_bool().unwrap_or(true)),
         run: d.runs.first().and_then(|r| r["id"].as_str().map(str::to_owned)),
@@ -309,7 +318,7 @@ pub(super) fn run_snapshot(sheet: &WorkflowSheet) -> Option<RunSnap> {
         run_id: page.run.as_ref().and_then(id),
         step_id: current.and_then(id),
         approval: approval.and_then(id),
-        can_retry: current.is_some_and(|s| s["canRetry"] == true),
+        can_retry: page.can_retry_selected(),
         question: approval.and_then(|s| s["title"].as_str()).unwrap_or("Approve this step?").to_owned(),
     })
 }
@@ -411,8 +420,58 @@ pub(super) fn delete_confirm(id: &str, title: &str) -> Confirm {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::app::test_app;
+    use crate::tui::app::{next_request, recording_host, test_app};
+    use crate::tui::net::Client;
     use crossterm::event::KeyCode;
+
+    #[tokio::test]
+    async fn workflow_retry_targets_only_the_selected_step_the_host_allows() {
+        let (base, mut requests) = recording_host().await;
+        let mut app = test_app();
+        app.client = Client::new(&base, Some("token"));
+        let run = json!({"id":"run","steps":[
+            {"id":"old","status":"failed","canRetry":false}, {"id":"latest","status":"failed","canRetry":true}
+        ]});
+        let page = WorkflowPage::Run(Box::new(WorkflowRun { run: Some(run), ..WorkflowRun::default() }));
+        let sheet = WorkflowSheet { page, ..WorkflowSheet::default() };
+        assert!(!run_snapshot(&sheet).unwrap().can_retry);
+        app.overlays.push(Overlay::Workflows(Box::new(sheet)));
+        app.on_key(KeyCode::Char('r').into());
+        app.on_key(KeyCode::Down.into());
+        app.on_key(KeyCode::Char('r').into());
+        let request = next_request(&mut requests).await;
+        assert!(request.starts_with("POST /api/retryWorkflowStep ") && request.contains(r#""stepId":"latest""#));
+    }
+
+    #[tokio::test]
+    async fn last_run_opens_even_when_history_arrives_before_the_workflow() {
+        let mut app = test_app();
+        app.host_version = "1".into();
+        app.workflows = true;
+        app.open_workflows();
+        app.workflow_list_loaded(&json!({"workflows":[{"id":"w"}]}));
+        app.on_key(KeyCode::Enter.into());
+        app.workflow_runs_loaded("w", &json!({"runs":[{"id":"r"}]}));
+        app.workflow_opened("w", false, &json!({"workflow":{"id":"w","graph":crate::workflows::default_graph()}}));
+        app.on_key(KeyCode::Enter.into());
+        let Some(Overlay::Workflows(sheet)) = app.overlays.last() else { panic!("the workflows are open") };
+        assert!(matches!(&sheet.page, WorkflowPage::Run(page) if page.workflow == "w"));
+    }
+
+    #[tokio::test]
+    async fn deleting_a_workflow_keeps_claude_runs_in_the_list() {
+        let (base, mut requests) = recording_host().await;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(Client::new(&base, Some("token")), tx, String::new());
+        app.host_version = "1".into();
+        app.workflows = true;
+        app.open_workflows();
+        let opened = next_request(&mut requests).await;
+        assert!(opened.contains(r#""includeNative":true"#));
+        app.on_workflow_event(&json!({"change":"deleted","workflowId":"w"}));
+        let reloaded = next_request(&mut requests).await;
+        assert!(reloaded.starts_with("POST /api/workflows ") && reloaded.contains(r#""includeNative":true"#));
+    }
 
     #[tokio::test]
     async fn rejecting_a_step_names_the_one_that_waits_not_the_picked_one() {

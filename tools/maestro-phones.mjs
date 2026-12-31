@@ -5,7 +5,9 @@ import { execFile } from 'node:child_process'
 import { connect } from 'node:net'
 import { promisify } from 'node:util'
 import { adbPath } from './android-emulator.mjs'
-import { phones as kinds, runningSerial } from './sandbox-phones.mjs'
+import { phones as kinds, serialToOpen } from './sandbox-phones.mjs'
+import { UDID } from './simulator-places.mjs'
+import { boot } from './test-phone.mjs'
 import { until } from './until.mjs'
 
 /** The iPhone app the flows drive (`appId` in their headers). */
@@ -22,17 +24,25 @@ export const DRIVER_PORT = 28_100
 const run = promisify(execFile)
 const simctl = (...args) => run('xcrun', ['simctl', ...args], { encoding: 'utf8' })
 
-/** The sandbox's running phones of these kinds. */
+/** The sandbox's phones of these kinds: an Android runs, an iPhone may be shut down until `openPhones`. */
 export function sandboxPhones(sandbox, names) {
   return names.map((kind) => {
     const phone = kinds[kind]
     if (!phone) throw new Error(`No phone ${kind}: --phones takes ${Object.keys(kinds).join(',')}.`)
-    return { kind, id: runningSerial(phone, sandbox), device: phone.prefix + sandbox }
+    return { kind, id: serialToOpen(phone, sandbox), device: phone.prefix + sandbox }
   })
 }
 
-/** The phone of this udid or adb serial. */
-export const phoneOf = (id) => ({ kind: /^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/i.test(id) ? 'ios' : 'android', id })
+/** The phone of this udid or adb serial; an iPhone with its name when it is a worktree's own. */
+export function phoneOf(id) {
+  if (!UDID.test(id)) return { kind: 'android', id }
+  return { kind: 'ios', id, device: kinds.ios.problem() ? undefined : kinds.ios.deviceOf(id) }
+}
+
+/** Opens the iPhones that were shut down since nobody used them. Only once the run has its turn: an open one holds gigabytes while its run waits. */
+export async function openPhones(phones) {
+  for (const { kind, device } of phones) if (device && kinds[kind].reopens?.(device)) await boot(kinds[kind], device)
+}
 
 /** Throws once the sandbox's phone isn't this one any more: it was stopped, or its serial went to another emulator. */
 export function mustStillRun({ kind, id, device }) {
@@ -40,13 +50,15 @@ export function mustStillRun({ kind, id, device }) {
 }
 
 /**
- * Closes the emulators a Mac's flow run was allowed (android-here.mjs): each holds gigabytes until someone does. They keep
- * their app and data. A phone someone plugged in, and the iPhone's simulator, stay as they are.
+ * Closes the emulators this flow run was allowed (android-here.mjs): each holds gigabytes until someone does. They keep
+ * their app and data. The iPhone's simulator is shut down once nobody has used it for a while, counted from now. A phone
+ * someone plugged in stays as it is; so does CI's, which the job closes.
  */
-export async function closeAfterWalk(phones, os = process.platform) {
-  if (os !== 'darwin') return
-  for (const { device } of phones.filter((phone) => phone.kind === 'android' && phone.device)) {
-    if (await kinds.android.stop(device)) console.log(`\n== Closed the Android emulator ${device}: on a Mac it runs for one walk`)
+export async function closeAfterWalk(phones) {
+  if (process.env.CI) return
+  for (const { kind, id, device } of phones.filter((phone) => phone.device)) {
+    if (kind === 'ios') kinds.ios.used(id, device, true)
+    else if (await kinds.android.stop(device)) console.log(`\n== Closed the Android emulator ${device}: it runs for one walk`)
   }
 }
 

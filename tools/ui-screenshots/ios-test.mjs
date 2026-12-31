@@ -118,7 +118,7 @@ async function drawing({ what = 'take', suite = true, batch = false, env = {} } 
   const file = join(home, '.cache/codync-maestro/queue.db')
   const other = batch && await takeTurn({ sandbox: 'other', phones: ['PHONE'], label: 'other (ios)' }, { file })
   // Node 22 says on every start that the queue's SQLite is experimental.
-  const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', script], { env: { PATH: `${home}/bin:/bin`, HOME: home, TMPDIR: join(home, 'tmp'), CODYNC_MAX_PHONES: '1', ...env } })
+  const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', script], { env: { PATH: `${home}/bin:/bin`, HOME: home, TMPDIR: join(home, 'tmp'), CODYNC_MAX_PHONES: '1', CODYNC_SIMULATOR_IDLE_MINUTES: '0', ...env } })
   let said = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { said += data })
   return {

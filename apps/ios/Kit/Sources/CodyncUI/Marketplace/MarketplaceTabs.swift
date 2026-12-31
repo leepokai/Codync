@@ -2,9 +2,9 @@ import CodyncKit
 import SwiftUI
 
 extension MarketplaceView {
-    var extensionRail: some View {
+    var sectionRail: some View {
         VStack(alignment: .leading, spacing: Space.s4) {
-            ForEach(ExtensionSection.allCases) { item in
+            ForEach(MarketplaceSection.allCases) { item in
                 let on = section == item
                 Button {
                     withAnimation(Motion.morph) { section = item }

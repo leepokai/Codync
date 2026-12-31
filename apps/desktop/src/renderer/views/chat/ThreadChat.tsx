@@ -187,7 +187,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   // Who started it: an outside app, or the group or conversation a bot was answering in.
   const origin = [startedByLine(task, tr), groupLine(task, tr, !!(task.group && store.bots.get(task.group.id)?.conversation))].filter((line) => line !== null)
   // What the thread is (its state, since when, who started it) leads; what a click reaches (its pull request, the plan
-  // usage ring, the plan) ends the row, as at the phones' top right.
+  // usage ring, the plan) ends the row.
   const lead = <>
     <WorkDot mark={WORK_MARK[task.status]} />
     <Text size="body" tone="secondary">{tr(workStatusWord(task.status))}</Text>

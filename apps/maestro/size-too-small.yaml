@@ -30,9 +30,10 @@ onFlowComplete:
           appId: com.pokai.Codync.android.dev
           arguments:
             appLanguage: "zh-Hans"
-- extendedWaitUntil:
-    visible: ${output.bot.name}
-    timeout: 60000
+- runFlow:
+    file: subflows/show-bots.yaml
+    env:
+      ROW: "${output.bot.name}"
 - tapOn: ${output.bot.name}
 - extendedWaitUntil:
     visible: ".*压缩后，这个对话仍有约 154K 个 token，太接近“压缩对话”里设置的 200K。从下一条消息起，改为到 290K 时才压缩。.*"

@@ -195,7 +195,7 @@ pub fn save_script(
     }
     let now = now_ms();
     if let Some(script) = script {
-        let applied = super::script::prepare(script, &graph, &stored, &|bot| bot_state(store, bot))?;
+        let applied = prepare_existing(store, id, script, &graph, &stored)?;
         graph::validate(&applied.graph, &|bot| bot_state(store, bot))?;
         return change(store, |tx| write_script(tx, id, base, &applied, now));
     }
@@ -217,15 +217,26 @@ pub fn save_script(
 }
 
 /// Only the user's local API may accept an external edit. A tool save never gets here.
-pub(super) fn review_file(store: &Store, id: &str, approval: Option<(&str, i64)>) -> Result<Value> {
-    let (digest, canvas, script) = store.with_immediate(|tx| definitions::candidate(tx, id))?;
-    let bots = |bot: &str| bot_state(store, bot);
-    let mut applied = super::script::prepare(&script, &canvas, "", &bots)?;
+// Project references always run the approved bytes, even for a drawable script.
+fn prepare_existing(
+    store: &Store,
+    id: &str,
+    script: &str,
+    canvas: &Graph,
+    previous: &str,
+) -> Result<super::script::Applied> {
+    let mut applied = super::script::prepare(script, canvas, previous, &|bot| bot_state(store, bot))?;
     if store.with_immediate(|tx| Ok(definitions::project::find(tx, id)?.is_some()))? {
         applied.source = "script";
-        applied.graph = canvas;
+        applied.graph = super::script::triggers_only(canvas);
     }
-    graph::validate(&applied.graph, &bots)?;
+    Ok(applied)
+}
+
+pub(super) fn review_file(store: &Store, id: &str, approval: Option<(&str, i64)>) -> Result<Value> {
+    let (digest, canvas, script) = store.with_immediate(|tx| definitions::candidate(tx, id))?;
+    let applied = prepare_existing(store, id, &script, &canvas, "")?;
+    graph::validate(&applied.graph, &|bot| bot_state(store, bot))?;
     let Some((expected, base)) = approval else {
         let summary = store.with_immediate(|tx| metadata(tx, id))?.context("Workflow not found")?;
         return Ok(json!({"digest":digest,"revision":summary["revision"],"script":script,"graph":applied.graph}));
@@ -437,6 +448,22 @@ pub fn list_owned(store: &Store, bot: &str) -> Result<Vec<Value>> {
     summaries(store, &ids)
 }
 
+/// Other local workflows are discoverable for execution without disclosing their definitions or activity.
+pub(super) fn run_only(store: &Store, bot: &str) -> Result<Vec<Value>> {
+    store.with_immediate(|tx| {
+        let mut query = tx.prepare(
+            "SELECT id,title,revision,enabled,source FROM workflows
+             WHERE owner_bot_id IS NOT ?1 ORDER BY updated_at DESC, id",
+        )?;
+        let rows = query.query_map([bot], |row| {
+            Ok(json!({"id":row.get::<_,String>(0)?, "title":row.get::<_,String>(1)?,
+                "revision":row.get::<_,i64>(2)?, "enabled":row.get::<_,bool>(3)?,
+                "source":row.get::<_,String>(4)?, "runOnly":true}))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    })
+}
+
 pub fn list(store: &Store) -> Result<Vec<Value>> {
     let ids: Vec<String> = store.with_immediate(|tx| {
         let mut st = tx.prepare("SELECT id FROM workflows ORDER BY updated_at DESC, id")?;
@@ -477,9 +504,9 @@ pub fn version_graph(store: &Store, id: &str, version: &str) -> Result<Graph> {
     Ok(version_snapshot(store, id, version)?.graph)
 }
 
-/// Puts a saved graph and its script back. The caller records the current copy first.
+/// Puts a saved graph and its script back. Record the current copy in the same transaction.
 pub fn restore_saved(store: &Store, id: &str, base: i64, graph: &Graph, script: &str, source: &str) -> Result<Saved> {
-    let Some((summary, _)) = load(store, id)? else { bail!("This workflow was deleted") };
+    let Some((summary, current)) = load(store, id)? else { bail!("This workflow was deleted") };
     let title = summary["title"].as_str().unwrap_or("Workflow");
     let converted = if script.is_empty() { String::new() } else { super::script::upgrade::convert(script)? };
     let script = converted.as_str();
@@ -492,11 +519,18 @@ pub fn restore_saved(store: &Store, id: &str, base: i64, graph: &Graph, script: 
             left: None,
         }
     } else {
-        super::script::prepare(script, graph, "", &|bot| bot_state(store, bot))?
+        prepare_existing(store, id, script, graph, "")?
     };
     graph::validate(&applied.graph, &|bot| bot_state(store, bot))?;
     let now = now_ms();
-    change(store, |tx| write_script(tx, id, base, &applied, now))
+    change(store, |tx| {
+        let revision: i64 = tx.query_row("SELECT revision FROM workflows WHERE id=?1", [id], |row| row.get(0))?;
+        if revision != base || summary["revision"] != base {
+            return Ok(Saved::Conflict);
+        }
+        maybe_version(tx, id, base, VersionKind::Restore, &current, now)?;
+        write_script(tx, id, base, &applied, now)
+    })
 }
 
 /// A graph version is copied back as saved. Older rows have no source, so a script that still

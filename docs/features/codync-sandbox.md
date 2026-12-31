@@ -65,8 +65,8 @@ that don't exist yet (directly or by moving a folder in), a hooks folder or left
 revealed ones can, a hidden folder made outside after the start stays unreadable (inside a revealed folder too), a locked file inside a hidden folder stays unreadable, and a revealed folder deep in a hidden one still resolves; secret-looking environment variables
 don't arrive; truncation (Linux 6.2+); a Unix socket outside the roots (macOS); a hidden socket (macOS, bubblewrap);
 existing locked files refused outright (bubblewrap); x32 sockets with the network off (bubblewrap, x86-64); a VM socket with the network on (Linux); a tree
-killed with the thread that spawned it (bubblewrap's `--die-with-parent`, see below); network on and off; setup time. CI's Linux host job runs them
-under Landlock with the rest of the host's tests, then again under bubblewrap (installed, AppArmor's restriction
+killed with the thread that spawned it (bubblewrap's `--die-with-parent`, see below); network on and off; setup time. On Linux, CI runs them
+under Landlock with the rest of the host's tests, and at [the final gate](../guides/test-stack/host-tests.md#what-runs-and-when) again under bubblewrap, in a job of its own (installed, AppArmor's restriction
 lifted, `CODYNC_TEST_BUBBLEWRAP=1` so they fail instead of skipping).
 
 Measured setup (`setup_takes_milliseconds`, 20 runs, median):
@@ -396,9 +396,10 @@ choices ([decided 9, 13, 14 and 15](../plans/codync-sandbox.md#decided)), saved 
   is off. Settings that can't be read count as not known, and the bot stays in Codync's.
 - **Folders** (`Profile::Bot`): the bot's own folder, its projects, a thread's worktree and up to 32 the user adds. A
   folder is saved as its real path. Refused, when added and again at each start: a relative path or one with `..`, a
-  drive's root, the home folder, system folders, Codync's data folder, credentials, agents' own folders, or any folder
-  that holds one of these. The [locked files](#host-integration) stay read only inside them. A project that fails
-  the check stays in the list, read only, with the reason.
+  drive's root, the home folder, system folders, Codync's data folder and any other Codync's in the home folder (the
+  worktrees in them too), credentials, agents' own folders, or any folder that holds one of these. The
+  [locked files](#host-integration) stay read only inside them. A project that fails the check stays in the list,
+  read only, with the reason.
 - **Threads, routines and groups** run as their bot does; plan threads and `/side` keep their read-only profiles. A
   fallback follows the setting too: an agent the sandbox can't hold doesn't run.
 - **It never runs outside instead.** A sandbox that can't start or can't hold the agent, or a folder outside the list, ends

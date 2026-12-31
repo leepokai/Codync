@@ -31,7 +31,7 @@ class LivePluginsTest {
             val store = compose.computerStore()
             compose.waitUntil(30_000) { !store.state.value.loading && store.state.value.actualConnection is LinkState.Ready }
             compose.runOnUiThread { store.openBot(null) }
-            compose.openExtensions()
+            compose.openMarketplace()
             compose.onNodeWithText("Custom connector").performScrollTo().performClick()
             field("Name").performTextReplacement(name + " connector")
             field("npx -y @scope/server").performTextReplacement("/usr/bin/false")

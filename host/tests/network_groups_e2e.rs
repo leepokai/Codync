@@ -1,4 +1,4 @@
-//! A group with a bot of another of the user's computers (docs/plans/remote-computers-and-groups/groups.md): two real
+//! A group with a bot of another of the user's computers (docs/features/groups-across-computers.md): two real
 //! hosts on this machine in one network and one account, with scripted agents. The laptop owns the group; the desk's
 //! Reviewer is let in there, works there and answers in the group, also when either host restarts meanwhile.
 

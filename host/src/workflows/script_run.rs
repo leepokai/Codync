@@ -991,7 +991,7 @@ mod tests {
     #[test]
     fn the_lead_gets_notifications_even_without_a_current_definition() {
         crate::analytics::tests::queued(|hub| {
-            let lead = serde_json::json!({"id":"lead","name":"Lead","backend":"claude","cwd":"/tmp","lead":true});
+            let lead = serde_json::json!({"id":"lead","name":"Lead","backend":"claude","cwd":"/nowhere","lead":true});
             hub.store.save_bot(&serde_json::from_value(lead).unwrap()).unwrap();
             assert_eq!(super::anchor(hub, &crate::workflows::default_graph()).as_deref(), Some("lead"));
         });

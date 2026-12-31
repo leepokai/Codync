@@ -275,6 +275,60 @@ describe('whole runs', { skip, concurrency: 4 }, () => {
     assert.equal(overlap(one, two), false)
   })
 
+  test('an iPhone that was shut down opens once its run has its turn, not while that waits, and the prints of a dry run open none', async () => {
+    const mac = lab(['a', 'b'])
+    const oneJob = { CODYNC_HEAVY_JOBS: '1' }
+    const [{ serial }] = mac.ios
+    mac.setDevices('ios', [{ ...mac.ios[0], on: false }, mac.ios[1]])
+    const { stdout } = await mac.run([...FLOW, '--name', 'a', '--phones', 'ios', '--dry-run']).ended
+    assert.match(stdout, new RegExp(`--device ${serial} test`))
+    const first = mac.run([...FLOW, '--name', 'b', '--phones', 'ios'], { ...oneJob, ...HELD })
+    await mac.started(1)
+    const second = mac.run([...FLOW, '--name', 'a', '--devices', serial], oneJob)
+    await says(second, /Waiting for its turn/)
+    assert.deepEqual(mac.on('ios'), ['Codync b'])
+    mac.letGo()
+    await Promise.all([first, second].map(passes))
+    assert.deepEqual(mac.on('ios').sort(), ['Codync a', 'Codync b'])
+    assert.equal(mac.runs()[1].device, serial)
+  })
+
+  test('an iPhone past how many may be open waits for a place, and gets that of one nobody uses any more', async () => {
+    // Names no other test has: one that any process of this computer names counts as used.
+    const [a, b] = ['a', 'b'].map((letter) => `${letter}-${randomUUID().slice(0, 8)}`)
+    const mac = lab([a, b])
+    const run = (name, env) => mac.run([...FLOW, '--name', name, '--phones', 'ios'], { CODYNC_MAX_PHONES: '1', ...env })
+    const aMinuteLater = () => mac.sql('UPDATE simulators SET used = used - 60000')
+    mac.setDevices('ios', [{ ...mac.ios[0], on: false }, mac.ios[1]])
+    const first = run(b, HELD)
+    await mac.started(1)
+    const second = run(a)
+    await says(second, new RegExp(`Waiting for a place for its simulator, since 1 can be open at once here: Codync ${b} \\(${b} \\(ios\\) runs\\)\\.`))
+    mac.letGo()
+    await passes(first)
+    await says(second, new RegExp(`: Codync ${b} \\(used at \\d\\d:\\d\\d, can be shut down from \\d\\d:\\d\\d\\)\\.`))
+    assert.deepEqual(mac.on('ios'), [`Codync ${b}`])
+    aMinuteLater()
+    await passes(second)
+    assert.deepEqual(mac.on('ios'), [`Codync ${a}`])
+    aMinuteLater()
+    const { status, stderr } = await run(b).ended
+    assert.equal(status, 0, stderr)
+    assert.match(stderr, new RegExp(`Codync ${b} was shut down at \\d\\d:\\d\\d, to make room for ${a} \\(ios\\)\\. Opening it again\\.`))
+    assert.deepEqual(mac.on('ios'), [`Codync ${b}`])
+  })
+
+  test("someone's own iPhone named by its udid is not opened, nor CI's", async () => {
+    const mac = lab(['a'])
+    const own = { name: 'iPhone 17', serial: randomUUID().toUpperCase(), on: false }
+    mac.setDevices('ios', [{ ...mac.ios[0], on: false }, own])
+    await passes(mac.run([...FLOW, '--name', 'a', '--devices', own.serial]))
+    const { status, stderr } = await mac.run([...FLOW, '--name', 'a', '--phones', 'ios'], { CI: 'true' }).ended
+    assert.equal(status, 1)
+    assert.match(stderr, /No running iPhone simulator "Codync a"/)
+    assert.deepEqual(mac.on('ios'), [])
+  })
+
   test("a killed run's place is free again, once the Maestro it left on the phone has ended", async () => {
     const mac = lab(['a', 'b'])
     const beside = mac.run([...FLOW, '--name', 'b', '--phones', 'ios'], HELD)

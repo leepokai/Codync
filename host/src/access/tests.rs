@@ -10,7 +10,7 @@ fn store() -> Store {
 }
 
 fn bot(id: &str) -> BotConfig {
-    BotConfig { id: id.into(), name: id.into(), ..crate::chat::calls::context::tests::bot(id, id, "/tmp") }
+    BotConfig { id: id.into(), name: id.into(), ..crate::chat::calls::context::tests::bot(id, id, "/nowhere") }
 }
 
 fn cloud() -> Sender {

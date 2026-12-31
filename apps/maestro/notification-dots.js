@@ -34,7 +34,7 @@ if (typeof CLEANUP !== 'undefined') {
   until(() => row(thread).dot === undefined, `${SEEN} still has the dot ${row(thread).dot}`)
 } else {
   // Each run's own titles, so a phone's list from before can't answer for them.
-  const tag = `dots${Math.random().toString(36).slice(2, 6)}`
+  const tag = `dots${String(Math.random()).slice(2, 6)}`
   output.tag = tag
   const start = (name, marker, dot) => {
     const title = `${tag} ${name}`

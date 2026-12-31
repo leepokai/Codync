@@ -23,13 +23,15 @@ Only the address shown goes to that computer. Query parameters and fragments are
 
 ## Find an open browser
 
-Choose **Browser** in the desktop sidebar or on your phone. On desktop, click the globe again to hide or show the list while watching a session. On your phone, the number under **Browser** shows how many computers are connected. Tap your avatar to switch accounts. Under the computer name, choose a bot’s chat or thread. You can check the site names, current tab and time since the last activity. **Refresh** updates these details. Selecting a tab in the list leaves the bot on its current page. If installation failed, choose **Try again** under the computer name.
+Choose **Browser** in the desktop sidebar, or on the **Extensions** tab of your phone: its card says how many browsers are open, and turns amber when one needs you. The page lists them under the name of their computer. On desktop, click the globe again to hide or show the list while watching one. On your phone, each computer has a card, and the number under **Browser** shows how many computers are connected. If installation failed, choose **Try again** under the computer’s name.
+
+Choose a bot’s chat or thread to see its browser: the site names, current tab and time since the last activity. On desktop it opens beside the list. On your phone it opens on a page of its own, and going back returns to the list. That page also closes by itself once the browser is closed or its computer can’t be reached. **Refresh** updates these details. Selecting a tab leaves the bot on its current page.
 
 Choose **Close tab** to close the selected page after handing back control. The power button closes all tabs for that bot, including its threads. Check the conversations listed before confirming. If the list changes, refresh it and try again. Older computers may only show the selected name and lack the single-tab action.
 
 In the terminal, press `Z` and select a conversation. Press Enter to inspect, `x` to close its first (current) tab or `c` to review closing all tabs. Press `t` to retry a failed download.
 
-Choose **Watch** to see the live page. Choose **Take over** to sign in here. All browser activity for this bot pauses, including other threads. Closing the manager leaves the bot paused. Return to the same conversation on the same device to **Hand back**. On an older host, take over from the chat instead. If a computer is offline, reconnect before opening its pages. An older host may offer the live page without tab details.
+Choose **Watch** to see the live page. Choose **Take over** to sign in here. All browser activity for this bot pauses, including other threads. Closing the live page here leaves the bot paused. Return to the same conversation on the same device to **Hand back**. On an older host, take over from the chat instead. If a computer is offline, reconnect before opening its pages. An older host may offer the live page without tab details.
 
 In the terminal, press `Z` to list browsers on the connected computer. Use the arrow keys and Enter for details, then Esc to go back. To see the page itself, use a phone or desktop.
 
@@ -56,7 +58,7 @@ The terminal UI shows the line with the site, but not the page. On the bot's **C
 
 - **Sign-ins and cookies stay** when the browser closes, when Codync restarts, and when you turn the switch off. They belong to that one bot: another bot doesn't have them. The bot's chat and its [threads](/docs/conversations#work) share them, each with tabs of its own.
 - **Delete browser data**, the bin below the switch on the **Computer** page (`d` in the terminal UI), signs the bot out of every site and deletes its cookies and downloads. It's there only while the switch is on, so turn **Browser** on first if it's off. Deleting the bot does the same.
-- **Keep idle tabs for 30 minutes** changes the default of ten minutes for every bot on this computer. Watching a page keeps it open. Looking at the session list does not.
+- **Keep idle tabs for 30 minutes** changes the default of ten minutes for every bot on this computer. Watching a page keeps it open. Looking at the list of open browsers does not.
 - **Sign-in reminders** controls notifications for this bot and its threads. Turn it off to keep requests in the chat without a push. Both switches are under **Browser** on the **Computer** page (`i` for idle time and `r` for reminders in the terminal).
 
 ## What it can't do yet

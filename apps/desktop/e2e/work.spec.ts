@@ -694,10 +694,11 @@ test("a thread's agent sign-in is asked in the chat, its row opens its thread wi
     await expect(thread.locator('.request-card', { hasText: 'Kimi Code' })).toBeVisible()
     await closeThread(details)
 
-    // A turn of the agent that ends well says it's signed in: the task's message goes out again, to the same thread.
+    // A turn of the agent that ends well says it's signed in: the task's message goes out again, to the same thread,
+    // whose agent starts again first (as slow as in `threadAsks`).
     await api(page, 'send', { botId, text: 'hello' })
     await expect(card).toContainText('Signed in')
-    await expect(page.locator('.transcript')).toContainText('Relayed:')
+    await expect(page.locator('.transcript')).toContainText('Relayed:', { timeout: 30_000 })
     await expect(row(details, 'Recent', 'Log in')).toHaveAttribute('data-work-status', 'done')
     // The new agent process (the old one kept the old sign-in) went on in the thread's session.
     const tries = threadPrompts(botId, 'Log in')
@@ -740,11 +741,11 @@ test('when the fallback is signed out too, the row names the sign-in that sends 
     await expect(thread.locator('.request-card', { hasText: 'Kimi Code' })).toBeVisible()
     await closeThread(details)
 
-    // Signed in to Kimi Code (a turn of it ends well), the task goes on.
+    // Signed in to Kimi Code (a turn of it ends well), the task goes on once its thread's agent has started again.
     unlinkSync(signedOut)
     await api(page, 'send', { botId, text: 'hello' })
     await expect(kimi).toContainText('Signed in')
-    await expect(row(details, 'Recent', 'Two sign-ins')).toHaveAttribute('data-work-status', 'done')
+    await expect(row(details, 'Recent', 'Two sign-ins')).toHaveAttribute('data-work-status', 'done', { timeout: 30_000 })
   } finally {
     await cleanUp(page, botId)
     await browser.close()

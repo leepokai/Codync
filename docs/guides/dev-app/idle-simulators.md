@@ -53,7 +53,7 @@ A wait ends, and is in nobody's way:
 - A wait can outlast an agent's command, and one that is cut off starts over at the end of the queue. So start it [through `run-long.py`](../clean-code/waiting.md#waiting-for-anything-else), as the waiting line says.
 - It can outlast a test's own limit too. [The iPhone reconnect test](../test-stack/host-tests.md#the-iphone-reconnect-test) gives its phone ten minutes to pair, and the phone's part waits for its place within them (read from the code, not tried). Run it again when that happens.
 
-Claude Code's hook refuses `simctl boot` and `simctl bootstatus -b`, which open one past all this, and names `start`. That opens the simulator that has the name, and makes an iPhone 17 on the newest iOS when none has. So for another iPhone or an older iOS, make one yourself (`xcrun simctl create "Codync <name>" <device type> <runtime>`) and open it with `start <name>`. Delete it with `delete <name>`: [the clean-up](cleaning-up.md) takes only a sandbox's, or one named after a task.
+Claude Code's hook refuses `simctl boot` and `simctl bootstatus -b`, which open one past all this, and names `start`. That opens the simulator that has the name, and makes an iPhone 17 on the newest iOS when none has. So for another iPhone or an older iOS, make one yourself (`xcrun simctl create "Codync <name>" <device type> <runtime>`) and open it with `start <name>`. Delete it with `delete <name>` when you are done: with no sandbox or worktree of that name, [the clean-up](cleaning-up.md) takes it only after a day without use.
 
 More than the limit can still be open, since these wait for no place:
 

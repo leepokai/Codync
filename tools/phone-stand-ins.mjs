@@ -114,10 +114,13 @@ const running = () => JSON.parse(readFileSync(file, 'utf8')).find((d) => d.name 
 if (process.env.STAY) setInterval(() => running() || process.exit(), 20)
 `
 
-/** The system's process list, with what a running simulator has in it. */
+/** The system's process list, with what a running simulator has in it. It fails as many times as `ps-fails` has dots, as on a computer with too many processes. */
 const PS = `#!/bin/sh
+case "$*" in *lstart=,args=*) ;; *) exec /bin/ps "$@" ;; esac
+left=$(cat "$HOME/ps-fails" 2>/dev/null)
+if [ -n "$left" ]; then printf %s "\${left#?}" > "$HOME/ps-fails"; exit 1; fi
 /bin/ps "$@"
-case "$*" in *lstart=,args=*) exec "$HOME/bin/simulators-in-ps" ;; esac
+exec "$HOME/bin/simulators-in-ps"
 `
 const IN_PS = STAND_IN.replaceAll('KIND', "'ios'") + `
 for (const { serial, on } of devices) if (on) console.log('    2     1 Thu Dec 31 00:00:00 2026     launchd_sim /Devices/' + serial + '/data/var/run/launchd_bootstrap.plist')

@@ -228,12 +228,12 @@ describe('on a Mac with one place', { skip, concurrency: 4 }, () => {
     writeFileSync(fails('list'), '...')
     await waiting.says(`${mac.a.name} (used at `)
     assert.deepEqual(mac.on('ios'), [mac.a.name])
-    writeFileSync(fails('shutdown'), '.')
+    for (const command of ['ps', 'shutdown']) writeFileSync(fails(command), '.')
     mac.unused(mac.a, 2)
     assert.equal((await waiting.ended).status, 0)
     assert.deepEqual(mac.on('ios'), [mac.b.name])
     assert.equal(waiting.said.stderr.match(/This can take minutes/g).length, 1)
-    for (const command of ['list', 'shutdown']) assert.equal(readFileSync(fails(command), 'utf8'), '', `simctl ${command} failed meanwhile`)
+    for (const command of ['list', 'ps', 'shutdown']) assert.equal(readFileSync(fails(command), 'utf8'), '', `${command} failed meanwhile`)
   })
 
   test('a job whose own test waits for a simulator lets other work go on meanwhile', async () => {

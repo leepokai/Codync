@@ -315,9 +315,9 @@ function powerOff(row) {
 /** Shuts down a simulator this process has marked; false when someone has begun to use it since, or it wouldn't shut down. */
 export function close(row) {
   const { udid } = row
-  const last = lastUse(row, seenIn(processes(), row))
-  let closed = false
+  let last = row, closed = false
   try {
+    last = lastUse(row, seenIn(processes(), row))
     if (last.used === row.used && once((db) => rowOf(db, udid)?.used === row.used && !onRun(db, row, goneFinder()))) {
       powerOff(row)
       closed = true

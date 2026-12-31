@@ -29,7 +29,7 @@ tags:
 - extendedWaitUntil:
     notVisible: "Remove ${output.skill}"
     timeout: 10000
-- tapOn: "Back"
+- runFlow: subflows/thread-back.yaml
 - extendedWaitUntil:
     visible: ${output.skill}
     timeout: 10000

@@ -1,5 +1,5 @@
 ---
-description: Read when changing the phones' row of tabs, their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open), what the Account sheet holds (Settings, Computers), the More tab or one of its cards, or how Workflows, Browser, Network and Extensions pick their computer.
+description: Read when changing the phones' row of tabs, their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open), what stands at the top of a thread and over its message box, what the Account sheet holds (Settings, Computers), the More tab or one of its cards, or how those pick their computer.
 ---
 
 # Phone navigation
@@ -17,6 +17,10 @@ How the iPhone and Android apps are moved around in, one section for each part a
 - **It gives way**, sliding down and fading (only fading with less motion), under a chat or a thread, which have their own way back at the top, and while a keyboard is up. The pages behind the four cards keep it.
 - **A tap on the tab in front** goes back to its first page; there already, to the start of its list.
 - VoiceOver and TalkBack read a tab bar: each tab's name, whether it is chosen, and what its dot means.
+
+## A thread's page
+
+Its bar has one button at the top right, **⋯**. What the thread has open (its bot's browser, its pull request, its plan) stands over its message box in glass pills (`BoxPill`), and how much of its plan its account has used is a row of ⋯. What each says, and all of ⋯: [a thread's header](../../features/work.md#a-threads-header); which pills come first and what ⋯ leaves out: [a thread's page](../../features/work/in-the-apps.md#a-threads-page).
 
 ## The Account sheet
 

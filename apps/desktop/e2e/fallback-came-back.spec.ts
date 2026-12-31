@@ -26,11 +26,12 @@ async function kimiBot(page: Page, name: string, made: string[], command = agent
 }
 
 /** Gives the bot a Codex fallback that holds its prompt, and stops as its flag file `stops` says once it goes on
- * (`letGo`). */
-async function heldFallback(page: Page, botId: string, stops: 'limit' | 'signedout') {
+ * (`letGo`). `then`: the scripted agent that is next in line. */
+async function heldFallback(page: Page, botId: string, stops: 'limit' | 'signedout', then?: string) {
   for (const flag of ['held', stops]) writeFileSync(file(botId, `standin.${flag}`), '')
-  const fallback = { backend: 'codex', command: own(agent('standin')), model: null, modelOptions: {} }
-  await api(page, 'updateBot', { id: botId, fallbacks: [fallback] })
+  const on = (backend: string, name: string) => ({ backend, command: own(agent(name)), model: null, modelOptions: {} })
+  const fallbacks = [on('codex', 'standin'), ...(then ? [on('custom', then)] : [])]
+  await api(page, 'updateBot', { id: botId, fallbacks })
 }
 
 /** Waits until the bot's fallback works on the turn, which its own agent, signed out, couldn't answer. */
@@ -95,6 +96,35 @@ for (const { stops, why } of [{ stops: 'limit', why: 'is out of usage' }, { stop
     }
   })
 }
+
+test('an agent that is still signed out when the message goes back to it asks again, though another one answers', async () => {
+  test.setTimeout(120_000)
+  const { browser, page } = await attach()
+  const name = `Asks again e2e ${Date.now()}`
+  const made: string[] = []
+  try {
+    const botId = await kimiBot(page, name, made)
+    writeFileSync(file(botId, 'primary.signedout'), '')
+    await heldFallback(page, botId, 'limit', 'spare')
+    await rosterRow(page, name).click()
+    await typeMessage(page, 'Fix the build')
+    await fallbackWorks(botId)
+    const chat = page.getByRole('log', { name: 'Messages' })
+    const cards = chat.locator('.request-card', { hasText: 'Kimi Code' })
+    await signIn(page, made)
+    await expect(cards).toContainText('Signed in', { timeout: 30_000 })
+    letGo(botId)
+
+    await expect(chat.getByText('spare answered')).toBeVisible({ timeout: 30_000 })
+    await expect(cards).toHaveCount(2)
+    await expect(cards.first()).toContainText('Signed in')
+    await expect(cards.last().getByRole('button', { name: 'Sign in' })).toBeVisible()
+    await page.screenshot({ path: 'test-results/fallback-came-back-asks-again.png' })
+  } finally {
+    await cleanUp(page, made)
+    await browser.close()
+  }
+})
 
 test("a thread's task goes back to the agent signed in to while its fallback worked, and is done", async () => {
   test.setTimeout(120_000)

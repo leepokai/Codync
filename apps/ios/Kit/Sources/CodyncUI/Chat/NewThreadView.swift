@@ -111,7 +111,7 @@ public struct NewThreadView: View {
                     NewThreadWho(bot: bot?.bot, bots: offered, plains: plains, choice: choice, choose: choose)
                     if choice.botId == nil || bot != nil {
                         NewThreadWhere(plains: plains, bot: bot?.bot, box: box, choice: choice, choose: choose)
-                        NewThreadModel(box: box, shown: bot?.bot.pick(for: choice) ?? agent) { modelPanel(on: box) }
+                        NewThreadModel(box: box, shown: botRunsOn ?? agent) { modelPanel(on: box) }
                     }
                 }
                 Composer(botId: choice.botId ?? "", replyingTo: .constant(nil),
@@ -145,17 +145,9 @@ public struct NewThreadView: View {
     /// With a bot, its threads' models and that model's settings, on the login they start on; without one every agent ready
     /// on the computer, and the mode.
     @ViewBuilder private func modelPanel(on box: BotStore) -> some View {
-        if let choice, let bot = bot?.bot {
-            let shown = bot.pick(for: choice)
-            let pick = { (model: ThreadSetup.Model) in
-                var next = choice
-                next.model = ThreadPick(login: shown.login, model: model)
-                choose(next)
-            }
-            ModelPanel(backend: shown.login.backend, loginProfile: shown.login.loginProfile,
-                       model: Binding(get: { shown.model.id }, set: { pick(ThreadSetup.Model(id: $0)) }),
-                       options: Binding(get: { shown.model.options }, set: { pick(ThreadSetup.Model(id: shown.model.id, options: $0)) }),
-                       seats: box.readySeats(on: shown.login).filter { $0.login == shown.login }, pickSeat: { _ in })
+        if let login = botRunsOn?.login {
+            ModelPanel(backend: login.backend, loginProfile: login.loginProfile, model: botModel.id, options: botModel.options,
+                       seats: box.readySeats(on: login).filter { $0.login == login }, pickSeat: { _ in })
         } else {
             ModelPanel(backend: agent.login.backend, loginProfile: agent.login.loginProfile, model: $agent.model.id, options: $agent.model.options,
                        mode: Binding(get: { approval?.mode ?? AgentMode.auto }, set: { approval = ThreadSetup.Approval(mode: $0) }),
@@ -164,6 +156,19 @@ public struct NewThreadView: View {
                            agent = ThreadPick(login: seat, model: ThreadSetup.Model(id: nil))
                        })
         }
+    }
+
+    /// What the chosen bot's thread runs on; nil without a bot.
+    private var botRunsOn: ThreadPick? { choice.flatMap { choice in bot?.bot.pick(for: choice) } }
+
+    /// Its model, as the panel changes it: first the model, then its settings, so the second change starts from the first one's
+    /// result and not from what the panel was drawn with.
+    private var botModel: Binding<ThreadSetup.Model> {
+        Binding(get: { botRunsOn?.model ?? ThreadSetup.Model(id: nil) }, set: { model in
+            guard var next = choice, let login = botRunsOn?.login else { return }
+            next.model = ThreadPick(login: login, model: model)
+            choose(next)
+        })
     }
 
     private func send(_ text: String) async {

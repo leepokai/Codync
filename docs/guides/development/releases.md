@@ -51,7 +51,7 @@ CI uploads with the R2 key `DEV_RELEASES_R2_KEY_ID` / `DEV_RELEASES_R2_SECRET`, 
 
 ### Dev Mac distribution
 
-On relevant `dev` pushes, `release-dev-macos.yml` signs, notarizes and staples the universal Dev app and DMG. Rerun all jobs to rebuild. The DMG, ZIP and SHA-256 files live at `https://dev-releases.codync.dev/macos/builds/<version>-dev.<run-id>.<attempt>/`. A conditional write to the signed `macos/latest.json` switches [the installer](https://dev-api.codync.dev/download/macos/Codync-Dev.dmg) and ZIP together. CI verifies the public installer and updates the previous build on a disposable Mac; when that fails, the job's log ends with the app's state and output and the log of macOS's installer (`apps/desktop/tools/verify-dev-mac.mjs`).
+On relevant `dev` pushes, `release-dev-macos.yml` signs, notarizes and staples the universal Dev app and DMG. Rerun all jobs to rebuild. The DMG, ZIP and SHA-256 files live at `https://dev-releases.codync.dev/macos/builds/<version>-dev.<run-id>.<attempt>/`. A conditional write to the signed `macos/latest.json` switches [the installer](https://dev-api.codync.dev/download/macos/Codync-Dev.dmg) and ZIP together. CI verifies the public installer and updates the previous build on a disposable Mac (`apps/desktop/tools/verify-dev-mac.mjs`). A failed update prints the app's state, its output and the log of macOS's installer (ShipIt) above the error (unverified: no run has printed them yet, 2027-01-01).
 
 The daily Dev Worker separately keeps three successful Mac builds. It verifies the signed history and protected files before pruning only those four assets from older builds after six hours. If the first upload failed before creating the tip, inspect orphaned assets before retrying.
 

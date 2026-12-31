@@ -122,7 +122,9 @@ On the desktop, a chat sits beside the canvas (the button at the top right of th
 
 You can also ask any bot in its own chat to make a workflow or run one. If you set the bot to skip approvals, it can create, save and run its own workflows without waiting for you. The chat notice lists any triggers the bot sets, including when a schedule runs or whether a webhook can start the workflow.
 
-Other modes, network restrictions and the chat beside the canvas still require approval. A step that asks for your approval still waits for you. The card for a new workflow says what starts it: a time, a webhook or only you (Manual). A bot sees and changes only the workflows it made; the ones you made in the apps stay out of its reach. To use another bot's workflow, ask that bot.
+Other modes, network restrictions and the chat beside the canvas still require approval. A step that asks for your approval still waits for you. The card for a new workflow says what starts it: a time, a webhook or only you (Manual). A bot manages only workflows it made. Workflows you created in the apps stay private.
+
+When you link a bot’s script to a project, a local development thread of that bot working on that project can ask to run it in a linked Git worktree. Check the folder, branch and arguments on the approval card. You decide each time, even if the bot normally skips approvals. The result goes back to the thread so it can continue. This gives the thread no permission to edit the workflow.
 
 ## Run
 

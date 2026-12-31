@@ -90,14 +90,16 @@ internal fun List<AppState>.holder(thread: ThreadReference): WorkingBot? = first
 internal fun List<AppState>.held(thread: ThreadReference): WorkTask? =
     firstOrNull { it.computer.id == thread.computerId }?.heldTask(thread.botId, thread::names)
 
-/** The bot of [thread] is gone as far as its computer has said: one still catching up may yet send it. */
-internal fun List<AppState>.hasLost(thread: ThreadReference): Boolean = holder(thread) == null && none { it.computer.id == thread.computerId && !it.rosterIsCurrent }
+/** [thread]'s computer has said all it has. One that isn't here says nothing: an account opens and closes with its computers one by one. */
+internal fun List<AppState>.listed(thread: ThreadReference): Boolean = any { it.computer.id == thread.computerId && it.rosterIsCurrent }
+
+/** The bot of [thread] is gone, as its computer has said. */
+internal fun List<AppState>.hasLost(thread: ThreadReference): Boolean = listed(thread) && holder(thread) == null
 
 /** What changes the answer to where [thread] is: this phone has it, or its computer has said all it has. */
 internal data class Whereabouts(val thread: ThreadReference, val held: Boolean, val listed: Boolean)
 
-internal fun List<AppState>.whereabouts(thread: ThreadReference) =
-    Whereabouts(thread, held(thread) != null, any { it.computer.id == thread.computerId && it.rosterIsCurrent })
+internal fun List<AppState>.whereabouts(thread: ThreadReference) = Whereabouts(thread, held(thread) != null, listed(thread))
 
 /** Words wait in a new thread on one of these computers. */
 internal fun List<AppState>.haveNewWords(): Boolean = any { !it.drafts[NEW_THREAD_DRAFT]?.text.isNullOrBlank() }

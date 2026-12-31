@@ -84,6 +84,15 @@ class ThreadsPlaceTest {
         assertNull(account.value.threads.kept.last)
     }
 
+    @Test fun anAccountThatClosesKeepsItsThread() = runTest {
+        connect(task("t1"))
+        show(named("t1"))
+        assertEquals("its computers close before it does", ThreadsPage.Awaited, account.value.threads.page(emptyList()))
+        show(named("old"))
+        account.findThread({ emptyList() }) { error("nobody is there to ask") }
+        assertEquals(named("old"), account.value.threads.kept.last)
+    }
+
     @Test fun aNotificationsThreadIsFoundAmongTheOlderOnesToo() = runTest {
         show(thread(ThreadReference.Name.Thread("th-1")))
         assertEquals("awaited", page)

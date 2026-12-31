@@ -56,6 +56,8 @@ internal fun AccountStore.leaveLostThread() {
 /** The tab opens with what the launch before showed, as far as this phone has it. */
 internal fun AccountStore.reopenThread() {
     val computers = computers()
+    // Of a computer that was forgotten as the app closed.
+    closeThread { thread -> state.value.computers.none { it.id == thread.computerId } }
     mutableState.changeThreads { it.reopened(computers) }
 }
 
@@ -89,10 +91,9 @@ internal suspend fun AccountStore.findThread() {
 /** [AccountStore.findThread] for the thread this account waits for: [look] asks its computer. One that is gone makes way for a new thread. */
 internal suspend fun MutableStateFlow<AccountContext>.findThread(computers: () -> List<AppState>, look: suspend (ThreadReference) -> Unit) {
     val wanted = value.threads.awaited ?: return
-    val asks = computers().held(wanted) == null
-    if (asks) {
+    if (computers().held(wanted) == null) {
         // Asked again once its bots are in.
-        if (computers().any { it.computer.id == wanted.computerId && !it.rosterIsCurrent }) return
+        if (!computers().listed(wanted)) return
         look(wanted)
         if (value.threads.awaited != wanted) return
     }

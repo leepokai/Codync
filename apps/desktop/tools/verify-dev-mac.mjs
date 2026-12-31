@@ -77,10 +77,10 @@ if (candidate) {
 const updates = () => page.evaluate(() => window.codync.updates.state())
 /** A failed update says why: what the app shows, whether it still runs, its own output and that of macOS's installer. */
 async function explain() {
-  const installer = homedir() + '/Library/Caches/com.pokai.Codync.dev.ShipIt'
+  const shipIt = homedir() + '/Library/Caches/com.pokai.Codync.dev.ShipIt'
   const running = child.exitCode === null && child.signalCode === null
-  console.log({ running, state: running ? await updates().catch(String) : null, asked: existsSync(installer + '/ShipItState.plist'), bundle: bundle() })
-  for (const file of [appLog, installer + '/ShipIt_stderr.log']) console.log(`--- ${file}\n${existsSync(file) ? readFileSync(file, 'utf8').slice(-20_000) : 'missing'}`)
+  console.log({ running, state: running ? await updates().catch(String) : null, asked: existsSync(shipIt + '/ShipItState.plist'), bundle: bundle() })
+  for (const file of [appLog, shipIt + '/ShipIt_stderr.log']) console.log(`--- ${file}\n${existsSync(file) ? readFileSync(file, 'utf8').slice(-20_000) : 'missing'}`)
 }
 try {
   await page.evaluate(() => window.codync.updates.check())

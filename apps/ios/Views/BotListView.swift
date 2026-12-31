@@ -12,7 +12,6 @@ import SwiftUI
 struct BotListView: View {
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
-    @State private var creating: NewTarget?
     @State private var editing: EditTarget?
     @State private var editingGroup: GroupTarget?
     /// A bot to delete, once confirmed at its row.
@@ -158,17 +157,6 @@ struct BotListView: View {
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { accounts.move(id, to: ids[i + offset]) }
     }
 
-    /// Computers that can take a new bot right now.
-    private var onlineStores: [BotStore] {
-        availableStores.filter { $0.connection == .online }
-    }
-
-    /// Computers that can take a new bot once they're connected (not ones waiting for an update, or
-    /// ones that won't come back: they turned this iPhone away, or are this computer's older identity).
-    private var availableStores: [BotStore] {
-        accounts.computers.compactMap { accounts.store(for: $0.id) }.filter { $0.mismatch == nil && !accounts.isStale($0.computer.id) }
-    }
-
     /// The roster's rows: what is pinned, then each shown computer's heading (with several computers), in the order they were
     /// dragged into, followed by its bots and sections unless it's folded away; or, merged, every computer's bots as the one
     /// list.
@@ -265,9 +253,7 @@ struct BotListView: View {
                     // A computer waiting for an update has its card instead; its bots aren't known yet.
                     // Only hidden bots: the Hidden section is the list.
                     if roster.isEmpty && shownStores.allSatisfy({ $0.mismatch == nil && $0.hiddenBots.isEmpty }) {
-                        // Computers that turned this iPhone away count as none: the way on is in Computers.
-                        EmptyRoster(canCreate: !availableStores.isEmpty, hasComputer: accounts.computers.contains { !accounts.isStale($0.id) },
-                                    create: newBot, showComputers: { app.showComputers = true })
+                        EmptyRoster()
                     }
                 }
                 .padding(.horizontal, Space.s8)
@@ -334,34 +320,6 @@ struct BotListView: View {
             for computer in accounts.computers { accounts.store(for: computer.id)?.restartStream() }
             await accounts.refreshCloud()
         }
-        .codyncSheet(item: $creating) { target in
-            if let store = accounts.store(for: target.computerId) {
-                Group {
-                    switch target.kind {
-                    case .bot:
-                        // A new bot can move to another computer until it's created: a new target
-                        // (same sheet) keeps the sheet on that computer while it slides away.
-                        NewBotView(computers: availableStores.map {
-                                       ($0.computer.id, $0.connection == .online ? $0.hostName : "\($0.hostName) (offline)")
-                                   },
-                                   computer: Binding(get: { target.computerId },
-                                                     set: { creating = NewTarget(kind: .bot, computerId: $0) }))
-                    case .group:
-                        NewGroupView()
-                    }
-                }
-                .environment(store)
-            }
-        }
-        // A new bot or group selects itself; open its chat on the computer it was created on. Watched
-        // here, not in the sheet: the dialog closes as it selects, and a closing sheet sees no change.
-        .onChange(of: availableStores.map(\.selection)) {
-            for store in availableStores {
-                guard let botId = store.selection else { continue }
-                store.selection = nil
-                accounts.selection = BotReference(accountId: accounts.accountId, computerId: store.computer.id, botId: botId)
-            }
-        }
         .codyncSheet(item: $editing) { target in
             if let store = accounts.store(for: target.computerId) {
                 BotEditorView(draft: target.draft).environment(store)
@@ -405,12 +363,12 @@ struct BotListView: View {
             // so an anchored Codync menu can't find where the button is.
             // swiftlint:disable:next bare_menu
             Menu(L10n.tr("New"), systemImage: "plus") {
-                Button(L10n.tr("New bot"), systemImage: "plus", action: newBot)
-                Button(L10n.tr("New group chat"), systemImage: "person.2", action: newGroup)
-                    .disabled(onlineStores.isEmpty)
+                Button(L10n.tr("New bot"), systemImage: "plus", action: app.newBot)
+                Button(L10n.tr("New group chat"), systemImage: "person.2", action: app.newGroup)
+                    .disabled(app.onlineBotComputers.isEmpty)
             }
             // A computer that needs an update can't take a new bot.
-            .disabled(availableStores.isEmpty)
+            .disabled(app.botComputers.isEmpty)
         }
     }
 
@@ -639,22 +597,6 @@ struct BotListView: View {
         let animation = (line.computerId != nil || line.sectionComputer != nil) ? Motion.reduced(Motion.layout, reduceMotion) : nil
         withAnimation(animation) { lifted = id }
         return LiftItem { Task { @MainActor in if lifted == id { withAnimation(animation) { lifted = nil } } } }
-    }
-
-    /// A group chat is made on one computer (the first one online), which has it.
-    private func newGroup() {
-        guard let store = onlineStores.first else { return }
-        Task {
-            // Let the menu fold away before the dialog slides up.
-            try? await Task.sleep(for: .milliseconds(200))
-            creating = NewTarget(kind: .group, computerId: store.computer.id)
-        }
-    }
-
-    /// A new bot starts on the first computer online; the dialog's Computer row can move it.
-    private func newBot() {
-        guard let store = onlineStores.first ?? availableStores.first else { return }
-        creating = NewTarget(kind: .bot, computerId: store.computer.id)
     }
 }
 

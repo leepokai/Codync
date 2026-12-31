@@ -23,8 +23,8 @@ rules:
       - ios-dsyms.yml
   cache-poisoning:
     ignore:
-      # Tag builds restore caches only rust-cache.yml saves, from pushes to dev and main (merged code); pull
-      # request runs can't write those scopes.
+      # A cache is saved only from pushes to dev and main, merged code (docs/guides/test-stack/ci-caches.md); a pull
+      # request's run can't write those scopes. Tag builds restore no Rust cache at all.
       - release-desktop.yml
       - host.yml
       - android-submit.yml

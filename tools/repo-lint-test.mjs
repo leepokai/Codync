@@ -435,6 +435,36 @@ try {
     git('rm', '-q', '--cached', file)
     rmSync(join(repo, file))
   }
+  // A CI step that would save a cache: only rust-cache-save.yml's may.
+  const uses = (action, ...inputs) => `      - uses: ${action}@${'a'.repeat(40)} # v1\n${inputs.length ? '        with:\n' : ''}${inputs.map((input) => `          ${input}\n`).join('')}`
+  const readOnly = ['shared-key: host-test', 'save-if: false']
+  for (const [steps, flagged] of [
+    [uses('Swatinem/rust-cache', 'workspaces: host', ...readOnly), false],
+    [uses('Swatinem/rust-cache', 'shared-key: host-test'), true],
+    [uses('Swatinem/rust-cache', 'shared-key: host-test', "save-if: ${{ github.event_name == 'schedule' }}"), true],
+    // Read only, but one nobody saves.
+    [uses('Swatinem/rust-cache', 'save-if: false'), true],
+    // The step after it isn't this one's, a comment on it is no input, and the inputs may come first.
+    [uses('Swatinem/rust-cache', 'shared-key: a') + uses('Swatinem/rust-cache', ...readOnly), true],
+    [uses('Swatinem/rust-cache', 'shared-key: a', '# save-if: false'), true],
+    [`      - name: Cache\n        with:\n          shared-key: a\n          save-if: false # Saved on dev.\n        uses: Swatinem/rust-cache@${'a'.repeat(40)}\n`, false],
+    [uses('gradle/actions/setup-gradle', 'cache-provider: basic'), true],
+    [uses('gradle/actions/setup-gradle', 'cache-read-only: true'), false],
+    [uses('gradle/actions/setup-gradle', "cache-read-only: ${{ github.ref != 'refs/heads/dev' }}"), false],
+    [uses('actions/setup-node', 'node-version: 24', 'cache: npm'), true],
+    [uses('actions/setup-node', 'node-version: 24', 'package-manager-cache: false'), false],
+    [uses('astral-sh/setup-uv'), true],
+    [uses('astral-sh/setup-uv', 'enable-cache: false'), false],
+    [uses('actions/cache', 'path: x'), true],
+    [uses('actions/cache/restore', 'path: x'), false],
+  ]) {
+    write('.github/workflows/c.yml', `jobs:\n  a:\n    steps:\n${steps}      - run: x\n`)
+    check((lint(repo, { only: 'cache-read-only' }).length > 0) === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(steps)}`)
+  }
+  rmSync(join(repo, '.github/workflows/c.yml'))
+  write('.github/workflows/rust-cache-save.yml', `jobs:\n  a:\n    steps:\n${uses('Swatinem/rust-cache', 'shared-key: a')}`)
+  check(!lint(repo, { only: 'cache-read-only' }).length, 'the workflow that saves may')
+  rmSync(join(repo, '.github/workflows/rust-cache-save.yml'))
   // PowerShell with an encoded command, in what users install only.
   const encoded = `run('powershell', ['-Encoded${'Command'}', script])\n`
   write('docs/x.ts', encoded)

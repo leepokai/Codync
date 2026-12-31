@@ -8,6 +8,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { changedFiles } from './after-code-change/plan.mjs'
+import { savesCache } from './ci-caches.mjs'
 import { docsLinks, docsPages, LINE_LIMIT, LONG_PAGES, TOKEN_LIMIT } from './docs-pages.mjs'
 import { docsPlans } from './docs-plans.mjs'
 import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
@@ -166,6 +167,11 @@ export const CHECKS = [
     name: 'ci-polling',
     run: (src) => ciPolling(src),
     message: 'Tell agents to wait for CI with `python3 tools/pr-gate.py <pr> --watch --approve-ci <sha>` (one run: `--run <id> --watch`), rerunning the `rerun=` command it prints on exit 2: `gh pr checks --watch`, `gh run watch`, a bare `gh event listen`, a `sleep` of 30 s or more and the gate\'s old `--wait` wake the model for nothing (docs/guides/clean-code.md#waiting-for-ci). A line that must name one (the rule itself) says why with `watch-ok:` on it or the line above.',
+  },
+  {
+    name: 'cache-read-only',
+    run: (src) => savesCache(src),
+    message: "A CI job reads caches and saves none: one a pull request saves helps no other run and pushes the shared ones out of the repository's 10 GB. `Swatinem/rust-cache` gets `save-if: false` and the `shared-key` of one rust-cache.yml saves, `setup-gradle` gets `cache-read-only: true`, `setup-uv` gets `enable-cache: false`, any other setup action no `cache:` (npm installs as fast without), and `actions/cache` becomes `actions/cache/restore`. What is worth sharing is saved in rust-cache.yml (docs/guides/test-stack/ci-caches.md#adding-one).",
   },
   {
     name: 'long-wait',

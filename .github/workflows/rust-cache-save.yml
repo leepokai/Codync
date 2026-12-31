@@ -1,0 +1,91 @@
+name: Save a Rust cache
+
+# One of rust-cache.yml's caches on one OS: the dependencies built from nothing and saved, then the copies they replace
+# deleted.
+on:
+  workflow_call:
+    inputs:
+      cache:
+        description: host-test or dev-app (rust-cache.yml says what each is).
+        type: string
+        required: true
+      os:
+        description: The runner it is built on.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  save:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 60
+    outputs:
+      name: ${{ steps.name.outputs.name }}
+      saved: ${{ steps.cache.outputs.cache-hit != 'true' }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          architecture: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
+          package-manager-cache: false
+      # ARM64's toolchain by name, as release-desktop.yml asks for it: rust-cache names the cache after the toolchain.
+      - name: Install Rust (rust-toolchain.toml)
+        run: |
+          if [ "$RUNNER_OS-$RUNNER_ARCH" = Windows-ARM64 ]; then rustup set default-host aarch64-pc-windows-msvc; fi
+          rustup toolchain install
+      # Only looked up, never restored: one saved already ends the job here, and a build that starts from an older cache
+      # keeps that one's dependencies too (dev's Linux tests had come to 1.7 GB, where main's, built from nothing, took 1.2).
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        id: cache
+        with:
+          workspaces: host
+          shared-key: ${{ inputs.cache }}
+          lookup-only: true
+      - name: Name the cache
+        id: name
+        env:
+          CACHE: ${{ inputs.cache }}
+        run: node -p '["name=v0-rust", process.env.CACHE, os.type(), os.arch(), ""].join("-")' >> "$GITHUB_OUTPUT"
+      # What host.yml's jobs build, clippy (none runs on Windows) and the tests, without running anything.
+      - name: Clippy
+        if: inputs.cache == 'host-test' && runner.os != 'Windows' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo clippy --workspace --all-targets
+      - name: The host's tests
+        if: inputs.cache == 'host-test' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo test --workspace --no-run
+      - name: The host as Codync Dev has it
+        if: inputs.cache == 'dev-app' && steps.cache.outputs.cache-hit != 'true'
+        run: node ../apps/desktop/tools/native-host.mjs dev
+
+  # GitHub would keep the replaced copy, read until a minute ago, and drop main's caches first, which wait days for the
+  # next release pull request. In a job of its own: the one above runs the dependencies' build code, and its token can
+  # only read.
+  replace:
+    needs: save
+    if: needs.save.outputs.saved == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the copies this one replaces
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ needs.save.outputs.name }}
+        run: |
+          caches="repos/$GITHUB_REPOSITORY/actions/caches"
+          gh api "$caches?ref=$GITHUB_REF&key=$NAME&sort=created_at&direction=desc" --jq '.actions_caches[1:][] | "\(.id) \(.key)"' |
+            while read -r id key; do
+              echo "deleting $key"
+              gh api --method DELETE "$caches/$id"
+            done

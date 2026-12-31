@@ -1,0 +1,24 @@
+# maestro-run: setup workflow-native-setup.mjs
+appId: com.pokai.Codync.ios.dev
+tags:
+  - workflows
+---
+- runFlow: subflows/start-app.yaml
+- runFlow:
+    file: subflows/extension.yaml
+    env:
+      CARD: "Workflows"
+- extendedWaitUntil:
+    visible: ".*Claude Code · Review examples.*"
+    timeout: 20000
+- tapOn: ".*Claude Code · Review examples.*"
+- extendedWaitUntil:
+    visible: "Read only"
+    timeout: 10000
+- assertVisible: "Verify changes"
+- assertVisible: ".*Check examples.*"
+- assertVisible: ".*Claude Code · sonnet.*"
+- assertNotVisible: "Run now"
+- assertNotVisible: "Stop"
+- assertNotVisible: "Retry"
+- takeScreenshot: workflow-native

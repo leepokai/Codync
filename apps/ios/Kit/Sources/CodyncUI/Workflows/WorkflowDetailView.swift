@@ -30,6 +30,14 @@ public struct WorkflowDetailView: View {
     }
 
     public var body: some View {
+        if workflowId.hasPrefix("claude:") {
+            WorkflowRunView(target: .run(workflowId))
+        } else {
+            definition
+        }
+    }
+
+    private var definition: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s24) {
                 if model.deletedWorkflows.contains(workflowId) {

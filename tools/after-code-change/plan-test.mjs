@@ -360,6 +360,10 @@ check(w.calls.join() === 'plan,simplify,e2e:1,gate:1,gate-fix:1,gate:2,e2e:2,doc
 w = await go({ 'gate:1': finalDue, 'gate:2': red, 'gate:3': finalDue })
 check(w.calls.join() === 'plan,simplify,e2e:1,gate:1,docs,gate:2,gate-fix:2,gate:3,e2e:2,docs,gate:4,merge' && !w.prompts['gate:3'].includes('--final') && w.prompts['gate:4'].includes('--final'), `a red final run is fixed, goes back through the reviews, the walk again and the docs, then a new final run: ${w.calls}`)
 check(/rerun once by the gate itself/.test(w.prompts['gate:2']), 'the final wait knows the gate reruns a failed slow job once')
+// An edited description starts checks the gate waits for, so nothing is left to fill in there once they are in (#1888).
+check(/actions\?query=branch:<branch>/.test(w.prompts['gate:1']) && w.prompts['gate:1'].includes('never that they passed'), 'what the description says of CI is true before CI is done')
+check(!/CI runs, /.test(w.prompts['gate:2']) && w.prompts['gate:2'].includes('Only when that pushed something, bring its body up to date'), 'a final run on the same head edits no description')
+check(['gate:1', 'gate:2'].every((label) => w.prompts[label].includes('its title and description stay as they are')) && w.prompts.merge.includes('editing neither title nor description'), 'nor does anyone from there to the merge')
 w = await go({ 'gate:1': finalDue, 'gate:2': finalDue })
 check(!w.calls.includes('merge') && w.r.blocked.includes('final run did not start'), `a final run that never starts never merges: ${w.calls} ${w.r.blocked}`)
 w = await go({ 'gate:1': { ...finalDue, findings: ['nit'] }, 'gate-fix:1': replied })

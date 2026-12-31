@@ -65,6 +65,7 @@ Each script's first lines say how to use it, and its test stands beside it (`<na
 | `hooks/bash-guard.mjs` | Commands agents keep getting wrong: polling CI, long waits, `pkill -f`, `--no-verify`, Android on this computer | Claude Code, before each shell command ([the whole list](../clean-code/lint-rules.md)) |
 | `push-guard.py` | A push while a check or reviewer is still at work, and Rust for macOS that no Mac has tested | git, before a push ([one push a round](../pr-loops.md#one-push-a-round)) |
 | `repo-lint.mjs` | What no language's linter sees: a pull request over the size limit, a fixed wait in a test, an untranslated text, a docs page that is too long | git, before a commit, and CI ([lint rules](../clean-code/lint-rules.md)) |
+| `swiftlint/run.mjs` | iPhone Swift that breaks the app's UI rules, such as a system menu where the app has its own | git, before a commit on a Mac, and CI on each pull request ([the iPhone's UI rules](../clean-code/lint-rules.md#the-iphones-ui-rules)) |
 | `commit-msg.mjs` | A commit message or a pull request title out of its format | git, on each commit; CI and the gate, for the title |
 | `media-check.mjs` | Pictures and videos in git's history | git, before a push, and CI ([screenshots](../after-code-change.md#screenshots)) |
 | `security-scan.py` | Secrets, and risky code or dependencies that a pull request adds | CI ([security tools](../security-check.md#tools)) |
@@ -75,6 +76,7 @@ Each script's first lines say how to use it, and its test stands beside it (`<na
 |---|---|---|
 | `seed-worktree.py` | A new worktree compiled everything from nothing | git, when a worktree is made ([build cache](../build-cache.md)) |
 | `cleanup-dev-leftovers.py` | Merged worktrees, their sandboxes and test phones filled the disk | The last command after a merge; by hand, or daily as a routine ([cleaning up](../dev-app/cleaning-up.md)) |
+| `open-simulators.mjs` | A worktree's iPhone simulator stayed open for hours after its last test and held 6 to 9 GB of memory. It shuts one down after ten minutes without use | Every script that opens or uses one, such as `ios-simulator.mjs` and `maestro-run.mjs` ([how](../dev-app/idle-simulators.md)) |
 | `stop-port.mjs` | `pkill -f` stopped the wrong process, the agent's own shell among them | An agent, to stop a server by its port ([stopping processes](../after-code-change.md#stopping-processes)) |
 
 ## What a gate says

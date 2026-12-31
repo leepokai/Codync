@@ -31,21 +31,48 @@ onFlowComplete:
     visible: ".*${output.workflow.title}.*"
     timeout: 20000
 - tapOn: ".*${output.workflow.title}.*"
-- extendedWaitUntil:
-    visible:
-      text: "Run now"
-      enabled: false
-    timeout: 10000
+# Compose sets enabled on the button. Its child label always reports true.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: "Run now"
+            enabled: false
+          timeout: 10000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            containsChild: "Run now"
+            enabled: false
+          timeout: 10000
 # A different client stops the active run while detail stays open.
 - runScript:
     file: workflows.js
     env:
       STOP_ACTIVE: "true"
-- extendedWaitUntil:
-    visible:
-      text: "Run now"
-      enabled: true
-    timeout: 15000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: "Run now"
+            enabled: true
+          timeout: 15000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            containsChild: "Run now"
+            enabled: true
+          timeout: 15000
 - extendedWaitUntil:
     visible: ".*Stopped.*"
     timeout: 25000

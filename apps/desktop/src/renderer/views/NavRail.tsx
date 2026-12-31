@@ -75,7 +75,7 @@ export function NavRail({ page, go, dots, approvals, workflows }: Pages & { appr
     <nav className="nav-rail drag">
       <div ref={box} className="nav-rail-pages">
         {entries.map((entry) =>
-          entry === inMore[0] ? <MoreButton key="more" entries={inMore} page={page} go={go} dots={dots} />
+          entry === inMore[0] ? <MoreButton key="more" entries={inMore} fits={!railOverflows(entries.length - inMore.length + 1, room)} page={page} go={go} dots={dots} />
           : inMore.some((folded) => folded === entry) ? null
           : (
             <PageButton key={entry.id} {...entry} page={page} go={go} dot={dots[entry.id]}>
@@ -152,9 +152,10 @@ function MenuButton({ title, current = false, items, children }: { title: string
   )
 }
 
-/** The pages a low window has no room for, in a menu: the one shown is checked, and each has its dot, the highest of them on More. */
-function MoreButton({ entries, page, go, dots }: Pages & { entries: (Entry & { id: MorePage })[] }) {
-  useEffect(reportRailMore, [])
+/** The pages a low window has no room for, in a menu: the one shown is checked, and each has its dot, the highest of them
+ * on More. `fits`: the rail has room for the rest, as it should. */
+function MoreButton({ entries, fits, page, go, dots }: Pages & { entries: (Entry & { id: MorePage })[]; fits: boolean }) {
+  useEffect(() => reportRailMore(fits), [fits])
   const items = (): MenuItem[] => entries.map(({ id, title, icon }) => ({
     title, icon, dot: dots[id], selected: id === page,
     action: () => {

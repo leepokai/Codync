@@ -450,9 +450,12 @@ pub enum Reported {
     PlanTabOpened {
         outcome: PlanTabOutcome,
     },
-    /// The desktop window was too short for its whole rail, so More took the place of four pages (once per app
-    /// session). Before 2.67.1 the account's avatar ran out of such a window while an update or the account notice showed.
-    RailMoreShown,
+    /// The desktop window was too short for its whole rail, so More took the place of four pages (once per app session
+    /// and outcome). `fits`: the rest has room with it. Without, the rail is cut off, as the account's avatar was before
+    /// 2.67.1 while an update or the account notice showed.
+    RailMoreShown {
+        fits: bool,
+    },
     /// A page was opened from the rail's More: which.
     RailMoreUsed {
         page: MorePage,
@@ -2061,7 +2064,7 @@ mod tests {
                 json!({"event": "threads_heading_mark", "app": "desktop", "source": "bot", "bot_status": false}),
                 Event::ThreadsHeadingMark,
             ),
-            (json!({"event": "rail_more_shown", "app": "desktop"}), Event::RailMoreShown),
+            (json!({"event": "rail_more_shown", "app": "desktop", "fits": true}), Event::RailMoreShown),
             (json!({"event": "rail_more_used", "app": "desktop", "page": "marketplace"}), Event::RailMoreUsed),
             (json!({"event": "markdown_marker_shown", "app": "desktop"}), Event::MarkdownMarkerShown),
             (

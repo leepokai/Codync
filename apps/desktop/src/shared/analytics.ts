@@ -281,8 +281,9 @@ export type AnalyticsEvent =
   | { event: 'plan_tab_opened'; outcome: 'shown' | 'no_tab' }
   | { event: 'panel_maximized'; on: boolean }
   | { event: 'preview_opened'; from: 'address' | 'dev_server' | 'link' }
-  /** The window was too short for the whole rail, so More took the place of four pages, once per app session. */
-  | { event: 'rail_more_shown' }
+  /** The window was too short for the whole rail, so More took the place of four pages, once per app session and outcome:
+   * the rest `fits`, or the rail is cut off all the same (the bug before 2.67.1, which stays at 0). */
+  | { event: 'rail_more_shown'; fits: boolean }
   /** A page was opened from the rail's More. */
   | { event: 'rail_more_used'; page: MorePage }
   | { event: 'list_layout_changed'; list: 'bots' | 'threads'; option: 'folder' | 'bot' | 'computer' | 'status' | 'activity'; on: boolean }

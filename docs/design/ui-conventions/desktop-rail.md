@@ -12,4 +12,4 @@ The rail shows every page while all of them fit. When they don't, Workflows, Bro
 - **The menu** is the app's own (`AnchoredMenu`), its rows the pages with their icons in the rail's order, the page shown checked. Picking that one only closes the menu. When the window gets high enough while the menu is open, the menu goes with More.
 - **Marks.** More is drawn as the page shown while one of its pages is, with `aria-current="true"`: `page` would say that More is a page itself. It has the highest [notification dot](../notification-dots.md) of its pages, and in the menu the dot stands after the name of the page it belongs to.
 
-`rail_more_shown` and `rail_more_used` say how often a window is that low and which page is opened there ([events](../../reference/analytics-events.md)).
+`rail_more_shown` says how often a window is that low, and whether the rail fits it with More; `rail_more_used` which page is opened there ([events](../../reference/analytics-events.md)).

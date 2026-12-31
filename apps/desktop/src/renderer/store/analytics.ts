@@ -47,13 +47,14 @@ export function reportApprovalOutcomeOverflow(row: ApprovalRow) {
   analytics.track({ event: 'approval_outcome_overflow', row })
 }
 
-let railMoreReported = false
+const railMoreOutcomes = new Set<boolean>()
 
-/** `rail_more_shown`, once per app session: the window was too short for the whole rail, so More took four of its pages. */
-export function reportRailMore() {
-  if (railMoreReported) return
-  railMoreReported = true
-  analytics.track({ event: 'rail_more_shown' })
+/** `rail_more_shown`, once per app session and outcome: the window was too short for the whole rail, so More took four of
+ * its pages. `fits`: the rest has room with it. */
+export function reportRailMore(fits: boolean) {
+  if (railMoreOutcomes.has(fits)) return
+  railMoreOutcomes.add(fits)
+  analytics.track({ event: 'rail_more_shown', fits })
 }
 
 const overflowingParts = new Set<TextPart>()

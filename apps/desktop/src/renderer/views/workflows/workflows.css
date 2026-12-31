@@ -747,3 +747,9 @@
   white-space: pre-wrap;
   user-select: text;
 }
+
+.workflow-review {
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}

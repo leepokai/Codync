@@ -459,11 +459,7 @@ mod tests {
         let sheet = WorkflowSheet {
             list: super::super::workflows::WorkflowList { items: Some(Vec::new()), cursor: 0 },
             page: WorkflowPage::Edit(Box::new(edit)),
-            notice: None,
-            error: None,
-            versions: None,
-            version_cursor: 0,
-            lines: false,
+            ..WorkflowSheet::default()
         };
         app.overlays.push(Overlay::Workflows(Box::new(sheet)));
         app.on_key(KeyEvent::from(key));
@@ -489,11 +485,7 @@ mod tests {
         let sheet = WorkflowSheet {
             list: super::super::workflows::WorkflowList { items: Some(Vec::new()), cursor: 0 },
             page: WorkflowPage::Edit(Box::new(edit_of(graph, 2))),
-            notice: None,
-            error: None,
-            versions: None,
-            version_cursor: 0,
-            lines: false,
+            ..WorkflowSheet::default()
         };
         app.overlays.push(Overlay::Workflows(Box::new(sheet)));
         app.on_key(KeyEvent::from(KeyCode::Char('a')));
@@ -535,11 +527,7 @@ mod tests {
         let sheet = WorkflowSheet {
             list: super::super::workflows::WorkflowList { items: Some(Vec::new()), cursor: 0 },
             page: WorkflowPage::Edit(Box::new(edit_of(graph, cursor))),
-            notice: None,
-            error: None,
-            versions: None,
-            version_cursor: 0,
-            lines: false,
+            ..WorkflowSheet::default()
         };
         app.overlays.push(Overlay::Workflows(Box::new(sheet)));
         app.on_key(KeyEvent::from(KeyCode::Char('a')));

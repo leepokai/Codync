@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::agent::bot::{Cmd, RecallAsk};
+use crate::chat::work;
 use std::cell::RefCell;
 use std::pin::Pin;
 use std::task::{Context, Wake, Waker};
@@ -31,6 +32,23 @@ impl Fixture {
     /// The turn that `bot`'s agent goes on with after a break runs until the test ends it.
     fn holds_on(&self, bot: &str) {
         self.script(bot, &json!([{"when": RESUMED, "hold": true}]));
+    }
+
+    /// `bot` gives a thread of its own a task, whose turn runs until the test ends it: the thread.
+    async fn gives_a_task(&self, bot: &str) -> String {
+        // `add_task` is for a turn of the bot's own chat, and that turn's end starts the task.
+        self.hub.set_runtime(bot, |r| r.lane = Some(Lane::main(bot)));
+        let task = json!({"title": "Build", "brief": "BLOCK the build"});
+        work::call(&self.hub, bot, "add_task", &task).await.unwrap();
+        self.hub.set_runtime(bot, |r| r.lane = None);
+        work::dispatch(&self.hub, bot);
+        self.until(|| self.prompts_of(bot).len() == 1).await;
+        self.task(bot)["thread"].as_str().unwrap().to_owned()
+    }
+
+    /// The only task of `bot`, as the apps get it.
+    fn task(&self, bot: &str) -> Value {
+        work::wire(&self.hub, &self.hub.store.bot(bot).unwrap().unwrap().config)[0].clone()
     }
 
     /// What Codync says in `bot`'s chat.
@@ -106,17 +124,12 @@ async fn who_asked_a_bot_hears_that_its_actor_broke() {
 async fn a_task_whose_thread_breaks_twice_fails_and_its_bot_hears_why() {
     let f = Fixture::new();
     f.holds_on("b");
-    let task = json!({"title": "Build", "brief": "BLOCK the build"});
-    crate::chat::work::call(&f.hub, "b", "add_task", &task).await.unwrap();
-    f.until(|| f.prompts().len() == 1).await;
-    let cfg = f.hub.store.bot("b").unwrap().unwrap().config;
-    let task = || crate::chat::work::wire(&f.hub, &cfg)[0].clone();
-    let thread = task()["thread"].as_str().unwrap().to_owned();
+    let thread = f.gives_a_task("b").await;
     f.breaks(&thread).await;
     f.until(|| f.prompts().len() == 2).await;
-    assert_eq!(task()["status"], "working");
+    assert_eq!(f.task("b")["status"], "working");
     f.breaks(&thread).await;
-    f.until(|| task()["status"] == "failed").await;
+    f.until(|| f.task("b")["status"] == "failed").await;
     let why = "something went wrong in Codync while it worked";
     f.until(|| f.all_prompts_of("b").iter().any(|prompt| prompt.contains(why))).await;
     f.shutdown().await;
@@ -126,11 +139,7 @@ async fn a_task_whose_thread_breaks_twice_fails_and_its_bot_hears_why() {
 #[tokio::test]
 async fn a_thread_let_go_of_after_its_actor_broke_works_no_more() {
     let f = Fixture::new();
-    let task = json!({"title": "Build", "brief": "BLOCK the build"});
-    crate::chat::work::call(&f.hub, "b", "add_task", &task).await.unwrap();
-    f.until(|| f.prompts().len() == 1).await;
-    let cfg = f.hub.store.bot("b").unwrap().unwrap().config;
-    let thread = crate::chat::work::wire(&f.hub, &cfg)[0]["thread"].as_str().unwrap().to_owned();
+    let thread = f.gives_a_task("b").await;
     f.breaks(&thread).await;
     f.hub.stop_actor(&thread);
     f.until(|| !f.hub.runtime(&thread).turn_runs()).await;

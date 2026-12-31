@@ -28,7 +28,9 @@ A failed optional call resolves to `null`. Start a new run to try that call agai
 
 A manual run is allowed while the workflow is paused. A schedule or webhook does not start a paused workflow. Pausing does not cancel the run that is already going, and it does not bump the graph revision.
 
-After step 50 in a named phase the host folds finished rows by status, keeping failures and approvals visible. Clients show duration when both timestamps are known. The host marks retryable failures with `canRetry`.
+After step 50 in a named phase the host folds finished rows by status, keeping failures and approvals visible. Clients show duration when both timestamps are known.
+
+The host sets `canRetry` on the latest attempt of each failed step in a failed or stopped run. A graph must have no open run. A script excludes optional calls, superseded attempts and agents that have spent the run’s token budget. A failed standalone step can be retried on the desktop canvas when no run is open. Retrying a step in a run keeps the original attempt in its history.
 
 The four clients show a phase heading when the phase changes and an arrow between successive agent names. Run and step details use the script label as the title when supplied. They include the phase and an ordered list of up to 64 executor display names (`agents`). The host appends a name after dispatch, skipping consecutive duplicates. Older runs have an empty list when no such record exists.
 

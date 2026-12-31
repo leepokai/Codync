@@ -418,6 +418,25 @@ mod tests {
     use crossterm::event::KeyCode;
 
     #[tokio::test]
+    async fn workflow_retry_targets_only_the_selected_step_the_host_allows() {
+        let (base, mut requests) = recording_host().await;
+        let mut app = test_app();
+        app.client = Client::new(&base, Some("token"));
+        let run = json!({"id":"run","steps":[
+            {"id":"old","status":"failed"}, {"id":"latest","status":"failed","canRetry":true}
+        ]});
+        let page = WorkflowPage::Run(Box::new(WorkflowRun { run: Some(run), ..WorkflowRun::default() }));
+        let sheet = WorkflowSheet { page, ..WorkflowSheet::default() };
+        assert!(!run_snapshot(&sheet).unwrap().can_retry);
+        app.overlays.push(Overlay::Workflows(Box::new(sheet)));
+        app.on_key(KeyCode::Char('r').into());
+        app.on_key(KeyCode::Down.into());
+        app.on_key(KeyCode::Char('r').into());
+        let request = next_request(&mut requests).await;
+        assert!(request.starts_with("POST /api/retryWorkflowStep ") && request.contains(r#""stepId":"latest""#));
+    }
+
+    #[tokio::test]
     async fn last_run_opens_even_when_history_arrives_before_the_workflow() {
         let mut app = test_app();
         app.host_version = "1".into();

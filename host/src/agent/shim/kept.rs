@@ -439,6 +439,20 @@ impl Adoptions {
     pub(crate) async fn sides_settled(&self) {
         self.sides.subscribe().wait_for(HashSet::is_empty).await.expect("the hub holds the sender");
     }
+
+    /// `side`'s turn was left running, and its actor hasn't taken it over yet.
+    #[cfg(test)]
+    pub(crate) fn leave_side(&self, side: &str) {
+        self.sides.send_modify(|sides| {
+            sides.insert(side.to_owned());
+        });
+    }
+
+    /// Whether something waits in [`Self::sides_settled`].
+    #[cfg(test)]
+    pub(crate) fn sides_awaited(&self) -> bool {
+        self.sides.receiver_count() > 0
+    }
 }
 
 /// Whether an agent in a shim still holds `bot`'s work: the one the last host left, until this one takes it over, or

@@ -115,7 +115,7 @@ The five are shared by every label: the iPhone's `xcode-27` runners and the `mac
 - **The iPhone's shards end together**, as below.
 - **No more shards than five.** On the times of December 2026, 6 to 10 iPhone shards end the night or the release at most three minutes sooner: each adds its setup, and the runners are full anyway.
 
-What still takes from the five: each push to `dev` that touches the host builds two macOS archives for the dev channel (`host.yml`, 20 minutes each), at night too, and each push of a release pull request that touches it takes two for the host's checks (its tests on one, clippy and the real browser on the other).
+What still takes from the five: each push to `dev` that touches the host builds two macOS archives for the dev channel (`host.yml`, 20 minutes each), at night too, and each push of a release pull request that touches it takes two for the host's checks (its tests on one, clippy and the real browser on the other). A Dependabot security update opens on `main`, so it starts a release's jobs too: [the job that moves it to `dev`](../dependency-updates/security-updates.md) cancels them.
 
 ## Phone shards that end together
 

@@ -38,11 +38,13 @@ struct ExtensionsTab: View {
                         ExtensionResults(query: words, found: $found, opened: opened(from:)) { app.extensions = [.workflow($0.id)] }
                     }
                 }
-                .overTabRow {
+            }
+            .overTabRow {
+                // Without a computer there is nothing to search.
+                if app.extensionsStore != nil {
                     SearchBox(text: $query, typing: $typing, close: closeSearch).padding(.horizontal, Space.s16).padding(.bottom, Space.s8)
                 }
             }
-            .overTabRow()
             .toolbar { ToolbarItem(placement: .topBarLeading) { AccountSwitcherButton() } }
             .navigationDestination(for: ExtensionsPage.self) { page in
                 // A link to the workflow already open is another page, which starts afresh.

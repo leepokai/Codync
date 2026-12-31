@@ -147,7 +147,8 @@ which takes the host's 10 s.
 
 Claude Code's top-level `TaskList` replaces the plan. Successful `TaskCreate`, `TaskGet` and `TaskUpdate`
 results update individual items in the same reader. Failed calls and nested agents leave the plan alone.
-The reader still accepts `TodoWrite` on models that use it.
+On resume the reader rebuilds confirmed items from the transcript. An update to an unknown item pauses
+plan changes until the next complete `TaskList`. The reader still accepts `TodoWrite` on models that use it.
 
 ## Analytics
 

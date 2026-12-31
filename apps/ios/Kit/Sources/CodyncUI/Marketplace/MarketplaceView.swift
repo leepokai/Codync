@@ -32,8 +32,6 @@ public struct MarketplaceView: View {
     var agents: [Backend] { model.marketAgents(matching: query) }
     var shownSkills: [MarketSkill] { skills.matching(query) }
 
-    private var installedCount: Int { model.installedConnectors.count + model.installedSkills.count }
-
     public var body: some View {
         page
             .navigationDestination(isPresented: $showInstalled) { InstalledView().overTabRow().environment(model) }
@@ -98,9 +96,9 @@ public struct MarketplaceView: View {
     /// What the computer has already, and the keys kept there.
     private var here: some View {
         CardSection {
-            if installedCount > 0 {
+            if model.installedCount > 0 {
                 Button { showInstalled = true } label: {
-                    row {
+                    RowLabel {
                         HStack(spacing: -Space.s8) {
                             ForEach(Array(model.installedConnectors.prefix(3))) { c in
                                 ServiceLogo(website: nil, name: c.name, registryName: c.registryName, size: 26)
@@ -110,28 +108,17 @@ public struct MarketplaceView: View {
                             }
                         }
                     } words: {
-                        Text(L10n.fill(L10n.tr("{count} installed"), ["count": "\(installedCount)"]))
+                        Text(L10n.fill(L10n.tr("{count} installed"), ["count": "\(model.installedCount)"]))
                         Text(L10n.tr("Connectors & skills")).font(.footnote).foregroundStyle(Palette.secondary)
                     }
                 }
                 .buttonStyle(.plain)
             }
             Button { showCredentials = true } label: {
-                row { Image(systemName: "lock.shield").font(.system(size: 17)).frame(width: 26) } words: { Text(L10n.tr("Credentials")) }
+                RowLabel("Credentials", systemImage: "lock.shield", chevron: true)
             }
             .buttonStyle(.plain)
         }
-    }
-
-    private func row(@ViewBuilder icon: () -> some View, @ViewBuilder words: () -> some View) -> some View {
-        HStack(spacing: Space.s12) {
-            icon()
-            VStack(alignment: .leading, spacing: Space.s2) { words() }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.tertiary)
-        }
-        .foregroundStyle(Palette.text)
-        .contentShape(Rectangle())
     }
 
     /// One sentence for the open section, tucked under its tab.

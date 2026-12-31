@@ -1,6 +1,5 @@
 package com.codync.android
 
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.codync.android.core.Bot
 import com.codync.android.core.LinkState
 import com.codync.android.core.WorkflowSummary
 import com.codync.android.core.fill

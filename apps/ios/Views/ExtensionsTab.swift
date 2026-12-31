@@ -130,7 +130,7 @@ private struct ExtensionCards: View {
                 card("Network", .network, line(.network(store.network), known: store.network != nil)) {
                     Image.codyncNetwork.resizable().frame(width: 30, height: 30)
                 }
-                card("Extensions", .marketplace, line(.marketplace(installed: installed), known: installed > 0)) {
+                card("Extensions", .marketplace, line(.marketplace(installed: store.installedCount), known: store.installedCount > 0)) {
                     Image(systemName: "square.grid.2x2").font(.system(size: 27))
                 }
             }
@@ -145,8 +145,6 @@ private struct ExtensionCards: View {
             if !Task.isCancelled { loaded = true }
         }
     }
-
-    private var installed: Int { store.installedConnectors.count + store.installedSkills.count }
 
     private var openBrowsers: [BrowserState.Open] {
         accounts.computers.compactMap { accounts.store(for: $0.id) }.filter { $0.shownConnection == .online }

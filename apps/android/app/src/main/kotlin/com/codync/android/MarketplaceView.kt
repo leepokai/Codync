@@ -227,7 +227,7 @@ private data class AgentTarget(val backend: AgentBackend, val opensInstall: Bool
 @Composable private fun Here(state: AppState, showInstalled: () -> Unit, showCredentials: () -> Unit) {
     val connectors = state.plugins?.connectors.orEmpty()
     val skills = state.plugins?.skills.orEmpty()
-    val count = connectors.size + skills.size
+    val count = state.plugins?.count ?: 0
     CardSection {
         if (count > 0) row(showInstalled) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {

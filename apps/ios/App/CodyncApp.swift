@@ -113,7 +113,7 @@ struct CodyncApp: App {
     }
 }
 
-enum AppTab: Hashable, CaseIterable { case bots, threads, extensions }
+enum AppTab: Hashable, CaseIterable { case bots, threads, more }
 
 /// A thread a notification asked to open on the Threads tab: `botId` is the bot it is in (for a thread without a bot,
 /// the computer's hidden box), `threadId` its thread bot.
@@ -143,9 +143,9 @@ final class AppStore {
     /// The thread open over the Threads tab's list, and the page there that starts one.
     var thread: ThreadTarget?
     var newThread = false
-    /// The pages open over the Extensions tab's cards.
+    /// The pages open over the More tab's cards.
     var extensions: [ExtensionsPage] = []
-    /// The computer the Extensions tab shows. Nil follows the last active one.
+    /// The computer the More tab shows. Nil follows the last active one.
     var extensionsComputer: ComputerID?
     /// Counts the taps that bring the list in front back to its start.
     var toStart = 0
@@ -192,7 +192,7 @@ final class AppStore {
         accounts.storage.lastComputerId.flatMap(accounts.store(for:)) ?? accounts.computers.first.flatMap { accounts.store(for: $0.id) }
     }
 
-    /// The computer the Extensions tab's cards and pages are about.
+    /// The computer the More tab's cards and pages are about.
     var extensionsStore: BotStore? { extensionsComputer.flatMap(accounts.store(for:)) ?? currentStore }
 
     /// Puts aside the sheets over the tabs, for what a link, an alert or a shortcut opens under them.
@@ -217,13 +217,13 @@ final class AppStore {
         tab = .threads
     }
 
-    /// Opens the Extensions tab at `pages`, on one computer.
+    /// Opens the More tab at `pages`, on one computer.
     func showExtensions(_ pages: [ExtensionsPage], on computerId: ComputerID?) {
         closeSheets()
         accounts.selection = nil
         extensionsComputer = computerId
         extensions = pages
-        tab = .extensions
+        tab = .more
     }
 
     /// Opens the workflows of one computer, and one of them (at one run, or one step's) when `workflowId` is set.

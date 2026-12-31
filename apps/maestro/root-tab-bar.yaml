@@ -18,11 +18,11 @@ onFlowComplete:
 - runFlow: subflows/bot-list.yaml
 # The third tab stands for the row.
 - assertVisible:
-    id: "tab-extensions"
+    id: "tab-more"
 - tapOn: ${output.bot.name}
 - assertVisible: "${output.bot.name}, view details"
 - assertNotVisible:
-    id: "tab-extensions"
+    id: "tab-more"
 # A swipe-back let go early leaves the chat open, the row still away.
 - runFlow:
     when:
@@ -35,9 +35,9 @@ onFlowComplete:
       - waitForAnimationToEnd
       - assertVisible: "${output.bot.name}, view details"
       - assertNotVisible:
-          id: "tab-extensions"
+          id: "tab-more"
 - runFlow: subflows/thread-back.yaml
 - assertVisible: ${output.bot.name}
 - assertVisible:
-    id: "tab-extensions"
+    id: "tab-more"
 - takeScreenshot: root-tab-bar

@@ -164,9 +164,9 @@ struct RootView: View {
                 .toolbar(.hidden, for: .tabBar)
             }
             Tab(value: AppTab.threads) { ThreadsTab(roster: threads).toolbar(.hidden, for: .tabBar) }
-            Tab(value: AppTab.extensions) { ExtensionsTab().toolbar(.hidden, for: .tabBar) }
+            Tab(value: AppTab.more) { ExtensionsTab().toolbar(.hidden, for: .tabBar) }
         }
-        .withTabRow(away: tabRowGivesWay, dots: [.bots: botsDot, .threads: threadsDot, .extensions: extensionsDot].compactMapValues { $0 },
+        .withTabRow(away: tabRowGivesWay, dots: [.bots: botsDot, .threads: threadsDot, .more: extensionsDot].compactMapValues { $0 },
                     choose: choose)
         .tracked(.screenViewed(screen))
         // Opening a bot (notification, widget, link) always lands on the Bots tab.
@@ -185,7 +185,7 @@ struct RootView: View {
         switch app.tab {
         case .bots: .bots
         case .threads: .allWork
-        case .extensions: .extensions
+        case .more: .more
         }
     }
 
@@ -195,14 +195,14 @@ struct RootView: View {
         switch app.tab {
         case .bots: accounts.selection != nil
         case .threads: app.thread != nil || app.newThread
-        case .extensions: false
+        case .more: false
         }
     }
 
     /// A tap on the tab in front goes back to its first page; there already, to the page's start.
     private func choose(_ tab: AppTab) {
         guard tab == app.tab else { return app.tab = tab }
-        if tab == .extensions, !app.extensions.isEmpty { app.extensions = [] } else { app.toStart += 1 }
+        if tab == .more, !app.extensions.isEmpty { app.extensions = [] } else { app.toStart += 1 }
     }
 
     /// Signed out, a build with accounts offers signing in or going on without one. While Clerk restores, the last

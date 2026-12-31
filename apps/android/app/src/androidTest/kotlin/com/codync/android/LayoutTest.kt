@@ -93,10 +93,10 @@ class LayoutTest {
         compose.runOnUiThread { context.value = app.copy(navigationRequest = 3, navigationPage = LinkPage.Computers) }
         compose.onNodeWithText("Computer management").assertIsDisplayed()
         compose.onNode(tab("Threads")).assertIsSelected()
-        // A computer's agents, connectors and skills are a page of the Extensions tab, over its cards.
+        // A computer's agents, connectors and skills are a page of the More tab, over its cards.
         compose.runOnUiThread { context.value = app.copy(navigationRequest = 4, navigationPage = LinkPage.Marketplace) }
         compose.onNodeWithText("Computer management").assertDoesNotExist()
-        compose.onNode(tab("Extensions")).assertIsSelected()
+        compose.onNode(tab("More")).assertIsSelected()
         compose.onNodeWithText("Credentials").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Credentials").assertDoesNotExist()
@@ -110,9 +110,9 @@ class LayoutTest {
         compose.onNodeWithText("Bot 1").assertDoesNotExist()
         compose.onNode(tab("Bots")).performClick()
         compose.onNodeWithText("Bot 1").assertIsDisplayed()
-        // The Extensions tab starts with its cards: a page open over them closes.
+        // The More tab starts with its cards: a page open over them closes.
         compose.openMarketplace()
-        compose.onNode(tab("Extensions")).performClick()
+        compose.onNode(tab("More")).performClick()
         compose.onNodeWithText("Credentials").assertDoesNotExist()
         compose.onNodeWithText("Workflows").assertIsDisplayed()
     }

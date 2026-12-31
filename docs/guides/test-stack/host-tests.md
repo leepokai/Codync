@@ -21,6 +21,7 @@ description: Read before you write or run a Rust host test or a test of `tools/`
 | Need where a test's home folder is, or the guard failed | [Temporary home](#tests-never-see-the-real-home) |
 | Got an error from `lint for Windows`, or ask why Linux checks Windows' code | [Windows' errors](#windows-errors-on-every-push) |
 | Repeat a test, restart its host or give it a time limit | [Timing](#timing-in-host-tests) |
+| Give a test's bot a folder, or got an error from `tmp-folder` | [A test's folder](#a-tests-folder) |
 | Write a tool test that uses git | [Scratch repositories](#tests-never-touch-the-real-repository) |
 | Change how the iPhone catches up after a host restart | [iPhone reconnect test](#the-iphone-reconnect-test) |
 
@@ -28,6 +29,7 @@ description: Read before you write or run a Rust host test or a test of `tools/`
 
 - [What runs, and when](#what-runs-and-when)
 - [Tests never see the real home](#tests-never-see-the-real-home)
+- [A test's folder](#a-tests-folder)
 - [Tests never touch the real repository](#tests-never-touch-the-real-repository)
 - [Timing in host tests](#timing-in-host-tests)
 - [The iPhone reconnect test](#the-iphone-reconnect-test)
@@ -110,6 +112,16 @@ checks the wrapper.
 This keeps tests from touching the real home by its usual name; it doesn't stop code that reads an absolute path.
 What stops an outside contributor's code from reading this Mac at all is that it runs in a VM:
 [running outside code](../security-check/outside-code.md#running-outside-code).
+
+## A test's folder
+
+Windows has no `/tmp`. A test that counts on it passes on macOS and Linux, on every push, and fails in the final run:
+four times by December 2026, each time a bot in `/tmp` whose folder the host looked for. So a test's folder exists on every system or on none,
+and `tools/repo-lint.mjs` (`tmp-folder`) refuses `/tmp` in Rust that Windows compiles too:
+
+- `/nowhere` where nothing looks for the folder: a test that needs one after all then fails on every system, on the first run.
+- `folder()` (`chat::calls::context::tests`, beside `bot` and `hub`) where the host checks that it is there: saving a bot over the API, a turn, a thread, a grant. In a crate, `std::env::temp_dir()`.
+- `/tmp` under `#[cfg(unix)]` alone, such as for a socket, whose path has to be short.
 
 ## Tests never touch the real repository
 

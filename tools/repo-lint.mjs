@@ -16,6 +16,7 @@ import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
 import { PHONES, phoneDesignValues, phoneTokens } from './phone-design-values.mjs'
 import { phoneTextFit } from './phone-text-fit.mjs'
 import { GUIDE as SIZE_GUIDE, prSize, sizeNote } from './pr-size.mjs'
+import { tmpFolder } from './tmp-folder.mjs'
 import { GUIDE as MANUAL_GUIDE, manualBehind, manualMap } from './user-docs.mjs'
 
 /** What a flow never waits for: notices that show for a moment (iOS `ImageViewer`'s `Copied`, the copy buttons' label). */
@@ -78,6 +79,11 @@ export const CHECKS = [
     pattern: '"--(append-)?(subagent-)?system-prompt(=|")',
     paths: ['host/*.rs'],
     message: 'Give Claude Code a prompt in a file (`launch::files`, `--append-system-prompt-file`), never as an argument: Windows starts no `.cmd` with a line break in one and no command line past 32,767 characters (docs/architecture/native-adapters.md#launch-files).',
+  },
+  {
+    name: 'tmp-folder',
+    run: (src) => tmpFolder(src),
+    message: 'Windows has no `/tmp`, so what counts on it passes on macOS and Linux and fails in the final run. In a test, a folder that has to be there is `folder()` (`crate::chat::calls::context::tests`; in a crate `std::env::temp_dir()`), and one nothing looks for is `/nowhere`, which no system has. Code for macOS and Linux alone may use it: `#[cfg(unix)]` (docs/guides/test-stack/host-tests.md#a-tests-folder).',
   },
   {
     name: 'screen-linux-crates-stand-alone',

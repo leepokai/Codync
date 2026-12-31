@@ -916,7 +916,6 @@ mod tests {
         let told = wait_for_calls(&fixture.log, "session/cancel", 0, "those so far").await;
         assert!(told.is_empty(), "nothing runs, and Codex would take it for the next message's");
         for round in 1..=3 {
-            assert_eq!(sent(&fixture, "own_turn_after_stop"), 0, "Qwen Code may begin two before it hears of the Stop");
             let id = format!("r{round}");
             begins(&mut fixture, &id, "goal").await;
             wait_for_calls(&fixture.log, "session/cancel", round, "the round is stopped").await;
@@ -956,7 +955,7 @@ mod tests {
     }
 
     /// The agent ended one round and began the next as the Stop was on its way: that one goes on in the turn that ends.
-    /// Qwen Code also drops a cancel that comes before its round runs.
+    /// Qwen Code also drops a cancel that comes before its round runs, and a short round is over before the next one comes.
     #[cfg(unix)]
     #[tokio::test]
     async fn a_round_that_goes_on_in_a_turn_being_stopped_is_told_until_it_ends() {
@@ -972,8 +971,11 @@ mod tests {
             wait_for_calls(&fixture.log, "session/cancel", told, "so is the next").await;
         }
         ends(&mut fixture, &mut done, "r2").await;
+        begins(&mut fixture, "r3", "goal").await;
+        ends(&mut fixture, &mut done, "r3").await;
         assert!(fixture.actor.turn.is_none());
         assert_eq!(stopped_lines(&fixture.actor), 1);
+        assert_eq!(sent(&fixture, "own_turn_after_stop"), 0, "two rounds after it are no goal that goes on");
     }
 
     /// Codex's adapter tells that a stopped turn ended once what it ran has, and Codex may have begun the next by then.

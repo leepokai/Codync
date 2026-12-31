@@ -98,10 +98,11 @@ const BASELINE = {
   },
   required: ['dev_sha', 'known_failures'],
 }
-// dev's CI failures, read once for the batch, so no item's agent re-proves a failure dev already has.
-const knownOnDev = (baseline) => (baseline?.known_failures?.length
-  ? `Known failing on dev at ${baseline.dev_sha}: ${JSON.stringify(baseline.known_failures)}. Count a failure preexisting only when the same test fails with the same error.`
-  : '')
+// dev's CI failures, read once for the batch, so no item's agent re-proves a failure dev already has. No end-to-end or
+// host test runs when a change lands on dev, so one of those is never among them, broken there or not.
+const knownOnDev = (baseline) => `${baseline?.known_failures?.length
+  ? `Known failing on dev at ${baseline.dev_sha}: ${JSON.stringify(baseline.known_failures)}. Count a failure preexisting only when the same test fails with the same error. `
+  : ''}dev's own CI runs no end-to-end test and no Rust test of the host: before one that fails counts against the change, look it up or run it on dev (docs/guides/test-stack/ci-jobs.md#shown-to-fail-on-dev-too).`
 
 const FACTS = {
   type: 'object',

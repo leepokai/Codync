@@ -1974,6 +1974,24 @@ async fn an_answer_holds_the_round_it_opens_by_what_others_had_said() {
     assert_eq!((talk.round(&page).n, talk.round(&page).level()), (3, Access::Ask));
 }
 
+/// Ada's chat asks her thread, and Bo asks it too.
+#[tokio::test]
+async fn a_question_counts_as_one_to_an_ended_thread_only_from_whoever_has_it_work() {
+    let talk = Talk::new();
+    talk.has_thread("t");
+    let page = page_of(&talk.hub, "a", "t");
+    let own = talk.asks("own", "a", "t", &With { via: Some(Via::OwnThread), ..With::from(&page, None) });
+    let others = talk.asks("others", "b", "t", &With::default());
+    for (status, ended) in [("working", false), ("done", true), ("stopped", true)] {
+        let task = json!({
+            "id": "task", "title": "Build", "brief": "x", "status": status, "order": 1, "createdAt": 0, "thread": "t",
+        });
+        talk.hub.store.kv_set_json("work.a", &json!([task])).unwrap();
+        assert_eq!(ask::of_ended_work(&talk.hub, &own), ended, "{status}");
+        assert!(!ask::of_ended_work(&talk.hub, &others), "{status}");
+    }
+}
+
 /// Ada's chat asks her thread about its finished work, which only the fork on their page hears of.
 #[tokio::test]
 async fn what_a_chat_asks_on_a_page_is_held_by_the_round_that_is_open_there() {

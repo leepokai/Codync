@@ -518,12 +518,20 @@ fn ended(hub: &Hub, question: &Question) {
     count(hub, question);
 }
 
-/// `question_ended`: how, why, and whether work was left behind it for a while.
+/// `question_ended`: how, why, whether work was left behind it for a while, and whether it was [`of_ended_work`].
 fn count(hub: &Hub, question: &Question) {
     let properties = json!({
         "state": question.state, "reason": question.reason, "underWay": question.under_way.is_some(),
+        "endedThread": of_ended_work(hub, question),
     });
     analytics::capture(hub, Event::QuestionEnded, properties.as_object().cloned().unwrap_or_default());
+}
+
+/// Whether whoever has a thread work asked it `question`, and that work is over by now.
+pub(super) fn of_ended_work(hub: &Hub, question: &Question) -> bool {
+    let over = |thread: BotConfig| !work::thread_works(&hub.store, thread.owner(), &thread.id);
+    question.via == Via::OwnThread
+        && hub.store.bot(&question.recipient).ok().flatten().is_some_and(|thread| over(thread.config))
 }
 
 /// Nobody has a turn left to take for `question`, which still waits: for work, or an answer that waits for work. A fork

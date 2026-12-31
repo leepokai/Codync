@@ -43,7 +43,7 @@ export type Screen =
 export type ApprovalRow = 'single' | 'grouped'
 
 /** What a text ran out of: a title between the buttons of a bar, or a button. */
-export type TextPart = 'title' | 'button'
+export type TextPart = 'title' | 'button' | 'error_card'
 
 /** Outbound links, by what they lead to. */
 export type Link = 'github' | 'docs' | 'issues' | 'discord' | 'app_store' | 'demo' | 'tailscale' | 'privacy' | 'support' | 'install_command' | 'whats_new_film' | 'pull_request' | 'markdown' | 'bare_url'

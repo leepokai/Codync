@@ -127,7 +127,7 @@ private sealed class WorkflowPage {
             if (state.workflows.isNotEmpty() && shown.isEmpty()) Text(tr("No results"), Modifier.padding(top = Space.s8), style = Type.callout, color = Palette.secondary)
             if (shown.isNotEmpty()) CardSection(footer = "Hold a workflow to pin it on the bot list.") {
                 for (workflow in shown) row {
-                    WorkflowSummaryRow(workflow, workflow.id in pinned, { store.showWorkflow(workflow.id) }, inCard = true) {
+                    WorkflowSummaryRow(workflow, workflow.id in pinned, { store.showWorkflow(workflow.id) }) {
                         val computer = state.computer.id
                         WorkflowPins.toggle(context, computer, workflow.id)
                         pinRevision++
@@ -138,11 +138,13 @@ private sealed class WorkflowPage {
     }
 }
 
-@Composable internal fun PinnedWorkflowRow(workflow: WorkflowSummary, pinned: Boolean, onOpen: () -> Unit, onTogglePin: () -> Unit) {
-    WorkflowSummaryRow(workflow, pinned, onOpen, onTogglePin = onTogglePin)
-}
+@Composable private fun WorkflowSummaryRow(workflow: WorkflowSummary, pinned: Boolean, onOpen: () -> Unit, onTogglePin: () -> Unit) =
+    WorkflowSummaryLine(workflow, Modifier.contextActions(onClick = onOpen, items = {
+        listOf(MenuItem(if (pinned) "Unpin" else "Pin", icon = if (pinned) "pin.slash" else "pin", action = onTogglePin))
+    }), inCard = true)
 
-@Composable private fun WorkflowSummaryRow(workflow: WorkflowSummary, pinned: Boolean, onOpen: () -> Unit, inCard: Boolean = false, onTogglePin: () -> Unit) {
+/** A workflow in a list (iOS `WorkflowSummaryLine`): its name, where it runs, its id and how its last run went. */
+@Composable internal fun WorkflowSummaryLine(workflow: WorkflowSummary, modifier: Modifier, inCard: Boolean = false) {
     val status = workflow.statusLabel()
     val ended = workflow.lastRun?.endedAt
     val line = when {

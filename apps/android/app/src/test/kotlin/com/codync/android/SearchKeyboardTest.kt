@@ -10,9 +10,11 @@ import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.text.input.ImeAction
 import androidx.test.core.app.ApplicationProvider
 import com.codync.android.design.CodyncTheme
-import com.codync.android.design.SearchField
+import com.codync.android.design.PlainTextField
+import com.codync.android.design.plainKeyboard
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -24,7 +26,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 
-/** What a search box asks of the keyboard. */
+/** What a search box asks of the keyboard. Its text field alone: the box's symbols are resources unit tests have not. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37], application = Application::class)
 @ConscryptMode(ConscryptMode.Mode.OFF)
@@ -46,7 +48,7 @@ class SearchKeyboardTest {
             InterceptPlatformTextInput({ request, _ ->
                 asked = EditorInfo().also(request::createInputConnection)
                 awaitCancellation()
-            }) { CodyncTheme(false) { SearchField("", {}) } }
+            }) { CodyncTheme(false) { PlainTextField("", {}, singleLine = true, keyboard = plainKeyboard(ImeAction.Search)) } }
         }
         compose.onNode(hasSetTextAction()).requestFocus()
         compose.waitUntil { asked != null }

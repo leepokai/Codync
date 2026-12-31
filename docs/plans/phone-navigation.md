@@ -34,11 +34,11 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 |---|---|---|
 | The page that adds agents, connectors and skills is called Marketplace, on every client and in the manual | built | #1887 |
 | The open browsers are a card for each computer, and each browser has a page of its own | built | #1889 |
-| Extensions' card page takes the place of the Workflows and Browser tabs, with one choice of computer for its cards; links and pinned workflows land on them | building | |
+| Extensions' card page takes the place of the Workflows and Browser tabs, with one choice of computer for its cards; links and pinned workflows land on them | built | #1914 |
 | Three icons in a row of our own; Settings and Computers move into the account's sheet | open | |
 | A search box over that row on Extensions, for what its cards hold | open | |
-| The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | open | |
-| The drawer itself: its gesture, its header, rows that keep their place while it is open | open | |
+| The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | building | |
+| The drawer itself: its gesture, its header, rows that keep their place while it is open | built | #1910 |
 | Bots opens on the last chat, with the bot list in the drawer | open | |
 | Threads the same way: the last thread, its list in the drawer, a thread's bar with ＋ and ⋯ | open | |
 | A new thread's three choices over the box: who, where (computer, folder, worktree), what | open | |

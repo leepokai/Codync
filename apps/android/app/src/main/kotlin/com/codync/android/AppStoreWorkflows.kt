@@ -1,6 +1,7 @@
 package com.codync.android
 
 import android.content.Context
+import androidx.compose.runtime.mutableIntStateOf
 import com.codync.android.core.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
@@ -21,8 +22,10 @@ internal fun pinnedWorkflows(context: Context, state: AppState): List<WorkflowSu
 /** Pinned workflow ids for one computer, on this phone only. At most 20. */
 internal object WorkflowPins {
     private const val FILE = "codync-workflows"
+    /** Counts the changes: every tab stays alive, so a list that drew the pins has to read them again after one made on another page. */
+    private val changes = mutableIntStateOf(0)
     fun load(context: Context, computerId: String): List<String> {
-        val raw = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(key(computerId), null) ?: return emptyList()
+        val raw = changes.intValue.let { context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(key(computerId), null) } ?: return emptyList()
         return runCatching { WireJson.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
     }
     fun toggle(context: Context, computerId: String, id: String): List<String> {
@@ -36,6 +39,7 @@ internal object WorkflowPins {
     }
     private fun save(context: Context, computerId: String, ids: List<String>) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(key(computerId), WireJson.encodeToString(ids)).apply()
+        changes.intValue++
     }
     private fun key(computerId: String) = "pinnedWorkflows.$computerId"
 }
@@ -107,6 +111,22 @@ internal fun AppStore.refreshOpenWorkflows() {
 internal suspend fun AppStore.fetchWorkflow(id: String): WorkflowDetail {
     val response = ready().call("workflow", buildJsonObject { put("id", id) })
     return WireJson.decodeFromJsonElement(response.jsonObject.getValue("workflow"))
+}
+
+internal suspend fun AppStore.startWorkflowRun(id: String): WorkflowRunDetail {
+    val response = ready().call("startWorkflowRun", buildJsonObject {
+        put("id", id)
+        put("requestId", java.util.UUID.randomUUID().toString())
+    })
+    return WireJson.decodeFromJsonElement(response.jsonObject.getValue("run"))
+}
+
+internal suspend fun AppStore.stopWorkflowRun(id: String) {
+    ready().call("stopWorkflowRun", buildJsonObject { put("runId", id) })
+}
+
+internal suspend fun AppStore.retryWorkflowStep(id: String) {
+    ready().call("retryWorkflowStep", buildJsonObject { put("stepId", id) })
 }
 
 internal suspend fun AppStore.decideWorkflowStep(stepId: String, approved: Boolean) {

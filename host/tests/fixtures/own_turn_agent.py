@@ -7,9 +7,10 @@ Any other argument only makes the command one of its own, as the desktop's fallb
 After each prompt it answers, it waits for the file `wake` in its folder, which holds what the turn says (`pass` ends a
 `(pass)`; `slow` says nothing until the host cancels it; `talk` says its message a word at a time; `limit` edits a file
 and fails out of usage, `limit goal` on its way to a goal; `ask` asks for a permission before it says a word and says
-the answer, `ask first` as Kilo does, before it tells of the call; refused, it says nothing more; `goal 3` is three
-turns, one right after another, and `goal` goes on with them until it is cancelled), and begins one: right behind its
-answer after the prompt `ask at once`. It logs each `initialize`, cancel and turn it begins to calls.jsonl."""
+the answer, `ask first` as Kilo does, before it tells of the call; refused, it says nothing more; `half` says the first
+half of its message, and the rest once the file `release` is there; `goal 3` is three turns, one right after another, and
+`goal` goes on with them until it is cancelled), and begins one: right behind its answer after the prompt `ask at once`.
+It logs each `initialize`, cancel and turn it begins to calls.jsonl, and each prompt to requests.jsonl."""
 
 import itertools
 import json
@@ -103,6 +104,11 @@ def wake(session, said):
         for word in range(1, 9):
             say(session, f"word {word} ")
             time.sleep(0.4)
+    elif said == "half":
+        say(session, "The tests ")
+        while not os.path.exists("release"):
+            time.sleep(0.02)
+        say(session, "passed.")
     elif said.startswith("limit"):
         diff = {"type": "diff", "path": "report.txt", "oldText": "", "newText": "half\n"}
         update(session, {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Edit report.txt", "kind": "edit",
@@ -154,6 +160,8 @@ for line in sys.stdin:
             log({"resume": params["sessionId"]})
         send({"id": rid, "result": {"sessionId": "s1"}})
     elif method == "session/prompt":
+        with open("requests.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(message) + "\n")
         if speaks == "dsh" and not cancelled.is_set():
             took = {"type": "content", "content": {"type": "text", "text": json.dumps(ARMED, separators=(",", ":"))}}
             update("s1", {"sessionUpdate": "tool_call", "toolCallId": "g1", "title": "create_goal", "status": "in_progress"})

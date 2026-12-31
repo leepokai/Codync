@@ -78,6 +78,7 @@ struct DottedBody: View {
     let mood: CharacterAvatar.Mood
     let paused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.standsStill) private var standsStill
 
     /// Where the light sits and where the eyes look.
     struct Pose: Equatable {
@@ -126,7 +127,7 @@ struct DottedBody: View {
             }
             .frame(width: size, height: size)
         } else {
-            let still = mood == .idle || reduceMotion
+            let still = mood == .idle || reduceMotion || standsStill
             // 30 steps a second, as the orb: every step draws the glass over it again.
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still)) { timeline in
                 let t = still ? 0 : timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)

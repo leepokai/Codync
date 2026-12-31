@@ -75,6 +75,7 @@ Other custom iPhone screens use CodyncUI's `Chrome.swift` and `Controls.swift`, 
 | Icon action | `IconButton` |
 | iPhone app tabs | System `TabView` (Liquid Glass tab bar, hidden inside a chat or a workflow's detail or run): Bots (the desktop rail's bot mark, a template asset `bot`), Threads (`checklist`), [Extensions](ui-conventions/phone-navigation.md#extensions) (`square.grid.2x2`), Settings. State opens from Settings. |
 | Phones: picking a page's computer | `ComputerPicker` in its bar, as Usage has |
+| Phones: a list under a page | The [drawer](ui-conventions/phone-navigation.md#the-drawer) |
 | Phones: nothing to show yet | `EmptyState` |
 | Menu / confirmation | `DropdownMenu` / `.contextActions` (system menus); `.confirmation` / `.notice` (system dialogs, [below](#phone-dialogs)); `.textPrompt` for a dialog with a text field |
 | Toggle | `ToggleStyle.codync` |

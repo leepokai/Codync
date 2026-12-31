@@ -209,7 +209,7 @@ final class AppStore {
 
     /// Opens the workflows of one computer, and one of them (at one run, or one step's) when `workflowId` is set.
     func showWorkflows(on computerId: ComputerID, workflowId: String? = nil, runId: String? = nil, stepId: String? = nil) {
-        showExtensions([.workflows] + (workflowId.map { [.workflow($0, runId: runId, stepId: stepId)] } ?? []), on: computerId)
+        showExtensions([.workflows] + (workflowId.map { [.workflow($0, runId: runId, stepId: stepId, link: UUID())] } ?? []), on: computerId)
     }
 
     func switchAccount(to userID: String?) {

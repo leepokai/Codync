@@ -139,6 +139,47 @@ for (const tells of ['codync', 'qwen', 'opencode', 'kilo']) {
   })
 }
 
+// Told as Codync's own adapters and as Qwen Code do: the next turn begins as the last one ends, or as the agent answers.
+for (const tells of ['codync', 'qwen']) {
+  test(`what an agent begins right behind its answer is a reply of its own: ${tells}`, async () => {
+    await inGoalChat(`behind ${tells}`, { command: `${fixtureCommand(agent)} ${tells}` }, async ({ page, bot }) => {
+      const replies = page.locator('.transcript .message.agent')
+      await typeMessage(page, 'in one write: The build passed. | The tests passed.')
+      await expect(replies).toContainText(['Started.', 'The build passed.', 'The tests passed.'])
+      await expect(replies).toHaveCount(3)
+      await expect.poll(() => status(page, bot.id)).toBe('idle')
+      await test.info().attach('three replies', { body: await page.screenshot(), contentType: 'image/png' })
+    })
+  })
+
+  test(`a message sent while an agent works towards a goal is answered at its next pause: ${tells}`, async () => {
+    await inGoalChat(`asked ${tells}`, { command: `${fixtureCommand(agent)} ${tells}` }, async ({ page, bot }) => {
+      const replies = page.locator('.transcript .message.agent')
+      const stop = page.locator('.composer').getByRole('button', { name: 'Stop', exact: true })
+      await typeMessage(page, 'go')
+      await expect(replies.filter({ hasText: 'Started.' })).toHaveCount(1)
+      await expect.poll(() => status(page, bot.id)).toBe('idle')
+      wake(bot, 'goal')
+      await expect.poll(() => status(page, bot.id)).toBe('working')
+
+      await typeMessage(page, 'and now?')
+      // The steps up to the message are one reply, and its answer ends the next: what the agent goes on with is in neither.
+      await expect(replies).toHaveText([/^Started\.$/, /^step 1(?!\d)/, /^step \d+.*Started\.$/s])
+      await expect(page.locator('.queued-row')).toHaveCount(0)
+      const answered = begun(bot)
+      await expect.poll(() => begun(bot)).toBeGreaterThan(answered + 3)
+      await expect.poll(() => status(page, bot.id)).toBe('working')
+      await test.info().attach('answered, and it goes on', { body: await page.screenshot(), contentType: 'image/png' })
+      await stop.click()
+      await expect(page.locator('.transcript').getByText('Stopped.', { exact: true })).toHaveCount(1)
+      await expect.poll(() => status(page, bot.id)).toBe('idle')
+      await expect(stop).toHaveCount(0)
+      await expect(replies).toHaveCount(3)
+      await test.info().attach('stopped', { body: await page.screenshot(), contentType: 'image/png' })
+    })
+  })
+}
+
 // The app has no Stop while the bot is idle: one pressed as a round ends reaches the host between two, where nothing runs.
 test('one Stop between two rounds ends what an agent goes on with by itself, until the next message', async () => {
   await inGoalChat('between', { command: fixtureCommand(agent) }, async ({ page, bot }) => {

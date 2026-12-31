@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { chatWindowMinHeight } from '../src/shared/chat-layout.ts'
 import { showOlderHost, showOnRail } from './app-model.ts'
-import { attach, setViewport, useEnglish } from './sandbox.ts'
+import { attach, setViewport, useEnglish, withPrefs } from './sandbox.ts'
 
 // The rail of a low window (docs/design/ui-conventions/desktop-rail.md): without a place to spare above its foot, Workflows,
 // Browser, Network and Extensions stand together under More, and the account's avatar is never cut off.
@@ -59,6 +59,31 @@ test('the lowest window keeps four pages under More, and a higher one shows ever
     await resize(760)
     await expect.poll(() => names(page)).toEqual(WHOLE)
     await expect(entry(page, UNDER_MORE.at(-1)!)).toHaveAttribute('aria-current', 'page')
+  })
+})
+
+// In a higher window a page's own entry, pressed again, hides its list; here Toggle Sidebar does (the manual's Browser page).
+test('in a low window Toggle Sidebar hides the list beside a page, and the page picked again in More leaves it', async () => {
+  await inWindow(chatWindowMinHeight, async (page) => {
+    const restore = await withPrefs(page, { listHidden: false })
+    const list = page.locator('.sidebar')
+    const toggle = page.getByRole('button', { name: 'Toggle Sidebar', exact: true })
+    try {
+      for (const name of ['Workflows', 'Browser']) {
+        for (const time of ['picked', 'picked again']) {
+          await entry(page, 'More').click()
+          await row(page, name).click()
+          await expect(menu(page)).toHaveCount(0)
+          await expect(list, `${name} ${time}: its list shows`).not.toHaveAttribute('inert')
+        }
+        await toggle.click()
+        await expect(list, `${name}: Toggle Sidebar hides its list`).toHaveAttribute('inert')
+        await toggle.click()
+        await expect(list, `${name}: Toggle Sidebar brings it back`).not.toHaveAttribute('inert')
+      }
+    } finally {
+      await restore()
+    }
   })
 })
 

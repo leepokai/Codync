@@ -1,6 +1,6 @@
 // A computer to test the phone tools and the Maestro runner on (sandbox-phones-test.mjs, open-simulators-test.mjs,
-// maestro-run-test.mjs): a home folder of its own and stand-ins for `xcrun`, `adb` and the emulator that keep their devices
-// in a file, so the tests run on Linux too and never ask the real ones.
+// simulator-places-test.mjs, maestro-run-test.mjs): a home folder of its own and stand-ins for `xcrun`, `adb` and the
+// emulator that keep their devices in a file, so the tests run on Linux too and never ask the real ones.
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'

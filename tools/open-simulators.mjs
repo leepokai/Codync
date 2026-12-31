@@ -121,9 +121,12 @@ export const hasSimulator = (phones, { udid, name }) => phones.includes(udid) ||
 /** Whether a run that has its turn is on it. */
 const onRun = (db, simulator, gone) => cleanRuns(db, gone).some((run) => run.lanes && hasSimulator(run.phones, simulator))
 
+/** A time (in ms) as it is told: its hour and minute. */
+export const clock = (ms) => new Date(ms).toTimeString().slice(0, 5)
+
 /** Why a simulator was shut down, and how it comes back, in words. `script`: where ios-simulator.mjs is, for who reads this. */
 const shutDown = ({ name, closed, why }, script = 'tools/ios-simulator.mjs') => ({
-  why: `${name} was shut down at ${new Date(closed).toTimeString().slice(0, 5)}, ${why}.`,
+  why: `${name} was shut down at ${clock(closed)}, ${why}.`,
   how: `\`node ${script} start ${name.slice(PREFIX.length)}\` opens it again: its apps, sign-in and pairing are still there, and nothing runs in it until you launch it.`,
 })
 

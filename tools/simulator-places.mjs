@@ -1,9 +1,10 @@
 // Who may open an iPhone simulator (docs/guides/dev-app/idle-simulators.md#how-many-are-open-at-once). An open one holds 6 to
 // 9 GB of memory, so only so many are open at once. The queue (work-queue.mjs) asks here for each run in the order they came:
 // one nobody uses is shut down for it, or it waits.
-import { hasSimulator, PREFIX } from './open-simulators.mjs'
+import { clock, hasSimulator, PREFIX } from './open-simulators.mjs'
 
-const UDID = /^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/i
+/** What a simulator's udid looks like. */
+export const UDID = /^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/i
 /** Whether a run's phone is an iPhone simulator: its udid, or the name of a worktree's own that isn't made yet. */
 export const isSimulator = (phone) => UDID.test(phone) || phone.startsWith(PREFIX)
 
@@ -41,15 +42,13 @@ export function makeRoom(run, open, taken, limit) {
   return { awaits: free.sort((a, b) => a.spare - b.spare).slice(0, lacking) }
 }
 
-const time = (ms) => new Date(ms).toTimeString().slice(0, 5)
-
 /** What is open while `run` waits for a place, in words: which simulators, and why each stays open for now. */
 export function inTheWay(run, open, running, limit) {
   const why = (one) => {
     const on = running.find(({ phones }) => hasSimulator(phones, one))
     if (on) return `${on.label} runs`
     if (one.stays) return one.name.startsWith(PREFIX) ? 'in a window' : "someone's own"
-    return one.spare < Infinity ? `used at ${time(one.used)}, can be shut down from ${time(one.spare)}` : 'opened by an older checkout or past its scripts, so nobody knows when it was used'
+    return one.spare < Infinity ? `used at ${clock(one.used)}, can be shut down from ${clock(one.spare)}` : 'opened by an older checkout or past its scripts, so nobody knows when it was used'
   }
   const list = open.filter((one) => !hasSimulator(run.phones, one)).map((one) => `${one.name} (${why(one)})`).join(', ')
   return `a place for its simulator, since ${limit} can be open at once here: ${list}`

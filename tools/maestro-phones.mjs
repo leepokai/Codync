@@ -6,6 +6,7 @@ import { connect } from 'node:net'
 import { promisify } from 'node:util'
 import { adbPath } from './android-emulator.mjs'
 import { phones as kinds, serialToOpen } from './sandbox-phones.mjs'
+import { UDID } from './simulator-places.mjs'
 import { boot } from './test-phone.mjs'
 import { until } from './until.mjs'
 
@@ -34,7 +35,7 @@ export function sandboxPhones(sandbox, names) {
 
 /** The phone of this udid or adb serial; an iPhone with its name when it is a worktree's own. */
 export function phoneOf(id) {
-  if (!/^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/i.test(id)) return { kind: 'android', id }
+  if (!UDID.test(id)) return { kind: 'android', id }
   return { kind: 'ios', id, device: kinds.ios.problem() ? undefined : kinds.ios.deviceOf(id) }
 }
 

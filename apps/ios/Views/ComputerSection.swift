@@ -33,7 +33,7 @@ struct ComputerSection: View {
         .padding(.top, Space.s8)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits([.isHeader, .isButton])
-        .accessibilityLabel([store.hostName, accounts.trouble(store).map { L10n.tr($0) }, shownDot.map { L10n.tr($0.label) }].compactMap(\.self).joined(separator: ", "))
+        .accessibilityLabel([store.hostName, trouble, shownDot.map { L10n.tr($0.label) }].compactMap(\.self).joined(separator: ", "))
         .accessibilityValue(L10n.tr(collapsed ? "Collapsed" : "Expanded"))
         .accessibilityHint(L10n.tr("Double-tap to fold or expand. Touch and hold, then drag to reorder on this device."))
         .accessibilityAction(named: L10n.tr(collapsed ? "Expand" : "Collapse"), toggle)
@@ -46,6 +46,7 @@ struct ComputerSection: View {
     }
 
     private var shownDot: NotificationDot? { collapsed ? dot : nil }
+    private var trouble: String? { accounts.trouble(store).map { L10n.tr($0) } }
 
     private var heading: some View {
         HStack(spacing: Space.s6) {
@@ -57,8 +58,8 @@ struct ComputerSection: View {
                     .foregroundStyle(Palette.secondary)
                     .lineLimit(1)
             } beside: {
-                if let trouble = accounts.trouble(store) {
-                    Text(L10n.tr(trouble))
+                if let trouble {
+                    Text(trouble)
                         .font(.footnote)
                         .foregroundStyle(store.isUnreachable ? Palette.attention : Palette.tertiary)
                         .contentTransition(.opacity)

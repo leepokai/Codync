@@ -94,7 +94,7 @@ internal val AppState.runWaits: Boolean get() = workflows.any { it.needsYou }
 internal fun computerStatusText(state: AppState, stale: Boolean, day: (Long) -> String): String =
     if (stale && !state.connection.unauthorized) "Older copy of this computer · ${statusText(state, day)}" else statusText(state, day)
 
-/** What the bot list says beside the computer's name: nothing while it answers, or is asked for the first time (iOS `BotStore.trouble`). */
+/** What the bot list says beside the computer's name: nothing while it answers, or is asked for the first time (iOS `AccountStore.trouble`). */
 internal fun AppState.trouble(stale: Boolean, day: (Long) -> String): String? =
     if (outOfReach(day) == null || connection == LinkState.Connecting && !isUpdating) null else computerStatusText(this, stale, day)
 

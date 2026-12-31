@@ -21,7 +21,7 @@ struct DrawerRow<Mark: View, Beside: View, Now: View>: View {
                         .foregroundStyle(Palette.text)
                     beside
                 }
-                now.font(.footnote)
+                now.font(.footnote).foregroundStyle(Palette.secondary)
             }
             .lineLimit(textSize.isAccessibilitySize ? nil : 1)
             .frame(maxWidth: .infinity, alignment: .leading)

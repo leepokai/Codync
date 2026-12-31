@@ -61,12 +61,12 @@ public struct BotRow: View {
     @ViewBuilder private var now: some View {
         switch bot.rosterLine {
         case _ where bot.ownedBy?.reach == .away:
-            Text(L10n.fill(L10n.tr("{computer} is away"), ["computer": bot.ownedBy?.computer ?? ""])).foregroundStyle(Palette.secondary)
+            Text(L10n.fill(L10n.tr("{computer} is away"), ["computer": bot.ownedBy?.computer ?? ""]))
         case .needsYou: Text(L10n.tr(bot.needsYouLine)).foregroundStyle(Palette.attention)
         case .activity: working(L10n.tr(bot.activity.isEmpty ? "Working…" : bot.activity))
         case .work:
             let work = WorkSections(bot.work)
-            if work.working.isEmpty { Text(work.counts()).foregroundStyle(Palette.secondary) } else { working(work.counts()) }
+            if work.working.isEmpty { Text(work.counts()) } else { working(work.counts()) }
         case .failed: Text(L10n.tr("Something went wrong")).foregroundStyle(Palette.danger)
         case nil: EmptyView()
         }
@@ -77,6 +77,5 @@ public struct BotRow: View {
             ThinkingOrb(size: 13, color: Palette.secondary)
             Text(text)
         }
-        .foregroundStyle(Palette.secondary)
     }
 }

@@ -104,6 +104,13 @@ How each client opens one and what its header holds: [conversation details](../.
   conversation the task was handed out in.
 - **What the thread put in the bot's chat** (`data.thread.id` is the thread's) joins its transcript in time order, the
   thread's own first at the same moment, but the card it waits on is always last (`threadEntries`).
+- **What it has open** stands over the message box on the phones, in this order: its bot's browser, its pull request, its
+  plan (`ThreadPills`). Each pill (`BoxPill`) is as wide as its words, and those that don't fit scroll sideways. Known
+  gap on the iPhone: at a larger text size the pull request's glyph keeps its 16 points, while the other pills'
+  symbols grow with the words.
+- **⋯ on the phones** leaves out what would only lead back: in the bot's details both **Open chat** and **Details**,
+  and in a thread opened over its bot's chat **Open chat** (iPhone; Android opens that thread in the bot's details, so
+  it has neither).
 - **The message box** (**Message this thread**) shows where the host says `talk`, with + for files where it says
   `talkFiles`. Each client keeps a draft per task, apart from the chat's. The phones have no dictation there; the
   desktop has.

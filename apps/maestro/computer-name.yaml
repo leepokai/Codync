@@ -19,7 +19,7 @@ onFlowComplete:
       NAME: ""
 - runFlow: subflows/start-app.yaml
 - extendedWaitUntil:
-    visible: "(Extensions|Skip)"
+    visible: "(Threads(, .*)?|Skip)"
     timeout: 20000
 - runFlow:
     when:

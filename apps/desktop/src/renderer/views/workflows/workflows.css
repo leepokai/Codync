@@ -731,3 +731,11 @@
   overflow-wrap: anywhere;
   text-align: start;
 }
+
+.workflow-observation {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: var(--space-24);
+}

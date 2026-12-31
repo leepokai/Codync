@@ -346,8 +346,9 @@ own (`AlertDialog`, `ModalBottomSheet`, `DropdownMenu`, `Button`). Port a compon
 looking at the iOS one on the simulator (screenshot it, light and dark) and matching it;
 Android-only behavior stays where the platform demands it (Back closes what's open,
 system permissions, the share sheet). A menu opens in what the status bar, the navigation
-bar and the keyboard leave of the screen (`MenuPlacement`), as iOS's does. detekt rejects
-Material imports and names the `design` component to use
+bar and the keyboard leave of the screen (`MenuPlacement`), as iOS's does. A sheet puts the
+keyboard away as it opens, as iOS's does, and so does a dialog: what opens one needn't.
+detekt rejects Material imports and names the `design` component to use
 ([lint rules](../guides/clean-code/lint-rules.md)).
 
 ## Phone dialogs

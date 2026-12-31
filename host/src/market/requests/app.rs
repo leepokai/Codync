@@ -82,8 +82,8 @@ fn for_composio(installed: Option<&Connector>) -> Value {
 mod tests {
     use super::*;
     use crate::analytics::{self, Event};
-    use crate::api::devices::Caller;
-    use crate::market::{requests, save_connectors, vault};
+    use crate::api::{devices::Caller, dispatch};
+    use crate::market::{connectors, requests, save_connectors, update_connectors, vault};
 
     fn composio_connector(mut set_up: Value) -> Connector {
         set_up["id"] = "composio".into();
@@ -131,6 +131,32 @@ mod tests {
         let expected = json!({"kind": "connection", "status": "pending", "title": "Composio", "botId": "bot",
             "registryName": composio::REGISTRY_NAME, "connectorId": null});
         assert_eq!(card.data["connectionRequest"], expected);
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// "Composio MCP" gets the id `composio-mcp`, which starts as a connected app's does.
+    #[tokio::test]
+    async fn a_composio_connector_named_like_a_connected_app_can_be_completed_and_removed() {
+        let (hub, dir) = requests::tests::fixture();
+        update_connectors(&hub.store, |all| {
+            all[0].id = "composio-mcp".into();
+            all[0].registry_name = Some(composio::REGISTRY_NAME.into());
+            all[0].env.insert("API_KEY".into(), "test-private-key".into());
+            Ok(())
+        })
+        .expect("installed");
+        let args = json!({"toolkit": "gmail", "reason": "Connect Gmail to send the report"});
+        let asked = requests::call(&hub, "bot", "request_app", &args).await.expect("asked");
+        let its = json!({"id": "composio-mcp"});
+        for (method, body) in [
+            ("connectorRequestFinish", json!({"entryId": asked["requestId"]})),
+            ("connectorDetails", its.clone()),
+            ("removeConnector", its),
+        ] {
+            dispatch(&hub, &Caller::Local, method, body).await.unwrap_or_else(|e| panic!("{method}: {e:#}"));
+        }
+        assert_eq!(connectors(&hub.store).expect("connectors"), []);
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

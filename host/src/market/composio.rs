@@ -102,6 +102,14 @@ pub fn connections(store: &Store) -> Result<Vec<Connection>> {
     Ok(load(store)?.map(|c| c.connections).unwrap_or_default())
 }
 
+/// The toolkit of the connected app whose connector is `id`. None for an installed connector, whose id can start with
+/// [`PREFIX`] too: "Composio MCP" is `composio-mcp`.
+pub fn toolkit_of<'a>(store: &Store, id: &'a str) -> Result<Option<&'a str>> {
+    let Some(toolkit) = id.strip_prefix(PREFIX) else { return Ok(None) };
+    let installed = super::connectors(store)?.iter().any(|c| c.id == id);
+    Ok((!installed).then_some(toolkit))
+}
+
 fn text(v: &Value) -> Option<String> {
     v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
 }

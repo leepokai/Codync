@@ -33,3 +33,7 @@ Before 2.22.1 the user pasted a Composio Platform API key in Extensions, and the
 their tools for the bots. The Apps shelf and the field for the key are gone. A computer that saved one keeps its
 connected apps (connectors named `composio-<app>`, the built-in `composio` MCP server) and the cards for more of them.
 Platform keys (`ak_…`, sent as `x-api-key`) and consumer keys (`ck_…`) are not interchangeable.
+
+An installed connector's id can start with `composio-` too: one named "Composio MCP" is `composio-mcp`. Ask
+`composio::toolkit_of` which of the two an id is, never the prefix alone. Through 2.67.0 the host took such a connector
+for a connected app, so its card could not be completed, its page didn't open and Remove failed.

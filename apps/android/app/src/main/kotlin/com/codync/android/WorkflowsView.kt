@@ -157,9 +157,7 @@ private sealed class WorkflowPage {
         "Needs you" -> Palette.attention
         else -> Palette.secondary
     }
-    Row(Modifier.fillMaxWidth().contextActions(onClick = onOpen, items = {
-        listOf(MenuItem(if (pinned) "Unpin" else "Pin", icon = if (pinned) "pin.slash" else "pin", action = onTogglePin))
-    }).then(if (inCard) Modifier else Modifier.padding(vertical = Space.s8)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         Box(Modifier.size(32.dp).background(if (inCard) Palette.background else Palette.surface, RoundedCornerShape(Radius.tile(32.dp))), contentAlignment = Alignment.Center) {
             Symbol("workflow", size = 16.dp, tint = Palette.text)
         }

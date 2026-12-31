@@ -34,6 +34,8 @@ import kotlinx.serialization.SerialName
     val health: ConnectorHealth? = null, val tools: List<ConnectorTool> = emptyList(), val toolCount: Int? = null, val error: String? = null)
 @Serializable data class InstalledSkill(val id: String, val name: String, val description: String = "", val source: String, val path: String)
 data class PluginListing(val connectors: List<InstalledConnector>, val skills: List<InstalledSkill>) {
+    /** How many the computer has, as Extensions and its card count them. */
+    val count: Int get() = connectors.size + skills.size
     /** Whether the catalog connector [registryName] is installed: rows read Added from what's installed now, not
      *  the `installed` flag on a catalog page loaded earlier, so a removal shows at once. */
     fun hasConnector(registryName: String): Boolean = connectors.any { it.registryName == registryName }

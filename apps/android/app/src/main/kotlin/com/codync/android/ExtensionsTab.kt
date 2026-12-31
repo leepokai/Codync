@@ -131,18 +131,17 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
     val asks = away == null && LocalTabShown.current
     LaunchedEffect(asks) { if (asks) { store.refreshNetwork(); store.refreshPlugins(quiet = true) } }
     // A card of this computer says why it can't be reached, or nothing until it answered: a count of none may only mean it isn't known.
-    fun ofComputer(line: ExtensionLine, known: Boolean) = when {
+    fun ofComputer(line: ExtensionLine, known: Boolean = false) = when {
         away != null -> ExtensionLine(translate(away))
         known || state.plugins != null -> line
         else -> ExtensionLine("")
     }
     val browsers = remember(states) { states.filter { it.connection is LinkState.Ready }.flatMap { browserState(it.hello)?.open.orEmpty() } }
-    val installed = state.plugins?.let { it.connectors.size + it.skills.size } ?: 0
     val cards = listOf(
         ExtensionsPage.Workflows to ofComputer(ExtensionLine.workflows(state.workflows, translate), known = state.workflows.isNotEmpty()),
         ExtensionsPage.Browser to ExtensionLine.browsers(browsers, translate),
         ExtensionsPage.Network to ofComputer(ExtensionLine.network(state.network, translate), known = state.network != null),
-        ExtensionsPage.Marketplace to ofComputer(ExtensionLine.marketplace(installed, translate), known = installed > 0),
+        ExtensionsPage.Marketplace to ofComputer(ExtensionLine.marketplace(state.plugins?.count ?: 0, translate)),
     )
     val measurer = rememberTextMeasurer()
     val scroll = rememberScrollState()

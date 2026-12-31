@@ -137,7 +137,11 @@ final class AppStore {
     /// Bumped by Start over so the whole UI is rebuilt, even though the local context keeps its id.
     private(set) var generation = 0
     var tab = AppTab.bots
-    /// The bot or group being made, from the bot list.
+    /// The bot list, under the page at its left.
+    let drawer = Drawer()
+    /// A page opened from the Bots tab's chat stands over it; set to false, it closes.
+    var chatCovered = false
+    /// The bot or group being made, from the bot list or an empty Bots tab.
     var creating: NewTarget?
     var showComputers = false
     /// The usage limits, opened by a link or a widget.
@@ -149,8 +153,8 @@ final class AppStore {
     var extensions: [ExtensionsPage] = []
     /// The computer the Extensions tab shows. Nil follows the last active one.
     var extensionsComputer: ComputerID?
-    /// Counts the taps that bring the list in front back to its start.
-    var toStart = 0
+    /// Counts, for each tab, the taps on it that bring its page back to its start (the Bots tab's chat, to its newest message).
+    var toStart: [AppTab: Int] = [:]
     /// While an account is being left: its stores stay open until its computers have been told.
     var leaving = false
     /// Cold launch with a computer to reach: the splash covers its connect and catch-up. Not over the sign-in
@@ -197,33 +201,39 @@ final class AppStore {
     /// The computer the Extensions tab's cards and pages are about.
     var extensionsStore: BotStore? { extensionsComputer.flatMap(accounts.store(for:)) ?? currentStore }
 
-    /// Puts aside the sheets over the tabs, for what a link, an alert or a shortcut opens under them.
-    private func closeSheets() {
+    /// Puts aside the sheets over the tabs and the drawer beside them, for what a link, an alert or a shortcut opens.
+    private func clearTheWay() {
         account.showSwitcher = false
         showComputers = false
         showUsage = false
         creating = nil
+        drawer.close(.left)
     }
 
-    /// Opens a bot's chat on the Bots tab.
+    /// Opens a bot's chat on the Bots tab, in place of the page that may stand over it.
     func show(_ ref: BotReference) {
-        closeSheets()
+        clearTheWay()
         tab = .bots
+        chatCovered = false
         accounts.selection = ref
+    }
+
+    /// Opens the chat of the bot tapped in the drawer.
+    func choose(_ ref: BotReference) {
+        drawer.close(.row)
+        show(ref)
     }
 
     /// Opens a thread over the Threads tab's list, once its computer has it.
     func show(_ link: ThreadDeepLink) {
-        closeSheets()
-        accounts.selection = nil
+        clearTheWay()
         pendingThread = link
         tab = .threads
     }
 
     /// Opens the Extensions tab at `pages`, on one computer.
     func showExtensions(_ pages: [ExtensionsPage], on computerId: ComputerID?) {
-        closeSheets()
-        accounts.selection = nil
+        clearTheWay()
         extensionsComputer = computerId
         extensions = pages
         tab = .extensions
@@ -255,6 +265,8 @@ final class AppStore {
     /// What was open, back to how the app opens: an account or computers left behind take their pages along.
     private func leavePlaces() {
         tab = .bots
+        drawer.close(.left)
+        chatCovered = false
         creating = nil
         showComputers = false
         showUsage = false
@@ -349,10 +361,10 @@ final class AppStore {
             showExtensions([.marketplace], on: currentStore?.computer.id)
         // Both over the tab in front, which stays as it was.
         case "usage":
-            closeSheets()
+            clearTheWay()
             showUsage = true
         case "computers":
-            closeSheets()
+            clearTheWay()
             showComputers = true
         case "screen":
             currentStore?.screenRequest = ScreenRequest()

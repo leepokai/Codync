@@ -3,7 +3,7 @@ import CodyncKit
 import Foundation
 import Testing
 
-/// Whether the bot list waits for a computer's first bots, or may say that there are none.
+/// Which chat the Bots tab opens where none was chosen yet.
 @MainActor @Suite struct FirstBotTests {
     private let first = randomComputer("First")
     private let second = randomComputer("Second")
@@ -18,29 +18,36 @@ import Testing
         }
     }
 
-    private func bot(_ id: String, rev: Int) -> String {
-        #"{"type":"bot","rev":\#(rev),"bot":{"id":"\#(id)","name":"\#(id)","rev":\#(rev),"lastAt":\#(rev)}}"#
+    private func bot(_ id: String, rev: Int, pinned: Bool = false) -> String {
+        #"{"type":"bot","rev":\#(rev),"bot":{"id":"\#(id)","name":"\#(id)","rev":\#(rev),"lastAt":\#(rev),"pinned":\#(pinned)}}"#
     }
 
     private func hello(rev: Int) -> String { #"{"type":"hello","hostId":"h1","rev":\#(rev),"catchUp":\#(rev)}"# }
 
-    @Test func aComputerIsWaitedForUntilItSentItsBots() async {
+    @Test func itIsTheListsFirstHoweverTheBotsArrive() async {
         let (storage, suite) = context()
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let accounts = phone(storage)
         defer { accounts.retire() }
+        let shown = Set(accounts.computers.map(\.id))
         for remote in remotes { #expect(await until { await remote.subscribed }) }
-        #expect(accounts.awaitsBots)
 
+        // The second computer is done while the first still sends: its bot isn't the list's first.
         await remotes[1].emit(hello(rev: 1))
         await remotes[1].emit(bot("mini", rev: 1))
         await remotes[0].emit(hello(rev: 2))
         await remotes[0].emit(bot("old", rev: 1))
         #expect(await until { accounts.roster.count == 2 })
-        #expect(accounts.awaitsBots, "the first computer has another")
+        #expect(accounts.awaitsBots && accounts.firstBot(of: shown) == nil)
 
         await remotes[0].emit(bot("new", rev: 2))
         #expect(await until { !accounts.awaitsBots })
+        #expect(accounts.firstBot(of: shown)?.botId == "new")
+        #expect(accounts.firstBot(of: [second.id])?.botId == "mini")
+
+        // A pinned bot stands above the other computers' too.
+        await remotes[1].emit(bot("mini", rev: 2, pinned: true))
+        #expect(await until { accounts.firstBot(of: shown)?.botId == "mini" })
     }
 
     @Test func aComputerThatDoesntAnswerIsntWaitedFor() async {
@@ -52,7 +59,7 @@ import Testing
         #expect(await until { await remotes[1].subscribed })
         await remotes[1].emit(hello(rev: 1))
         await remotes[1].emit(bot("mini", rev: 1))
-        #expect(await until(4) { !accounts.awaitsBots })
+        #expect(await until(4) { accounts.firstBot(of: Set(accounts.computers.map(\.id)))?.botId == "mini" })
 
         // Nor while it is tried again: the page would come and go with every attempt.
         let store = accounts.store(for: first.id)
@@ -83,6 +90,6 @@ import Testing
         // Neither computer has said anything to this launch.
         let after = phone(storage)
         defer { after.retire() }
-        #expect(!after.awaitsBots)
+        #expect(after.firstBot(of: Set(after.computers.map(\.id))) == BotReference(accountId: storage.accountID, computerId: first.id, botId: "kept"))
     }
 }

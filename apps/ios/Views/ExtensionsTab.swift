@@ -18,6 +18,8 @@ enum ExtensionsPage: Hashable {
 /// Network and Extensions (its agents, connectors and skills) are one computer's, picked at the top right for all three;
 /// Browser lists every computer's.
 struct ExtensionsTab: View {
+    /// The highest dot of the bots the Bots tab doesn't show.
+    let others: NotificationDot?
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
 
@@ -27,7 +29,7 @@ struct ExtensionsTab: View {
                 ExtensionCards { app.extensions = [$0] }
             }
             .overTabRow()
-            .toolbar { ToolbarItem(placement: .topBarLeading) { AccountSwitcherButton() } }
+            .toolbar { ToolbarItem(placement: .topBarLeading) { BotListButton(others: others) } }
             .navigationDestination(for: ExtensionsPage.self) { page in
                 // A link to the workflow already open is another page, which starts afresh.
                 destination(page).overTabRow().id(page)

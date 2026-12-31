@@ -7,8 +7,8 @@ import java.util.concurrent.ConcurrentHashMap
  * another bot's chat over the Threads tab) still holds its thread's transcript, but nothing it shows is read.
  */
 internal class ThreadViews {
-    private val held = Counts()
-    private val shown = Counts()
+    private val held = ViewCounts()
+    private val shown = ViewCounts()
 
     /** One more thread chat holds [thread]'s transcript (the same thread can show under its bot's details over it). */
     fun open(thread: String) { held.add(thread) }
@@ -24,13 +24,15 @@ internal class ThreadViews {
 
     /** The threads on screen now: what they show is read. */
     val onScreen: Set<String> get() = shown.keys
+}
 
-    /** How many views count each key; a key is in while one does. */
-    private class Counts {
-        private val counts = ConcurrentHashMap<String, Int>()
-        fun add(key: String): Boolean = counts.merge(key, 1, Int::plus) == 1
-        fun remove(key: String): Boolean = counts.compute(key) { _, n -> ((n ?: 1) - 1).takeIf { it > 0 } } == null
-        val keys: Set<String> get() = counts.keys
-    }
+/** How many views count each key; a key is in while one does. */
+internal class ViewCounts {
+    private val counts = ConcurrentHashMap<String, Int>()
+    /** True when it is the key's first view. */
+    fun add(key: String): Boolean = counts.merge(key, 1, Int::plus) == 1
+    /** True once no view is left. */
+    fun remove(key: String): Boolean = counts.compute(key) { _, n -> ((n ?: 1) - 1).takeIf { it > 0 } } == null
+    val keys: Set<String> get() = counts.keys
 }
 

@@ -109,10 +109,13 @@ internal val LocalRowWillToggle = compositionLocalOf<() -> Unit> { {} }
             }
         }
         // 10 above the composer, as on iOS: the list already keeps 8 under its last row.
-        JumpToLatest(!follow.following && newest != null, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + Space.s2)) {
+        val jump: suspend () -> Unit = {
             follow.jumpBack()
-            scope.launch { list.scrollToEnd(animated = true) }
+            list.scrollToEnd(animated = true)
         }
+        JumpToLatest(!follow.following && newest != null, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + Space.s2)) { scope.launch { jump() } }
+        // A conversation starts at its newest message.
+        ReturnsToStart(jump)
     }
 }
 

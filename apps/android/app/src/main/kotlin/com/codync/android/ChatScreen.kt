@@ -21,10 +21,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -65,23 +62,35 @@ import com.kyant.shapes.Capsule
 import kotlinx.coroutines.delay
 
 /**
+ * How a chat stands on the Bots tab (iOS `ChatOnTabs`): the [leading] button of its header, the [room] the row of tabs takes under it, and
+ * what waits under its header ([notices]). A page over the tab's own chat has no room to keep; [under] is the bot it was opened from.
+ */
+internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp? = null, val under: String? = null, val notices: @Composable () -> Unit = {})
+
+/**
  * One endless conversation with a bot or a group, as iOS `ChatView`: only deliberate messages
  * show; tool calls and thinking unfold under the working indicator while a turn runs. `editGroup` opens a group's editor
  * (its details).
  */
-@Composable fun ChatScreen(state: AppState, store: AppStore, editGroup: (Bot) -> Unit) {
+@Composable internal fun ChatScreen(state: AppState, store: AppStore, editGroup: (Bot) -> Unit, tabs: ChatOnTabs? = null) {
     val open = state.selectedBot ?: return
     // Another bot at work gives a new `state` several times a second; the page and what it holds are kept as they are.
     val page = rememberUnchanged(state.chatPage(open))
     val bot = rememberUnchanged(page.bots.firstOrNull { it.id == open }) ?: return
     val latest = rememberUpdatedState(state)
     val edit by rememberUpdatedState(editGroup)
-    key(state.contextId, state.generation, bot.id) { ChatView(bot, page, latest, store) { edit(it) } }
+    key(state.contextId, state.generation, bot.id) { ChatView(bot, page, latest, store, tabs) { edit(it) } }
 }
 
 /** [state] holds this chat's rows alone ([chatPage]); [latest] is the whole computer, for the pages opened over the chat. */
-@Composable private fun ChatView(bot: Bot, state: AppState, latest: State<AppState>, store: AppStore, editGroup: (Bot) -> Unit) {
-    AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Chat))
+@Composable private fun ChatView(bot: Bot, state: AppState, latest: State<AppState>, store: AppStore, tabs: ChatOnTabs?, editGroup: (Bot) -> Unit) {
+    // Its tab stays alive behind another one, where nobody reads it.
+    val onScreen = LocalTabShown.current
+    if (onScreen) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Chat))
+    DisposableEffect(onScreen) {
+        if (onScreen) store.showChat(bot.id)
+        onDispose { if (onScreen) store.hideChat(bot.id) }
+    }
     val context = LocalContext.current
     // The bot's details sheet and the page it opens on.
     var details by remember(bot.id) { mutableStateOf<DetailsRequest?>(null) }
@@ -161,10 +170,12 @@ import kotlinx.coroutines.delay
         // Down to just above the header's bottom; the bottom one stops under Jump to latest.
         ScrollEdge(Edge.Top, top + 84.dp)
         ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter))
+        if (tabs?.room != null) TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))
         val openTitle = { if (bot.kind == "group") editGroup(bot) else details = DetailsRequest() }
-        ChatHeader(bot, state, store, openFind, openTitle.takeIf { bot.conversation == null })
+        ChatHeader(bot, state, store, tabs, openFind, openTitle.takeIf { bot.conversation == null })
         // The call and the find bar float over the chat under the header, as on iOS; the chat stays readable and usable.
         Column(Modifier.padding(top = top + GLASS_HEADER_HEIGHT + Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
+            tabs?.notices?.invoke()
             AnimatedVisibility(state.voice != null,
                 enter = fadeIn(Motion.fade()) + slideInVertically(Motion.layoutOffset) { -it }, exit = fadeOut(Motion.fade()) + slideOutVertically(Motion.layoutOffset) { -it }) {
                 state.voice?.let { CallBar(it, state, store) }
@@ -177,16 +188,18 @@ import kotlinx.coroutines.delay
                 }
             }
         }
-        // Measured with the keyboard and navigation bar under it, so the last message clears them too.
+        // What the box keeps under itself reaches into the row of tabs' room, so it stands 8 over that.
+        val end = tabs?.room?.let { it - Space.s8 } ?: WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        // Measured with what is under it (a keyboard too), so the last message clears that as well.
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }
-            .imePadding().navigationBarsPadding()) {
+            .overKeyboard(end).padding(bottom = end)) {
             // A bot's own chat only: a group has no work of its own.
             if (bot.kind != "group") WorkCapsule(bot, stopping = workKey(bot.id) in state.busy, open = { details = DetailsRequest() },
                 stop = { store.stopWork(bot.id, it.id) })
             BrowserCapsule(bot.id, bot.name, state, store)
             // Nothing sent now could be read on the other side.
             val mismatch = state.mismatch
-            if (mismatch != null) UpdateNeededCard(state, mismatch, store::requestHostUpdate, Modifier.padding(start = Space.s16, end = Space.s16, bottom = Space.s8))
+            if (mismatch != null) UpdateNeededCard(state, mismatch, store::requestHostUpdate, Modifier.padding(start = Space.s16, end = Space.s16, bottom = Space.s16))
             // An artifact's viewer has its own box for the same draft; two would overwrite each other.
             else if (viewing == null) MessageComposer(bot, state, store, onCall = if (state.voice == null && bot.ownedBy == null && state.actualConnection is LinkState.Ready) startCall else null,
                 onInterrupt = if (state.voice?.botId == bot.id && state.voice.state.phase == VoicePhase.Speaking) store::interruptVoice else null,
@@ -196,7 +209,7 @@ import kotlinx.coroutines.delay
             if (mismatch == null && viewing == null && bot.conversation != null) {
                 // The side it was opened over, else the first that is a bot here.
                 val here = bot.members.filter { id -> state.bots.any { it.id == id } }
-                val home = here.firstOrNull { it == state.backTo } ?: here.firstOrNull()
+                val home = here.firstOrNull { it == tabs?.under } ?: here.firstOrNull()
                 ConversationHeldCaption(bot, home?.let { { store.openBot(it) } })
             }
         }
@@ -232,10 +245,11 @@ import kotlinx.coroutines.delay
     CodyncSheet(connector, { connector = null; setupEntry = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Chat, setupEntry) }
 }
 
-/** The glass back button, the title (tapping it opens the bot's details; null: nothing to open) and the connection under it. */
-@Composable private fun ChatHeader(bot: Bot, state: AppState, store: AppStore, openFind: () -> Unit, openDetails: (() -> Unit)?) {
+/** The button to the bot list or Back ([tabs]), the title (tapping it opens the bot's details; null: nothing to open) and the connection
+ *  under it. */
+@Composable private fun ChatHeader(bot: Bot, state: AppState, store: AppStore, tabs: ChatOnTabs?, openFind: () -> Unit, openDetails: (() -> Unit)?) {
     Box(Modifier.fillMaxWidth().statusBarsPadding().padding(top = Space.s6).padding(horizontal = Space.s16).height(44.dp)) {
-        Box(Modifier.align(Alignment.CenterStart)) { GlassBackButton { store.openBot(state.backTo) } }
+        Box(Modifier.align(Alignment.CenterStart)) { tabs?.leading?.invoke() }
         val label = tr("{name}, view details").replace("{name}", bot.talkName)
         val tap = if (openDetails == null) Modifier else Modifier.plainButton(action = openDetails).semantics { contentDescription = label }
         // As wide as the buttons beside it leave, the same on both sides so it stays in the middle.
@@ -283,9 +297,10 @@ import kotlinx.coroutines.delay
 }
 
 @Composable private fun ComputerButton(operating: Boolean, modifier: Modifier, action: () -> Unit) {
-    val pulse by rememberInfiniteTransition(label = "Operating").animateFloat(1f, 0.35f,
+    // No clock without a pulse: the chat stays on its tab, whatever is in front.
+    val pulse = if (!operating) null else rememberInfiniteTransition(label = "Operating").animateFloat(1f, 0.35f,
         infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "Pulse")
-    HeaderButton("desktopcomputer", "Computer", modifier, Modifier.graphicsLayer { alpha = if (operating) pulse else 1f }, action = action)
+    HeaderButton("desktopcomputer", "Computer", modifier, Modifier.graphicsLayer { alpha = pulse?.value ?: 1f }, action = action)
 }
 
 /** The link to the computer: route icon (or a spinner) and a word, then what the bot keeps running where all of it has room. */

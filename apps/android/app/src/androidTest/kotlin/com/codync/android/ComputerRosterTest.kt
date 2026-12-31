@@ -10,6 +10,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.*
+import com.codync.android.design.Text
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonObject
@@ -54,7 +55,8 @@ class ComputerRosterTest {
             compose.setContent {
                 Hosted {
                     var shown by remember { mutableStateOf("") }
-                    BotListView(app, listOf(state(mac, "Mac bot"), state(linux, "Linux bot")), accounts, {}, {}, NewChats(null, null), { _, _ -> }, 0.dp, shown, { shown = it }, mutableMapOf(), true, {}, emptyList(), {})
+                    BotListView(app, listOf(state(mac, "Mac bot"), state(linux, "Linux bot")), accounts, rememberDrawer(), null, {}, {}, NewChats(null, null), { _, _ -> },
+                        shown, { shown = it }, mutableMapOf(), true, {}, emptyList(), {})
                 }
             }
             compose.onNode(heading("Mac fixture")).assertIsDisplayed()
@@ -88,8 +90,8 @@ class ComputerRosterTest {
         try {
             compose.setContent {
                 Hosted {
-                    BotListView(app, listOf(state(mac, "Mac one", "Mac two"), state(linux, "Linux one")), accounts, {}, {}, NewChats(null, null), { _, _ -> }, 0.dp,
-                        "", {}, mutableMapOf(), false, {}, saved) { saved = it }
+                    BotListView(app, listOf(state(mac, "Mac one", "Mac two"), state(linux, "Linux one")), accounts, rememberDrawer(), null, {}, {}, NewChats(null, null),
+                        { _, _ -> }, "", {}, mutableMapOf(), false, {}, saved) { saved = it }
                 }
             }
             compose.onNode(heading("Mac fixture")).assertDoesNotExist()
@@ -113,24 +115,22 @@ class ComputerRosterTest {
         assertNotNull(accounts.store(linux.id))
     }
 
-    @Test fun aChatWhoseComputerIsRemovedSaysSoUntilBack() = compose.withPreviewAccounts(mac, linux) { accounts ->
-        runBlocking(Dispatchers.Main) {
-            // A bot of that computer's: the refresh opening a chat starts drops a chat its roster doesn't have.
-            val store = requireNotNull(accounts.store(linux.id))
-            seed(store, Bot("Linux bot", "Linux bot"))
-            store.openBot("Linux bot")
-            accounts.close(linux.id)
-        }
-        assertTrue(accounts.state.value.removedChat)
-        // The account's own state, as the app shows it: Back clears it there.
+    @Test fun theBotsTabGoesOnWithAnotherComputersBotOnceItsOwnIsRemoved() = compose.withPreviewAccounts(mac, linux) { accounts ->
+        compose.runOnUiThread { requireNotNull(accounts.store(linux.id)).openBot("Linux bot") }
+        val states = mutableStateOf(listOf(state(mac, "Mac bot"), state(linux, "Linux bot")))
         compose.setContent {
+            // The account's own state, as the app shows it: the tab's chats are kept there.
             val live by accounts.state.collectAsState()
-            Hosted { MainTabs(live, listOf(state(mac, "Mac bot")), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, AppTab.Bots, {}) {} }
+            Hosted {
+                MainTabs(live, states.value, accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, AppTab.Bots, {}) { chat, _ -> Text("The chat of ${chat.selectedBot}") }
+            }
         }
-        compose.onNodeWithText("This computer was removed").assertIsDisplayed()
-        // The row of tabs gives way to it, as to any chat.
-        compose.onNode(tab("Bots")).assertDoesNotExist()
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitUntil(5_000) { !accounts.state.value.removedChat }
+        compose.onNodeWithText("The chat of Linux bot").assertIsDisplayed()
+        runBlocking(Dispatchers.Main) { accounts.close(linux.id) }
+        compose.runOnUiThread { states.value = states.value.take(1) }
+        compose.onNodeWithText("The chat of Mac bot").assertIsDisplayed()
+        compose.onNode(tab("Bots")).assertIsDisplayed()
+        // The next launch opens with it too.
+        compose.runOnIdle { assertEquals(listOf(ShownChat(mac.id, "Mac bot")), accounts.state.value.chats) }
     }
 }

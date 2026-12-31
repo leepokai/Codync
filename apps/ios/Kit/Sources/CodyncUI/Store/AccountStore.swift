@@ -44,11 +44,15 @@ public final class AccountStore {
     public internal(set) var pairingCheck: String?
     /// A pairing link opened from outside the app, waiting for the user's answer.
     public internal(set) var pairingLink: Pairing?
+    /// The chat the Bots tab shows, which it opens with the next time.
     public var selection: BotReference? {
         didSet {
             guard !retired else { return }
             if selection != oldValue {
                 for store in stores.values { store.cancelVoiceCallRequest() }
+                // Two bots' own conversation is only read: the next launch opens the chat before it.
+                let shown = selection.flatMap { stores[$0.computerId]?.bot($0.botId) }
+                if shown?.isConversation != true { storage.lastBot = selection }
             }
             if let id = selection?.computerId { storage.lastComputerId = id }
         }
@@ -95,6 +99,8 @@ public final class AccountStore {
         computerOrder = ComputerOrderStore(storage: storage)
         self.makeStore = makeStore
         cloudMachine = cloud.map(CloudMachineStore.init)
+        // Not through `selection`, which makes its computer the last active one.
+        _selection = storage.lastBot
         saved = storage.computers.filter(\.isConsistent)
         for computer in saved { open(computer) }
         computerOrder.onChanged = { [weak self] in self?.refreshList() }
@@ -126,8 +132,23 @@ public final class AccountStore {
         }
     }
 
-    /// A computer is sending its bots for the first time.
+    /// No chat is chosen, or this phone doesn't have its bot: its computer listed the ones it has, or can't be asked.
+    public var selectionIsGone: Bool {
+        guard let selection, let store = stores[selection.computerId] else { return true }
+        return store.bot(selection.botId) == nil && (store.rosterIsCurrent || !store.answers)
+    }
+
+    /// A computer is sending its bots for the first time: which one leads the list isn't known yet.
     public var awaitsBots: Bool { stores.values.contains(where: \.awaitsBots) }
+
+    /// The bot at the top of a list of the computers in `shown`, a pinned one if there is any; with every bot hidden, the
+    /// first of those. Nil while it isn't known (`awaitsBots`).
+    public func firstBot(of shown: Set<ComputerID>) -> BotReference? {
+        guard !awaitsBots else { return nil }
+        let bots = roster(of: shown)
+        let listed = computers.filter { shown.contains($0.id) }.compactMap { stores[$0.id] }
+        return (bots.first(where: \.bot.pinned) ?? bots.first ?? HiddenRoster.items(listed, listed: listed, accountId: accountId).first)?.ref
+    }
 
     /// Computers whose roster may still trail the host: the icon badge goes by their latest alert instead.
     public var computersBehind: Set<ComputerID> { Set(stores.filter { !$0.value.rosterIsCurrent }.keys) }
@@ -500,7 +521,7 @@ public final class AccountStore {
         rosterChanged()
     }
 
-    /// The open chat's bot is gone: back to the list, as Android does, not an empty page with no name.
+    /// The open chat's bot is gone: the Bots tab goes on to another, not an empty page with no name.
     private func botDeleted(_ botId: String, on computerId: ComputerID, elsewhere: Bool) {
         guard !retired, let open = selection, open.computerId == computerId, open.botId == botId else { return }
         selection = nil

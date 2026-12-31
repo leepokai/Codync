@@ -1,17 +1,20 @@
 import CodyncKit
 import SwiftUI
 
-/// A bot in the bot list. What it says under its name is only what goes on now: the chat behind it has the rest.
+/// A bot in the drawer's list. What it says under its name is only what goes on now: the chat behind it has the rest.
 public struct BotRow: View {
     let bot: Bot
     /// The agent whose logo marks the avatar, if any.
     let agent: String?
+    /// The page shows its chat.
+    let chosen: Bool
     @Environment(BotStore.self) private var model
     @AppStorage(AgentPortrait.storageKey) private var portraitStyle = AgentPortrait.icon
 
-    public init(bot: Bot, agent: String? = nil) {
+    public init(bot: Bot, agent: String? = nil, chosen: Bool = false) {
         self.bot = bot
         self.agent = agent
+        self.chosen = chosen
     }
 
     private let avatar: CGFloat = 34
@@ -39,7 +42,7 @@ public struct BotRow: View {
     }
 
     public var body: some View {
-        DrawerRow(name: bot.name, dot: bot.dot) {
+        DrawerRow(name: bot.name, chosen: chosen, dot: bot.dot) {
             AvatarWithStatus(bot: bot, size: avatar) { face }
         } beside: {
             if let owner = bot.ownedBy { OnComputer(owner: owner).font(.footnote) }

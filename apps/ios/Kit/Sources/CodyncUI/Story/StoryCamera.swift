@@ -145,12 +145,13 @@ enum StoryCamera {
         return window.frame.height != before
     }
 
-    /// The tallest vertical scroll view of the page or sheet in front.
+    /// The scroll view that shows the most of the page or sheet in front: the drawer's list while it is open, never while it
+    /// is closed.
     private static func frontList(in window: UIWindow) -> UIScrollView? {
         var front = window.rootViewController
         while let next = front?.presentedViewController { front = next }
         return front?.viewIfLoaded?.descendants(UIScrollView.self).filter { $0.isScrollEnabled && !$0.isHidden && $0.window != nil }
-            .max { $0.bounds.height < $1.bounds.height }
+            .max { $0.shownArea(in: window) < $1.shownArea(in: window) }
     }
 
     /// The picture of the windows once nothing on them moves.
@@ -229,6 +230,13 @@ private extension UIScrollView {
 }
 
 private extension UIView {
+    /// How much of it can be seen; none while it, or something it lies in, is clear.
+    func shownArea(in window: UIWindow) -> CGFloat {
+        guard sequence(first: layer, next: \.superlayer).allSatisfy({ $0.opacity > 0 && !$0.isHidden }) else { return 0 }
+        let shown = convert(bounds, to: window).intersection(window.bounds)
+        return shown.width * shown.height
+    }
+
     func descendants<Kind: UIView>(_ kind: Kind.Type) -> [Kind] { subviews.flatMap { [$0 as? Kind].compactMap(\.self) + $0.descendants(kind) } }
 }
 

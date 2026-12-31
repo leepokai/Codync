@@ -86,7 +86,7 @@ import kotlinx.serialization.json.JsonObject
             CardSection(footer = "Your next message starts a fresh conversation that begins with this.") {
                 row {
                     val style = Type.footnote.copy(fontFamily = FontFamily.Monospace, color = Palette.text)
-                    BasicTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 180.dp), textStyle = style,
+                    BasicTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 180.dp).keepsSwipesWhileTyping(), textStyle = style,
                         cursorBrush = SolidColor(Palette.accent), decorationBox = { field ->
                             if (text.isEmpty()) Text(tr("What the new conversation should know"), style = style, color = Palette.tertiary)
                             field()

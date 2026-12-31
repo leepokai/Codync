@@ -1,5 +1,6 @@
 import CodyncKit
 import SwiftUI
+import UIKit
 
 /// The drawer under a tab's page, which moves aside as a whole. `swipes`: whether a swipe on the page opens it.
 public struct DrawerStage<Panel: View, Page: View>: View {
@@ -28,7 +29,9 @@ public struct DrawerStage<Panel: View, Page: View>: View {
                 .accessibilityHidden(!drawer.isOpen)
                 .accessibilityAction(.escape) { drawer.close() }
             page
-                .accessibilityHidden(drawer.isOpen)
+                // Until it is back in its place: what is read or tapped by name before that is somewhere else by then.
+                .accessibilityHidden(drawer.isShown)
+                .background { HiddenTabs(hidden: drawer.isShown) }
                 .overlay { if drawer.isShown { PageEdge(open: open, tapped: drawer.isOpen ? { drawer.close() } : nil) } }
                 .offset(x: drawer.x)
                 .background { DrawnPlace(x: drawer.x, drawer: drawer) }
@@ -36,6 +39,21 @@ public struct DrawerStage<Panel: View, Page: View>: View {
         .background(Palette.background, ignoresSafeAreaEdges: .all)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { drawer.fit($0) }
         .gesture(DrawerSwipe(drawer: drawer, enabled: swipes))
+    }
+}
+
+/// Hides the page's tabs from VoiceOver, which SwiftUI's own way doesn't: the system keeps them in a controller of their own.
+private struct HiddenTabs: UIViewControllerRepresentable {
+    let hidden: Bool
+
+    func makeUIViewController(context _: Context) -> UIViewController {
+        let place = UIViewController()
+        place.view.isUserInteractionEnabled = false
+        return place
+    }
+
+    func updateUIViewController(_ place: UIViewController, context _: Context) {
+        for case let tabs as UITabBarController in place.parent?.children ?? [] { tabs.view.accessibilityElementsHidden = hidden }
     }
 }
 

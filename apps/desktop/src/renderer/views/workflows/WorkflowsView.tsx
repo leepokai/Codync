@@ -345,7 +345,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
   const run = async (fromNodeId?: string) => {
     if (!selected || await settle() !== 'ok') return
     try {
-      if (source === 'script' && store.isLoopback && !fromNodeId) {
+      if (source === 'script' && store.isLoopback) {
         setReview((await fetchWorkflow(await store.ready(), selected)).workflow)
         return
       }

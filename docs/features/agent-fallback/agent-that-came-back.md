@@ -13,7 +13,8 @@ ends well. When the agent working on the turn then fails too, the turn goes back
 - **Once more, never a third time.** `Relay::tried` holds an agent once for each time the turn failed on it
   (`Actor::passed`), across a host restart too. So a turn ends, however often its agents come back.
 - **It hears what the others did meanwhile**, as after any move
-  ([carrying the turn over](../agent-fallback.md#carrying-the-turn-over)), and the chat says "Back on Claude Code."
+  ([carrying the turn over](../agent-fallback.md#carrying-the-turn-over)), and the chat says
+  "Codex → Claude Code (Switched back)".
 - **Every turn does so**, also one with no message to send again (a routine's run, another bot's request) and with
   *Resend when the limit resets* off. That is why the turn itself goes back, instead of its messages going out again
   after it ended.

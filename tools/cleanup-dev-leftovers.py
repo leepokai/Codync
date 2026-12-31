@@ -634,10 +634,10 @@ def checkout_record(dotgit):
 
 
 def checkout_in(folder):
-    """The first worktree inside `folder`, which is no checkout itself: a `.git` file that points to its record in some
-    repository (a submodule's points to `modules/<name>` instead)."""
+    """The first worktree inside `folder`, which is no checkout itself though its own `.git` may still be there: a `.git`
+    file that points to its record in some repository (a submodule's points to `modules/<name>` instead)."""
     for at, _, files in os.walk(folder, onerror=raise_error):
-        if ".git" in files and checkout_record(Path(at) / ".git").parent.name == "worktrees":
+        if Path(at) != folder and ".git" in files and checkout_record(Path(at) / ".git").parent.name == "worktrees":
             return Path(at)
     return None
 

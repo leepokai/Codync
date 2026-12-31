@@ -356,6 +356,15 @@ with tempfile.TemporaryDirectory() as scratch:
     (inner / "other_test.py").unlink()
     assert cleaned() == [False, False]
 
+    # Its own `.git` file can outlive git's record of it: that one isn't a worktree inside it.
+    git(repo, "branch", "-q", "-D", "codync/task")
+    both()
+    mod.shutil.rmtree(mod.checkout_record(outer / ".git"))
+    (inner / "third_test.py").write_text("x")
+    assert cleaned() == [True, True], "still a file nobody committed"
+    (inner / "third_test.py").unlink()
+    assert cleaned() == [False, False], "nothing is inside it any more"
+
 # Stopping an app asks only the app: a helper asked too goes first, and an app whose files are gone crashes as it starts
 # it again. A helper that outlives its app is killed.
 with tempfile.TemporaryDirectory() as scratch:

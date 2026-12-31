@@ -898,7 +898,7 @@ pub(super) mod turbo_tests {
         dir
     }
 
-    pub(in crate::agent::bot) fn calls(log: &std::path::Path) -> Vec<Value> {
+    fn calls(log: &std::path::Path) -> Vec<Value> {
         std::fs::read_to_string(log)
             .unwrap_or_default()
             .lines()

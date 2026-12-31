@@ -87,6 +87,10 @@ mod tests {
         }
     }
 
+    fn begins(kind: TaskKind) -> TaskChange {
+        TaskChange::Started { kind, name: "goal".to_owned(), description: None, tool_call: None }
+    }
+
     #[test]
     fn qwen_code_tells_each_of_its_own_turns() {
         let says = |method: &str, more: Value| {
@@ -97,9 +101,9 @@ mod tests {
                 change
             })
         };
-        assert_eq!(says(QWEN_BEGINS, json!({})), Some(began(TaskKind::Goal)));
+        assert_eq!(says(QWEN_BEGINS, json!({})), Some(begins(TaskKind::Goal)));
         let report = says(QWEN_BEGINS, json!({"source": "background_notification"}));
-        assert_eq!(report, Some(began(TaskKind::Turn)), "it answers its background work, whatever its goal");
+        assert_eq!(report, Some(begins(TaskKind::Turn)), "it answers its background work, whatever its goal");
         let ended = |reason: &str| says(QWEN_ENDED, json!({"reason": reason}));
         assert_eq!(ended("end_turn"), Some(TaskChange::Ended(TaskEnd::Completed)));
         assert_eq!(ended("cancelled"), Some(TaskChange::Ended(TaskEnd::Stopped)));
@@ -114,7 +118,7 @@ mod tests {
             let update = json!({"sessionUpdate": "session_info_update", "_meta": {"opencode/goal": goal}});
             change("session/update", &json!({"sessionId": "s1", "update": update})).expect("a turn").1
         };
-        assert_eq!(goal(json!({"status": "active", "rounds": 3})), began(TaskKind::Goal));
+        assert_eq!(goal(json!({"status": "active", "rounds": 3})), begins(TaskKind::Goal));
         assert_eq!(goal(json!({"status": "complete"})), TaskChange::Ended(TaskEnd::Completed));
         assert_eq!(goal(json!({"status": "paused"})), TaskChange::Ended(TaskEnd::Stopped));
         assert_eq!(goal(Value::Null), TaskChange::Ended(TaskEnd::Stopped), "cleared");

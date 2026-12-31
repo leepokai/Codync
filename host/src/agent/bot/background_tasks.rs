@@ -572,7 +572,7 @@ mod tests {
     #[cfg(unix)]
     use super::super::Cmd;
     #[cfg(unix)]
-    use super::super::queue::turbo_tests::{calls, finish, hears, wait_for_calls};
+    use super::super::queue::turbo_tests::{finish, hears, wait_for_calls};
     #[cfg(unix)]
     use super::super::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
     use super::*;
@@ -880,11 +880,6 @@ mod tests {
         finish(fixture, &ends.0, &mut ends.1).await;
     }
 
-    #[cfg(unix)]
-    fn cancels(fixture: &TurboFixture) -> usize {
-        calls(&fixture.log).iter().filter(|call| call["method"] == "session/cancel").count()
-    }
-
     /// How many events `name` the host sent; once per fixture.
     #[cfg(unix)]
     fn sent(fixture: &TurboFixture, name: &str) -> usize {
@@ -912,7 +907,8 @@ mod tests {
     async fn a_round_that_begins_after_a_stop_is_stopped_at_once() {
         let (mut fixture, mut done) = at_rest("goal-stop", "qwen-code").await;
         fixture.actor.stop().await;
-        assert_eq!(cancels(&fixture), 0, "nothing runs, and Codex would take it for the next message's");
+        let told = wait_for_calls(&fixture.log, "session/cancel", 0, "those so far").await;
+        assert!(told.is_empty(), "nothing runs, and Codex would take it for the next message's");
         for round in 1..=2 {
             let id = format!("r{round}");
             begins(&mut fixture, &id, "goal").await;

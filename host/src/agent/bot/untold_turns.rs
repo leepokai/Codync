@@ -174,7 +174,7 @@ impl Actor {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::super::queue::turbo_tests::{calls, finish, wait_for_calls};
+    use super::super::queue::turbo_tests::{finish, wait_for_calls};
     use super::super::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
     use super::*;
     use serde_json::json;
@@ -277,6 +277,6 @@ mod tests {
         actor.stop().await;
         wait_for_calls(&fixture.log, "session/cancel", 1, "the agent is told").await;
         assert!(fixture.actor.turn.is_none(), "nothing shows for it");
-        assert!(calls(&fixture.log).iter().all(|call| call["method"] != "session/close"));
+        assert!(wait_for_calls(&fixture.log, "session/close", 0, "those so far").await.is_empty());
     }
 }

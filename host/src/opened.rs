@@ -162,7 +162,4 @@ mod tests {
         std::fs::remove_dir_all(base).expect("cleaned");
     }
 }
-
-/// Nothing calls it, which only a check for Windows sees.
-#[cfg(windows)]
-fn lint_proof() {}
+// The mistake is out again.

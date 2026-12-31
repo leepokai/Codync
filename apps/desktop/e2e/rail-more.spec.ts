@@ -60,7 +60,7 @@ test('the lowest window keeps four pages under More, and a higher one shows ever
 })
 
 /** What can stand at the rail's foot above Settings, and the buttons it adds there. */
-const FOOTS = [
+const FOOTS: { what: string; shown: { update?: boolean; notice?: boolean }; marks: string[] }[] = [
   { what: 'nothing more', shown: {}, marks: [] },
   { what: 'an update', shown: { update: true }, marks: ['.update-badge'] },
   { what: 'an update and the account notice', shown: { update: true, notice: true }, marks: ['.nav-rail-notice', '.update-badge'] },

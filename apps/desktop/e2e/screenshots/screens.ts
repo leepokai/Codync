@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test'
+import { chatWindowMinHeight } from '../../src/shared/chat-layout.ts'
 import { menuCommand, settled, textMenu, visit } from './demo.ts'
 
 // The main screens, each opened from the window as it starts: the Ship room's chat. One line a screen: how a person
@@ -287,6 +288,15 @@ export const screens: Record<string, (page: Page) => Promise<void>> = {
     await rail('marketplace')(page)
     await button(page, 'Credentials').click()
   },
+  // The lowest window: four pages of the rail stand under More, one of them shown.
+  'rail-more': tall(async (page) => {
+    const more = page.locator('.nav-rail').getByRole('button', { name: 'More', exact: true })
+    await more.click()
+    await page.getByRole('menuitemradio', { name: 'Network', exact: true }).click()
+    await settled(page)
+    await more.click()
+    await expect(page.getByRole('menuitemradio', { name: 'Network', exact: true })).toBeChecked()
+  }, chatWindowMinHeight, 1000),
   usage: rail('usage'),
   'usage-arrange': async (page) => {
     await rail('usage')(page)

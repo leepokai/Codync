@@ -67,6 +67,8 @@ Clicking a skill (a Marketplace row, an installed skill, or the info button besi
 
 Registry-backed package connectors follow their upstream release. The host checks the Registry periodically after credentials are unlocked and checks again immediately before a package process starts. If a newer pinned npm, PyPI, OCI or NuGet reference is available, only that package/image argument is replaced; the running process is not interrupted, and the new version applies on its next launch. Network failures, missing packages and attempted downgrades leave the installed reference unchanged. Custom command connectors are never updated automatically.
 
+For per-connector budgets and defaults, see [Connector tool timeouts](marketplace/tool-timeouts.md).
+
 ## A login that stops working
 
 A prompt the agent refuses for auth drops the bot's process. If that process was older than the turn, a new one tries the turn again. Refused on a process started for the turn, the chat gets a sign-in card and the login reads signed out, whatever the agent's own account check says, until it works again: [when that ends, and its limits](marketplace/stopped-login.md).

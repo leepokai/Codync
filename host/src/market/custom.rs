@@ -31,6 +31,7 @@ pub(super) async fn custom(name: &str, b: &Value, all: &[Connector]) -> Result<C
         env: map(&b["env"]),
         url: None,
         headers: map(&b["headers"]),
+        tool_timeout_sec: super::parse_tool_timeout(&b["toolTimeoutSec"])?,
         oauth: None,
         auth_revision: String::new(),
     };
@@ -164,6 +165,27 @@ mod tests {
         assert!(error.to_string().contains("already installed"), "{error}");
         assert_eq!(contacts.load(Ordering::SeqCst), 0);
         assert_eq!(connectors(&store).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn an_invalid_timeout_is_rejected_before_oauth_discovery() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+        let contacts = Arc::new(AtomicUsize::new(0));
+        let count = contacts.clone();
+        let remote = axum::Router::new().fallback(move || {
+            count.fetch_add(1, Ordering::SeqCst);
+            async { axum::http::StatusCode::UNAUTHORIZED }
+        });
+        let server = tokio::spawn(async move { axum::serve(listener, remote).await });
+        let error = add_custom_connector(&store, &json!({"name": "Remote", "url": url, "toolTimeoutSec": 0}))
+            .await
+            .unwrap_err();
+        server.abort();
+        assert!(error.to_string().contains("toolTimeoutSec"), "{error}");
+        assert_eq!(contacts.load(Ordering::SeqCst), 0);
+        assert_eq!(connectors(&store).unwrap(), Vec::<Connector>::new());
     }
 
     #[tokio::test]

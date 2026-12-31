@@ -75,8 +75,8 @@ cross-host or cloud-account credential sharing.
 
 ## Execution boundary
 
-ACP receives local connector proxy commands with an empty environment, rather
-than credential values. The proxy gets its configuration through authenticated,
+ACP receives local connector proxy commands with the host's data directory in
+their environment. The proxy gets credential values through authenticated,
 loopback-only `connectorRuntime` and injects values into the connector process.
 Remote connectors use the existing host OAuth proxy. General listings omit secret
 values and command arguments. The local API token and same-user host access are
@@ -134,7 +134,9 @@ when the bot's agent has started again on the new revision, as above).
 On managed computers, the keeper record also carries this revision. A path-only or query-only URL edit retires old grants even when the origin and header values stay the same; metadata-only edits and unchanged URL retries keep them. A keeper from before the field refuses it. It still gets the revision already saved, without the field, as it always did (another connector saved, a 1Password reference resolved), but an edit to a new revision fails with "this computer's keeper is out of date: update Codync on this computer first": saved without the revision, that keeper's live grants could carry the new secret to the old URL.
 
 See [remote edit details](../guides/connector-verification.md#editing-a-custom-remote-connector).
-Registry connectors are still refused.
+`updateConnector` still refuses Registry connectors.
+
+For [timeout edits](marketplace/tool-timeouts.md#editing-a-tool-timeout), use `setConnectorTimeout`.
 
 ## Remote sign-in lifetime
 

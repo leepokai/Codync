@@ -178,7 +178,7 @@ host answers and sends it once the host is up.
 | `plan_notice_opened` | host `track` (desktop) | A bot chat's `Planning · …` / `Working from plan · …` notice is clicked ([plan threads](../features/plan-threads.md)) | `panel` (the plan thread opened as a tab of the panel beside the chat; `false`: it is gone, so nothing opened; before 2.65.0, it had left the bot's work and the Threads page opened). *Bug fixes* insight for the notice taking the user away to the Threads page instead of the panel (fixed in 2.58.1): `panel: false` users per day by app version |
 | `needs_you_opened` | host `track` (desktop, TUI), iOS, Android | A row of a task that needs the user is opened (a bot's Details or the page of every bot's work; on the phones' Threads tab only the card path), or its card is looked for in the chat | `target` (`thread`: its thread opened, which shows its card; `card`: a task without a thread, the chat at its card; `no_card`: the chat had no card for it, so the row led nowhere, the failure fixed in 2.58.1, when a usage limit's resend needed the user with no card; on the *Bug fixes* dashboard) |
 | `outside_thread_opened` | host `track` (desktop, TUI), iOS, Android | A row outside the limit under **Threads** on a bot's Details (the threads that take no seat, and its chats in groups at work, set apart below the seated ones) is clicked, tapped or (terminal) opened with Return; or the thread named after the asking bot in a conversation between bots, is | `kind` (`thread`: a task's thread that takes no seat, opening it or its card; `reply`: the bot's chat in a group, opening its group; `question`: the thread that asked another bot) |
-| `computer_heading_tapped` | iOS, Android, host `track` (desktop) | A tap on a computer's heading in the bot list (shown with several computers) | `target` (`fold`: the heading or its chevron folded or unfolded the computer's bots; `workflows`, `extensions`: its Workflows and Marketplace buttons, iPhone only for `workflows`; `reconnect`: the Reconnect button an offline computer's heading shows, the only target the desktop sends). *Bug fixes* insight for the chevron's right half opening Workflows (fixed in 2.55.0): iOS `fold` vs `workflows` users per app version, a regression showing as a version whose `workflows` share jumps |
+| `computer_heading_tapped` | iOS, Android, host `track` (desktop) | A tap on a computer's heading in the bot list (shown with several computers) | `target` (`fold`: the heading or its chevron folded or unfolded the computer's bots; `reconnect`: the Reconnect button an offline computer's heading shows, the only target the desktop sends; phones before 2.68.0 also sent `workflows` and `extensions` for the two buttons that are now cards of Extensions). *Bug fixes* insight for the chevron's right half opening Workflows (fixed in 2.55.0): iOS `fold` vs `workflows` users per app version, which ends with those buttons |
 | `drawer_used` | iOS, Android | The drawer with the bot list closes (no screen has [the drawer](../design/ui-conventions/phone-navigation.md#the-drawer) yet, so none is sent) | `by` (`swipe`, `button`: what had opened it); `ended` (`row`: a bot or workflow in it was opened; `closed`: the page was taken back without one; `left`: a link, an alert or a shortcut opened something else) |
 | `bot_created` | host | `createBot` | `kind` (`bot`/`group`), `agent`, `model` or `members` (count); `turbo: true` when created in Antigravity's Turbo (`bypassPermissions` on Antigravity) |
 | `bots_exported` | host | `exportBots` | `bots`, `groups` (counts); `outcome` (`failed`), `error` (`other`) when it failed; never the path |
@@ -548,7 +548,8 @@ host answers and sends it once the host is up.
 | `screen` | iOS / Android | Desktop | Terminal UI |
 |---|---|---|---|
 | `bots` | Bots tab | — (always shown) | — |
-| `workflows` | Workflows tab | Workflows page | — |
+| `extensions` | Extensions tab: its four cards | — | — |
+| `workflows` | Workflows, from its card | Workflows page | — |
 | `workflow` | a workflow's details | — | — |
 | `workflowEditor` | — | a workflow's graph | — |
 | `workflowRun` | a workflow run | a past run or version of the graph | — |
@@ -559,11 +560,11 @@ host answers and sends it once the host is up.
 | `bot_computer` | the Computer tab in bot details | the details panel's Computer tab | Computer page |
 | `bot_browser` | — | the details panel's Browser tab | — |
 | `own_browser` | the live view of a bot's own browser | the live view of a bot's own browser | — |
-| `browser_sessions` | browser list and details | browser list and details | browser list and details |
+| `browser_sessions` | browser list and details, from the Browser card | browser list and details | browser list and details |
 | `side_chat` | — | the bot's chat as a tab of the panel beside one of its threads | — |
 | `memory` | bot memory (Android: the Memory tab in bot details) | memory tab | memory overlay |
 | `routines` | routines (iPhone: a routine's editor, the list being part of bot details) | a routine's editor | the bot's Details page (its work, follow-ups and routines) |
-| `marketplace` | Marketplace | Marketplace | Marketplace overlay |
+| `marketplace` | Marketplace, from its card or a link | Marketplace | Marketplace overlay |
 | `settings` | Settings tab | settings | — |
 | `computers` | Computer management, from Manage computers or a link | computers & devices | — |
 | `usage` | usage | usage | usage overlay |
@@ -575,7 +576,7 @@ host answers and sends it once the host is up.
 | `help` | — | — | keys overlay |
 | `library` | a chat's Library (iPhone: the details tab; Android: its sheet) | library tab | library overlay |
 | `artifact` | an artifact's viewer | an artifact's viewer | — (opens in the browser) |
-| `network` | network sheet (Network on a computer's card in Manage computers) | — (part of `computers`) | network sheet |
+| `network` | Network, from its card (a sheet from a bot's Other computers) | — (part of `computers`) | network sheet |
 | `thread` | a task's thread: its thread's transcript and the composer, pushed inside the bot's details sheet from the task's row | a task's thread, in the inspector's panel in place of Details | a thread's transcript page with its composer, opened from a task's row |
 | `all_work` | the Threads tab: every bot's work | the Threads page of the window's rail | the Work page (`E` from the roster) |
 | `thread_usage` | a thread's Usage sheet, from its header's plan usage ring | a thread's Usage sheet, from the plan usage ring at the end of its status (hovering the ring still says its window, then the context) | — |

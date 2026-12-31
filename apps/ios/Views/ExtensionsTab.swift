@@ -1,0 +1,143 @@
+import CodyncKit
+import CodyncUI
+import SwiftUI
+
+/// A page pushed over the Extensions tab's cards.
+enum ExtensionsPage: Hashable {
+    case workflows
+    /// One workflow: at a run, or at a step run on its own, when a link or an alert names one. Each of those opened has a
+    /// `link` of its own, so the same one opened again leads there again.
+    case workflow(String, runId: String? = nil, stepId: String? = nil, link: UUID? = nil)
+    case browser
+    case browserSession(BotReference)
+    case network
+    case marketplace
+}
+
+/// The Extensions tab: a card for each thing a computer has beside its bots, opening its page over the cards. Workflows,
+/// Network and Marketplace are one computer's, picked at the top right for all three; Browser lists every computer's.
+struct ExtensionsTab: View {
+    @Environment(AppStore.self) private var app
+    @Environment(AccountStore.self) private var accounts
+
+    var body: some View {
+        NavigationStack(path: Bindable(app).extensions) {
+            onComputer("Extensions", named: accounts.computers.count > 1) {
+                ExtensionCards { app.extensions = [$0] }
+            }
+            .toolbar { ToolbarItem(placement: .topBarLeading) { AccountSwitcherButton() } }
+            .navigationDestination(for: ExtensionsPage.self) { page in
+                // A link to the workflow already open is another page, which starts afresh.
+                destination(page).id(page)
+            }
+        }
+    }
+
+    @ViewBuilder private func destination(_ page: ExtensionsPage) -> some View {
+        switch page {
+        case .workflows: onComputer("Workflows") { WorkflowsView { app.extensions.append(.workflow($0.id)) } }
+        case let .workflow(id, runId, stepId, _):
+            if let store = app.extensionsStore {
+                WorkflowDetailView(workflowId: id, pendingRunId: runId, pendingStepId: stepId).environment(store)
+            }
+        case .browser:
+            BrowserManager { app.extensions.append(.browserSession($0)) }
+                .listTitle(L10n.tr("Browser"), over: .words(accounts.connectionSummary(hidden: "")))
+        case let .browserSession(place): BrowserSessionView(place)
+        case .network: onComputer("Network") { NetworkPage() }
+        case .marketplace: onComputer("Marketplace") { MarketplaceView() }
+        }
+    }
+
+    /// A page about the tab's computer: its title over that computer's name, and the menu that picks another.
+    private func onComputer(_ title: String, named: Bool = true, @ViewBuilder page: () -> some View) -> some View {
+        let store = app.extensionsStore
+        return Group {
+            if let store {
+                page().environment(store).id(store.computer.id)
+            } else {
+                EmptyState(title: "No computer yet", systemImage: "square.grid.2x2")
+            }
+        }
+        .background(Palette.background)
+        .listTitle(L10n.tr(title), over: .name(named ? store?.hostName ?? "" : ""))
+        .toolbar {
+            if let store, accounts.computers.count > 1 {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ComputerPicker(shown: store.computer, waits: \.runWaits) { app.extensionsComputer = $0 }
+                }
+            }
+        }
+    }
+}
+
+/// The cards: a name, one line that says what would make somebody open it, and its icon.
+private struct ExtensionCards: View {
+    let open: (ExtensionsPage) -> Void
+    @Environment(BotStore.self) private var store
+    @Environment(AccountStore.self) private var accounts
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.dynamicTypeSize) private var textSize
+    /// Asked the computer once: until then a count of none may only mean it isn't known.
+    @State private var loaded = false
+
+    var body: some View {
+        let online = store.connection == .online
+        let columns = width == .regular ? 4 : textSize.isAccessibilitySize ? 1 : 2
+        ScrollView {
+            LazyVGrid(columns: Array(repeating: GridItem(spacing: Space.s12), count: columns), spacing: Space.s12) {
+                card("Workflows", .workflows, line(.workflows(store.workflows), known: !store.workflows.isEmpty)) {
+                    Image("workflow").resizable().frame(width: 28, height: 28)
+                }
+                card("Browser", .browser, .browsers(openBrowsers)) { Image(systemName: "globe").font(.system(size: 27)) }
+                card("Network", .network, line(.network(store.network), known: store.network != nil)) {
+                    Image.codyncNetwork.resizable().frame(width: 30, height: 30)
+                }
+                card("Marketplace", .marketplace, line(.marketplace(installed: installed), known: installed > 0)) {
+                    Image(systemName: "puzzlepiece.extension").font(.system(size: 27))
+                }
+            }
+            .padding(Space.s16)
+        }
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .task(id: online) {
+            guard online else { return }
+            async let network: Void = store.refreshNetwork()
+            async let installed: Void = store.refreshPlugins()
+            _ = await (network, installed)
+            if !Task.isCancelled { loaded = true }
+        }
+    }
+
+    private var installed: Int { store.installedConnectors.count + store.installedSkills.count }
+
+    private var openBrowsers: [BrowserState.Open] {
+        accounts.computers.compactMap { accounts.store(for: $0.id) }.filter { $0.shownConnection == .online }
+            .flatMap { $0.hello?.browser?.open ?? [] }
+    }
+
+    /// What a card of this computer says: why it can't be reached, or nothing until the computer answered.
+    private func line(_ line: ExtensionLine, known: Bool) -> ExtensionLine {
+        guard store.connection == .online else { return ExtensionLine(L10n.tr(store.statusText)) }
+        return known || loaded ? line : ExtensionLine("")
+    }
+
+    private func card(_ title: String, _ page: ExtensionsPage, _ line: ExtensionLine, @ViewBuilder icon: () -> some View) -> some View {
+        Button { open(page) } label: {
+            VStack(alignment: .leading, spacing: Space.s2) {
+                Text(L10n.tr(title)).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
+                Text(line.text).font(.footnote).foregroundStyle(line.needsYou ? Palette.attention : Palette.secondary)
+                Spacer(minLength: Space.s8)
+                icon().foregroundStyle(Palette.text).accessibilityHidden(true)
+            }
+            .multilineTextAlignment(.leading)
+            .padding(Space.s16)
+            .frame(maxWidth: .infinity, minHeight: 132, alignment: .leading)
+            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
+            .overlay(alignment: .topTrailing) {
+                if line.needsYou { NotificationDotView(.needsYou).padding(Space.s16).accessibilityHidden(true) }
+            }
+        }
+        .buttonStyle(PressScale())
+    }
+}

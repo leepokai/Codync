@@ -47,8 +47,6 @@ extension AppStore {
         showComputers = false
         showStatus = false
         showUsage = false
-        marketplace = nil
-        pendingWorkflow = nil
         tab = .bots
         accounts.selection = ref
         accounts.setActive(true)

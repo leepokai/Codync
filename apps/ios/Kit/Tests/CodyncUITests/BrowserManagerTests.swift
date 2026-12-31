@@ -3,9 +3,9 @@ import Testing
 @testable import CodyncKit
 @testable import CodyncUI
 
-/// With no computer paired (setup skipped, or the last one removed) the Browser tab says so, instead of a blank page
+/// With no computer paired (setup skipped, or the last one removed) the Browser page says so, instead of a blank page
 /// under its title.
-@MainActor @Test func theBrowserTabSaysThereIsNoComputer() throws {
+@MainActor @Test func theBrowserPageSaysThereIsNoComputer() throws {
     let (storage, suite) = context()
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     let accounts = AccountStore(storage: storage, cloud: nil)

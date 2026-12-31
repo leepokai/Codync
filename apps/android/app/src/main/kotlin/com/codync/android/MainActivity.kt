@@ -33,7 +33,8 @@ import okio.Path.Companion.toOkioPath
 class MainActivity : ComponentActivity() {
     private val accounts: AccountStore by viewModels()
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        // What another version saved stays unread: it can name a tab or a class this one no longer has, and reading that would crash.
+        super.onCreate(savedInstanceState?.takeIf { it.getInt("codync:version") == BuildConfig.VERSION_CODE })
         AppearancePreferences.initialize(applicationContext)
         ThinkingDetails.initialize(applicationContext)
         RoutineRuns.initialize(applicationContext)
@@ -98,6 +99,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("codync:activityOwner", accounts.activityOwnerId)
+        outState.putInt("codync:version", BuildConfig.VERSION_CODE)
         super.onSaveInstanceState(outState)
     }
     override fun onNewIntent(intent: Intent) {

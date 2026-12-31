@@ -4539,5 +4539,8 @@
   "Taken over": "已接管",
   "The browser isn't open.": "瀏覽器沒有打開。",
   "Only http and https addresses can be opened": "只能打開 http 和 https 網址",
-  "Next field": "下一個欄位"
+  "Next field": "下一個欄位",
+  "{count} open": "{count} 個開啟中",
+  "{online} of {count} online": "{online} / {count} 台在線上",
+  "No network yet": "還沒有網路"
 }

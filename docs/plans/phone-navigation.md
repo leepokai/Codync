@@ -32,11 +32,12 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 
 | Part | State | Pull request |
 |---|---|---|
-| The page that adds agents, connectors and skills is called Marketplace, on every client and in the manual | building | |
+| The page that adds agents, connectors and skills is called Marketplace, on every client and in the manual | built | #1887 |
 | Extensions' card page takes the place of the Workflows and Browser tabs, with one choice of computer for its cards; links and pinned workflows land on them | open | |
 | Three icons in a row of our own; Settings and Computers move into the account's sheet | open | |
 | The drawer with the bot list; Bots opens on the last chat | open | |
-| Threads the same way: the last thread, its list in the drawer, a thread's bar with ＋ and ⋯ | open | |
+| What a thread has open (its pull request, browser, plan) sits over its message box; its bar keeps ⋯ alone, with the usage in it | building | |
+| Threads the same way as Bots: the last thread, its list in the drawer, ＋ beside ⋯ | open | |
 | A new thread's three choices over the box: who, where (computer, folder, worktree), what | open | |
 | The message box is one row until it is tapped; the tabs give way while the user types or reads back | open | |
 | A call's bar on all three tabs, search over the whole screen, bots by status, the iPad's standing sidebar; what this replaces is taken out | open | |

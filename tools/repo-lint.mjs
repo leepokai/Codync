@@ -190,7 +190,7 @@ export const CHECKS = [
   {
     name: 'skill-copies',
     run: (src) => skillCopies(src),
-    message: "The ChatGPT app copies each skill of `.claude/skills` into `.agents/skills` of every checkout it knows, where an untracked copy keeps a finished worktree from being cleaned up. A skill for Claude Code alone gets a line `/.agents/skills/<name>/` in `.gitignore`; a skill of ours in `.agents/skills` has none, or git would leave its files out without a word.",
+    message: 'The ChatGPT app copies each skill of `.claude/skills` into `.agents/skills` of every checkout it knows, where an untracked copy keeps a finished worktree from being cleaned up. A skill for Claude Code alone gets a line `/.agents/skills/<name>/` in `.gitignore`; a skill of ours in `.agents/skills` has none, or git would leave its files out without a word (docs/guides/dev-app/cleaning-up.md#copies-other-apps-make).',
   },
   {
     name: 'agent-brands',
@@ -648,15 +648,17 @@ const agentFileSizes = (src) =>
     return bytes > limit ? [`${files.join(' + ')}: ${bytes} bytes (limit ${limit})`] : []
   })
 
-/** The names of the skills that are folders in `root`; a link to the other agent's folder is a file to git. */
-const skillsIn = (src, root) => [...new Set(src.list([`${root}/*/**`]).map((file) => file.split('/')[2]))]
-
 const skillCopies = (src) => {
-  const ignored = new Set([...(src.exists('.gitignore') ? src.read('.gitignore') : '').matchAll(/^\/\.agents\/skills\/([\w-]+)\/$/gm)].map(([, name]) => name))
+  const files = src.list(['.claude/skills/*/**', '.agents/skills/*/**'])
+  if (!files.length) return []
+  // The names of the skills that are folders in `root`; a link to the other agent's folder is a file to git.
+  const skillsIn = (root) => [...new Set(files.filter((file) => file.startsWith(root)).map((file) => file.split('/')[2]))]
+  const lines = src.exists('.gitignore') ? src.read('.gitignore').split(/\r?\n/) : []
+  const ignored = (name) => lines.includes(`/.agents/skills/${name}/`)
   return [
-    ...skillsIn(src, '.claude/skills').filter((name) => !ignored.has(name) && !src.exists(`.agents/skills/${name}/SKILL.md`))
+    ...skillsIn('.claude/skills/').filter((name) => !ignored(name) && !src.exists(`.agents/skills/${name}/SKILL.md`))
       .map((name) => `.gitignore: /.agents/skills/${name}/ is missing`),
-    ...skillsIn(src, '.agents/skills').filter((name) => ignored.has(name)).map((name) => `.gitignore: /.agents/skills/${name}/ is a skill of ours`),
+    ...skillsIn('.agents/skills/').filter(ignored).map((name) => `.gitignore: /.agents/skills/${name}/ is a skill of ours`),
   ]
 }
 

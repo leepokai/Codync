@@ -450,7 +450,7 @@ try {
   for (const staged of [false, true]) check(copies({ staged }).join() === '.gitignore: /.agents/skills/animate/ is a skill of ours', `flags a line that hides our own skill: ${copies({ staged })}`)
   write('.gitignore', '')
   git('add', '.gitignore')
-  check(!copies().length && !copies({ staged: true }).length, `lets a skill both agents have pass: ${copies()}`)
+  for (const staged of [false, true]) check(!copies({ staged }).length, `lets a skill both agents have pass: ${copies({ staged })}`)
   write('.agents/skills/install/SKILL.md', 'x\n')
   link('.claude/skills/install', '../../.agents/skills/install')
   check(!copies().length, `lets a skill Claude Code only links to pass: ${copies()}`)

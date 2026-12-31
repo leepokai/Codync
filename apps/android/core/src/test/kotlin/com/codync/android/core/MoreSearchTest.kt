@@ -3,8 +3,8 @@ package com.codync.android.core
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** What the More tab's search finds; CodyncUI's `ExtensionSearchTests` checks the same. */
-class ExtensionSearchTest {
+/** What the More tab's search finds; CodyncUI's `MoreSearchTests` checks the same. */
+class MoreSearchTest {
     @Test fun theSearchFindsTheAgentsTheirPageListsByName() {
         val agents = listOf(AgentBackend("claude", "Claude Code", available = true), AgentBackend("codex", "Codex", curated = true),
             // Neither on the computer nor in the catalog: their page doesn't list it, so the search doesn't either.

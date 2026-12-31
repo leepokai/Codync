@@ -119,7 +119,7 @@ class LayoutTest {
         compose.onNodeWithText("Workflows").assertIsDisplayed()
     }
 
-    @Test fun theExtensionsSearchKeepsItsKeyboardAndBackClosesItBeforeTheTab() = compose.withPreviewAccounts(computer) { accounts ->
+    @Test fun theMoreTabsSearchKeepsItsKeyboardAndBackClosesItBeforeTheTab() = compose.withPreviewAccounts(computer) { accounts ->
         val store = requireNotNull(accounts.store(computer.id))
         compose.setContent {
             // The workflow that is open is the store's.

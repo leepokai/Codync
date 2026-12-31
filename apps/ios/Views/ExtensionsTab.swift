@@ -35,7 +35,7 @@ struct ExtensionsTab: View {
                     if words.isEmpty {
                         ExtensionCards { app.extensions = [$0] }
                     } else {
-                        ExtensionResults(query: words, found: $found, opened: opened(from:)) { app.extensions = [.workflow($0.id)] }
+                        MoreResults(query: words, found: $found, opened: opened(from:)) { app.extensions = [.workflow($0.id)] }
                     }
                 }
             }
@@ -55,14 +55,14 @@ struct ExtensionsTab: View {
 
     private var words: String { query.trimmingCharacters(in: .whitespaces) }
 
-    private func opened(from search: AnalyticsEvent.ExtensionSearch) {
+    private func opened(from search: AnalyticsEvent.MoreSearch) {
         opened = true
         typing = false
-        Analytics.shared.capture(.extensionsSearched(search))
+        Analytics.shared.capture(.moreSearched(search))
     }
 
     private func closeSearch() {
-        if !words.isEmpty, !opened { Analytics.shared.capture(.extensionsSearched(found ? .left : .nothing)) }
+        if !words.isEmpty, !opened { Analytics.shared.capture(.moreSearched(found ? .left : .nothing)) }
         query = ""
         opened = false
         typing = false

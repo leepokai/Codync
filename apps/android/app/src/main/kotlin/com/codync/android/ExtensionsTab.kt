@@ -83,7 +83,7 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
     var found by remember { mutableStateOf(false) }
     var opened by remember(app.contextId, app.generation) { mutableStateOf(false) }
     val closeSearch = {
-        if (query.isNotBlank() && !opened) Analytics.capture(AnalyticsEvent.ExtensionsSearched(if (found) ExtensionSearch.Left else ExtensionSearch.Nothing))
+        if (query.isNotBlank() && !opened) Analytics.capture(AnalyticsEvent.MoreSearched(if (found) MoreSearch.Left else MoreSearch.Nothing))
         query = ""
         opened = false
     }
@@ -108,10 +108,10 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
                         if (words.isEmpty()) ExtensionCards(state, store, states, room) {
                             if (it == ExtensionsPage.Workflows) store.showWorkflow(null)
                             go(place.copy(page = it))
-                        } else ExtensionResults(words, state, store, room, { found = it }, { kind ->
+                        } else MoreResults(words, state, store, room, { found = it }, { kind ->
                             opened = true
                             focus.clearFocus()
-                            Analytics.capture(AnalyticsEvent.ExtensionsSearched(kind))
+                            Analytics.capture(AnalyticsEvent.MoreSearched(kind))
                         }) { workflow ->
                             store.showWorkflow(workflow.id)
                             go(place.copy(page = ExtensionsPage.Workflow))

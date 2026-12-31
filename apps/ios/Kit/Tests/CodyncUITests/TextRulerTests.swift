@@ -22,11 +22,8 @@ import UIKit
         window.rootViewController = UIHostingController(rootView: view)
         window.isHidden = false
         defer { window.isHidden = true }
-        var found: [String] = []
-        #expect(await until {
-            found = TextRuler([window], text: .large).problems
-            return !found.contains { $0.hasPrefix("no text was found") }
-        })
-        return found
+        func found() -> [String] { TextRuler([window], text: .large).problems }
+        #expect(await until { !found().contains { $0.hasPrefix("no text was found") } })
+        return found()
     }
 }

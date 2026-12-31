@@ -137,13 +137,13 @@ private extension TextRuler {
         var (across, down) = (false, layer.mask != nil)
         if let scroller = layer.delegate as? UIScrollView {
             across = scroller.contentSize.width > scroller.bounds.width + Self.slack
-            down = scroller.contentSize.height > scroller.bounds.height + Self.slack
-            guard clips || across || down else { return }
-            down = down || !across
+            down = clips && !across || scroller.contentSize.height > scroller.bounds.height + Self.slack
+            guard across || down else { return }
             place.scrollers.append(turn)
             if across, scroller.alwaysBounceVertical, !scroller.alwaysBounceHorizontal { widePages.append(scroller.contentSize.width - scroller.bounds.width) }
         }
-        let (edge, free) = (clips ? whole.cut(to: place.view) : place.view, Box.everywhere)
+        let free = Box.everywhere
+        let edge = clips ? whole.cut(to: place.view) : place.view
         place.view = Box(left: across ? free.left : edge.left, top: down ? free.top : edge.top,
                          right: across ? free.right : edge.right, bottom: down ? free.bottom : edge.bottom)
     }

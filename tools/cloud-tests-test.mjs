@@ -49,10 +49,10 @@ test('the screens are compared with the commit the branch left dev at, and their
 
 test('Android\'s workflow takes every input it is started with, and none of them leaves it running everything', () => {
   const workflow = readFileSync(new URL('../.github/workflows/android-e2e.yml', import.meta.url), 'utf8')
-  const taken = /^  workflow_dispatch:\n    inputs:\n((?: {6}.*\n)+)/m.exec(workflow)[1].match(/^ {6}[\w-]+(?=:)/gm).map((name) => name.trim())
+  const taken = /^  workflow_dispatch:\n    inputs:\n((?: {6}.*\n)+)/m.exec(workflow)[1].match(/(?<=^ {6})[\w-]+(?=:)/gm)
   assert.deepEqual(taken, Object.keys(android({}).inputs))
   const whole = /^ {6}WHOLE: (.*)$/m.exec(workflow)[1]
-  assert.deepEqual([...whole.matchAll(/!inputs\.([\w-]+)/g)].map(([, name]) => name), taken)
+  assert.deepEqual(whole.match(/(?<=!inputs\.)[\w-]+/g), taken)
 })
 
 test('a name that is not there stops every run before it starts', () => {

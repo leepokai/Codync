@@ -137,9 +137,12 @@ x = await run({ ...outside, ship: true }, docsOnly)
 check(x.ran('read-docs') && x.result.pr?.merged === true, `outside docs without a score are read before they merge: ${x.result.next}`)
 
 // No step draws an app's screens or measures their texts unasked (docs/guides/ui-screenshots.md#why-by-hand).
-for (const [whose, input, given] of [['the walk on a Mac', { change: 'ours', ship: false }, answers({ app: 'macos' })],
+for (const [whose, input, given] of [
+  ['the walk on a Mac', { change: 'ours', ship: false }, answers({ app: 'macos' })],
   ['the walk on another computer', { change: 'ours', ship: false }, answers({ app: 'linux' })],
-  ['the walk of outside code', outside, answers({ app: 'macos' })], ['our pull request', { change: 'ours' }, shipping]]) {
+  ['the walk of outside code', outside, answers({ app: 'macos' })],
+  ['our pull request', { change: 'ours' }, shipping],
+]) {
   x = await run(input, given)
   const drawing = Object.keys(x.prompts).filter((step) => x.prompts[step].includes('ui-screenshots/'))
   check(x.ran('e2e') && !drawing.length, `${whose} draws no screens: ${drawing}`)

@@ -27,7 +27,7 @@ const NOTHING = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 const { positionals: [platform], values } = parseArgs({ allowPositionals: true, options: { base: { type: 'string' } } })
 if (!Object.hasOwn(platforms, platform)) throw new Error('run.mjs needs a platform: desktop, android or ios')
 const app = await import(`./${platform}.mjs`)
-const { drawnBy = () => '', sources, except = [] } = app
+const { drawnBy, sources, except } = app
 const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 }).trim()
 /** The files the platform's pictures can show: its `sources`, but for `except`. */
 const files = ['--', ...sources, ...except.map((path) => `:(exclude,glob)${path}`)]

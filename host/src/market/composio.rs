@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// Composio's own connector in the MCP Registry: its hosted server at [`CONNECT_HOST`].
-pub const REGISTRY_NAME: &str = "io.github.ComposioHQ/composio";
+pub(super) const REGISTRY_NAME: &str = "io.github.ComposioHQ/composio";
 const CONNECT_HOST: &str = "connect.composio.dev";
 /// Connector ids for Composio apps: `composio-<toolkit slug>`.
 pub const PREFIX: &str = "composio-";
@@ -85,21 +85,16 @@ fn config(store: &Store) -> Result<Config> {
 }
 
 /// Whether this computer keeps a Composio Platform key.
-pub fn has_key(store: &Store) -> Result<bool> {
+pub(super) fn has_key(store: &Store) -> Result<bool> {
     Ok(load(store)?.is_some())
 }
 
 /// Composio's own connector, however it was added: from the registry, or by its URL (with a consumer key, say).
-pub fn installed(store: &Store) -> Result<Vec<Connector>> {
-    let at_composio = |c: &Connector| {
-        c.url
-            .as_deref()
-            .and_then(|url| reqwest::Url::parse(url).ok())
-            .is_some_and(|url| url.host_str() == Some(CONNECT_HOST))
-    };
-    let mut connectors = super::connectors(store)?;
-    connectors.retain(|c| c.registry_name.as_deref() == Some(REGISTRY_NAME) || at_composio(c));
-    Ok(connectors)
+pub(super) fn installed(store: &Store) -> Result<Vec<Connector>> {
+    let at_composio = |url: &str| reqwest::Url::parse(url).is_ok_and(|url| url.host_str() == Some(CONNECT_HOST));
+    let mut all = super::connectors(store)?;
+    all.retain(|c| c.registry_name.as_deref() == Some(REGISTRY_NAME) || c.url.as_deref().is_some_and(at_composio));
+    Ok(all)
 }
 
 /// Cached connected apps (possibly stale; `refresh` updates them).

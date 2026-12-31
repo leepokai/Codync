@@ -26,9 +26,10 @@ fn way(store: &Store, on: &[String]) -> Result<Way> {
     if composio::has_key(store)? {
         return Ok(Way::Key);
     }
-    let mut installed = composio::installed(store)?;
-    Ok(match installed.iter().position(|c| on.contains(&c.id) && !health::needs_reconnect(store, c)) {
-        Some(at) => Way::Tools(installed.swap_remove(at)),
+    let installed = composio::installed(store)?;
+    let works = |c: &&Connector| on.contains(&c.id) && !health::needs_reconnect(c, health::of(store, c).as_ref());
+    Ok(match installed.iter().find(works) {
+        Some(c) => Way::Tools(c.clone()),
         None => Way::Composio(installed.into_iter().next()),
     })
 }
@@ -62,18 +63,19 @@ async fn for_app(store: &Store, toolkit: &str) -> Value {
     let listed = composio::toolkits(store, toolkit, "")
         .await
         .ok()
-        .and_then(|v| v["items"].as_array()?.iter().find(|t| t["slug"] == toolkit).cloned());
-    let title = listed.as_ref().and_then(|t| t["name"].as_str()).unwrap_or(toolkit);
-    let logo = listed.as_ref().map_or(Value::Null, |t| t["logo"].clone());
-    json!({"kind": RequestKind::App, "title": title, "logo": logo, "toolkit": toolkit,
-        "connectorId": format!("{}{toolkit}", composio::PREFIX)})
+        .and_then(|v| v["items"].as_array()?.iter().find(|t| t["slug"] == toolkit).cloned())
+        .unwrap_or_default();
+    json!({"kind": RequestKind::App, "title": listed["name"].as_str().unwrap_or(toolkit), "logo": listed["logo"],
+        "toolkit": toolkit, "connectorId": format!("{}{toolkit}", composio::PREFIX)})
 }
 
 /// The request for Composio's connector: to sign in to `installed` or turn it on for the bot, or to install it.
 fn for_composio(installed: Option<&Connector>) -> Value {
-    let registry = installed.map_or(Some(composio::REGISTRY_NAME), |c| c.registry_name.as_deref());
-    json!({"kind": RequestKind::Connection, "title": installed.map_or("Composio", |c| &c.name),
-        "registryName": registry, "connectorId": installed.map(|c| &c.id)})
+    let (title, registry, id) = match installed {
+        Some(c) => (c.name.as_str(), c.registry_name.as_deref(), Some(&c.id)),
+        None => ("Composio", Some(composio::REGISTRY_NAME), None),
+    };
+    json!({"kind": RequestKind::Connection, "title": title, "registryName": registry, "connectorId": id})
 }
 
 #[cfg(test)]
@@ -137,14 +139,9 @@ mod tests {
     async fn an_app_card_that_cannot_start_reports_why_and_never_the_app() {
         let (hub, dir) = requests::tests::fixture();
         let asked = json!({"toolkit": "gmail"});
-        let watched = || analytics::observe_call(&hub, &Caller::Local, "composioConnect", &asked).expect("watched");
-        let (event, p) = watched();
-        assert_eq!(
-            analytics::answered(event, p, &json!({"status": "redirect"})),
-            None,
-            "one that starts is no failure"
-        );
-        let (event, p) = watched();
+        let (event, p) = analytics::observe_call(&hub, &Caller::Local, "composioConnect", &asked).expect("watched");
+        let started = analytics::answered(event, p.clone(), &json!({"status": "redirect"}));
+        assert_eq!(started, None, "one that starts is no failure");
         let error = composio::connect(&hub.store, "gmail").await.expect_err("no key");
         let (event, p) = analytics::failed(event, p, &error).expect("reported");
         assert_eq!(event, Event::AppConnectFailed);

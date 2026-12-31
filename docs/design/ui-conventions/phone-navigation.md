@@ -1,10 +1,28 @@
 ---
-description: Read when changing the phones' Extensions tab, one of its cards, or the way Workflows, Browser, Network and Marketplace open and pick their computer there.
+description: Read when changing the phones' row of tabs, what the Account sheet holds (Settings, Computers), the Extensions tab or one of its cards, or how Workflows, Browser, Network and Marketplace pick their computer.
 ---
 
 # Phone navigation
 
 How the iPhone and Android apps are moved around in, one section for each part as it is built. What comes next: [the plan](../../plans/phone-navigation.md).
+
+## The row of tabs
+
+**Bots**, **Threads** and **Extensions** are three icons in a row of the app's own at the bottom, with no names and no bar behind them, so it can stand low under the thumb. Code: `TabRow.swift` on iPhone, over the system's `TabView`, whose bar stays hidden: `TabView` still keeps each tab's place. On Android `TabRow` in the `design` module.
+
+- **Size.** Three places of 86 by 52, wider and higher than what is drawn so a thumb finds them. Each has a ground of 64 by 40, a capsule in `fieldStrong` that slides to the chosen tab. The ground ends 26 from the bottom of an iPhone's screen, 14 where the phone keeps nothing free there; on Android 6 above the gesture handle or the three buttons.
+- **Symbols.** `bot` at 26, `checklist` at 20, `square.grid.2x2` at 21 on iPhone, in boxes of 26, 26 and 25 on Android: drawn as large, since Material keeps more room around its own. Secondary ink; the chosen one in the text's ink, bolder or filled. They keep their size at large text sizes, as a system bar's do: on iPhone touch and hold shows the tab large with its name.
+- **Its [dot](../notification-dots.md)** is 9 across in a ring of the page's color.
+- **Room.** A page scrolls clear of the row (`overTabRow` on iPhone, put on every page of a stack: on the stack itself it gives its pages no room; `barSpace` on Android). The page's own color stands behind the row and the 32 above it fade into that, so nothing runs under an icon: a wash and no blur, since it is drawn with every step of a scroll. A request for access that still waits stands right over the row.
+- **It gives way**, sliding down and fading (only fading with less motion), under a chat or a thread, which have their own way back at the top, and while a keyboard is up. The pages behind the four cards keep it.
+- **A tap on the tab in front** goes back to its first page; there already, to the start of its list.
+- VoiceOver and TalkBack read a tab bar: each tab's name, whether it is chosen, and what its dot means.
+
+## The Account sheet
+
+The avatar at the top left of every tab's first page opens it: **Settings**, **Computers** and **Scan a computer's code** in one group, then who is signed in, the other accounts, and **Sign out** and **Delete account**. Settings (this phone's own) and Computers (each computer's) are pages pushed in the sheet, and so are **State** and **Usage** over Settings, each with the system's Back.
+
+A list's filter menu (**Manage computers**), `codync://computers` and `codync://usage` open Computers and Usage as sheets of their own, over the tab in front, which stays as it was. What a link, an alert, a widget or a shortcut opens on a tab closes these sheets first (`AppStore.show`, `showExtensions`): it would open under them.
 
 ## Extensions
 

@@ -48,10 +48,8 @@ onFlowComplete:
     timeout: 10000
 - takeScreenshot: routine-runs-editor
 # Show routine runs off: the runs' line leaves the chat, "Created routine" stays. Starting again lands on the bot list.
-# The row is centered first: a scroll can end with it under Android's floating tab bar, where the tap opened Bots instead
-# (CI, 2026-12-15).
 - runFlow: subflows/bot-list.yaml
-- tapOn: "Settings"
+- runFlow: subflows/settings.yaml
 - scrollUntilVisible:
     element: "Show routine runs.*"
     centerElement: true
@@ -66,7 +64,7 @@ onFlowComplete:
 - takeScreenshot: routine-runs-hidden
 # On again, the default this device keeps.
 - runFlow: subflows/bot-list.yaml
-- tapOn: "Settings"
+- runFlow: subflows/settings.yaml
 - scrollUntilVisible:
     element: "Show routine runs.*"
     centerElement: true

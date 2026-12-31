@@ -13,7 +13,7 @@ tags:
 ---
 - runScript: usage-logins.js
 - runFlow: subflows/start-app.yaml
-- tapOn: "Settings"
+- runFlow: subflows/settings.yaml
 - tapOn: "Usage limits.*"
 - assertVisible: "Work"
 - assertVisible: "91%.*"

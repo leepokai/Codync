@@ -561,8 +561,8 @@ host answers and sends it once the host is up.
 | `memory` | bot memory (Android: the Memory tab in bot details) | memory tab | memory overlay |
 | `routines` | routines (iPhone: a routine's editor, the list being part of bot details) | a routine's editor | the bot's Details page (its work, follow-ups and routines) |
 | `marketplace` | Marketplace, from its card or a link | Marketplace | Marketplace overlay |
-| `settings` | Settings tab | settings | — |
-| `computers` | Computer management, from Manage computers or a link | computers & devices | — |
+| `settings` | Settings, from the account's sheet | settings | — |
+| `computers` | Computers, from the account's sheet, Manage computers or a link | computers & devices | — |
 | `usage` | usage | usage | usage overlay |
 | `account` | account sheet | account panel | — |
 | `pairing` | pair a computer after setup (first run: `onboarding_step_viewed`) | pair a phone | pair overlay |

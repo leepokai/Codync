@@ -1,5 +1,5 @@
 ---
-description: Read when merged worktrees, stopped sandboxes, simulators or build folders fill the disk, or before you remove a worktree.
+description: Read when merged worktrees, stopped sandboxes, simulators or build folders fill the disk, before you remove a worktree, or when you add or remove a skill in .claude/skills or .agents/skills.
 ---
 
 # Cleaning up leftovers
@@ -17,3 +17,15 @@ It removes the worktrees (Codync's task worktrees, `.claude/worktrees`) whose co
 It asks an app to end, never the app's helpers by themselves: with the worktree's files gone, an Electron app whose helper ends first can't start it again and crashes, which macOS reports as "quit unexpectedly".
 
 `--after-merge <worktree>` is the scripted end of a merge: the `after-code-change` and `review-issue-pr` workflows and the Codex skill run it as their last command once the pull request is merged ([after-code-change](../after-code-change.md)). It runs from any checkout, the one it removes included, and looks at that worktree and those inside it alone, with the same rules except the idle hours: removed with its branch at once when nothing holds it, then the process, sandbox (`--prune`, so its Clerk test account) and simulator steps run. When only the agent that ran it, or its Codync task, still works there, it leaves a background process that looks again every minute for a day and removes it once they ended, or runs the process, sandbox and simulator steps once the host removed the worktree itself (it runs a copy of the script in the repository's git dir from the main checkout, so neither the host's stop of a finished task's leftovers nor the removal takes it; its log: `cleanup-after-merge.log` beside it); it exits 1 when a step failed, and prints `keep …` with the reason for a worktree it won't remove (changes, or commits no merged pull request has). `npm run dev -- --prune` (or `--list`, as a dry run) runs its worktree, process, simulator and device steps first, so it can run from any checkout, a worktree's included. Its decisions are tested by `tools/cleanup-dev-leftovers-test.py` (CI runs it on macOS for a [release PR into `main`](../test-stack/ci-jobs.md#macos-only-on-release-pull-requests) that changes the script or its test; on Linux, where the [Prove check](../test-stack/ci-jobs.md#the-prove-check) runs it when a fix changes it, it stops after the decision checks, an app stopped with its helper, old e2e folders deleted and an `--after-merge` run from the worktree being removed, since its process listing and its other scratch repository are macOS only).
+
+## Copies other apps make
+
+A worktree with an untracked file in it stays, so what a tool on the computer writes into every checkout has to be ignored by git. The ChatGPT app on a Mac copies a project's Claude Code setup into every checkout it knows, worktrees included (seen 2026-12-31): the hooks into `.codex/hooks.json`, each skill of `.claude/skills` into `.agents/skills`. The root `.gitignore` names those skills one by one, because our own skills for Codex live in the same folder: with the folder ignored but for exceptions, git would leave out the next one we write without a word. `skill-copies` in `tools/repo-lint.mjs` fails until a new skill of Claude Code's own has its line, and when a skill of ours, one git tracks in `.agents/skills`, has one.
+
+What that doesn't cover:
+
+- **A copy you staged.** Write a new skill's line before `git add -A`: with the app's copy in the index too, the check takes the skill for one of ours and passes, and the copy is committed.
+- **A name that has a line already.** Git leaves out a skill of ours that gets such a name, and the check sees that only once `git add -f` has added it. Nor does it report a line whose skill is gone from `.claude/skills`: take the line out with the skill.
+- **A commit of `.gitignore` without a skill.** The pre-commit hook checks only the skills a commit changes; `node tools/repo-lint.mjs`, as CI runs it, checks them all.
+- **A file of ours in `.codex/`.** That folder is ignored whole, since git tracks nothing in it: narrow its line before you add one.
+- **A branch without these lines.** Git reads the `.gitignore` of the worktree it is in, so there the copies still count as untracked files until `dev` is merged into it.

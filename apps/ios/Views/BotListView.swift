@@ -271,7 +271,9 @@ struct BotListView: View {
                     }
                     // A computer waiting for an update has its card instead; its bots aren't known yet.
                     // Only hidden bots: the Hidden section is the list.
-                    if roster.isEmpty && shownStores.allSatisfy({ $0.mismatch == nil && $0.hiddenBots.isEmpty }) { EmptyRoster() }
+                    if roster.isEmpty && shownStores.allSatisfy({ $0.mismatch == nil && $0.hiddenBots.isEmpty }) {
+                        EmptyRoster()
+                    }
                 }
                 .padding(.horizontal, Space.s8)
                 ForEach(lines) { line in
@@ -441,9 +443,9 @@ struct BotListView: View {
         let fold = { headingTapped(.fold) { toggleCollapsed(id) } }
         let bots = roster.filter { $0.ref.computerId == id }
         return VStack(spacing: 0) {
-            // Not synced while it needs an update: "No bots yet" wouldn't be true; nor over its Hidden section.
-            // Its pinned bots stand over it, folded or not.
-            ComputerSection(store: store, empty: store.mismatch == nil && bots.isEmpty && store.hiddenBots.isEmpty,
+            // Not synced while it needs an update or still sends them: "No bots yet" wouldn't be true; nor over its Hidden
+            // section. Its pinned bots stand over it, folded or not.
+            ComputerSection(store: store, empty: store.mismatch == nil && !store.awaitsBots && bots.isEmpty && store.hiddenBots.isEmpty,
                             collapsed: folded || collapsedIDs.contains(id), dot: bots.filter { !$0.bot.pinned }.highestDot(\.bot.dot),
                             toggle: fold, move: move,
                             reconnect: store.canReconnect ? { headingTapped(.reconnect) { store.restartStream() } } : nil)

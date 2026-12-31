@@ -140,6 +140,11 @@ export const CHECKS = [
     message: 'A Maestro flow scrolls down to a row of a bot\'s details with `runFlow: subflows/show-rows.yaml` (FIRST and LAST), not with `centerElement: true`: on the iPhone centering swipes on by 60% of the screen and can leave the row behind the page\'s pinned tabs, where the tap hits the tabs. Which rows it hits changes with the page\'s length (docs/guides/test-stack/maestro.md#writing-maestro-flows).',
   },
   {
+    name: 'maestro-typed-letters',
+    run: (src) => maestroTypedLetters(src),
+    message: 'Make the tag of digits, `String(Math.random()).slice(2, 6)`: Android\'s keyboard takes random letters a flow types for a misspelled word (`f6qy` became `F6qy`, `io` became `so`), and the flow then looks for a name nothing has.',
+  },
+  {
     name: 'package-checks-off',
     pattern: PACKAGE_CHECKS_OFF,
     // Where the names are listed and tried.
@@ -186,6 +191,11 @@ export const CHECKS = [
     name: 'no-claude-md',
     run: (src) => src.list(['CLAUDE.md', '**/CLAUDE.md']),
     message: 'Write agent rules in AGENTS.md, not CLAUDE.md: Claude Code and Codex both read AGENTS.md, and a CLAUDE.md in a folder makes Claude Code ignore the AGENTS.md beside it (AGENTS.md, keeping this file short).',
+  },
+  {
+    name: 'skill-copies',
+    run: (src) => skillCopies(src),
+    message: 'The ChatGPT app copies each skill of `.claude/skills` into `.agents/skills` of every checkout it knows, where an untracked copy keeps a finished worktree from being cleaned up. A skill for Claude Code alone gets a line `/.agents/skills/<name>/` in `.gitignore`; a skill of ours in `.agents/skills`, once added to git, has none, or git would leave its files out without a word (docs/guides/dev-app/cleaning-up.md#copies-other-apps-make).',
   },
   {
     name: 'agent-brands',
@@ -603,6 +613,22 @@ const maestroCenteredRows = (src) => src.list(['apps/maestro/**/*.yaml']).flatMa
   })
 })
 
+/** A tag of random letters in a script of a flow that types what its scripts make: its own, or the setup its header names. */
+const maestroTypedLetters = (src) => {
+  // A commit may change only the flow, a script of it or a shared step.
+  if (!src.list(['apps/maestro/**']).length) return []
+  const scripts = new Set(src.tree(['apps/maestro/**/*.js', 'apps/maestro/**/*.mjs']))
+  const flows = src.readAll(src.tree(['apps/maestro/**/*.yaml']))
+  // What a shared step types comes from the flow: `inputText: ${TEXT}` in the step, `TEXT: ${output.tag}` in the flow.
+  const given = flows.flatMap(({ text }) => [...text.matchAll(/^\s*-\s+inputText:.*\$\{([A-Z_]+)\}/gm)].map(([, name]) => name))
+  const typed = new RegExp(`^\\s*(${['-\\s+inputText', ...new Set(given)].join('|')}):.*\\$\\{`, 'm')
+  return flows.filter(({ text }) => typed.test(text)).flatMap(({ file, text }) => {
+    const setup = text.match(/^# maestro-run: setup (\S+)/m)?.[1]
+    return [file.replace(/\.yaml$/, '.js'), `${dirname(file)}/${setup}`].filter((script) => scripts.has(script)).flatMap((script) =>
+      src.read(script).split('\n').flatMap((line, i) => (line.includes('.toString(36)') ? [`${script}:${i + 1}:${line.trim()}`] : [])))
+  })
+}
+
 /** The tool tests and fixtures: the ones that build scratch repositories. */
 const TOOL_TESTS = ['tools/**/*-test.mjs', 'tools/**/*-test.py', 'tools/**/*-fixture.mjs']
 const GIT_CALL = /(?:execFileSync|spawnSync|spawn|execFile)\(\s*['"]git['"]|\[\s*['"]git['"]/
@@ -643,6 +669,21 @@ const agentFileSizes = (src) =>
     return bytes > limit ? [`${files.join(' + ')}: ${bytes} bytes (limit ${limit})`] : []
   })
 
+const skillCopies = (src) => {
+  const files = src.list(['.claude/skills/*/**', '.agents/skills/*/**'])
+  if (!files.length) return []
+  // The names of the skills that are folders in `root`; a link to the other agent's folder is a file to git.
+  const skillsIn = (root) => [...new Set(files.filter((file) => file.startsWith(root)).map((file) => file.split('/')[2]))]
+  const lines = src.exists('.gitignore') ? src.read('.gitignore').split(/\r?\n/) : []
+  const ignored = (name) => lines.includes(`/.agents/skills/${name}/`)
+  return [
+    // A skill of ours is one git tracks: on the disk the app's copy of a new skill is there as well.
+    ...skillsIn('.claude/skills/').filter((name) => !ignored(name) && !src.tracked(`.agents/skills/${name}/SKILL.md`))
+      .map((name) => `.gitignore: /.agents/skills/${name}/ is missing`),
+    ...skillsIn('.agents/skills/').filter(ignored).map((name) => `.gitignore: /.agents/skills/${name}/ is a skill of ours`),
+  ]
+}
+
 /** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. `base` is
  * the commit the change starts from, for the checks that compare with it, `description` its pull request's and `branch` the
  * branch that comes from. */
@@ -667,6 +708,7 @@ const source = (cwd, staged, base, description, branch) => {
       return false
     }
   }
+  const tracked = (file) => git(['ls-files', '--', file]).trim() !== ''
   const merging = staged && git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { emptyOnNoMatch: true }) !== ''
   /** The files matching `paths` the commit changes; in a merge only those that differ from both sides. */
   const changed = (paths) => {
@@ -732,7 +774,9 @@ const source = (cwd, staged, base, description, branch) => {
       return lines(git(['--literal-pathspecs', 'grep', '--cached', '-n', ...extra, syntax, pattern, '--', ...files], options))
     },
     /** Whether `file` is in the working tree, or in the index when staged. */
-    exists: (file) => (staged ? git(['ls-files', '--', file]).trim() !== '' : existsSync(join(cwd, file))),
+    exists: (file) => (staged ? tracked(file) : existsSync(join(cwd, file))),
+    /** Whether `file` is in the index, whatever is on the disk. */
+    tracked,
     /** A file's text, from the index when staged. */
     read(file) {
       // Several rules read the same flow, and each read of the index starts a git.

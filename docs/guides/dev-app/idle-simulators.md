@@ -17,7 +17,7 @@ Nobody has to stop a simulator after a test, or start one before the next. `tool
 | `node tools/ios-simulator.mjs start` or `serial`, `npm run phone-account -- --ios`, a `simctl` command Claude Code runs (its [hook](../clean-code/lint-rules.md) sees it) | At the moment it begins |
 | Any other process with its udid or name in its command line, such as another agent's `simctl` | At the moment it began, if it still runs at the next look, 15 seconds later at most |
 
-By hand, only the start of a command counts, so that a forgotten `log stream` doesn't keep a simulator open. So a single command by hand that takes over 10 minutes may lose its simulator, and an agent without the hook is seen only by what still runs at a look or by its `serial`. Both cost opening it again and nothing else.
+By hand, only the start of a command counts, so that a forgotten `log stream` doesn't keep a simulator open. So a single command by hand that takes over 10 minutes may lose its simulator, or over 5 when [another needs its place](#how-many-are-open-at-once), and an agent without the hook is seen only by what still runs at a look or by its `serial`. Both cost opening it again and nothing else.
 
 An app left running in it doesn't keep it open. Asking about it again and again can: `grep <udid>` in a loop, or `simctl list` from its checkout in Claude Code.
 
@@ -33,7 +33,7 @@ The hook takes a `simctl` command that names no simulator (`simctl io "$SIM" …
 
 One for every 16 GB of memory, and at least one, so **two on a Mac with 32 GB**. As many phones [run flows at once](../test-stack/maestro.md#several-runs-at-once). `phoneLimit` in `tools/open-simulators.mjs` says so, and the times this page names are set beside it. `CODYNC_MAX_PHONES=<n>` in front of a command sets another number, and CI has no limit on open ones.
 
-Whatever opens a simulator gets its place in the queue together with its turn: `node tools/ios-simulator.mjs start`, a flow run, an Xcode test, the pictures. One whose simulator is open already needs none. When all places are taken, a **spare** one is shut down first, the one unused for longest. When none is spare, the command waits and says for which:
+Whatever opens a simulator gets its place in the queue together with its turn: `node tools/ios-simulator.mjs start`, a flow run, an Xcode test that names its udid, the pictures. One whose simulator is open already needs none. When all places are taken, a **spare** one is shut down first, the one unused for longest. When none is spare, the command waits and says for which:
 
 ```
 Waiting for a place for its simulator, since 2 can be open at once here: Codync a (a (ios) runs), Codync b (used at 12:05, can be shut down from 12:10).
@@ -52,7 +52,12 @@ A wait ends, and is in nobody's way:
 - A simulator isn't shut down for a later run while a test that came first waits for something else to start on it.
 - A wait can outlast an agent's command, and one that is cut off starts over at the end of the queue. So start it [through `run-long.py`](../clean-code/waiting.md#waiting-for-anything-else), as the waiting line says.
 
-Claude Code's hook refuses `simctl boot` and `simctl bootstatus -b`, which open one past all this, and names `start`. It doesn't see into a script you wrote, so have that open its simulator with `start` too.
+Claude Code's hook refuses `simctl boot` and `simctl bootstatus -b`, which open one past all this, and names `start`. More than the limit can still be open, since these wait for no place:
+
+- an Xcode test that names its simulator (`name=…` in `-destination`) and not its udid. That simulator counts only once it is open, so give the udid.
+- a script you wrote, which the hook doesn't see into. Have it open its simulator with `start` too.
+- a checkout from before this limit. Its runs can also overtake those that wait for their phones here, which it doesn't see. Take `dev` in there.
+- a simulator of another device set (`simctl --set`), which neither the hook nor the limit sees. No script here uses one.
 
 ## One that was shut down
 
@@ -66,7 +71,7 @@ Both know only of one that was shut down for want of use or to make room for ano
 
 ## How it works
 
-- When each was last used and how long it may stay unused are in the `simulators` table of the queue's file (`tools/queue-db.mjs`), so every worktree sees them. One that was shut down and then deleted past `ios-simulator.mjs`, as [the clean-up](cleaning-up.md) does, leaves its row there until a new one of its name is opened.
+- When each was last used, whether by a test, and how long it may stay unused are in the `simulators` table of the queue's file (`tools/queue-db.mjs`), so every worktree sees them. One that was shut down and then deleted past `ios-simulator.mjs`, as [the clean-up](cleaning-up.md) does, leaves its row there until a new one of its name is opened.
 - Each open one, unless it is to stay open, has one process that looks after it and ends with it: `node -e import(process.env.LOOKS_AFTER)… // Codync <name>` in `ps`. It holds no place in the queue, and works in no worktree, so none is kept because of it. There is nothing to install and nothing that starts with the computer. What goes wrong with one is in `~/.cache/codync-maestro/simulators.log`.
 - Before it shuts one down it marks it as being closed and looks once more, and so does a run that makes room for its own. A run that wants the simulator meanwhile waits and opens it again, and a mark whose process died counts for nothing.
 - `tools/simulator-places.mjs` decides who may open one and which is shut down for it. Runs that wait for their phones are in a table of their own in the queue's file (`held`): an older checkout reads only `runs`, and would let no build past them.

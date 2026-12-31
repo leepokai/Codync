@@ -49,7 +49,7 @@ Start `tools/maestro-run.mjs` when you need it, from any worktree and on either 
 - there is room for their phones: one for every 16 GB of memory and at least one, which is two on a Mac with 32 GB, and one on GitHub's Mac runners (7 GB), where a second simulator took the runner offline. As many [simulators are open at once](../dev-app/idle-simulators.md#how-many-are-open-at-once): a run whose own is shut down waits for a place for it.
 - fewer than two other heavy jobs run on this computer, builds and other flow runs included ([heavy work takes turns](../working-together.md#heavy-work-takes-turns)).
 
-The iPhone's [pictures](../ui-screenshots.md), while their simulator runs, and an Xcode test that names its phone's udid count here like a run on that phone.
+The iPhone's [pictures](../ui-screenshots.md), while their simulator runs, a simulator's boot and an Xcode test that names its phone's udid count here like a run on that phone.
 
 `--minutes <n>` ends a run that long after its turn came. Give that rather than a `timeout` around the command, which would count the wait. An agent starts it [through `run-long.py`](../clean-code/waiting.md#waiting-for-anything-else), whose `--limit` doesn't count the wait either.
 

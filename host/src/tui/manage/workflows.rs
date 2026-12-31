@@ -491,7 +491,7 @@ impl App {
                 }
             }
             KeyCode::Char('r') => {
-                if snap.failed
+                if snap.can_retry
                     && let Some(id) = snap.step_id
                 {
                     let run_id = snap.run_id.clone().unwrap_or_default();

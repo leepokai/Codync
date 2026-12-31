@@ -303,6 +303,7 @@ public struct WorkflowStep: Decodable, Identifiable, Hashable, Sendable {
     public var supportsActivity: Bool?
     public var phase: String?
     public var agents: [String]?
+    public var canRetry: Bool?
     public var foldedUnder: String?
     public var moreStates: [String: Int]?
     public var id: String
@@ -333,6 +334,14 @@ public struct WorkflowRunDetail: Identifiable, Hashable, Sendable {
     public var error: String?
     public var graph: WorkflowGraph
     public var steps: [WorkflowStep]
+
+    public func canRetry(_ step: WorkflowStep) -> Bool {
+        if let allowed = step.canRetry { return allowed }
+        // Preserve the pre-flag behavior when paired with an older host.
+        return source != "claude" && ["failed", "stopped"].contains(status) &&
+            step.status == "failed" && !step.nodeId.contains("#") &&
+            steps.last(where: { $0.nodeId == step.nodeId })?.id == step.id
+    }
 
     public var summary: WorkflowRunSummary {
         WorkflowRunSummary(id: id, number: number, source: source, status: status, startedAt: startedAt, endedAt: endedAt, error: error)

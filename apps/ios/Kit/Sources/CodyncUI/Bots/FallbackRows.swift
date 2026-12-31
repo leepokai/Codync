@@ -160,7 +160,7 @@ struct FallbackList: View {
         let several = model.hello?.backends.first { $0.id == step.backend }.map { $0.stepLogins.count > 1 } ?? false
         let account = several ? model.seat(of: step.login).account : nil
         let lines = detail + [account].compactMap(\.self)
-        return MenuItem(model.backendName(step.backend), image: AgentIcon.menuImage(registry: model.agentRegistry(step.backend), in: colorScheme, scale: displayScale),
+        return MenuItem(model.backendName(step.backend), image: MenuImage.agent(model.agentRegistry(step.backend), in: colorScheme, scale: displayScale),
                         divider: divider, verbatim: true, detail: lines.isEmpty ? nil : lines.joined(separator: " · "), enabled: !choice.unknown, action: add)
     }
 

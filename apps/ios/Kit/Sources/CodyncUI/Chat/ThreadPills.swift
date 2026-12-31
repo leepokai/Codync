@@ -22,16 +22,11 @@ struct ThreadPills<Composer: View>: View {
         // One view that stays, for the sheet to outlive the browser it shows.
         VStack(spacing: Space.s8) {
             if !none {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Space.s8) {
-                        if let browser { site(browser) }
-                        if let pr { pull(pr) }
-                        if let plan { document(plan) }
-                    }
-                    .padding(.horizontal, Space.s16)
+                BoxPillRow {
+                    if let browser { site(browser) }
+                    if let pr { pull(pr) }
+                    if let plan { document(plan) }
                 }
-                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-                .scrollClipDisabled()
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             composer
@@ -73,16 +68,37 @@ struct BoxPill<Label: View>: View {
     @ViewBuilder let label: Label
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: Space.s6) { label }
-                .font(.subheadline)
-                .foregroundStyle(Palette.text)
-                .lineLimit(1)
-                .frame(minHeight: 36)
-                .padding(.horizontal, Space.s12)
-                .contentShape(Capsule())
+        Button(action: action) { BoxPillLabel { label } }
+            .buttonStyle(PressScale())
+            .glass(in: Capsule())
+    }
+}
+
+/// What such a pill shows, for one that opens a menu: the glass goes around the menu.
+struct BoxPillLabel<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: Space.s6) { content }
+            .font(.subheadline)
+            .foregroundStyle(Palette.text)
+            .lineLimit(1)
+            .frame(minHeight: 36)
+            .padding(.horizontal, Space.s12)
+            .contentShape(Capsule())
+    }
+}
+
+/// Pills side by side over a message box; those that don't fit scroll sideways.
+struct BoxPillRow<Pills: View>: View {
+    @ViewBuilder let pills: Pills
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Space.s8) { pills }
+                .padding(.horizontal, Space.s16)
         }
-        .buttonStyle(PressScale())
-        .glass(in: Capsule())
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .scrollClipDisabled()
     }
 }

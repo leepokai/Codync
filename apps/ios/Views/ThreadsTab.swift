@@ -49,8 +49,7 @@ struct ThreadsTab: View {
             .background(Palette.background)
             .threadChat($thread, store: { accounts.store(for: $0.ref.computerId) }, openChat: openChat)
             .navigationDestination(isPresented: $newThread) {
-                NewThreadView(bots: threadBots, plain: plainStore, store: { accounts.store(for: $0) },
-                              item: { accounts.item($0, botId: $1) }, openDetails: { openDetails($0) }, openChat: openChat)
+                NewThreadView(bots: threadBots, plains: plainStores, openDetails: { openDetails($0) }, openChat: openChat)
                     .toolbar(.hidden, for: .tabBar)
             }
             .listTitle(L10n.tr("Threads"), over: .words(accounts.connectionSummary(hidden: hiddenComputers)))
@@ -71,7 +70,7 @@ struct ThreadsTab: View {
                         }
                     }
                     Button(L10n.tr("Search"), systemImage: "magnifyingglass") { searching = true }
-                    if !threadBots.isEmpty || plainStore != nil {
+                    if !threadBots.isEmpty || !plainStores.isEmpty {
                         Button(L10n.tr("New thread"), systemImage: "plus") { newThread = true }
                     }
                 }
@@ -110,12 +109,10 @@ struct ThreadsTab: View {
         }
     }
 
-    /// The first computer the tab shows where a thread may start without a bot, online and with an agent ready (the
+    /// The computers the tab shows where a thread may start without a bot, online and with an agent ready (the
     /// desktop's `plainStores`).
-    private var plainStore: BotStore? {
-        ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown.lazy
-            .compactMap { accounts.store(for: $0) }
-            .first { $0.startsThreadsWithoutBot && $0.connection == .online && !$0.readySeats(on: AgentLogin(backend: "")).isEmpty }
+    private var plainStores: [BotStore] {
+        shownStores.filter { $0.startsThreadsWithoutBot && $0.connection == .online && !$0.readySeats(on: AgentLogin(backend: "")).isEmpty }
     }
 
     /// The shown computers that keep *Show bot threads' status* (hosts before it don't): the computer keeps it, so it

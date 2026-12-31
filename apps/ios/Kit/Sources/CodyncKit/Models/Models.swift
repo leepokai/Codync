@@ -429,6 +429,8 @@ public struct Hello: Codable, Sendable {
     public var worktreeFill: Bool?
     /// A thread without a bot gets a folder of its own when none is sent.
     public var threadFolders: Bool?
+    /// A thread the user starts may name its place (`ThreadSetup.place`). Missing on older hosts.
+    public var threadPlace: Bool?
     /// A bot's `maxThreads` may be null: Unlimited shows in its settings. Missing on older hosts.
     public var unlimitedThreads: Bool?
     /// The most a bot's `maxThreads` may be. Missing on older hosts: 6 (`Bot.olderMaxThreads`).

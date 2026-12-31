@@ -217,7 +217,7 @@ pub fn of_rpc(r: &RpcError) -> Option<Reason> {
             | "network",
         ) => Reason::Overloaded,
         Some("model_not_found") => Reason::ModelMissing,
-        Some(provider_auth::KIND) => Reason::ProviderAuth,
+        Some(provider_auth::KIND | provider_auth::VARIABLE_UNSET) => Reason::ProviderAuth,
         _ if usage_text => Reason::UsageLimit,
         _ => return None,
     })
@@ -321,13 +321,12 @@ mod tests {
 
     #[test]
     fn a_refused_provider_key_is_not_the_agent_signed_out() {
-        let refused = provider_auth::prompt_error(
-            rpc(AUTH_REQUIRED, "provider authentication required", None),
-            "opencode",
-            Some("gateway/glm"),
-        );
-        assert_eq!(of(&refused), Some(Reason::ProviderAuth));
-        assert!(needs_setup(&refused), "trying again doesn't change the key");
+        for unset in [vec![], vec!["GATEWAY_KEY".to_owned()]] {
+            let asks = rpc(AUTH_REQUIRED, "provider authentication required", None);
+            let refused = provider_auth::prompt_error(asks, "opencode", Some("gateway/glm"), |_| unset);
+            assert_eq!(of(&refused), Some(Reason::ProviderAuth), "{refused}");
+            assert!(needs_setup(&refused), "trying again doesn't change the key: {refused}");
+        }
     }
 
     #[test]

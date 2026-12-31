@@ -13,16 +13,9 @@ use std::time::Duration;
 /// OpenCode 2's migration that copies `auth.json` into the database; it adds only the integrations the database lacks.
 pub const IMPORT: &str = "20260805200742_import_legacy_credentials";
 
-/// Whether the database `db` holds a model provider's login. One of OpenCode 1 holds none. Blocking.
-pub(super) fn holds_a_providers_login(db: &Path) -> Result<bool> {
-    let held = logins_in(&open(db, OpenFlags::SQLITE_OPEN_READ_ONLY)?)?;
-    Ok(held.is_some_and(|held| held.iter().any(|id| !of_mcp(id))))
-}
-
-/// Whether `integration` is an MCP server's login, which OpenCode 2 keeps beside its providers' (`mcp_` and 16 hex
-/// digits of a hash).
-fn of_mcp(integration: &str) -> bool {
-    integration.strip_prefix("mcp_").is_some_and(|hash| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+/// The integrations (`openai`) the database `db` holds a login of. One of OpenCode 1 holds none. Blocking.
+pub(super) fn logins(db: &Path) -> Result<HashSet<String>> {
+    Ok(logins_in(&open(db, OpenFlags::SQLITE_OPEN_READ_ONLY)?)?.unwrap_or_default())
 }
 
 /// What [`reimport_new_logins`] did about a login `auth.json` holds and the database lacks.

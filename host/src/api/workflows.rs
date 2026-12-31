@@ -49,6 +49,8 @@ fn dispatch(hub: &Arc<Hub>, method: &str, b: Value) -> Result<ControlFlow<Value,
             str_arg(&b, "file")?,
             if method == "approveProjectWorkflow" { Some(str_arg(&b, "digest")?) } else { None },
         )?,
+        "workflowNativeRuns" => crate::workflows::native::list(&hub.store, b["before"].as_i64())?,
+        "workflowNativeRun" => crate::workflows::native::detail(&hub.store, str_arg(&b, "runId")?)?,
         "workflowProjects" => crate::workflows::definitions::location::choices(&hub.store)?,
         "moveWorkflowFile" => hub.workflows.move_file(
             hub,

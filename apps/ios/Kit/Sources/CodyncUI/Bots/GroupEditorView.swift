@@ -91,6 +91,7 @@ public struct GroupEditorView: View {
             if adding {
                 addRow("magnifyingglass") {
                     TextField(L10n.tr("Search bots"), text: $query)
+                        .plainTextInput()
                         .onSubmit { if let first = candidates.first { toggle(first.id) } else if let first = elsewhere.first { toggle(first.bot) } }
                 }
                 ForEach(candidates) { bot in

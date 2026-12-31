@@ -19,7 +19,7 @@ use crate::agent::login_profiles::Login;
 use crate::hub::Hub;
 use crate::keeper::client::Grants;
 use crate::remote::managed::is_managed;
-use crate::store::Store;
+use crate::store::{BotConfig, Store};
 use anyhow::{Result, bail};
 use codync_agent::acp::{self, AUTH_REQUIRED, Incoming, RpcError};
 use codync_agent::backends;
@@ -27,7 +27,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -199,6 +199,36 @@ pub fn launch_env(
     env.retain(|(name, _)| !own.iter().any(|(set, _)| set == name));
     env.extend(own);
     Ok((env, grants))
+}
+
+/// The `result` of a prompt to `bot`'s agent on `model` in `folder` (the one its session works in, which says which
+/// configs it read), an error as its chat says it: a provider's refusal names the provider, and the variables its
+/// settings read that [`launch_env`] doesn't set (`acp::provider_auth`).
+pub(crate) async fn prompt_result<T>(
+    hub: &Arc<Hub>,
+    bot: &BotConfig,
+    folder: &str,
+    result: Result<T>,
+    model: Option<&str>,
+) -> Result<T> {
+    let error = match result {
+        Err(e) if acp::provider_auth::on_a_providers_account(&bot.backend, model) => e,
+        result => return result,
+    };
+    let (hub, bot, model) = (hub.clone(), bot.clone(), model.map(str::to_owned));
+    let folder = Path::new(folder).to_owned();
+    let named = move || {
+        acp::provider_auth::prompt_error(error, &bot.backend, model.as_deref(), |model| {
+            match launch_env(&hub.store, &bot.backend, bot.login_profile.as_deref()) {
+                Ok((env, _grants)) => acp::provider_auth::unset_variables(model, &env, &folder),
+                Err(e) => {
+                    tracing::info!(error = format!("{e:#}"), "can't tell which variables the refused provider lacks");
+                    Vec::new()
+                }
+            }
+        })
+    };
+    Err(tokio::task::spawn_blocking(named).await?)
 }
 
 /// Whether [`launch_env`] reads the vault, which has to be open then: keys are saved for the agent, or it runs on
@@ -440,7 +470,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_antigravity_launch_clears_stale_api_key_state_inside_profile_slot() {
-        let store = Store::open(std::path::Path::new(":memory:")).expect("store");
+        let store = Store::open(Path::new(":memory:")).expect("store");
         let id = uuid::Uuid::new_v4().to_string();
         crate::agent::login_profiles::tests::insert(&store, &[(&id, "antigravity")]);
         let slot = crate::service::data_dir().join("login-profiles").join("antigravity").join(&id);

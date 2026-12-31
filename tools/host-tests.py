@@ -2,7 +2,7 @@
 """The host tests a change takes, and their runs: in CI on each push (`codync-host / changed`), and on a Mac, before a
 push, those of the code only macOS runs (docs/guides/test-stack/host-tests.md#what-runs-and-when).
 
-python3 tools/host-tests.py --since COMMIT --machines | --machine I/N        what host.yml runs
+python3 tools/host-tests.py --since COMMIT --machine I/N [--needed]          what host.yml runs
 python3 tools/host-tests.py [--dir WORKTREE] [--base REF] [--print]          before a push, on a Mac
 
 A change's tests are `cargo nextest` on the crates and modules it touched, as the whole suite runs (`--profile ci`, in a
@@ -10,8 +10,9 @@ home of its own). A crate under host/crates runs whole; a top-level module of th
 `host/src/hub.rs`) runs its unit tests (`chat::`, `hub::`); a test file under host/tests runs that binary; anything else
 under host/ (Cargo.toml, main.rs, the shared test code, vendor/) runs the whole workspace.
 
-In CI the change is what came after COMMIT (a pull request's merge commit: `HEAD^1`, its base). --machines prints the
-machines its tests take as JSON, none when it needs none, and --machine I/N runs the share of the I-th of N.
+In CI the change is what came after COMMIT (a pull request's merge commit: `HEAD^1`, its base), and --machine I/N runs what
+the I-th of N machines has of its tests: a share each of the whole suite, while the first runs all of a smaller pick.
+--needed only says whether it has any (true or false).
 
 Pull requests into dev get no macOS machine, so what a branch changes of the code only macOS runs (macos()) is tested on
 a Mac: without --since this runs the tests of that code, or nothing on another system or when the branch changes none.
@@ -38,8 +39,8 @@ from typing import NamedTuple
 ROOT = pathlib.Path.cwd()
 HOST = "codync-host"
 MAC = sys.platform == "darwin"
-# The machines that share the whole suite in CI, as many as host.yml's `test` job has on each OS.
-MACHINES = 4
+# How a Mac is asked for the tests of its own code, before a push and in its walk (push-guard.py, mac-walk.py).
+ON_A_MAC = "python3 tools/run-long.py --limit 3000 -- 'python3 tools/host-tests.py'"
 # Changes that reach every test: the manifests, the entry point, the shared test code, vendored crates, nextest's config.
 EVERYTHING = re.compile(r"^host/(Cargo\.(toml|lock)|build\.rs|rust-toolchain\.toml|src/main\.rs|tests/common/|vendor/|\.config/)")
 
@@ -154,23 +155,19 @@ def macos_parts(paths):
 
 
 def command(paths, machine=None):
-    """The command that runs `paths`' tests, or the share of one CI machine ("2/4"); None when nothing under host/ changed."""
+    """The command that runs `paths`' tests, or what one CI machine ("2/4") has of them: its share of the whole suite, or all
+    of a smaller pick on the first. None when there is nothing to run."""
     if not paths:
         return None
     expr = filterset(paths)
     run = ["node", "../tools/temp-home.mjs", "cargo", "nextest", "run", "--workspace", "--profile", "ci"]
-    if machine:
-        run += ["--partition", f"slice:{machine}"]
+    if expr is None:
+        return [*run, "--partition", f"slice:{machine}"] if machine else run
+    if machine and not machine.startswith("1/"):
+        return None
     # A changed module with no test of its own (host/src/local_api.rs) matches nothing, which nextest fails by default
     # (exit 4): it still builds, and passes.
-    return run if expr is None else [*run, "-E", expr, "--no-tests=pass"]
-
-
-def machines(paths):
-    """The CI machines `paths`' tests take: one for the parts a change picks, MACHINES when it picks the whole suite."""
-    if not paths:
-        return []
-    return list(range(1, MACHINES + 1)) if filterset(paths) is None else [1]
+    return [*run, "-E", expr, "--no-tests=pass"]
 
 
 def stamp_file():
@@ -220,15 +217,17 @@ def snapshot():
     return Snapshot(files, head, bool(git("status", "--porcelain", "--", "host")))
 
 
+def shown(paths):
+    """These files in a message: the first three, and how many more."""
+    return ", ".join(paths[:3]) + (f" and {len(paths) - 3} more" if len(paths) > 3 else "")
+
+
 def moved(before, after):
     """Why a pass says nothing sure about any commit: what changed while the tests ran, None when nothing did."""
     if before.head != after.head:
         return f"HEAD moved from {before.head[:7]} to {after.head[:7]}"
     touched = sorted(p for p in before.files.keys() | after.files.keys() if before.files.get(p) != after.files.get(p))
-    if not touched:
-        return None
-    more = f" and {len(touched) - 3} more" if len(touched) > 3 else ""
-    return f"{', '.join(touched[:3])}{more} changed"
+    return f"{shown(touched)} changed" if touched else None
 
 
 def untested(sha, base):
@@ -251,12 +250,12 @@ def main():
     p.add_argument("--base", default="origin/dev")
     p.add_argument("--print", action="store_true", help="print the command, run nothing")
     p.add_argument("--since", metavar="COMMIT", help="in CI: what changed after this commit")
-    p.add_argument("--machines", action="store_true", help="print the machines those tests take, run nothing")
-    p.add_argument("--machine", metavar="I/N", help="run the share of the I-th of N machines")
+    p.add_argument("--machine", metavar="I/N", help="run what the I-th of N machines has of those tests")
+    p.add_argument("--needed", action="store_true", help="print whether there is anything to run, run nothing")
     a = p.parse_args()
-    if (a.machine or a.machines) and not a.since:
+    if a.machine and not a.since:
         # A share is a part of the tests: a pass of it recorded here would let a push through on the rest untested.
-        p.error("--machine and --machines need --since: on this computer the tests run whole")
+        p.error("--machine needs --since: on this computer the tests run whole")
     global ROOT
     ROOT = toplevel(a.dir)
 
@@ -265,12 +264,12 @@ def main():
             return changed(a.since)
         return macos_parts(macos(fork_point(a.base))) if MAC else []
 
-    if a.machines:
-        print(json.dumps(machines(paths())))
-        return
     cmd = command(paths(), a.machine)
+    if a.needed:
+        print(json.dumps(cmd is not None))
+        return
     if cmd is None:
-        print("host-tests: nothing under host/ changed" if a.since else NOTHING_HERE)
+        print("host-tests: this machine has nothing to run" if a.since else NOTHING_HERE)
         return
     if a.print:
         print("host-tests: " + " ".join(cmd))

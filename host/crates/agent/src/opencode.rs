@@ -11,7 +11,7 @@ mod database;
 /// Without the `usage` feature nothing here reads SQLite, so whose logins a database holds stays unknown.
 #[cfg(not(feature = "usage"))]
 mod database {
-    pub(super) fn holds_a_providers_login(_: &std::path::Path) -> anyhow::Result<bool> {
+    pub(super) fn logins(_: &std::path::Path) -> anyhow::Result<std::collections::HashSet<String>> {
         anyhow::bail!("the `usage` feature reads OpenCode 2's logins")
     }
 }
@@ -37,20 +37,35 @@ pub fn data_dir(env: &[(String, String)]) -> Option<PathBuf> {
     Some(base.join("opencode"))
 }
 
-/// Whether the login folder whose data is in `data` (its `XDG_DATA_HOME`) holds a model provider's login: in the
-/// `auth.json` OpenCode 1 writes, or in a database of OpenCode 2, its own or the one of the registry build standing in
-/// for a 1.x (`registry`). Blocking.
+/// Whether the login folder whose data is in `data` (its `XDG_DATA_HOME`) holds a model provider's login. Blocking.
 pub fn signed_in(data: &Path) -> Result<bool> {
-    let folder = data.join("opencode");
-    if read_logins(&folder.join("auth.json"))?.is_some_and(|logins| !logins.is_empty()) {
+    holds_login(&data.join("opencode"), |id| !of_mcp(id))
+}
+
+/// Whether an OpenCode started with `env` has a key or account of `provider` saved with its own sign-in. Blocking.
+pub(crate) fn signed_in_to(provider: &str, env: &[(String, String)]) -> Result<bool> {
+    // OpenCode 2 trims a trailing `/` off the name OpenCode 1 saved.
+    data_dir(env).map_or(Ok(false), |folder| holds_login(&folder, |id| id.trim_end_matches('/') == provider))
+}
+
+/// Whether OpenCode's data folder `folder` holds a login `wanted` takes by its name: in the `auth.json` OpenCode 1
+/// writes, or in a database of OpenCode 2, its own or the one of the registry build standing in for a 1.x (`registry`).
+fn holds_login(folder: &Path, wanted: impl Fn(&str) -> bool) -> Result<bool> {
+    if read_logins(&folder.join("auth.json"))?.is_some_and(|logins| logins.keys().any(|id| wanted(id))) {
         return Ok(true);
     }
     for db in [folder.join("opencode.db"), folder.join("registry/opencode.db")] {
-        if db.is_file() && database::holds_a_providers_login(&db)? {
+        if db.is_file() && database::logins(&db)?.iter().any(|id| wanted(id)) {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+/// Whether `integration` is an MCP server's login, which OpenCode 2 keeps beside its providers' (`mcp_` and 16 hex
+/// digits of a hash).
+fn of_mcp(integration: &str) -> bool {
+    integration.strip_prefix("mcp_").is_some_and(|hash| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 /// The logins in `auth` (OpenCode 1's `auth.json`), by provider; `None` while there is no such file. Fails with an I/O

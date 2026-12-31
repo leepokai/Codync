@@ -1,0 +1,19 @@
+# In the open chat of a bot on AGENT: picks its login profile LOGIN, on the default model, in the model panel, then sends
+# TEXT there.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    file: open-browsed.yaml
+    env:
+      WHERE: chat
+      FROM: "${AGENT}.*"
+      ROW: ".*${LOGIN}.*"
+      HINT: "Pick a model to switch to .*${LOGIN}."
+- tapOn: "Default(?! login profile).*"
+- extendedWaitUntil:
+    notVisible: "Pick a model to switch to .*"
+    timeout: 10000
+- runFlow: model-panel-close.yaml
+- tapOn: "Ask .*"
+- inputText: ${TEXT}
+- tapOn: "Send"

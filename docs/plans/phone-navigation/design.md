@@ -94,7 +94,7 @@ Two columns of cards, no color: symbol, name and one line on what would make som
 | A bot: notification, widget, Live Activity, Shortcut, share, `codync://bot/…` | Bots, that chat |
 | A thread's notification | Threads, that thread |
 | A workflow's notification, `codync://workflows[/id]` | Extensions, Workflows, that workflow |
-| `codync://plugins` | The third tab, Extensions |
+| `codync://plugins` | The third tab, its page of agents, connectors and skills |
 | `codync://usage` | Usage, over the tab in front |
 | `codync://computers` | Computers, over the tab in front |
 

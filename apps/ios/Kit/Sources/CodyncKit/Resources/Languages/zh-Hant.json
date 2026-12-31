@@ -980,6 +980,7 @@
   "Install the Antigravity CLI (curl -fsSL https://antigravity.google/cli/install.sh | bash), then sign in from Codync with Log in with Google.": "安裝 Antigravity CLI（curl -fsSL https://antigravity.google/cli/install.sh | bash），然後在 Codync 裡用「Log in with Google」登入。",
   "This login was signed in through the Antigravity registry build, which `agy` can't read. Sign it in again.": "這個登入是透過 Antigravity 的 registry 版本完成的，`agy` 讀不到。請重新登入。",
   "The provider {provider} refused the request. Its key in OpenCode is missing or wrong, or doesn't allow the model {model}.": "供應商 {provider} 拒絕了請求。它在 OpenCode 裡的金鑰不存在、不正確，或不能使用模型 {model}。",
+  "The request to the provider {provider} failed. Its settings in OpenCode read {variables}, which agents Codync starts don't have, even when your terminal does. Under “Login profiles” in Extensions, choose “Add API key” for OpenCode and import it from your login shell, then pick that login profile for this bot.": "發給供應商 {provider} 的請求失敗了。這個供應商在 OpenCode 裡的設定會讀取 {variables}，但 Codync 啟動的 agent 拿不到，即使你的終端機裡有。請到「擴充套件」的「登入設定」，在 OpenCode 選擇「新增 API 金鑰」，從登入 shell 匯入它，再為這個 Bot 選擇那個登入設定。",
   "Claude Code refused {request}: {error}": "Claude Code 拒絕了 {request}：{error}",
   "The Claude Code session has ended.": "Claude Code 的會話已結束。",
   "The Claude Code session has ended: {reason}": "Claude Code 的會話已結束：{reason}",

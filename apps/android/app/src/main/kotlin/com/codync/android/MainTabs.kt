@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -173,7 +172,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
             if (shown != null && store != null) WorkflowsView(app, account, shown, store, listed, barSpace) { accounts.focusWorkflows(it) }
             else EmptyState("workflow", "No computer yet", Modifier.fillMaxSize().statusBarsPadding())
         }
-        if (tab == AppTab.Browser) BrowserManager(app, account, states, accounts, barSpace)
+        TabLayer(tab == AppTab.Browser) { BrowserManager(listed, accounts, barSpace) { AccountSwitcherButton(app, account) } }
         TabLayer(tab == AppTab.Settings) { SettingsView(app, listed, accounts, barSpace, status, usage) }
     }
 }
@@ -187,9 +186,6 @@ private const val REMOVED_CHAT = "removed"
         EmptyState("desktopcomputer.trianglebadge.exclamationmark", "This computer was removed", Modifier.fillMaxSize())
     }
 }
-
-/** Whether the tab a view is in shows: every tab stays composed, the hidden ones see-through ([TabLayer]). */
-internal val LocalTabShown = compositionLocalOf { true }
 
 /** One tab's content, which knows whether it shows ([LocalTabShown]). */
 @Composable private fun TabLayer(selected: Boolean, content: @Composable () -> Unit) {

@@ -271,7 +271,7 @@ private data class AgentTarget(val backend: AgentBackend, val opensInstall: Bool
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Symbol("magnifyingglass", size = 18.dp, tint = Palette.secondary)
         PlainTextField(text, onChange, Modifier.weight(1f), "Search agents, connectors and skills", singleLine = true,
-            imeAction = ImeAction.Search, actions = KeyboardActions(onSearch = { keyboard?.hide(); submit() }))
+            keyboard = plainKeyboard(ImeAction.Search), actions = KeyboardActions(onSearch = { keyboard?.hide(); submit() }))
         if (text.isNotEmpty()) Box(Modifier.plainButton(action = clear).semantics { contentDescription = clearSearch }) {
             Symbol("xmark.circle.fill", size = 18.dp, tint = Palette.tertiary)
         }

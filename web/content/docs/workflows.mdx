@@ -10,6 +10,10 @@ Use the Codync editor for changes. The apps cannot yet approve outside edits. If
 new runs stop, including schedules and webhooks. Save any outside edits separately and restore the original file
 from your backup. Back up the Codync data folder and any linked files together.
 
+Claude Code controls runs started with its own Workflow tool. The Workflows screen doesn’t list those runs yet.
+The host keeps the reported task title, steps, models and statuses locally with the bot. It leaves prompt and
+output previews out of these records. Deleting the bot also deletes its records.
+
 ## Call another workflow
 
 Use `await workflow("review", { change: "Check these edits" })` to call one approved workflow from another.
@@ -45,6 +49,8 @@ If an agent fails, its step shows the error and the script receives `null`. Use 
 Steps drawn on the canvas already use this setting. Declining an approval still stops the run.
 
 Opening a workflow lets Codync inspect its script without starting a run or changing the file. On the desktop, select a step with a line number on the read-only canvas to open its source. You can pan, search, zoom and use the minimap. The phone and terminal show possible steps in the workflow details. “Determined at runtime” marks steps the script decides as it runs. Only a run can tell you which branches it takes and how many times a loop repeats.
+
+The desktop Script editor shows line numbers and highlights JavaScript. Long prompts wrap without adding line breaks to the file. If saving fails, your draft stays open. Correct the script and save again. If someone else saved first, copy your edits before you choose Cancel and reopen Script to see the new version.
 
 In the script editor, name the bot for each agent step. A script without a named bot needs a starter approved on this computer through the local API before it can run.
 
@@ -113,6 +119,8 @@ You can also ask any bot in its own chat to make a workflow or run one. If you s
 Other modes, network restrictions and the chat beside the canvas still require approval. A step that asks for your approval still waits for you. The card for a new workflow says what starts it: a time, a webhook or only you (Manual). A bot sees and changes only the workflows it made; the ones you made in the apps stay out of its reach. To use another bot's workflow, ask that bot.
 
 ## Run
+
+A script can give each step a label and a phase. Codync keeps the names of the agents that handled the step in order, even when one takes over from another. Older runs may have no agent history.
 
 On the desktop, choose Run to start the whole workflow, or run one trigger or one assistant from its card. A workflow only runs one at a time. While one is going, the button stops it.
 

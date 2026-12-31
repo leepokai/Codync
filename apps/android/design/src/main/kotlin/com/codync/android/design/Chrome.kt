@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -181,6 +182,10 @@ private val TAB_WIDTH = 82.dp
 /** A tab's dot: small, at its icon's corner without covering it (docs/design/notification-dots.md). */
 private val TAB_DOT = 8.dp
 
+/** Whether the tab a view is in shows. A hidden tab stays composed: its pages leave Back alone ([NavStack]), and what it
+ *  has open over the app closes ([OverlayCloses]). */
+val LocalTabShown = compositionLocalOf { true }
+
 /**
  * `NavigationStack`: the top screen slides in from the right over the one below, which drifts
  * left and dims; the system back gesture drags it away like the iOS edge swipe.
@@ -202,7 +207,7 @@ private val TAB_DOT = 8.dp
             else -> shown = stack
         }
     }
-    PredictiveBackHandler(enabled = stack.size > 1 && stack == shown) { events ->
+    PredictiveBackHandler(enabled = LocalTabShown.current && stack.size > 1 && stack == shown) { events ->
         try {
             events.collect { away.snapTo(it.progress * 0.9f) }
             away.animateTo(1f, Motion.layout())

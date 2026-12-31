@@ -375,17 +375,37 @@ struct UsagePage: View {
     }
 }
 
+private struct PageTitle: View {
+    let title: String
+    let icon: String?
+
+    var body: some View {
+        HStack(spacing: Space.s8) {
+            if let icon { Image(systemName: icon).font(.title2).accessibilityHidden(true) }
+            Text(L10n.tr(title)).font(.body.weight(.semibold))
+        }
+        .foregroundStyle(Palette.text)
+    }
+}
+
 extension View {
-    /// Titles a page of a sheet: its first one beside the sheet's Close, one pushed over it beside the system's Back.
-    @ViewBuilder func page<Actions: View>(_ title: String, pushed: Bool, @ViewBuilder actions: () -> Actions = { EmptyView() }) -> some View {
+    /// Titles a page of a sheet: its first one beside the sheet's Close, one pushed over it beside the system's Back. The
+    /// title follows the page's `icon`, where it has one.
+    @ViewBuilder func page<Actions: View>(_ title: String, pushed: Bool, icon: String? = nil,
+                                          @ViewBuilder actions: () -> Actions = { EmptyView() }) -> some View {
         if pushed {
             background(Palette.background)
                 .navigationTitle(L10n.tr(title))
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItemGroup(placement: .topBarTrailing) { actions() } }
+                .toolbar {
+                    if let icon {
+                        ToolbarItem(placement: .principal) { PageTitle(title: title, icon: icon).accessibilityAddTraits(.isHeader) }
+                    }
+                    ToolbarItemGroup(placement: .topBarTrailing) { actions() }
+                }
         } else {
             VStack(spacing: 0) {
-                ModalHeader(title, trailing: actions)
+                ModalHeader { PageTitle(title: title, icon: icon) } trailing: { actions() }
                 self
             }
             .background(Palette.background)

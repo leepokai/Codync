@@ -105,7 +105,7 @@ private fun howToUpdate(os: String?, cloud: Boolean = false) = when {
 }
 
 /**
- * The Codync row on the computer's card in Computers: the version it runs, and an update when
+ * The Codync row on the computer's card in Computer management: the version it runs, and an update when
  * one is due, a newer release or a version too old for this app (iOS `HostVersionLine`). `detail` is
  * sentences, each its own phrase to translate.
  */

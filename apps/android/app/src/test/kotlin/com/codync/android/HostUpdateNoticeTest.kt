@@ -66,7 +66,7 @@ class HostUpdateNoticeTest {
         assertEquals(HostUpdateNotice("$needs Run codync-host update there.", false), notice(false, null, "linux"))
     }
 
-    // The Codync row on the computer's card in Computers (iOS `HostVersionLine`).
+    // The Codync row on the computer's card in Computer management (iOS `HostVersionLine`).
     private fun line(latest: String?, mismatch: VersionMismatch? = null, canUpdate: Boolean = true, update: HostUpdate? = null) =
         hostVersionLine("2.28.0", latest, mismatch, canUpdate, update, "Mini", "macos", now)
     private val update = HostVersionLine.Accessory.Button("Update")

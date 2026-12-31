@@ -91,7 +91,7 @@ device acceptance, and the account flows on main (they were walked on dev; main 
   iPhone opens its share sheet, since Android's holds no save; Share (card, voice note and Library menus, the picture
   viewer) is its own action, not offered while that file downloads. A Share whose chat was left mid-download skips
   the sheet (the card shows *Downloaded*); share copies are deleted after a day (`AppStoreFiles.kt`, `AttachmentFiles.kt`).
-- **Pull to refresh** on the roster and on Computers uses the chat's indicator; iOS uses the system one.
+- **Pull to refresh** on the roster and in Computer management uses the chat's indicator; iOS uses the system one.
 - **A task's thread** (`ThreadChat.kt`, the chat's form, as the iPhone's `ThreadChatView`): the same rules (`core/Work.kt`), no known gap.
 - **The saved conversation across updates**: the mirror is a database of every row paged in, stored as the
   computer sent it, so a new app or host version keeps all of it and takes the events again onto it, as the iPhone

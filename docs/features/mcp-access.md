@@ -50,7 +50,7 @@ Managing apps (`mcpClientCreate`, `mcpClientUpdate`, `setAccessRules`) is local 
 (**MCP access**) and the terminal UI (`MCP access` in the actions). Each app's row there also has a switch for its
 `routines` and `workflows` scopes (`mcpClientUpdate` `runs`, keeping its other scopes; `s` in the terminal UI), so an app
 at Allow can be let run them. Phones may only call `mcpClients` and `mcpClientRevoke`: the iPhone and Android apps show
-the list (each app's level and expiry) under **MCP access** in the computer's card on Computers, with Revoke,
+the list (each app's level and expiry) under **MCP access** in the computer's card in Computer management, with Revoke,
 when the host's `hello` says `mcpAccess`.
 
 ## Levels

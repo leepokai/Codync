@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Settings, a page of the Account sheet: what belongs to this iPhone alone (appearance, language, the lead shortcuts
 /// call, notification permission, analytics, Start over). Each computer's own settings (voice chat, push, connection)
-/// are on the page beside it, Computers (`ComputersView`).
+/// are on the page beside it, Computer management (`ComputersView`).
 struct SettingsView: View {
     @Environment(AppStore.self) private var app
     @Environment(\.openURL) private var openURL

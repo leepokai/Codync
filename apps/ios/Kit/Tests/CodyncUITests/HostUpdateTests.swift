@@ -40,7 +40,7 @@ import Testing
     #expect(store.hostUpdateOffer() == .unavailable)
 }
 
-// The Codync row on a computer's card on the Computers page.
+// The Codync row on a computer's card in Computer management.
 
 @Test func theCodyncRowOffersANewerReleaseOrSaysItsCurrent() {
     let line = { (latest: String?, offer: HostUpdateOffer) in

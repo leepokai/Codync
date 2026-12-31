@@ -18,7 +18,7 @@ public enum HostUpdateOffer: Equatable, Sendable {
     case unavailable
 }
 
-/// The Codync row on a computer's card on the Computers page: the version it runs, and an update
+/// The Codync row on a computer's card in Computer management: the version it runs, and an update
 /// when one is due (a newer release, or a version too old for this app).
 public struct HostVersionLine: Equatable, Sendable {
     /// What the row ends with: a spinner while the computer updates, or the button that asks it to.

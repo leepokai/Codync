@@ -40,7 +40,7 @@ public enum RelayCopy {
         }
     }
 
-    /// The route after a bot count on the Computers page.
+    /// The route after a bot count in Computer management.
     public static func routeLabel(_ route: HostRoute, cloud: URL?) -> String {
         switch route {
         case .direct: "Wi-Fi/Tailscale"

@@ -76,14 +76,14 @@ class ScreenPresentationTest {
     @Test fun backClosesTheComputersOneLayerAtATime() = compose.withPreviewAccounts(computer) { accounts ->
         compose.setContent { Hosted { CodyncApp(fixture(), computers, accounts) } }
         compose.computerAction("Manage computers")
-        compose.onNodeWithText("Computers").assertIsDisplayed()
+        compose.onNodeWithText("Computer management").assertIsDisplayed()
         compose.onNodeWithText("Pair a computer").performScrollTo().performClick()
         compose.onNodeWithText("Install Codync", substring = true).assertIsDisplayed()
         back()
         compose.onNodeWithText("Install Codync", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Pair a computer").assertIsDisplayed()
         back()
-        compose.onNodeWithText("Computers").assertDoesNotExist()
+        compose.onNodeWithText("Computer management").assertDoesNotExist()
         compose.onNodeWithText(bot.name).assertIsDisplayed()
     }
 

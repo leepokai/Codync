@@ -1141,8 +1141,8 @@ another stays in that one's folder, and the bot's own folder never gets one.
   included): a worktree with nothing in `git status --porcelain --untracked-files=all` (untracked files count whatever
   the user's `status.showUntrackedFiles` says; a tracked file deleted, staged or not, is work), on
   its own branch, with that branch still at the commit it started from or merged into the repository's own checkout
-  (`git merge-base --is-ancestor <tip> HEAD`), and not locked (`git worktree lock`), is removed, and the report says
-  so. First what runs in it stops: the dev servers the host runs there ([dev servers](dev-servers.md)), and what
+  (`git merge-base --is-ancestor <tip> HEAD`), not locked (`git worktree lock`) and not
+  [held by a worktree inside it](work/nested-worktrees.md), is removed, and the report says so. First what runs in it stops: the dev servers the host runs there ([dev servers](dev-servers.md)), and what
   the thread left running through its shell, a program that left the agent's tree included (a sandbox's host and
   app: `leftovers.rs`, SIGTERM, then SIGKILL after 5 s; never an agent, what an agent runs itself, a shell or a
   device every session shares). Then the folder is moved to `worktrees-trash` beside the worktrees (a rename, at

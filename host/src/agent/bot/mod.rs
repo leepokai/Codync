@@ -17,6 +17,7 @@
 //! workflow step talks in its chat from a session of its own (see `session`).
 
 mod adopt;
+mod after_stop;
 mod answers;
 mod apply_mode;
 mod approval_request;
@@ -259,6 +260,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         own_turn_due: None,
         own_turn_rest: None,
         untold: untold_turns::Untold::default(),
+        held_stop: None,
         own_turn_unsynced: false,
         detached_checked: Instant::now(),
         row: None,
@@ -827,6 +829,9 @@ struct Actor {
     /// What tells of the turns of an agent that begins them by itself without a word (`untold_turns`).
     #[handoff(derived = "not handed over: its goal tools say it again")]
     untold: untold_turns::Untold,
+    /// The user's last Stop, which holds until they, or a task, write to the bot again (`after_stop`).
+    #[handoff(derived = "not handed over: the round it is held for begins moments after it")]
+    held_stop: Option<after_stop::HeldStop>,
     /// The agent began a turn by itself on a held side session, or on one still in the mode before the user's last
     /// pick: its live session switches before anything else is handled (`background_tasks::hold_own_turn`).
     #[handoff(derived = "set and read while one update is handled, before a hand-over can come")]
@@ -876,6 +881,7 @@ impl Actor {
                 inc => self.on_incoming(Some(inc)).await,
             }
         }
+        self.goal_after(&done);
         // One of those began a turn of the agent's own: this one, its prompt answered, goes on with it (`turn_ended`).
         if self.agent_turn.is_some() {
             self.prompt_id = None;
@@ -1413,6 +1419,7 @@ for line in sys.stdin:
             own_turn_due: None,
             own_turn_rest: None,
             untold: super::untold_turns::Untold::default(),
+            held_stop: None,
             own_turn_unsynced: false,
             detached_checked: std::time::Instant::now(),
             row: None,

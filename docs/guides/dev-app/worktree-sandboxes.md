@@ -31,7 +31,7 @@ Test devices for a worktree:
 
   | Step | iPhone simulator (a Mac with Xcode) | Android emulator (with a reason) |
   | --- | --- | --- |
-  | 1. Start it and get its serial | `node tools/ios-simulator.mjs start [name]` (its udid) | `node tools/android-emulator.mjs start [name]` (its adb serial) |
+  | 1. Start it and get its serial | `node tools/ios-simulator.mjs start [name]` (its udid, once [there is a place for it](idle-simulators.md#how-many-are-open-at-once)) | `node tools/android-emulator.mjs start [name]` (its adb serial) |
   | 2. Install the worktree's build | `xcrun simctl install <udid> <the iOS Dev app>` | `adb -s <serial> install -r -d <the debug APK>` |
   | 3. Sign it into the sandbox's account | `npm run phone-account -- --ios [--name <name>]` in `apps/desktop` | the same with `--android` |
   | 4. Run flows on it, the sandbox started with `--cdp` ([Maestro](../test-stack/maestro.md)) | `node tools/maestro-run.mjs --tags <area> --phones ios [--name <name>]` | the same with `--phones android` |

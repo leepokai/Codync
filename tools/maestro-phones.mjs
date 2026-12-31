@@ -56,7 +56,7 @@ export function mustStillRun({ kind, id, device }) {
 export async function closeAfterWalk(phones) {
   if (process.env.CI) return
   for (const { kind, id, device } of phones.filter((phone) => phone.device)) {
-    if (kind === 'ios') kinds.ios.used(id, device)
+    if (kind === 'ios') kinds.ios.used(id, device, true)
     else if (await kinds.android.stop(device)) console.log(`\n== Closed the Android emulator ${device}: it runs for one walk`)
   }
 }

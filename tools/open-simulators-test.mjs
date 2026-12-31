@@ -5,13 +5,12 @@ import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { after, describe, test } from 'node:test'
 import { iosSimulator } from './ios-simulator.mjs'
-import { idleMinutes, inUse, PREFIX, seenIn, settle, tested, usedByHand } from './open-simulators.mjs'
+import { idleMinutes, inUse, markClosing, openNow, PREFIX, seenIn, settle, tested, usedByHand } from './open-simulators.mjs'
 import { computer, root, skip } from './phone-stand-ins.mjs'
+import { once } from './queue-db.mjs'
 import { until } from './until.mjs'
-import { takeTurn } from './work-queue.mjs'
 
 /** How long a simulator goes unused in these tests before it is shut down: 1.2 s. */
 const IDLE = { CODYNC_SIMULATOR_IDLE_MINUTES: '0.02' }
@@ -36,18 +35,10 @@ function lab() {
   const [a, b, own] = [['Codync a', true], ['Codync b', false], ['iPhone 17', true]].map(([name, on]) => ({ name, serial: randomUUID().toUpperCase(), on }))
   const mac = computer({ ios: [a, b, own] })
   const file = join(mac.home, '.cache/codync-maestro/queue.db')
-  const sql = (text, ...values) => {
-    const db = new DatabaseSync(file, { timeout: 30_000 })
-    try {
-      return db.prepare(text).all(...values)
-    } finally {
-      db.close()
-    }
-  }
-  const row = (one) => (existsSync(file) ? sql('SELECT * FROM simulators WHERE udid = ?', one.serial)[0] : undefined)
+  const row = (one) => (existsSync(file) ? mac.sql('SELECT * FROM simulators WHERE udid = ?', one.serial)[0] : undefined)
   const isOn = (one) => mac.on('ios').includes(one.name)
   return {
-    ...mac, a, b, own, file, sql, row, isOn,
+    ...mac, a, b, own, file, row, isOn,
     tool: (args, env = IDLE) => mac.run(TOOL, args, env),
     /** It is shut down, and what looked after it is done. */
     closed: (one) => until(() => !isOn(one) && !row(one)?.watcher && !row(one)?.closer, { ...patience, what: `${one.name} being shut down` }),
@@ -131,9 +122,9 @@ describe('on a Mac', { skip, concurrency: 4 }, () => {
     const mac = lab()
     mac.tool(['start', 'a'])
     for (const phone of [mac.a.serial, mac.a.name]) {
-      const turn = await takeTurn({ sandbox: 'a', phones: [phone], label: 'a (ios)' }, { file: mac.file })
+      const end = mac.takesTurn('a (ios)', [phone], IDLE)
       await mac.stays(mac.a)
-      turn.leave()
+      end()
     }
     await mac.closed(mac.a)
   })
@@ -230,6 +221,21 @@ describe('on a Mac', { skip, concurrency: 4 }, () => {
     assert.equal(mac.row(mac.a), undefined)
   })
 
+  test('one that another process shuts down to make room keeps word of it, and stays open when that process dies first', async () => {
+    const mac = lab()
+    mac.tool(['start', 'a'], LONG)
+    // Used just now, so that it isn't its idle time that shuts it down.
+    const mark = (pid) => mac.sql('UPDATE simulators SET used = ?, closer = ?, closer_started = ?, closed = ?, why = ?', Date.now(), pid, performance.timeOrigin, Date.now(), 'to make room for b (ios)')
+    mark(spawnSync('/bin/echo').pid)
+    await until(() => !mac.row(mac.a).closed, { ...patience, what: 'the mark of the one that died going away' })
+    assert.ok(mac.isOn(mac.a))
+    mark(process.pid)
+    mac.setDevices('ios', [{ ...mac.a, on: false }])
+    mac.sql('UPDATE simulators SET closer = NULL')
+    await mac.closed(mac.a)
+    assert.match(mac.tool(['serial', 'a']).stderr, /^Codync a was shut down at \d\d:\d\d, to make room for b \(ios\)\./)
+  })
+
   test("Claude Code's hook counts a simctl command as a use, and refuses one that asks a simulator shut down since, with the command that opens it", () => {
     const mac = lab()
     for (const name of ['a', 'b']) mac.tool(['start', name], {})
@@ -294,6 +300,25 @@ test('whoever wants a simulator that is being shut down waits until it is, unles
     assert.match((await waiting).how, /start a` opens it again/)
     closing(999_999_999)
     assert.ok(await settle(mac.a.serial))
+  })
+})
+
+test('who wants to open one sees what is open now: one being shut down has gone, one opened since the list was made is there', { skip }, () => {
+  const mac = lab()
+  return on(mac, async () => {
+    const at = Date.now() - 1, minute = 60_000
+    const listed = [mac.a, mac.b, mac.own].map(({ name, serial, on }) => ({ udid: serial, name, state: on ? 'Booted' : 'Shutdown' }))
+    const seen = () => once((db) => openNow(db, listed, at)).map(({ name, used, spare, stays }) => [name, stays, spare - (used ?? 0)])
+    assert.deepEqual(seen(), [['Codync a', false, Infinity], ['iPhone 17', true, Infinity]], 'nobody noted when either was used')
+    inUse({ udid: mac.a.serial, name: mac.a.name })
+    inUse({ udid: mac.b.serial, name: mac.b.name, tested: true })
+    assert.deepEqual(seen(), [['Codync a', false, 5 * minute], ['iPhone 17', true, Infinity], ['Codync b', false, minute]])
+    inUse({ udid: mac.b.serial, name: mac.b.name, shown: true })
+    once((db) => markClosing(db, mac.a.serial, 'to make room for b (ios)'))
+    assert.deepEqual(seen(), [['iPhone 17', true, Infinity], ['Codync b', true, 5 * minute]])
+    // Who was about to shut it down was killed first.
+    once((db) => db.prepare('UPDATE simulators SET closer = ? WHERE udid = ?').run(spawnSync('/bin/echo').pid, mac.a.serial))
+    assert.deepEqual(seen(), [['Codync a', false, Infinity], ['iPhone 17', true, Infinity], ['Codync b', true, 5 * minute]])
   })
 })
 

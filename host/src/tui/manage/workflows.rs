@@ -22,6 +22,7 @@ pub struct WorkflowDetail {
     pub id: String,
     pub body: Option<Value>,
     pub graph: Option<Graph>,
+    pub preview: Option<Graph>,
     pub runs: Vec<Value>,
     pub cursor: usize,
     pub scroll: Scroll,
@@ -29,7 +30,7 @@ pub struct WorkflowDetail {
 
 impl WorkflowDetail {
     pub(in crate::tui) fn pending(id: String) -> Self {
-        Self { id, body: None, graph: None, runs: Vec::new(), cursor: 0, scroll: Scroll::default() }
+        Self { id, body: None, graph: None, preview: None, runs: Vec::new(), cursor: 0, scroll: Scroll::default() }
     }
 }
 

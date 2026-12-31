@@ -125,17 +125,18 @@ fn detail_page(
     }
     let inner = frame(buf, area, &title);
     let running = detail.body.as_ref().and_then(|b| b["running"].as_str()).is_some_and(open_status);
-    let rows = detail.graph.as_ref().map(step_rows).unwrap_or_default();
+    let shown = detail.preview.as_ref().or(detail.graph.as_ref());
+    let rows = shown.map(step_rows).unwrap_or_default();
     let kind_of =
-        |id: &str| detail.graph.iter().flat_map(|g| &g.nodes).find(|n| n.id == id).map(|n| tr(kind_name(n.kind)));
+        |id: &str| shown.into_iter().flat_map(|g| &g.nodes).find(|n| n.id == id).map(|n| tr(kind_name(n.kind)));
     // As lines, a step stands two cells further in than the one that feeds it.
-    let ranks = detail.graph.as_ref().filter(|_| sheet.lines).map(step_ranks).unwrap_or_default();
+    let ranks = shown.filter(|_| sheet.lines).map(step_ranks).unwrap_or_default();
     let pad = |id: &str| 2 * u(ranks.iter().position(|rank| rank.iter().any(|one| one == id)).unwrap_or(0));
     // A number, the kind's column, then what the step is.
     let kind_w = u(rows.iter().filter_map(|row| kind_of(&row.id)).map(|kind| w(&kind)).max().unwrap_or_default());
     let under = inner.width < 4 + kind_w + 2 + 2 * u(ranks.len()) + NAME;
     let name_at = if under { 4 } else { 4 + kind_w + 2 };
-    let picked = detail.graph.as_ref().zip(rows.get(detail.cursor));
+    let picked = shown.zip(rows.get(detail.cursor));
     let picked = picked.and_then(|(graph, row)| graph.nodes.iter().find(|n| n.id == row.id));
     let cut = picked.map(|n| (step_name(app, n), inner.width.saturating_sub(name_at + pad(&n.id))));
     let picked = cut.filter(|(name, room)| w(name) > usize::from(*room)).map(|(name, _)| name);
@@ -152,7 +153,7 @@ fn detail_page(
     let short = inner.height < 10;
     let (above, below) = if short { (1, 0) } else { (2, 3) };
     let steps = Rect { y: inner.y + above, height: inner.height.saturating_sub(above + below), ..inner };
-    if let Some(graph) = &detail.graph {
+    if let Some(graph) = shown {
         let numbers = step_numbers(graph);
         paged(buf, steps, &detail.scroll, |buf, r| {
             let (mut y, mut on) = (r.y, r.y..r.y);
@@ -360,11 +361,22 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
         let (mut y, mut on) = (r.y, r.y..r.y);
         for (i, step) in steps.iter().enumerate() {
             let (top, chosen) = (y, i == page.cursor);
+            if let Some(phase) = step["phase"].as_str().filter(|s| !s.is_empty())
+                && (i == 0 || steps[i - 1]["phase"] != phase)
+            {
+                put(buf, r.x, y, r.width, phase, t.secondary.patch(t.panel));
+                y += 1;
+            }
             let base = hilite(buf, r, y, chosen);
             let face = status_face(step["status"].as_str().unwrap_or(""));
             let end = rput(buf, r.x + 8, r.right(), y, &state(step), face.patch(base)).saturating_sub(2);
             put(buf, r.x, y, end.saturating_sub(r.x), &title(step), t.text.patch(base));
             y += 1;
+            if let Some(agents) = step["agents"].as_array().filter(|list| !list.is_empty()) {
+                let names = agents.iter().filter_map(serde_json::Value::as_str).collect::<Vec<_>>().join(" → ");
+                put(buf, r.x + 2, y, r.width.saturating_sub(2), &names, t.secondary.patch(t.panel));
+                y += 1;
+            }
             let output = step["output"].as_str();
             if chosen && page.output {
                 let whole = output.map(Cow::Borrowed).or_else(|| step["error"].as_str().map(tr)).unwrap_or_default();
@@ -430,6 +442,19 @@ fn open_status(status: &str) -> bool {
 }
 
 fn step_name(app: &App, node: &Node) -> String {
+    if let Some(tag) = field_str(&node.fields, "previewKind") {
+        if let Some(title) = first_line(field_str(&node.fields, "label")) {
+            return title;
+        }
+        return tr(match tag {
+            "runtime" => "Determined at runtime",
+            "stop" => "Stop",
+            "return" => "Return",
+            "catch" => "On error",
+            _ => kind_name(node.kind),
+        })
+        .into_owned();
+    }
     match node.kind {
         NodeKind::Trigger => trigger_name(node).into_owned(),
         NodeKind::Prompt => first_line(field_str(&node.fields, "text")).unwrap_or_else(|| tr("Prompt").into_owned()),
@@ -490,6 +515,14 @@ fn source_line(parents: &[usize]) -> String {
 }
 
 fn step_summary(app: &App, graph: &Graph, node: &Node, lane: Lane) -> String {
+    if node.fields.contains_key("previewKind") {
+        return node
+            .fields
+            .get("sourceLine")
+            .and_then(serde_json::Value::as_u64)
+            .map(|n| format!("{}L{n}", lane_prefix(lane)))
+            .unwrap_or_default();
+    }
     let body = match node.kind {
         NodeKind::Trigger if field_str(&node.fields, "trigger") == Some("schedule") => next_run(node),
         NodeKind::Trigger => trigger_name(node).into_owned(),
@@ -659,6 +692,18 @@ mod tests {
         let shown = shown(&on(WorkflowPage::Detail(Box::new(WorkflowDetail { graph: Some(graph), ..pending }))));
         assert!(shown.contains("Trigger") && shown.contains("Schedule"), "{shown}");
         assert!(!shown.contains("Manual"), "{shown}");
+    }
+
+    #[tokio::test]
+    async fn a_phase_is_shown_once_above_the_steps_and_their_handoff() {
+        let run = json!({"number":1,"status":"done","steps":[
+            {"phase":"Verify","title":"Read","agents":["Claude","Codex"],"status":"done"},
+            {"phase":"Verify","title":"Check","status":"done"}
+        ]});
+        let app = on(WorkflowPage::Run(Box::new(WorkflowRun { run: Some(run), ..WorkflowRun::default() })));
+        let text = shown(&app);
+        assert_eq!(text.matches("Verify").count(), 1, "{text}");
+        assert!(text.contains("Claude → Codex"), "{text}");
     }
 
     #[tokio::test]

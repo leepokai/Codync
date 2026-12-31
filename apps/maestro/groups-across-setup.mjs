@@ -7,7 +7,7 @@
 // account, stays paired.
 //   node apps/maestro/groups-across-setup.mjs <sandbox port> "$(cat ~/.codync-dev-<sandbox name>/token)" ~/.codync-dev-<sandbox name> &
 // The flow tells it what happens on laptop: a group made there (`/group`), Rex let into one (`/allow`), turned off
-// (`/quit`) and on (`/restart`).
+// (`/quit`) and on (`/restart`). `/away` answers once the sandbox's host lists laptop as away.
 import { createPrivateKey, createPublicKey } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -26,8 +26,7 @@ const notHere = (why) => {
   console.log(`not here: ${why}`)
   process.exit(0)
 }
-const { computerId, groupsAcross } = await api('hello')
-if (!groupsAcross) notHere('the sandbox offers no groups across computers yet (CODYNC_GROUPS_ACROSS=1 npm run dev -- --cdp --local-cloud)')
+const { computerId } = await api('hello')
 const record = join(home, 'cloud/local-cloud.json')
 const account = existsSync(record) ? onLocalCloud(JSON.parse(readFileSync(record, 'utf8'))) : withoutCloud()
 
@@ -36,7 +35,7 @@ leavingNothing(async () => {
   for (const step of undo.reverse()) await step().catch((error) => console.error(error))
 })
 
-const laptop = await secondHost(binaryOn(port), { ...account.env, CODYNC_GROUPS_ACROSS: '1' })
+const laptop = await secondHost(binaryOn(port), account.env)
 undo.push(laptop.stop)
 await until(laptop.answers, { timeout: 30_000, what: 'laptop answering' })
 await account.takes?.()
@@ -87,6 +86,12 @@ const routes = {
     return { ready: Boolean(card) }
   },
   '/quit': async () => laptop.quit().then(() => ({})),
+  // Only once a call to laptop gave up, up to a minute after it quit: a group of its reads as away before that.
+  '/away': async () => {
+    const online = async () => (await api('groupBots')).bots.some((b) => b.name === rex.name && b.online)
+    await until(async () => !(await online()), { timeout: 90_000, every: 500, what: 'laptop listed as away' })
+    return {}
+  },
   '/restart': async () => (laptop.restart(), {}),
 }
 const server = createServer(async (req, res) => {

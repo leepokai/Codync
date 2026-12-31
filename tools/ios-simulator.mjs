@@ -77,7 +77,7 @@ export const iosSimulator = {
     } catch {
       return process.platform === 'darwin'
         ? 'The iPhone simulator needs Xcode: xcrun finds no simctl.'
-        : 'The iPhone simulator needs a Mac with Xcode. This computer tests on the Android emulator (tools/android-emulator.mjs).'
+        : 'The iPhone simulator needs a Mac with Xcode.'
     }
   },
   refusal: () => null,

@@ -1,5 +1,5 @@
 ---
-description: Read when an agent works with no message from the user (a goal of its own, background work that ended), when a bot shows idle while its agent works, or when Stop doesn't end such a turn.
+description: Read when an agent works with no message from the user (a goal of its own, background work that ended), when a bot shows idle while its agent works, when Stop doesn't end such a turn, or when a host restart cuts one off.
 ---
 
 # Turns the agent begins by itself
@@ -49,6 +49,24 @@ answers something.
   the next message takes the goal up again on Codex and Copilot, as a turn that shows and stops, and leaves it stopped
   on Qwen Code, OpenCode, Kilo and DeepSeek Harness. No check covers Claude Code's own goal or Antigravity's.
 
+## Across a host restart
+
+A thread on Claude Code spends most of a long task in such turns, one after each piece of background work. A restart, a crash
+or an update in the middle of one goes as in a turn a prompt began:
+
+- **The agent works on in its [shim](../../architecture/agent-shim.md)**, and the next host takes the turn over where it is
+  (the actor row's `own_turn`): what the agent says next lands on it, and its end is the one the agent tells.
+- **Where the agent stops with the host, the turn is resumed** in its session, told of the restart, by the mark every running
+  turn has (`Inflight`; its `own` says that a chat's was one of these). That is so on Windows, where the agent runs without a
+  shim, and where the next host wouldn't see the turn end (`Actor::own_turn_to_leave`): on Kilo and DeepSeek Harness, which
+  don't tell it, while the prompt it joined still runs or once that ended other than well, and in the second between two rounds.
+- **Not resumed**: a thread's whose task is over, since nobody waits for it. A [conversation](../conversations/restart.md)
+  side's has no mark: its round goes on with it.
+
+Through 2.67.0 such a turn was never marked, and its agent always stopped with the host: a restart had the thread's task
+start again from its brief, or, the second time, fail with "the computer's Codync restarted while it worked"
+(on 2026-12-31 a thread lost its work so, while three others beside it went on), and a chat never heard the rest.
+
 ## Limits
 
 - One begun in another of the bot's sessions ([a workflow step's](../workflows.md)) isn't shown.
@@ -61,8 +79,6 @@ answers something.
 - Between the end of Kilo's prompt and its next round the bot reads as idle for about five seconds.
 - Qwen Code says `cancelled` also of a turn that failed, and OpenCode's goal says only that it isn't `active` any more
   (`acp/own_turns.rs`): such a turn ends with no failure notice, and no fallback takes it over.
-- A host restart doesn't keep an agent in the middle of one ([agents that outlive a restart](../../architecture/agent-shim.md)),
-  so [an update waits](../../guides/updates.md#what-an-update-waits-for) for its end.
 
 ## What is counted
 

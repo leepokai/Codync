@@ -40,7 +40,7 @@ export function isWorkflowPinned(computerId: string, id: string) {
   return workflowPins(computerId).get().includes(id)
 }
 
-/** Same reachability rule as Extensions: online, and running a Codync this app can talk to. */
+/** Same reachability rule as Marketplace: online, and running a Codync this app can talk to. */
 export const reachable = (store: BotStore) => store.shownConnection.kind === 'online' && !store.mismatch
 
 /** Reachable, and a host that says it has workflows. */

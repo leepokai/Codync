@@ -16,24 +16,11 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: group-task.js
+- runFlow: subflows/start-app.yaml
 - runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-# The list comes from the host after the launch, later than a tap waits on a busy CI runner.
-- extendedWaitUntil:
-    visible: ${output.group}
-    timeout: 60000
+    file: subflows/show-bots.yaml
+    env:
+      ROW: "${output.group}"
 - waitForAnimationToEnd
 - tapOn: ${output.group}
 # The group's chat, not its member's, which ends in the same words.
@@ -57,23 +44,11 @@ onFlowComplete:
     timeout: 15000
 - takeScreenshot: group-task-thread
 # The group's own Limits card: Limit rounds, off until turned on, then its At most stepper.
+- runFlow: subflows/start-app.yaml
 - runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-- extendedWaitUntil:
-    visible: ${output.group}
-    timeout: 20000
+    file: subflows/show-bots.yaml
+    env:
+      ROW: "${output.group}"
 - longPressOn: ${output.group}
 - tapOn: "Edit group"
 - scrollUntilVisible:

@@ -162,11 +162,12 @@ sent into it.
   started takes no `thread_update` from it, though both count as "a session on this computer" for `thread_list` and
   `thread_steer`. It stays the same party, in the same conversation, once `set_name` gave it another address
   (`access::Sender::parse`).
-- For a thread the party started, a side session answers after it ended too. For any other it answers only while that
-  works, as between threads: a waiting, ended or stopped one, and a plan thread, refuse. An ended thread's result is in
-  `thread_read`.
-- An ended thread whose session went on with a task that followed it (`add_task`'s `after`) takes no update,
-  interrupt or choice from the party that started it until that one ends too: that work is someone else's
+- For a thread the party started, a side session answers after it ended too, one the user stopped or from the archive
+  included, and the work stays as it ended. An answer under way outlives that end, not a Stop. For any other it answers
+  only while that works, as between threads: a waiting, ended or stopped one, and a plan thread, refuse. An ended
+  thread's result is in `thread_read`.
+- `add_task`'s `after` takes no thread an outside party started, so its session holds that party's work alone. While
+  one from before that rule works on a later task, it takes no question, update, interrupt or choice from the party
   (`threads::not_followed`).
 - The answer is a letter in the party's inbox with `replyTo`, from `thread:<taskId>`, or ends its MCP task. When a thread
   the party started got several updates, the newest gets the result and the earlier ones point to it. Whom to answer
@@ -460,7 +461,7 @@ values of the limits that went (`botRounds`, `threadMessages`) are dropped by th
 | `chat/rounds/ask.rs` | Asking somebody, how a question ends, and who hears it |
 | `chat/rounds/turn.rs` | A side's turn from being due to its end, and what its agent left running |
 | `chat/rounds/opening.rs` | What a fork reads |
-| `chat/rounds/away.rs`, `opening/elsewhere.rs` | [Turns on another computer](../plans/remote-computers-and-groups/groups.md) |
+| `chat/rounds/away.rs`, `opening/elsewhere.rs` | [Turns on another computer](../features/groups-across-computers.md) |
 | `chat/rounds/settle.rs` | A round's end, Stop, and what `report_conclusion` keeps |
 | `chat/rounds/restart.rs` | What the next host takes up, and the sweep |
 | `store/rounds.rs` | The two tables, one transaction for each step |

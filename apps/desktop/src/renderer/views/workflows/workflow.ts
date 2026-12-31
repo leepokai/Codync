@@ -75,6 +75,7 @@ export interface WorkflowWebhook {
 
 export interface WorkflowDetail extends WorkflowSummary {
   createdAt: number
+  preview?: Graph
   graph: Graph
   source?: 'graph' | 'script'
   script?: string
@@ -101,6 +102,8 @@ export interface RunSummary {
 }
 
 export interface WorkflowStep {
+  phase?: string | null
+  agents?: string[]
   id: string
   nodeId: string
   attempt: number
@@ -331,7 +334,7 @@ export function cloneGraphNewIds(graph: Graph, titleIds: () => string = newId): 
 }
 
 export function searchText(node: Node, botName?: (id: string) => string | undefined) {
-  return [nodeTitle(node, botName), fieldString(node.fields, 'task'), fieldString(node.fields, 'text'), fieldString(node.fields, 'question')]
+  return [nodeTitle(node, botName), fieldString(node.fields, 'label'), fieldString(node.fields, 'task'), fieldString(node.fields, 'text'), fieldString(node.fields, 'question')]
     .join('\n')
     .toLowerCase()
 }

@@ -28,71 +28,82 @@ extension BotStore {
     }
 }
 
-/// Only the selected conversation is inspected. Watching it requires a separate tap.
+/// Every computer's open browsers, a card for each computer, on a page of the Extensions tab; `open` pushes one's own page
+/// (`BrowserSessionView`).
 public struct BrowserManager: View {
     @Environment(AccountStore.self) private var accounts
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var place: BotReference?
+    private let open: (BotReference) -> Void
 
-    public init() {}
+    public init(open: @escaping (BotReference) -> Void) { self.open = open }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            if let place, let store = accounts.store(for: place.computerId),
-               store.shownConnection == .online, let row = store.openBrowser(place.botId) {
-                BrowserInspector(store: store, row: row) { self.place = nil }
-                    .id(place).id(row.instance)
-                    .toolbarVisibility(.hidden, for: .navigationBar)
-                    .transition(.move(edge: .trailing))
+        Group {
+            if accounts.computers.isEmpty {
+                EmptyState(title: "No computer yet", systemImage: "globe").background(Palette.background)
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Space.s16) {
-                        if accounts.computers.isEmpty { Text(L10n.tr("No computer yet")) }
-                        ForEach(accounts.computers, id: \.id) { computer in
-                            if let store = accounts.store(for: computer.id) { rows(store) }
-                        }
+                CardForm {
+                    ForEach(accounts.computers) { computer in
+                        if let store = accounts.store(for: computer.id) { section(store) }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(Space.s16)
                 }
-                .background(Palette.background)
+                .scrollEdgeEffectStyle(.soft, for: .top)
             }
         }
-        .animation(Motion.reduced(Motion.layout, reduceMotion), value: place)
+        .tracked(.screenViewed(.browserSessions))
     }
 
-    @ViewBuilder private func rows(_ store: BotStore) -> some View {
-        Text(store.hostName).font(.headline).accessibilityAddTraits(.isHeader)
-        if store.shownConnection != .online {
-            Text(L10n.tr("Offline")).foregroundStyle(Palette.secondary)
-        } else if let browser = store.hello?.browser, browser.supported, let open = browser.open {
-            HStack {
-                if let failure = browser.failure {
-                    Text(L10n.tr(failure)).foregroundStyle(Palette.danger)
-                    IconButton("Try again", systemImage: "arrow.clockwise") { store.installBrowser() }
-                } else if let percent = browser.downloading {
-                    Text(L10n.fill(L10n.tr("Downloading the browser: {percent}%"), ["percent": "\(percent)"]))
-                } else {
-                    Text(L10n.tr(browser.setup.state == "missing" ? "Not installed" : "Ready"))
-                }
-            }.font(.footnote).foregroundStyle(Palette.secondary)
-            if open.isEmpty { Text(L10n.tr("No open browsers")).foregroundStyle(Palette.secondary) }
-            ForEach(open, id: \.botId) { row in
-                Button {
-                    place = BotReference(accountId: nil, computerId: store.computer.id, botId: row.botId)
-                } label: {
-                    VStack(alignment: .leading, spacing: Space.s4) {
-                        Text(store.browserTitle(row.botId))
-                        Text(row.label).font(.subheadline).foregroundStyle(row.needsYou ? Palette.attention : Palette.secondary)
+    private func section(_ store: BotStore) -> some View {
+        let online = store.shownConnection == .online
+        let browser = online ? store.hello?.browser : nil
+        let rows = browser?.supported == true ? browser?.open : nil
+        return CardSection(store.hostName, footer: rows == nil ? nil : browser?.stateLine) {
+            if let rows {
+                if let failure = browser?.failure {
+                    HStack {
+                        Text(L10n.tr(failure)).foregroundStyle(Palette.danger).frame(maxWidth: .infinity, alignment: .leading)
+                        IconButton("Try again", systemImage: "arrow.clockwise") { store.installBrowser() }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(PressScale())
+                if rows.isEmpty { Text(L10n.tr("No open browsers")).foregroundStyle(Palette.secondary) }
+                ForEach(rows, id: \.botId) { row in
+                    Button { open(BotReference(accountId: nil, computerId: store.computer.id, botId: row.botId)) } label: {
+                        BrowserRow(title: store.browserTitle(row.botId), browser: row)
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else {
+                Text(L10n.tr(online ? "Unavailable" : "Offline")).foregroundStyle(Palette.secondary)
             }
-        } else {
-            Text(L10n.tr("Unavailable")).foregroundStyle(Palette.secondary)
         }
+    }
+}
+
+/// An open browser in its computer's card: whose it is, over the site it is on and who has it.
+private struct BrowserRow: View {
+    let title: String
+    let browser: BrowserState.Open
+
+    var body: some View {
+        HStack(spacing: Space.s12) {
+            Image(systemName: "globe").font(.system(size: 17)).frame(width: 26)
+            VStack(alignment: .leading, spacing: Space.s2) {
+                Text(title)
+                Text(browser.label).font(.footnote).foregroundStyle(browser.needsYou ? Palette.attention : Palette.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.tertiary)
+        }
+        .foregroundStyle(Palette.text)
+        .contentShape(Rectangle())
+    }
+}
+
+private extension BrowserState {
+    /// What the browser there is ready for; nil once it failed, which its card says.
+    var stateLine: String? {
+        if failure != nil { return nil }
+        if let downloading { return L10n.fill(L10n.tr("Downloading the browser: {percent}%"), ["percent": "\(downloading)"]) }
+        return setup.state == "missing" ? "Not installed" : "Ready"
     }
 }
 
@@ -115,10 +126,30 @@ struct BrowserStop: View {
     }
 }
 
+/// One open browser, pushed over the list, and back to it once the browser is closed or its computer can't be reached.
+public struct BrowserSessionView: View {
+    @Environment(AccountStore.self) private var accounts
+    @Environment(\.dismiss) private var dismiss
+    private let place: BotReference
+
+    public init(_ place: BotReference) { self.place = place }
+
+    public var body: some View {
+        ZStack {
+            Palette.background.ignoresSafeArea()
+            if let store = accounts.store(for: place.computerId), store.shownConnection == .online, let row = store.openBrowser(place.botId) {
+                BrowserInspector(store: store, row: row).id(row.instance)
+            } else {
+                Color.clear.onAppear { dismiss() }
+            }
+        }
+    }
+}
+
+/// Only the browser opened is inspected. Watching it requires a separate tap.
 private struct BrowserInspector: View {
     let store: BotStore
     let row: BrowserState.Open
-    let back: () -> Void
     @State private var details: BrowserDetails?
     @State private var failed = false
     @State private var watching = false
@@ -127,15 +158,6 @@ private struct BrowserInspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
-            HStack {
-                BackButton(action: back)
-                Text(store.hostName).lineLimit(1)
-                Spacer()
-                BrowserStop(id: row.botId, store: store)
-                IconButton("Refresh", systemImage: "arrow.clockwise") { revision += 1 }
-                IconButton("Watch", systemImage: "eye") { watching = true }
-            }
-            Text(store.browserTitle(row.botId)).font(.headline)
             Text(row.label)
             if row.control == .elsewhere { Text(L10n.tr("In another conversation")) }
             if failed { Text(L10n.tr("Unavailable")) }
@@ -176,6 +198,19 @@ private struct BrowserInspector: View {
             Spacer()
         }
         .padding(Space.s16)
+        .navigationTitle(store.browserTitle(row.botId))
+        .navigationSubtitle(store.hostName)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Group {
+                    BrowserStop(id: row.botId, store: store)
+                    IconButton("Refresh", systemImage: "arrow.clockwise") { revision += 1 }
+                    IconButton("Watch", systemImage: "eye") { watching = true }
+                }
+                .environment(\.inSystemBar, true)
+            }
+        }
         .task(id: revision) {
             failed = false
             do {

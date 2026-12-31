@@ -4,7 +4,7 @@ description: Read before you change workflows, their script, triggers or webhook
 
 # Workflows
 
-A workflow belongs to one computer. It is a graph of triggers, prompts, agents, conditions, approvals and outputs, and the same workflow is a script. The desktop app draws and edits the graph. The terminal UI edits the same graph as a step list when the shape is an outline, and edits settings only when it is not. The iPhone and Android apps only view workflows (the list and its search by title or id, a workflow's steps, triggers and run history, its runs, pins on the bot list) and answer an approval step in a run (Approve or Reject); they create, edit, run, stop, retry, pause, rename, delete, restore and rotate nothing. A notification with a `runId` opens that run on the phone, one with only a `stepId` opens that standalone step, else the workflow's detail. The host (`host/src/workflows/`) saves the graph, validates it, runs it, and owns schedules and webhooks.
+A workflow belongs to one computer. It is a graph of triggers, prompts, agents, conditions, approvals and outputs, and the same workflow is a script. The desktop app draws and edits the graph. The terminal UI edits the same graph as a step list when the shape is an outline, and edits settings only when it is not. The iPhone and Android apps can start a manual run, stop a running or waiting run, retry a failed step and answer approvals. Editing the definition stays on the computer. A notification with a `runId` opens that run on the phone, one with only a `stepId` opens that standalone step, else the workflow's detail. The host (`host/src/workflows/`) saves the graph, validates it, runs it, and owns schedules and webhooks.
 
 Routines stay per bot (`host/src/routines/`). A workflow can call more than one bot on this computer in one run. The two are not merged and nothing is migrated between them.
 
@@ -18,7 +18,6 @@ The implementation spec is [the design](../design/workflows.md). A script the ca
 - [Saving](#saving)
 - [Events](#events)
 - [Webhooks](#webhooks)
-- [Next](#next)
 
 ## What a run does
 
@@ -29,9 +28,15 @@ A failed optional call resolves to `null`. Start a new run to try that call agai
 
 A manual run is allowed while the workflow is paused. A schedule or webhook does not start a paused workflow. Pausing does not cancel the run that is already going, and it does not bump the graph revision.
 
+The four clients show a phase heading when the phase changes and an arrow between successive agent names. Run and step details use the script label as the title when supplied. They include the phase and an ordered list of up to 64 executor display names (`agents`). The host appends a name after dispatch, skipping consecutive duplicates. Older runs have an empty list when no such record exists.
+
 An agent step is a turn on that bot, in its own session slot `workflow-{stepId}`, with a separate transcript. The paired client can page it with `workflowStepEntries` (stepId and optional before sequence, 50 entries). Tool calls, thoughts and answers stay with the step even when a one-off actor is removed. Deleting the step removes its transcript. The named bot’s chat keeps a workflow notice, questions, permissions, sign-in and folder trust cards. Late writes after step deletion are ignored. The bot's reply is the step's output. A step whose agent can't start, neither the bot's own nor the next in its list, fails with the reason, and the bot goes on with what waited behind it. Incoming trigger text is labeled as untrusted event content, not a new instruction. When the workflow was created by a different bot, the prompt says so. A step that repeats more than 20 times fails with `This step repeated too many times`.
 
 An approval step waits until someone accepts or rejects it. Rejecting stops the run. An output step either posts a notice into a bot's chat or sends a done notification. The notification's `userInfo` carries the workflow, run and step ids.
+
+For a dynamic script, workflow detail may include a read-only `preview` alongside the saved `graph`. It contains copies of triggers, inferred calls and branches. Node fields `previewKind`, `label` and `sourceLine` describe the call site (one-based, when known). A runtime marker means the host cannot determine the steps statically, for example in a loop. The parser uses bounded traversal without evaluating JavaScript. Invalid source has no preview. Desktop uses the existing canvas in read-only mode and links to the matching script revision. Phones and the terminal use the preview for detail rows only. Never save the preview or pass it to the runner.
+
+The desktop Script dialog keeps the opened revision and its own draft until a successful save or cancellation. Errors and conflicts leave the editor open. CodeMirror shows logical lines and indents continuations visually. Cancel discards the draft. A newer revision cannot be overwritten by a draft opened against an older one.
 
 The local user can inspect a script without saving or evaluating it. `previewWorkflowExecution` takes `script` and an optional starter bot id (`starter`). It lists literal agent requests in source order, including branches that may never run. A named bot uses its own chain. A one-off request specifies a harness, a Claude model name, or neither (the starter's chain). A missing bot or unlisted model gives the step a problem. Catalog checks use the last local model list without starting an agent. Preview does not grant permission to run.
 
@@ -47,24 +52,7 @@ With a JSON Schema, the first prompt and every retry describe the required JSON.
 
 Each script run keeps one `codync-host workflow-script` child. The parent allows two seconds per slice of JavaScript. Time waiting for people and agents is separate. After ten idle minutes the host releases the child. On the next answer, or on restart, it reconstructs the script from recorded calls and results in settlement order. A mismatch stops the run. The child caps its address space, and Boa limits recursion and stack depth. Each pipeline item advances independently. Results retain input order. An agent failure gives `null` unless the call specifies `required: true`. The slice deadline applies to loops and regular expressions too. The host's `match()` is the linear matcher. The replay does not hold the workflow gate.
 
-### Isolated agent steps
-
-`agent(prompt, { isolation: "worktree" })` checks out the current commit of the linked project or the starter’s default Git project.
-A linked project must belong to the starter. A named bot keeps its own workspace, so the two options cannot be combined.
-The host reserves the agent slot before Git starts. It rechecks the starter before dispatch and uses the source project for folder trust.
-The thread worktree code creates `worktrees/<run-id>/<step-id>` in the computer data folder.
-An interrupted checkout is reclaimed only when its location, Git registration and branch match that step. The orphan sweep skips reserved and active steps.
-After the worker exits, remove clean checkouts and their branches. Keep unmerged commits or changes in place.
-`workflowRun` lists the checkout path, branch and step in `run.worktrees`. The run view prefixes the step output with the kept branch and path without changing the script result. A result returning to chat waits for that decision.
-
-### Script token budgets
-
-Pass a positive integer `budget` (at most 10¹²) to `startWorkflowRun` or `run_workflow`.
-Only workflows with script execution accept a budget. A drawable script uses graph execution and the host rejects its budget before asking for approval. The host saves an accepted limit with the run. A retry keeps the previous charge in settlement order while its replacement waits. Copilot session totals contribute only the new tokens since the previous report. Without a limit, `budget.total` is null and `budget.remaining()` is Infinity.
-`budget.spent()` increases as agent steps settle in journal order, including all attempts at a schema correction.
-At or above the limit, the next `agent()` throws. Parallel calls already started can finish above it.
-A missing usage report counts as zero and sets `run.budget.incomplete`. Context occupancy never counts.
-The run detail returns the limit as `total` and reported tokens as `spent`.
+See [workflow execution](workflows/execution.md) for Claude Code native runs, nested workflows, project sources, agent restrictions, isolation and budgets.
 
 ## Where a definition lives
 
@@ -123,6 +111,4 @@ A workflow webhook is one more row in the hook list the computer already publish
 
 The signature is checked before the workflow gate, and before a paused workflow is distinguished from an unknown one. An unknown hook and a bad signature are both unauthorized. A GitHub `ping` does not start a run. The run stores the parsed event, and the agent sees it as untrusted trigger data. A delivery id is remembered. A body with no delivery id is not stored as a permanent receipt, so the same body can run again.
 
-## Next
-
-Still to walk on the real apps: desktop create, connect, run and history; on the iPhone simulator and, where the SDK is installed, the Android emulator, the list, a workflow, a run and an approval. Still out of this version: a phone canvas, a model node, image nodes, message triggers, output beyond a notification or a chat, a condition that asks a bot, and a script that calls another workflow. Details are in the design.
+Walk the list, workflow detail, runs and approvals on the iPhone simulator and on [Android in the cloud](../guides/test-stack/in-the-cloud.md).

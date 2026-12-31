@@ -25,10 +25,19 @@ struct WorkflowRunView: View {
             VStack(alignment: .leading, spacing: Space.s16) {
                 if let run {
                     overview(run)
+                    if ["running", "approval"].contains(run.status) {
+                        Button(L10n.tr("Stop")) { Task { await control(run) } }
+                            .buttonStyle(.secondary)
+                            .disabled(busy || model.isOffline)
+                    }
                     if let error {
                         Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger).textSelection(.enabled)
                     }
-                    ForEach(orderedSteps(run)) { step in
+                    let steps = orderedSteps(run)
+                    ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
+                        if let phase = step.phase, !phase.isEmpty, index == 0 || steps[index - 1].phase != phase {
+                            Text(phase).font(.headline).foregroundStyle(Palette.text)
+                        }
                         stepCard(step)
                     }
                 } else if let soloStep {
@@ -64,6 +73,7 @@ struct WorkflowRunView: View {
     }
 
     private func orderedSteps(_ run: WorkflowRunDetail) -> [WorkflowStep] {
+        if run.graph.nodes.isEmpty || run.steps.contains(where: { $0.phase?.isEmpty == false }) { return run.steps }
         let order = WorkflowLayout.readingOrder(of: run.graph)
         let ranked = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($0.element, $0.offset) })
         return run.steps.sorted {
@@ -112,6 +122,9 @@ struct WorkflowRunView: View {
                     RunStatusPill(status: step.status)
                 }
             }
+            if let agents = step.agents, !agents.isEmpty {
+                Text(agents.joined(separator: " → ")).font(.caption).foregroundStyle(Palette.secondary)
+            }
             if step.status == "approval" {
                 WrapLayout(spacing: Space.s10, lineSpacing: Space.s8, fill: .greedy) {
                     Button(L10n.tr("Approve")) { Task { await decide(step, approved: true) } }
@@ -120,6 +133,13 @@ struct WorkflowRunView: View {
                         .buttonStyle(.secondary)
                 }
                 .disabled(busy || model.isOffline)
+            }
+            if let run, ["failed", "stopped"].contains(run.status),
+               step.status == "failed", !step.nodeId.contains("#"),
+               run.steps.last(where: { $0.nodeId == step.nodeId })?.id == step.id {
+                Button(L10n.tr("Retry")) { Task { await control(run, retry: step.id) } }
+                    .buttonStyle(.primary)
+                    .disabled(busy || model.isOffline)
             }
             if step.status == "failed", let message = step.error, !message.isEmpty {
                 Text(L10n.tr(message)).font(.caption).foregroundStyle(Palette.danger)
@@ -239,6 +259,19 @@ struct WorkflowRunView: View {
             error = nil
         } catch {
             if run == nil { self.error = error.localizedDescription }
+        }
+    }
+
+    private func control(_ run: WorkflowRunDetail, retry: String? = nil) async {
+        guard !busy, let client = model.client else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            if let retry { try await client.retryWorkflowStep(retry) }
+            else { try await client.stopWorkflowRun(run.id) }
+            await reload()
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 

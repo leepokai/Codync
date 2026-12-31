@@ -108,7 +108,7 @@ export function computer({ ios = [], android = [], xcrun = true } = {}) {
   setDevices('ios', ios)
   setDevices('android', android)
   // Nothing but the stand-ins and /bin: the computer's own xcrun and adb are never asked.
-  // Allowed the emulator, also on a Mac: what refuses it there has a test of its own.
+  // Allowed the emulator: what refuses it has a test of its own.
   const env = { CODYNC_ANDROID_HERE: 'its stand-in', HOME: home, PATH: `${home}/bin:/bin`, ANDROID_HOME: home, ANDROID_AVD_HOME: join(home, 'avd') }
   const node = (args, extra) => {
     const { status, stdout, stderr } = spawnSync(process.execPath, args, { env: { ...env, ...extra }, encoding: 'utf8', timeout: 60_000 })

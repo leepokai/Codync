@@ -487,6 +487,14 @@ impl Hub {
         Ok(h.tx.send(cmd).map_err(|_| ActorGone::Stopped)?)
     }
 
+    /// [`Self::send_cmd`] to every actor that runs: the bots', their threads' and group chats'.
+    pub fn send_each(&self, cmd: impl Fn() -> Cmd) {
+        for actor in self.bots.locked().values() {
+            // One that ended has no agent.
+            let _ = actor.tx.send(cmd());
+        }
+    }
+
     /// Stops `bot_id`: its turn, what it has queued, and the messages its chat already shows that haven't reached its
     /// actor yet.
     pub fn stop_bot(&self, bot_id: &str) -> Result<()> {
@@ -949,6 +957,14 @@ mod tests {
             .map(|e| e["bot"]["waiting"].clone())
             .collect();
         assert_eq!(badges, [json!(1)]);
+    }
+
+    #[tokio::test]
+    async fn what_is_sent_to_each_reaches_the_threads_at_work_too() {
+        let hub = hub();
+        let mut heard = ["b1", "thread-1"].map(|id| hub.attach_bot_for_test(id));
+        hub.send_each(|| Cmd::KeeperRestarted);
+        assert!(heard.iter_mut().all(|actor| matches!(actor.try_recv(), Ok(Cmd::KeeperRestarted))));
     }
 
     #[tokio::test]

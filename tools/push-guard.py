@@ -4,9 +4,10 @@ reviewer or a check on the head GitHub has (tools/pr-gate.py's busy()), so the f
 
 python3 tools/push-guard.py <remote> <url> < <git's pre-push lines>
 
-It also refuses a commit that changes host/ whose host tests haven't passed here (tools/host-tests.py, which records a
-pass): the full host suite runs in CI only on the final run (docs/guides/pr-loops.md#host-tests-before-each-push).
-CODYNC_PUSH_UNTESTED=<why> pushes anyway, printing the reason.
+On a Mac it also refuses a commit whose branch changes Rust only macOS runs, when the tests of that code haven't passed
+here (tools/host-tests.py, which records a pass): no pull request into dev meets macOS in CI, which tests all the rest
+(docs/guides/pr-loops.md#macos-own-rust-tests-before-a-push). CODYNC_PUSH_UNTESTED=<why> pushes anyway, printing the
+reason.
 
 Each push to a pull request's branch cancels its CI runs in progress (their `concurrency`) and starts every reviewer
 again, so a fix pushed before the other checks are in throws their runs away (#1352: a fix pushed 21 minutes into
@@ -66,23 +67,24 @@ def open_pr(branch):
     return found[0]["number"] if found else None
 
 
-def check(url, lines, env, find=open_pr, read=lambda pr: gate.state(pr, None), tested=lambda sha: host_tests.check(sha, "origin/dev") == 0):
+def check(url, lines, env, find=open_pr, read=lambda pr: gate.state(pr, None), untested=lambda sha: host_tests.untested(sha, "origin/dev")):
     """(exit code, message): 1 refuses the push, 0 lets it through (with a note, or none)."""
     if not ours(url):
         return 0, ""
     notes = []
     for branch, sha in branches(lines):
         try:
-            ok = tested(sha)
+            paths = untested(sha)
         except (subprocess.CalledProcessError, OSError) as e:
-            notes.append(f"push-guard: could not tell whether {sha[:7]}'s host tests ran ({e}); pushing without it.")
-            ok = True
-        if not ok and env.get(UNTESTED):
-            notes.append(f"push-guard: pushing {sha[:7]} without its host tests: {env[UNTESTED]}")
-        elif not ok:
-            return 1, (f"push-guard: {sha[:7]} changes host/, and the tests of what it changed haven't passed here. Run "
-                       "`python3 tools/host-tests.py` (the crates and modules the branch changed; it records a pass), "
-                       "commit, then push (docs/guides/pr-loops.md#host-tests-before-each-push).")
+            notes.append(f"push-guard: could not tell whether {sha[:7]}'s tests for macOS ran ({e}); pushing without it.")
+            paths = []
+        if paths and env.get(UNTESTED):
+            notes.append(f"push-guard: pushing {sha[:7]} without its tests for macOS: {env[UNTESTED]}")
+        elif paths:
+            return 1, (f"push-guard: {sha[:7]} changes code only macOS runs ({host_tests.shown(paths)}), and its tests haven't "
+                       "passed on this Mac; no pull request into dev runs them in CI. With everything committed, "
+                       f"`{host_tests.ON_A_MAC}` until it passes (it records that), then push "
+                       "(docs/guides/pr-loops.md#macos-own-rust-tests-before-a-push).")
         try:
             pr = find(branch)
             s = read(pr) if pr else None

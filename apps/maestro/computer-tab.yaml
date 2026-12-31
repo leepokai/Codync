@@ -13,23 +13,7 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: computer-tab.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-- extendedWaitUntil:
-    visible: ${output.bot.name}
-    timeout: 30000
+- runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
 # The chat header (the empty chat's big title has the same text but opens nothing).
 - tapOn: "${output.bot.name}, view details"

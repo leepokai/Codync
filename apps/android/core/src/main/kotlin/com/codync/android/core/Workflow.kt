@@ -95,7 +95,10 @@ data class WorkflowSummary(
     val running: String? = null,
     val lastRun: WorkflowLastRun? = null,
     val location: WorkflowLocation? = null,
-)
+) {
+    /** Its run waits for an approval. */
+    val needsYou: Boolean get() = running == "approval"
+}
 
 @Serializable
 data class WorkflowDetail(
@@ -108,7 +111,10 @@ data class WorkflowDetail(
     val lastRun: WorkflowLastRun? = null,
     val location: WorkflowLocation? = null,
     val graph: Graph = Graph(),
-)
+    val preview: Graph? = null,
+) {
+    val displayGraph: Graph get() = preview ?: graph
+}
 
 /** What the Workflows list's search finds: the [workflows] whose title holds [query] or whose id starts with it; all of them for a blank one. */
 fun workflowMatches(workflows: List<WorkflowSummary>, query: String): List<WorkflowSummary> {
@@ -134,6 +140,8 @@ data class WorkflowRunSummary(
 @Serializable
 data class WorkflowStep(
     val id: String,
+    val phase: String? = null,
+    val agents: List<String> = emptyList(),
     val nodeId: String = "",
     val attempt: Int = 1,
     val requestId: String = "",
@@ -242,7 +250,18 @@ fun WorkflowNode.stepWho(botName: (String) -> String?): String? = when (kind) {
 
 /** One line under the kind, already translated: the task, the prompt, Manual, the next run, or Notification. The step's own
  *  task, prompt or question stays as written. */
-fun WorkflowNode.stepSummary(botName: (String) -> String?, schedule: String?, tr: (String) -> String): String = when (kind) {
+private fun WorkflowNode.previewSummary(tr: (String) -> String): String? {
+    val kind = fields.field("previewKind") ?: return null
+    return fields.field("label")?.takeIf { it.isNotBlank() } ?: tr(when (kind) {
+        "runtime" -> "Determined at runtime"
+        "stop" -> "Stop"
+        "return" -> "Return"
+        "catch" -> "On error"
+        else -> stepTitle()
+    })
+}
+
+fun WorkflowNode.stepSummary(botName: (String) -> String?, schedule: String?, tr: (String) -> String): String = previewSummary(tr) ?: when (kind) {
     NodeKind.Trigger -> when (fields.field("trigger")) {
         "schedule" -> tr(schedule ?: "Schedule")
         "webhook" -> tr("Webhook")

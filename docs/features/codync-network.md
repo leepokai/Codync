@@ -57,9 +57,8 @@ paired devices over the encrypted channel): the computers with their roles, pres
 cloud assistants are on (`assistants`) and can reach the computer at all (`assistantsAvailable`: it's in a Codync
 account), its coding agents' sessions (`sessions`) and the account's cloud assistant apps (`cloudAssistants`, which
 phones may rename or forget through `renameAssistant` / `forgetAssistant`; none while the account's cloud can't be
-reached). Never an invite or the recovery code. The **Network** row on the computer's card in Manage computers (and its long-press menu) opens it; it's
-hidden when the host is older (no `network` in the hello) or the computer is in no network, has no cloud assistants
-on that can reach it, no coding agents' sessions and no cloud assistant apps on the account.
+reached). Never an invite or the recovery code. The **Network** card of their [Extensions tab](../design/ui-conventions/phone-navigation.md#extensions) opens it, for
+every computer: one in no network says so, over what the page has without one (sessions, assistants, access rules).
 
 **Live**: the node ticks a change hook (`Node::changes`, a `watch` channel) when members, roles, names, presence or
 offered agents change; the host sends a `network` event (`{"type":"network","network": <networkView>}`) to every
@@ -296,7 +295,7 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
   again until the hour's count frees up, or it reads them with `check_inbox` itself (`wake_limited` once per held letter). Never for a bot's agent (`CODYNC_BOT`). Its tier is `push` from its first wait; a tier only rises.
 - A Codync bot's agent runs with `CODYNC_BOT` set, so a user-scope `codync` server it loads refuses its calls
   (the bot has its team tools).
-- PostHog: `network_session` with `action` (`registered`, `renamed`, `posted`, `read`, `answered`, `asked`, `ask_failed`, `expired`, `dropped`, `hooked`, `told`, `pushes`, `pushed`, `wake_limited`, `push_failed`) and `kind`, with `named` on `registered` (whether the client named itself) ([catalog](../reference/analytics-events.md)).
+- PostHog: `network_session` with `action` (`registered`, `renamed`, `posted`, `read`, `answered`, `asked`, `ask_failed`, `expired`, `dropped`, `hooked`, `told`, `pushes`, `pushed`, `wake_limited`, `push_failed`, `acked`, `redelivered`, `reply_lost`) and `kind`, with `named` on `registered` (whether the client named itself) ([catalog](../reference/analytics-events.md)).
 - **In the apps** (`networkView`'s `sessions`, `Sessions::listed`): the sessions not temporary and seen in the last
   week or named by a rule, each with its address, title, kind and logo (`registry`), tier, last call (`seen`) and
   `state`: `working`/`idle` where its agent says (Claude Code's registry, unless the process it names is gone),
@@ -306,7 +305,7 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
   read again off the async workers when `networkView` is asked and every 10 s while the host runs
   (`api::follow_live`, so a page left open follows its sessions), and a change is a
   `network` event; so is a new session, a new title or a rename. Every client shows them on its Network page
-  (desktop `SessionsCard`, for its own computer only; iPhone and Android `NetworkSheet`, for the computer open;
+  (desktop `SessionsCard`, for its own computer only; iPhone and Android `NetworkPage`, for the computer open;
   TUI network sheet): the older ones fold under "Older sessions: N" (the TUI lists them dimmed after the others as
   far as room allows, then "More sessions: N"). A dot shows running; words only for working and idle. The rule
   pickers (desktop, TUI) offer this computer's sessions as targets, with the levels the host sends with each
@@ -439,8 +438,8 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
 - Clients: the cloud, session and app rows in one card, **Who may do what here**, each network's rows in its own
   card. Desktop Network page (`AccessRulesCard`, `AccessRuleSheet`: level, From, To bot); terminal UI MCP access sheet
   (cloud and session rows: ←/→ level, `a` adds one with the same three fields, `x` deletes one) and network sheet
-  (each network's rows, saved with `setNetworkRules`); both also list and change the defaults (the desktop's restore button, `d` in the terminal UI); iPhone and Android `NetworkSheet` (read-only, the defaults too), whose Network
-  page also shows when the table holds a rule of the user's (any row but one the host marks `default`), or this computer's own row was changed. An app has
+  (each network's rows, saved with `setNetworkRules`); both also list and change the defaults (the desktop's restore button, `d` in the terminal UI); iPhone and Android `NetworkPage` (read-only, the defaults too), a card of their
+  [Extensions tab](../design/ui-conventions/phone-navigation.md#extensions), there for every computer. An app has
   one level on the clients (its row to any bot); a row for an app on one bot comes only from the API, and the desktop
   card deletes it.
 - **The defaults on the clients** come after the user's rules, marked **Default**, or **Default: …** with the level they
@@ -546,8 +545,8 @@ Planned in order, with what each step touches: [what's left](../plans/codync-net
 - Clients: desktop `apps/desktop/src/renderer/views/settings/NetworkSection.tsx` (+ `NetworkCard.tsx`,
   `NetworkSheets.tsx`, `RuleSheet.tsx`, `store/network.ts`) and the bot editor's Activity section in `views/bots/BotEditorView.tsx`;
   terminal `host/src/tui/manage/network.rs` (+ `network_setup.rs`, `network_rules.rs`) and `view/network.rs`
-  (+ `view/network_rules.rs`); iPhone `apps/ios/Kit/Sources/CodyncUI/NetworkSheet.swift`; Android
-  `apps/android/app/.../NetworkSheet.kt`.
+  (+ `view/network_rules.rs`); iPhone `apps/ios/Kit/Sources/CodyncUI/NetworkPage.swift`; Android
+  `apps/android/app/.../NetworkPage.kt`.
 - `host/src/chat/team/remote.rs`, `directory.rs`: requests and replies across computers, `list_bots`;
   `assistant.rs`: the cloud assistant and agents that aren't bots (`codync-host mcp network`, `agentCall`).
 - `host/src/network_cli.rs`: `codync-host network`.

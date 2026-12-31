@@ -14,7 +14,7 @@ fork, on the page it asked from or, for a chat, on the question's own. No answer
 | --- | --- |
 | `answered` | Its recipient's turn is over and nothing started for it is left: what was said last is the answer. A `send_message` that names it in `replyTo` answers it at once |
 | `passed` | The same, with nothing said |
-| `failed` | With a reason: `stopped` (the user did, or deleted either side), `error`, `notStarted`, `restart` (cut off twice), `gone` (deleted by the time a host starts), `closed` (the user closed that way), `over` (the asked thread's task ended), `expired`, `refused`, `limited` (the user's limit on the group's replies was reached first), and `lost`, which no path should leave |
+| `failed` | With a reason: `stopped` (the user did, or deleted either side), `error`, `notStarted`, `restart` (cut off twice), `gone` (deleted by the time a host starts), `closed` (the user closed that way), `over` (the asked thread's task ended; whoever has it work, its bot or the outside party that started it, is answered all the same), `expired`, `refused`, `limited` (the user's limit on the group's replies was reached first), and `lost`, which no path should leave |
 
 **A question asked for a question.** When the turn that answers asks somebody else, that question is for the first one,
 and the first waits for it. The fork that asked gets one turn once nobody it asked has a turn left, however many that

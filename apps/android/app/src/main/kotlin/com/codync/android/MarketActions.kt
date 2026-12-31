@@ -13,7 +13,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
-// The Extensions calls a sheet waits on (iOS `BotStore+Plugins`): the host does the work, the
+// The Marketplace calls a sheet waits on (iOS `BotStore+Plugins`): the host does the work, the
 // installed list refreshes after, and failures stay on the sheet that asked.
 
 /** A connector you describe yourself: a command line with env, or an https URL with headers. */

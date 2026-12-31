@@ -10,9 +10,10 @@ anything that moves under it keeps the cost up: the app was slow and drained the
 
 A working bot's avatar and the thinking orb move at 30 steps a second at most, whatever the screen can do. On Android both
 take their steps from one clock (`rememberAnimationTick`), so the page is drawn once a step and not once for each of them.
-Off the screen, in the background and with animations removed they stand still. Something new that moves for as long as a
-bot works uses the same clock. One thing doesn't yet: Android's Computer button in the chat's header pulses at the
-screen's own rate while a bot operates the computer.
+Off the screen, in a closed [drawer](../ui-conventions/phone-navigation.md#the-drawer), in the background and with
+animations removed they stand still. Something new that moves for as long as a bot works uses the same clock (on iPhone,
+which has none, it rests when `ThinkingOrb` does). One thing doesn't yet: Android's Computer button in the chat's header
+pulses at the screen's own rate while a bot operates the computer.
 
 ## When glass turns light
 

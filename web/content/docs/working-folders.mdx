@@ -77,13 +77,14 @@ A thread you start without a bot, with no folder picked, works in a folder of it
 
 ## What happens to the copies
 
-When a thread ends, Codync looks at its copy:
+When a thread ends, Codync looks at its copy (if the thread is still answering a question, once that is answered):
 
 - **Nothing changed:** no changed or new files and no commits. The copy is removed, with its branch.
 - **Something changed:** the copy and its branch stay, and the bot tells you the branch and where the copy is.
 - **The thread merged it:** where your project's own instructions (its `CLAUDE.md` or `AGENTS.md`, say) or you ask for it, the thread merges its branch itself and its report says what it merged. It never merges in your own folder or moves the branch your folder has checked out: when that is the branch to merge into, the merge waits for you.
 - **The copy is gone:** the thread (as your project's instructions asked) or you removed it. The bot tells you its branch, which still holds its commits unless it was deleted. A task that goes on from that thread works in the project itself.
-- **You merged it since:** each time Codync starts on the computer (after an update, say), it looks at the copies it kept. One with no uncommitted changes whose commits are in your folder's branch is removed, with its branch.
+- **Another copy is inside it:** an agent sometimes makes a Git worktree of its own inside the thread's copy, usually in `.claude/worktrees`. While that one has changes that aren't committed, commits on no branch, or an agent at work, the thread's copy stays whole, and the bot tells you which one it is. Commit that work on a branch, or throw it away, and Codync removes the copy the next time it looks. On Windows, Codync doesn't see the agent at work: Windows keeps the folder while something works in it, and the bot can't tell you why it stayed.
+- **You merged it since:** about every hour, and each time Codync starts on the computer (after an update, say), it looks at the copies it kept. One with no uncommitted changes whose commits are in your folder's branch is removed, with its branch.
 
 Codync never merges, rebases or deletes a branch that has work on it. Bringing the work in is yours to do, or the bot's when you or your project's instructions ask it.
 

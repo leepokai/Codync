@@ -70,7 +70,7 @@ struct BotLimits: View {
     }
 }
 
-/// A group of limits inside the Limits card (as the group editor labels its Members).
+/// A group of limits inside the Limits card.
 struct LimitsHeading: View {
     let title: String
 

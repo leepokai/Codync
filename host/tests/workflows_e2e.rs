@@ -846,7 +846,7 @@ async fn a_one_off_hands_the_same_folder_and_unfinished_work_to_the_next_agent()
     std::fs::create_dir_all(host.workspace(starter)).unwrap();
     std::fs::write(host.workspace(starter).join("first.limit"), "").unwrap();
     let script = r#"export const meta = {name:"Relay"}
-return await agent("Finish the changes", {required:true})"#;
+phase("Verify"); return await agent("Finish the changes", {label:"Check changes", required:true})"#;
     let made = host.call("createWorkflow", json!({"title":"Relay","script":script})).await;
     let id = &made["workflow"]["id"];
     host.call("setWorkflowStarter", json!({"id":id,"starter":starter,"baseRevision":made["workflow"]["revision"]}))
@@ -854,6 +854,12 @@ return await agent("Finish the changes", {required:true})"#;
     let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"relay"})).await;
     let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
     assert_eq!(done["run"]["output"], "second answered", "{done}");
+    let step = &done["run"]["steps"][0];
+    assert_eq!(step["phase"], "Verify");
+    assert_eq!(step["title"], "Check changes");
+    let agents = step["agents"].as_array().unwrap();
+    assert_eq!(agents.len(), 2, "{step}");
+    assert_ne!(agents[0], agents[1]);
     let log = host.log(starter, "second.jsonl");
     let prompt = log.iter().find(|e| e["method"] == "session/prompt").expect("handoff").to_string();
     assert!(prompt.contains("Finish the changes") && prompt.contains("a.txt"), "{prompt}");
@@ -1227,4 +1233,146 @@ return budget.total === null && budget.remaining() === Infinity ? String(budget.
     let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
     assert_eq!(done["run"]["output"], "0", "{done}");
     assert_eq!(done["run"]["budget"], json!({"total":null,"spent":0,"incomplete":true}));
+}
+
+#[tokio::test]
+async fn previewing_script_branches_does_not_save_or_run_them() {
+    let host = common::host::Host::start().await;
+    let script = r#"export const meta = { name: "Review" }
+const step = async (label) => { await agent("Check", {label:label}) }
+await step("Plan")
+if (args.input) {
+    await approval("Ship " + args.input)
+    await step("Ship")
+} else {
+    await step("Keep")
+}
+return "done""#;
+    let created = host.call("createWorkflow", json!({"title":"Review","script":script})).await;
+    let id = &created["workflow"]["id"];
+    let detail = host.call("workflow", json!({"id":id})).await;
+    let workflow = &detail["workflow"];
+    assert_eq!(workflow["script"], script);
+    assert_eq!(workflow["revision"], 1);
+    assert_eq!(workflow["graph"]["nodes"].as_array().unwrap().len(), 1);
+    let preview = &workflow["preview"];
+    let nodes = preview["nodes"].as_array().expect("preview nodes");
+    assert_eq!(nodes.len(), 7);
+    assert_eq!(nodes[1]["fields"]["label"], "Plan");
+    assert_eq!(nodes[3]["fields"]["sourceLine"], 5);
+    assert_eq!(nodes[3]["fields"]["label"], "Ship …");
+    let edges = preview["edges"].as_array().unwrap();
+    for (side, index) in [("yes", 3), ("no", 5)] {
+        assert!(
+            edges.iter().any(|e| e["from"] == nodes[2]["id"] && e["branch"] == side && e["to"] == nodes[index]["id"]),
+            "{edges:?}"
+        );
+    }
+    assert_eq!(edges.iter().filter(|e| e["to"] == nodes[6]["id"]).count(), 2);
+    assert_eq!(host.call("workflowRuns", json!({"id":id,"limit":1})).await["runs"], json!([]));
+}
+
+#[tokio::test]
+async fn a_changed_agent_definition_needs_fresh_approval_before_a_prompt() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let bot=host.call("createBot",json!({"name":"Starter","backend":"custom","command":common::fixture_command("relay_agent.py","profile"),"connectors":[],"notify":false})).await;
+    let starter = bot["bot"]["id"].as_str().unwrap();
+    let repo = host.home.join("profile-project");
+    let dir = repo.join(".claude/agents");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("checker.md");
+    let definition = "---\nname: checker\ndescription: Check changes\n---\nCheck for broken links.";
+    std::fs::write(&path, definition).unwrap();
+    host.call("updateBot", json!({"id":starter,"projects":[repo]})).await;
+    let script =
+        "export const meta = {name:'Profile'}\nreturn await agent('Read the docs',{agentType:'checker',required:true})";
+    let made = host.call("createWorkflow", json!({"title":"Profile","script":script})).await;
+    let id = &made["workflow"]["id"];
+    let binding = json!({"id":id,"starter":starter,"baseRevision":made["workflow"]["revision"]});
+    host.call("setWorkflowStarter", binding.clone()).await;
+    std::fs::write(&path, definition.replace("broken links", "missing chapters")).unwrap();
+    let failure = host.refused("startWorkflowRun", json!({"id":id,"requestId":"before"})).await;
+    assert!(failure.contains("review changed"), "{failure}");
+    host.call("setWorkflowStarter", binding).await;
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"after"})).await;
+    let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["output"], "profile answered", "{done}");
+    let log = host.log(starter, "profile.jsonl");
+    let prompt = log.iter().find(|e| e["method"] == "session/prompt").unwrap().to_string();
+    assert!(prompt.contains("Check for missing chapters.") && prompt.contains("Read the docs"), "{prompt}");
+}
+
+#[tokio::test]
+async fn approving_a_project_file_runs_in_place_and_removing_it_leaves_the_checkout_alone() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = common::host::Host::start().await;
+    let starter = host.fixture_bot("Project", "instructions_agent.py", "standard").await;
+    let repo = std::env::temp_dir().join(format!("codync-source-{}", uuid::Uuid::new_v4()));
+    let dir = repo.join(".claude/workflows");
+    std::fs::create_dir_all(&dir).unwrap();
+    let root = dunce::canonicalize(&repo).unwrap();
+    let path = dir.join("sample.js");
+    let original = "export const meta = {name:'Sample'}\nreturn args.value";
+    std::fs::write(&path, original).unwrap();
+    host.call("updateBot", json!({"id":starter,"projects":[root]})).await;
+    let list = host.call("workflowProjectFiles", json!({})).await;
+    assert_eq!(list["files"][0]["file"], "sample.js", "{list}");
+    let mut file = json!({"root":root,"file":"sample.js"});
+    let preview = host.call("previewProjectWorkflow", file.clone()).await;
+    file["digest"] = preview["digest"].clone();
+    let made = host.call("approveProjectWorkflow", file).await;
+    let id = &made["id"];
+    host.restart(|_| {}).await;
+    let info = host.call("workflow", json!({"id":id})).await;
+    assert_eq!(info["workflow"]["location"]["readOnly"], true, "{info}");
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"first","args":{"value":"expected"}})).await;
+    let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["output"], "expected", "{done}");
+    let changed = original.replace("args.value", "'updated'");
+    std::fs::write(&path, &changed).unwrap();
+    host.refused("startWorkflowRun", json!({"id":id,"requestId":"second"})).await;
+    host.call("deleteWorkflow", json!({"id":id})).await;
+    assert_eq!(std::fs::read_to_string(path).unwrap(), changed);
+    std::fs::remove_dir_all(repo).unwrap();
+}
+
+#[tokio::test]
+async fn a_nested_call_uses_approved_bytes_and_a_private_argument_scope() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let starter = host.fixture_bot("Nested", "instructions_agent.py", "standard").await;
+    let child = "export const meta = {name:'Child'}\nreturn args.value + 1";
+    let made = host.call("createWorkflow", json!({"title":"Child","script":child})).await;
+    let child_id = &made["workflow"]["id"];
+    let parent = "export const meta = {name:'Parent'}\nconst value=await workflow('Child',{value:args.start});return value+args.start";
+    let outer = host.call("createWorkflow", json!({"title":"Parent","script":parent})).await;
+    let id = &outer["workflow"]["id"];
+    let binding = json!({"id":id,"starter":starter,"baseRevision":outer["workflow"]["revision"]});
+    host.call("setWorkflowStarter", binding.clone()).await;
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"one","args":{"start":4}})).await;
+    let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["output"], "9", "{done}");
+    let file = host.home.join("workflows").join(format!("{}.js", child_id.as_str().unwrap()));
+    let old = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, old.replace("value + 1", "value + 2")).unwrap();
+    host.refused("startWorkflowRun", json!({"id":id,"requestId":"two"})).await;
+    let preview = host.call("previewWorkflowFile", json!({"id":child_id})).await;
+    host.call(
+        "approveWorkflowFile",
+        json!({"id":child_id,"baseRevision":preview["revision"],"digest":preview["digest"]}),
+    )
+    .await;
+    let reason = host.refused("startWorkflowRun", json!({"id":id,"requestId":"three"})).await;
+    assert!(reason.contains("nested"), "{reason}");
+    host.call("setWorkflowStarter", binding).await;
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"four","args":{"start":4}})).await;
+    let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["output"], "10", "{done}");
 }

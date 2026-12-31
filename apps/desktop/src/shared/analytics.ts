@@ -69,7 +69,7 @@ export type TerminalPasteOutcome = 'done' | 'empty' | 'failed' | 'ignored'
 export type SSHProblem = 'unreachable' | 'tunnel_silent' | 'host_missing' | 'not_installed'
 /** Why a sign-in names no post-quantum key exchange: this computer's ssh has none, or didn't say which it has. */
 export type SSHKexGap = 'unsupported' | 'unanswered'
-/** Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request. */
+/** Where a connector's detail sheet opened: Marketplace's catalog, or a chat's connection request. */
 export type ConnectorFrom = 'extensions' | 'chat'
 /** What a Connect tap did: showed where it runs and its keys, installed it, or started its sign-in. */
 export type ConnectStep = 'setup' | 'install' | 'sign_in'
@@ -80,7 +80,10 @@ export type SignInProvider = 'apple' | 'google' | 'github'
 /** A secret the desktop app keeps at rest (`sealed-file`): the account session, or the cloud device key. */
 export type SecretKind = 'session' | 'device_key'
 /** Why a secret wasn't kept: the OS has no encryption for it here or held its key back in this run, or its saved copy couldn't be unsealed (deleted). */
-export type SecretNotKept = 'no_encryption' | 'unreadable'
+export type SecretNotKept = 'no_encryption' | 'unreadable' | 'read_failed'
+
+/** Only fixed categories, never a session, URL, error message or handler name. */
+export type DesktopAuthIssue = 'callback_not_default' | 'restore_rejected' | 'restore_inactive' | 'restore_network' | 'restore_service' | 'restore_other'
 
 /** Why a sign-in ended without an account. */
 export type SignInFailure = 'cancelled' | 'timeout' | 'verification' | 'error'
@@ -150,6 +153,7 @@ export type AnalyticsEvent =
   | { event: 'sign_in_failed'; provider: SignInProvider; reason: SignInFailure; cause?: SignInCause }
   | { event: 'signed_in'; provider?: SignInProvider }
   | { event: 'signed_out' }
+  | { event: 'desktop_auth_issue'; reason: DesktopAuthIssue }
   /** A secret wasn't kept at rest, once per run, kind and reason: the app signs in again after a restart. */
   | { event: 'secret_not_kept'; kind: SecretKind; reason: SecretNotKept }
   | { event: 'star_prompt_answered'; ask: 'first' | 'second'; starred: boolean }

@@ -74,7 +74,7 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
  * on Node and the computer has none, then sign in. `recheck` (a chat's sign-in request) asks the
  * agent again however signed in it looked. `openLoginProfile`: the request is for that login profile, so its
  * sign-in opens (a terminal, or the agent's own browser sign-in) or, for an API key one, its key form, not a check of the
- * computer's own login. `opensInstall`: it opens on its install's progress (a notice in Extensions).
+ * computer's own login. `opensInstall`: it opens on its install's progress (a notice in Marketplace).
  */
 @Composable internal fun AgentSheet(initial: AgentBackend, state: AppState, store: AppStore, recheck: Boolean = false, openLoginProfile: String? = null,
     opensLogins: Boolean = false, opensInstall: Boolean = false, startLogin: String = "") {

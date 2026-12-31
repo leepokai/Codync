@@ -22,8 +22,8 @@ move on (no `Reason`): only an overload, a sign-in or a start failure may be the
   A thread's task waits with it, reading working, not needs you (`Held::Network`, activity "Waiting for the network to come back", no push); stopping the task
   lets the wait go. *Resend when the limit resets* doesn't govern it: a turn that failed offline waits if
   it has something to send again.
-- Every 5 s it looks again; once online, the rests the outage caused end (`rest::end_outage`: an overload or a start
-  failure from 30 min before it was found on), and the messages go out again from the top of the chain, so the
+- Every 5 s it looks again; once online, the rests the outage caused end, a login's or one of its models'
+  (`rest::end_outage`: an overload or a start failure from 30 min before it was found on), and the messages go out again from the top of the chain, so the
   conversation is back on its head. `network_wait {outcome: waiting | resent | cancelled}`.
 
 ## Limits

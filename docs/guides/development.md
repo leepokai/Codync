@@ -142,14 +142,14 @@ Unlock the phone when required; when it is locked or away, report it and move on
 | Component | Commands | Requirements |
 | --- | --- | --- |
 | Host | `cd host && cargo build` | rustup; `host/rust-toolchain.toml` pins the version CI uses (a Homebrew `rust` ahead of rustup on PATH ignores it) |
-| Host checks | `cd host && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` | Local agent credentials are unnecessary for unit tests |
+| Host checks | `cd host && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`. Our tests run [in the cloud](test-stack/in-the-cloud.md): `node tools/cloud-tests.mjs --rust` | Local agent credentials are unnecessary for unit tests |
 | iOS Kit | `cd apps/ios/Kit && ../../../tools/xcodebuild.sh test -scheme CodyncKit-Package -destination 'platform=iOS Simulator,id=<sim-id>'` | Swift 6 / Xcode; iOS-only package |
 | Desktop | `cd apps/desktop && npm ci && npm run typecheck && npm run lint && npm test` | Node and npm; CI uses Node 24 |
 | Apple speech | `swift test --package-path apps/speech-apple` ([and the rest](../features/on-device-speech/checking.md)) | macOS |
 | iOS app | `xcodegen generate --spec apps/project.yml`, then the build in [iOS app](#ios-app) | Xcode; `brew install xcodegen` |
 | iOS lint | `cd apps/ios && swiftlint lint --strict` | `brew install swiftlint`; rules in [lint rules](clean-code/lint-rules.md) |
-| Android | `cd apps/android && ./gradlew :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:detekt` (CI: `.github/workflows/android.yml`); `adb install -r -d app/build/outputs/apk/debug/app-debug.apk` installs Codync Dev. On a Mac: `node tools/android-cloud.mjs --gradle all` ([in the cloud](test-stack/android-in-the-cloud.md)) | JDK 21, Android SDK 37.2 (`platforms;android-37.2`) |
-| Android lint | `cd apps/android && ./gradlew :app:detekt`; on a Mac `node tools/android-cloud.mjs --gradle :app:detekt` | JDK 21 |
+| Android | `cd apps/android && ./gradlew :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:detekt` (CI: `.github/workflows/android.yml`); `adb install -r -d app/build/outputs/apk/debug/app-debug.apk` installs Codync Dev. Ours run [in the cloud](test-stack/in-the-cloud.md): `node tools/cloud-tests.mjs --gradle all` | JDK 21, Android SDK 37.2 (`platforms;android-37.2`) |
+| Android lint | `node tools/cloud-tests.mjs --gradle :app:detekt` (`cd apps/android && ./gradlew :app:detekt`) | JDK 21 |
 | Repository lint | `node tools/repo-lint.mjs` | Node; rules no language linter reaches: [lint rules](clean-code/lint-rules.md) |
 | Package and tool pins | `GH_TOKEN=$(gh auth token) python3 tools/check-pins.py` (`--offline` for the agreement check alone) | Python 3; pins Dependabot can't read: [Swift packages](dependency-updates.md#swift-packages-in-appsprojectyml), [command-line tools](dependency-updates/tools.md#command-line-tools-we-download) |
 | Desktop e2e | `cd apps/desktop && npm run dev -- --cdp`, then `npm run e2e` in a second shell | macOS; CI runs it on a headless sandbox ([in CI](test-stack/desktop.md#desktop-e2e-in-ci)) |
@@ -178,7 +178,7 @@ Develop on that same pinned toolchain (now 1.99.0), so local clippy, tests and b
 
 ### Pre-commit checks
 
-Turn the hooks on once per checkout with `git config core.hooksPath .githooks`, and never skip one. A commit takes seconds; clippy, the whole test suites and builds run in CI, so run only the tests of what you change (a push that changes `host/` needs `python3 tools/host-tests.py` to pass first). [What each hook and CI job checks](development/pre-commit-checks.md#pre-commit-checks).
+Turn the hooks on once per checkout with `git config core.hooksPath .githooks`, and never skip one. A commit takes seconds; clippy, the whole test suites and builds run in CI, so run only the tests of what you change (on a Mac, a push that changes Rust only macOS runs needs `python3 tools/host-tests.py` to pass first). [What each hook and CI job checks](development/pre-commit-checks.md#pre-commit-checks).
 
 ## Visual checks
 

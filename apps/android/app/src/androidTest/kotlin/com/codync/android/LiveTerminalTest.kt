@@ -80,7 +80,7 @@ class LiveTerminalTest {
             compose.waitUntil(30_000) { !store.state.value.loading && store.state.value.actualConnection is LinkState.Ready }
             compose.runOnUiThread { store.openBot(null); store.refreshBackends() }
             compose.waitUntil(15_000) { store.state.value.hello?.get("backends")?.jsonArray?.any { it.jsonObject["id"]?.jsonPrimitive?.content == "android-setup-fixture" } == true }
-            compose.openExtensions()
+            compose.openMarketplace()
             compose.onNode(hasSetTextAction() and hasText("Search agents, connectors and skills")).performTextInput("Android setup fixture")
             compose.onNode(hasSetTextAction() and hasText("Android setup fixture")).performImeAction()
             compose.onNode(hasText("Android setup fixture") and hasClickAction() and !hasSetTextAction()).performScrollTo().performClick()
@@ -89,7 +89,8 @@ class LiveTerminalTest {
             compose.waitUntil(20_000) { terminalText().contains("Fixture setup ready: café 🐈") }
             val first = runBlocking { channel.call("agentSetup", setup) }
             term = first.jsonObject.getValue("term").jsonPrimitive.content
-            compose.onNodeWithContentDescription("Back").assertIsDisplayed().performClick()
+            // The terminal's, over Marketplace's own.
+            compose.onAllNodesWithContentDescription("Back").onLast().assertIsDisplayed().performClick()
             compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Check again").fetchSemanticsNodes().size == 1 }
             runBlocking { withTimeout(10_000) {
                 while (true) {

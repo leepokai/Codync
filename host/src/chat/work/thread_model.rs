@@ -3,21 +3,21 @@
 //! behind it (`fallback::chain`): a pick that hits a limit falls back along the bot's chain and comes back to the pick
 //! once it recovers. The task's setup keeps it (across a host restart too), so a thread still waiting starts on it, and
 //! a thread already there is reconfigured, which starts its agent again on it (after a turn that runs). A thread on a
-//! fallback takes the pick too: a model alone is a pick of the login it runs on. A pick of a login that rests ends the
-//! rest, as Switch back does: the user asked for it. **Follow the bot** (`follow`) drops the pick, so the bot's own agent
-//! heads the chain again. The conversation goes on: another login of the same agent reopens the session it was in where
-//! its logins share their sessions, anything else starts a new session that hears a recap of the thread so far
-//! (`agent::bot`'s handoff). Only that thread changes: its bot's setup stays as it is. An agent that isn't installed or a
-//! login known to be signed out is refused, and nothing changes.
+//! fallback takes the pick too: a model alone is a pick of the login it runs on. A pick of a login or a model that
+//! rests ends the rest, as Switch back does: the user asked for it. **Follow the bot** (`follow`) drops the pick, so
+//! the bot's own agent heads the chain again. The conversation goes on: another login of the same agent reopens the
+//! session it was in where its logins share their sessions, anything else starts a new session that hears a recap of
+//! the thread so far (`agent::bot`'s handoff). Only that thread changes: its bot's setup stays as it is. An agent that
+//! isn't installed or a login known to be signed out is refused, and nothing changes.
 
 use super::archive;
 use super::tasks::{self, Model, Setup, Task};
 use super::thread::Refused;
 use crate::LockExt;
 use crate::agent::bot::Cmd;
-use crate::agent::fallback::login;
+use crate::agent::fallback::{end_rest, head_rest, login};
 use crate::hub::Hub;
-use crate::store::BotConfig;
+use crate::store::{BotConfig, now_ms};
 use anyhow::Result;
 use serde_json::Value;
 use std::sync::Arc;
@@ -183,7 +183,7 @@ fn switch(
         if hub.has_actor(&cfg.id) {
             hub.send_cmd(&cfg.id, Cmd::Reconfigure(Box::new(cfg.clone())))?;
             // The user picked it: its rest is over, and the thread goes to it now when idle (`switch_back`).
-            if step > 0 || resting(hub, &cfg) {
+            if step > 0 || head_rest(&hub.store, &cfg, now_ms()).is_some() {
                 hub.send_cmd(&cfg.id, Cmd::SwitchBack)?;
             }
             return Ok(switched);
@@ -207,7 +207,7 @@ fn leave_offline(
     step: usize,
     owe: bool,
 ) -> Result<()> {
-    crate::agent::fallback::end_rest(hub, &login(cfg, 0));
+    end_rest(hub, cfg);
     if step > 0 {
         crate::agent::bot::leave_fallback(hub, cfg)?;
     }
@@ -239,11 +239,6 @@ fn head(thread: &BotConfig, setup: &Setup, chain: &BotConfig) -> BotConfig {
     cfg
 }
 
-/// Whether the login heading `cfg`'s chain rests now.
-fn resting(hub: &Hub, cfg: &BotConfig) -> bool {
-    crate::agent::fallback::rest::get(&hub.store, &login(cfg, 0), crate::store::now_ms()).is_some()
-}
-
 /// Switch back for `bot`'s task `id`: its thread goes back to the agent heading its chain, whose rest ends, now when
 /// idle (else on its next turn); one no actor runs starts there next time.
 pub fn switch_back(hub: &Hub, bot: &str, id: &str) -> Result<()> {
@@ -254,7 +249,7 @@ pub fn switch_back(hub: &Hub, bot: &str, id: &str) -> Result<()> {
     let Some(row) = hub.store.bot(&thread)?.filter(|row| !row.deleted) else { return Ok(()) };
     let step = crate::agent::bot::kept_step(&hub.store, &row.config);
     if step == 0 {
-        crate::agent::fallback::end_rest(hub, &login(&row.config, 0));
+        end_rest(hub, &row.config);
         return Ok(());
     }
     let from = crate::agent::fallback::effective(&row.config, step);

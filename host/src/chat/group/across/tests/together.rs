@@ -270,6 +270,23 @@ async fn a_member_keeps_its_place_whatever_a_client_sends() {
 }
 
 #[tokio::test]
+async fn a_group_that_asks_from_two_places_at_once_is_told_once_who_takes_part() {
+    let mut two = Two::new().await;
+    two.presses("allow").await;
+    tokio::join!(
+        members::invited(&two.laptop, &two.group, REVIEWER),
+        members::invited(&two.laptop, &two.group, REVIEWER),
+        members::invited(&two.laptop, &two.group, REVIEWER),
+    );
+    two.shows("Reviewer on desk takes part now.").await;
+    two.settles().await;
+    let said = two.laptop.store.history(&two.group, i64::MAX, 100).unwrap();
+    let told = said.iter().filter(|entry| entry.data.to_string().contains("takes part now")).count();
+    assert_eq!(told, 1);
+    two.ends().await;
+}
+
+#[tokio::test]
 async fn one_whose_computer_left_the_account_leaves_the_group_and_is_told_nothing_more() {
     let two = Two::allowed().await;
     two.says("@Reviewer hi");

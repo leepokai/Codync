@@ -12,6 +12,9 @@ gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
 
 head, old = "a" * 40, "b" * 40
+# Every gate here runs as on a Mac, where a pull request no other computer asked about needs no walk; the checks of the
+# walk say otherwise themselves.
+gate.mac_walk.host_tests.MAC = True
 
 
 def summary(score, sha, before=""):
@@ -48,6 +51,17 @@ assert gate.ci([ok, skipped, pending_final, done_final]) == ("pass", [])
 assert gate.deferred([ok, skipped, pending_final, done_final, vercel]) == ["Android e2e"]
 assert gate.deferred([ok, done_final]) == []
 assert gate.deferred([ok, {**vercel, "state": "PENDING"}]) == []
+# Nor is the Mac's walk (tools/mac-walk.py) CI's: `mac` holds it, by the state it has on each commit.
+walk = {"__typename": "StatusContext", "context": gate.mac_walk.CONTEXT, "state": "PENDING"}
+assert gate.ci([ok, walk]) == ("pass", []) == gate.ci([ok, {**walk, "state": "SUCCESS"}])
+
+
+def walked(sha, state=None, others=False):
+    """A commit as the gate reads it: with the walk's status, only `others`, or none at all."""
+    return {"commit": {"oid": sha, "status": {"context": {"state": state} if state else None} if state or others else None}}
+
+
+assert gate.walks([walked(old, "SUCCESS"), walked(head, others=True), walked("c" * 40)]) == {old: "SUCCESS"}
 assert gate.ci([ok, running]) == ("pending", [])
 assert gate.ci([running, failed]) == ("pending", ["test"])
 assert gate.ci([ok, failed]) == ("fail", ["test"])
@@ -271,7 +285,7 @@ for path in (".github/workflows/host.yml", "host/crates/agent/.github/workflows/
              "relay/src/fcm.ts", "host/src/remote/crypto.rs", "apps/desktop/src/main/channel/crypto.ts",
              "apps/ios/Kit/Sources/CodyncKit/Client/RelayCrypto.swift", "host/src/agent/auth/proxied.rs",
              "host/crates/agent/src/acp/auth.rs", "host/src/market/oauth/device.rs", "host/src/market/vault.rs",
-             "tools/pr-gate.py", "tools/untrusted-vm.py", "tools/pr-security-scan.py", "docs/guides/security-check.md", "docs/guides/security-check/outside-code.md",
+             "tools/pr-gate.py", "tools/mac-walk.py", "tools/host-tests.py", "tools/untrusted-vm.py", "tools/pr-security-scan.py", "docs/guides/security-check.md", "docs/guides/security-check/outside-code.md",
              "tools/security-scan.py", "tools/swift-plugins.json", "tools/trust-swift-plugins.py", "tools/semgrep/capabilities.yml", ".semgrepignore", ".gitleaks.toml",
              ".env.production.example", "apps/ios/NotificationService/NotificationService.swift", ".greptile/config.json", "REVIEW.md",
              "apps/android/core/src/main/kotlin/com/codync/android/core/EncryptedChannel.kt"):
@@ -284,7 +298,7 @@ assert gate.min_score("main", ["cloud/x"]) == 4
 
 base = {"head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "awaiting_approval": [], "missing": [],
         "approved": [], "proven": False, "require_proven": False, "require_score": False, "greptile": {"score": 4, "commit": head, "current": True, "out_of_credits": None}, "min_score": 4, "unhandled": [],
-        "codex_pending": False, "waited_out": False, "title_problems": [], "base_problem": None, "deferred": [], "labeled": False}
+        "codex_pending": False, "waited_out": False, "title_problems": [], "base_problem": None, "deferred": [], "labeled": False, "mac": [], "final": False}
 
 
 def decided(**change):
@@ -357,6 +371,14 @@ assert decided(deferred=["Android e2e"], labeled=True) == (False, False, 2)
 # Labeled, a later push runs the slow jobs at once: no status is left pending, and the gate reads them as any check.
 assert decided(labeled=True) == (True, True, 0)
 assert decided(labeled=True, ci="fail") == (False, True, 1)
+# Code only a Mac builds, not walked on one yet: the inner loop is done without that walk, and the final gate says it needs
+# it (7), whether the slow jobs have run or not. Whatever else is still out or red comes first.
+swift = ["apps/ios/App/CodyncApp.swift"]
+assert decided(mac=swift) == (False, True, 6) == decided(mac=swift, deferred=["Android e2e"])
+assert decided(mac=swift, final=True) == (False, True, 7) == decided(mac=swift, final=True, deferred=["Android e2e"])
+assert decided(mac=swift, final=True, labeled=True) == (False, True, 7)
+assert decided(mac=swift, final=True, ci="fail") == (False, True, 1)
+assert decided(mac=swift, final=True, deferred=["Android e2e"], labeled=True) == (False, False, 2)
 assert gate.exit_code({"pr": 1, "error": "HTTP 502"}) == 3
 
 
@@ -423,7 +445,7 @@ assert gate.earlier_failures([{"id": 5, "name": "Claude review", "run_attempt": 
 
 
 # --final labels a pull request that passes but for its deferred final run, once; without it the gate only says so.
-def final_gh(labels, posted, rollup=None):
+def final_gh(labels, posted, rollup=None, commits=()):
     def fake(*args):
         if args[:2] == ("pr", "view"):
             return {"headRefOid": head, "headRefName": "feat/x", "baseRefName": "dev", "title": "feat(host): keep x", "mergeable": "MERGEABLE",
@@ -438,7 +460,7 @@ def final_gh(labels, posted, rollup=None):
         if args[:2] == ("api", "--paginate") and "/comments" in args[3]:
             return [[summary(5, head), codex("completed")]]
         if args[:2] == ("api", "graphql"):
-            return [{"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": []}, "rebased": {"nodes": []},
+            return [{"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": []}, "rebased": {"nodes": []}, "commits": {"nodes": list(commits)},
                                                           "reviewThreads": {"nodes": []}}}}}]
         if args[:2] == ("api", "--paginate") and "/files" in args[3]:
             return [[{"filename": "host/src/x.rs"}]]
@@ -468,6 +490,36 @@ s = gate.state(1, None)
 assert s["ci"] == "fail" and s["failing"] == ["final run: Android e2e (no slow job ran)"] and not s["ready"], s
 gate.gh = final_gh(["ready-to-merge"], posted, [host_ok, ran, {**ok, **in_run, "workflowName": "Android e2e", "name": "flows"}])
 assert gate.exit_code(gate.state(1, None)) == 0
+
+# A change that waits for a Mac's walk starts its final run, once, and says so at once: both run side by side. Named the
+# head, the gate leaves the walk's status pending on it, once: a gate run on a Mac, which asks for nothing by itself,
+# reads it there.
+asked, statuses, before = [], [], "b" * 40
+real_waiting, gate.mac_walk.waiting = gate.mac_walk.waiting, lambda sha, walks: asked.append((sha, walks)) or swift
+gate.mac_walk.run = lambda *command: statuses.append(command) or ""
+gate.gh = final_gh([], posted, commits=[walked(before, "SUCCESS"), walked(head, others=True)])
+s = gate.state(1, None, final=True)
+assert gate.exit_code(s) == 7 and s["labeled"] and len(posted) == 1 and statuses == [] and asked == [(head, {before: "SUCCESS"})], (s, posted, statuses, asked)
+gate.gh = final_gh(["ready-to-merge"], posted)
+assert gate.exit_code(gate.state(1, None, final=True)) == 2 and len(posted) == 1, "labeled once, then waited for"
+gate.gh = final_gh(["ready-to-merge"], posted, [host_ok])
+assert gate.exit_code(gate.state(1, None, final=True)) == 7, "the slow jobs are in, the walk is not"
+gate.gh = final_gh([], posted, [host_ok])
+assert gate.exit_code(gate.state(1, None, final=True)) == 7 and len(posted) == 1, "no slow job to start"
+posted.clear()
+gate.gh = final_gh([], posted, commits=[walked(before, "SUCCESS"), walked(head, others=True)])
+assert gate.exit_code(gate.state(1, before, final=True)) == 4 and statuses == [], "a head nobody named gets no status"
+assert gate.exit_code(gate.state(1, head)) == 6 and posted == []
+assert len(statuses) == 1 and f"repos/leepokai/Codync/statuses/{head}" in statuses[0], statuses
+assert {"state=pending", "context=walk on a Mac", "description=Waits for a Mac: apps/ios/App/CodyncApp.swift"} < set(statuses[0]), statuses
+gate.gh = final_gh([], posted, commits=[walked(head, "PENDING")])
+assert gate.exit_code(gate.state(1, head, final=True)) == 7 and len(statuses) == 1, "said once"
+posted.clear()
+# Walked, it merges like any other change.
+gate.mac_walk.waiting = lambda sha, walks: []
+assert gate.exit_code(gate.state(1, head, final=True)) == 2 and len(posted) == 1 and len(statuses) == 1
+posted.clear()
+gate.mac_walk.waiting, gate.mac_walk.run = real_waiting, gate.bounded
 gate.gh = fake_gh
 
 # A final run that fails only in its slow jobs reruns each such run's failed jobs once, by itself: a pass is flaky and
@@ -644,7 +696,7 @@ def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notic
                 raise repository
             return list(repository)
         if path == "graphql":
-            return [{"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": []}, "rebased": {"nodes": [{"createdAt": at} for at in rebased]},
+            return [{"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": []}, "rebased": {"nodes": [{"createdAt": at} for at in rebased]}, "commits": {"nodes": []},
                                                           "reviewThreads": {"nodes": []}}}}}]
         if "/files?" in path:
             return [[{"filename": p} for p in paths]]
@@ -671,7 +723,7 @@ s = gated(rebased=["2026-12-20T23:00:00Z"])
 assert not s["ready"] and "merge origin/dev in and push" in s["base_problem"], s
 assert gated(rebased=["2026-12-20T01:00:00Z"])["ready"]
 # The wait for a silent reviewer starts with the pull request, not with a run dispatched on its commit before it opened
-# (tools/android-cloud.mjs beside the walk): Codex, still reading, is waited for.
+# (tools/cloud-tests.mjs beside the walk): Codex, still reading, is waited for.
 def minutes_ago(minutes, event="pull_request"):
     at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=minutes)
     return started(at.strftime("%Y-%m-%dT%H:%M:%SZ"), event, "feat/x")
@@ -816,6 +868,12 @@ s = {**base, "pr": 934, "head": head, "failing": [], "failing_jobs": [], "pictur
 gate.judge(s)
 code, out, *_ = watched([s])
 assert code == 0 and " pictures=unexplained:android,desktop details=" in out, out
+# What waits for a Mac's walk names the files and the command that says what to do.
+s = {**base, "pr": 934, "head": head, "failing": [], "failing_jobs": [], "mac": swift * 5, "final": True}
+gate.judge(s)
+code, out, *_ = watched([s])
+assert code == 7 and out == ('GATE needs_mac pr=934 head=aaaaaaa ci=pass score=4/4 unhandled=0 mac="' + ", ".join(swift * 3) + ' and 2 more" '
+                             'details=<dir>/gate-934.json walk="python3 tools/mac-walk.py 934"\n'), out
 # --hold: a settled verdict waits once for an event (a reviewer's answer), then is checked again; the hold also caps an
 # unsettled wait.
 clock = [0.0]

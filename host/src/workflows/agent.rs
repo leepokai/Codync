@@ -15,6 +15,24 @@ use std::time::Duration;
 /// How much of a reply that missed its schema its step is asked again with, in characters.
 const MAX_REPLY_AGAIN: usize = 20_000;
 
+/// Keep only display names from attempts that actually sent a prompt. A schema
+/// correction on the same executor is not a handoff.
+pub(crate) fn record_executor(hub: &Hub, step: &str, name: &str) {
+    let result = hub.store.with_immediate(|tx| {
+        tx.execute(
+            "INSERT INTO workflow_executions(step_id,agents)
+             SELECT id,json_array(?2) FROM workflow_steps WHERE id=?1 AND status='running'
+             ON CONFLICT(step_id) DO UPDATE SET agents=json_insert(agents,'$[#]',?2)
+             WHERE json_extract(agents,'$[#-1]')<>?2 AND json_array_length(agents)<64",
+            params![step, name],
+        )?;
+        Ok(())
+    });
+    if let Err(error) = result {
+        tracing::warn!(error = format!("{error:#}"), "could not record workflow executor");
+    }
+}
+
 pub struct Prepared {
     pub lane: Lane,
     pub prompt: String,

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -42,23 +41,24 @@ import com.codync.android.core.highestDot
 import com.codync.android.core.threadsDot
 import com.codync.android.design.*
 
-internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
+internal enum class AppTab { Bots, Threads, Extensions, Settings }
 
 /**
- * The system tab bar over Bots, Threads, Workflows and Settings, as iOS `RootView.tabs`: every tab stays alive, the bar
- * floats as glass over their content and hides while a conversation, a workflow step or a thread is open.
+ * The system tab bar over Bots, Threads, Extensions (at [extensions]) and Settings, as iOS `RootView.tabs`: every tab stays alive,
+ * the bar floats as glass over their content and hides while a conversation, a workflow or a thread is open.
  */
 @Composable internal fun MainTabs(app: AccountContext, states: List<AppState>, accounts: AccountStore, account: () -> Unit, manage: () -> Unit,
-    newBot: (String) -> Unit, newGroup: (String) -> Unit, edit: (String, Bot) -> Unit, extensions: (String) -> Unit,
-    tab: AppTab, onTab: (AppTab) -> Unit, covered: Boolean, status: () -> Unit, usage: () -> Unit, chat: @Composable (AppState) -> Unit) {
+    newBot: (String) -> Unit, newGroup: (String) -> Unit, edit: (String, Bot) -> Unit, extensions: ExtensionsPlace, onExtensions: (ExtensionsPlace) -> Unit,
+    tab: AppTab, onTab: (AppTab) -> Unit, status: () -> Unit, usage: () -> Unit, chat: @Composable (AppState) -> Unit) {
     // The open chat, on whichever computer it lives (one at a time).
     val open = states.firstOrNull { it.selectedBot != null }
     val context = LocalContext.current
     var hidden by remember { mutableStateOf(RosterComputers.hidden(context)) }
     val shownIds = ComputerSelection(states.map { it.computer.id }, hidden).shown
-    // What the lists and settings are drawn from: a bot's reply coming in changes nothing there.
-    val listed = rememberUnchanged(states.map(AppState::withoutRows).withEachGroupOnce(shownIds))
-    val workflowDetail = tab == AppTab.Workflows && states.any { it.workflow?.id != null }
+    // What the lists, the extensions and settings are drawn from: a bot's reply coming in changes nothing there.
+    val plain = rememberUnchanged(states.map(AppState::withoutRows))
+    val listed = rememberUnchanged(plain.withEachGroupOnce(shownIds))
+    val workflowDetail = tab == AppTab.Extensions && extensions.page == ExtensionsPage.Workflows && extensions.shown(plain, app)?.workflow?.id != null
     // A thread chat open over the Threads tab.
     var thread by remember { mutableStateOf<ThreadsRoute?>(null) }
     val covering = open != null || workflowDetail || (tab == AppTab.Threads && thread != null)
@@ -73,11 +73,6 @@ internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
     }
     // Opening a bot (notification, widget, link) always lands on the Bots tab.
     if (open != null && tab != AppTab.Bots) onTab(AppTab.Bots)
-    LaunchedEffect(tab) {
-        if (tab != AppTab.Workflows || states.any { it.workflow != null }) return@LaunchedEffect
-        val id = app.currentComputerId ?: states.firstOrNull()?.computer?.id ?: return@LaunchedEffect
-        accounts.store(id)?.openWorkflows()
-    }
     // The computers the Bots tab leaves out and each one's section order (the Bots tab loads it), which Threads follows too.
     val sectionOrders = remember(app.contextId) { mutableStateMapOf<String, List<String>>() }
     // The Bots tab's layout and, with Group by computer off, how its computers' bots interleave: Threads follows them too.
@@ -105,10 +100,14 @@ internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(when (tab) {
         AppTab.Bots -> AnalyticsScreen.Bots
         AppTab.Threads -> AnalyticsScreen.AllWork
-        AppTab.Workflows -> AnalyticsScreen.Workflows
-        AppTab.Browser -> AnalyticsScreen.BrowserSessions
+        AppTab.Extensions -> AnalyticsScreen.Extensions
         AppTab.Settings -> AnalyticsScreen.Settings
     }))
+    // The Extensions tab picked again, while it shows, goes back to its cards.
+    val pick = { picked: AppTab ->
+        if (picked == tab && picked == AppTab.Extensions) onExtensions(extensions.copy(page = ExtensionsPage.Cards))
+        onTab(picked)
+    }
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val barSpace = bottom + 62.dp + 24.dp
     GlassStage(Modifier.fillMaxSize(), chrome = {
@@ -133,9 +132,10 @@ internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
                 // A dot, no count: the highest of the shown bots' chats, and of the threads the user started.
                 val botsDot = listed.filter { it.computer.id in shownIds }.flatMap { roster(it.bots) }.highestDot { it.dot }
                 val threadDot = threadsDot(threads) { it.bot }
+                val extensionsDot = NotificationDot.NeedsYou.takeIf { plain.any(AppState::runWaits) }
                 GlassTabBar(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot", tabDot(botsDot)), TabItem(AppTab.Threads, "Threads", "checklist", tabDot(threadDot)),
-                    TabItem(AppTab.Workflows, "Workflows", "workflow"), TabItem(AppTab.Browser, "Browser", "globe"), TabItem(AppTab.Settings, "Settings", "gearshape")),
-                    onTab, Modifier.padding(bottom = maxOf(bottom - Space.s4, Space.s12)))
+                    TabItem(AppTab.Extensions, "Extensions", "square.grid.2x2", tabDot(extensionsDot)), TabItem(AppTab.Settings, "Settings", "gearshape")),
+                    pick, Modifier.padding(bottom = maxOf(bottom - Space.s4, Space.s12)))
             }
         }
     }) {
@@ -155,7 +155,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
                 else if (open != null || app.removedChat) accounts.openBot(null)
             }) { entry ->
                 when {
-                    entry == "roster" -> BotListView(app, listed, accounts, account, manage, newBot, newGroup, edit, extensions, barSpace,
+                    entry == "roster" -> BotListView(app, listed, accounts, account, manage, newBot, newGroup, edit, barSpace,
                         hidden, filter.setHidden, sectionOrders, byComputer, { byComputer = it; BotListLayout.setByComputer(context, it) },
                         mergedOrder) { mergedOrder = it; MergedBotOrder.save(context, app.contextId, it) }
                     entry == REMOVED_CHAT -> RemovedComputer { accounts.openBot(null) }
@@ -165,15 +165,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
             }
         }
         TabLayer(tab == AppTab.Threads) { ThreadsView(app, account, threads, filter, accounts, barSpace, thread) { thread = it } }
-        TabLayer(tab == AppTab.Workflows) {
-            val shown = listed.firstOrNull { it.workflow != null }
-                ?: listed.firstOrNull { it.computer.id == app.currentComputerId }
-                ?: listed.firstOrNull()
-            val store = shown?.let { accounts.store(it.computer.id) }
-            if (shown != null && store != null) WorkflowsView(app, account, shown, store, listed, barSpace) { accounts.focusWorkflows(it) }
-            else EmptyState("workflow", "No computer yet", Modifier.fillMaxSize().statusBarsPadding())
-        }
-        if (tab == AppTab.Browser) BrowserManager(app, account, states, accounts, barSpace)
+        TabLayer(tab == AppTab.Extensions) { ExtensionsTab(app, account, plain, accounts, extensions, onExtensions, barSpace) }
         TabLayer(tab == AppTab.Settings) { SettingsView(app, listed, accounts, barSpace, status, usage) }
     }
 }
@@ -187,9 +179,6 @@ private const val REMOVED_CHAT = "removed"
         EmptyState("desktopcomputer.trianglebadge.exclamationmark", "This computer was removed", Modifier.fillMaxSize())
     }
 }
-
-/** Whether the tab a view is in shows: every tab stays composed, the hidden ones see-through ([TabLayer]). */
-internal val LocalTabShown = compositionLocalOf { true }
 
 /** One tab's content, which knows whether it shows ([LocalTabShown]). */
 @Composable private fun TabLayer(selected: Boolean, content: @Composable () -> Unit) {

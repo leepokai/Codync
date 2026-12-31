@@ -1,7 +1,7 @@
 import CodyncKit
 import Foundation
 
-/// The computer's installs as Extensions shows them: beside each agent, and as a notice once one ends or asks something.
+/// The computer's installs as Marketplace shows them: beside each agent, and as a notice once one ends or asks something.
 extension BotStore {
     func applyAgentSetups(_ next: [AgentSetup]) {
         let noticed = next.noticed(since: agentSetups)

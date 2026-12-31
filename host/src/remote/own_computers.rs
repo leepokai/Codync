@@ -1,5 +1,5 @@
 //! Which computers of this one's networks are the user's own: those in its Codync account
-//! (docs/plans/remote-computers-and-groups/groups.md#which-computers-are-the-users-own). A network may hold somebody
+//! (docs/features/groups-across-computers.md#which-computers-are-the-users-own). A network may hold somebody
 //! else's computer too, so what only the user's own may do asks here, by the key the other computer's connection proved
 //! and never by a name. This computer tells the cloud its keys and keeps the account's others as last pulled, which hold
 //! with the cloud unreachable and go with the account.

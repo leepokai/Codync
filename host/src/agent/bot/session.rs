@@ -621,7 +621,7 @@ impl Actor {
                     }
                     self.relay.must_reopen = None;
                     self.turn_session = Some(sid);
-                    self.settle_picked(picked);
+                    self.settle_picked(picked).await;
                     return Ok(());
                 }
                 Err(e) => {
@@ -787,10 +787,10 @@ impl Actor {
         self.unfiled.opened(conn.adapter(), &sid);
         let (options, picked) = model_refused::select_or_default(&conn.acp, res, &sid, &self.cfg, may_drop).await?;
         self.note_options(&sid, &options, Listing::Session);
-        self.settle_picked(picked);
         self.set_session(slot, Some(&sid));
         self.session_fresh = true;
         self.turn_session = Some(sid.clone());
+        self.settle_picked(picked).await;
         Ok(sid)
     }
 
@@ -798,11 +798,19 @@ impl Actor {
     /// would otherwise hold the bot, and its Stop, forever.
     pub(super) async fn session_request(&mut self, method: &str, mut params: Value) -> Result<Value> {
         if let Some(step) = &self.active_workflow
-            && self.conn.as_ref().is_some_and(|c| c.adapter() == Adapter::Claude)
             && acp::opens_session(method)
-            && let Some(schema) = crate::workflows::output_schema(&self.hub, step)?
         {
-            params["_meta"]["claudeCode"]["options"]["outputSchema"] = schema;
+            let profile = crate::workflows::worker::profile(&self.hub.store, step, &self.cfg.id)?;
+            if self.conn.as_ref().is_some_and(|c| c.adapter() == Adapter::Claude) {
+                if let Some(profile) = profile {
+                    profile.claude(&mut params)?;
+                }
+                if let Some(schema) = crate::workflows::output_schema(&self.hub, step)? {
+                    params["_meta"]["claudeCode"]["options"]["outputSchema"] = schema;
+                }
+            } else if let Some(profile) = profile {
+                profile.portable()?;
+            }
         }
         let conn = self.conn.as_mut().ok_or_else(super::StartFailure::not_running)?;
         conn.opening = acp::opens_session(method);

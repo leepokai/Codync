@@ -1,6 +1,6 @@
 [package]
 name = "codync-host"
-version = "2.67.0"
+version = "2.67.1"
 edition = "2024"
 # iroh (codync-network) needs 1.91.
 rust-version = "1.91"
@@ -95,6 +95,7 @@ boa_parser = "0.21.1"
 boa_ast = "0.21.1"
 boa_interner = "0.21.1"
 jsonschema = { version = "0.68.0", default-features = false, features = ["idna"] }
+serde_yaml_ng = "0.10.0"
 
 [dev-dependencies]
 codync-agent = { path = "crates/agent", features = ["test-support", "usage"] }

@@ -19,7 +19,7 @@ on:
       - ".github/workflows/android.yml"
       - ".github/gradle/**"
   workflow_dispatch:
-  # android-e2e.yml, for a change that has no pull request yet (tools/android-cloud.mjs --gradle).
+  # android-e2e.yml, for a change that has no pull request yet (tools/cloud-tests.mjs --gradle).
   workflow_call:
     inputs:
       tasks:

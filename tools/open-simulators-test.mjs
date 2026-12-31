@@ -138,6 +138,8 @@ describe('on a Mac', { skip, concurrency: 4 }, () => {
     const build = spawnSync('/bin/sh', [join(root, 'tools/xcodebuild.sh'), 'build', '-destination', `id=${mac.a.serial}`], { env, input: '\n' })
     assert.equal(build.status, 0, String(build.stderr))
     assert.equal(mac.row(mac.a), undefined, 'a build uses no simulator')
+    // b was in a window, until somebody shut it down by hand: the test opens it without one.
+    mac.tool(['start', 'b', '--window'])
     mac.setDevices('ios', [mac.a, mac.b, mac.own])
     const run = begin('/bin/sh', [join(root, 'tools/xcodebuild.sh'), 'test', '-scheme', 'Kit', '-destination', `platform=iOS Simulator,id=${mac.a.serial}`, '-destination', `id=${mac.b.serial},arch=arm64`, '-destination', `id=${mac.own.serial}`], { env })
     await until(() => mac.isOn(mac.b), { ...patience, what: 'the test opening b' })

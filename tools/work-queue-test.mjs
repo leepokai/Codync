@@ -146,7 +146,8 @@ test('an entry is dropped once its process is gone, a later one with its pid inc
   const said = []
   await assert.rejects(takeTurn(mine, { file, limit: 1, say: (line) => said.push(line), signal: AbortSignal.timeout(300) }), { name: 'TimeoutError' })
   assert.deepEqual(said, ['Waiting for another run of left to end.'])
-  assert.equal(db.prepare('SELECT count(*) n FROM runs').get().n, 1, 'a run that stops waiting takes itself out')
+  // It waited for a phone, so it wasn't among those that wait for their turn.
+  assert.equal(db.prepare('SELECT count(*) n FROM (SELECT id FROM runs UNION ALL SELECT id FROM held)').get().n, 1, 'a run that stops waiting takes itself out')
 })
 
 /** Starts a script of this repository on a home folder of its own, as on a computer that isn't CI's. */

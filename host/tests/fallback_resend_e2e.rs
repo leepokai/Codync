@@ -61,6 +61,14 @@ async fn relay_bot(host: &Host, fallbacks: Value) -> String {
     host.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot returns an id").to_owned()
 }
 
+/// The rests of the logins `rests` (a `LIKE` pattern of their key) in the data folder `home` end now.
+fn rests_end(home: &std::path::Path, rests: &str) {
+    let db = rusqlite::Connection::open(home.join("codync.db")).expect("open the host's database");
+    let now = chrono::Utc::now().timestamp_millis();
+    let ended = "UPDATE kv SET v = json_set(v, '$.until', ?1) WHERE k LIKE ?2";
+    db.execute(ended, rusqlite::params![now, rests]).expect("move the rests");
+}
+
 /// Stops the host, moves every waiting resend and the rests of the logins `rests` (a `LIKE` pattern of their key) to
 /// now, so they come due as it starts again, and starts it. What the turns failed on is no longer kept.
 async fn time_passes(host: &mut Host, rests: &str) {
@@ -69,8 +77,7 @@ async fn time_passes(host: &mut Host, rests: &str) {
         let now = chrono::Utc::now().timestamp_millis();
         db.execute("UPDATE kv SET v = json_set(v, '$.at', ?1) WHERE k LIKE 'fallback.resend.%'", [now])
             .expect("move the resends");
-        db.execute("UPDATE kv SET v = json_set(v, '$.until', ?1) WHERE k LIKE ?2", rusqlite::params![now, rests])
-            .expect("move the rests");
+        rests_end(home, rests);
         let tried: i64 = db
             .query_row("SELECT COUNT(*) FROM kv WHERE k LIKE 'fallback.tried.%'", [], |r| r.get(0))
             .expect("count the tried agents");
@@ -293,6 +300,108 @@ async fn a_sign_in_after_a_restart_sends_the_turn_that_needed_it() {
     turn_elsewhere(&host, "codex", "helper").await;
     wait_for(&host, &bot, "the reply", |e| e["kind"] == "agent" && e["data"]["text"] == "standin answered").await;
     wait_for(&host, &bot, "the notice sent", |e| e["id"] == waiting["id"] && resend("sent")(e)).await;
+}
+
+/// Sends `bot` a message its own agent can't answer, and waits until its fallback `name`, holding every prompt, works
+/// on it.
+async fn on_a_held_fallback(host: &Host, bot: &str, name: &str) {
+    std::fs::write(host.workspace(bot).join(format!("{name}.held")), "").expect("write the flag file");
+    host.call("send", json!({"botId": bot, "text": "Fix the build", "clientNonce": bot})).await;
+    let works = async || !prompts(host, bot, name).is_empty();
+    common::eventually("the fallback works", Duration::from_secs(30), works).await;
+}
+
+/// The fallback `name` goes on with the prompt it held.
+fn let_go(host: &Host, bot: &str, name: &str) {
+    std::fs::remove_file(host.workspace(bot).join(format!("{name}.held"))).expect("the fallback holds its prompt");
+}
+
+/// The turn went back to the bot's own agent, told what `fallback` did, and nothing waits any more.
+async fn went_back(host: &Host, bot: &str, fallback: &str) {
+    wait_for(host, bot, "the reply", |e| e["kind"] == "agent" && e["data"]["text"] == "primary answered").await;
+    let all = entries(host, bot).await;
+    assert!(!all.iter().any(|e| e["data"]["resend"].is_object()), "nothing waits for a limit: {all:?}");
+    let asks = |e: &&Value| e["data"]["connectionRequest"]["entryIds"].as_array().is_some_and(|ids| !ids.is_empty());
+    assert_eq!(all.iter().find(asks), None, "nothing waits for a sign-in");
+    let told = prompts(host, bot, "primary");
+    assert!(told.last().is_some_and(|p| p.contains(fallback) && p.contains("Fix the build")), "{told:?}");
+}
+
+/// The turn failed on the bot's own agent, signed out, and its fallback works. The sign-in comes then, when the card
+/// holds no message yet: once the fallback fails too, a second card asked to sign in again, and held the message until
+/// the user did, or the message waited hours for the fallback's limit.
+#[tokio::test]
+async fn an_agent_signed_in_while_its_fallback_worked_takes_the_turn_when_that_fails() {
+    let host = Host::start().await;
+    for (fallback, fails) in [("unsigned", "signedout"), ("limited", "limit")] {
+        let bot = json!({"name": fallback, "backend": "kimi", "command": agent("primary"), "connectors": [],
+            "notify": false, "fallbacks": [{"backend": "codex", "command": agent(fallback)}]});
+        let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot returns an id").to_owned();
+        let folder = host.workspace(&bot);
+        std::fs::write(folder.join("primary.signedout"), "").expect("write the flag file");
+        std::fs::write(folder.join(format!("{fallback}.{fails}")), "").expect("write the flag file");
+        on_a_held_fallback(&host, &bot, fallback).await;
+        let of_kimi = |e: &Value| e["data"]["connectionRequest"]["backend"] == "kimi";
+        let card = wait_for(&host, &bot, "the sign-in card", of_kimi).await;
+
+        std::fs::remove_file(folder.join("primary.signedout")).expect("it was signed out");
+        turn_elsewhere(&host, "kimi", &format!("before-{fallback}")).await;
+        let done = |e: &Value| e["id"] == card["id"] && e["data"]["connectionRequest"]["status"] == "ready";
+        wait_for(&host, &bot, "the card done", done).await;
+        let_go(&host, &bot, fallback);
+
+        went_back(&host, &bot, "Codex").await;
+        let cards = entries(&host, &bot).await.iter().filter(|e| of_kimi(e)).count();
+        assert_eq!(cards, 1, "{fallback}: it isn't asked to sign in again");
+    }
+}
+
+/// The sign-in didn't help, and the bot's own agent refuses the turn a second time: its card asks again and holds the
+/// message, which the next sign-in sends.
+#[tokio::test]
+async fn an_agent_that_refuses_a_turn_again_after_the_sign_in_asks_again() {
+    let host = Host::start().await;
+    let bot = json!({"name": "Relay", "backend": "kimi", "command": agent("primary"), "connectors": [],
+        "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}]});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot returns an id").to_owned();
+    let folder = host.workspace(&bot);
+    std::fs::write(folder.join("primary.signedout"), "").expect("write the flag file");
+    std::fs::write(folder.join("standin.signedout"), "").expect("write the flag file");
+    on_a_held_fallback(&host, &bot, "standin").await;
+    turn_elsewhere(&host, "kimi", "first").await;
+    let kimis = |status: &'static str| {
+        move |e: &Value| {
+            let request = &e["data"]["connectionRequest"];
+            request["backend"] == "kimi" && request["status"] == status
+        }
+    };
+    wait_for(&host, &bot, "the first card done", kimis("ready")).await;
+    let_go(&host, &bot, "standin");
+
+    let asks = wait_for(&host, &bot, "the second card", kimis("pending")).await;
+    let over = async || bot_of(&host, &bot).await["status"] != "working";
+    common::eventually("the turn is over", Duration::from_secs(30), over).await;
+    let holds = asks["data"]["connectionRequest"]["entryIds"].as_array().map(Vec::len);
+    assert_eq!((holds, prompts(&host, &bot, "primary").len()), (Some(1), 2), "it has the turn twice, no more: {asks}");
+
+    std::fs::remove_file(folder.join("primary.signedout")).expect("it was signed out");
+    turn_elsewhere(&host, "kimi", "second").await;
+    wait_for(&host, &bot, "the reply", |e| e["kind"] == "agent" && e["data"]["text"] == "primary answered").await;
+}
+
+#[tokio::test]
+async fn an_agent_whose_limit_reset_while_its_fallback_worked_takes_the_turn_when_that_fails() {
+    let host = Host::start().await;
+    let bot = relay_bot(&host, json!([{"backend": "codex", "command": agent("standin")}])).await;
+    let folder = host.workspace(&bot);
+    std::fs::write(folder.join("primary.limit"), "").expect("write the flag file");
+    std::fs::write(folder.join("standin.limit"), "").expect("write the flag file");
+    on_a_held_fallback(&host, &bot, "standin").await;
+
+    std::fs::remove_file(folder.join("primary.limit")).expect("it was out of usage");
+    rests_end(&host.home, "rest.custom%");
+    let_go(&host, &bot, "standin");
+    went_back(&host, &bot, "Codex").await;
 }
 
 #[tokio::test]

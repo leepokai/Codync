@@ -100,14 +100,14 @@ fn own_turn_text(note: &str) -> String {
 pub(super) struct Relay {
     /// The turn, to start again elsewhere; `None` for a hidden turn (a compaction, a resume).
     attempt: Option<Attempt>,
-    /// Agents this turn already failed on: their login (`login::of`), or a step on it (`fallback::step_key`) when the
-    /// failure was its model's alone (`fallback::failed`).
+    /// Agents this turn already failed on, once for each time: their login (`login::of`), or a step on it
+    /// (`fallback::step_key`) when the failure was its model's alone (`fallback::failed`).
     tried: Vec<String>,
     /// Agents that can't run their step as set up (no such model: that step, `fallback::step_key`; no such mode: the
     /// login): skipped, and the turn moves on, without resting them.
     skipped: Vec<String>,
     /// Agents this turn left signed out, in order, whose sign-in cards are in the chat. When no agent can answer, the
-    /// first one's card holds the turn's messages.
+    /// first one's card holds the turn's messages, of those the user hasn't signed in to since (`forget_signed_in`).
     signed_out: Vec<Login>,
     /// The next `start_turn` is this turn again, on the next agent.
     retrying: bool,
@@ -221,15 +221,24 @@ impl Actor {
         fallback::step_of(&self.base, &fallback::key_of(&self.cfg))
     }
 
-    /// Whether this turn passed over `key`, a login or a step on one (`fallback::step_key`).
-    fn passed(&self, key: &str) -> bool {
-        self.relay.tried.iter().chain(&self.relay.skipped).any(|l| l == key)
+    /// Whether this turn passes over `key`, a login or a step on one (`fallback::step_key`), at `now`: it can't run as
+    /// set up, or failed this turn. One whose rest ended since (its limit reset, the user signed in to it) can take the
+    /// turn again, but only once, so the turn ends however often agents come back.
+    fn passed(&self, key: &str, now: i64) -> bool {
+        let failed = self.relay.tried.iter().filter(|tried| *tried == key).count();
+        let came_back = failed == 1 && !fallback::rests(&self.hub.store, key, now);
+        self.cant_run(key) || (failed > 0 && !came_back)
     }
 
-    /// The first step, in order, whose agent this turn hasn't failed on and that isn't resting. A signed-out agent
-    /// rests too: the sign-in state an app last checked can be stale.
+    /// Whether `key`'s agent can't run its step as set up (`Relay::skipped`).
+    fn cant_run(&self, key: &str) -> bool {
+        self.relay.skipped.iter().any(|skipped| skipped == key)
+    }
+
+    /// The first step, in order, that this turn doesn't pass over and that isn't resting. A signed-out agent rests too:
+    /// the sign-in state an app last checked can be stale.
     fn next_step(&self, now: i64) -> Option<usize> {
-        fallback::first_step(&self.hub.store, &self.base, now, |key| self.passed(key))
+        fallback::first_step(&self.hub.store, &self.base, now, |key| self.passed(key, now))
     }
 
     /// A turn the agent began by itself: no prompt of its own to send again, so the next agent is asked to check what
@@ -304,8 +313,8 @@ impl Actor {
         }
     }
 
-    /// The step this turn starts on: the first, from the top of the chain, that isn't resting and this turn hasn't
-    /// failed on. Going back to an agent whose rest ended, its usage is read again first: one still used up rests
+    /// The step this turn starts on: the first, from the top of the chain, that isn't resting and this turn doesn't
+    /// pass over. Going back to an agent whose rest ended, its usage is read again first: one still used up rests
     /// until its reset instead. When every step rests, the one that recovers first (the bot's own agent when none is
     /// left).
     fn pick_step(&mut self, now: i64) -> usize {
@@ -327,7 +336,7 @@ impl Actor {
             rest::record(&self.hub.store, &login, Reason::UsageLimit, now, Some(resets));
             fallback::tell_bots(&self.hub, &login);
         }
-        fallback::earliest_step(&self.hub.store, &self.base, now, |key| self.passed(key)).unwrap_or(0)
+        fallback::earliest_step(&self.hub.store, &self.base, now, |key| self.passed(key, now)).unwrap_or(0)
     }
 
     /// Why the agent `cfg` runs on rests at `now` and until when: its login, else the model its step runs.
@@ -692,7 +701,7 @@ impl Actor {
             // this login for): the same login goes on with its next model (`settle_model`), the login itself doesn't
             // rest.
             let on = Failing { hub: &self.hub, chain: &self.base, on: &self.cfg };
-            let (passed, rest) = on.rest(reason, failed, now, |key| self.passed(key));
+            let (passed, rest) = on.rest(reason, failed, now, |key| self.passed(key, now));
             if matches!(reason, Reason::ModelMissing | Reason::OptionRefused | Reason::ModeMissing) {
                 self.relay.skipped.push(passed.clone());
             }
@@ -700,6 +709,10 @@ impl Actor {
             self.keep_turn();
             let Some(next) = self.next_step(now) else {
                 self.relay.exhausted = true;
+                self.forget_signed_in();
+                if fallback::first_step(&self.hub.store, &self.base, now, |key| self.cant_run(key)).is_some() {
+                    crate::analytics::fallback_missed(&self.hub, &agent, crate::analytics::Missed::CameBack);
+                }
                 // No agent answers the turn's messages: they go out again once the first one left signed out is
                 // signed in (the last agent's own card holds them only when there is none, `held_for_sign_in`).
                 // Unless they go out again by themselves once an agent's limit ends (`resend_at`).
@@ -810,6 +823,15 @@ impl Actor {
             self.relay.signed_out.push(login.clone());
             self.sign_in_card(login, &[]);
         }
+    }
+
+    /// The agents this turn left signed out that the user signed in to since hold none of its messages: a card for one
+    /// would wait for a sign-in that came already.
+    fn forget_signed_in(&mut self) {
+        let store = &self.hub.store;
+        self.relay
+            .signed_out
+            .retain(|login| !rest::signed_out(store, &login.backend, login.profile.as_deref()).is_empty());
     }
 
     /// The messages the sign-in card of the agent this turn ended on holds: none when the card of an agent the turn
@@ -1081,6 +1103,38 @@ mod tests {
             assert_eq!(state, (!offline).then_some("pending"), "its notice says when a limit's wait ends");
             assert!(fallback::resend::waits(store, &id), "its messages go out again");
             assert!(!crate::agent::bot::resumable(store, &id), "so a restart doesn't resume it as well");
+        }
+    }
+
+    /// An agent whose rest ended since it failed a turn takes it once more, and never a third time: a turn ends however
+    /// often its agents come back.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_agent_comes_back_to_a_turn_only_once() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        for (failed, takes_it) in [(1, true), (2, false)] {
+            let dir = std::env::temp_dir().join(format!("codync-comes-back-{}", uuid::Uuid::new_v4()));
+            let mut cfg = turbo_cfg("comes-back", &dir, None, false);
+            cfg.fallbacks = vec![crate::store::Fallback {
+                backend: cfg.backend.clone(),
+                command: Some(format!("python3 -X utf8 -u '{}'", dir.join("turbo_acp.py").display())),
+                ..Default::default()
+            }];
+            let hub = crate::chat::calls::context::tests::hub();
+            let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+            let actor = &mut fixture.actor;
+            actor.turn = Some(1);
+            actor.relay.attempt = Some(Attempt::new(actor.lane.clone(), Vec::new(), "go".into()));
+            actor.relay.tried = vec![fallback::login(&actor.base, 1); failed];
+
+            let kind = Some("rate_limit".into());
+            let limit = acp::RpcError { code: -32603, message: "out of usage".into(), kind };
+            let (done_tx, _done_rx) = mpsc::unbounded_channel();
+            assert_eq!(actor.fall_back(&limit.into(), &done_tx).await, takes_it, "it failed {failed} times before");
+            let events = hub.analytics.take_events();
+            let missed = |e: &&Value| e["event"] == "fallback_missed" && e["properties"]["cause"] == "cameBack";
+            assert_eq!(events.iter().any(|e| missed(&e)), !takes_it, "{events:?}");
         }
     }
 

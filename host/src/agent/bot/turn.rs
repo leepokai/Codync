@@ -370,9 +370,12 @@ impl Actor {
             tokio::time::sleep(Duration::from_millis(400)).await;
         }
         // What came in before this turn: a permission gets the answer it would have had a moment ago, and of the chatter
-        // counts what does with no turn running.
+        // counts what does with no turn running. A turn the agent began by itself meanwhile goes on in this one.
         while let Some(inc) = self.conn.as_mut().and_then(|c| c.rx.try_recv().ok()) {
             match inc {
+                inc @ (Incoming::Request(_) | Incoming::Update(_)) if self.agent_turn.is_some() => {
+                    self.on_incoming(Some(inc)).await;
+                }
                 Incoming::Request(request) => self.answer_outside_turn(request).await,
                 Incoming::Update(update) => self.on_update_at_rest(update).await,
                 _ => {}
@@ -614,6 +617,7 @@ impl Actor {
         self.exit_tail = None;
         self.agent_error = None;
         self.joined_failure = None;
+        self.passed_message = 0;
         self.seg = Seg::None;
         self.tools.clear();
         self.scripts.clear();

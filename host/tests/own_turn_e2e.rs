@@ -150,6 +150,69 @@ async fn turns_the_agent_goes_on_with_one_after_another_are_one_turn() {
     }
 }
 
+/// Asks for `behind` (`own_turn_agent.py`), which the agent begins as soon as it has answered: the host reads it with the
+/// answer. The chat's messages once the last of them ends with `last`.
+async fn shown_with(host: &Host, bot: &str, behind: &str, last: &str) -> Vec<String> {
+    let text = format!("in one write: {behind}");
+    host.call("send", json!({"botId": bot, "text": text, "clientNonce": "n-1"})).await;
+    common::eventually("all of it shows", WITHIN, async || {
+        shown(host, bot).await.last().is_some_and(|said| said.ends_with(last))
+    })
+    .await;
+    shown(host, bot).await
+}
+
+/// Two pieces of background work that ended in the meantime get a reply each.
+#[tokio::test]
+async fn what_the_agent_reports_right_behind_its_answer_is_no_part_of_it() {
+    for tells in ["", "qwen"] {
+        let host = Host::start().await;
+        let bot = host.fixture_bot("Claude", "own_turn_agent.py", tells).await;
+        let shown = shown_with(&host, &bot, "The build passed. | The tests passed.", "The tests passed.").await;
+        assert_eq!(shown, ["Started.", "The build passed.", "The tests passed."], "{tells}");
+    }
+}
+
+#[tokio::test]
+async fn a_goal_the_agent_goes_on_with_right_behind_its_answer_is_no_part_of_it() {
+    for tells in ["", "qwen", "opencode"] {
+        let host = Host::start().await;
+        let bot = host.fixture_bot("Goal", "own_turn_agent.py", tells).await;
+        let shown = shown_with(&host, &bot, "goal 2", "step 2").await;
+        assert_eq!(shown, ["Started.", "step 1\n\nstep 2"], "{tells}");
+    }
+}
+
+/// The steps the chat holds of what the agent goes on with, as it numbers them.
+async fn steps(host: &Host, bot: &str) -> Vec<usize> {
+    let entries = entries(host, bot).await;
+    let said = entries.iter().filter(|e| e["kind"] == "agent").filter_map(|e| e["data"]["text"].as_str());
+    said.flat_map(str::split_whitespace).filter_map(|word| word.parse().ok()).collect()
+}
+
+/// The agent begins a round as it ends the last, so no moment without one ever comes.
+#[tokio::test]
+async fn a_message_goes_out_between_two_rounds_and_no_round_is_lost() {
+    for tells in ["", "qwen"] {
+        let host = Host::start().await;
+        let bot = host.fixture_bot("Goal", "own_turn_agent.py", tells).await;
+        idle_after_prompt(&host, &bot, "go").await;
+        wake(&host, &bot, "goal");
+        common::eventually("it goes on by itself", WITHIN, async || begun(&host, &bot) > 1).await;
+        host.call("send", json!({"botId": bot, "text": "and now?", "clientNonce": "n-2"})).await;
+        common::eventually("the agent has the message", WITHIN, async || host.prompts(&bot).len() == 2).await;
+        let then = begun(&host, &bot);
+        common::eventually("it goes on after it", WITHIN, async || begun(&host, &bot) > then + 2).await;
+        host.call("stop", json!({"botId": bot})).await;
+        common::eventually("the turn ended", WITHIN, async || idle(&host, &bot).await).await;
+        let steps = steps(&host, &bot).await;
+        assert!(steps.len() > then, "{tells}: {steps:?}");
+        assert_eq!(steps, (1..=steps.len()).collect::<Vec<_>>(), "{tells}");
+        let shown = shown(&host, &bot).await;
+        assert!(shown[2].ends_with("Started."), "{tells}: what it goes on with is no part of its answer: {shown:?}");
+    }
+}
+
 #[tokio::test]
 async fn stop_ends_the_turns_the_agent_goes_on_with() {
     for tells in TELLS {

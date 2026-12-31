@@ -250,6 +250,7 @@ a channel of `Incoming`:
 | `Incoming` | What it is |
 |---|---|
 | `Update` | a `session/update`, as a typed event ([events](#events)) |
+| `OwnTurn` | the next `Update` tells of [a turn the agent began by itself](chat-messages/own-turns.md#behind-an-answer) |
 | `Notification` | any other notification, as sent |
 | `Request` | a request from the agent: a permission, a question |
 | `Closed { stderr_tail }` | the process ended |

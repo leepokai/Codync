@@ -68,6 +68,9 @@ impl Actor {
                     self.on_update(update.event);
                 }
             }
+            Some(Incoming::OwnTurn { session, kind, answered }) => {
+                self.own_turn_comes(session.as_deref(), kind, answered);
+            }
             Some(Incoming::Notification { .. }) => {}
             Some(Incoming::Request(request)) if self.turn.is_some() => match request.permission() {
                 Some(permission) => self.on_permission(request, permission).await,

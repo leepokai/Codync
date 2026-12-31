@@ -6,7 +6,7 @@
 //! else still runs. A side's fork on a page is a thread in this: its question waits on that work, and its agent's own turn
 //! is one of its round's (`chat::rounds`), or is stopped once that round is over.
 
-use super::cmd::HostTurn;
+use super::cmd::{HostTurn, Queued};
 use super::{Actor, Done, inflight};
 use crate::analytics::{self, Event as Analytics};
 use crate::chat::rounds;
@@ -123,6 +123,17 @@ impl OwnTurn {
     pub(super) fn is_round_in(&self, session: &str) -> bool {
         self.towards_goal && self.session() == Some(session)
     }
+}
+
+/// How far the chat's running turn is over before its end is handled (`on_turn_done`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Ending {
+    /// It runs, or ends with its prompt's answer.
+    No,
+    /// The turn the agent began by itself ended it, and that end is on its way.
+    Sent,
+    /// The agent began another by itself behind it: what it says next is read once this one has ended.
+    NextWaits,
 }
 
 /// What became of a turn the agent began by itself.
@@ -289,6 +300,22 @@ impl Actor {
         }
     }
 
+    /// The agent's next message says that it began a turn by itself in `session`, once it had answered the prompt
+    /// `answered`. Behind the chat's turn, whose end is still on its way here, it is no part of that one: it waits for
+    /// that end, and so for a message that waits, whose turn it then joins. One the user's Stop holds for is stopped in
+    /// the turn it ended (`after_stop`), and a thread's task goes on with its agent.
+    pub(super) fn own_turn_comes(&mut self, session: Option<&str>, kind: TaskKind, answered: Option<i64>) {
+        let prompt_over = self.agent_turn.is_none() && answered.is_some() && answered == self.prompt_id;
+        let over = self.turn.is_some() && (prompt_over || self.ending == Ending::Sent);
+        let in_turn = session.is_some_and(|session| self.turn_in(session).is_some());
+        let stopped = kind == TaskKind::Goal && self.turns_held_stop().is_some();
+        if over && in_turn && !stopped && !self.cfg.is_thread() {
+            self.ending = Ending::NextWaits;
+            // A rebase, which would stop the agent, waits for it too.
+            self.own_turn_due = Some(Instant::now() + own_turn_wait());
+        }
+    }
+
     /// The agent began a turn by itself (to answer what its background work said as it ended, or to go on towards a
     /// goal): while no turn of the thread runs, it is one, so what it does shows and asks as a turn's does, and its end
     /// ends it as one.
@@ -325,6 +352,7 @@ impl Actor {
         self.own_turn_ends_in_place();
         self.own_turn_due = None;
         if self.turn.is_some() {
+            self.count_passed_message();
             self.part_text();
             self.own_turn_rest = None;
             match &mut self.agent_turn {
@@ -396,6 +424,22 @@ impl Actor {
             json!({"agent": self.cfg.backend, "chat": chat, "afterEnd": ended_by.is_some(), "endedBy": ended_by});
         analytics::capture(&self.hub, Analytics::ThreadAgentTurn, properties.as_object().cloned().unwrap_or_default());
         Begun::Shown
+    }
+
+    /// The agent begins a turn by itself in the running one. A message sent between two of them may wait for one more,
+    /// never for a second.
+    fn count_passed_message(&mut self) {
+        if !self.queue.iter().any(|q| matches!(q, Queued::User { .. })) || self.turns_held_stop().is_some() {
+            return;
+        }
+        self.passed_message += 1;
+        if self.passed_message == 2 {
+            tracing::warn!(bot = %self.cfg.id, "a message waits while the agent goes on by itself");
+            let chat = if self.cfg.is_thread() { "thread" } else { "bot" };
+            let properties = json!({"agent": self.cfg.backend, "chat": chat});
+            let properties = properties.as_object().cloned().unwrap_or_default();
+            analytics::capture(&self.hub, Analytics::OwnTurnBeforeMessage, properties);
+        }
     }
 
     /// The agent began a turn by itself in `session` for a round that is over: nobody waits for its words, so it ends.
@@ -480,6 +524,7 @@ impl Actor {
             None => None,
         };
         if let (Some(done), Some(done_tx)) = (done, &self.done_tx) {
+            self.ending = Ending::Sent;
             let _ = done_tx.send(done);
         }
     }
@@ -578,6 +623,8 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use crate::store::EntryKind;
+    #[cfg(unix)]
+    use codync_agent::acp::Incoming;
 
     fn shell(id: &str) -> BackgroundTask {
         BackgroundTask { id: id.into(), kind: BackgroundKind::Shell, name: id.into(), activity: None, started_at: 0 }
@@ -872,6 +919,22 @@ mod tests {
         hears(&mut fixture.actor, update).await;
     }
 
+    /// The agent's next message says that it began a turn by itself in `session`, having answered the prompt
+    /// `answered`: whether that turn waits for the end of the chat's.
+    #[cfg(unix)]
+    async fn next_waits(actor: &mut Actor, session: &str, kind: TaskKind, answered: Option<i64>) -> bool {
+        let comes = Incoming::OwnTurn { session: Some(session.into()), kind, answered };
+        actor.on_incoming(Some(comes)).await;
+        actor.ending == Ending::NextWaits
+    }
+
+    /// A message of the user's waits its turn.
+    #[cfg(unix)]
+    fn a_message_waits(actor: &mut Actor) {
+        let lane = actor.lane.clone();
+        actor.queue.push_back(Queued::User { lane, entry_id: "m1".into(), text: "and this".into() });
+    }
+
     /// The agent tells that its own turn `id` was stopped.
     #[cfg(unix)]
     async fn tells_stopped(fixture: &mut TurboFixture, id: &str) {
@@ -976,6 +1039,94 @@ mod tests {
         assert!(fixture.actor.turn.is_none());
         assert_eq!(stopped_lines(&fixture.actor), 1);
         assert_eq!(sent(&fixture, "own_turn_after_stop"), 0, "two rounds after it are no goal that goes on");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_turn_the_agent_begins_behind_the_prompts_answer_is_one_of_its_own() {
+        let (mut fixture, mut done) = at_rest("behind-answer", "qwen-code").await;
+        hosts_own_turn(&mut fixture, &done).await;
+        let actor = &mut fixture.actor;
+        let prompt = actor.prompt_id.expect("a prompt runs");
+        for (session, answered) in [(SID, None), (SID, Some(prompt - 1)), ("a routine's", Some(prompt))] {
+            assert!(!next_waits(actor, session, TaskKind::Goal, answered).await, "{session} {answered:?}");
+        }
+        actor.cfg.thread_of = Some("owner".into());
+        assert!(!next_waits(actor, SID, TaskKind::Goal, Some(prompt)).await, "a thread's task goes on in its turn");
+        actor.cfg.thread_of = None;
+
+        assert!(next_waits(actor, SID, TaskKind::Goal, Some(prompt)).await);
+        assert!(actor.owes_own_turn(), "a rebase, which would stop the agent, waits for it");
+        finish(&mut fixture, &done.0, &mut done.1).await;
+        assert!(fixture.actor.turn.is_none() && fixture.actor.ending == Ending::No, "over, and the next is read");
+        begins(&mut fixture, "r1", "goal").await;
+        assert!(matches!(fixture.actor.agent_turn, Some(AgentTurn::Own(_))));
+    }
+
+    /// An agent whose sandbox puts its locked paths back after a turn stops with it, but not in the middle of its next.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_agent_that_stops_with_its_turn_stops_after_the_one_it_began_behind_it() {
+        let (mut fixture, mut done) = at_rest("behind-locked", "qwen-code").await;
+        let folder = std::path::PathBuf::from(&fixture.actor.cfg.cwd);
+        let settings = folder.join("settings.json");
+        std::fs::write(&settings, "{}").expect("a locked file");
+        let locks = codync_sandbox::Snapshot::take(&[settings], &[folder]).expect("copied");
+        fixture.actor.conn.as_mut().expect("connected").locks = Some(std::sync::Arc::new(locks));
+        hosts_own_turn(&mut fixture, &done).await;
+        let prompt = fixture.actor.prompt_id;
+        assert!(next_waits(&mut fixture.actor, SID, TaskKind::Goal, prompt).await);
+        finish(&mut fixture, &done.0, &mut done.1).await;
+        assert!(fixture.actor.conn.is_some(), "the agent is in its next turn");
+        begins(&mut fixture, "r1", "goal").await;
+        ends(&mut fixture, &mut done, "r1").await;
+        assert!(fixture.actor.conn.is_none());
+    }
+
+    /// Qwen Code begins a round as it ends the last. A message that waits goes out between the two, and the round goes
+    /// on in its turn.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_round_behind_the_last_ones_end_waits_for_the_message() {
+        let (mut fixture, mut done) = at_rest("behind-round", "qwen-code").await;
+        begins(&mut fixture, "r1", "goal").await;
+        assert!(!next_waits(&mut fixture.actor, SID, TaskKind::Goal, None).await, "the first still runs");
+        a_message_waits(&mut fixture.actor);
+        tells_stopped(&mut fixture, "r1").await;
+        assert!(next_waits(&mut fixture.actor, SID, TaskKind::Goal, None).await);
+        finish(&mut fixture, &done.0, &mut done.1).await;
+        assert!(fixture.actor.queue.is_empty() && fixture.actor.prompt_id.is_some(), "the message went out");
+        begins(&mut fixture, "r2", "goal").await;
+        assert!(matches!(fixture.actor.agent_turn, Some(AgentTurn::Joined(_))));
+        assert_eq!(sent(&fixture, "own_turn_before_message"), 0);
+    }
+
+    /// Stopped in the turn that ends, a goal's next round is told so there; a report on background work still shows.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_round_behind_a_stopped_one_is_stopped_with_it() {
+        let (mut fixture, _done) = at_rest("behind-stop", "qwen-code").await;
+        begins(&mut fixture, "r1", "goal").await;
+        fixture.actor.stop().await;
+        tells_stopped(&mut fixture, "r1").await;
+        assert!(!next_waits(&mut fixture.actor, SID, TaskKind::Goal, None).await);
+        assert!(next_waits(&mut fixture.actor, SID, TaskKind::Turn, None).await);
+    }
+
+    /// In a thread, whose agent goes on in the turn of its task, a message waits for the goal's end.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_message_two_of_the_agents_turns_went_ahead_of_is_counted_once() {
+        let (mut fixture, _done) = at_rest("passed-message", "qwen-code").await;
+        fixture.actor.cfg.thread_of = Some("owner".into());
+        begins(&mut fixture, "r1", "goal").await;
+        begins(&mut fixture, "r2", "goal").await;
+        a_message_waits(&mut fixture.actor);
+        begins(&mut fixture, "r3", "goal").await;
+        assert_eq!(fixture.actor.passed_message, 1, "sent as the last one ended, it may wait for one");
+        begins(&mut fixture, "r4", "goal").await;
+        begins(&mut fixture, "r5", "goal").await;
+        assert_eq!(sent(&fixture, "own_turn_before_message"), 1);
     }
 
     /// Codex's adapter tells that a stopped turn ended once what it ran has, and Codex may have begun the next by then.

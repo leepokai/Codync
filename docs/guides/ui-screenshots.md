@@ -6,7 +6,7 @@ description: Read before you compare an app's screens before and after a change,
 
 A change to how an app looks hides well in a diff: one number in a shared style moves forty screens. One script draws an app's main screens before and after a change, light and dark, and compares them pixel by pixel. Another measures the texts on the same screens and names each that [doesn't fit its box](#text-that-fits).
 
-**Both run only when someone asks for them** ([why](#why-by-hand)): no pull request, release or nightly run starts either, and no merge waits for one. A pull request that changes what an app shows still has [pictures of the screens it alters, before and after](after-code-change.md#screenshots), which whoever makes it takes.
+**Both run only when someone asks for them** ([why](#why-by-hand)): no pull request, release or nightly run starts either, and no merge needs one. A pull request that changes what an app shows still has [pictures of the screens it alters, before and after](after-code-change.md#screenshots), which whoever makes it takes.
 
 ## Contents
 
@@ -28,7 +28,7 @@ Worth it for a change that may move screens it isn't about: a shared style, a co
 | iPhone | `node tools/ui-screenshots/run.mjs ios` | `node tools/ui-screenshots/text-fit.mjs ios` | a Mac |
 | Android | `node tools/cloud-tests.mjs --pictures` | `node tools/cloud-tests.mjs --text-fit` | [the cloud](#android-in-the-cloud), from any computer |
 
-The comparison is of this checkout, uncommitted changes included, with its merge base with `origin/dev`; `--base HEAD` compares it with the last commit. It says how many screens differ (`Desktop screens: 88 changed, 48 the same`) and where the report is: one page with both sides of every changed screen. A click opens a picture large, another swaps before and after in place, and *What differs, lit up* shows only the pixels that changed.
+The comparison is of this checkout, uncommitted changes included, with its merge base with `origin/dev`; `--base HEAD` compares it with the last commit. It says how many screens differ, each counted once for light and once for dark (`Desktop screens: 88 changed, 48 the same`), and where the report is: one page with both sides of every changed screen. A click opens a picture large, another swaps before and after in place, and *What differs, lit up* shows only the pixels that changed.
 
 - **Allow about half a minute per desktop build, two for its texts, and several minutes per iPhone build.** The base's pictures are kept (`~/Library/Caches/codync-ui-screenshots`, `~/.cache` on Linux), separately by app, source files and drawing environment, so the next run draws only the change.
 - **Nothing is drawn** when no file changed that a picture can show (`sources` and `except` in each platform module under `tools/ui-screenshots/`).
@@ -44,9 +44,9 @@ The comparison is of this checkout, uncommitted changes included, with its merge
 python3 tools/run-long.py -- 'node tools/cloud-tests.mjs --pictures --text-fit'
 ```
 
-One machine does both, one after the other: 16 to 25 minutes for the pictures and 20 to 30 for the texts, with the app's build. The base is the commit the branch left `origin/dev` at. What it drew comes back in `build/cloud-tests/<run>/android-screens/`: `android/android.html` with `before/` and `after/` beside it (none when no file changed that a picture can show), and `android-text/` with a picture of each text that doesn't fit.
+One machine does both, one after the other: 16 to 25 minutes for the pictures and 20 to 30 for the texts, with the app's build. The base is the commit the branch left `origin/dev` at. What it drew comes back in `build/cloud-tests/<run>/android-screens/`: `android/android.html` with `before/` and `after/` beside it, and `android-text/` with a picture of each text that doesn't fit. When no file changed that a picture can show, there is no `android/` and the command doesn't say why: the job's log does.
 
-- **It ends with 1 when a text doesn't fit**, `dev`'s own included, or a screen of the change can't be drawn. On a pull request's head that holds no merge: `tools/pr-gate.py` waits for the job and passes over how it ended (`ADVISORY`).
+- **It ends with 1 when a text doesn't fit**, `dev`'s own included, or a screen of the change can't be drawn. On a pull request's head that holds no merge: `tools/pr-gate.py` passes over how the job ended (`ADVISORY`). It does wait for it to end, up to 75 minutes from its start.
 - **The app's tests that draw need an OpenJDK build** (`JAVA_HOME`; the job has Temurin 21): on Oracle's JDK 21 most screens fail with "No bots yet".
 
 ## What is pictured
@@ -111,7 +111,7 @@ The same code gives the same pixels, so a difference always comes from the chang
 - A picture is taken once the page stands still: everything due within a second has happened (the page's timers are run ahead) and nothing has moved for five frames. Then two shots in a row must be the same.
 - Before that the pointer goes to the window's corner, and only once the page stands still as well. A click on a menu's row can open other rows under the pointer. Chromium says so a frame later, and the menu puts its lit row (`data-highlighted`) out only when the pointer leaves one: moved at once, it left that row lit in some runs and not in others. The two waits run the page's timers two seconds ahead, so what a step shows for less than that is in no picture.
 
-A screen that differs with no change behind it is a fault of the suite: find what moves and hold it still. The pull request that does so can still list that screen, because the base is drawn by its own suite: say so there.
+A screen that differs with no change behind it is a fault of the suite: find what moves and hold it still. A comparison of that fix can still show the screen, because the base is drawn by its own suite.
 
 To check them all, add a space to a comment in a stylesheet and run with `--base HEAD`: it must say `none changed` (on a clean checkout nothing is drawn). One run can say so by luck, as a screen with two versions matches the base's picture at least half of the time. Run it ten times: only the first run draws both sides, as the base's pictures are kept.
 
@@ -129,4 +129,4 @@ Measured from 2026-12-28 to 31, in 3.6 days (202 pushes that drew an app, all of
 
 In that time it failed one push, for a text that didn't fit; a difference never failed one, by design.
 
-**What it costs**: a screen that moved, a text that runs out of its box, or a step the suites can no longer take shows only when someone looks. What still runs by itself is in [text that fits](../design/visual-language/text-that-fits.md#what-is-checked): the lints for how a text is written, and the terminal's texts.
+**What it costs**: a screen that moved, a text that runs out of its box, or a step the suites can no longer take shows only when someone looks. What still runs by itself is in [text that fits](../design/visual-language/text-that-fits.md#what-is-checked): the lints for how a text is written, the terminal's texts, and three places in the desktop's e2e specs.

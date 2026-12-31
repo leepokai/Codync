@@ -84,3 +84,6 @@ as large as the width.
 
   Each names the screen and the words that don't fit and leaves a picture. [What it finds, what to do about it and what
   it can't see](../../guides/ui-screenshots.md#text-that-fits).
+- **Three places on the desktop are still measured in CI**, by the e2e spec that tests each (`textProblems`): the window's bar
+  (`title-bar.spec.ts`), a conversation's capsule in a chat (`conversation.spec.ts`) and an answered request's line
+  (`whole-request.spec.ts`).

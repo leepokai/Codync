@@ -48,7 +48,7 @@ python3 tools/run-long.py -- 'node tools/cloud-tests.mjs --tags smoke,tasks --in
 
 ## What comes back
 
-`build/cloud-tests/<run>/` holds one folder per artifact: Maestro's folder of every flow (its report, each `takeScreenshot`, the screen at a failure), logcat, the host's log and the instrumentation output. An `--all-android` run brings back only the folders of jobs where something failed, and each flow's result; the host's tests leave none. A failed job's log is in the file the last line names.
+`build/cloud-tests/<run>/` holds one folder per artifact: Maestro's folder of every flow (its report, each `takeScreenshot`, the screen at a failure), logcat, the host's log, the instrumentation output, and what `--pictures` and `--text-fit` drew (`android-screens`). An `--all-android` run brings back only the folders of jobs where something failed, and each flow's result; the host's tests leave none. A failed job's log is in the file the last line names.
 
 - **To see a screen**, add `- takeScreenshot: <name>` to the flow that reaches it. The app's main screens in both themes need no flow: `--pictures` [draws them](../ui-screenshots.md#android-in-the-cloud) without an emulator.
 - **Drawing speed can't be measured there**: `gfxinfo.txt` counts the app's frames, but two runs of the same app and flows gave 833 frames with a median of 89 ms and 695 with 150 ms (2026-12-28). The emulator draws in software, on a runner of varying speed.

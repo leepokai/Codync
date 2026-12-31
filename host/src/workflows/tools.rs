@@ -13,14 +13,14 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use uuid::Uuid;
 
-pub const INSTRUCTIONS: &str = "Workflows you created on this computer are graphs you can also read and rewrite as a script. list_workflows and read_workflow show only yours. save_workflow and run_workflow follow your approval mode for your own workflows and always ask in the canvas chat. A new workflow starts enabled. A named agent() call can use only your own bot. An agent() without a bot needs the user to set a local starter for this revision. For another bot's workflow, ask that bot with send_message to bot:<id>. Use list_workflows and read_workflow before changing one. save_workflow sends the whole script and the revision you read; a conflict means someone else saved first, so read it again. A save changes the next run, not the one already going. Do not put webhook secrets in the script. In a thread the user opened beside one workflow to build it, these tools work on that workflow only: read_workflow without an id reads it and lists the bots on this computer, and its agent() calls may name any of those bots. Keep the script one the canvas can draw: the shape read_workflow gives, one `// @node` line and one `await agent(text, { bot: botId, required: true, label })` per step, a step's task at the start of its text (\"Task\\n\\n\" + step1); save_workflow refuses any other. Save once the user has said what to change.";
+pub const INSTRUCTIONS: &str = "Workflows you created on this computer are graphs you can also read and rewrite as a script. list_workflows also shows runOnly scripts your parent bot linked to this task’s project. For these only, use run_workflow directly with args.input containing serialized JSON with dir naming your linked git worktree. The user approves the run. Its result returns to this task. read_workflow and save_workflow stay private to the owner. save_workflow and run_workflow follow your approval mode for your own workflows and always ask in the canvas chat. A new workflow starts enabled. A named agent() call can use only your own bot. An agent() without a bot needs the user to set a local starter for this revision. For another bot's workflow, ask that bot with send_message to bot:<id>. Use list_workflows and read_workflow before changing one. save_workflow sends the whole script and the revision you read; a conflict means someone else saved first, so read it again. A save changes the next run, not the one already going. Do not put webhook secrets in the script. In a thread the user opened beside one workflow to build it, these tools work on that workflow only: read_workflow without an id reads it and lists the bots on this computer, and its agent() calls may name any of those bots. Keep the script one the canvas can draw: the shape read_workflow gives, one `// @node` line and one `await agent(text, { bot: botId, required: true, label })` per step, a step's task at the start of its text (\"Task\\n\\n\" + step1); save_workflow refuses any other. Save once the user has said what to change.";
 
 pub fn tools() -> Value {
     json!([
-        {"name":"list_workflows","description":"List this bot's workflows.","inputSchema":{"type":"object","properties":{}}},
+        {"name":"list_workflows","description":"List this bot's workflows and the project scripts this task can run.","inputSchema":{"type":"object","properties":{}}},
         {"name":"read_workflow","description":"Read one of this bot's workflows, including its script and revision.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}},
         {"name":"save_workflow","description":"Replace one of this bot's scripts. Send baseRevision from read_workflow. Omit id to create one.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"baseRevision":{"type":"integer"},"script":{"type":"string"},"title":{"type":"string"},"triggers":{"type":"array","items":{"type":"object"},"description":"The workflow's triggers, each {\"id\":\"t1\",\"kind\":\"trigger\",\"at\":{\"x\":80,\"y\":80},\"fields\":{\"trigger\":\"manual\"}} (\"webhook\" in the place of \"manual\"). A schedule has a time as well, in the user's IANA zone: \"fields\":{\"trigger\":\"schedule\",\"timezone\":\"Europe/Rome\"},\"schedule\":{\"type\":\"cron\",\"expression\":\"0 9 * * *\",\"timeZone\":\"Europe/Rome\"}. Left out, they stay as they are, and a new workflow only starts by hand"}},"required":["script"]}},
-        {"name":"run_workflow","description":"Start one of this bot's workflows. A graph waits for its previous run to end. Script runs are independent.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"input":{"type":"string"},"budget":{"type":"integer","minimum":1,"maximum":super::budget::MAX_TOKENS,"description":"Optional token limit for script execution only. Canvas workflows do not accept a limit. Counts reported usage after each step."},"args":{"description":"JSON value for script args. When present, takes precedence over input."}},"required":["id"]}}
+        {"name":"run_workflow","description":"Start an owned or listed runOnly workflow. A graph waits for its previous run to end. Script runs are independent.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"input":{"type":"string"},"budget":{"type":"integer","minimum":1,"maximum":super::budget::MAX_TOKENS,"description":"Optional token limit for script execution only. Canvas workflows do not accept a limit. Counts reported usage after each step."},"args":{"description":"JSON value for script args. When present, takes precedence over input."}},"required":["id"]}}
     ])
 }
 
@@ -131,7 +131,10 @@ async fn owned(workflows: &Workflows, hub: &Arc<Hub>, caller: &BotConfig, name: 
     match name {
         "list_workflows" => {
             let rows = store::list_owned(&hub.store, bot)?;
-            let workflows: Vec<_> = rows.into_iter().filter(|row| !row.is_null()).collect();
+            let mut workflows: Vec<_> = rows.into_iter().filter(|row| !row.is_null()).collect();
+            if caller.in_box() {
+                workflows.extend(super::task::linked(hub, bot).await?);
+            }
             Ok(json!({"workflows": workflows}))
         }
         "read_workflow" => {
@@ -173,6 +176,22 @@ async fn owned(workflows: &Workflows, hub: &Arc<Hub>, caller: &BotConfig, name: 
         }
         "run_workflow" => {
             let id = required(args, "id")?;
+            if caller.in_box() && store::owner(&hub.store, id)?.as_deref() != Some(bot) {
+                let request = super::task::request(hub, bot, id, args).await;
+                let (outcome, result) = match request {
+                    Ok((title, detail, payload)) => {
+                        let result = confirm(hub, bot, Gate::Always, Kind::RunWorkflow, payload, title, detail).await;
+                        (if result.is_ok() { "started" } else { "refused" }, result)
+                    }
+                    Err(error) => ("unavailable", Err(error)),
+                };
+                let mut props = serde_json::Map::from_iter([("outcome".to_owned(), outcome.into())]);
+                if let Err(error) = &result {
+                    props.insert("error".to_owned(), crate::analytics::category(error).into());
+                }
+                crate::analytics::capture(hub, crate::analytics::Event::WorkflowTaskRun, props);
+                return result;
+            }
             require_owner(hub, bot, id)?;
             let title =
                 store::load(&hub.store, id)?.map(|(summary, _)| summary["title"].as_str().unwrap_or(id).to_owned());
@@ -209,7 +228,7 @@ fn own_agents(script: &str, bot: &str) -> Result<()> {
     Ok(())
 }
 
-const RUN_DETAIL: &str = "It can message the bots in its steps, including their tools and computer use.";
+pub(super) const RUN_DETAIL: &str = "It can message the bots in its steps, including their tools and computer use.";
 const REPLACES: &str = "Replaces this workflow's script.";
 
 /// The title of a save's card, with the name the bot gave the workflow.
@@ -232,7 +251,7 @@ fn script_detail(does: &str, then: &str, triggers: Option<String>, script: &str)
 }
 
 /// A run's payload, its request key made before the card: a run started again with it is the same run.
-fn run_payload(hub: &Hub, home: &str, workflow: &str, args: &Value) -> Result<Value> {
+pub(super) fn run_payload(hub: &Hub, home: &str, workflow: &str, args: &Value) -> Result<Value> {
     let (summary, _) = store::load(&hub.store, workflow)?.context("workflow not found")?;
     let mut payload = json!({"workflow": workflow, "request": Uuid::new_v4().to_string(), "input": args["input"].as_str().unwrap_or("")});
     if let Some(value) = args.get("args") {
@@ -280,7 +299,20 @@ pub(crate) fn execute(hub: &Hub, kind: Kind, payload: &Value) -> Result<Value> {
             workflows.create(hub, text("title")?, None, Some(text("script")?), triggers_of(payload)?, Some(owner))
         }
         Kind::RunWorkflow => {
-            super::service::start_with(hub, text("workflow")?, text("request")?, None, super::run::Input::Chat(payload))
+            let detail = super::service::start_with(
+                hub,
+                text("workflow")?,
+                text("request")?,
+                None,
+                super::run::Input::Chat(payload),
+            )?;
+            if payload.get("taskScope").is_some() {
+                // A run-only caller receives its receipt, never the graph or the other steps' inputs.
+                let run = &detail["run"];
+                return Ok(json!({"run":{"id":run["id"],"workflowId":run["workflowId"],"status":run["status"],
+                    "revision":payload["revision"]}}));
+            }
+            Ok(detail)
         }
         _ => bail!("not a workflow's action"),
     }

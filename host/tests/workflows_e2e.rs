@@ -1,5 +1,8 @@
 //! Workflow create, save, conflict and a run that does not need an agent.
 
+#[path = "workflows_e2e/project_thread.rs"]
+mod project_thread;
+
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 

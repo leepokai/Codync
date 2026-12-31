@@ -71,7 +71,10 @@ pub(super) fn deliver(hub: &Hub) -> Result<()> {
     })?;
     for (id, home, title) in pending {
         let reply = if let Some(row) = hub.store.bot(&home)?.filter(|row| !row.deleted) {
-            if hub.has_actor(&home)
+            // A development task needs the terminal result itself, even if it ended
+            // its turn waiting. A conversational summary can lose the run id or HEAD.
+            if !(row.config.in_box() && row.config.workflow.is_none())
+                && hub.has_actor(&home)
                 && let Some(page) = crate::chat::team::conversation::workflow(hub, &row.config, &id, &title)?
                 && (hub.rounds.has_turn(&page, &home)
                     || (hub.store.newest_round(&page)?.is_none()
@@ -80,7 +83,24 @@ pub(super) fn deliver(hub: &Hub) -> Result<()> {
                 continue;
             }
             let detail = super::run::run_detail(hub, &id)?;
-            Some(result(&detail["run"]))
+            let mut value = result(&detail["run"]);
+            if row.config.in_box() && row.config.workflow.is_none() {
+                let steps = detail["run"]["steps"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .take(32)
+                    .map(|step| json!({"kind":step["kind"],"status":step["status"]}))
+                    .collect();
+                value["stepResults"] = Value::Array(steps);
+                // Keep identifiers and status ahead of oversized output in the bounded chat record.
+                if value.to_string().len() > 8000 {
+                    value["output"] = Value::Null;
+                    value["worktrees"] = Value::Null;
+                    value["truncated"] = true.into();
+                }
+            }
+            Some(value)
         } else {
             None
         };

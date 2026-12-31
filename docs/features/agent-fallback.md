@@ -421,7 +421,7 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   on one with settings of its own; buttons that don't fit beside a few words of the text move under it, never cut off. The whole sentence ("Using
   Codex: Claude Code reached its usage limit, resets 3:00 PM") is the row's tooltip and accessibility label, so the
   login's name and email are never spelled out in the row. The terminal UI keeps the sentence: it has no rail or logos
-  to stand for the login; its logins show "Resets 3:00 PM" while resting, or why they can't answer. A pick heads the chain ([going back](#carrying-the-turn-over)).
+  to stand for the login. In the panel a resting login shows "Resets 3:00 PM", or why it can't answer. A pick heads the chain ([going back](#carrying-the-turn-over)).
   On a fallback the bot's chat panel shows its Permissions, Fast mode and Summarize long chats as they are, not as
   choices, with "The bot's own settings, which its fallbacks follow. Change them in Settings." under them: they are
   the bot's, which every step follows (the mode as each step's closest, Fast mode where the step's agent has it), so

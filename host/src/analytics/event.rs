@@ -218,6 +218,8 @@ pub enum Event {
     /// A turn failed where the chain couldn't move on for Codync's own lack (`cause`): nothing of the turn to send
     /// again, or a turn of the agent's own that didn't say why it failed.
     FallbackMissed,
+    /// Clearing the bot’s parked conversations failed during a reset.
+    ParkedSessionResetFailed,
     /// The line of a move to the bot's next agent couldn't say why it left the one before (`tell_switch`).
     FallbackReasonMissing,
     /// A thread found at host start on fallbacks its bot no longer has (`chat::work::align_threads`, which fixes it).
@@ -332,6 +334,8 @@ pub enum Event {
     /// (`unavailable` / `failed`), `servers`, `account_servers`, `background`, `seconds`.
     AgentMcpRead,
     SessionReset,
+    /// A completed Claude task tool returned no readable checklist change. No task data.
+    ClaudeChecklistUnreadable,
     /// The user rewound a chat to one of their messages (`agent::bot::rewind`): `outcome` (`rewound` / `failed` with a
     /// `reason`), `folder` (`kept` / `restored` / `unavailable` / `failed`), `removed` entries, `stopped` a turn.
     ChatRewound,
@@ -1097,6 +1101,7 @@ impl Event {
             Self::TurnFinished => "turn_finished",
             Self::PartingPassCut => "parting_pass_cut",
             Self::AgentFellBack => "agent_fell_back",
+            Self::ParkedSessionResetFailed => "parked_session_reset_failed",
             Self::FallbackMissed => "fallback_missed",
             Self::FallbackReasonMissing => "fallback_reason_missing",
             Self::ThreadFallbacksStale => "thread_fallbacks_stale",
@@ -1147,6 +1152,7 @@ impl Event {
             Self::ModelListFetched => "model_list_fetched",
             Self::AgentMcpRead => "agent_mcp_read",
             Self::SessionReset => "session_reset",
+            Self::ClaudeChecklistUnreadable => "claude_checklist_unreadable",
             Self::ChatRewound => "chat_rewound",
             Self::PermissionAnswered => "permission_answered",
             Self::ApprovalCut => "approval_cut",

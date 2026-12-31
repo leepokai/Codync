@@ -300,6 +300,7 @@ public struct WorkflowRunPage: Decodable, Sendable {
 }
 
 public struct WorkflowStep: Decodable, Identifiable, Hashable, Sendable {
+    public var supportsActivity: Bool?
     public var phase: String?
     public var agents: [String]?
     public var id: String

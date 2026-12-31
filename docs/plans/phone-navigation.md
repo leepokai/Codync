@@ -43,7 +43,8 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 | Bots opens on the last chat, with the bot list in the drawer | building | |
 | What a thread has open (its pull request, browser, plan) sits over its message box; its bar keeps ⋯ alone, with the usage in it | built | #1915 |
 | The thread list's rows as the bot list has them | building | |
-| Threads the same way as Bots: the last thread, its list in the drawer, ＋ beside ⋯ | open | |
+| Threads the same way as Bots, on the iPhone: the last thread, its list in the drawer, ＋ beside ⋯ | building | |
+| The same on Android | building | |
 | A new thread's three choices over the box: who, where (computer, folder, worktree), what | building | |
 | The message box is one row until it is tapped | building | |
 | The tabs give way while the user types or reads back | open | |

@@ -51,7 +51,7 @@ On every agent some things stay the user's, since it runs as them: the command-l
 Some starts leave the agent's own servers on. They give it nothing to do, so no model runs and no tool is called:
 
 - The checks of a sign-in, a model list and usage limits. A chat opened in the desktop app asks for its agent's model list, which the host reads when it has kept none or an old one (10 minutes), from the installed CLI even when the bot runs a command of its own under that agent's name.
-- The *MCP servers* card in Marketplace ([the servers a login brings](../../features/login-profiles.md#the-mcp-servers-a-login-brings-agentmcp)): it lists what the login has, not what a bot on a test host gets.
+- The *MCP servers* card in Extensions ([the servers a login brings](../../features/login-profiles.md#the-mcp-servers-a-login-brings-agentmcp)): it lists what the login has, not what a bot on a test host gets.
 - A new Codex session, once it answers: the host starts the installed Codex to file it in the *Codync* section of the user's own Codex app. A bot on a scripted Codex does this too, and Codex refuses it, having no such session.
 
 `CODYNC_AGENT_CHECKS=off npm run dev -- --cdp` stops all of these but a model list an app asks for. `CODYNC_USER_MCP_SERVERS=on` keeps an agent's own servers, for a test about them.

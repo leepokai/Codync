@@ -26,11 +26,11 @@ interface Props {
   drag: ReturnType<typeof pointerDrag>
   toggle: () => void
   move: (id: string, target: string) => void
-  /** This computer's own Marketplace; absent while it can't be reached. */
+  /** This computer's own Extensions; absent while it can't be reached. */
   openMarketplace?: () => void
   /** Its screen, for another computer that has one; absent otherwise. */
   openScreen?: () => void
-  /** This computer's workflows, beside Marketplace. */
+  /** This computer's workflows, beside Extensions. */
   openWorkflows?: () => void
   /** Reconnect now, while it reads Offline (`computerReconnect`). */
   reconnect?: () => void
@@ -63,7 +63,7 @@ export function ComputerRosterSection({ store, collapsed, dot, previous, next, l
         <ReconnectAction reconnect={reconnect} connecting={connecting} />
         {openScreen ? <IconButton className="computer-roster-action" title="Screen" icon="display" size={24} onClick={openScreen} /> : null}
         {openWorkflows ? <IconButton className="computer-roster-action" title="Workflows" icon="flowchart" size={24} onClick={openWorkflows} /> : null}
-        {openMarketplace ? <IconButton className="computer-roster-action" title="Marketplace" icon="puzzlepiece.extension" size={24} onClick={openMarketplace} /> : null}
+        {openMarketplace ? <IconButton className="computer-roster-action" title="Extensions" icon="square.grid.2x2" size={24} onClick={openMarketplace} /> : null}
       </div>
       <div className={`computer-roster-content ${collapsed ? 'collapsed' : ''}`} inert={collapsed} aria-hidden={collapsed}>
         <div>{children}</div>

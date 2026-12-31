@@ -17,7 +17,7 @@ import type { MarketplaceFocus } from './marketplace/market-models'
 import './nav-rail.css'
 
 /** What the chat window shows: one entry of the rail each. */
-/** Opens Marketplace on a computer, from deep in a view (the model panel's add agent, a bot's Add login profile…),
+/** Opens Extensions on a computer, from deep in a view (the model panel's add agent, a bot's Add login profile…),
  * optionally on one tab and agent. */
 export const OpenMarketplace = createContext<((computerId: string, focus?: MarketplaceFocus) => void) | null>(null)
 
@@ -36,7 +36,7 @@ const ENTRIES: { id: AppPage; title: string; icon: string }[] = [
   { id: 'browser', title: 'Browser', icon: 'globe' },
   { id: 'computers', title: 'Computers', icon: 'desktopcomputer' },
   { id: 'network', title: 'Network', icon: 'codync.network' },
-  { id: 'marketplace', title: 'Marketplace', icon: 'puzzlepiece.extension' },
+  { id: 'marketplace', title: 'Extensions', icon: 'square.grid.2x2' },
   { id: 'usage', title: 'Usage', icon: 'gauge.with.dots.needle.33percent' },
 ]
 
@@ -45,9 +45,9 @@ export const pageIcon = (page: AppPage) => ENTRIES.find((entry) => entry.id === 
 
 /**
  * The window's pages down its leading edge, icons only: Bots, Threads, Workflows (`workflows`: while a computer
- * offers them), Browser, Computers, Network, Marketplace and Usage,
+ * offers them), Browser, Computers, Network, Extensions and Usage,
  * then an available update, the account notice, Settings and the account's avatar, which opens the account's menu. `dots`
- * marks an entry with the highest notification dot of what is in it (Bots, Threads, Marketplace), no count;
+ * marks an entry with the highest notification dot of what is in it (Bots, Threads, Extensions), no count;
  * `approvals` counts the devices waiting to be let in (on Computers).
  */
 export function NavRail({ page, go, dots, approvals, workflows }: { page: AppPage; go: (page: AppPage) => void; dots: Partial<Record<AppPage, Dot | null>>; approvals: number; workflows: boolean }) {

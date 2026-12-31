@@ -37,7 +37,7 @@ if (typeof CLEANUP !== 'undefined') {
     if (bot().model !== output.bot.model) throw new Error(`its bot moved to ${bot().model}`)
   }
 } else {
-  const tag = Math.random().toString(36).slice(2, 6)
+  const tag = String(Math.random()).slice(2, 6)
   const name = `Folder check ${tag}`
   const home = api('hello', {}).home
   const bot = api('createBot', { name, backend: 'claude', command: `python3 -X utf8 -u '${TASK_AGENT}'`, projects: [home], connectors: [], skills: [], notify: false }).bot

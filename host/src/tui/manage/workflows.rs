@@ -3,6 +3,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
 
 use super::super::app::{App, Confirm, ConfirmAct, Editor, Overlay};
 use super::super::l10n::tr;
@@ -62,6 +63,11 @@ pub struct WorkflowRun {
     pub run: Option<Value>,
     pub cursor: usize,
     pub output: bool,
+    pub activity: Option<(String, String)>,
+    pub unfolded: std::collections::HashSet<String>,
+    pub full: Option<Value>,
+    pub requested: Option<(String, String, Instant)>,
+    pub reading_activity: bool,
     pub scroll: Scroll,
 }
 
@@ -106,7 +112,39 @@ impl WorkflowSheet {
     }
 }
 
+impl WorkflowRun {
+    fn activity_due(&mut self, now: Instant) -> Option<String> {
+        let step = &self.run.as_ref()?["steps"][self.cursor];
+        if !self.output || step["supportsActivity"] != true {
+            self.requested = None;
+            self.activity = None;
+            return None;
+        }
+        let id = step["id"].as_str()?;
+        let status = step["status"].as_str()?;
+        if let Some((previous, state, when)) = &self.requested
+            && previous == id
+            && state == status
+            && (self.reading_activity || status != "running" || now.duration_since(*when) < Duration::from_secs(3))
+        {
+            return None;
+        }
+        self.reading_activity = true;
+        self.requested = Some((id.to_owned(), status.to_owned(), now));
+        Some(id.to_owned())
+    }
+}
+
 impl App {
+    /// Only the expanded step on the visible page needs its latest messages.
+    pub(in crate::tui) fn refresh_workflow_activity(&mut self, now: Instant) {
+        let Some(Overlay::Workflows(sheet)) = self.overlays.last_mut() else { return };
+        let WorkflowPage::Run(page) = &mut sheet.page else { return };
+        if let Some(id) = page.activity_due(now) {
+            self.sheet("workflowStepEntries", json!({"stepId":id}), Reply::Workflow(WorkflowReply::Activity(id, now)));
+        }
+    }
+
     pub(super) fn request_workflow_list(&self) {
         self.sheet("workflows", json!({"includeNative":true}), Reply::Workflow(WorkflowReply::List));
     }
@@ -186,6 +224,20 @@ impl App {
             WorkflowReply::Saved(id) => self.workflow_saved(&id, v),
             WorkflowReply::Started => self.workflow_started(v),
             WorkflowReply::Run(id) => self.workflow_run_loaded(&id, v),
+            WorkflowReply::Activity(step, sent) => {
+                for overlay in &mut self.overlays {
+                    if let Overlay::Workflows(sheet) = overlay
+                        && let WorkflowPage::Run(page) = &mut sheet.page
+                        && page.output
+                        && page.requested.as_ref().is_some_and(|(_, _, when)| *when == sent)
+                        && page.run.as_ref().is_some_and(|r| r["steps"][page.cursor]["id"] == step)
+                    {
+                        page.reading_activity = false;
+                        page.activity = Some((step, text(v, "text")));
+                        break;
+                    }
+                }
+            }
             WorkflowReply::Deleted => self.workflow_deleted(""),
             WorkflowReply::Versions(id) => self.workflow_versions_loaded(&id, v),
         }
@@ -241,6 +293,13 @@ impl App {
                 if let Some(edit) = sheet.edit_mut() {
                     edit.saving = false;
                 }
+                if let WorkflowReply::Activity(_, sent) = reply {
+                    let WorkflowPage::Run(page) = &mut sheet.page else { continue };
+                    if page.requested.as_ref().is_none_or(|(_, _, when)| when != sent) {
+                        continue;
+                    }
+                    page.reading_activity = false;
+                }
                 sheet.error = Some(error.to_owned());
                 if let WorkflowReply::List = reply
                     && sheet.list.items.is_none()
@@ -275,6 +334,7 @@ impl App {
             KeyCode::Char('n') => self.create_workflow(),
             KeyCode::Enter => {
                 if let Some(id) = selected_id(&sheet) {
+                    sheet.page = WorkflowPage::Detail(Box::new(WorkflowDetail::pending(id.clone())));
                     self.fetch_workflow(&id, false);
                 }
             }
@@ -361,6 +421,18 @@ impl App {
 
     fn workflow_run_key(&mut self, mut sheet: WorkflowSheet, k: KeyEvent) -> Option<Overlay> {
         let Some(snap) = run_snapshot(&sheet) else { return Some(Overlay::Workflows(Box::new(sheet))) };
+        if k.code == KeyCode::Char(' ')
+            && let WorkflowPage::Run(page) = &mut sheet.page
+            && let Some(step) = page.run.as_ref().map(|r| &r["steps"][page.cursor])
+            && step["moreStates"].is_object()
+            && let Some(key) = step["id"].as_str()
+        {
+            if !page.unfolded.remove(key) {
+                page.unfolded.insert(key.to_owned());
+            }
+            page.refresh_folds();
+            return Some(Overlay::Workflows(Box::new(sheet)));
+        }
         if snap.workflow.starts_with("claude:") {
             match k.code {
                 KeyCode::Esc | KeyCode::Char('q') => sheet.page = WorkflowPage::List,
@@ -380,7 +452,9 @@ impl App {
             KeyCode::Enter => {
                 if let WorkflowPage::Run(run) = &mut sheet.page {
                     run.output = !run.output;
+                    run.activity = None;
                     run.scroll.top = None;
+                    run.requested = None;
                 }
             }
             KeyCode::Char('s') => {
@@ -485,5 +559,39 @@ impl App {
         let Some(run) = d.runs.iter().find(|r| open_status(r["status"].as_str())) else { return };
         let Some(id) = run["id"].as_str() else { return };
         self.sheet("stopWorkflowRun", json!({"runId": id}), Reply::Workflow(WorkflowReply::Runs(d.id.clone())));
+    }
+}
+
+#[cfg(test)]
+mod activity_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_expanded_agent_refreshes_on_movement_progress_and_completion() {
+        let mut page = WorkflowRun {
+            run: Some(json!({"steps":[
+                {"id":"a","status":"failed","supportsActivity":true},
+                {"id":"b","status":"running","supportsActivity":true},
+                {"id":"old","kind":"agent","status":"running"}
+            ]})),
+            ..WorkflowRun::default()
+        };
+        let now = Instant::now();
+        assert_eq!(page.activity_due(now), None);
+        page.output = true;
+        assert_eq!(page.activity_due(now).as_deref(), Some("a"));
+        assert_eq!(page.activity_due(now), None);
+        page.cursor = 1;
+        assert_eq!(page.activity_due(now).as_deref(), Some("b"));
+        assert_eq!(page.activity_due(now), None);
+        let later = now + Duration::from_secs(3);
+        assert_eq!(page.activity_due(later), None, "no overlapping reads");
+        page.reading_activity = false;
+        assert_eq!(page.activity_due(later).as_deref(), Some("b"));
+        page.run.as_mut().unwrap()["steps"][1]["status"] = json!("done");
+        assert_eq!(page.activity_due(later).as_deref(), Some("b"));
+        assert_eq!(page.activity_due(later + Duration::from_secs(5)), None);
+        page.cursor = 2;
+        assert_eq!(page.activity_due(later), None);
     }
 }

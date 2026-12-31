@@ -56,7 +56,7 @@ struct ConnectorDetailSheet: View {
         .background(Palette.background)
         .textFieldStyle(.plain)
         .task {
-            // Opened from a chat before Marketplace loaded the installed list: load it, so the card and the event read what is there.
+            // Opened from a chat before Extensions loaded the installed list: load it, so the card and the event read what is there.
             await model.refreshPlugins()
             Analytics.shared.capture(.connectorDetailOpened(from, state: ConnectorStatus(installed: installed, option: option).event))
         }
@@ -245,7 +245,7 @@ struct ConnectorDetailSheet: View {
                     failed = false
                     withAnimation(Motion.layout) { settingUp = false }
                     done()
-                    // A chat's request is answered: back to the chat. From Marketplace the page stays, now Connected.
+                    // A chat's request is answered: back to the chat. From Extensions the page stays, now Connected.
                     if requestId != nil { dismiss() }
                 } else {
                     Analytics.shared.capture(.connectorConnectFinished(from, outcome: .cancelled))

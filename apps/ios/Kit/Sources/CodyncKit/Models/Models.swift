@@ -323,7 +323,7 @@ public struct Backend: Codable, Hashable, Sendable, Identifiable {
     /// It can't run until Node.js is added to the computer.
     public var needsNode: Bool { node == "missing" }
 
-    /// The agent as the Agent pickers name it: one that can't run here says why, as its card under Marketplace does.
+    /// The agent as the Agent pickers name it: one that can't run here says why, as its card under Extensions does.
     public var pickerName: String {
         if available { return name }
         if installed != true, curated == true { return "\(name) (not installed)" }

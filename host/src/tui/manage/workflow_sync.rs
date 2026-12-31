@@ -179,7 +179,8 @@ impl App {
                 let named = text(&run, "workflowId");
                 let workflow =
                     if named.is_empty() { sheet.open_id().map(|(id, _)| id).unwrap_or_default() } else { named };
-                let page = WorkflowRun { workflow, run: Some(run), ..WorkflowRun::default() };
+                let mut page = WorkflowRun { workflow, full: Some(run), ..WorkflowRun::default() };
+                page.refresh_folds();
                 sheet.page = WorkflowPage::Run(Box::new(page));
                 return;
             }
@@ -194,7 +195,8 @@ impl App {
                 && (page.run.as_ref().is_none_or(|r| r["id"].as_str() == Some(id)) || text(&run, "id") == id)
             {
                 if run.get("steps").is_some() {
-                    page.run = Some(run);
+                    page.full = Some(run);
+                    page.refresh_folds();
                 }
                 return;
             }
@@ -221,6 +223,20 @@ impl App {
             }
         }
         self.request_workflow_list();
+    }
+}
+
+impl WorkflowRun {
+    pub(super) fn refresh_folds(&mut self) {
+        let Some(mut run) = self.full.clone() else { return };
+        if let Some(steps) = run["steps"].as_array_mut() {
+            let selected = self.run.as_ref().and_then(|r| r["steps"][self.cursor]["id"].as_str());
+            steps.retain(|step| step["foldedUnder"].as_str().is_none_or(|id| self.unfolded.contains(id)));
+            self.cursor = selected
+                .and_then(|id| steps.iter().position(|s| s["id"] == id))
+                .unwrap_or_else(|| self.cursor.min(steps.len().saturating_sub(1)));
+        }
+        self.run = Some(run);
     }
 }
 
@@ -400,6 +416,21 @@ mod tests {
     use crate::tui::app::{next_request, recording_host, test_app};
     use crate::tui::net::Client;
     use crossterm::event::KeyCode;
+
+    #[tokio::test]
+    async fn last_run_opens_even_when_history_arrives_before_the_workflow() {
+        let mut app = test_app();
+        app.host_version = "1".into();
+        app.workflows = true;
+        app.open_workflows();
+        app.workflow_list_loaded(&json!({"workflows":[{"id":"w"}]}));
+        app.on_key(KeyCode::Enter.into());
+        app.workflow_runs_loaded("w", &json!({"runs":[{"id":"r"}]}));
+        app.workflow_opened("w", false, &json!({"workflow":{"id":"w","graph":crate::workflows::default_graph()}}));
+        app.on_key(KeyCode::Enter.into());
+        let Some(Overlay::Workflows(sheet)) = app.overlays.last() else { panic!("the workflows are open") };
+        assert!(matches!(&sheet.page, WorkflowPage::Run(page) if page.workflow == "w"));
+    }
 
     #[tokio::test]
     async fn deleting_a_workflow_keeps_claude_runs_in_the_list() {

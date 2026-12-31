@@ -121,7 +121,7 @@ mod tests {
     #[test]
     fn a_user_message_reaches_the_agent_with_its_id() {
         let hub = hub();
-        let bot = bot("b", "Ann", "/tmp");
+        let bot = bot("b", "Ann", "/nowhere");
         hub.store.save_bot(&bot).unwrap();
         let chat = Lane::main("b");
         let earlier = hub.add_entry(&chat, EntryKind::Agent, 1, &json!({"text": "Plan ready", "final": true})).unwrap();
@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn what_a_chat_passes_on_to_a_thread_says_so() {
         let hub = hub();
-        let bot = bot("thread-1", "Ann", "/tmp");
+        let bot = bot("thread-1", "Ann", "/nowhere");
         hub.store.save_bot(&bot).unwrap();
         let data = json!({"text": "Also the API page.", "from": "host", "relay": true});
         let relayed = hub.add_entry(&Lane::main("thread-1"), EntryKind::User, 1, &data).unwrap();
@@ -178,7 +178,7 @@ mod tests {
     #[test]
     fn the_users_own_words_on_a_call_follow_the_message() {
         let hub = hub();
-        let bot = bot("b", "Ann", "/tmp");
+        let bot = bot("b", "Ann", "/nowhere");
         hub.store.save_bot(&bot).unwrap();
         let said = format!("{} make the home page blue", Tag::UserWords.close());
         let mut data = json!({"text": "Make the home page blue", "from": "voice"});

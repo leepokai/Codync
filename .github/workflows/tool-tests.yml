@@ -1,7 +1,7 @@
 name: Tool tests
 
-# The self-checks of the repository's own tools and workflows, plus the user manual: what no part's own CI workflow
-# runs. The few that repo-lint.yml also runs (on pushes to dev too) repeat here.
+# The self-checks of the repository's own tools and workflows, plus the website's: the user manual and ESLint. What no
+# part's own CI workflow runs. The few that repo-lint.yml also runs (on pushes to dev too) repeat here.
 on:
   pull_request:
 
@@ -75,3 +75,7 @@ jobs:
         run: |
           npm ci
           npm run check:docs
+      # With the packages the step above installed. The manual's pages alone change nothing ESLint reads.
+      - name: Website (ESLint)
+        working-directory: web
+        run: git diff --quiet HEAD^1 HEAD -- . ':!content' || npm run lint

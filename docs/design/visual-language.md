@@ -246,11 +246,11 @@ while one answers; the same `AgentIcon` as the roster and the model chip; deskto
 | Source | How the host knows | Symbol |
 | --- | --- | --- |
 | Codync's built-in command | the client's own list | its own: `/plan` `list.bullet.clipboard`, `/side` `questionmark.circle`, `/new` `arrow.counterclockwise`, the terminal's `/servers` `server.rack` |
-| Codync skill (Marketplace, bot settings) | `bot.skills` | `book.pages` |
+| Codync skill (Extensions, bot settings) | `bot.skills` | `book.pages` |
 | The agent's own command (`/compact`, a bundled skill without a file Codync knows) | `source: "command"` | the agent's logo (Claude Code's, Codex's …; `terminal` for an agent without one) |
 | The agent's own skill (`~/.claude/skills`, the project's `.agents/skills` …) | `source: "skill"` | the agent's logo, as its commands |
 | A plugin's skill or command (`<plugin>:<name>`) | `source: "plugin"` | `puzzlepiece.extension` |
-| An MCP server's prompt (`mcp:<server>:<prompt>`) | `source: "mcp"` | `point.3.connected.trianglepath.dotted` (Marketplace's connectors) |
+| An MCP server's prompt (`mcp:<server>:<prompt>`) | `source: "mcp"` | `point.3.connected.trianglepath.dotted` (Extensions' connectors) |
 
 A host older than `source` sends none: a command marked `skill` then counts as `skill`, any other as `command`. The
 terminal has no symbols: its capsule is the word in the chip style, and its `/` list names the source in words

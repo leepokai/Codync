@@ -140,8 +140,11 @@ data class WorkflowRunSummary(
 @Serializable
 data class WorkflowStep(
     val id: String,
+    val supportsActivity: Boolean = false,
     val phase: String? = null,
     val agents: List<String> = emptyList(),
+    val foldedUnder: String? = null,
+    val moreStates: Map<String, Int> = emptyMap(),
     val nodeId: String = "",
     val attempt: Int = 1,
     val requestId: String = "",

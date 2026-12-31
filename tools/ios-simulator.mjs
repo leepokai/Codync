@@ -90,7 +90,7 @@ export const iosSimulator = {
     const udid = iosSimulator.reopens(simulator)
     return udid ? settle(udid) : null
   },
-  used: (udid, name) => inUse({ udid, name }),
+  used: (udid, name, tested) => inUse({ udid, name, tested }),
   start: startSimulator,
   stop: stopSimulator,
   remove: deleteSimulator,

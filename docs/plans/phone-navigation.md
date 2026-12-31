@@ -17,8 +17,9 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 - 2026-12-31: Three tabs, Bots, Threads and Extensions, drawn as icons alone with their names for VoiceOver and TalkBack. Why: the row under the message box must stay low, and three marks are told apart without words.
 - 2026-12-31: The bot list and the thread list move into one drawer at the left, under the header they have today. Why: a list is a way to a conversation, and the conversation is what people open the app for.
 - 2026-12-31: Bots opens the last bot's chat and Threads the last thread, each a tab's first page with the tabs under it. ＋, or a second tap on Threads, gives a new thread, and so does a phone without any. Why: both tabs then work by one rule.
-- 2026-12-31: Extensions is a page of four cards in two columns: Workflows, Browser, Network, Marketplace. Why: four things used now and then don't each need a tab, and Network was three taps deep.
-- 2026-12-31: The page that adds agents, connectors and skills is called Marketplace on every client, no longer Extensions. Why: the phones' third tab has that name, and one word for two places can't be explained. The analytics keep the value `extensions`: a new one would cut the numbers in two, and hosts from before it would refuse the event.
+- 2026-12-31: Extensions is a page of four cards in two columns: Workflows, Browser, Network, Extensions. Why: four things used now and then don't each need a tab, and Network was three taps deep.
+- 2026-12-31: The page that adds agents, connectors and skills is called Marketplace on every client, no longer Extensions. Why: the phones' third tab has that name, and one word for two places can't be explained. Replaced the same day by the next.
+- 2026-12-31: The page that adds agents, connectors and skills is called Extensions, with four squares, on every client. The name Marketplace and its puzzle piece (#1887) are taken back before any release had them. Why: people know the page by its own name and icon. Code and analytics keep `marketplace` for the page and `extensions` for where an event came from, as before.
 - 2026-12-31: Settings and Computers are the first two rows of the account's sheet, which the avatar opens. Why: a phone's settings are opened once a month, and the avatar is where people look for them.
 - 2026-12-31: A bot's row in the drawer has its name, and a second line only while it works or needs the user. No time, last message or "Online"; a computer says something only when it can't be reached. Why: the row is there to find a bot, and the chat behind it says the rest.
 - 2026-12-31: The two phone apps change together in every part. Why: they are one design.
@@ -32,7 +33,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 
 | Part | State | Pull request |
 |---|---|---|
-| The page that adds agents, connectors and skills is called Marketplace, on every client and in the manual | built | #1887 |
+| The page that adds agents, connectors and skills keeps its name, Extensions, and its four squares, on every client and in the manual | built | #1930 |
 | The open browsers are a card for each computer, and each browser has a page of its own | built | #1889 |
 | Extensions' card page takes the place of the Workflows and Browser tabs, with one choice of computer for its cards; links and pinned workflows land on them | built | #1914 |
 | Three icons in a row of our own; Settings and Computers move into the account's sheet | open | |
@@ -40,6 +41,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 | The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | open | |
 | The drawer itself: its gesture, its header, rows that keep their place while it is open | built | #1910 |
 | Bots opens on the last chat, with the bot list in the drawer | open | |
+| What a thread has open (its pull request, browser, plan) sits over its message box; its bar keeps ⋯ alone, with the usage in it | built | #1915 |
 | Threads the same way: the last thread, its list in the drawer, a thread's bar with ＋ and ⋯ | open | |
 | A new thread's three choices over the box: who, where (computer, folder, worktree), what | open | |
 | The message box is one row until it is tapped; the tabs give way while the user types or reads back | open | |
@@ -47,10 +49,10 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 
 ## Open decisions
 
-None.
+- The third tab's name and icon. Its fourth card has the name Extensions and the four squares, so the tab needs its own; no part that shows the row of three icons is merged before.
 
 ## Not doing
 
 - Plan mode on a new thread: neither phone has it on that page today, and it needs a design of its own.
 - Cards the user picks or moves: four fit on one screen, and a fixed place is found without looking.
-- The desktop's and the terminal's navigation: both have room for their lists. Only the page's name changes there.
+- The desktop's and the terminal's navigation: both have room for their lists.

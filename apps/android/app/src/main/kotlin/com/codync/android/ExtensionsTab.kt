@@ -12,8 +12,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -30,7 +33,7 @@ internal enum class ExtensionsPage(val title: String, val icon: String, val scre
     Workflows("Workflows", "workflow", AnalyticsScreen.Workflows),
     Browser("Browser", "globe", AnalyticsScreen.BrowserSessions),
     Network("Network", "codync.network", AnalyticsScreen.Network),
-    Marketplace("Marketplace", "puzzlepiece.extension", AnalyticsScreen.Marketplace),
+    Marketplace("Extensions", "square.grid.2x2", AnalyticsScreen.Marketplace),
 }
 
 /** Where the Extensions tab is: its [page], and the [computer] picked for the ones about one computer. */
@@ -42,8 +45,8 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
 
 /**
  * The Extensions tab (iOS `ExtensionsTab`): a card for each thing a computer has beside its bots, opening its page over the
- * cards ([go] moves it from [place]). Workflows, Network and Marketplace are one computer's, picked at the top right for all
- * three; Browser lists every computer's.
+ * cards ([go] moves it from [place]). Workflows, Network and Extensions (its agents, connectors and skills) are one computer's,
+ * picked at the top right for all three; Browser lists every computer's.
  */
 @Composable internal fun ExtensionsTab(app: AccountContext, account: () -> Unit, states: List<AppState>, accounts: AccountStore,
     place: ExtensionsPlace, go: (ExtensionsPlace) -> Unit, bottomInset: Dp) {
@@ -125,7 +128,9 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
 
 @Composable private fun ExtensionCard(page: ExtensionsPage, line: ExtensionLine, modifier: Modifier, open: () -> Unit) {
     val (source, pressed) = rememberPress()
-    Column(modifier.heightIn(min = 132.dp).pressScale(pressed).clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent)
+    // The tab and a page say Extensions too, so flows find a card by its id.
+    Column(modifier.semantics { testTagsAsResourceId = true }.testTag("card-${page.title.lowercase()}").heightIn(min = 132.dp)
+        .pressScale(pressed).clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent)
         .clickable(source, null, role = Role.Button, onClick = open).padding(Space.s16), verticalArrangement = Arrangement.SpaceBetween) {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {

@@ -35,6 +35,7 @@ Each script's first lines say how to use it, and its test stands beside it (`<na
 | `pr-gate.py --watch` | An agent that asks CI again and again pays for its whole conversation each time | The steps that wait for a pull request; a thread, in the background ([waiting for CI](../clean-code/waiting.md#waiting-for-ci)) |
 | `run-long.py` | A wait of over five minutes in one call outlives a step's prompt cache | An agent, for anything over four minutes; `bash-guard.mjs` refuses it otherwise ([how](../clean-code/waiting.md#waiting-for-anything-else)) |
 | `work-queue.mjs` | Agents on one computer asked each other whose turn it was | The scripts that do heavy work: `run-long.py`, `xcodebuild.sh`, `host-tests.py`, `maestro-run.mjs` and the host build of `npm run dev` ([what waits](../working-together.md#heavy-work-takes-turns)) |
+| `simulator-places.mjs` | A third open iPhone simulator took the memory of a 32 GB Mac. It says who may open one, and which one nobody uses is shut down for it | `work-queue.mjs`, for each run that opens one ([how](../dev-app/idle-simulators.md#how-many-are-open-at-once)) |
 | `step-clock.py` | Time in that queue used up a step's limit | Each step as it starts; `run-long.py` tells it of a wait ([time limits](../after-code-change/time-limits.md)) |
 
 ## Picking the tests
@@ -62,7 +63,7 @@ Each script's first lines say how to use it, and its test stands beside it (`<na
 
 | Script | What it refuses | Started by |
 |---|---|---|
-| `hooks/bash-guard.mjs` | Commands agents keep getting wrong: polling CI, long waits, `pkill -f`, `--no-verify`, Android on this computer | Claude Code, before each shell command ([the whole list](../clean-code/lint-rules.md)) |
+| `hooks/bash-guard.mjs` | Commands agents keep getting wrong: polling CI, long waits, `pkill -f`, `--no-verify`, Android on this computer, an iPhone simulator opened past the queue | Claude Code, before each shell command ([the whole list](../clean-code/lint-rules.md)) |
 | `push-guard.py` | A push while a check or reviewer is still at work, and Rust for macOS that no Mac has tested | git, before a push ([one push a round](../pr-loops.md#one-push-a-round)) |
 | `repo-lint.mjs` | What no language's linter sees: a pull request over the size limit, a fixed wait in a test, an untranslated text, a docs page that is too long | git, before a commit, and CI ([lint rules](../clean-code/lint-rules.md)) |
 | `swiftlint/run.mjs` | iPhone Swift that breaks the app's UI rules, such as a system menu where the app has its own | git, before a commit on a Mac, and CI on each pull request ([the iPhone's UI rules](../clean-code/lint-rules.md#the-iphones-ui-rules)) |

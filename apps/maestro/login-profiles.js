@@ -43,7 +43,7 @@ if (typeof CLEANUP !== 'undefined') {
   if (agent) {
     const account = api('addLoginProfile', { backend: agent.id, kind: 'account' }).loginProfile
     if (account.name !== null || account.signedIn) throw new Error(`a new login profile reads ${JSON.stringify(account)}`)
-    const tag = Math.random().toString(36).slice(2, 6)
+    const tag = String(Math.random()).slice(2, 6)
     const name = `Login check ${tag}`
     const [work, home, renamed, keyName] = [`Work ${tag}`, `Home ${tag}`, `Den ${tag}`, `MAESTRO_MADE_UP_${tag.toUpperCase()}`]
     api('renameLoginProfile', { backend: agent.id, loginProfile: account.id, name: work })

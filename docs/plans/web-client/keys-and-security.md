@@ -66,7 +66,7 @@ decrypted chats while the tab is open. So the page itself is the boundary:
 - **No third-party scripts**: Clerk JS and everything else bundled; PostHog by `fetch`, not its SDK.
 - **Untrusted content never runs on the origin**: bot output stays Markdown rendered without raw HTML (as today);
   artifacts and PDFs only in sandboxed `blob:` iframes without `allow-same-origin`.
-- **Marketplace** with access to the page can read it; nothing in a page stops that. Settings says so in one line,
+- **Extensions** with access to the page can read it; nothing in a page stops that. Settings says so in one line,
   and the device is visible and revocable on each computer (Devices) and in the account; an account device's grant
   lasts only while the cloud keeps renewing it (15-minute lease).
 - The web device gets the same scopes as a phone. Whether to narrow them (no setup terminal) is [an open decision](../web-client.md#open-decisions).

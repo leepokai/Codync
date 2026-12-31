@@ -13,6 +13,7 @@
 // - An iPhone simulator nobody uses is shut down (tools/open-simulators.mjs), so a `simctl` command counts as a use of
 //   the one it asks. One that was shut down is named here with the command that opens it: simctl itself only says "Timeout
 //   waiting for screen surfaces", after a minute.
+// - Only so many simulators are open at once, so tools/ios-simulator.mjs opens them, which waits for a place.
 // - Android is built and tested in cloud CI, on no computer of ours (tools/android-here.mjs). Said here, before Gradle's
 //   Java starts: apps/android/settings.gradle.kts refuses too, and leaves an idle one behind.
 import { spawnSync } from 'node:child_process'
@@ -27,6 +28,7 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const quoted = (path) => `"${path}"`
 const tool = (name) => quoted(join(ROOT, 'tools', name))
 
+const BOOT_FIX = 'Open it with `node ' + tool('ios-simulator.mjs') + ' start [sandbox name]` (this worktree\'s own without a name), which returns its udid once it is up: when too many are open it shuts down one nobody uses, or waits.'
 const PKILL_FIX = 'Stop it by port or PID instead: `node ' + tool('stop-port.mjs') + ' <port>` (or `--sandbox` for this worktree\'s `npm run dev`), `kill <pid>` of a process you started, or `pkill -x <exact process name>`. If a pattern is unavoidable, bracket its first letter so it cannot match your own shell: `pkill -f "[s]erve --port 19398"`.'
 const NO_VERIFY_FIX = 'Fix what the hook (pre-commit, pre-push) reports and run it again (docs/guides/development.md#pre-commit-checks); a check that is wrong gets fixed in .githooks, not skipped.'
 const WAIT_FIX = 'Wait without polling (docs/guides/clean-code.md#waiting-for-ci): a pull request\'s CI and reviews with `python3 ' + tool('pr-gate.py') + ' <pr> --watch --approve-ci <sha>`, one workflow run with `python3 ' + tool('pr-gate.py') + ' --run <id> --watch`; each prints one line once there is something to decide, and while that line says waiting or error you run its `rerun=` command again. In a workflow step or a subagent run it in the foreground with the Bash tool\'s timeout at 300000 (you are not woken when a background command ends); in a top-level session you may run it with run_in_background, `--budget 6600` and a 7200000 ms timeout. To wait for a reviewer\'s answer: `--watch --hold 180`.'
@@ -455,6 +457,12 @@ export const skipsPackageChecks = (command) => {
   return null
 }
 
+/** Why `command` opens an iPhone simulator without a place for it (docs/guides/dev-app/idle-simulators.md#how-many-are-open-at-once), or null. */
+export const bootsSimulator = (command, { env = process.env } = {}) => {
+  const boots = programs(command).some(({ name, args: [action, ...args] }) => name === 'simctl' && (action === 'boot' || (action === 'bootstatus' && args.some((arg) => /^-[cd]*b/.test(arg)))))
+  return boots && !env.CI ? 'This opens a simulator past the limit of how many are open at once here.' : null
+}
+
 /** What of Android a program starts, Gradle or an emulator, or null: asking its version or its list, or stopping it, starts nothing. */
 const androidStartedBy = ({ name, args }) => {
   if (name === 'gradlew' && args.some((arg) => !/^(--?(stop|status|version|v|help|h))$/.test(arg))) return 'Gradle'
@@ -582,7 +590,7 @@ const UDID = /(?<![\w./-])[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}(?![\w./-])/i
 /** What simctl can only do with a simulator that is open. */
 const ASKS_SIMULATOR = new Set(['addmedia', 'get_app_container', 'getenv', 'install', 'io', 'keychain', 'launch', 'listapps', 'location', 'openurl', 'pbcopy', 'pbpaste', 'pbsync', 'privacy', 'push', 'spawn', 'status_bar', 'terminate', 'ui', 'uninstall'])
 /** What opens one: the command line may go on to use it. */
-const OPENS_SIMULATOR = /ios-simulator\.mjs|maestro-run\.mjs|phone-account|simctl boot/
+const OPENS_SIMULATOR = /ios-simulator\.mjs|maestro-run\.mjs|phone-account/
 
 /** The checkout `folder` is in, or null. */
 const checkoutOf = (folder) => {
@@ -605,7 +613,7 @@ const simulatorShutDown = async (command, cwd) => {
   return needsIt ? `${shut.why} ${shut.how}` : null
 }
 
-const CHECKS = [[desktopStop, 'Use a sandbox PID for a test build.'], [shellSyntax, 'Keep the same action and permissions.'], [selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [skipsPackageChecks, TRUST_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [androidHere, 'This computer tests its own app: a Mac the iPhone and the macOS app, Linux and Windows theirs.'], [pollsCi, WAIT_FIX], [holdsTooLong, LONG_FIX]]
+const CHECKS = [[desktopStop, 'Use a sandbox PID for a test build.'], [shellSyntax, 'Keep the same action and permissions.'], [selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [skipsPackageChecks, TRUST_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [bootsSimulator, BOOT_FIX], [androidHere, 'This computer tests its own app: a Mac the iPhone and the macOS app, Linux and Windows theirs.'], [pollsCi, WAIT_FIX], [holdsTooLong, LONG_FIX]]
 
 const refuse = (message) => {
   process.stderr.write(`${message}\n`)

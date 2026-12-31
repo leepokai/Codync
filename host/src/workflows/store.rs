@@ -415,7 +415,9 @@ pub(super) fn metadata(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<Optio
         "running": running,
         "lastRun": last.map(|(number, status, ended)| json!({"number": number, "status": status, "endedAt": ended})),
     });
-    if let Some(owner) = owner {
+    if source == "script"
+        && let Some(owner) = owner
+    {
         summary["starterOwner"] = owner.into();
     }
     if !tx.prepare("SELECT 1 FROM workflow_files WHERE workflow_id=?1")?.exists([id])? {

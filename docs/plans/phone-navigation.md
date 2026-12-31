@@ -34,7 +34,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 
 | Part | State | Pull request |
 |---|---|---|
-| The page that adds agents, connectors and skills keeps its name, Extensions, and its four squares, on every client and in the manual | building | |
+| The page that adds agents, connectors and skills keeps its name, Extensions, and its four squares, on every client and in the manual | built | #1930 |
 | The open browsers are a card for each computer, and each browser has a page of its own | built | #1889 |
 | A page of cards takes the place of the Workflows and Browser tabs, with one choice of computer for them; links and pinned workflows land on them | built | #1914 |
 | Three icons in a row of our own, the third called More, with four circles; Settings and Computers move into the account's sheet | building | |

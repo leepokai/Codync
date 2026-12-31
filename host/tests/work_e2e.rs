@@ -2,6 +2,7 @@
 //! take them up to `maxThreads` (each from its brief, in a session of its own), raise their approval cards in the
 //! chat and report back as turns there; the user and the bot move, cut in, replace, stop and retry tasks.
 
+use common::git::{git_in, git_repo};
 use common::host::Host;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -2217,29 +2218,6 @@ async fn a_thread_searches_and_pages_its_own_messages_but_never_a_siblings() {
     assert_eq!(refused, format!("no message {sibling} there"));
 }
 
-/// git in `dir` alone: a pre-commit hook running these tests sets `GIT_DIR` and `GIT_INDEX_FILE` for the commit
-/// being made, which would point every git here at the repository under test's own checkout. The host's own
-/// (`host/src/git.rs` `command`) clears the same; this test can't reach it.
-fn git_in(dir: &Path) -> std::process::Command {
-    let mut cmd = std::process::Command::new("git");
-    for (key, _) in std::env::vars_os().filter(|(k, _)| k.to_string_lossy().starts_with("GIT_")) {
-        cmd.env_remove(key);
-    }
-    cmd.current_dir(dir);
-    cmd
-}
-
-/// Makes `dir` a git repository with one commit, where the fixture's own files are ignored. False where git isn't
-/// installed.
-fn git_repo(dir: &Path) -> bool {
-    std::fs::write(dir.join(".gitignore"), "*.jsonl\nrelease-*\n").expect("write the test file");
-    std::fs::write(dir.join("README.md"), "# Repo\n").expect("write the test file");
-    let git = |args: &[&str]| git_in(dir).args(args).output().is_ok_and(|out| out.status.success());
-    git(&["init", "-q"])
-        && git(&["add", "."])
-        && git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first"])
-}
-
 /// A bot like [`bot_with`]'s that works in a project folder of its own (not its own folder, where threads never get
 /// worktrees), and that folder.
 async fn project_bot(host: &Host, agents: u8) -> (String, PathBuf) {
@@ -2330,6 +2308,10 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
         assert!(report.contains(removed), "{report}");
         assert!(done["worktree"].is_null() && !folder(&second).exists(), "{done}");
         assert!(!branches().contains("codync/second-thread"), "{}", branches());
+        // Asked something since, its copy answers from the folder a thread without a worktree works in.
+        host.reply(&bot, "TELL Second thread|status please").await;
+        reply(&host, &bot, "Fork answered once").await;
+        assert!(json!(logged(&dir, "prompts.jsonl")).to_string().contains("status please"));
     }
 
     // A file it made: both stay, and the report names the branch and the folder for the bot to tell the user.
@@ -4598,6 +4580,42 @@ async fn a_finished_thread_answers_from_a_fork_even_when_all_seats_are_taken() {
     assert_names_thread(answer, &bot, &done);
     release(&host, &bot, "occupied");
     task(&host, &bot, "Occupied", "done").await;
+}
+
+/// A thread's work ends while its side session still answers its bot: the worktree both work in stays until it has, though
+/// nothing was changed there, and whatever another thread does meanwhile.
+#[tokio::test]
+async fn a_thread_that_ended_answers_its_bot_from_its_worktree_before_that_goes() {
+    let host = Host::start().await;
+    let (bot, dir) = project_bot(&host, 2).await;
+    if !git_repo(&dir) {
+        return;
+    }
+    host.reply(&bot, "ADD Dig|HOLD:dig|place=worktree").await;
+    let dig = in_worktree(&host, &bot, "Dig").await;
+    let folder = PathBuf::from(dig["worktree"]["path"].as_str().expect("a path"));
+    let heard = |words: &str| {
+        let prompts = logged(&folder, "prompts.jsonl");
+        prompts.into_iter().find(|p| p["text"].as_str().is_some_and(|text| text.contains(words)))
+    };
+    let release = |name: &str| std::fs::write(folder.join(format!("release-{name}")), "").expect("released");
+    host.reply(&bot, "TELL Dig|status please HOLD:own").await;
+    wait("its side session's prompt", async || heard("status please HOLD:own")).await;
+
+    release("dig");
+    let done = task(&host, &bot, "Dig", "done").await;
+    host.reply(&bot, "ADD Elsewhere|x").await;
+    task(&host, &bot, "Elsewhere", "done").await;
+    assert!(folder.exists(), "its side session still answers there");
+    release("own");
+    let talk = conversation_of(&host, &done).await;
+    let answer = |e: &Value| e["data"]["text"] == "Heard thread: status please HOLD:own";
+    wait("its answer", async || history(&host, &talk).await.into_iter().find(answer)).await;
+    // Windows can't remove a folder a process is still in.
+    if !cfg!(windows) {
+        wait("its worktree is removed", async || (!folder.exists()).then_some(())).await;
+    }
+    assert!(relayed_for(&host, &bot, "Dig").await.contains("It worked in a git worktree of its own"));
 }
 
 #[tokio::test]

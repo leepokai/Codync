@@ -381,6 +381,7 @@ pub(super) fn move_old_past(hub: &Hub) {
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
+    use crate::store::rounds::Levels;
     use crate::store::{EntryKind, Lane};
 
     const THREAD: &str = "thread-old";
@@ -407,6 +408,23 @@ mod tests {
         box_[0]["started"] = json!(started);
         hub.store.kv_set("work.b1", &box_.to_string()).expect("a box");
         hub
+    }
+
+    /// Its side session finds an ended thread that was asked something where it is: it goes to the archive once that is
+    /// answered.
+    #[test]
+    fn an_old_thread_leaves_the_box_only_once_it_answered_what_it_was_asked() {
+        let hub = ended_thread(10);
+        crate::chat::rounds::put_asked(&hub, "q", THREAD, now_ms());
+        let boxed = || {
+            super::super::age(&hub, "b1");
+            (tasks::load(&hub.store, "b1").len(), hub.store.parked_thread(THREAD).expect("read").is_none())
+        };
+        assert_eq!(boxed(), (1, true), "its side session still answers");
+        let yes = crate::chat::rounds::End::Answered { text: "yes".into(), held: Levels::default(), shown: false };
+        assert!(crate::chat::rounds::end(&hub, "q", &yes));
+        assert_eq!(boxed(), (0, false));
+        assert!(hub.store.archived_task("b1", "t1").expect("read").is_some());
     }
 
     #[test]

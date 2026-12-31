@@ -4,7 +4,8 @@ In the chat: `ADD title|brief[|hold][|after=<title>][|folder=<path>][|place=<her
 `UPDATE title|words[|<new title>]` (gives a task new words), `TELL title|words` (asks a thread, or tells it something),
 `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
 `RECALL words` (looks back at the first task `recall_task` finds with them: its status, result, thread's steps and, while it works, phase). In a thread, the brief says what it does: `HOLD:<name>`
-works until a `release-<name>` file is in its folder, `PERMISSION` asks for an approval (`PERMISSION:<name>`: once
+works until a `release-<name>` file is in its folder (with `FINISH:<name>` beside it, a stop ends the turn only once
+`release-<name>` is there, as an agent does that ends a step first), `PERMISSION` asks for an approval (`PERMISSION:<name>`: once
 `release-<name>` is there; `PERM_DENY`: it can be refused) and reports it `approved`, `refused` or, answered with no option, `dismissed`, `ASK` asks the user to
 choose, `SHARE` sends a file (`QUOTE`: quoting the chat message that added the task), `ARTIFACT` publishes one,
 `NEST` tries what a thread may not, `BOTQ:<bot id> <words>;` asks another bot (`send_message`, its result logged to `bot_messages.jsonl`), `CHATQ:<question>;` asks its own bot (`send_message`, its result logged to `own_bot.jsonl`), `REMEMBER` adds a line to `MEMORY.md` with `edit_memory` and `FORGET` tries to take
@@ -46,8 +47,8 @@ What the user writes to a thread is a turn of its own: it answers `Thread <their
 notes say whether the session is the one that did the work (`same session`) or a new one told of it (`picked up`),
 and the words may hold `HOLD:<name>`, `NEST` and `ASK` as a brief does, and `HOOKS`, which writes `.githooks/pre-commit`,
 `lefthook.yml` and `made.txt` without asking (each `wrote` or `refused` in its notes). Words of no command (an agent on its own hears
-the user's alone) answer `reply: <their last line>`, after holding on any `PAUSE:<name>` in them as `HOLD:<name>`
-does. It takes any model (`session/set_model`, logged to `models.jsonl`).
+the user's alone), and what an outside app asks a thread, answer `reply: <their last line>`, after holding on any
+`PAUSE:<name>` in them as `HOLD:<name>` does. It takes any model (`session/set_model`, logged to `models.jsonl`).
 
 Arguments: `as=<name>`: a task's report says `on <name>` (which agent did it). `no-load`: the agent doesn't advertise `session/load`, so a
 session can't be picked up again. `claude`: it says it is Claude's adapter, so it takes the instructions as a system prompt;
@@ -228,6 +229,9 @@ def hold(text, word="HOLD"):
     name = re.search(word + r":(\w+)", text)
     while name and not pathlib.Path("release-" + name.group(1)).exists() and not cancel.wait(0.01):
         pass
+    finish = re.search(r"FINISH:(\w+)", text)
+    while finish and cancel.is_set() and not pathlib.Path("release-" + finish.group(1)).exists():
+        time.sleep(0.01)
 
 
 def ask():
@@ -755,7 +759,9 @@ def answer(text, session):
         return elsewhere("Request", first(text, "bot_request").body, session)
     if has(text, "outside_app"):
         # A side session answering an app that wrote to its thread.
-        return "reply: " + words_of(text)[-1]
+        words = words_of(text)[-1]
+        hold(words, "PAUSE")
+        return "reply: " + words
     command = re.search(r"^(ADD|STEER|UPDATE|TELL|STATUS|MESSAGE|RECALL)\b ?(.*)$", text, re.M)
     if not command:
         # An agent on its own hears the user's words alone, `PAUSE:<name>` in them too.

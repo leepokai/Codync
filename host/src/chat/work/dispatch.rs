@@ -7,6 +7,7 @@ use super::{Outcome, finished, of, prompts};
 use crate::LockExt;
 use crate::agent::fallback;
 use crate::analytics::errors::host_error;
+use crate::chat::group::chats;
 use crate::chat::team::{conclusion, conversation};
 use crate::hub::{BotStatus, Hub};
 use crate::store::rounds::records::of_work;
@@ -212,6 +213,12 @@ pub(super) fn thread_state(hub: &Hub, thread: &str, over: Option<&str>) -> Threa
     } else {
         ThreadState::Idle
     }
+}
+
+/// Whether a side session of `thread` is at work, which works where that thread does. `over`: as [`turn_runs`] has it.
+pub(super) fn sides_work(hub: &Hub, thread: &str, over: Option<&str>) -> bool {
+    let works = |page: String| thread_state(hub, &chats::id(&page, thread), over) == ThreadState::Busy;
+    conversation::of(&hub.store, thread).into_iter().any(works)
 }
 
 /// What `cfg`'s waiting tasks can count on now. `tasks`: its box.
@@ -547,7 +554,7 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
     if let Some(over) = seated_past(seated, in_seats(hub, tasks, over), cfg.max_threads) {
         tasks::note_over_ceiling(hub, over, tasks::OverCeiling::Dispatch);
     }
-    plan.settle = worktree::over(tasks, |thread| turn_runs(hub, thread, over));
+    plan.settle = worktree::over(tasks, |thread| turn_runs(hub, thread, over) || sides_work(hub, thread, over));
     for thread in of(&hub.store, &cfg.id) {
         if tasks::of_thread(tasks, &thread.id).is_some()
             || turn_runs(hub, &thread.id, over)

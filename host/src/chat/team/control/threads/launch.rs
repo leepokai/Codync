@@ -1,9 +1,9 @@
 //! `thread_launch`: what a new thread an app starts asks for, where it may work, and the start itself.
 
-use super::{by, message, not_found, room};
+use super::{by, message, room};
 use crate::chat::team::control::access::{ACT_DIRECTLY, Code, Level, Refusal, within};
 use crate::chat::team::control::clients::{self, Principal};
-use crate::chat::team::control::{Caller, calls, denied, invalid, reachable, usable};
+use crate::chat::team::control::{Caller, calls, denied, invalid, named, reachable};
 use crate::chat::work::{self, external};
 use crate::hub::Hub;
 use crate::store::BotConfig;
@@ -93,7 +93,7 @@ fn setup_of(ceiling: Level, args: &Value) -> Result<(Level, work::Setup)> {
 pub async fn launch(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
     let p = me.principal;
     let message = message(args)?;
-    let on_bot = args["botId"].as_str().map(|bot| usable(hub, p, bot).ok_or_else(not_found)).transpose()?;
+    let on_bot = args["botId"].as_str().map(|bot| named(hub, p, bot)).transpose()?;
     // The bot's own row, or without one the rows naming any agent, may narrow what lets the caller in.
     let ceiling = me.ceiling_in(on_bot.as_ref());
     let (approval, mut setup) = setup_of(ceiling, args)?;

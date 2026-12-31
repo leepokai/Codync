@@ -150,7 +150,7 @@ struct RootView: View {
             TabView(selection: Bindable(app).tab) {
                 Tab(value: AppTab.bots) { BotsTab(others: others).toolbar(.hidden, for: .tabBar) }
                 Tab(value: AppTab.threads) { ThreadsTab(roster: threads).toolbar(.hidden, for: .tabBar) }
-                Tab(value: AppTab.extensions) { ExtensionsTab(others: others).toolbar(.hidden, for: .tabBar) }
+                Tab(value: AppTab.more) { ExtensionsTab(others: others).toolbar(.hidden, for: .tabBar) }
             }
             .withTabRow(away: tabRowGivesWay, dots: dots(bots: bots, threads: threads), choose: choose)
         }
@@ -172,19 +172,19 @@ struct RootView: View {
         Set(ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown)
     }
 
-    /// The tabs' dots, no counts: what waits on a tab behind the one in front. On the Extensions tab the button that opens
+    /// The tabs' dots, no counts: what waits on a tab behind the one in front. On the More tab the button that opens
     /// the bot list speaks for the bots it lists, and the Bots tab for the one it shows.
     private func dots(bots: [RosterItem], threads: [RosterItem]) -> [AppTab: NotificationDot] {
         var dots: [AppTab: NotificationDot] = [:]
         switch app.tab {
         case .bots: break
         case .threads: dots[.bots] = bots.highestDot(\.bot.dot)
-        case .extensions: dots[.bots] = bots.first { $0.ref == accounts.selection }?.bot.dot
+        case .more: dots[.bots] = bots.first { $0.ref == accounts.selection }?.bot.dot
         }
         if app.tab != .threads { dots[.threads] = ThreadSections.dot(in: threads) { $0.bot } }
         // A workflow's run waits for an approval, on any computer.
-        if app.tab != .extensions, accounts.computers.contains(where: { accounts.store(for: $0.id)?.runWaits == true }) {
-            dots[.extensions] = .needsYou
+        if app.tab != .more, accounts.computers.contains(where: { accounts.store(for: $0.id)?.runWaits == true }) {
+            dots[.more] = .needsYou
         }
         return dots
     }
@@ -194,7 +194,7 @@ struct RootView: View {
         switch app.tab {
         case .bots: nil
         case .threads: .allWork
-        case .extensions: .extensions
+        case .more: .more
         }
     }
 
@@ -203,14 +203,14 @@ struct RootView: View {
         switch app.tab {
         case .bots: app.chatCovered
         case .threads: app.thread != nil || app.newThread
-        case .extensions: false
+        case .more: false
         }
     }
 
     /// A tap on the tab in front goes back to its first page; there already, to the page's start.
     private func choose(_ tab: AppTab) {
         guard tab == app.tab else { return app.tab = tab }
-        if tab == .extensions, !app.extensions.isEmpty { app.extensions = [] } else { app.toStart[tab, default: 0] += 1 }
+        if tab == .more, !app.extensions.isEmpty { app.extensions = [] } else { app.toStart[tab, default: 0] += 1 }
     }
 
     /// Signed out, a build with accounts offers signing in or going on without one. While Clerk restores, the last

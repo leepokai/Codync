@@ -42,12 +42,14 @@ import com.kyant.shapes.Capsule
  *  translated) and what UI tests find it by ([tag]). */
 class TabDot(val color: Color, val label: String, val tag: String)
 
-/** One tab of a [TabRow]: its [symbol] in a box of [size], [chosen] while the tab is in front. Its [title] is read out, never drawn. */
-class TabItem<T>(val value: T, val title: String, val symbol: String, val size: Dp, val chosen: String = symbol, val dot: TabDot? = null)
+/** One tab of a [TabRow]: its [symbol], [chosen] while the tab is in front. Its [title] is read out, never drawn. */
+class TabItem<T>(val value: T, val title: String, val symbol: String, val chosen: String = symbol, val dot: TabDot? = null)
 
 /** How tall a [TabRow] is: taller than what it draws, so a thumb finds each tab. */
 val TAB_ROW_HEIGHT = 52.dp
 private val TAB_WIDTH = 86.dp
+/** The box each icon is drawn in, which has them as large as the iPhone's. */
+private val ICON = 26.dp
 
 /**
  * The tabs as icons alone, on the page's own ground (iOS `TabRow`): a capsule slides under the chosen one. Nothing here grows
@@ -72,7 +74,7 @@ private val TAB_WIDTH = 86.dp
     Box(Modifier.testTag("tab-${tab.value}".lowercase()).size(TAB_WIDTH, TAB_ROW_HEIGHT)
         .selectable(chosen, source, null, role = Role.Tab, onClick = select).pressScale(pressed), contentAlignment = Alignment.Center) {
         Box {
-            Symbol(if (chosen) tab.chosen else tab.symbol, size = tab.size, tint = if (chosen) Palette.text else Palette.secondary,
+            Symbol(if (chosen) tab.chosen else tab.symbol, size = ICON, tint = if (chosen) Palette.text else Palette.secondary,
                 contentDescription = tr(tab.title))
             TabDotMark(tab.dot, Modifier.align(Alignment.TopEnd).offset(Space.s6, -Space.s4))
         }

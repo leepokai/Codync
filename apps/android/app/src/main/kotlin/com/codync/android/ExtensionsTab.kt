@@ -33,9 +33,9 @@ import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 
-/** A page of the Extensions tab: its cards, or what opens over them. [screen]: what it counts as, unless its tab or the page counts it. */
+/** A page of the More tab: its cards, or what opens over them. [screen]: what it counts as, unless its tab or the page counts it. */
 internal enum class ExtensionsPage(val title: String, val icon: String, val screen: AnalyticsScreen? = null) {
-    Cards("Extensions", "square.grid.2x2"),
+    Cards("More", "circle.grid.2x2"),
     Workflows("Workflows", "workflow", AnalyticsScreen.Workflows),
     /** One workflow the search found: Back returns to its results. */
     Workflow("Workflow", "workflow"),
@@ -44,7 +44,7 @@ internal enum class ExtensionsPage(val title: String, val icon: String, val scre
     Marketplace("Extensions", "square.grid.2x2", AnalyticsScreen.Marketplace),
 }
 
-/** Where the Extensions tab is: its [page], and the [computer] picked for the ones about one computer. */
+/** Where the More tab is: its [page], and the [computer] picked for the ones about one computer. */
 internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Cards, val computer: String? = null) : java.io.Serializable {
     /** The computer its pages show: the last active one while none is picked, or once that one is gone. */
     fun shown(states: List<AppState>, app: AccountContext): AppState? =
@@ -52,7 +52,7 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
 }
 
 /**
- * The Extensions tab (iOS `ExtensionsTab`): a card for each thing a computer has beside its bots, opening its page over the
+ * The More tab (iOS `ExtensionsTab`): a card for each thing a computer has beside its bots, opening its page over the
  * cards ([go] moves it from [place]), which have [leading] at the top left. Workflows, Network and Extensions (its
  * agents, connectors and skills) are one computer's, picked at the top right for all three; Browser lists every computer's.
  * The box at the bottom searches that computer's workflows, agents, connectors and skills, in place of the cards.

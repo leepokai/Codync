@@ -1,4 +1,4 @@
-# The phones' Extensions tab: each of its four cards opens its own page and Back leads to the cards again, its search box
+# The phones' More tab: each of its four cards opens its own page and Back leads to the cards again, its search box
 # finds an agent and gives the cards back once closed, and the link to the agents, connectors and skills lands on their
 # page with the cards under it. A sandbox has one computer, so nothing offers to pick another.
 # The phone must already be signed in and paired with the host (a worktree's sandbox,

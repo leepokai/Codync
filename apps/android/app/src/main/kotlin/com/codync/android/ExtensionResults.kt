@@ -35,7 +35,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /**
- * What the Extensions tab's search finds on one computer (iOS `ExtensionResults`): its workflows, then the agents,
+ * What the More tab's search finds on one computer (iOS `ExtensionResults`): its workflows, then the agents,
  * skills and connectors to add. The connectors stand last, since the registry only answers once typing pauses. A row opens what
  * its own list would.
  * [found] hears whether anything matches, [opened] what kind of thing a tap opened; [openWorkflow] opens a workflow's page.

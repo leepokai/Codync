@@ -180,7 +180,7 @@ host answers and sends it once the host is up.
 | `outside_thread_opened` | host `track` (desktop, TUI), iOS, Android | A row outside the limit under **Threads** on a bot's Details (the threads that take no seat, and its chats in groups at work, set apart below the seated ones) is clicked, tapped or (terminal) opened with Return; or the thread named after the asking bot in a conversation between bots, is | `kind` (`thread`: a task's thread that takes no seat, opening it or its card; `reply`: the bot's chat in a group, opening its group; `question`: the thread that asked another bot) |
 | `computer_heading_tapped` | iOS, Android, host `track` (desktop) | A tap on a computer's heading in the bot list (shown with several computers) | `target` (`fold`: the heading or its chevron folded or unfolded the computer's bots; `reconnect`: the Reconnect button an offline computer's heading shows, the only target the desktop sends; phones before 2.68.0 also sent `workflows` and `extensions` for the two buttons that are now cards of Extensions). *Bug fixes* insight for the chevron's right half opening Workflows (fixed in 2.55.0): iOS `fold` vs `workflows` users per app version, which ends with those buttons |
 | `drawer_used` | iOS, Android | The drawer with the bot list closes | `by` (`swipe`, `button`: what had opened it); `ended` (`row`: a bot or workflow in it was opened; `closed`: the page was taken back without one; `left`: a link, an alert or a shortcut opened something else) |
-| `extensions_searched` | iOS, Android | A search on the Extensions tab ends: a result is opened from it, or it is closed with words in it and nothing opened | `outcome` (`workflow`, `agent`, `skill`, `connector`: the kind of result opened, once for each; `left`: closed over results; `nothing`: closed without any). Never the words |
+| `extensions_searched` | iOS, Android | A search on the More tab ends: a result is opened from it, or it is closed with words in it and nothing opened | `outcome` (`workflow`, `agent`, `skill`, `connector`: the kind of result opened, once for each; `left`: closed over results; `nothing`: closed without any). Never the words |
 | `bot_created` | host | `createBot` | `kind` (`bot`/`group`), `agent`, `model` or `members` (count); `turbo: true` when created in Antigravity's Turbo (`bypassPermissions` on Antigravity) |
 | `bots_exported` | host | `exportBots` | `bots`, `groups` (counts); `outcome` (`failed`), `error` (`other`) when it failed; never the path |
 | `bots_imported` | host | `importBots` (bots it makes send no `bot_created`) | `source` (`grok-bot`/`openbot`/`other`), `bots`, `groups` (counts) |
@@ -549,7 +549,7 @@ host answers and sends it once the host is up.
 | `screen` | iOS / Android | Desktop | Terminal UI |
 |---|---|---|---|
 | `bots` | Bots tab | — (always shown) | — |
-| `extensions` | Extensions tab: its four cards | — | — |
+| `more` | More tab: its four cards | — | — |
 | `workflows` | Workflows, from its card | Workflows page | — |
 | `workflow` | a workflow's details | — | — |
 | `workflowEditor` | — | a workflow's graph | — |

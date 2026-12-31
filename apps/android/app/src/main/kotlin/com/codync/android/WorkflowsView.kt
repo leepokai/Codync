@@ -40,7 +40,7 @@ import com.codync.android.design.*
 import kotlinx.coroutines.CancellationException
 
 /**
- * One computer's workflows, a page of the Extensions tab, view only: list, one workflow, its runs, or one run, where an
+ * One computer's workflows, a page of the More tab, view only: list, one workflow, its runs, or one run, where an
  * approval step is answered. [leave] goes back to the cards from the list, whose header has the computer's [picker]; from a
  * workflow opened [alone], which has no list under it, to what the search found.
  */

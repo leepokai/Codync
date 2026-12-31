@@ -1,5 +1,5 @@
 ---
-description: Read when changing the phones' row of tabs, the drawer with the bot list or the thread list (its swipe, bar and rows), what the Bots or the Threads tab opens on, when a list may move, where a call's bar stands, what the Account sheet holds, or the Extensions tab (its cards, its search, how Workflows, Browser, Network and Extensions pick their computer).
+description: Read when changing the phones' row of tabs, the drawer with the bot list or the thread list (its swipe, bar and rows), the list beside the page on an iPad or a tablet, what Bots or Threads opens on, when a list may move, where a call's bar stands, or what the Account sheet holds. The Extensions tab's cards have a page of their own.
 ---
 
 # Phone navigation
@@ -11,6 +11,7 @@ How the iPhone and Android apps are moved around in, one section for each part a
 - [The row of tabs](#the-row-of-tabs)
 - [The drawer](#the-drawer)
 - [The bot list](#the-bot-list)
+- [A wide window](#a-wide-window)
 - [Bots](#bots)
 - [Threads](#threads)
 - [A call](#a-call)
@@ -39,7 +40,7 @@ A chat or a thread moved more than 26 back, over 90 from its end, sends the row 
 
 ## The drawer
 
-The bot list lies under the page at its left on **Bots** and **Extensions**, the thread list on **Threads**. A swipe to the right anywhere on the tab's first page moves the page aside, and so does the button at its top left (`DrawerButton`), two lines with the [dot](../notification-dots.md) of the bots or threads the tab doesn't show. Code: `Drawer` says where the page stands, `DrawerStage` draws page and lists and `DrawerSwipe` hears the finger (`Drawer/` in `CodyncUI` on iPhone, files of the same names in the Android app); `BotListView` and `ThreadListView` are the lists. Each stays where it was scrolled to, and one takes the other's place only while the drawer is shut.
+The bot list lies under the page at its left on **Bots** and **Extensions**, the thread list on **Threads**. A swipe to the right anywhere on the tab's first page moves the page aside, and so does the button at its top left (`DrawerButton`), two lines with the [dot](../notification-dots.md) of the bots or threads the tab doesn't show. Code: `Drawer` says where the page stands, `DrawerStage` draws page and lists and `DrawerSwipe` hears the finger (`Drawer/` in `CodyncUI` on iPhone, files of the same names in the Android app); `BotListView` and `ThreadListView` are the lists. Each stays where it was scrolled to, and one takes the other's place only while the drawer is shut. In a [wide window](#a-wide-window) there is no drawer.
 
 - **The page** moves as a whole, round at its left corners (50, close to the phone's own) under a veil of `fieldStrong` that comes with it: no shadow, which would be drawn again at every step. The drawer is 354 wide, or 44 less than a narrow screen: a tap on what is left of the page closes it.
 - **The swipe** counts once it is clearly more across than down (1.15 times), and is judged by where it would come to rest (its place plus 0.42 of its speed), never by a speed it must reach. Past its end the page gives only a little. A finger takes over a page on its way, and the spring that ends a swipe (0.36 s, no bounce) starts at the finger's speed. Once some of the drawer shows, a swipe either way moves the page, also one that begins on the list.
@@ -62,6 +63,17 @@ What the drawer holds. A row says who is there, and more only while something go
 - **Before there is a bot** it offers to make the first one, or leads to Computers. While a computer still sends its bots it only shows that it loads (`awaitsBots`): nobody knows yet that there is none. One that can't be reached isn't waited for, also while it is tried again, or the list would come and go with every attempt.
 - **A question about a bot** (Delete, New session) is asked at its row (`RowQuestions`): iOS points the card at the view that asks, and for the whole drawer that arrow pointed at nothing.
 - **The filter button** (`line.3.horizontal.decrease`, filled while a computer is left out) has the list's options first, as on the desktop. **Group by computer** is on at first; off, several computers' bots are one list without headings: pinned bots on top, same-named sections as one, a bot dragged freely among every computer's in its band and section (`MergedRoster`: the interleaving is this device's, each computer's own order its host's). **Group by status**, off at first, puts the bots in no section under Needs you, Unread, Working and Idle with counts (`rosterStatus`, the desktop's `botStatusGroup`); a drag stays in its group and moves the bot among that group's places in the order kept (`keepPlaces`). Both are kept on the device (`ListLayout`). **Sort by last active** is the computers' own [Move active bots to the top](../../features/computer-order.md), there while a shown online one has it. `list_layout_changed` tells of each switch. Then come the computers to show, Reconnect and Manage computers.
+
+## A wide window
+
+Where a page as wide as a phone's (390) fits beside the list, the two stand side by side: the list's 354, a line, then the page, with the tabs and a call's bar on it. So it is on an iPad or a tablet, held upright too. The window must be 480 high as well (`Drawer.stands`): a phone on its side, as it lies under the screen viewer, has the width and none of the room.
+
+- **Nothing opens or closes**: no button at the page's top left, no swipe and no veil. The list is the tab's, the bots on Bots and Extensions, the threads on Threads, and a search in it keeps to its width.
+- **Both lists catch up** 10 seconds after the last touch, as [the thread list](#threads) does in a drawer: nobody closes this one.
+- **What would be there twice** is on the page alone: a request for access that waits. A pin made on Workflows shows in the list at once.
+- **A page's columns** go by its own width, never the window's, of which the list has a part: on iPhone `isWidePage`, from 640 on, in place of `horizontalSizeClass`.
+
+`sidebar_shown` counts the windows that have it. The list is no `screen_viewed` there, or every start would count one.
 
 ## Bots
 
@@ -96,25 +108,4 @@ A list's filter menu (**Manage computers**), `codync://computers` and `codync://
 
 ## Extensions
 
-The third tab (`square.grid.2x2`) holds what a computer has beside its bots: four cards in two columns, **Workflows**, **Browser**, **Network** and **Extensions** (agents, connectors and skills, by the name and the four squares they have on every client), each pushing its page over them. Its bar has the drawer's button at the leading end. Code: `ExtensionsTab.swift` on iPhone, `ExtensionsTab.kt` on Android; the pages keep their own files.
-
-A card is the agent bubble's ground with corner `xl`, at least 132 high: the name (body, semibold), one line under it and its symbol at the bottom left. The symbols are the text's ink, not a color each: a color there would only decorate, and amber has to stand out. In a window wide enough for a sidebar the four stand in one row; at the accessibility text sizes they are one column, so no name is cut.
-
-The line says what would make somebody open the card, never what the card is for (`ExtensionLine`, the same type with the same tests in both apps):
-
-| Card | Its line |
-| --- | --- |
-| Workflows | *2 need you* while runs wait for an approval, else how many workflows there are, else *No workflows yet* |
-| Browser | *1 needs you* while a page does, else *2 open*, else *No open browsers*, counted over every connected computer |
-| Network | *2 of 3 online*, a computer in two networks counted once, else *No network yet* |
-| Extensions | *12 installed*, its connectors and skills, else *Nothing installed* |
-
-*Needs you* is amber, with the [dot](../notification-dots.md) at the card's top right. A computer that can't be reached says why on the three cards about it. Until it has answered once, a card whose number would be none says nothing: *Nothing installed* must be true when it is read.
-
-**One computer for three cards.** Workflows, Network and Extensions are one computer's. Its badge at the top right (`ComputerPicker`, a menu of every computer with what is wrong beside one that can't be reached) picks it for all three, on the cards and on those pages, and the line under the title names it. A computer whose workflow waits for an approval says *Needs you* in that menu, and while it isn't the one shown, the badge has the amber dot: the tab's dot counts the runs of every computer, so something on the page has to say where. With one computer there is no badge, and the cards' title stands alone. It starts on the computer used last, as Usage does. Browser has no badge: it lists every computer's, each in a card of its own, because a page that needs the user can be on any of them.
-
-**Search** is a box on glass (`SearchBox`) where a chat has its message box: 48 high, its end 80 from the bottom of the screen, 8 over the keyboard. Words in it put results in place of the cards, for the picked computer: **Workflows**, **Agents**, **Skills**, then **Connectors**, last because the registry is asked only once typing pauses for 0.3 s and answers late. A row opens what its own list opens. Its × empties the box and puts the keyboard away. `extensions_searched` says what was opened from it, or that nothing was ([events](../../reference/analytics-events.md)).
-
-**Links** land on the page with the cards under it, so Back always leads to them: a pinned workflow (and on iPhone `codync://workflows`; Android has no such link) on Workflows (and that workflow, at the run or step they name), a workflow's notification on its run, `codync://plugins` on the agents, connectors and skills. The same workflow link or notification opened again leads there again, also from a page opened over it. An account that is left takes the pages and the picked computer with it.
-
-**Workflows** adds Search to its bar (a title that holds the words, or an id that starts with them; **No results** when none do) and has no New: a workflow is made and changed on a computer. Touch and hold pins one on the bot list. **Extensions** opens with a card of what this computer has: **Connectors & skills** and **Credentials**. **Network** is there for every computer, also without a network, and says so.
+The third tab holds what a computer has beside its bots, on four cards: [its own page](phone-extensions.md).

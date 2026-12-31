@@ -4,12 +4,12 @@ import SwiftUI
 import UIKit
 
 /// The lists under the page at its left, one at a time, and where the page stands: at rest, under a finger or on its way
-/// (docs/design/ui-conventions/phone-navigation.md#the-drawer).
+/// (docs/design/ui-conventions/phone-navigation.md#the-drawer). In a wide window they stand beside it.
 @MainActor
 @Observable
 public final class Drawer {
-    /// How wide a screen counts as until the first layout says.
-    private static let unmeasured: CGFloat = 402
+    /// How large a window counts as until the first layout says.
+    private static let unmeasured = CGSize(width: 402, height: 874)
 
     /// How far the page stands aside, or where an animation takes it.
     private(set) var x: CGFloat = 0
@@ -17,27 +17,37 @@ public final class Drawer {
     public private(set) var isOpen = false
     /// Some of it is on the screen.
     public private(set) var isShown = false
+    /// The window has room for a list and the page: they stand side by side, and nothing opens or closes.
+    public private(set) var stands = false {
+        didSet { if stands, !oldValue { Analytics.shared.capture(.sidebarShown) } }
+    }
+    /// What is left for the page is wide enough for more than one column of it.
+    private(set) var hasWidePage = false
     /// The list in it. Not changed while some of it is on the screen.
     public var list = AnalyticsEvent.DrawerList.bots {
         didSet { if list == .threads { listsThreads = true } }
     }
     /// The thread list has been asked for once: it is kept from then on.
     private(set) var listsThreads = false
-    private(set) var width = Drawer.width(on: Drawer.unmeasured)
+    private(set) var width = Drawer.width(on: Drawer.unmeasured.width)
     /// The list takes the whole screen, nothing of the page beside it: while something is searched for in it.
     public var fillsScreen = false {
-        didSet { if fillsScreen != oldValue { withAnimation(Self.motion) { fit(screen) } } }
+        didSet { if fillsScreen != oldValue { withAnimation(Self.motion) { fit(window) } } }
     }
     /// Where the page is drawn at this moment, which a finger takes over from an animation.
     @ObservationIgnored var drawn: CGFloat = 0
     @ObservationIgnored private var grabbed: CGFloat = 0
-    @ObservationIgnored private var screen = Drawer.unmeasured
+    @ObservationIgnored private var window = Drawer.unmeasured
     @ObservationIgnored private var openedBy = AnalyticsEvent.DrawerOpening.button
 
     public init() {}
 
     /// The list's bar needs 354; the 44 left beside it close the drawer.
     static func width(on screen: CGFloat) -> CGFloat { min(354, screen - 44) }
+
+    /// Whether a page as wide as a phone's is left beside the list: on any iPad that gives the app its whole screen. Not on a
+    /// phone on its side, which is how it lies under the screen viewer.
+    static func stands(in window: CGSize) -> Bool { window.width - width(on: window.width) >= 390 && window.height >= 480 }
 
     /// Whether a page let go at `x` comes to rest open: where the throw would take it decides, so a gentle flick counts.
     static func opens(from x: CGFloat, velocity: CGFloat, width: CGFloat) -> Bool { x + velocity * 0.42 > width / 2 }
@@ -46,9 +56,10 @@ public final class Drawer {
     static func held(at x: CGFloat, width: CGFloat) -> CGFloat { max(0, x > width ? width + (x - width) * 0.18 : x) }
 
     /// Whether `list` is on the screen, or some of it.
-    public func shows(_ list: AnalyticsEvent.DrawerList) -> Bool { isShown && self.list == list }
+    public func shows(_ list: AnalyticsEvent.DrawerList) -> Bool { (isShown || stands) && self.list == list }
 
     public func open() {
+        guard !stands else { return }
         openedBy = .button
         rest(open: true)
     }
@@ -60,10 +71,16 @@ public final class Drawer {
         rest(open: false)
     }
 
-    func fit(_ screen: CGFloat) {
-        self.screen = screen
-        width = fillsScreen ? screen : Self.width(on: screen)
-        if isOpen { x = width }
+    func fit(_ window: CGSize) {
+        self.window = window
+        stands = Self.stands(in: window)
+        width = fillsScreen && !stands ? window.width : Self.width(on: window.width)
+        hasWidePage = window.width - (stands ? width : 0) >= 640
+        if stands {
+            (isOpen, isShown, x) = (false, false, 0)
+        } else if isOpen {
+            x = width
+        }
     }
 
     func grab() {

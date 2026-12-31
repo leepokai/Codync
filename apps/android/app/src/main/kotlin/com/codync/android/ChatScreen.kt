@@ -64,11 +64,11 @@ import com.kyant.shapes.Capsule
 import kotlinx.coroutines.delay
 
 /**
- * How a chat or a thread stands on its tab (iOS `ChatOnTabs`): the [leading] button of its header and what waits under that ([notices]). The
- * tab's own page is over the row of tabs ([onRow]), which hears from [reading] when to give way; one over it has none, and [under] is the bot
- * it was opened from.
+ * How a chat or a thread stands on its tab (iOS `ChatOnTabs`): the [leading] button of its header, if any, and what waits under that
+ * ([notices]). The tab's own page is over the row of tabs ([onRow]), which hears from [reading] when to give way; one over it has none,
+ * and [under] is the bot it was opened from.
  */
-internal data class ChatOnTabs(val leading: @Composable () -> Unit, val reading: ReadingBack? = null, val under: String? = null,
+internal data class ChatOnTabs(val leading: (@Composable () -> Unit)?, val reading: ReadingBack? = null, val under: String? = null,
     val notices: @Composable () -> Unit = {}) {
     val onRow: Boolean get() = reading != null
 }

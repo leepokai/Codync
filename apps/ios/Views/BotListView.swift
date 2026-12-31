@@ -12,7 +12,7 @@ import SwiftUI
 struct BotListView: View {
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
-    /// The rows while the drawer is open: nothing moves under the finger but what the user moves.
+    /// The rows while the list shows: nothing moves under the finger but what the user moves.
     @State private var held = HeldRows<[RosterLine], [AnyHashable]>()
     @State private var editing: EditTarget?
     @State private var editingGroup: GroupTarget?
@@ -22,8 +22,6 @@ struct BotListView: View {
     @State private var query: String?
     /// A bot whose agent starts over with a fresh context, once confirmed at its row.
     @State private var confirmNewSession: BotReference?
-    /// Bumped when a pin changes, so the rows reread this phone's list.
-    @State private var pinRevision = 0
     /// What the section name dialog names while it's open.
     @State private var naming: SectionNaming?
     /// The row that's lifted (a `RosterLine` id): a bot to drag or for its menu, or a computer's heading.
@@ -170,7 +168,7 @@ struct BotListView: View {
     private var arrangement: [AnyHashable] {
         let bots = accounts.roster(of: shownIDs).map { [$0.ref.computerId, $0.ref.botId, $0.bot.section ?? "", $0.bot.pinned ? "pinned" : ""] }
         return [Set(bots), Set(hiddenItems(shownStores).map(\.ref)), accounts.computers.map(\.id), hiddenComputers, collapsedComputers,
-                collapsedRosterSections, sectionOrderData, openHidden, byComputer, byStatus, pinRevision, query ?? ""]
+                collapsedRosterSections, sectionOrderData, openHidden, byComputer, byStatus, pinnedWorkflows.map(\.id), query ?? ""]
     }
 
     /// The roster's rows in their own order: what is pinned, then each shown computer's heading (with several computers), in
@@ -223,13 +221,18 @@ struct BotListView: View {
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { openHidden = stored }
     }
 
-    /// What is pinned on the shown computers, under one label: their workflows, then their bots.
-    private var pinLines: [RosterLine] {
-        let _ = pinRevision
-        let workflows = shownStores.flatMap { store in
+    /// This phone's pins, as far as their computers have sent them.
+    private var pinnedWorkflows: [RosterLine] {
+        let _ = PinnedWorkflows.revision
+        return shownStores.flatMap { store in
             PinnedWorkflows.ids(store.computer.id).filter { id in store.workflows.contains { $0.id == id } }
                 .map { RosterLine.workflow($0, store.computer.id, store) }
         }
+    }
+
+    /// What is pinned on the shown computers, under one label: their workflows, then their bots.
+    private var pinLines: [RosterLine] {
+        let workflows = pinnedWorkflows
         let bots = (merged ? mergedItems : accounts.roster(of: shownIDs)).filter(\.bot.pinned)
             .compactMap { item in accounts.store(for: item.ref.computerId).map { RosterLine.bot(item, $0) } }
         return workflows.isEmpty && bots.isEmpty ? [] : [.pinned] + workflows + bots
@@ -334,18 +337,19 @@ struct BotListView: View {
             await accounts.refreshCloud()
         }
         .safeAreaBar(edge: .top, spacing: 0) { header }
-        .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
-        .onChange(of: app.drawer.shows(.bots)) { _, shown in
+        // Beside the page, which has them too, they would stand there twice.
+        .safeAreaInset(edge: .bottom, spacing: 0) { if !app.drawer.stands { AccessBanners() } }
+        .onChange(of: app.drawer.shows(.bots), initial: true) { _, shown in
             if shown {
-                // Another page may have pinned a workflow meanwhile.
-                pinRevision += 1
-                held.hold(rows, as: arrangement)
+                hold()
             } else {
                 held.release()
                 query = nil
             }
         }
         .onChange(of: arrangement) { hold() }
+        // A drawer is soon closed again, and opens with the rows in order.
+        .catchesUp(while: app.drawer.stands && app.drawer.shows(.bots)) { hold() }
         .onChange(of: query == nil) { _, closed in app.drawer.fillsScreen = !closed }
         .codyncSheet(item: $editing) { target in
             if let store = accounts.store(for: target.computerId) {
@@ -369,10 +373,7 @@ struct BotListView: View {
                 .buttonStyle(.plain)
                 .faint(store.isUnreachable)
                 .contextActions {
-                    [MenuItem("Unpin", icon: "pin.slash") {
-                        PinnedWorkflows.remove(id, computer: store.computer.id)
-                        pinRevision += 1
-                    }]
+                    [MenuItem("Unpin", icon: "pin.slash") { PinnedWorkflows.remove(id, computer: store.computer.id) }]
                 }
         }
     }

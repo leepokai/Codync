@@ -117,7 +117,7 @@ sign-in and another holds the task's message, that one.
 - **Tab, rail and section dots**: the Threads tab (phones) and the Threads rail entry (desktop), the Bots tab, a folded
   section heading, a computer heading: the highest-priority dot of what's inside, no count; none when all is seen. The
   Threads dot counts only threads the user started. The Bots tab counts the bots' chats. The phones' Extensions tab has the
-  amber dot while a workflow's run on any computer waits for an approval, and so has what it is behind: the [card](ui-conventions/phone-navigation.md#extensions),
+  amber dot while a workflow's run on any computer waits for an approval, and so has what it is behind: the [card](ui-conventions/phone-extensions.md),
   or the badge that picks the computer while the run is on another one.
 - **The phones' tab in front has none**: its page shows what it would say. The [drawer's button](ui-conventions/phone-navigation.md#the-drawer)
   has the highest dot of the bots the tab doesn't show: on Bots all but the one whose chat it is, and on Extensions too, where the

@@ -468,9 +468,8 @@ export class FakeHost {
         return story.agentMcp(str('backend'), Date.now())
       case 'agentInstall':
         return story.agentInstall(str('backend'))
-      // The demo's threads opened no pull requests.
       case 'refreshThreadPr':
-        return {}
+        return { pr: [...this.bots.values()].flatMap((b) => b.work).find((t) => t.thread === str('threadId'))?.pr }
       case 'olderThreads':
         return { threads: [], more: false }
       case 'library':

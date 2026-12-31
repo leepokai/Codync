@@ -114,7 +114,5 @@ onFlowComplete:
     visible: "Try again"
     timeout: 10000
 - takeScreenshot: thread-header-try-again
-# Its menu closes.
-- tapOn:
-    point: "50%,8%"
+- runFlow: subflows/close-menu.yaml
 - runFlow: subflows/thread-back.yaml

@@ -9,6 +9,7 @@
 //! calls carry that as their `parent`; its own text isn't the session's reply and reads as nothing.
 
 pub mod agent;
+mod checklist;
 mod config;
 mod launch;
 pub mod launch_files;
@@ -27,6 +28,7 @@ use std::collections::{HashMap, HashSet};
 /// Reads one session's lines in order; it keeps what a later line needs from an earlier one.
 #[derive(Debug, Default)]
 pub struct Reader {
+    checklist: checklist::Checklist,
     /// Assistant messages whose text or reasoning arrived as deltas, so their whole message adds none again.
     streamed: HashSet<String>,
     /// Tool calls already started.
@@ -107,7 +109,7 @@ impl Reader {
             k if k.starts_with("stream_event:") => self.streamed_event(&line, parent),
             "assistant" => self.assistant(&line, parent.as_deref()),
             "user" if line["isCompactSummary"] == true || self.is_summary(&line) => self.summarized(&line),
-            "user" => user(&line, parent.as_deref()),
+            "user" => user(&line, parent.as_deref(), &mut self.checklist),
             k if k.starts_with("result/") => self.result(&line),
             "rate_limit_event" => Some(&line["rate_limit_info"])
                 .filter(|i| i.is_object())
@@ -314,6 +316,9 @@ impl Reader {
                 Some("tool_use") => {
                     let Some(id) = text(&block["id"]) else { continue };
                     let name = block["name"].as_str().unwrap_or_default();
+                    if parent.is_none() {
+                        self.checklist.start(&id, name, &block["input"]);
+                    }
                     let call = tool_call(&id, name, Some(&block["input"]), "in_progress", parent.map(str::to_owned));
                     events.push(if self.started.insert(id) {
                         Event::ToolStarted(Box::new(call))
@@ -331,6 +336,7 @@ impl Reader {
     }
 
     fn result(&mut self, line: &Value) -> Vec<Event> {
+        self.checklist.end_turn();
         self.summary = None;
         let failure = self.failure.take();
         let window = line["modelUsage"]
@@ -394,7 +400,7 @@ fn hook_failure(line: &Value) -> Option<HookFailure> {
 }
 
 /// The user's words and the tool results in a `user` message.
-fn user(line: &Value, parent: Option<&str>) -> Vec<Event> {
+fn user(line: &Value, parent: Option<&str>, checklist: &mut checklist::Checklist) -> Vec<Event> {
     let content = &line["message"]["content"];
     if let Some(words) = text(content) {
         return if parent.is_none() { vec![Event::UserText { text: words }] } else { Vec::new() };
@@ -418,6 +424,9 @@ fn user(line: &Value, parent: Option<&str>) -> Vec<Event> {
                     .filter(|r| r["agentId"].is_string())
                     .and_then(|r| crate::events::claude::of_call(&Value::Null, r));
                 events.push(Event::ToolUpdated(Box::new(call)));
+                if parent.is_none() {
+                    events.extend(checklist.finish(&id, failed, line));
+                }
             }
             _ => {}
         }

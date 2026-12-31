@@ -32,7 +32,7 @@ the installer relaunches from the background, so a one-shot `updateRelaunchInFro
 preference asks for it). A check the person starts that finds nothing new opens a
 **You're up to date** dialog in the chat window; scheduled checks stay silent.
 
-While a release is available, an **Update** badge sits right of **Marketplace** in the
+While a release is available, an **Update** badge sits right of **Extensions** in the
 chat window's sidebar (`UpdateBadge`). One click restarts into the release
 (`updates.install()`): straight away when it is staged, otherwise once its download
 finishes, without a second click. Codync stays usable while it downloads; the badge fills a

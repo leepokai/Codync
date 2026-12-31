@@ -3,7 +3,7 @@ package com.codync.android
 import com.codync.android.core.*
 import kotlinx.coroutines.flow.update
 
-// The computer's installs as Marketplace shows them (iOS `BotStore+Setups`): beside each agent, and as a notice once one
+// The computer's installs as Extensions shows them (iOS `BotStore+Setups`): beside each agent, and as a notice once one
 // ends or asks something.
 
 /** The stream's hello says where they stand (a run that ended while this app was away is no news); `agentSetups` events change it. */

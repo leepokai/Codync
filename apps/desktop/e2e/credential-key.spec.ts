@@ -13,7 +13,7 @@ test('a sandbox keeps a saved sign-in under a key in its own folder and leaves K
   const row = page.getByText(site, { exact: true })
   try {
     await page.reload()
-    await openPage(page, 'Marketplace')
+    await openPage(page, 'Extensions')
     await page.getByRole('button', { name: 'Credentials' }).click()
     await page.getByPlaceholder('github.com').fill(site)
     await page.getByPlaceholder('name@example.com').fill('e2e')

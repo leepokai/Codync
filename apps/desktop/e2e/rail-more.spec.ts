@@ -4,13 +4,13 @@ import { showOnRail } from './app-model.ts'
 import { attach, setViewport, useEnglish } from './sandbox.ts'
 
 // The window's rail in a window too short for all of it (docs/design/ui-conventions.md): Workflows, Browser, Network and
-// Marketplace stand together under More, so the account's avatar at its foot is never cut off.
+// Extensions stand together under More, so the account's avatar at its foot is never cut off.
 
 useEnglish()
 
-const WHOLE = ['Bots', 'Threads', 'Workflows', 'Browser', 'Computers', 'Network', 'Marketplace', 'Usage', 'Settings', 'Account']
+const WHOLE = ['Bots', 'Threads', 'Workflows', 'Browser', 'Computers', 'Network', 'Extensions', 'Usage', 'Settings', 'Account']
 const SHORT = ['Bots', 'Threads', 'More', 'Computers', 'Usage', 'Settings', 'Account']
-const UNDER_MORE = ['Workflows', 'Browser', 'Network', 'Marketplace']
+const UNDER_MORE = ['Workflows', 'Browser', 'Network', 'Extensions']
 
 const entry = (page: Page, name: string) => page.locator('.nav-rail').getByRole('button', { name, exact: true })
 const menu = (page: Page) => page.locator('[role="menu"]:not([data-ending-style])')
@@ -162,9 +162,9 @@ test('an install that failed marks More, and its page in the menu', async () => 
     await expect(more.locator('[data-dot]')).toHaveAttribute('data-dot', 'failed')
     await more.click()
     await expect(menu(page).locator('[data-dot]')).toHaveCount(1)
-    await expect(menu(page).getByRole('menuitemradio', { name: /^Marketplace/ }).locator('[data-dot]')).toHaveAttribute('data-dot', 'failed')
+    await expect(menu(page).getByRole('menuitemradio', { name: /^Extensions/ }).locator('[data-dot]')).toHaveAttribute('data-dot', 'failed')
     await page.keyboard.press('Escape')
     await setViewport(cdp, 1100, 760)
-    await expect(entry(page, 'Marketplace').locator('[data-dot]')).toHaveAttribute('data-dot', 'failed')
+    await expect(entry(page, 'Extensions').locator('[data-dot]')).toHaveAttribute('data-dot', 'failed')
   })
 })

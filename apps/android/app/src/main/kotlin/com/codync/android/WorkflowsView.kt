@@ -19,7 +19,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -98,11 +97,10 @@ private sealed class WorkflowPage {
 
 @Composable private fun WorkflowListView(state: AppState, store: AppStore, search: MutableState<String?>, bottomInset: Dp, leave: () -> Unit, picker: @Composable () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var pinRevision by remember { mutableIntStateOf(0) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var query by search
     val shown = remember(state.workflows, query) { workflowMatches(state.workflows, query.orEmpty()) }
-    val pinned = remember(pinRevision, state.workflows) { WorkflowPins.load(context, state.computer.id).toSet() }
+    val pinned = WorkflowPins.load(context, state.computer.id)
     LaunchedEffect(state.actualConnection, state.offersWorkflows) {
         if (state.actualConnection is LinkState.Ready && state.offersWorkflows) {
             try { store.refreshOpenWorkflows(); loadError = null }
@@ -129,9 +127,7 @@ private sealed class WorkflowPage {
             if (shown.isNotEmpty()) CardSection(footer = "Hold a workflow to pin it on the bot list.") {
                 for (workflow in shown) row {
                     WorkflowSummaryRow(workflow, workflow.id in pinned, { store.showWorkflow(workflow.id) }, inCard = true) {
-                        val computer = state.computer.id
-                        WorkflowPins.toggle(context, computer, workflow.id)
-                        pinRevision++
+                        WorkflowPins.toggle(context, state.computer.id, workflow.id)
                     }
                 }
             }

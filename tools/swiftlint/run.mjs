@@ -29,8 +29,9 @@ const run = promisify(execFile)
 /** SwiftLint doesn't run on this computer, which says nothing about the code. */
 class Unavailable extends Error {}
 
-/** The folders a config checks, and its rules' names. */
-export function configured(text) {
+/** The folders the config in `root` checks, and its rules' names. */
+export function configured(root) {
+  const text = readFileSync(join(root, CONFIG), 'utf8')
   const under = (key) => new RegExp(`^${key}:\\n((?:(?:[ #].*)?\\n)*)`, 'm').exec(text)?.[1] ?? ''
   return {
     folders: [...under('included').matchAll(/^ {2}- (\S+)$/gm)].map((m) => m[1]),
@@ -69,7 +70,7 @@ async function swiftlint(root) {
 
 /** What `lint` (SwiftLint) finds in the app in `root`, once it found every rule broken in the samples. */
 async function findings(root, lint) {
-  const { rules } = configured(readFileSync(join(root, CONFIG), 'utf8'))
+  const { rules } = configured(root)
   // By their real paths: a Mac's temporary folder has two names.
   const found = (await lint(root)).map(({ file, ...rest }) => ({ ...rest, file: relative(realpathSync(root), realpathSync(file)) }))
   const samples = found.filter(({ file }) => file === SAMPLES).map(({ rule_id: rule }) => rule)
@@ -81,7 +82,7 @@ async function findings(root, lint) {
 
 /** What the whole app in `root` breaks. */
 export async function ofApp(root = ROOT, lint = swiftlint) {
-  const { folders } = configured(readFileSync(join(root, CONFIG), 'utf8'))
+  const { folders } = configured(root)
   const gone = folders.filter((folder) => !existsSync(join(root, APP, folder)))
   // SwiftLint says nothing of a folder that isn't there.
   if (gone.length) throw new Error(`${CONFIG} includes ${gone.join(', ')}, which ${APP} doesn't have: name the folder that took its place.`)
@@ -90,14 +91,14 @@ export async function ofApp(root = ROOT, lint = swiftlint) {
 
 /** What the commit being made in `root` breaks: its files as they are staged, whatever else is in the working copy. */
 export async function ofCommit(root = ROOT, lint = swiftlint) {
-  const git = (args, options) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...options })
+  const git = (args, input) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', input })
   const changed = git(['diff', '--cached', '--name-only', '--diff-filter=d', '-z', '--', `${APP}/*.swift`, CONFIG, OURS]).split('\0').filter(Boolean)
   if (!changed.length) return []
   // Another rule or another SwiftLint may speak about any file.
   const all = changed.some((file) => !file.endsWith('.swift') || file === SAMPLES)
   const staged = mkdtempSync(join(tmpdir(), 'swiftlint-'))
   try {
-    git(['checkout-index', `--prefix=${staged}/`, '-z', '--stdin'], { input: git(['ls-files', '-z', '--', CONFIG, SAMPLES, ...(all ? [`${APP}/*.swift`] : changed)]) })
+    git(['checkout-index', `--prefix=${staged}/`, '-z', '--stdin'], git(['ls-files', '-z', '--', CONFIG, SAMPLES, ...(all ? [`${APP}/*.swift`] : changed)]))
     return await findings(staged, lint)
   } finally {
     rmSync(staged, { recursive: true, force: true })

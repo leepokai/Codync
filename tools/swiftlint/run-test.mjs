@@ -29,6 +29,8 @@ custom_rules:
 `
 const EVERY = 'no_menu no_list'
 let root
+/** The app's files in each run of `lint`. */
+let seen
 const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' })
 const write = (file, text) => {
   mkdirSync(dirname(join(root, file)), { recursive: true })
@@ -36,15 +38,14 @@ const write = (file, text) => {
 }
 const stage = (file, text) => { write(file, text); git('add', file) }
 
-/** Breaks a rule wherever a file names it, once a time; `seen` keeps the app's files of each run. */
-let seen
+/** The stand-in: a rule is broken each time a file names it. */
 const lint = async (folder) => {
   const app = join(folder, 'apps/ios')
-  const { folders, rules } = configured(readFileSync(join(app, '.swiftlint.yml'), 'utf8'))
+  const { folders, rules } = configured(folder)
   const files = folders.flatMap((name) => globSync(join(app, name, '**/*.swift'))).sort()
   seen.push(files.map((file) => file.slice(app.length + 1)))
   return [...files, join(folder, 'tools/swiftlint/samples.swift')].flatMap((file) =>
-    readFileSync(file, 'utf8').split(/\s+/).filter((word) => rules.includes(word)).map((rule_id) => ({ file, line: 1, character: 1, reason: 'Use ours.', rule_id })))
+    readFileSync(file, 'utf8').split(/\s+/).filter((word) => rules.includes(word)).map((rule_id) => ({ file, rule_id })))
 }
 const broken = (found) => found.map(({ file, rule_id: rule }) => `${file}: ${rule}`)
 
@@ -52,16 +53,17 @@ beforeEach(() => {
   seen = []
   root = mkdtempSync(join(tmpdir(), 'swiftlint-test-'))
   git('init', '--quiet')
-  stage('apps/ios/.swiftlint.yml', CONFIG)
-  stage('tools/swiftlint/samples.swift', EVERY)
-  for (const file of ['App/One.swift', 'App/Two.swift', 'Kit/Sources/Three.swift', 'Kit/Tests/Four.swift']) stage(`apps/ios/${file}`, 'fine')
+  write('apps/ios/.swiftlint.yml', CONFIG)
+  write('tools/swiftlint/samples.swift', EVERY)
+  for (const file of ['App/One.swift', 'App/Two.swift', 'Kit/Sources/Three.swift', 'Kit/Tests/Four.swift']) write(`apps/ios/${file}`, 'fine')
+  git('add', '.')
   git('-c', 'user.name=t', '-c', 'user.email=t@invalid', 'commit', '--quiet', '-m', 'start')
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
 test('a config is read for its folders and rules', () => {
-  assert.deepEqual(configured(CONFIG), { folders: ['App', 'Kit/Sources'], rules: ['no_menu', 'no_list'] })
-  const real = configured(readFileSync(join(import.meta.dirname, '../../apps/ios/.swiftlint.yml'), 'utf8'))
+  assert.deepEqual(configured(root), { folders: ['App', 'Kit/Sources'], rules: ['no_menu', 'no_list'] })
+  const real = configured(join(import.meta.dirname, '../..'))
   assert.ok(real.folders.includes('Kit/Sources') && real.rules.includes('bare_menu') && real.rules.includes('disable_without_reason'))
 })
 

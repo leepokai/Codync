@@ -111,7 +111,7 @@ host's own `Failure`:
 
 | Reason | How Codync knows | Rest |
 |---|---|---|
-| `usageLimit` | Claude: `rate_limit`/`billing_error` with the Agent SDK's usage-limit text ("You've hit your…"). Codex: `usageLimitExceeded`. Antigravity: a `.par` refusal opening with a quota notice, or an `agy acp` `end_turn`/`refusal` right after its `"\n⚠ <quota>\n"` chunk (`acp::refusal`). Mistral Vibe: the message "Vibe budget exhausted.", or code -31001 with `data.reason: "usage_limit"` (a plain -31001 rate limit doesn't move the bot on; [mistral-vibe](../upstream-agents/mistral-vibe.md)) | Until the `Resets in …` duration on the error (`fallback::reason::resets_at`) or the reset the agent's `usage` windows report at 100%; unknown: 1 h |
+| `usageLimit` | Claude: `rate_limit`/`billing_error` with the Agent SDK's usage-limit text ("You've hit your…"). Codex: `usageLimitExceeded`. Antigravity: a `.par` refusal opening with a quota notice, or an `agy acp` `end_turn`/`refusal` right after its `"\n⚠ <quota>\n"` chunk (`acp::refusal`). Mistral Vibe: the message "Vibe budget exhausted.", or code -31001 with `data.reason: "usage_limit"` ([mistral-vibe](../upstream-agents/mistral-vibe.md)) | Until the `Resets in …` duration on the error (`fallback::reason::resets_at`) or the reset the agent's `usage` windows report at 100%; unknown: 1 h |
 | `outOfCredits` | Claude `billing_error`, `account_on_hold` | 6 h |
 | `rateLimited`, `overloaded` | Claude `rate_limit`, `overloaded`, `server_error`; Codex `rateLimitExceeded`, `serverOverloaded` (its `codexErrorInfo`, as `rate_limit_exceeded` and `server_overloaded`); pi's error starting with HTTP 429 or 5xx ([pi-acp](../upstream-agents/pi-acp.md)) | 1, 5, 25, then 60 min for failures in a row |
 | `signedOut` | ACP `-32000`, `authentication_failed`, CodeBuddy's `auth` category | Until it's signed in, looking again after 1 h; an agent Codync can't sign in to (no sign-in card): 10 min. The chat of each bot that moves past it gets the agent's sign-in card (holding no message: the fallback answers it), and signing in there brings the bot back |
@@ -121,9 +121,9 @@ host's own `Failure`:
 | `optionRefused` | [The agent refused a model option](agent-fallback/every-place.md#saved-model-and-permissions) | None, skip this step |
 | `modeMissing` | A fallback step lacks the bot's mode and any no more permissive than it, or refuses the switch (`FailureKind::ModeMissing`) | None, the same as `modelMissing` |
 
-OpenCode names its providers' limits and outages [its own way](agent-fallback/opencode-limits.md).
-Stop, refusal, output or step limits, a routine's time limit, compactions and uncategorized internal errors don't move
-on, and neither does any failure while the computer is offline ([the network](#the-network)).
+OpenCode names its providers' limits and outages [its own way](agent-fallback/opencode-limits.md). An adapter that names
+none passes on [the provider's words](agent-fallback/error-words.md), read instead.
+Stop, refusal, output or step limits, a routine's time limit, compactions and errors nothing explains don't move on, and neither does any failure while the computer is offline ([the network](#the-network)).
 
 CodeBuddy's CLI (CodeBuddy Code, WorkBuddy) answers a failed prompt as a refusal with the error in
 `_meta["codebuddy.ai/errorMessage"]`: that one counts as the error it holds (`acp::codebuddy::prompt_result`), so a

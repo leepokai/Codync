@@ -77,7 +77,7 @@ Some plans count each model's usage apart, so when Opus runs out Sonnet on the s
 
 These don't move a bot on: you stopping it, the agent refusing, output or step limits, a routine's time limit, or the agent compacting a full context. An agent that stops by saying it reached its usage limit—as Antigravity does ("Usage Limit Reached", `⚠ Individual quota reached…` or, on a model that isn't Google's, `⚠ Third-party quota reached…`)—counts as reaching its usage limit, not as refusing or finishing the turn, and rests for the reset time the message gives when available.
 
-Codex currently reports its rate limits and overloads as ordinary reply text, so for Codex only a usage limit moves the bot on. For Pi, a model request its provider turned down as busy (HTTP 5xx) or rate limited (HTTP 429) moves the bot on; any other error Pi ends a turn in shows as a notice in the chat.
+Some agents only pass on what their model's provider said, without naming the kind of error: Kilo, Hermes and Cursor, for example. Codync reads those words, so a used-up quota, an account with no credit left, a rate limit, a provider that is overloaded or can't be reached, and a model the provider doesn't have move the bot on there too. When the words say none of these, the bot stays on its agent and the chat shows them. Earlier versions stayed on the agent for all of these: update Codync on that computer to fix it.
 
 ### Everything the bot does moves on
 

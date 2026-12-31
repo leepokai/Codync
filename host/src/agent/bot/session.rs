@@ -709,12 +709,13 @@ impl Actor {
     }
 
     /// Whether the agent, kept running since an earlier turn, broke meanwhile (its files gone from under it): it refused
-    /// a new session with an internal error it says nothing about, and starting it again may mend that. Not where that
-    /// ends work it runs, or the bot's chat in an agent that can't reopen it.
+    /// a new session with an internal error it says nothing about, or a connection it lost, and starting it again may mend
+    /// that. Not where that ends work it runs, or the bot's chat in an agent that can't reopen it.
     async fn broke_while_kept(&self, error: &anyhow::Error) -> bool {
+        use crate::agent::fallback::{Reason, reason};
         let Some(conn) = &self.conn else { return false };
         let unexplained = acp::may_end_session(error)
-            && crate::agent::fallback::reason::of(error).is_none()
+            && matches!(reason::of(error), None | Some(Reason::Overloaded))
             && !acp::needs_sign_in(error);
         let loses_chat = conn.sessions.reopen().is_none()
             && self.session_id.as_ref().is_some_and(|sid| conn.loaded.contains_key(sid));

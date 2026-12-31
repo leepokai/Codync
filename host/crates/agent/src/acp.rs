@@ -30,6 +30,7 @@ pub mod claude;
 pub mod codebuddy;
 pub mod copilot;
 pub(crate) mod exit;
+pub mod failure_words;
 pub mod first_session;
 mod kimi;
 mod late_stop;

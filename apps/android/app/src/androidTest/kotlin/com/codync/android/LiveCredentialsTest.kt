@@ -125,7 +125,7 @@ class LiveCredentialsTest {
         val response = channel.call("credentialLogins")
         WireJson.decodeFromJsonElement(response.jsonObject.getValue("items"))
     }
-    /** Marketplace fields are labeled by their prompt. */
+    /** Extensions fields are labeled by their prompt. */
     private fun field(prompt: String): SemanticsNodeInteraction = compose.onNode(hasSetTextAction() and hasContentDescription(prompt)).performScrollTo()
     private fun cardField(id: String, prompt: String): SemanticsNodeInteraction = compose.onNode(
         hasSetTextAction() and hasContentDescription(prompt) and hasAnyAncestor(hasTestTag("connection:$id"))).performScrollTo()

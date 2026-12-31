@@ -346,7 +346,7 @@ fn unregister(store: &Store, c: &Connector) -> Result<Connector> {
 }
 
 fn signed_out(c: &Connector) -> anyhow::Error {
-    anyhow!("Sign in to {} in Marketplace first.", c.name)
+    anyhow!("Sign in to {} in Extensions first.", c.name)
 }
 
 /// Why a connector's sign-in ended on its own (`connector_sign_in_ended`'s `reason`).

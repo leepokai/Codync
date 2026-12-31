@@ -56,7 +56,7 @@ data class PluginListing(val connectors: List<InstalledConnector>, val skills: L
     val installedSkillId: String get() = installedId ?: source.lowercase()
 }
 
-/** Registry metadata stays in memory. The Marketplace tabs scroll through it. */
+/** Registry metadata stays in memory. The Extensions tabs scroll through it. */
 data class CatalogPage<T>(val items: List<T> = emptyList()) {
     fun append(page: List<T>, id: (T) -> String): CatalogPage<T> {
         val known = items.mapTo(mutableSetOf(), id)

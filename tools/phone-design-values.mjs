@@ -2,7 +2,7 @@
 // The design's values on the phones (docs/design/visual-language.md): in the Swift and Kotlin sources a padding, margin
 // or gap is a step of `Space`, a corner one of `Radius`, a text's size a text style and a color one of `Palette`, never
 // a number or a color of its own. Read from the text, without a build, so repo-lint checks it on every pull request and
-// before each commit (SwiftLint and detekt run later, and their rules can't work out which token is meant).
+// before each commit (a rule of SwiftLint or detekt can't work out which token is meant).
 //
 //   node tools/phone-design-values.mjs [--fix]    --fix writes each number that a token holds as that token
 import { execFileSync } from 'node:child_process'

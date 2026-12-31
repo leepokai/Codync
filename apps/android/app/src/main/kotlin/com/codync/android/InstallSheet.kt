@@ -95,7 +95,7 @@ import kotlinx.coroutines.delay
     var underway by remember(key) { mutableStateOf(false) }
     LaunchedEffect(status.term) { underway = false; if (status.term != null) { delay(3_000); underway = true } }
     val phase = InstallPhase.of(status.error, status.exitCode, setup?.state, status.latest.isNotEmpty() || underway)
-    // Watching it is seeing how it went: no notice for it in Marketplace.
+    // Watching it is seeing how it went: no notice for it in Extensions.
     LaunchedEffect(status.term, state.setupNotices) {
         val term = status.term ?: return@LaunchedEffect
         if (state.setupNotices.any { it.term == term }) store.dismissSetupNotice(term)

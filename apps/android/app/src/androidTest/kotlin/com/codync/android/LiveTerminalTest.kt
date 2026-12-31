@@ -89,7 +89,7 @@ class LiveTerminalTest {
             compose.waitUntil(20_000) { terminalText().contains("Fixture setup ready: café 🐈") }
             val first = runBlocking { channel.call("agentSetup", setup) }
             term = first.jsonObject.getValue("term").jsonPrimitive.content
-            // The terminal's, over Marketplace's own.
+            // The terminal's, over Extensions' own.
             compose.onAllNodesWithContentDescription("Back").onLast().assertIsDisplayed().performClick()
             compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Check again").fetchSemanticsNodes().size == 1 }
             runBlocking { withTimeout(10_000) {

@@ -32,7 +32,7 @@ description: Read to find the page of a feature, for what it does now and where 
 - [Usage limits](usage-limits.md): how each agent's are read, and every brake
 - [Folder trust](folder-trust.md): an agent that refuses an untrusted folder
 - [Codync sandbox](codync-sandbox.md): the OS sandbox around an agent (not the worktree dev sandbox)
-- [Marketplace and agent setup](marketplace.md), [connector credentials](connector-credentials.md)
+- [Extensions and agent setup](marketplace.md), [connector credentials](connector-credentials.md)
 
 ## Computers and outside apps
 

@@ -74,7 +74,7 @@ export function InstallSheet({ backend, step, back }: {
   const texts = installTexts(phase, { code: terminal.exitCode, error: terminal.error })
   const detail = texts.raw ? tr(texts.raw) : fill(tr(texts.detail), { name, computer: store.hostName, code: String(terminal.exitCode ?? '') })
 
-  // Watching it is seeing how it went: no notice for it in Marketplace.
+  // Watching it is seeing how it went: no notice for it in Extensions.
   useEffect(() => {
     if (terminal.termId && store.setupNotices.some((n) => n.term === terminal.termId)) store.dismissSetupNotice(terminal.termId)
   }, [terminal.termId, store.setupNotices])

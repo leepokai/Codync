@@ -179,7 +179,7 @@ data class LoginSeat(val login: Login, val agent: String, val account: String? =
  * Every login of these agents as picker rows: each agent's default login, then its login profiles. [logins]: the ones of an
  * agent that can be picked (null its default login), when not all can; by default the default login while it's there
  * ([AgentBackend.hasDefaultLogin]) and the signed-in profiles, with [on]'s. An agent without a login has no row:
- * Marketplace lists it, to sign in to. The default login is named only on an agent that has login profiles ([default]
+ * Extensions lists it, to sign in to. The default login is named only on an agent that has login profiles ([default]
  * until the user names it); [unnamed] is a profile without a name.
  */
 fun List<AgentBackend>.loginSeats(on: Login, default: String, unnamed: String, logins: ((AgentBackend) -> List<String?>?)? = null): List<LoginSeat> =

@@ -342,7 +342,7 @@ import kotlinx.coroutines.launch
 @Composable private fun BoxGlass(shape: ComposerShape, flash: Animatable<Float, *>, about: ArtifactBox? = null, content: @Composable ColumnScope.() -> Unit) {
     // One row ends in half circles, around its round buttons.
     val corner by animateDpAsState(if (shape == ComposerShape.Over) Radius.xl else ComposerRow.height / 2, Motion.layout(), label = "Corner")
-    Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, top = Space.s6, bottom = Space.s16).boxGlass(about, corner)
+    Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, top = Space.s6, bottom = Space.s8).boxGlass(about, corner)
         .recallOutline(flash, corner).animateContentSize(Motion.layoutSize, Alignment.BottomStart), content = content)
 }
 
@@ -370,7 +370,7 @@ import kotlinx.coroutines.launch
         else fadeIn(Motion.fade()) togetherWith (fadeOut(Motion.fade()) + scaleOut(Motion.layout(), 0.6f, corner))
     }, label = "Camera") { shown ->
         if (shown) CameraCard({ store.attachCameraPhoto(draftKey, it) }, close,
-            Modifier.padding(start = Space.s16, end = Space.s16, top = Space.s6, bottom = Space.s16))
+            Modifier.padding(start = Space.s16, end = Space.s16, top = Space.s6, bottom = Space.s8))
         else box()
     }
 }

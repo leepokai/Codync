@@ -58,8 +58,8 @@ internal enum class AppTab { Bots, Threads, Extensions }
 
 /**
  * The row of tabs over Bots, Threads and Extensions (at [extensions]), with the bot list or the thread list in the [drawer] at their left
- * (iOS `RootView.tabs`): every tab stays alive, and the row gives way to a keyboard and to a page over a tab's chat or thread, whose own
- * way back is at the top.
+ * (iOS `RootView.tabs`): every tab stays alive, and the row gives way to a keyboard, to a page over a tab's chat or thread, whose own way
+ * back is at the top, and while the chat or the thread is read back.
  */
 @Composable internal fun MainTabs(app: AccountContext, states: List<AppState>, accounts: AccountStore, account: () -> Unit, manage: () -> Unit,
     newBot: (String) -> Unit, newGroup: (String) -> Unit, edit: (String, Bot) -> Unit, extensions: ExtensionsPlace, onExtensions: (ExtensionsPlace) -> Unit,
@@ -107,6 +107,8 @@ internal enum class AppTab { Bots, Threads, Extensions }
         AppTab.Threads -> threadsPage is ThreadsPage.Thread && app.threads.over.isNotEmpty()
         AppTab.Extensions -> false
     }
+    val chatReading = remember { ReadingBack() }
+    val threadReading = remember { ReadingBack() }
     val filter = remember(listed, hidden, shownIds, manage) { ComputerFilter(listed, hidden, { hidden = it; RosterComputers.setHidden(context, it) },
         { for (state in listed) if (state.computer.id in shownIds) accounts.store(state.computer.id)?.reconnect() }, manage) }
     // The chat and the thread of the other two count themselves.
@@ -156,12 +158,12 @@ internal enum class AppTab { Bots, Threads, Extensions }
     }) {
         Box(Modifier.fillMaxSize()) {
             TabLayer(tab == AppTab.Bots, taps) {
-                BotsTab(chats, states, ChatOnTabs(listButton, room) { AccessBanners(app, accounts, app.access.isNotEmpty()) }, back,
+                BotsTab(chats, states, ChatOnTabs(listButton, chatReading) { AccessBanners(app, accounts, app.access.isNotEmpty()) }, back,
                     none = { NoChatPage(app, states, accounts, listButton, create, manage, barSpace) }, chat)
             }
             TabLayer(tab == AppTab.Threads, taps) {
                 val leading = @Composable { DrawerButton(DrawerList.Threads.title, app.threads.others(threads), drawer::open) }
-                ThreadsTab(app, threadsPage, states, shown, starts, accounts, ChatOnTabs(leading, room) { AccessBanners(app, accounts, app.access.isNotEmpty()) }, barSpace,
+                ThreadsTab(app, threadsPage, states, shown, starts, accounts, ChatOnTabs(leading, threadReading) { AccessBanners(app, accounts, app.access.isNotEmpty()) }, barSpace,
                     typesThread, typed = { typesThread = false }) { startThread(NewThreadPlace.Bar) }
             }
             TabLayer(tab == AppTab.Extensions, taps) { ExtensionsTab(app, listButton, plain, accounts, extensions, onExtensions, barSpace) }
@@ -171,7 +173,8 @@ internal enum class AppTab { Bots, Threads, Extensions }
                     .then(if (searching) Modifier.overKeyboard(room).padding(bottom = SEARCH_ROOM) else Modifier).padding(bottom = room + Space.s8)) {
                     waitingHeight = with(density) { it.toDp() }
                 }
-                AnimatedVisibility(!covering && !typing, Modifier.align(Alignment.BottomCenter).padding(bottom = gap),
+                val readBack = when (tab) { AppTab.Bots -> chatReading.isOn; AppTab.Threads -> threadReading.isOn; AppTab.Extensions -> false }
+                AnimatedVisibility(!covering && !typing && !readBack, Modifier.align(Alignment.BottomCenter).padding(bottom = gap),
                     fadeIn(Motion.fade()) + slideInVertically(Motion.layoutOffset) { it }, fadeOut(Motion.fade()) + slideOutVertically(Motion.layoutOffset) { it }) {
                     // A dot, no count: what waits on a tab behind the one in front. On Extensions the button to the bot list has the other bots.
                     val botsDot = when (tab) {

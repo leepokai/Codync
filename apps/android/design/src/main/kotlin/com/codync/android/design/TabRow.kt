@@ -87,15 +87,18 @@ private val TAB_WIDTH = 86.dp
     }
 }
 
+/** What a page ends in ([PageGround]) under a [TabRow] that stands [gap] over the window's end. */
+@Composable fun TabRowGround(gap: Dp, modifier: Modifier = Modifier) = PageGround(TAB_ROW_HEIGHT + gap, modifier)
+
 /**
- * What a page ends in under a [TabRow] that stands [gap] over the window's end: its own color, which the page above fades
- * into, so nothing runs under an icon. A wash and no blur: it is drawn with every step of a scroll.
+ * What a page ends in, down to the window's end: over the last [under] its own color, which the page above fades into, so nothing runs under
+ * an icon or beside the system's bar. A wash and no blur: it is drawn with every step of a scroll.
  */
-@Composable fun TabRowGround(gap: Dp, modifier: Modifier = Modifier) {
+@Composable fun PageGround(under: Dp, modifier: Modifier = Modifier) {
     val ground = Palette.background
     Column(modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().height(Space.s32).background(Brush.verticalGradient(listOf(ground.copy(alpha = 0f), ground))))
-        Box(Modifier.fillMaxWidth().height(TAB_ROW_HEIGHT + gap).background(ground).keepsTaps())
+        Box(Modifier.fillMaxWidth().height(under).background(ground).keepsTaps())
     }
 }
 

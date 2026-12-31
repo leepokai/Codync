@@ -21,12 +21,14 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -62,17 +64,20 @@ import com.kyant.shapes.Capsule
 import kotlinx.coroutines.delay
 
 /**
- * How a chat or a thread stands on its tab (iOS `ChatOnTabs`): the [leading] button of its header, the [room] the row of tabs takes under
- * it, and what waits under its header ([notices]). A page over the tab's own has no room to keep; [under] is the bot it was opened from.
+ * How a chat or a thread stands on its tab (iOS `ChatOnTabs`): the [leading] button of its header and what waits under that ([notices]). The
+ * tab's own page is over the row of tabs ([onRow]), which hears from [reading] when to give way; one over it has none, and [under] is the bot
+ * it was opened from.
  */
-internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp? = null, val under: String? = null, val notices: @Composable () -> Unit = {})
-
-/** The place of a page's box: 8 over the [room] of the row of tabs, into which reaches what the box keeps under itself, or without a row over
- *  what the system keeps there; over a keyboard in either. */
-@Composable internal fun Modifier.overTabs(room: Dp?): Modifier {
-    val end = room?.let { it - Space.s8 } ?: WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    return overKeyboard(end).padding(bottom = end)
+internal data class ChatOnTabs(val leading: @Composable () -> Unit, val reading: ReadingBack? = null, val under: String? = null,
+    val notices: @Composable () -> Unit = {}) {
+    val onRow: Boolean get() = reading != null
 }
+
+/** What is under a page's box, which keeps 8 more itself (iOS `PageEnd`): the row of tabs ([onRow]) and what is free under it, or that alone. */
+@Composable internal fun pageEnd(onRow: Boolean): Dp = tabRowGap() + if (onRow) TAB_ROW_HEIGHT else 0.dp
+
+/** The place of a page's box: over its end ([pageEnd]) or over a keyboard, less what a sheet around the page keeps free already. */
+@Composable internal fun Modifier.overPageEnd(onRow: Boolean): Modifier = windowInsetsPadding(WindowInsets(bottom = pageEnd(onRow)).union(WindowInsets.ime))
 
 /**
  * One endless conversation with a bot or a group, as iOS `ChatView`: only deliberate messages
@@ -176,8 +181,8 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
     GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
         // Down to just above the header's bottom; the bottom one stops under Jump to latest.
         ScrollEdge(Edge.Top, top + 84.dp)
-        ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter))
-        if (tabs?.room != null) TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))
+        ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter).comesDown(tabs?.reading))
+        PageGround(pageEnd(tabs?.onRow == true), Modifier.align(Alignment.BottomCenter).comesDown(tabs?.reading))
         val openTitle = { if (bot.kind == "group") editGroup(bot) else details = DetailsRequest() }
         ChatHeader(bot, state, store, tabs, openFind, openTitle.takeIf { bot.conversation == null })
         // The call and the find bar float over the chat under the header, as on iOS; the chat stays readable and usable.
@@ -196,14 +201,15 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
             }
         }
         // Measured with what is under it (a keyboard too), so the last message clears that as well.
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.overTabs(tabs?.room)) {
+        Column(Modifier.align(Alignment.BottomCenter).comesDown(tabs?.reading).fillMaxWidth().onSizeChanged { composerHeight = it.height }
+            .overPageEnd(tabs?.onRow == true)) {
             // A bot's own chat only: a group has no work of its own.
             if (bot.kind != "group") WorkCapsule(bot, stopping = workKey(bot.id) in state.busy, open = { details = DetailsRequest() },
                 stop = { store.stopWork(bot.id, it.id) })
             BrowserCapsule(bot.id, bot.name, state, store)
             // Nothing sent now could be read on the other side.
             val mismatch = state.mismatch
-            if (mismatch != null) UpdateNeededCard(state, mismatch, store::requestHostUpdate, Modifier.padding(start = Space.s16, end = Space.s16, bottom = Space.s16))
+            if (mismatch != null) UpdateNeededCard(state, mismatch, store::requestHostUpdate, Modifier.padding(start = Space.s16, end = Space.s16, bottom = Space.s8))
             // An artifact's viewer has its own box for the same draft; two would overwrite each other.
             else if (viewing == null) MessageComposer(bot, state, store, onCall = if (state.voice == null && bot.ownedBy == null && state.actualConnection is LinkState.Ready) startCall else null,
                 onInterrupt = if (state.voice?.botId == bot.id && state.voice.state.phase == VoicePhase.Speaking) store::interruptVoice else null,
@@ -219,7 +225,7 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
         }
     }) {
         Transcript(bot, state, store, connect, PaddingValues(start = Space.s16, end = Space.s16, top = top + GLASS_HEADER_HEIGHT + Space.s10,
-            bottom = with(density) { composerHeight.toDp() } + Space.s8), indicatorTop = top + GLASS_HEADER_HEIGHT, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
+            bottom = with(density) { composerHeight.toDp() } + Space.s8), indicatorTop = top + GLASS_HEADER_HEIGHT, reading = tabs?.reading, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
             rewind = rewind, openSettings = { details = DetailsRequest.settings(it.id) }, openArtifact = { viewing = it }, openCall = { callLine = it },
             openThread = { id, opened -> store.openThread(bot, id) { opened?.let(Analytics::capture); details = DetailsRequest(thread = id) } },
             found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) },
@@ -350,7 +356,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean, details: Boolean 
 
 /** The messages: all this phone has, earlier ones from the computer near the top, following the newest. */
 @Composable private fun Transcript(bot: Bot, state: AppState, store: AppStore, connect: ConnectionRequestActions, padding: PaddingValues,
-    indicatorTop: Dp, openRoutine: (String) -> Unit, reply: (Entry) -> Unit, selectText: (Entry) -> Unit, rewind: ((Entry) -> Unit)?,
+    indicatorTop: Dp, reading: ReadingBack?, openRoutine: (String) -> Unit, reply: (Entry) -> Unit, selectText: (Entry) -> Unit, rewind: ((Entry) -> Unit)?,
     openSettings: (Bot) -> Unit, openArtifact: (OpenArtifact) -> Unit,
     openCall: (String) -> Unit, openThread: (String, AnalyticsEvent?) -> Unit, found: String?, revealed: String?, findStep: Int, openQuote: (String) -> Unit,
     openMemberThread: (String, String) -> Unit) {
@@ -391,7 +397,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean, details: Boolean 
     val rows = remember(items) { items.arriving() }
     ConversationList(list, rows, rev = entries.lastOrNull()?.rev, working = working,
         padding = padding, refresh = store::refreshConnection, indicatorTop = indicatorTop,
-        reveal = reveal, onOpened = { settled = true }) { arrivals ->
+        reveal = reveal, reading = reading, onOpened = { settled = true }) { arrivals ->
         if (more) item("earlier") {
             // A short chat shows it from its first frame on and never scrolls: it takes no room there, so nothing moves when
             // it leaves. A long one drops it on the way to its end, and the reader scrolls up to a new one.

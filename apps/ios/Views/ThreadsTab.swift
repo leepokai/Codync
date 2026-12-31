@@ -8,7 +8,6 @@ struct ThreadsTab: View {
     let roster: [RosterItem]
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
-    @Environment(\.tabRowRoom) private var room
     @AppStorage("hiddenComputers") private var hiddenComputers = ""
 
     var body: some View {
@@ -30,14 +29,14 @@ struct ThreadsTab: View {
         switch accounts.threadsPage {
         case let .thread(target):
             if let store = accounts.store(for: target.of.ref.computerId) {
-                ThreadChatView(target, tabs: ChatOnTabs(covered: Bindable(app).threadCovered, room: room),
+                ThreadChatView(target, tabs: ChatOnTabs(covered: Bindable(app).threadCovered, readsBack: Bindable(app).threadReadsBack),
                                openChat: { app.openChat(of: target.of, at: $0) },
                                startThread: starts ? { app.startThread(by: .bar) } : nil)
                     .safeAreaInset(edge: .top, spacing: 0) { AccessBanners() }
                     .environment(store)
             }
         case .new where starts:
-            NewThreadView(bots: bots, plains: plains, room: room, typing: Bindable(app).typesThread)
+            NewThreadView(bots: bots, plains: plains, typing: Bindable(app).typesThread)
                 .safeAreaInset(edge: .top, spacing: 0) { AccessBanners() }
         case .new:
             waiting(for: accounts.awaitsBots)

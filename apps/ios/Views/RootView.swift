@@ -155,7 +155,7 @@ struct RootView: View {
                 Tab(value: AppTab.threads) { ThreadsTab(roster: threads).toolbar(.hidden, for: .tabBar) }
                 Tab(value: AppTab.extensions) { ExtensionsTab(others: others).toolbar(.hidden, for: .tabBar) }
             }
-            .withTabRow(away: tabRowGivesWay, dots: dots(bots: bots, threads: threads), choose: choose)
+            .withTabRow(dots: dots(bots: bots, threads: threads), choose: choose)
         }
         .tracked(app.tab == .extensions ? .screenViewed(.extensions) : nil)
         .createsBots()
@@ -195,15 +195,6 @@ struct RootView: View {
             dots[.extensions] = .needsYou
         }
         return dots
-    }
-
-    /// Under a page opened from a chat or a thread, whose own way back is at the top.
-    private var tabRowGivesWay: Bool {
-        switch app.tab {
-        case .bots: app.chatCovered
-        case .threads: app.threadCovered
-        case .extensions: false
-        }
     }
 
     /// A tap on the tab in front: the chat's newest message, a new thread, or back to the cards.

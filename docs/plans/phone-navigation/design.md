@@ -69,7 +69,7 @@ The app remembers the last bot and the last thread for each account.
 
 236 wide, 40 high, 26 from the bottom of the screen, three places of 64 every 86. The chosen one has a ground (text at 12%, dark 13%, corner 22) and a heavier symbol: the bot mark at 26, `checklist` at 20, `square.grid.2x2` at 21.
 
-It moves with the page when the drawer opens. It gives way (70 down, fading) while the user types, while a thread opened from a chat is up, and while a conversation is read back: more than 26 up and over 90 from its end. More than 26 down, or within 40 of the end, brings it back. The pages behind the four cards keep it.
+It moves with the page when the drawer opens. It gives way (70 down, fading) while the user types, while a thread opened from a chat is up, and while a conversation is read back: more than 26 up and over 90 from its end. More than 26 down, or the newest message, brings it back. The pages behind the four cards keep it.
 
 ## Dots
 

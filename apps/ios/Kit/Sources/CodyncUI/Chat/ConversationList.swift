@@ -48,6 +48,7 @@ struct ConversationList: View {
     /// Letting go of a full pull past the top: the force refresh, its indicator held until it returns.
     var refresh: (() async -> Void)?
     @State private var pull = PullToRefresh()
+    @Environment(\.readsBack) private var readsBack
 
     var body: some View {
         // The list itself stays inside the safe area (so its rows never see one) and reaches out past it. Its
@@ -55,15 +56,16 @@ struct ConversationList: View {
         // animation, in step with the composer.
         GeometryReader { geometry in
             let insets = geometry.safeAreaInsets
-            ConversationCollection(rows: rows, following: $following, reveal: reveal, nearTop: nearTop, refresh: refresh, pull: pull,
+            ConversationCollection(rows: rows, following: $following, reveal: reveal, nearTop: nearTop, refresh: refresh, pull: pull, readsBack: readsBack,
                                    size: geometry.size, outsets: UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0))
         }
         .overlay(alignment: .top) {
             if refresh != nil { PullIndicator(pull: pull).padding(.top, Space.s8) }
         }
         .overlay(alignment: .bottom) {
-            JumpToLatest(visible: !following && !rows.isEmpty) { following = true }
+            JumpToLatest(visible: !following && !rows.isEmpty) { following = true }.comesDown(with: readsBack)
         }
+        .onDisappear { if readsBack?.wrappedValue == true { readsBack?.wrappedValue = false } }
     }
 }
 
@@ -74,6 +76,7 @@ private struct ConversationCollection: UIViewRepresentable {
     let nearTop: (() -> Void)?
     let refresh: (() async -> Void)?
     let pull: PullToRefresh
+    let readsBack: Binding<Bool>?
     /// The safe area's size, and how far past it the list reaches: under the bars, the composer and the keyboard.
     let size: CGSize
     let outsets: UIEdgeInsets
@@ -100,6 +103,7 @@ private struct ConversationCollection: UIViewRepresentable {
         private var pending: Bool?
         private var lastReveal: ConversationReveal?
         private var lastOffset: CGFloat = 0
+        private var reading = ReadingBack()
         private var reduceMotion = false
         /// The pull as last told to `pull`, read here instead of from it: the list also scrolls inside SwiftUI's
         /// update of this view, and a read of `pull` there makes each step of a pull run the update again, whose
@@ -173,6 +177,7 @@ private struct ConversationCollection: UIViewRepresentable {
                 view.following = parent.following
             }
             if change.sent { setFollowing(true) }
+            if view.following { stopReading() }
 
             if let container = view.superview as? ConversationContainer, container.size != parent.size || container.outsets != parent.outsets {
                 animate(context.transaction.animation) {
@@ -252,6 +257,19 @@ private struct ConversationCollection: UIViewRepresentable {
             pending = follow
             // Not during SwiftUI's update of this view.
             DispatchQueue.main.async { [weak self] in self?.parent?.following = follow }
+            if follow { stopReading() }
+        }
+
+        /// At its newest messages nothing gives way to the conversation any more.
+        private func stopReading() {
+            guard reading.isOn else { return }
+            reading = ReadingBack()
+            sayReading()
+        }
+
+        private func sayReading() {
+            let on = reading.isOn
+            DispatchQueue.main.async { [weak self] in self?.parent?.readsBack?.wrappedValue = on }
         }
 
         // MARK: scrolling
@@ -260,6 +278,8 @@ private struct ConversationCollection: UIViewRepresentable {
             view.beginDragging()
             stutter.begin(scrollView)
             lastOffset = scrollView.contentOffset.y
+            // The page may have ended it: a keyboard, another page.
+            reading = ReadingBack(isOn: parent?.readsBack?.wrappedValue == true)
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -269,6 +289,11 @@ private struct ConversationCollection: UIViewRepresentable {
             // Only the reader's own scrolling changes following; layout never does.
             guard !view.updatingViewport, scrollView.isTracking || scrollView.isDecelerating else { return }
             setFollowing(view.followingAfterScroll(from: lastOffset))
+            if !view.following, parent?.readsBack != nil {
+                let was = reading.isOn
+                reading.move(to: y, end: view.endOffset)
+                if reading.isOn != was { sayReading() }
+            }
             if !view.following, y + scrollView.adjustedContentInset.top < scrollView.bounds.height / 2 {
                 parent?.nearTop?()
             }

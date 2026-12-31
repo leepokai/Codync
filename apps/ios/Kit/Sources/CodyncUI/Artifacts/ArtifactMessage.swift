@@ -32,6 +32,7 @@ struct ArtifactMessage: View {
                 button
             }
         }
+        .padding(.bottom, Space.s8)
         .environment(\.glassOverPage, true)
         .onAppear { if opened == .draft { report(open: true, by: .draft) } }
     }
@@ -58,7 +59,7 @@ struct ArtifactMessage: View {
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.horizontal, Space.s16)
         .padding(.top, Space.s6)
-        .padding(.bottom, Space.s16)
+        .padding(.bottom, Space.s8)
     }
 
     private func fold(by what: AnalyticsEvent.ArtifactBoxToggle) {

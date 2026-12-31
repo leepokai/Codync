@@ -131,7 +131,7 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
             TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))
             Box(Modifier.padding(top = top + Space.s6, start = Space.s16)) { tabs.leading() }
             Box(Modifier.padding(top = top + GLASS_HEADER_HEIGHT + Space.s4)) { tabs.notices() }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.overTabs(tabs.room)) {
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.overPageEnd(tabs.onRow)) {
                 BoxPillRow {
                     NewThreadWho(bot, offered, plains, choice, ::choose)
                     if (bot != null || plain != null) {
@@ -146,7 +146,7 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
                         else bot?.bot?.setup(choice, box.placesThreads)
                     accounts.beginThread(store, choice, message, setup?.body()) { failure = it }
                 }
-                failure?.let { Text(tr(it), Modifier.fillMaxWidth().padding(start = Space.s24, end = Space.s24, bottom = Space.s16), style = Type.caption, color = Palette.danger) }
+                failure?.let { Text(tr(it), Modifier.fillMaxWidth().padding(start = Space.s24, end = Space.s24, bottom = Space.s8), style = Type.caption, color = Palette.danger) }
             }
         }) {
             NewThreadIntro(bot, plain, agent.login,

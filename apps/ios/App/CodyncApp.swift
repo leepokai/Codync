@@ -134,6 +134,9 @@ final class AppStore {
     /// A page opened from the Bots tab's chat, or from the Threads tab's thread, stands over it; set to false, it closes.
     var chatCovered = false
     var threadCovered = false
+    /// The Bots tab's chat, or the Threads tab's thread, is read back.
+    var chatReadsBack = false
+    var threadReadsBack = false
     /// Counts the taps on the Bots tab in front, which bring its chat to its newest message.
     var chatReturns = 0
     /// The new thread's box is to take the keyboard, once.

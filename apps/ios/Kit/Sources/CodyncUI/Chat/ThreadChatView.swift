@@ -146,7 +146,7 @@ public struct ThreadChatView: View {
         let transcript = entries.threadTranscript
         ConversationList(rows: rows(transcript, steps: Entry.workingSteps(entries), of: task), following: $following)
             .background(Palette.background)
-            .safeAreaInset(edge: .bottom, spacing: 0) { footer(task, queued: transcript.queue(working: live)) }
+            .pageEnd(onRow: tabs != nil, readsBack: tabs?.readsBack) { footer(task, queued: transcript.queue(working: live)) }
             .environment(\.workThread, task.workThread(of: botId))
             .safeAreaInset(edge: .top, spacing: 0) { planLinks(task) }
             .threadBar { header(task) } trailing: {
@@ -414,13 +414,11 @@ public struct ThreadChatView: View {
             }
         }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: task.background.isEmpty)
-        .overTabs(room: tabs?.room)
     }
 
     @ViewBuilder private func composer(_ task: WorkTask, queued: [Entry]) -> some View {
         if takesMessages(task) {
-            Composer(botId: botId, replyingTo: .constant(nil), queued: queued, stopThread: { confirmingStop = true },
-                     bottom: tabs == nil ? Space.s16 : Space.s8)
+            Composer(botId: botId, replyingTo: .constant(nil), queued: queued, stopThread: { confirmingStop = true })
                 .disabled(model.isOffline)
         } else if let line = task.readOnlyLine(routineRunsTalk: model.routineRunsTalk) {
             HStack(spacing: Space.s8) {

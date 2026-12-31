@@ -63,7 +63,7 @@ internal class ArtifactBox(
     val boxed by remember(draftKey) { derivedStateOf { opened != null || grown.value > 0f } }
     val focus = LocalFocusManager.current
     LaunchedEffect(draftKey) { if (opened == ArtifactBoxToggle.Draft) report(open = true, ArtifactBoxToggle.Draft) }
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomEnd) {
+    Box(Modifier.fillMaxWidth().padding(bottom = Space.s8), contentAlignment = Alignment.BottomEnd) {
         if (boxed) MessageComposer(bot, state, store, onCall = null, replyTo = quote, draftKey = draftKey,
             about = ArtifactBox(title, opened, { grown.value }) { by ->
                 if (opened != null) {
@@ -83,7 +83,7 @@ internal class ArtifactBox(
 @Composable private fun ArtifactMessageButton(title: String, bare: Boolean, enabled: Boolean, modifier: Modifier, open: () -> Unit) {
     val (source, pressed) = rememberPress()
     val label = messageAbout(title)
-    Box(Modifier.padding(start = Space.s16, end = Space.s16, top = Space.s6, bottom = Space.s16).size(FOLDED)
+    Box(Modifier.padding(start = Space.s16, end = Space.s16, top = Space.s6, bottom = Space.s8).size(FOLDED)
         .then(if (bare) Modifier else Modifier.glass(RoundedRectangle(Radius.xl), pressed = pressed))
         .then(if (enabled) Modifier.clickable(source, null, role = Role.Button, onClick = open).semantics { contentDescription = label } else Modifier)
         .then(modifier), contentAlignment = Alignment.Center) {

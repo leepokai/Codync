@@ -77,7 +77,7 @@ public struct ChatView: View {
         let shown = revealed?.step == findReveal ? nil : find?.index(in: matches).map { matches[$0] }
         return transcript(items, shown: shown)
         .background(Palette.background)
-        .safeAreaInset(edge: .bottom) {
+        .pageEnd(onRow: tabs != nil, readsBack: tabs?.readsBack, spacing: nil) {
             VStack(spacing: Space.s6) {
                 if let mismatch = model.mismatch {
                     // Nothing sent now could be read on the other side.
@@ -94,15 +94,13 @@ public struct ChatView: View {
                         Composer(botId: botId, replyingTo: $replyingTo,
                                  queued: model.messages(botId).hidingCalls().queue(working: busy),
                                  onCall: !calling && bot != nil && bot?.ownedBy == nil ? { calling = true } : nil,
-                                 onInterrupt: callSpeaking ? interruptCall : nil,
-                                 bottom: tabs == nil ? Space.s16 : Space.s8)
+                                 onInterrupt: callSpeaking ? interruptCall : nil)
                     }
                     ConversationHeldCaption(conversation: bot, home: goHome ?? ownChat)
                 }
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: model.mismatch)
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: work.isIdle)
-            .overTabs(room: tabs?.room)
         }
         // Grok Bot's call: a bar floating over the chat, which stays readable and usable.
         .overlay(alignment: .top) {
@@ -479,15 +477,15 @@ public struct ChatView: View {
 public struct ChatOnTabs {
     /// Whether a page opened from the chat stands over it, for the tabs' row to give way. Set to false, that page closes.
     let covered: Binding<Bool>
+    /// Whether its conversation is read back, for the row to give way.
+    let readsBack: Binding<Bool>
     /// Counts the taps on the chat's own tab, which bring it to its newest message. The Threads tab starts a thread instead.
     let returns: Int
-    /// What the tabs' row takes over the chat's end.
-    let room: CGFloat
 
-    public init(covered: Binding<Bool>, returns: Int = 0, room: CGFloat) {
+    public init(covered: Binding<Bool>, readsBack: Binding<Bool>, returns: Int = 0) {
         self.covered = covered
+        self.readsBack = readsBack
         self.returns = returns
-        self.room = room
     }
 }
 

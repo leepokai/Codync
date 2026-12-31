@@ -201,8 +201,9 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     // As the bot's chat: the header's glass buttons float over the rows, which blur away under it and over the composer.
     GlassStage(Modifier.fillMaxSize().background(Palette.background).semantics { testTagsAsResourceId = true }, chrome = {
         ScrollEdge(Edge.Top, headerBottom + 34.dp)
-        ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter))
-        if (tabs?.room != null) TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))
+        ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter).comesDown(tabs?.reading))
+        // The details' sheet ends over what the system keeps.
+        if (tabs != null) PageGround(pageEnd(tabs.onRow), Modifier.align(Alignment.BottomCenter).comesDown(tabs.reading))
         val details = openDetails?.takeIf { tabs != null }
         val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
         val actions = ThreadMenuActions(online && workKey(bot.id) !in state.busy,
@@ -224,8 +225,8 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         ThreadHeader(bot, task, state, showsWhere = !talks, tabs, back, start, actions, showWords = { showingWords = true },
             Modifier.onSizeChanged { headerHeight = it.height }.padding(top = top), openThread = openThread)
         if (tabs != null) Box(Modifier.padding(top = headerBottom + Space.s4)) { tabs.notices() }
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }
-            .then(if (tabs == null) Modifier else Modifier.overTabs(tabs.room))) {
+        Column(Modifier.align(Alignment.BottomCenter).comesDown(tabs?.reading).fillMaxWidth().onSizeChanged { composerHeight = it.height }
+            .overPageEnd(tabs?.onRow == true)) {
             ThreadFooter(bot, task, pr, state, store, talks, queued, online, showPlan = { planShown = PlanOpen(null) }) { confirming = true }
         }
     }) {
@@ -235,7 +236,8 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             val rows = remember(items) { items.arriving() }
             // The working line as shown below: its coming back with the link is a new last row to glide to.
             ConversationList(list, rows, rev = all.maxOfOrNull { it.rev }, working = live && online,
-                padding = PaddingValues(start = Space.s16, end = Space.s16, top = headerBottom + Space.s24, bottom = with(density) { composerHeight.toDp() } + Space.s8)) { arrivals ->
+                padding = PaddingValues(start = Space.s16, end = Space.s16, top = headerBottom + Space.s24, bottom = with(density) { composerHeight.toDp() } + Space.s8),
+                reading = tabs?.reading) { arrivals ->
                 val failure = error
                 when {
                     failure != null -> item("note") { LoadFailure(failure) { attempt++ } }
@@ -397,7 +399,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
             }
             PlanLines(task.kind == TaskKind.Plan, task.planHoldExplanation, planLinks(task, bot.work), openThread)
         }
-        if (tabs?.room != null) HeaderButton("plus", "New thread", enabled = start != null) { start?.invoke() }
+        if (tabs?.onRow == true) HeaderButton("plus", "New thread", enabled = start != null) { start?.invoke() }
         DropdownMenu({ threadMenuItems(task, bot, actions) }, Modifier.size(44.dp).glass(Capsule()).testTag("thread-more"), label = "More") {
             Symbol("ellipsis", size = 22.dp, tint = Palette.text)
         }

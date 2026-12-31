@@ -14,9 +14,17 @@ How the iPhone and Android apps are moved around in, one section for each part a
 - **Symbols.** `bot` at 26, `checklist` at 20, `square.grid.2x2` at 21 on iPhone, in boxes of 26, 26 and 25 on Android: drawn as large, since Material keeps more room around its own. Secondary ink; the chosen one in the text's ink, bolder or filled. They keep their size at large text sizes, as a system bar's do: on iPhone touch and hold shows the tab large with its name.
 - **Its [dot](../notification-dots.md)** is 9 across in a ring of the page's color. The tab in front has none: its page shows what it would say. On Extensions the Bots tab speaks only for the bot it shows, since the drawer's button there speaks for the others.
 - **Room.** A page scrolls clear of the row (`overTabRow` on iPhone, put on every page of a stack, also on one another page pushes: on the stack itself it gives its pages no room; `barSpace` on Android). The page's own color stands behind the row and the 32 above it fade into that, so nothing runs under an icon: a wash and no blur, since it is drawn with every step of a scroll. A request for access that still waits stands right over the row, on Bots under the chat's bar, and in the open drawer under its list.
-- **It gives way**, sliding down and fading (only fading with less motion), under a page opened from the chat or the thread a tab shows, which has its own way back at the top, and while a keyboard is up. The pages behind the four cards keep it.
+- **It gives way**, sliding down and fading (only fading with less motion), under a page opened from the chat or the thread a tab shows, which has its own way back at the top, while a keyboard is up, and while that chat or thread is [read back](#reading-back). The pages behind the four cards keep it.
+- **What stands over it** (a message box, a search box) is 8 above its place, and as much above a keyboard. Where the row is away the box takes its place: 28 from the end of an iPhone's screen, 16 where the phone keeps nothing free there. `PageEnd` on iPhone, `pageEnd` and `overPageEnd` on Android.
 - **A tap on the tab in front** goes back to its first page; there already, Bots goes to the chat's newest message and Threads gives [a new thread](#threads).
 - VoiceOver and TalkBack read a tab bar: each tab's name, whether it is chosen, and what its dot means.
+
+### Reading back
+
+A chat or a thread moved more than 26 back, over 90 from its end, sends the row away and the message box down to its place, for a taller page to read on. Moved 26 down again, at its newest message, with a keyboard or with another tab, the row is back (`ReadingBack` on both phones).
+
+- **The conversation stays**: only the box moves, over the same end of the list, so nothing shifts under the finger. *Jump to latest* comes down with the box.
+- **Only the reader's own way counts.** A row that gets its height moves the list too, and a reply that grows its end; counted, they had the row come and go under a resting finger. Nor does a scroll by VoiceOver or TalkBack count, for which the tabs stay where they were heard.
 
 ## The drawer
 
@@ -50,7 +58,7 @@ The tab shows a chat, not a list: the bot's used last (`lastBot`, kept for each 
 
 ## Threads
 
-The tab shows a thread, not a list: the one opened last (`lastThread`, kept for each account), or a new one when there is none. Each phone has this from a part of its own ([the plan](../../plans/phone-navigation.md) says which are in); before it the tab shows the list, and a thread or a new one is a page over that. Code: `AccountStore+Threads.swift`, `ThreadsTab.swift` and `NewThreadView.swift` on iPhone, `ThreadsPlace.kt`, `ThreadsTab.kt` and `NewThread.kt` on Android.
+The tab shows a thread, not a list: the one opened last (`lastThread`, kept for each account), or a new one when there is none. Code: `AccountStore+Threads.swift`, `ThreadsTab.swift` and `NewThreadView.swift` on iPhone, `ThreadsPlace.kt`, `ThreadsTab.kt` and `NewThread.kt` on Android.
 
 - **A new one** comes from ＋, on the thread or over the list, with the keyboard up; and from a second tap on the tab, without it, since a thumb down there may only be looking. Left without a word it gives its place back to the last thread. With words in it it stays, also when the app is closed. Once sent, the thread shows in its place as soon as it runs, or after 10 seconds as one that waits.
 - **A thread this phone doesn't have yet** (the last one after a start, a notification's) is looked for in what its computer sends, then among its older ones, behind a spinner. Only a computer that says it is gone gives it up (`thread_gone`), and a new thread takes its place; one that can't be reached leaves it waited for.

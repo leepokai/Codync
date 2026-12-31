@@ -9,7 +9,6 @@ struct BotsTab: View {
     let others: NotificationDot?
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
-    @Environment(\.tabRowRoom) private var room
 
     var body: some View {
         NavigationStack {
@@ -21,7 +20,7 @@ struct BotsTab: View {
 
     @ViewBuilder private var page: some View {
         if let shown = accounts.selection, !accounts.selectionIsGone, let store = accounts.store(for: shown.computerId) {
-            ChatView(botId: shown.botId, tabs: ChatOnTabs(covered: Bindable(app).chatCovered, returns: app.chatReturns, room: room))
+            ChatView(botId: shown.botId, tabs: ChatOnTabs(covered: Bindable(app).chatCovered, readsBack: Bindable(app).chatReadsBack, returns: app.chatReturns))
                 .safeAreaInset(edge: .top, spacing: 0) { AccessBanners() }
                 .environment(store)
         } else {

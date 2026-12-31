@@ -401,7 +401,7 @@ pub enum Event {
     /// Creation of a workflow file (outcome only).
     WorkflowFileCreated,
     WorkflowFileMoved,
-    WorkflowTaskRun,
+    WorkflowSharedRun,
     WorkflowProjectReviewed,
     WorkflowComposition,
     NativeWorkflowSeen,
@@ -1181,7 +1181,7 @@ impl Event {
             Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::NativeWorkflowSeen => "native_workflow_seen",
             Self::WorkflowComposition => "workflow_composition",
-            Self::WorkflowTaskRun => "workflow_task_run",
+            Self::WorkflowSharedRun => "workflow_shared_run",
             Self::WorkflowProjectReviewed => "workflow_project_reviewed",
             Self::WorkflowFileMoved => "workflow_file_moved",
             Self::WorkflowFileCreated => "workflow_file_created",

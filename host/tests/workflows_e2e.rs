@@ -349,7 +349,7 @@ async fn wait_status(host: &common::host::Host, run_id: &str, status: &str) -> V
 }
 
 #[tokio::test]
-async fn a_bots_migrated_canvas_runs_after_restart_and_stays_private() {
+async fn a_migrated_canvas_runs_after_restart_and_shares_only_run_metadata() {
     let mut host = common::host::Host::start().await;
     let owner = host.bot("Owner", "echo").await;
     let other = host.bot("Other", "echo").await;
@@ -377,10 +377,10 @@ async fn a_bots_migrated_canvas_runs_after_restart_and_stays_private() {
     assert!(!host.home.join("bots").join(&owner).join("workflows").exists());
     assert!(std::fs::read_to_string(&path).unwrap().contains("export const meta"));
     assert_eq!(host.call("workflow", json!({"id":id})).await["workflow"]["graph"], created["workflow"]["graph"]);
-    assert_eq!(
-        host.call("workflowCall", json!({"botId":other,"name":"list_workflows","arguments":{}})).await["workflows"],
-        json!([])
-    );
+    let listed = host.call("workflowCall", json!({"botId":other,"name":"list_workflows","arguments":{}})).await;
+    assert_eq!(listed["workflows"][0]["id"], id);
+    assert_eq!(listed["workflows"][0]["runOnly"], true);
+    assert!(listed["workflows"][0].get("lastRun").is_none());
     let own = host.call("workflowCall", json!({"botId":owner,"name":"list_workflows","arguments":{}})).await;
     assert_eq!(own["workflows"][0]["id"], id);
     host.restart(|_| {}).await;

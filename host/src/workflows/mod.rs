@@ -29,7 +29,6 @@ mod service;
 pub(crate) mod slots;
 mod source;
 mod store;
-pub(crate) mod task;
 mod tools;
 mod upgrade;
 mod walk;

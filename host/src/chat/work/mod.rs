@@ -617,37 +617,18 @@ fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     tasks::of_thread(&tasks::load(store, cfg.thread_of.as_deref()?), &cfg.id).cloned()
 }
 
-/// A local development task's identity and original project, from the live box.
-/// Never infer a parent or a project from a tool argument or a folder prefix.
-pub(crate) fn workflow_project(store: &Store, cfg: &BotConfig) -> Option<(String, String, Option<String>)> {
-    if !asks::may_ask(cfg) || cfg.workflow.is_some() {
-        return None;
-    }
+/// Local user or bot work, excluding group, plan, routine, external app and remote tasks.
+pub(crate) fn local_workflow_task(store: &Store, cfg: &BotConfig) -> Option<String> {
     let task = task_of(store, cfg)?;
-    if !task.kind.is_work()
-        || !task.source.own()
-        || !task.chat.is_own()
-        || task.started_by.is_some()
-        || task.setup.remote.is_some()
-    {
-        return None;
-    }
-    let parent = store.bot(cfg.thread_of.as_deref()?).ok().flatten().filter(|row| !row.deleted)?.config;
-    let project = task.folder(&parent);
-    if parent.is_thread() || parent.is_group() || !parent.projects.contains(&project) {
-        return None;
-    }
-    match &task.worktree {
-        Some(tree)
-            if tree.cwd == cfg.cwd
-                && tree.source.as_ref() == Some(&project)
-                && std::path::Path::new(&tree.path).parent()?.file_name()?.to_str()? == parent.id
-                && worktree::usable(tree)
-                && tree.left == Left::InUse => {}
-        None if cfg.cwd == project => {}
-        _ => return None,
-    }
-    Some((task.id, project, task.worktree.map(|tree| tree.branch)))
+    (cfg.in_box()
+        && !cfg.plan
+        && cfg.workflow.is_none()
+        && task.kind.is_work()
+        && task.source.own()
+        && task.chat.is_own()
+        && task.started_by.is_none()
+        && task.setup.remote.is_none())
+    .then_some(task.id)
 }
 
 /// The task thread `cfg` works on, or worked on last (in its bot's box, else the archive), which its conversation

@@ -33,7 +33,7 @@ fn result(run: &Value) -> Value {
 }
 
 /// Never truncate the run id or status behind a large output in the chat record.
-fn task_result(run: &Value) -> Value {
+fn direct_result(run: &Value) -> Value {
     let mut value = result(run);
     let steps = run["steps"]
         .as_array()
@@ -79,20 +79,20 @@ pub(super) fn deliver(hub: &Hub) -> Result<()> {
     }
     let pending = hub.store.with_immediate(|tx| {
         let mut query = tx.prepare(
-            "SELECT w.run_id,w.home,w.title FROM workflow_returns w
-            JOIN workflow_runs r ON r.id=w.run_id WHERE r.status IN ('done','failed','stopped')
+            "SELECT w.run_id,w.home,w.title,f.owner_bot_id IS NOT w.home FROM workflow_returns w
+            JOIN workflow_runs r ON r.id=w.run_id JOIN workflows f ON f.id=r.workflow_id WHERE r.status IN ('done','failed','stopped')
             AND NOT EXISTS (SELECT 1 FROM workflow_worktrees t WHERE t.run_id=r.id AND t.tree IS NOT NULL AND t.settled=0)
             ORDER BY r.ended_at,r.id LIMIT 32",
         )?;
         Ok(query
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, bool>(3)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?)
     })?;
-    for (id, home, title) in pending {
+    for (id, home, title, shared) in pending {
         let reply = if let Some(row) = hub.store.bot(&home)?.filter(|row| !row.deleted) {
             // A development task needs the terminal result itself, even if it ended
             // its turn waiting. A conversational summary can lose the run id or HEAD.
-            let direct = row.config.in_box() && row.config.workflow.is_none();
+            let direct = row.config.workflow.is_none() && (row.config.in_box() || shared);
             if !direct
                 && hub.has_actor(&home)
                 && let Some(page) = crate::chat::team::conversation::workflow(hub, &row.config, &id, &title)?
@@ -103,7 +103,7 @@ pub(super) fn deliver(hub: &Hub) -> Result<()> {
                 continue;
             }
             let detail = super::run::run_detail(hub, &id)?;
-            Some(if direct { task_result(&detail["run"]) } else { result(&detail["run"]) })
+            Some(if direct { direct_result(&detail["run"]) } else { result(&detail["run"]) })
         } else {
             None
         };

@@ -92,9 +92,6 @@ pub(super) async fn run(hub: &Arc<Hub>, kind: Kind, payload: &Value, carded: boo
         Kind::CreateBot => crate::chat::manage::execute_create(hub, payload).await,
         Kind::UpdateBot => crate::chat::manage::execute_update(hub, payload).await,
         Kind::SaveWorkflow | Kind::CreateWorkflow | Kind::RunWorkflow => {
-            if kind == Kind::RunWorkflow {
-                crate::workflows::task::recheck(hub, payload).await?;
-            }
             crate::workflows::execute_action(hub, kind, payload)
         }
         Kind::RemoteGrant => crate::remote_work::requests::execute(hub, payload),
@@ -109,7 +106,7 @@ pub(super) async fn check(hub: &Arc<Hub>, kind: Kind, payload: &Value) -> Option
         Kind::DevServer => crate::dev_servers::check_start(hub, payload).await,
         Kind::CreateBot => crate::chat::manage::check_create(hub, payload),
         // A run's request key makes starting it again the same run.
-        Kind::RunWorkflow => Some(run(hub, kind, payload, true).await),
+        Kind::RunWorkflow => Some(crate::workflows::execute_action(hub, kind, payload)),
         // Setting a grant again sets the same grant.
         Kind::RemoteGrant => Some(crate::remote_work::requests::execute(hub, payload)),
         // A bot that is in it already stays in it.

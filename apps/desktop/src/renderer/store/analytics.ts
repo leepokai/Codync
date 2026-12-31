@@ -56,6 +56,14 @@ export function reportTextOverflow(part: TextPart) {
   analytics.track({ event: 'text_overflow', part })
 }
 
+/** `GroupInBotSettings`, to Error tracking: a bot's settings opened for a group chat, which has an editor of its own
+ * (`GroupEditorView`), as the sidebar's Edit Profile once did. */
+export function useGroupInBotSettingsReported(group: boolean) {
+  useEffect(() => {
+    if (group) window.codync.app.reportError({ process: 'desktop-renderer', type: 'GroupInBotSettings', mechanism: 'bot-settings', frames: [] })
+  }, [group])
+}
+
 /** Opens an outbound link in the browser, counted by what it leads to, and as `link_open_failed` when nothing opened it. */
 export function openLink(url: string, link: Link) {
   analytics.track({ event: 'link_opened', link })

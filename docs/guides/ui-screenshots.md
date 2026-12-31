@@ -64,7 +64,7 @@ Every screen above, and every page and sheet of the terminal, is also drawn wher
 - is cut anywhere but in an "…", or is a text of the app's own (one in the [catalogs](localization.md), with any number in it) that ends in one,
 - runs down a column a few letters wide,
 
-and also where its neighbours press an icon flat (on Android a switch or a whole text too), on the desktop where a list scrolls through a slit a line or two high, or a text lies where no scrolling reaches it: out of the window, or above the start of its list, and in the terminal where the row that is picked, or the field typed in, is out of sight.
+and also where its neighbours press an icon flat (on Android a switch or a whole text too), on the desktop where an icon or a button sticks out of its box, a list scrolls through a slit a line or two high, or a text lies where no scrolling reaches it: out of the window, or above the start of its list, and in the terminal where the row that is picked, or the field typed in, is out of sight.
 
 ```sh
 node tools/ui-screenshots/text-fit.mjs desktop   # or ios, on a Mac (android's are CI's); leaves a picture of each finding
@@ -80,7 +80,7 @@ cd host && cargo nextest run -E 'test(/^tui::story/)'   # the terminal, with its
 
 Each app is measured on the story's own names and on longer ones: what `docs/reference/fixtures/long-words.json` adds to each name, title and path.
 
-**What to do about a finding**: use the shared piece for that kind of text ([text that fits](../design/visual-language/text-that-fits.md)); a neighbour squeezed out of its box is often a text beside it that doesn't give way. The iPhone's ruler knows a text by what VoiceOver says where it stands: one that says more than it shows ("38%", read as "38% used") counts as cut, so read its row as one (`.accessibilityElement(children: .combine)`). A window or a name never gets easier to pass the check.
+**What to do about a finding**: use the shared piece for that kind of text ([text that fits](../design/visual-language/text-that-fits.md)); a neighbour squeezed out of its box is often a text beside it that doesn't give way. An icon that outgrows its tile as the text grows gets one size for every text size (desktop: [text size](desktop-styles.md#tokens-stylesthemecss)). The iPhone's ruler knows a text by what VoiceOver says where it stands: one that says more than it shows ("38%", read as "38% used") counts as cut, so read its row as one (`.accessibilityElement(children: .combine)`). A window or a name never gets easier to pass the check.
 
 **What it can't see**: words that only the user's data makes long in a way the story lacks; what the desktop suite leaves out (above); the iPhone in other languages (its larger text stands in for longer words), what is typed in its fields, and a text of the app's own cut in a row VoiceOver reads as one; the phones' widgets and web pages. Look at those yourself.
 
@@ -108,7 +108,7 @@ node tools/ui-screenshots/run.mjs ios                                     # with
 node tools/ui-screenshots/post.mjs <n> --from tools/ui-screenshots/out/ios   # lists what changed, together with what CI drew
 ```
 
-The second line then takes `--meant` as for any other app ([how](after-code-change.md#ui-screenshots)). When no iPhone screen changed there is nothing to say, and it posts that. A report drawn from other files than the pull request's head has is refused, and a push that changes those files asks for the pictures again. The gate holds nothing on it, so a pull request run on Linux or Windows says that nobody drew them.
+The second line then takes `--meant` as for any other app ([how](after-code-change.md#ui-screenshots)). When no iPhone screen changed there is nothing to say, and it posts that. A report drawn from other files than the pull request's head has is refused, and a push that changes those files asks for the pictures again. The gate holds nothing on it. When a pull request run on Linux or Windows changes the iPhone app's own code, [the Mac that walks it](test-stack/who-tests-what.md#a-mac-walks-what-only-it-builds) draws the screens and looks at each changed one; any other says that nobody drew them.
 
 At night `.github/workflows/ios-e2e-nightly.yml` compares `dev` with where it stood a day before; what changed is in the summary of its job *pictures*.
 

@@ -69,15 +69,16 @@ const file = (name, text = '') => {
 
 test('a Linux computer that can\'t start the desktop app is told what is missing', () => {
   // One that can; each case takes one thing away.
-  const able = { os: 'linux', env: { DISPLAY: ':99' }, uid: 1000, restricted: file('restricted', '1\n'), profile: file('profile') }
+  const able = { os: 'linux', env: { DISPLAY: ':99' }, uid: 1000, checkout: '/home/dev/Codync/', restricted: file('restricted', '1\n'), profile: file('profile') }
   const bare = { ...able, profile: join(scratch, 'none') }
   assert.equal(desktopProblem(able), null)
   assert.equal(desktopProblem({ ...able, env: { WAYLAND_DISPLAY: 'wayland-0' } }), null)
   assert.match(desktopProblem({ ...able, uid: 0 }), /root/)
   assert.match(desktopProblem({ ...able, env: {} }), /no display.*Xvfb/)
   assert.match(desktopProblem(bare), /AppArmor.*codync-dev-app/)
+  assert.match(desktopProblem({ ...able, checkout: '/srv/Codync/' }), /home folder.*\/srv\/Codync/)
   // Without Ubuntu's restriction there is nothing to install, and neither Windows nor a Mac has these.
   assert.equal(desktopProblem({ ...bare, restricted: file('open', '0\n') }), null)
-  assert.equal(desktopProblem({ ...bare, restricted: join(scratch, 'none') }), null)
+  assert.equal(desktopProblem({ ...bare, checkout: '/srv/Codync/', restricted: join(scratch, 'none') }), null)
   for (const os of ['win32', 'darwin']) assert.equal(desktopProblem({ ...bare, os, env: {}, uid: undefined }), null)
 })

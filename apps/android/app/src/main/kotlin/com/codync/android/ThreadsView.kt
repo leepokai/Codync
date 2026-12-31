@@ -194,7 +194,8 @@ private data object ThreadsPage
         layoutOption("Sort by last active", byActivity, divider = true) { track(LayoutOption.Activity, it); byActivity = it; ThreadsLayout.setByActivity(context, it) },
     ) + botStatusOption(shown, accounts)
     val botStatus = { of: WorkingBot -> of.state.showsBotThreadStatus }
-    val sections = threadSections(roster, { it.bot }, { "${it.state.computer.id}/${it.bot.id}" }, { it.state.hostName }, grouping, byActivity, botStatus)
+    val key = { of: WorkingBot -> "${of.state.computer.id}/${of.bot.id}" }
+    val sections = threadSections(roster, { it.bot }, key, { it.state.hostName }, grouping, byActivity, botStatus)
     val line: @Composable (ThreadRow<WorkingBot>, String, Dp, Boolean) -> Unit = { row, label, indent, planMark -> ThreadLine(row, label, indent, planMark, accounts, { question = it }, { naming = it }, openThread) }
     val scroll = rememberScrollState()
     ReturnsToStart { scroll.animateScrollTo(0) }
@@ -214,7 +215,7 @@ private data object ThreadsPage
     }) {
         // An empty search keeps the list, as on the iPhone.
         if (searching && query.isNotBlank()) {
-            ThreadSearchResults(threadMatches(roster, { it.bot }, query, botStatus), top + GLASS_HEADER_HEIGHT + Space.s6, bottomInset, line)
+            ThreadSearchResults(threadMatches(roster, { it.bot }, key, query, botStatus), top + GLASS_HEADER_HEIGHT + Space.s6, bottomInset, line)
             return@GlassStage
         }
         if (roster.none { it.bot.work.isNotEmpty() }) {

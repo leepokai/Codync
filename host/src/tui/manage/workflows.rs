@@ -64,6 +64,8 @@ pub struct WorkflowRun {
     pub cursor: usize,
     pub output: bool,
     pub activity: Option<(String, String)>,
+    pub unfolded: std::collections::HashSet<String>,
+    pub full: Option<Value>,
     pub requested: Option<(String, String, Instant)>,
     pub reading_activity: bool,
     pub scroll: Scroll,
@@ -419,6 +421,18 @@ impl App {
 
     fn workflow_run_key(&mut self, mut sheet: WorkflowSheet, k: KeyEvent) -> Option<Overlay> {
         let Some(snap) = run_snapshot(&sheet) else { return Some(Overlay::Workflows(Box::new(sheet))) };
+        if k.code == KeyCode::Char(' ')
+            && let WorkflowPage::Run(page) = &mut sheet.page
+            && let Some(step) = page.run.as_ref().map(|r| &r["steps"][page.cursor])
+            && step["moreStates"].is_object()
+            && let Some(key) = step["id"].as_str()
+        {
+            if !page.unfolded.remove(key) {
+                page.unfolded.insert(key.to_owned());
+            }
+            page.refresh_folds();
+            return Some(Overlay::Workflows(Box::new(sheet)));
+        }
         if snap.workflow.starts_with("claude:") {
             match k.code {
                 KeyCode::Esc | KeyCode::Char('q') => sheet.page = WorkflowPage::List,

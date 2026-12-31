@@ -1,5 +1,5 @@
 ---
-description: Read before you write or run a Rust host test or a test of `tools/`, when one reads the real home folder or repository or times out, when `lint for Windows` fails, or when you ask which host tests run on a push.
+description: Read before you write or run a Rust host test or a test of `tools/`, when one reads the real home folder or repository or times out, when `lint for Windows` or `tmp-folder` fails, or when you ask which host tests run on a push.
 ---
 
 # Host tests
@@ -115,13 +115,14 @@ What stops an outside contributor's code from reading this Mac at all is that it
 
 ## A test's folder
 
-Windows has no `/tmp`. A test that counts on it passes on macOS and Linux, on every push, and fails in the final run:
-four times by December 2026, each time a bot in `/tmp` whose folder the host looked for. So a test's folder exists on every system or on none,
-and `tools/repo-lint.mjs` (`tmp-folder`) refuses `/tmp` in Rust that Windows compiles too:
+Windows has no `/tmp`. A test that counts on it passes on macOS and Linux, so on every push, and fails on Windows, in
+the final run. Five fixes from October to December 2026 were for nothing else, each for a bot in `/tmp` whose folder the
+host looked for. So a test's folder exists on every system or on none, and `tools/repo-lint.mjs` refuses `/tmp` in the
+host's Rust (`tmp-folder`; [what it doesn't see](../clean-code/lint-rules.md)):
 
-- `/nowhere` where nothing looks for the folder: a test that needs one after all then fails on every system, on the first run.
-- `folder()` (`chat::calls::context::tests`, beside `bot` and `hub`) where the host checks that it is there: saving a bot over the API, a turn, a thread, a grant. In a crate, `std::env::temp_dir()`.
-- `/tmp` under `#[cfg(unix)]` alone, such as for a socket, whose path has to be short.
+- `/nowhere` where nothing looks for the folder: a test that needs one after all then fails on every system, on the first run. On Windows it is no full path (it names no drive): where the host asks for one, use `folder()`.
+- `folder()` (`chat::calls::context::tests`, beside `bot` and `hub`) where the host checks that it is there: saving a bot over the API, a turn, a thread, a grant. In `host/tests` and the crates, `std::env::temp_dir()`.
+- `/tmp` only in code for macOS and Linux (`#[cfg(unix)]`, or after `if cfg!(unix)`), such as for a socket, whose path has to be short.
 
 ## Tests never touch the real repository
 

@@ -1,0 +1,19 @@
+# Finds a thread in the Threads tab's list (after show-threads.yaml, also from a thread on that tab): searches it for TEXT,
+# up to the row that reads TITLE. What is found is flat, so no group this phone keeps folded hides a row. In the drawer a tap
+# on a row ends the search; under a thread it is still there after Back.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      true: ${output.threadsInDrawer || output.searched}
+    file: thread-list.yaml
+- runFlow:
+    when:
+      true: ${output.threadsInDrawer || !output.searched}
+    commands:
+      - tapOn: "Search"
+      - inputText: "${TEXT}"
+- evalScript: ${output.searched = true}
+- extendedWaitUntil:
+    visible: ".*${TITLE}.*"
+    timeout: 20000

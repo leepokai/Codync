@@ -40,7 +40,7 @@ onFlowComplete:
     timeout: 60000
 - assertVisible: "Pull request #684, Merged.*"
 - takeScreenshot: thread-pr-after
-- runFlow: subflows/thread-back.yaml
+- runFlow: subflows/thread-list.yaml
 # Its row shows it too, before its mark.
 - assertVisible:
     id: "thread-row-pr"

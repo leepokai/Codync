@@ -1,4 +1,5 @@
-# Back from a thread page (or the new-thread page): the system back on iPhone, Back on Android.
+# Back from a page opened over another one, such as a thread in a bot's details or one of the Extensions tab's: the system
+# back on iPhone, Back on Android. For the thread on the Threads tab: thread-list.yaml.
 appId: com.pokai.Codync.ios.dev
 ---
 - runFlow:

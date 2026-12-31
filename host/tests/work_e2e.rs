@@ -2496,6 +2496,24 @@ async fn a_bots_own_folder_keeps_a_version_before_and_after_a_turn_and_a_project
     assert!(!project_dir.join(".git").exists(), "a project folder's history is the user's");
 }
 
+/// Saving the folder before a turn had a time limit, reading the version that made had none: the message stood still for
+/// as long as git did.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_message_is_answered_though_git_doesnt_say_which_version_its_folder_is_at() {
+    let git = Held::new("git", "*' rev-parse -q --verify HEAD'");
+    let host = Host::start_with(&[(common::PATH_FIRST, git.0.as_os_str())]).await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "hello").await;
+    // With that turn saved nothing is left to save, so the next one waits for the version alone.
+    let dir = host.workspace(&bot);
+    let newest = || git_in(&dir).args(["log", "-1", "--format=%s"]).output().expect("run git").stdout;
+    wait("the turn's version", async || (newest() == b"hello\n").then_some(())).await;
+
+    git.hold();
+    host.reply(&bot, "hello again").await;
+}
+
 /// A bot on `work_agent.py` run as Kimi Code, a harness Codync knows (so a sign-in it needs gets a card) that no
 /// machine running the tests has installed, with `fallbacks`.
 async fn kimi_bot(host: &Host, name: &str, fallbacks: Value) -> String {
@@ -2566,22 +2584,28 @@ async fn a_threads_sign_in_is_asked_in_the_chat_and_its_task_goes_on_in_the_same
     assert_eq!(card["data"]["connectionRequest"]["status"], "ready");
 }
 
-/// A `ps` that answers nothing while a file named `hold` sits beside it, in a folder of its own to put first on a host's
-/// PATH. The folder goes with it, which lets go of every one still waiting.
+/// A stand-in for the program `name`, in a folder of its own to put first on a host's PATH. While a file named `hold`
+/// sits beside it, it doesn't answer a call whose arguments match `held`, a shell pattern. The folder goes with it, which
+/// lets go of every call still waiting.
 #[cfg(unix)]
-struct HeldPs(PathBuf);
+struct Held(PathBuf);
 
 #[cfg(unix)]
-impl HeldPs {
-    fn new() -> Self {
+impl Held {
+    fn new(name: &str, held: &str) -> Self {
         use std::os::unix::fs::PermissionsExt as _;
-        let folder = std::env::temp_dir().join(format!("codync-ps-{}", uuid::Uuid::new_v4()));
+        let path = std::env::var_os("PATH").expect("a PATH");
+        let real = std::env::split_paths(&path).map(|dir| dir.join(name)).find(|file| file.is_file());
+        let real = real.unwrap_or_else(|| panic!("no {name} on the PATH"));
+        let folder = std::env::temp_dir().join(format!("codync-held-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&folder).expect("create the test folder");
-        let hold = folder.join("hold");
-        let script = format!("#!/bin/sh\nwhile [ -e '{}' ]; do sleep 0.1; done\nexec /bin/ps \"$@\"\n", hold.display());
-        let ps = folder.join("ps");
-        std::fs::write(&ps, script).expect("write the test file");
-        std::fs::set_permissions(&ps, std::fs::Permissions::from_mode(0o755)).expect("make the script executable");
+        let wait = format!("while [ -e '{}' ]; do sleep 0.1; done", folder.join("hold").display());
+        let answer = format!("exec '{}' \"$@\"", real.display());
+        let script = format!("#!/bin/sh\ncase \"$*\" in {held}) {wait} ;; esac\n{answer}\n");
+        let stand_in = folder.join(name);
+        std::fs::write(&stand_in, script).expect("write the test file");
+        std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755))
+            .expect("make the script executable");
         Self(folder)
     }
 
@@ -2591,7 +2615,7 @@ impl HeldPs {
 }
 
 #[cfg(unix)]
-impl Drop for HeldPs {
+impl Drop for Held {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
@@ -2602,7 +2626,7 @@ impl Drop for HeldPs {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_task_goes_on_after_its_sign_in_and_is_reported_while_ps_doesnt_answer() {
-    let ps = HeldPs::new();
+    let ps = Held::new("ps", "*");
     let host = Host::start_with(&[(common::PATH_FIRST, ps.0.as_os_str())]).await;
     let bot = kimi_bot(&host, "Mika", json!([])).await;
     let signed_out = flag(&host, &bot, "thread-signedout");

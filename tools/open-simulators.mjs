@@ -201,7 +201,9 @@ export function openNow(db, listed, at) {
   return [...open].map(([udid, name]) => {
     const row = rows.get(udid)
     const spareAfter = (row?.tested ? SPARE_AFTER_TEST : SPARE_AFTER_HAND) * 60_000
-    return { udid, name, used: row?.used, stays: !name.startsWith(PREFIX) || Boolean(row?.shown), spare: row && !row.closed ? row.used + spareAfter : Infinity }
+    // Shut down, and yet it is open: somebody opened it past these scripts, so nobody knows when it was used.
+    const known = row && (!row.closed || row.closer)
+    return { udid, name, used: row?.used, stays: !name.startsWith(PREFIX) || Boolean(row?.shown), spare: known ? row.used + spareAfter : Infinity }
   })
 }
 

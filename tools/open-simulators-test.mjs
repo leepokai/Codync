@@ -316,9 +316,10 @@ test('who wants to open one sees what is open now: one being shut down has gone,
     inUse({ udid: mac.b.serial, name: mac.b.name, shown: true })
     once((db) => markClosing(db, mac.a.serial, 'to make room for b (ios)'))
     assert.deepEqual(seen(), [['iPhone 17', true, Infinity], ['Codync b', true, 5 * minute]])
-    // Who was about to shut it down was killed first.
     once((db) => db.prepare('UPDATE simulators SET closer = ? WHERE udid = ?').run(spawnSync('/bin/echo').pid, mac.a.serial))
-    assert.deepEqual(seen(), [['Codync a', false, Infinity], ['iPhone 17', true, Infinity], ['Codync b', true, 5 * minute]])
+    assert.deepEqual(seen(), [['Codync a', false, 5 * minute], ['iPhone 17', true, Infinity], ['Codync b', true, 5 * minute]], 'who was about to shut it down was killed first')
+    once((db) => db.prepare('UPDATE simulators SET closer = NULL, closed = 1 WHERE udid = ?').run(mac.a.serial))
+    assert.deepEqual(seen()[0], ['Codync a', false, Infinity], 'shut down, and opened again past the scripts')
   })
 })
 

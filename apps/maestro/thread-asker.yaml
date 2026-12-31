@@ -35,7 +35,7 @@ onFlowComplete:
     visible: "${output.title}, ${output.asker}"
     timeout: 20000
 # From the Threads tab: Back in a conversation opened in a thread returns to that thread.
-- runFlow: subflows/bot-list.yaml
+- runFlow: subflows/start-app.yaml
 - runFlow: subflows/show-threads.yaml
 - scrollUntilVisible: # Other threads of the sandbox can fill the screen.
     element: ".*${output.title}.*"

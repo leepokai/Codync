@@ -13,7 +13,7 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: thread-resend.js
-- runFlow: subflows/bot-list.yaml
+- runFlow: subflows/start-app.yaml
 - runFlow: subflows/show-threads.yaml
 # Only now, so the minute it waits isn't spent on the app's start.
 - runScript:

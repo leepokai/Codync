@@ -19,9 +19,10 @@ onFlowComplete:
 - longPressOn: ${output.bot.name}
 - tapOn: "New session"
 - assertVisible: "Start a new session?"
-# A confirmation has no Cancel button (the system sheet's way, on Android too): a tap outside it closes it.
+# A confirmation has no Cancel button (the system sheet's way, on Android too): a tap outside it closes it. It stands by the
+# bot's row on iPhone, at the bottom on Android.
 - tapOn:
-    point: "50%,45%"
+    point: "50%,60%"
 - assertNotVisible: "Start a new session?"
 - runScript:
     file: new-session.js

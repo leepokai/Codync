@@ -42,7 +42,7 @@ onFlowComplete:
     env:
       SEND: "true"
 # The app writes into its own thread: only whoever started a thread has its words read there.
-- runFlow: subflows/bot-list.yaml
+- runFlow: subflows/start-app.yaml
 - runFlow: subflows/show-threads.yaml
 - extendedWaitUntil:
     visible: ".*${output.app.task}.*"

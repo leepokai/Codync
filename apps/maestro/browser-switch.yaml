@@ -14,8 +14,7 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: computer-tab.js
-- runFlow:
-    file: subflows/bot-list.yaml
+- runFlow: subflows/start-app.yaml
 - runFlow:
     file: subflows/extension.yaml
     env:

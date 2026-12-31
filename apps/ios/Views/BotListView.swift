@@ -16,11 +16,12 @@ struct BotListView: View {
     @State private var held = HeldRows<RosterLine, [AnyHashable]>()
     @State private var editing: EditTarget?
     @State private var editingGroup: GroupTarget?
-    @State private var confirmDelete: RosterItem?
+    /// A bot to delete, once confirmed at its row.
+    @State private var confirmDelete: BotReference?
     /// What the search finds bots by; nil while it is closed.
     @State private var query: String?
-    /// A bot whose agent starts over with a fresh context, once confirmed.
-    @State private var confirmNewSession: RosterItem?
+    /// A bot whose agent starts over with a fresh context, once confirmed at its row.
+    @State private var confirmNewSession: BotReference?
     /// Bumped when a pin changes, so the rows reread this phone's list.
     @State private var pinRevision = 0
     /// What the section name dialog names while it's open.
@@ -356,22 +357,6 @@ struct BotListView: View {
                 GroupSheet(group: target.group).environment(store)
             }
         }
-        .confirmation(L10n.fill(L10n.tr("Delete {name}?"), ["name": confirmDelete?.bot.name ?? ""]),
-                      isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
-                      message: confirmDelete?.bot.deleteMessage) {
-            let item = confirmDelete
-            return [DialogAction(item?.bot.isGroup == true ? "Delete group chat" : "Delete bot and its conversation", destructive: true) {
-                if let item { accounts.store(for: item.ref.computerId)?.delete(item.bot) }
-            }]
-        }
-        .confirmation("Start a new session?",
-                      isPresented: Binding(get: { confirmNewSession != nil }, set: { if !$0 { confirmNewSession = nil } }),
-                      message: "The conversation stays here, but the agent starts with a fresh context.") {
-            let item = confirmNewSession
-            return [DialogAction("New session") {
-                if let item { accounts.store(for: item.ref.computerId)?.newSession(item.bot.id) }
-            }]
-        }
         .sectionNameDialog($naming)
     }
 
@@ -556,10 +541,11 @@ struct BotListView: View {
             }
             // The lead is deleted only once the host answers.
             if !bot.lead || store.supportsLeadChoice {
-                items.append(MenuItem("Delete", icon: "trash", destructive: true) { confirmDelete = item })
+                items.append(MenuItem("Delete", icon: "trash", destructive: true) { confirmDelete = item.ref })
             }
             return items
         }
+        .modifier(RowQuestions(item: item, store: store, deleting: $confirmDelete, restarting: $confirmNewSession))
     }
 
     /// The page beside the list shows its chat.
@@ -592,9 +578,10 @@ struct BotListView: View {
                     withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { store.setHidden(bot, false) }
                 },
             ] + sharedItems(item, store: store) + [
-                MenuItem("Delete", icon: "trash", destructive: true) { confirmDelete = item },
+                MenuItem("Delete", icon: "trash", destructive: true) { confirmDelete = item.ref },
             ]
         }
+        .modifier(RowQuestions(item: item, store: store, deleting: $confirmDelete, restarting: $confirmNewSession))
     }
 
     /// Edit profile (Edit group), Mark as read and New session: in every row's menu, hidden or not.
@@ -608,7 +595,7 @@ struct BotListView: View {
         ]
         // A group has no agent session of its own.
         if !bot.isGroup {
-            items.append(MenuItem("New session", icon: "arrow.counterclockwise") { confirmNewSession = item })
+            items.append(MenuItem("New session", icon: "arrow.counterclockwise") { confirmNewSession = item.ref })
         }
         return items
     }
@@ -637,5 +624,25 @@ struct BotListView: View {
         let animation = (line.computerId != nil || line.sectionComputer != nil) ? Motion.reduced(Motion.layout, reduceMotion) : nil
         withAnimation(animation) { lifted = id }
         return LiftItem { Task { @MainActor in if lifted == id { withAnimation(animation) { lifted = nil } } } }
+    }
+}
+
+/// What a bot's row asks before the bot is deleted or its agent starts over. The system points its card at the view that
+/// asks: at the row, not at the drawer.
+private struct RowQuestions: ViewModifier {
+    let item: RosterItem
+    let store: BotStore
+    @Binding var deleting: BotReference?
+    @Binding var restarting: BotReference?
+
+    func body(content: Content) -> some View {
+        content
+            .deleteBotConfirmation(Binding(get: { deleting == item.ref ? item.bot : nil }, set: { if $0 == nil { deleting = nil } }))
+            .confirmation("Start a new session?",
+                          isPresented: Binding(get: { restarting == item.ref }, set: { if !$0 { restarting = nil } }),
+                          message: "The conversation stays here, but the agent starts with a fresh context.") {
+                [DialogAction("New session") { store.newSession(item.bot.id) }]
+            }
+            .environment(store)
     }
 }

@@ -9,7 +9,7 @@ tags:
   - bot-browser
 ---
 - evalScript: "${output.bot = { name: 'Shopper ' + maestro.platform }}"
-- runFlow: subflows/bot-list.yaml
+- runFlow: subflows/start-app.yaml
 - runFlow:
     file: subflows/extension.yaml
     env:

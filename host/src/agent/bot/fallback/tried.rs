@@ -1,6 +1,6 @@
 //! The running turn as `kv` keeps it (`fallback.tried.<bot>`): its messages, their words and the agents (logins) it
 //! already failed on. A host restart that cuts the turn off, or takes it over, restores it, so it can still move on
-//! and those agents stay passed over; one no agent had heard yet starts again instead of being resumed
+//! past those agents (`Actor::passed`); one no agent had heard yet starts again instead of being resumed
 //! (`Actor::resume_interrupted`). Any end of the turn (an answer, a failure, a stop, a resend or a sign-in that
 //! holds its messages) lets it go, so the same messages sent again later start from the top of the chain.
 

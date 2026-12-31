@@ -373,7 +373,9 @@ impl Actor {
         // counts what does with no turn running. A turn the agent began by itself meanwhile goes on in this one.
         while let Some(inc) = self.conn.as_mut().and_then(|c| c.rx.try_recv().ok()) {
             match inc {
-                inc @ (Incoming::Request(_) | Incoming::Update(_)) if self.agent_turn.is_some() => {
+                inc @ (Incoming::Request(_) | Incoming::Update(_))
+                    if self.agent_turn.is_some() || self.goes_on_untold() =>
+                {
                     self.on_incoming(Some(inc)).await;
                 }
                 Incoming::Request(request) => self.answer_outside_turn(request).await,

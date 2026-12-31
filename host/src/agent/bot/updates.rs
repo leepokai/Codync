@@ -141,14 +141,12 @@ impl Actor {
 
     pub(super) fn on_update(&mut self, event: Event) {
         let message = matches!(event, Event::Text { .. });
-        if message {
-            self.untold_says_more();
-        }
-        self.heard = Instant::now();
-        // A reply means Codex has saved the prompt. Don't wait for a long-running tool or the end of the turn.
-        if matches!(event, Event::Text { .. } | Event::Thought { .. } | Event::ToolStarted(_)) {
+        if message || matches!(event, Event::Thought { .. } | Event::ToolStarted(_)) {
+            self.untold_goes_on();
+            // A reply means Codex has saved the prompt. Don't wait for a long-running tool or the end of the turn.
             self.file_codex_session();
         }
+        self.heard = Instant::now();
         let turn = self.turn.unwrap_or(0);
         if let Event::ToolStarted(call) | Event::ToolUpdated(call) = &event {
             self.scripts.hear(call);

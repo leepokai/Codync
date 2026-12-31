@@ -187,16 +187,17 @@ async fn a_goal_the_agent_goes_on_with_right_behind_its_answer_is_no_part_of_it(
 async fn steps(host: &Host, bot: &str) -> Vec<usize> {
     let entries = entries(host, bot).await;
     let said = entries.iter().filter(|e| e["kind"] == "agent").filter_map(|e| e["data"]["text"].as_str());
-    said.flat_map(str::split_whitespace).filter_map(|word| word.parse().ok()).collect()
+    said.flat_map(|text| text.split("step ")).filter_map(|n| n.split_whitespace().next()?.parse().ok()).collect()
 }
 
-/// The agent begins a round as it ends the last, so no moment without one ever comes.
+/// The agent begins a round as it ends the last, so no moment without one ever comes. `DeepSeek` Harness tells of neither.
 #[tokio::test]
 async fn a_message_goes_out_between_two_rounds_and_no_round_is_lost() {
-    for tells in ["", "qwen"] {
+    for tells in ["", "qwen", "dsh"] {
         let host = Host::start().await;
         let bot = host.fixture_bot("Goal", "own_turn_agent.py", tells).await;
-        idle_after_prompt(&host, &bot, "go").await;
+        host.call("send", json!({"botId": bot, "text": "go", "clientNonce": "n-1"})).await;
+        common::eventually("it replies", WITHIN, async || shown(&host, &bot).await == ["Started."]).await;
         wake(&host, &bot, "goal");
         common::eventually("it goes on by itself", WITHIN, async || begun(&host, &bot) > 1).await;
         host.call("send", json!({"botId": bot, "text": "and now?", "clientNonce": "n-2"})).await;
@@ -208,8 +209,10 @@ async fn a_message_goes_out_between_two_rounds_and_no_round_is_lost() {
         let steps = steps(&host, &bot).await;
         assert!(steps.len() > then, "{tells}: {steps:?}");
         assert_eq!(steps, (1..=steps.len()).collect::<Vec<_>>(), "{tells}");
+        // Nothing tells where the answer of `DeepSeek` Harness ends, should its next round say something at once.
+        let ends = if tells == "dsh" { str::contains } else { str::ends_with };
         let shown = shown(&host, &bot).await;
-        assert!(shown[2].ends_with("Started."), "{tells}: what it goes on with is no part of its answer: {shown:?}");
+        assert!(ends(&shown[2], "Started."), "{tells}: what it goes on with is no part of its answer: {shown:?}");
     }
 }
 

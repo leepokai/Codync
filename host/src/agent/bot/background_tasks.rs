@@ -283,6 +283,10 @@ impl Actor {
         // A message that waits goes next, whatever the agent would go on with.
         if self.own_turn_rest.as_ref().is_some_and(|rest| rest.over(!self.queue.is_empty())) {
             self.end_rested_turn();
+            // One that tells of no round may be in the next: what it says there is part of the message's turn.
+            if self.ending == Ending::Sent && self.goes_on_untold() {
+                self.ending = Ending::NextWaits;
+            }
         }
         if self.turn.is_some() || self.in_place.is_some() || self.own_turn_due.is_none() || self.owes_own_turn() {
             return;
@@ -428,7 +432,7 @@ impl Actor {
 
     /// The agent begins a turn by itself in the running one. A message sent between two of them may wait for one more,
     /// never for a second.
-    fn count_passed_message(&mut self) {
+    pub(super) fn count_passed_message(&mut self) {
         if !self.queue.iter().any(|q| matches!(q, Queued::User { .. })) || self.turns_held_stop().is_some() {
             return;
         }
@@ -617,7 +621,7 @@ mod tests {
     #[cfg(unix)]
     use super::super::Cmd;
     #[cfg(unix)]
-    use super::super::queue::turbo_tests::{finish, hears, wait_for_calls};
+    use super::super::queue::turbo_tests::{finish, hears, wait_for_calls, writes};
     #[cfg(unix)]
     use super::super::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
     use super::*;
@@ -928,13 +932,6 @@ mod tests {
         actor.ending == Ending::NextWaits
     }
 
-    /// A message of the user's waits its turn.
-    #[cfg(unix)]
-    fn a_message_waits(actor: &mut Actor) {
-        let lane = actor.lane.clone();
-        actor.queue.push_back(Queued::User { lane, entry_id: "m1".into(), text: "and this".into() });
-    }
-
     /// The agent tells that its own turn `id` was stopped.
     #[cfg(unix)]
     async fn tells_stopped(fixture: &mut TurboFixture, id: &str) {
@@ -1091,7 +1088,7 @@ mod tests {
         let (mut fixture, mut done) = at_rest("behind-round", "qwen-code").await;
         begins(&mut fixture, "r1", "goal").await;
         assert!(!next_waits(&mut fixture.actor, SID, TaskKind::Goal, None).await, "the first still runs");
-        a_message_waits(&mut fixture.actor);
+        writes(&mut fixture.actor, "and this");
         tells_stopped(&mut fixture, "r1").await;
         assert!(next_waits(&mut fixture.actor, SID, TaskKind::Goal, None).await);
         finish(&mut fixture, &done.0, &mut done.1).await;
@@ -1113,7 +1110,7 @@ mod tests {
         assert!(next_waits(&mut fixture.actor, SID, TaskKind::Turn, None).await);
     }
 
-    /// In a thread, whose agent goes on in the turn of its task, a message waits for the goal's end.
+    /// In a thread, whose agent goes on in the turn of its task, a message may wait for more rounds.
     #[cfg(unix)]
     #[tokio::test]
     async fn a_message_two_of_the_agents_turns_went_ahead_of_is_counted_once() {
@@ -1121,7 +1118,7 @@ mod tests {
         fixture.actor.cfg.thread_of = Some("owner".into());
         begins(&mut fixture, "r1", "goal").await;
         begins(&mut fixture, "r2", "goal").await;
-        a_message_waits(&mut fixture.actor);
+        writes(&mut fixture.actor, "and this");
         begins(&mut fixture, "r3", "goal").await;
         assert_eq!(fixture.actor.passed_message, 1, "sent as the last one ended, it may wait for one");
         begins(&mut fixture, "r4", "goal").await;

@@ -49,8 +49,10 @@ answers something.
   (`OWN_TURN_REST`), and the next round goes on in it, so the bot doesn't flicker between idle and working. One told
   before the last one's end takes its place: Codex's adapter first ends the commands a stopped round left. Turns of
   kind `Turn` don't wait: two pieces of background work that end together get a reply each. A message of the user's
-  that waits goes out between two rounds; OpenCode tells of none, so there it waits for the goal's end, and for Kilo
-  and DeepSeek Harness it goes three quiet seconds after a message of theirs (`YIELD`).
+  that waits goes out between two rounds; OpenCode tells of none, so there it waits for the goal's end. Kilo tells of none
+  either: there it goes three quiet seconds after a message of Kilo's (`YIELD`). On DeepSeek Harness it goes right after
+  one: that agent sends each message whole and keeps a prompt that comes in a round for its next turn
+  (`Capabilities::queues_prompts`), and what it still says in that round is part of the message's turn.
 - **Quiet.** Kilo pauses some five seconds between rounds, so its turn ends 15 s after its last message, or
   after a call that failed, such as one the user refused, of which it says nothing more (`QUIET`).
   DeepSeek Harness says in its goal tools' answers whether it goes on: while it does, only ten silent minutes end the
@@ -77,12 +79,13 @@ can't tell which of the two came first:
   agent says next after that. So each reply stays its own, and a message that waits goes out before the agent's next turn,
   which then goes on in the message's.
 - **In a thread the next one goes on in the running turn**, as its task is one piece of work. It does so when a message
-  waits too: a thread's agent stops with its turn, and a goal on Qwen Code, OpenCode, Kilo or DeepSeek Harness with it.
+  waits too: a thread's agent stops with its turn, and a goal on Qwen Code or OpenCode with it.
 
 Through 2.67.0 what the host read before it had handled a turn's end was taken for a part of that turn. Two replies could read as
 one, and a message to a bot on Qwen Code waited for one more round each time the next had been read first: of 15 sent to the
 real agent in the middle of a goal, 8 went out only at the end of the third to the eighth round. Since then all of 25 went out
-at the end of the first. What an agent began by itself just before a message's turn started was lost.
+at the end of the first. One to a bot on DeepSeek Harness waited for three quiet seconds, which never came while its model took
+less than that for each step. What an agent began by itself just before a message's turn started was lost.
 
 ## After a Stop
 
@@ -139,9 +142,9 @@ start again from its brief, or, the second time, fail with "the computer's Codyn
 
 - One begun in another of the bot's sessions ([a workflow step's](../workflows.md)) isn't shown.
   A routine's run works in a thread, where it is the thread's turn.
-- A thread's agent stops with its turn, and a goal with it: on Codex, whose next round begins after the answer, as the message
-  that set the goal is answered; on Qwen Code, as a message to the thread goes out between two rounds, for which it may wait
-  one more round or a few ([why](#behind-an-answer)).
+- A thread's agent stops with its turn, and a goal with it: on Codex, Kilo and DeepSeek Harness, whose next round begins after
+  the answer, as the message that set the goal is answered; on Qwen Code, as a message to the thread goes out between two
+  rounds, for which it may wait one more round or a few ([why](#behind-an-answer)).
 - A Stop doesn't end the goal itself on Codex and Copilot: the next message may start it again.
 - A Stop isn't handed over: when the host restarts right after one between two rounds, the next goes on.
 - A fallback isn't given the goal: it stays in the session of the agent that had it, so in a chat the next agent only
@@ -162,8 +165,9 @@ start again from its brief, or, the second time, fail with "the computer's Codyn
   [conversation](../conversations/questions.md) that is over is stopped, and counted there too (`earlier_round`). So is one
   a Stop [holds](#after-a-stop) for (`other_session`, `busy`).
 - `own_turn_before_message` is a message of the user's that still waited as the agent began its second turn by itself in the
-  running one. One round may go ahead of a message sent just as the last ended. In a chat two are a failure; in a thread
-  they still happen, as the limit above says.
+  running one (on DeepSeek Harness: as it went on after a second pause; Kilo's can't be told from a slow word). One round may go
+  ahead of a message sent just as the last ended. In a chat two are a failure; in a thread they still happen, as the limit
+  above says.
 - `own_turn_after_stop` is a goal that went on although its agent was told to stop in two rounds it began after the user's
   Stop: a third began. Two are no failure, since Qwen Code drops a cancel that comes as a round begins or ends.
 - `stop_between_rounds_lost` is a Stop pressed again, in a turn the agent began within 10 s of one pressed while no turn

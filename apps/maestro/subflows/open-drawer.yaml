@@ -13,6 +13,7 @@ appId: com.pokai.Codync.ios.dev
           visible:
             id: "open-drawer"
           timeout: 60000
+      - runFlow: past-splash.yaml
       - tapOn:
           id: "open-drawer"
       - extendedWaitUntil:

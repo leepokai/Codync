@@ -163,13 +163,19 @@ mod.run = real_run
 assert ran == [prune, ["limactl", "stop", "codync-untrusted"]] and failed == [("prune codync-untrusted", "disk error")], (ran, failed)
 
 # The test phones, both by the same rules: a computer of its own with these simulators and emulators.
-# A running one stops once its sandbox isn't running. One named after a task id is deleted once it has no sandbox folder,
-# no worktree and doesn't run (a running task's emulator was deleted mid-test: a task that tests a phone without
-# `npm run dev` has no sandbox folder). Your own (iPhone 17, codync_api36) is never listed.
+# A running one stops once its sandbox isn't running. One is deleted once it has no sandbox folder, no worktree and doesn't
+# run (a running task's emulator was deleted mid-test: a task that tests a phone without `npm run dev` has no sandbox
+# folder), and unless it is named after a task id, nobody touched it for a day. Your own is never listed.
 running_task, worktree_task, sandbox_task, gone_task = (f"0a1b2c3d-0000-4000-8000-00000000000{i}" for i in range(1, 5))
 PORTS = {"up": 1, "down": 2, "off": 3}
 RUNNING = ["up", "down", "none", running_task]
-MADE = [*RUNNING, "off", "fix-x", worktree_task, sandbox_task, gone_task]
+# The sandbox of `fix-long-name--<task id>` can be called `chosen`, which no worktree is.
+MADE = [*RUNNING, "fix-gone", "fix-kept", "chosen", "just-made", worktree_task, sandbox_task, gone_task]
+SANDBOXES, WORKTREES, TOUCHED = ("chosen", sandbox_task), {"fix-kept", worktree_task}, {"just-made", gone_task}
+YOURS = ["iPhone 17", "Codync-icons", "codync-dots", "Codync my phone"]
+
+TABLES = re.findall(r"CREATE TABLE IF NOT EXISTS (?:runs|held|simulators) .*?STRICT", (ROOT / "tools/queue-db.mjs").read_text(), re.DOTALL)
+assert len(TABLES) == 3, TABLES
 
 
 class PhoneComputer:
@@ -177,24 +183,51 @@ class PhoneComputer:
 
     def __init__(self, home):
         self.home, self.ran = P(home), []
-        self.simulators = {f"Codync {n}": n in RUNNING for n in MADE} | {"iPhone 17": True, "Codync-icons": False}
+        self.simulators = {f"Codync {n}": n in RUNNING for n in MADE} | {n: n == "iPhone 17" for n in YOURS}
         self.emulators = {f"emulator-{5556 + 2 * i}": f"codync-{n}" for i, n in enumerate(RUNNING)} | {"emulator-5554": "codync_api36"}
         self.avds = self.home / "avd"
-        self.avds.mkdir()
         for name in ["codync_api36", *(f"codync-{n}" for n in MADE)]:
+            self.touched_at(self.avds / f"{name}.avd", name.removeprefix("codync-"))
             (self.avds / f"{name}.ini").write_text("")
-            (self.avds / f"{name}.avd").mkdir()
-        (self.home / f".codync-dev-{sandbox_task}").mkdir()
+        for name in self.simulators:
+            self.touched_at(self.home / "Devices" / name, name.removeprefix("Codync "))
+        for name in SANDBOXES:
+            (self.home / f".codync-dev-{name}").mkdir()
         self.patched = {
             "HOME": self.home, "adb": lambda: "adb", "processes": lambda: [], "run": self.run,
-            "running_emulators": lambda tool: dict(self.emulators), "worktree_names": lambda: {worktree_task},
+            "running_emulators": lambda tool: dict(self.emulators), "worktree_names": lambda: WORKTREES,
             "sandbox_port": PORTS.get, "answers": lambda port: port == 1,
         }
+
+    def touched_at(self, folder, name):
+        """Makes a phone's folder, last touched two days ago unless `name` is one of TOUCHED."""
+        folder.mkdir(parents=True)
+        if name not in TOUCHED:
+            os.utime(folder, (time.time() - 48 * 3600,) * 2)
+
+    def queue(self, runs=(), held=(), opened=(), tables=TABLES):
+        """The file the queue of tests keeps, with these runs (pid, phones), `held` the ones that wait for their phones, and
+        open simulators (udid, shown, watcher)."""
+        (self.home / ".cache/codync-maestro").mkdir(parents=True)
+        queue = sqlite3.connect(self.home / ".cache/codync-maestro/queue.db")
+        for table in tables:
+            queue.execute(table)
+        for pid, phones in runs:
+            queue.execute("INSERT INTO runs (pid, phones, started, sandbox, label) VALUES (?, ?, 0, '', 'a test')", (pid, json.dumps(phones)))
+        for pid, phones in held:
+            queue.execute("INSERT INTO held (pid, phones, started, sandbox, label, alone) VALUES (?, ?, 0, '', 'a test', 0)", (pid, json.dumps(phones)))
+        for row in opened:
+            queue.execute("INSERT INTO simulators (udid, name, used, shown, watcher) VALUES (?1, ?1, 0, ?2, ?3)", row)
+        queue.commit()
+        queue.close()
 
     def run(self, argv, check=True, **_):
         out = ""
         if argv[:3] == ["xcrun", "simctl", "list"]:
-            listed = [{"name": n, "udid": n, "state": "Booted" if on else "Shutdown"} for n, on in self.simulators.items()]
+            listed = [
+                {"name": n, "udid": n, "state": "Booted" if on else "Shutdown", "dataPath": str(self.home / "Devices" / n / "data")}
+                for n, on in self.simulators.items()
+            ]
             out = json.dumps({"devices": {"iOS-27-0": listed}})
         elif argv[1:2] != ["--find"]:
             self.ran.append(" ".join(argv))
@@ -232,9 +265,18 @@ with tempfile.TemporaryDirectory() as home, PhoneComputer(home) as computer:
     simulators, avds = set(computer.simulators), computer.avd_names()
     r = mod.Run(True)
     mod.clean_phones(r)
-    assert simulators - set(computer.simulators) == {f"Codync {gone_task}"}, computer.simulators
-    assert avds - computer.avd_names() == {f"codync-{gone_task}"}, computer.avd_names()
-    assert not (computer.avds / f"codync-{gone_task}.avd").exists() and not r.failed and len(computer.ran) == 1, computer.ran
+    gone = {"fix-gone", gone_task}
+    assert simulators - set(computer.simulators) == {f"Codync {n}" for n in gone}, computer.simulators
+    assert avds - computer.avd_names() == {f"codync-{n}" for n in gone}, computer.avd_names()
+    assert not (computer.avds / "codync-fix-gone.avd").exists() and not r.failed and len(computer.ran) == 2, computer.ran
+
+# One that a run in the queue is about to open or waits for stays too. That someone once had it in a window keeps none that
+# is shut down.
+with tempfile.TemporaryDirectory() as home, PhoneComputer(home) as computer:
+    computer.queue([(os.getpid(), [f"Codync {gone_task}"])], [(os.getpid(), ["codync-fix-gone"])], [("Codync fix-gone", 1, None)])
+    mod.clean_phones(mod.Run(True))
+    assert computer.ran == ["xcrun simctl delete Codync fix-gone"], computer.ran
+    assert "codync-fix-gone" in computer.avd_names() and f"codync-{gone_task}" not in computer.avd_names(), computer.avd_names()
 
 
 def refused(action, why):
@@ -275,38 +317,25 @@ with tempfile.TemporaryDirectory() as home, PhoneComputer(home) as computer:
 # A phone in use stays open though its sandbox isn't running: a test in the queue is on it or waits for it (an Xcode test
 # needs no sandbox), someone has it in a window, or its own process shuts it down once nobody uses it. What a process that
 # is gone left in the file holds none.
-TABLES = re.findall(r"CREATE TABLE IF NOT EXISTS (?:runs|held|simulators) .*?STRICT", (ROOT / "tools/queue-db.mjs").read_text(), re.DOTALL)
-assert len(TABLES) == 3, TABLES
-RUNS = "INSERT INTO runs (pid, phones, started, sandbox, label) VALUES (?, ?, 0, '', 'a test')"
-WAITS = "INSERT INTO held (pid, phones, started, sandbox, label, alone) VALUES (?, ?, 0, '', 'a test', 0)"
 here, ended = os.getpid(), subprocess.Popen(["true"])
 ended.wait()
 STOP_SIMULATOR, STOP_EMULATOR = "xcrun simctl shutdown Codync down", "adb -s emulator-5558 emu kill"
-for tables, taken, opened, stops in [
-    (TABLES, [], [], [STOP_SIMULATOR, STOP_EMULATOR]),
-    (TABLES, [(RUNS, here, ["Codync down"])], [], [STOP_EMULATOR]),
-    (TABLES, [(WAITS, here, ["Codync down"])], [], [STOP_EMULATOR]),
-    (TABLES, [(RUNS, here, ["emulator-5558"])], [], [STOP_SIMULATOR]),
-    (TABLES, [(RUNS, ended.pid, ["Codync down", "emulator-5558"])], [], [STOP_SIMULATOR, STOP_EMULATOR]),
-    (TABLES, [], [("Codync down", 1, None)], [STOP_EMULATOR]),
-    (TABLES, [], [("Codync down", 0, here)], [STOP_EMULATOR]),
-    (TABLES, [], [("Codync down", 0, ended.pid)], [STOP_SIMULATOR, STOP_EMULATOR]),
-    (TABLES[:1], [(RUNS, here, ["Codync down"])], [], [STOP_EMULATOR]),  # an older checkout's file
+for kept, stops in [
+    ({}, [STOP_SIMULATOR, STOP_EMULATOR]),
+    ({"runs": [(here, ["Codync down"])]}, [STOP_EMULATOR]),
+    ({"held": [(here, ["Codync down"])]}, [STOP_EMULATOR]),
+    ({"runs": [(here, ["emulator-5558"])]}, [STOP_SIMULATOR]),
+    ({"runs": [(ended.pid, ["Codync down", "emulator-5558"])]}, [STOP_SIMULATOR, STOP_EMULATOR]),
+    ({"opened": [("Codync down", 1, None)]}, [STOP_EMULATOR]),
+    ({"opened": [("Codync down", 0, here)]}, [STOP_EMULATOR]),
+    ({"opened": [("Codync down", 0, ended.pid)]}, [STOP_SIMULATOR, STOP_EMULATOR]),
+    ({"runs": [(here, ["Codync down"])], "tables": TABLES[:1]}, [STOP_EMULATOR]),  # an older checkout's file
 ]:
     with tempfile.TemporaryDirectory() as home, PhoneComputer(home) as computer:
-        (P(home) / ".cache/codync-maestro").mkdir(parents=True)
-        queue = sqlite3.connect(P(home) / ".cache/codync-maestro/queue.db")
-        for table in tables:
-            queue.execute(table)
-        for put, pid, phones in taken:
-            queue.execute(put, (pid, json.dumps(phones)))
-        for row in opened:
-            queue.execute("INSERT INTO simulators (udid, name, used, shown, watcher) VALUES (?1, ?1, 0, ?2, ?3)", row)
-        queue.commit()
-        queue.close()
+        computer.queue(**kept)
         r = mod.Run(True)
         mod.clean_idle_phones(r, None)
-        assert computer.ran == stops and not r.failed, (taken, opened, computer.ran)
+        assert computer.ran == stops and not r.failed, (kept, computer.ran)
 
 # The names are the tools' own.
 for phone, tool in zip(mod.PHONES, ("ios-simulator", "android-emulator")):
@@ -513,9 +542,11 @@ with tempfile.TemporaryDirectory() as scratch:
     assert "codync/rebased" not in git(repo, "branch", "--list")
 
     # The worktrees a test device's name keeps it for: git's (one removed no longer), a task folder in a host's
-    # worktree root, and a host's live task (by path and by id); a finished task's doesn't.
+    # worktree root, and a host's live task (by path and by id); a finished task's doesn't. A phone's name has other
+    # characters of the folder's as `-`.
     host_home = scratch / "host"
-    (host_home / "worktrees/bot/task-folder").mkdir(parents=True)
+    for folder in ("task-folder", "odd+name"):
+        (host_home / "worktrees/bot" / folder).mkdir(parents=True)
     db = sqlite3.connect(host_home / "codync.db")
     tasks = [
         {"id": "live-id", "status": "working", "worktree": {"path": "/elsewhere/live-path"}},
@@ -531,7 +562,7 @@ with tempfile.TemporaryDirectory() as scratch:
         names = mod.worktree_names()
     finally:
         mod.main_checkout, mod.HOST_HOMES = saved
-    assert {"merged", "unmerged", "task-folder", "live-id", "live-path"} <= names, names
+    assert {"merged", "unmerged", "task-folder", "odd-name", "live-id", "live-path"} <= names, names
     assert not names & {"rebased", "done-id", "done-path"}, names
     # One whose only untracked file is the skill Codync wrote there goes too (git alone would refuse it).
     skill = merged / "skills/system/run-workflow/SKILL.md"

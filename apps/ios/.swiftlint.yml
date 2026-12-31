@@ -120,7 +120,7 @@ custom_rules:
     severity: error
   page_under_the_tabs:
     name: Page under the tabs
-    # What these folders push lies on the Extensions tab, under the row of tabs.
+    # What these folders push lies on the More tab, under the row of tabs.
     included: '/CodyncUI/(Browser|Marketplace|Workflows)/|/samples\.swift$'
     regex: 'navigationDestination\([^{]*\{(?![^}]*\.overTabRow\(\))'
     message: "Put .overTabRow() on the pushed page. A page pushed by another one doesn't get the room its first page leaves for the row of tabs, which then covers its last lines."

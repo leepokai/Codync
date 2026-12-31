@@ -54,13 +54,13 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.emptyFlow
 
-internal enum class AppTab { Bots, Threads, Extensions }
+internal enum class AppTab { Bots, Threads, More }
 
-/** The drawer at the left of Bots and Extensions, and the button to it. */
+/** The drawer at the left of Bots and More, and the button to it. */
 private const val BOT_LIST = "Bot list"
 
 /**
- * The row of tabs over Bots, Threads and Extensions (at [extensions]), with the bot list in the [drawer] at their left (iOS
+ * The row of tabs over Bots, Threads and More (at [extensions]), with the bot list in the [drawer] at their left (iOS
  * `RootView.tabs`): every tab stays alive, and the row gives way to a keyboard, to a page over the Bots tab's chat and to a thread,
  * whose own way back is at the top.
  */
@@ -89,7 +89,7 @@ private const val BOT_LIST = "Bot list"
     val covering = when (tab) {
         AppTab.Bots -> chats.size > 1
         AppTab.Threads -> thread != null
-        AppTab.Extensions -> false
+        AppTab.More -> false
     }
     // The computers the bot list leaves out and each one's section order (the list loads it), which Threads follows too.
     val sectionOrders = remember(app.contextId) { mutableStateMapOf<String, List<String>>() }
@@ -116,13 +116,13 @@ private const val BOT_LIST = "Bot list"
     val filter = remember(listed, hidden, shownIds, manage) { ComputerFilter(listed, hidden, { hidden = it; RosterComputers.setHidden(context, it) },
         { for (state in listed) if (state.computer.id in shownIds) accounts.store(state.computer.id)?.reconnect() }, manage) }
     // The Bots tab's chat counts itself.
-    if (tab != AppTab.Bots) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(if (tab == AppTab.Threads) AnalyticsScreen.AllWork else AnalyticsScreen.Extensions))
+    if (tab != AppTab.Bots) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(if (tab == AppTab.Threads) AnalyticsScreen.AllWork else AnalyticsScreen.More))
     val taps = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     // The tab in front, tapped again, goes back to its first page; there already, to the start of its list (iOS `RootView.choose`).
     val pick: (AppTab) -> Unit = { picked ->
         when {
             picked != tab -> onTab(picked)
-            picked == AppTab.Extensions && extensions.page != ExtensionsPage.Cards -> onExtensions(extensions.copy(page = ExtensionsPage.Cards))
+            picked == AppTab.More && extensions.page != ExtensionsPage.Cards -> onExtensions(extensions.copy(page = ExtensionsPage.Cards))
             else -> taps.tryEmit(Unit)
         }
     }
@@ -143,7 +143,7 @@ private const val BOT_LIST = "Bot list"
     val swipes = when (tab) {
         AppTab.Bots -> !covering
         AppTab.Threads -> false
-        AppTab.Extensions -> extensions.page == ExtensionsPage.Cards
+        AppTab.More -> extensions.page == ExtensionsPage.Cards
     }
     DrawerStage(drawer, BOT_LIST, swipes, panel = {
         // What opens over the list closes with it.
@@ -165,7 +165,7 @@ private const val BOT_LIST = "Bot list"
                     none = { NoChatPage(app, states, accounts, listButton, create, manage, barSpace) }, chat)
             }
             TabLayer(tab == AppTab.Threads, taps) { ThreadsView(app, account, threads, filter, accounts, barSpace, thread) { thread = it } }
-            TabLayer(tab == AppTab.Extensions, taps) { ExtensionsTab(app, listButton, plain, accounts, extensions, onExtensions, barSpace) }
+            TabLayer(tab == AppTab.More, taps) { ExtensionsTab(app, listButton, plain, accounts, extensions, onExtensions, barSpace) }
             // Over the layer in front, which is raised itself.
             Box(Modifier.fillMaxSize().zIndex(2f)) {
                 AnimatedVisibility(!covering, Modifier.align(Alignment.BottomCenter), fadeIn(Motion.fade()), fadeOut(Motion.fade())) {
@@ -177,18 +177,17 @@ private const val BOT_LIST = "Bot list"
                 }
                 AnimatedVisibility(!covering && !typing, Modifier.align(Alignment.BottomCenter).padding(bottom = gap),
                     fadeIn(Motion.fade()) + slideInVertically(Motion.layoutOffset) { it }, fadeOut(Motion.fade()) + slideOutVertically(Motion.layoutOffset) { it }) {
-                    // A dot, no count: what waits on a tab behind the one in front. On Extensions the button to the list has the other bots.
+                    // A dot, no count: what waits on a tab behind the one in front. On More the button to the list has the other bots.
                     val botsDot = when (tab) {
                         AppTab.Bots -> null
                         AppTab.Threads -> bots.highestDot { it.bot.dot }
-                        AppTab.Extensions -> bots.firstOrNull { it.isIn(own) }?.bot?.dot
+                        AppTab.More -> bots.firstOrNull { it.isIn(own) }?.bot?.dot
                     }
                     val threadDot = threadsDot(threads) { it.bot }.takeIf { tab != AppTab.Threads }
-                    val extensionsDot = NotificationDot.NeedsYou.takeIf { tab != AppTab.Extensions && plain.any(AppState::runWaits) }
-                    // In the boxes that draw each icon as large as the iPhone's: Material's keep more room around the drawing.
-                    TabRow(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot", 26.dp, dot = tabDot(botsDot)),
-                        TabItem(AppTab.Threads, "Threads", "checklist", 26.dp, "checklist.bold", tabDot(threadDot)),
-                        TabItem(AppTab.Extensions, "Extensions", "square.grid.2x2", 25.dp, "square.grid.2x2.fill", tabDot(extensionsDot))), pick)
+                    val extensionsDot = NotificationDot.NeedsYou.takeIf { tab != AppTab.More && plain.any(AppState::runWaits) }
+                    TabRow(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot", dot = tabDot(botsDot)),
+                        TabItem(AppTab.Threads, "Threads", "checklist", "checklist.bold", tabDot(threadDot)),
+                        TabItem(AppTab.More, "More", "circle.grid.2x2", "circle.grid.2x2.fill", tabDot(extensionsDot))), pick)
                 }
             }
         }

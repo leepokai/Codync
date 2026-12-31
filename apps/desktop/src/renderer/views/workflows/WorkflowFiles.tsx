@@ -6,6 +6,7 @@ import { Text } from '../../components/Text'
 import { VStack } from '../../components/Stack'
 import { useTr } from '../../lib/use-language'
 import type { BotStore } from '../../store/bot-store'
+import { errorText } from '../routines/routine'
 import { projectFiles, approveFile, previewFile, type WorkflowFile, type FilePreview } from './api'
 
 export function WorkflowFiles({ store, open }: { store: BotStore; open: (id: string) => void }) {
@@ -20,7 +21,7 @@ export function WorkflowFiles({ store, open }: { store: BotStore; open: (id: str
     setBusy(true)
     setError('')
     try { await action() } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
+      setError(errorText(reason))
     } finally { setBusy(false) }
   }
   async function list() {

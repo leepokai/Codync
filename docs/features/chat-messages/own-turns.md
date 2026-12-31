@@ -85,7 +85,9 @@ Through 2.67.0 what the host read before it had handled a turn's end was taken f
 one, and a message to a bot on Qwen Code waited for one more round each time the next had been read first: of 15 sent to the
 real agent in the middle of a goal, 8 went out only at the end of the third to the eighth round. Since then all of 25 went out
 at the end of the first. One to a bot on DeepSeek Harness waited for three quiet seconds, which never came while its model took
-less than that for each step. What an agent began by itself just before a message's turn started was lost.
+less than that for each step. Since then it goes out as the round that runs ends: with a model that takes 1.5 s for each step,
+4 of 4 did within 2 s. With one that answers at once it takes a few rounds (3 to 6 s): the next begins some 30 ms after the
+last, and the host looks every 300 ms. What an agent began by itself just before a message's turn started was lost, too.
 
 ## After a Stop
 

@@ -53,6 +53,7 @@ MAP = {
     "book.pages": "menu_book",
     "books.vertical": "library_books",
     "brain": "psychology",
+    "bubble.left": "chat_bubble",
     "bubble.left.and.bubble.right": "forum",
     "bubble.left.and.bubble.right.fill": "forum+",
     "calendar": "calendar_today",

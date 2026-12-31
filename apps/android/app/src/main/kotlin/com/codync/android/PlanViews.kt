@@ -1,6 +1,5 @@
 package com.codync.android
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,14 +19,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.codync.android.core.PlanDoc
 import com.codync.android.core.PlanLinks
 import com.codync.android.core.PlanText
 import com.codync.android.core.fill
@@ -35,8 +31,8 @@ import com.codync.android.core.isNoPlanYet
 import com.codync.android.design.*
 import kotlinx.coroutines.CancellationException
 
-// A plan thread's pieces (docs/features/plan-threads.md, iOS `PlanViews`): the notices that open a plan, the header's plan
-// button and lines, and the sheet with the rendered plan and its versions.
+// A plan thread's pieces (docs/features/plan-threads.md, iOS `PlanViews`): the notices that open a plan, the header's
+// lines, and the sheet with the rendered plan and its versions.
 
 /**
  * A notice that opens something of a plan, centered as the chat's notices: the chat's `Planning · …` and `Working from
@@ -50,16 +46,6 @@ import kotlinx.coroutines.CancellationException
             Symbol(symbol, size = 15.dp, tint = Palette.secondary)
             Text(tr(text), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-    }
-}
-
-/** The plan in the thread header's capsule: `doc.text` and its latest version (`v3`); [open] shows it. */
-@Composable internal fun PlanButton(plan: PlanDoc, open: () -> Unit) {
-    val label = tr("Plan")
-    Row(Modifier.height(40.dp).testTag("thread-plan").clickable(role = Role.Button, onClick = open).semantics { contentDescription = label }
-        .padding(horizontal = Space.s8), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
-        Symbol("doc.text", size = 18.dp, tint = Palette.text)
-        Text("v${plan.version}", style = Type.footnote.semibold.monospacedDigit, color = Palette.text, maxLines = 1)
     }
 }
 

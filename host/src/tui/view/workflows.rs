@@ -80,7 +80,11 @@ fn list(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet) {
     };
     let picked = sheet.list.items.as_ref().and_then(|items| items.get(sheet.list.cursor));
     let cut = picked.filter(|item| w(&title(item)) + 2 + w(&row_state(item)) > usize::from(inner.width)).map(title);
-    let keys = "j/k move · ↵ open · n new · r run · e edit · d delete · p pause · esc close";
+    let keys = if picked.is_some_and(|r| r["id"].as_str().is_some_and(|id| id.starts_with("claude:"))) {
+        "Read only"
+    } else {
+        "j/k move · ↵ open · n new · r run · e edit · d delete · p pause · esc close"
+    };
     let inner = foot(buf, inner, sheet, cut.as_deref(), keys);
     match &sheet.list.items {
         None => {
@@ -328,7 +332,9 @@ fn run_step_name(title: &str) -> Cow<'_, str> {
 fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::super::manage::WorkflowRun) {
     let t = theme();
     let number = page.run.as_ref().and_then(|r| r["number"].as_i64()).unwrap_or(0);
-    let inner = frame(buf, area, &run_title(number));
+    let native = page.workflow.starts_with("claude:");
+    let heading = if native { "Claude Code".to_owned() } else { run_title(number) };
+    let inner = frame(buf, area, &heading);
     let Some(run) = &page.run else {
         let inner = foot(buf, inner, sheet, None, "esc back");
         put(buf, inner.x, inner.y, inner.width, &tr("Loading…"), t.dim.patch(t.panel));
@@ -338,7 +344,11 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
     let title = |step: &serde_json::Value| run_step_name(step["title"].as_str().unwrap_or("")).into_owned();
     let state = |step: &serde_json::Value| tr(status_word(step["status"].as_str().unwrap_or("")));
     let cut = steps.get(page.cursor).filter(|step| w(&title(step)) + 2 + w(&state(step)) > usize::from(inner.width));
-    let keys = "j/k step · ↵ output · y approve · u reject · s stop · r try again · esc back";
+    let keys = if native {
+        "Read only"
+    } else {
+        "j/k step · ↵ output · y approve · u reject · s stop · r try again · esc back"
+    };
     let inner = foot(buf, inner, sheet, cut.map(title).as_deref(), keys);
     let status = tr(status_word(run["status"].as_str().unwrap_or("")));
     let sub = match run["status"].as_str() {
@@ -431,6 +441,7 @@ fn status_word(status: &str) -> &'static str {
         "approval" => "Needs you",
         "done" => "Done",
         "failed" => "Failed",
+        "lost" => "Interrupted",
         "stopped" => "Stopped",
         "skipped" => "Skipped",
         _ => "",

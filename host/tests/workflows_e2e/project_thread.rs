@@ -52,7 +52,9 @@ async fn project(script: &str) -> Option<Project> {
     }
     let dir = root.join(".claude/worktrees/test");
     assert!(git_in(&root).args(["worktree", "add", "-q", "-b", "feat/test"]).arg(&dir).status().unwrap().success());
-    let host = Host::start().await;
+    // Git reports physical paths, even when the system temporary directory is a symlink.
+    let home = dunce::canonicalize(std::env::temp_dir()).unwrap().join(format!("codync-home-{}", uuid::Uuid::new_v4()));
+    let host = Host::start_in(home, &[]).await;
     let owner = host.able_bot("Developer").await;
     host.call("updateBot", json!({"id":owner,"projects":[root],"mode":"bypassPermissions"})).await;
     let script = script.replace("BOT", &owner);
@@ -154,6 +156,7 @@ return "FINISHED-" + answer;"#;
 async fn project_thread_runs_nothing_across_projects_or_after_a_denial_or_revocation() {
     let Some(test) = project("export const meta = {name:'Local'}\nreturn 1;").await else { return };
     let Project { host, root, dir, owner, id } = &test;
+    check_managed_scope(&test).await;
     let elsewhere = root.join("another");
     fs::create_dir(&elsewhere).unwrap();
     assert!(git_repo(&elsewhere));
@@ -213,4 +216,39 @@ async fn project_thread_runs_nothing_across_projects_or_after_a_denial_or_revoca
         }
         assert_eq!(host.call("workflowRuns", json!({"id":id})).await["runs"], json!([]));
     }
+}
+
+async fn check_managed_scope(test: &Project) {
+    let Project { host, root, dir, owner, id } = test;
+    let start = host
+        .call("startThread", json!({"botId":owner,"text":"BLOCK until ready","setup":{"cwd":root,"place":"worktree"}}))
+        .await;
+    let task = &start["taskId"];
+    host.task(owner, "Codync made its checkout", |row| row["id"] == *task && row["worktree"].is_object()).await;
+    let snap = host.snapshot().await;
+    let row = common::bot(&snap, owner)["work"].as_array().unwrap().iter().find(|t| t["id"] == *task).unwrap();
+    let outer = PathBuf::from(row["worktree"]["path"].as_str().unwrap());
+    common::eventually("the thread started", WAIT, async || outer.join("prompts.jsonl").exists()).await;
+    let nested = outer.join(".claude/worktrees/nested");
+    assert!(
+        git_in(&outer).args(["worktree", "add", "-q", "-b", "feat/nested"]).arg(&nested).status().unwrap().success()
+    );
+    let run = |path: &Path| json!(["workflows","run_workflow",{"id":id,"args":{"input":json!({"dir":path,"ship":false}).to_string()}}]);
+    let steps = json!([{"when":"Check nested","calls":[run(dir),run(&nested)],"say":"Checked"}]);
+    fs::write(outer.join("script.json"), steps.to_string()).unwrap();
+    host.call("send", json!({"botId":owner,"taskId":task,"text":"Check nested"})).await;
+    fs::write(outer.join("release"), "").unwrap();
+    common::eventually("the nested request reached the tool", WAIT, async || {
+        let log = fs::read_to_string(outer.join("calls.jsonl")).unwrap_or_default();
+        assert!(log.lines().count() < 2, "unexpected refusal: {log}");
+        !log.is_empty()
+    })
+    .await;
+    let ask = card(host, owner).await;
+    assert!(ask.to_string().contains("feat/nested"), "{ask}");
+    host.call("respondPermission", json!({"entryId":ask["id"],"optionId":"deny"})).await;
+    let calls = answers(&outer, 2).await;
+    assert!(calls[0].to_string().contains("expected a worktree in this task"), "{}", calls[0]);
+    assert_eq!(calls[1]["isError"], true);
+    host.task(owner, "managed thread ended", |row| row["id"] == *task && row["status"] == "done").await;
 }

@@ -1,5 +1,5 @@
 ---
-description: Read when changing the phones' row of tabs, their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open), what stands at the top of a thread and over its message box, what the Account sheet holds (Settings, Computers), the More tab or one of its cards, or how those pick their computer.
+description: Read when changing the phones' row of tabs, their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open), what stands at the top right of a thread, what the Account sheet holds (Settings, Computers), the More tab or one of its cards, or how those pick their computer.
 ---
 
 # Phone navigation
@@ -68,3 +68,7 @@ A list lies under the page at its left. A swipe to the right on the page moves i
 - **Back on Android** closes a menu, then a search in the drawer, then the drawer, then the page on top.
 
 `drawer_used` says what opened it and what closed it ([events](../../reference/analytics-events.md)).
+
+## A thread's page
+
+What can be seen of a thread stays in sight at its top right, on every phone and wherever the page was opened: its pull request's state on a glass button of its own, then one capsule with its plan, **Try again**, its account's usage as a ring, and **⋯**, each only where the thread has it. None of them moves into ⋯ or over the message box, where only its bot's browser stands. There is no ＋ among them: a new thread starts from the list. What each says, and all of ⋯: [a thread's header](../../features/work.md#a-threads-header); which of its rows a place leaves out: [a thread's page](../../features/work/in-the-apps.md#a-threads-page).

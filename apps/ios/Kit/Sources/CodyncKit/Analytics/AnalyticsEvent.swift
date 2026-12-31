@@ -197,7 +197,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// A Plan item (+ → Plan, or `/plan` in the list) chosen where the bot's chat opens no plan thread: why (the host's
     /// `planUnavailable.reason`) and where. The host's own `plan_unavailable` counts its refusals (`at`: open, turn, switch).
     case planUnavailable(reason: String, at: PlanUnavailableAt)
-    /// A tap on a computer's heading in the bot list: what it did (fold its bots, or open its Workflows or Extensions).
+    /// A tap on a computer's heading in the bot list: what it did (fold its bots, or open its Workflows or Marketplace).
     case computerHeadingTapped(ComputerHeadingTarget)
     /// The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not.
     case memoryBothOnAnswered(confirmed: Bool)
@@ -320,7 +320,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Why a picture action failed: its bytes aren't there, it couldn't be read or encoded, the pasteboard write
     /// failed, or a download failed. Never the picture or its name.
     public enum ImageError: String, Sendable { case unavailable, convert, clipboard, transfer }
-    /// Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request.
+    /// Where a connector's detail sheet opened: Marketplace's catalog, or a chat's connection request.
     public enum ConnectorFrom: String, Sendable { case extensions, chat }
     /// What a connector's detail sheet showed as it opened.
     public enum ConnectorState: String, Sendable {

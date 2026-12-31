@@ -48,7 +48,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
  * floats as glass over their content and hides while a conversation, a workflow step or a thread is open.
  */
 @Composable internal fun MainTabs(app: AccountContext, states: List<AppState>, accounts: AccountStore, account: () -> Unit, manage: () -> Unit,
-    newBot: (String) -> Unit, newGroup: (String) -> Unit, edit: (String, Bot) -> Unit, extensions: (String) -> Unit,
+    newBot: (String) -> Unit, newGroup: (String) -> Unit, edit: (String, Bot) -> Unit, marketplace: (String) -> Unit,
     tab: AppTab, onTab: (AppTab) -> Unit, covered: Boolean, status: () -> Unit, usage: () -> Unit, chat: @Composable (AppState) -> Unit) {
     // The open chat, on whichever computer it lives (one at a time).
     val open = states.firstOrNull { it.selectedBot != null }
@@ -154,7 +154,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
                 else if (open != null || app.removedChat) accounts.openBot(null)
             }) { entry ->
                 when {
-                    entry == "roster" -> BotListView(app, listed, accounts, account, manage, newBot, newGroup, edit, extensions, barSpace,
+                    entry == "roster" -> BotListView(app, listed, accounts, account, manage, newBot, newGroup, edit, marketplace, barSpace,
                         hidden, filter.setHidden, sectionOrders, byComputer, { byComputer = it; BotListLayout.setByComputer(context, it) },
                         mergedOrder) { mergedOrder = it; MergedBotOrder.save(context, app.contextId, it) }
                     entry == REMOVED_CHAT -> RemovedComputer { accounts.openBot(null) }

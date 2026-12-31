@@ -18,17 +18,17 @@ import { until } from './until.mjs'
 
 /** What the name of a worktree's own simulator starts with, as `iosSimulator.prefix` says it: that file imports this one. */
 export const PREFIX = 'Codync '
-/** How long a simulator stays open without use, in minutes. CODYNC_SIMULATOR_IDLE_MINUTES sets another number, and 0 leaves it open. */
+/** How many minutes a simulator stays open without use. CODYNC_SIMULATOR_IDLE_MINUTES sets another number, and 0 leaves it open. */
 const IDLE_MINUTES = 10
 /** How often the process that looks after one looks, in ms, and how many looks in a row may fail before it gives up. */
 const LOOK_EVERY = 15_000, FAILED_LOOKS = 20
 /** How long one `xcrun` may take: a boot takes minutes on a busy Mac, and just after one even `simctl list` took over one. */
 const PATIENCE = 360_000
 
-/** `IDLE_MINUTES`, or what the environment says, in ms. */
-export function idleTime(env = process.env) {
+/** The number of minutes the environment says, else the one said `before`, else `IDLE_MINUTES`. */
+export function idleMinutes(env = process.env, before = null) {
   const asked = env.CODYNC_SIMULATOR_IDLE_MINUTES
-  return (asked && Number(asked) >= 0 ? Number(asked) : IDLE_MINUTES) * 60_000
+  return asked && Number(asked) >= 0 ? Number(asked) : before ?? IDLE_MINUTES
 }
 
 export function xcrun(args, env) {
@@ -85,6 +85,8 @@ const noteUse = (db, udid, used = Date.now()) => db.prepare('UPDATE simulators S
 const lives = (pid, started) => Boolean(pid) && !isGone({ pid, started })
 const isWatched = (row) => lives(row.watcher, row.watcher_started)
 const beingClosed = (row) => lives(row.closer, row.closer_started)
+/** Whether it stays open however long nobody uses it, so that nothing looks after it. */
+const staysOpen = ({ shown, idle }) => Boolean(shown) || !idle
 
 /** Why a simulator was shut down, and how it comes back, in words. `script`: where ios-simulator.mjs is, for who reads this. */
 const shutDown = ({ name, closed, why }, script = 'tools/ios-simulator.mjs') => ({
@@ -107,17 +109,24 @@ export async function settle(udid) {
   return row.closed ? shutDown(row) : null
 }
 
-/** Notes that the simulator is open and used now, and has it looked after. `shown`: whether it is in a window; left out, as before. */
+/**
+ * Notes that the simulator is open and used now, and has it looked after. `shown`: whether it is in a window. Left out for one
+ * that was open already: that stays as it was, and so does its idle time unless the environment says another.
+ */
 export function inUse({ udid, name, shown }) {
   if (process.env.CI) return
   const lookedAfter = once((db) => {
     const row = rowOf(db, udid)
-    const window = Number(shown ?? row?.shown ?? 0)
-    db.prepare(`INSERT INTO simulators (udid, name, used, shown) VALUES (?, ?, ?, ?)
-      ON CONFLICT DO UPDATE SET used = excluded.used, shown = excluded.shown, closed = NULL, why = NULL`).run(udid, name, Date.now(), window)
-    return window || (row && isWatched(row))
+    const before = shown === undefined && !row?.closed ? row : undefined
+    const now = { shown: Number(shown ?? before?.shown ?? 0), idle: idleMinutes(process.env, before?.idle) }
+    // What looks after one that stays open from now on ends at its next look.
+    const watcher = row && !staysOpen(now) && isWatched(row) ? row.watcher : null
+    db.prepare(`INSERT INTO simulators (udid, name, used, shown, idle) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT DO UPDATE SET used = excluded.used, shown = excluded.shown, idle = excluded.idle, watcher = ?, closed = NULL, why = NULL`)
+      .run(udid, name, Date.now(), now.shown, now.idle, watcher)
+    return staysOpen(now) || watcher
   })
-  if (!lookedAfter && idleTime()) lookAfter(udid, name)
+  if (!lookedAfter) lookAfter(udid, name)
 }
 
 /** Takes out a simulator that somebody stopped or deleted; what looked after it ends. */
@@ -161,8 +170,8 @@ export function usedByHand(text, own, script) {
  * goes wrong with it is in `simulators.log`, beside the queue.
  */
 function lookAfter(udid, name) {
-  const { HOME, PATH, TMPDIR, DEVELOPER_DIR, CODYNC_SIMULATOR_IDLE_MINUTES } = process.env
-  const env = { HOME, PATH, TMPDIR, DEVELOPER_DIR, CODYNC_SIMULATOR_IDLE_MINUTES, LOOKS_AFTER: import.meta.url }
+  const { HOME, PATH, TMPDIR, DEVELOPER_DIR } = process.env
+  const env = { HOME, PATH, TMPDIR, DEVELOPER_DIR, LOOKS_AFTER: import.meta.url }
   // The name is for whoever reads the process list.
   const code = `import(process.env.LOOKS_AFTER).then((it) => it.watch('${udid}')) // ${name}`
   const log = openSync(join(dirname(queueFile()), 'simulators.log'), 'a')
@@ -170,36 +179,36 @@ function lookAfter(udid, name) {
   closeSync(log)
 }
 
-/** Makes this process the one that looks after a simulator; false when another does. */
+/** Makes this process the one that looks after a simulator; false when another does, or it stays open. */
 const claim = (udid) => once((db) => {
   const row = rowOf(db, udid)
-  if (!row || isWatched(row)) return false
+  if (!row || staysOpen(row) || isWatched(row)) return false
   db.prepare('UPDATE simulators SET watcher = ?, watcher_started = ? WHERE udid = ?').run(process.pid, performance.timeOrigin, udid)
   return true
 })
 
-/** Looks after a simulator for as long as it is open: shuts it down once nobody has used it for `idleTime`. */
+/** Looks after a simulator for as long as it is open: shuts it down once nobody has used it for its idle time. */
 export async function watch(udid) {
   if (!claim(udid)) return
-  const idle = idleTime()
   const gone = goneFinder()
-  for (let failed = 0; ;) {
+  for (let failed = 0, next = LOOK_EVERY; ;) {
     try {
-      if (look(udid, idle, gone)) return
+      next = look(udid, gone)
+      if (!next) return
       failed = 0
     } catch (error) {
       // The file was busy for long or no process could be started: that says nothing about the simulator, so it looks again.
       if (++failed === FAILED_LOOKS) throw error
     }
     // sleep-ok: how often it looks; nothing tells one process that another used a simulator.
-    await pause(Math.min(LOOK_EVERY, idle / 10))
+    await pause(next)
   }
 }
 
-/** One look at it. True once there is nothing to look after: it isn't open any more, someone has it in a window, or this shut it down. */
-function look(udid, idle, gone) {
+/** One look at it. In how many ms the next is due, or 0: there is nothing to look after once it isn't open any more, is to stay open, or this shut it down. */
+function look(udid, gone) {
   // The queue went with the home folder it was in, a test's.
-  if (!existsSync(queueFile())) return true
+  if (!existsSync(queueFile())) return 0
   const held = (db, { name }) => cleanRuns(db, gone).some((run) => run.lanes && run.phones.some((phone) => phone === udid || phone === name))
   const row = once((db) => {
     const found = rowOf(db, udid)
@@ -207,9 +216,10 @@ function look(udid, idle, gone) {
     if (run) noteUse(db, udid)
     return found && { ...found, run }
   })
-  // Opened again meanwhile, it has another process that looks after it.
-  if (!row || row.shown || row.watcher !== process.pid) return true
-  if (row.run) return false
+  // Opened again meanwhile, it has another process that looks after it; one that is to stay open has none.
+  if (row?.watcher !== process.pid) return 0
+  const idle = row.idle * 60_000, soon = Math.min(LOOK_EVERY, idle / 10)
+  if (row.run) return soon
   const seen = seenIn(processes(), row)
   const used = seen.busy ? Date.now() : Math.max(row.used, seen.used)
   const next = once((db) => {
@@ -223,10 +233,10 @@ function look(udid, idle, gone) {
     if (Date.now() - used < idle) return 'again'
     // From here on, who wants it waits until it is closed (`settle`).
     db.prepare('UPDATE simulators SET closer = ?, closer_started = ?, closed = ?, why = ? WHERE udid = ?')
-      .run(process.pid, performance.timeOrigin, Date.now(), `after ${idle / 60_000} minutes without use`, udid)
+      .run(process.pid, performance.timeOrigin, Date.now(), `after ${row.idle} minutes without use`, udid)
     return 'close'
   })
-  return next === 'close' ? close({ ...row, used }) : next === 'end'
+  return next === 'end' || (next === 'close' && close({ ...row, used })) ? 0 : soon
 }
 
 /** Shuts down a simulator marked as being closed; false when someone has begun to use it since, or it wouldn't shut down. */

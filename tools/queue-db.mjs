@@ -36,9 +36,10 @@ export function open(file = queueFile()) {
     closed REAL, why TEXT) STRICT`)
   // A checkout from before these columns made the table, and goes on using it beside this one.
   alone(db, () => {
-    const has = db.prepare("SELECT name FROM pragma_table_info('runs')").all().map(({ name }) => name)
-    if (!has.includes('alone')) db.exec('ALTER TABLE runs ADD COLUMN alone INTEGER NOT NULL DEFAULT 0')
-    if (!has.includes('parent')) db.exec('ALTER TABLE runs ADD COLUMN parent INTEGER')
+    for (const [table, column, type] of [['runs', 'alone', 'INTEGER NOT NULL DEFAULT 0'], ['runs', 'parent', 'INTEGER'], ['simulators', 'idle', 'REAL']]) {
+      const has = db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get(table, column)
+      if (!has) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
+    }
   })
   return db
 }

@@ -8,15 +8,19 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { after, describe, test } from 'node:test'
 import { iosSimulator } from './ios-simulator.mjs'
-import { idleTime, inUse, PREFIX, seenIn, settle, tested, usedByHand } from './open-simulators.mjs'
+import { idleMinutes, inUse, PREFIX, seenIn, settle, tested, usedByHand } from './open-simulators.mjs'
 import { computer, root, skip } from './phone-stand-ins.mjs'
 import { until } from './until.mjs'
 import { takeTurn } from './work-queue.mjs'
 
 /** How long a simulator goes unused in these tests before it is shut down: 1.2 s. */
 const IDLE = { CODYNC_SIMULATOR_IDLE_MINUTES: '0.02' }
+/** Longer than the other tests, which share this process, hold one up on a busy computer. */
+const LONG = { CODYNC_SIMULATOR_IDLE_MINUTES: '0.5' }
 const TOOL = 'tools/ios-simulator.mjs'
 const patience = { timeout: 60_000, every: 50 }
+/** Waits for the end of the process `pid`. */
+const ended = (pid) => until(() => spawnSync('ps', ['-p', String(pid)]).status, { ...patience, what: `the end of process ${pid}` })
 
 const started = []
 after(() => started.forEach((child) => child.kill()))
@@ -47,6 +51,8 @@ function lab() {
     tool: (args, env = IDLE) => mac.run(TOOL, args, env),
     /** It is shut down, and what looked after it is done. */
     closed: (one) => until(() => !isOn(one) && !row(one)?.watcher && !row(one)?.closer, { ...patience, what: `${one.name} being shut down` }),
+    /** The process that looks after it, once one does. */
+    watcher: (one) => until(() => row(one)?.watcher, { ...patience, what: `what looks after ${one.name}` }),
     /** It stays open for several times as long as it takes to shut down one nobody uses. */
     async stays(one) {
       const { used } = row(one)
@@ -72,10 +78,10 @@ async function on(mac, work) {
 }
 
 test('ten minutes without use, or as long as CODYNC_SIMULATOR_IDLE_MINUTES says, 0 for never', () => {
-  assert.equal(idleTime({}), 600_000)
-  assert.equal(idleTime({ CODYNC_SIMULATOR_IDLE_MINUTES: '30' }), 1_800_000)
-  assert.equal(idleTime({ CODYNC_SIMULATOR_IDLE_MINUTES: '0' }), 0)
-  for (const wrong of ['', 'x', '-1']) assert.equal(idleTime({ CODYNC_SIMULATOR_IDLE_MINUTES: wrong }), 600_000)
+  assert.equal(idleMinutes({}), 10)
+  assert.equal(idleMinutes({ CODYNC_SIMULATOR_IDLE_MINUTES: '30' }), 30)
+  assert.equal(idleMinutes({ CODYNC_SIMULATOR_IDLE_MINUTES: '0' }), 0)
+  for (const wrong of ['', 'x', '-1']) assert.equal(idleMinutes({ CODYNC_SIMULATOR_IDLE_MINUTES: wrong }), 10)
 })
 
 test('it looks after the simulators ios-simulator.mjs names, and no others', () => {
@@ -167,45 +173,60 @@ describe('on a Mac', { skip, concurrency: 4 }, () => {
 
   test('one opened with --window stays open, also when a flow run or `start` finds it so, until it is stopped', async () => {
     const mac = lab()
-    mac.tool(['start', 'a'])
+    mac.tool(['start', 'a'], LONG)
+    const watcher = await mac.watcher(mac.a)
     mac.tool(['start', 'a', '--window'])
     // What looked after it sees that and ends.
-    const ends = () => until(() => spawnSync('ps', ['-p', String(mac.row(mac.a).watcher)]).status, { ...patience, what: 'its watcher ending' })
-    await ends()
+    await ended(watcher)
     mac.tool(['start', 'a'])
     mac.tool(['serial', 'a'])
-    await ends()
-    assert.deepEqual([mac.isOn(mac.a), mac.row(mac.a).shown], [true, 1])
+    assert.deepEqual([mac.isOn(mac.a), mac.row(mac.a).shown, mac.row(mac.a).watcher], [true, 1, null])
     mac.tool(['stop', 'a'])
     mac.tool(['start', 'a'])
     await mac.closed(mac.a)
   })
 
+  test('a time given for one that is open counts from then on, for who gives none too, until it is opened anew', async () => {
+    const mac = lab()
+    const NONE = { CODYNC_SIMULATOR_IDLE_MINUTES: '' }
+    mac.tool(['start', 'a'], LONG)
+    const watcher = await mac.watcher(mac.a)
+    mac.tool(['start', 'a'], { CODYNC_SIMULATOR_IDLE_MINUTES: '0' })
+    mac.tool(['serial', 'a'], NONE)
+    await ended(watcher)
+    assert.deepEqual([mac.isOn(mac.a), mac.row(mac.a).idle, mac.row(mac.a).watcher], [true, 0, null], '0 leaves it open')
+    mac.tool(['start', 'a'], LONG)
+    await mac.watcher(mac.a)
+    mac.tool(['serial', 'a'], IDLE)
+    mac.tool(['serial', 'a'], NONE)
+    await mac.closed(mac.a)
+    mac.tool(['start', 'a'], NONE)
+    assert.equal(mac.row(mac.a).idle, 10)
+    mac.tool(['stop', 'a'], NONE)
+  })
+
   test('one process looks after a simulator: it runs out of no checkout, outlasts who asked for it and ends with the simulator', async () => {
     const mac = lab()
-    // Longer than the other tests, which share this process, hold it up on a busy computer.
-    const long = { CODYNC_SIMULATOR_IDLE_MINUTES: '0.5' }
-    const watcherOf = (one) => until(() => mac.row(one).watcher, { ...patience, what: 'its watcher' })
     const args = (pid) => spawnSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()
-    mac.tool(['start', 'a'], long)
-    const first = await watcherOf(mac.a)
-    mac.tool(['stop', 'a'], long)
+    mac.tool(['start', 'a'], LONG)
+    const first = await mac.watcher(mac.a)
+    mac.tool(['stop', 'a'], LONG)
     assert.equal(mac.row(mac.a), undefined, 'whoever stopped it needs no word of it')
     // Opened again before the first one has looked: that one leaves it to the new one.
-    mac.tool(['start', 'a'], long)
-    const watcher = await watcherOf(mac.a)
-    await until(() => !args(first), { ...patience, what: 'the end of the first' })
+    mac.tool(['start', 'a'], LONG)
+    const watcher = await mac.watcher(mac.a)
+    await ended(first)
     const runs = () => args(watcher)
     assert.match(runs(), new RegExp(`${mac.a.serial}.*Codync a$`))
     assert.ok(!runs().includes(root), 'its command line names no file of the checkout, where the clean-up of a task looks')
-    mac.tool(['start', 'a'], long)
+    mac.tool(['start', 'a'], LONG)
     // A second one that starts all the same ends at once.
-    const second = mac.node(['-e', `import(${JSON.stringify(join(root, 'tools/open-simulators.mjs'))}).then((it) => it.watch('${mac.a.serial}'))`], long)
+    const second = mac.node(['-e', `import(${JSON.stringify(join(root, 'tools/open-simulators.mjs'))}).then((it) => it.watch('${mac.a.serial}'))`], LONG)
     assert.equal(second.status, 0, second.stderr)
     assert.equal(mac.row(mac.a).watcher, watcher)
     // By hand, past the tool.
     mac.setDevices('ios', [{ ...mac.a, on: false }])
-    await until(() => !runs(), { ...patience, what: 'its end' })
+    await ended(watcher)
     assert.equal(mac.row(mac.a), undefined)
   })
 

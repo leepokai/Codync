@@ -6,7 +6,7 @@ description: Read when a worktree's iPhone simulator was shut down, or stays ope
 
 An open simulator holds 6 to 9 GB of memory, and a third one makes a Mac with 32 GB warn that it runs out. So a worktree's own one (`Codync <sandbox name>`) is **shut down once nobody has used it for 10 minutes**, and what tests on it opens it again. Its apps, sign-in and pairing stay. What ran in it has ended: launch the app again.
 
-Nobody has to stop a simulator after a test, or start one before the next. `tools/open-simulators.mjs` does it, and `IDLE_MINUTES` there is the one place that says how long. `CODYNC_SIMULATOR_IDLE_MINUTES=<n>` in front of the command that opens it sets another time, and `0` leaves it open.
+Nobody has to stop a simulator after a test, or start one before the next. `tools/open-simulators.mjs` does it, and `IDLE_MINUTES` there is the one place that says how long. `CODYNC_SIMULATOR_IDLE_MINUTES=<n>` in front of a command that opens or uses it (`start`, `serial`, a flow run) sets another time, which that simulator keeps until it is opened anew, and `0` leaves it open.
 
 ## What counts as a use
 
@@ -35,7 +35,7 @@ Claude Code's hook refuses a `simctl` command that asks something of one, and sa
 
 ## How it works
 
-- When each was last used is in the `simulators` table of the queue's file (`tools/queue-db.mjs`), so every worktree sees it.
+- When each was last used and how long it may stay unused are in the `simulators` table of the queue's file (`tools/queue-db.mjs`), so every worktree sees them.
 - Each open one has one process that looks after it and ends with it: `node -e import(process.env.LOOKS_AFTER)… // Codync <name>` in `ps`. It holds no place in the queue, and works in no worktree, so none is kept because of it. There is nothing to install and nothing that starts with the computer. What goes wrong with one is in `~/.cache/codync-maestro/simulators.log`.
 - Before it shuts one down it marks it as being closed and looks once more. A run that wants the simulator meanwhile waits and opens it again, and a mark whose process died counts for nothing.
 - One that an older checkout opened has no such process. It stays open until [the clean-up](cleaning-up.md) or a newer checkout's command on it.

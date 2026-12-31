@@ -1,9 +1,9 @@
 import { test, expect } from '@playwright/test'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach } from './sandbox.ts'
+import { api, attach, shoot } from './sandbox.ts'
 
 test('linking and moving back keep one workflow and require confirmation', async () => {
   const { browser, page } = await attach()
@@ -47,5 +47,60 @@ test('linking and moving back keep one workflow and require confirmation', async
     if (botId) await api(page, 'deleteBot', { botId })
     await browser.close()
     rmSync(project, { recursive: true, force: true })
+  }
+})
+
+test('reviewing a Claude file leaves its source read-only and never runs the workflow', async () => {
+  const { browser, page } = await attach()
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'workflow-readonly-')))
+  const title = basename(root)
+  const folder = join(root, '.claude', 'workflows')
+  const file = join(folder, 'check.js')
+  const script = `export const meta = {name: "${title}"}\nreturn "first"`
+  const changed = script.replace('first', 'second')
+  let botId = ''
+  const listed = async () => (await api<{ workflows: { id: string; title: string }[] }>(page, 'workflows', {})).workflows.find(w => w.title === title)
+  try {
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(file, script)
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name: title, backend: 'custom', command: fixtureCommand(resolve(__dirname, '../../../host/tests/fixtures/mode_agent.py')),
+      projects: [root], connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    await page.locator('.nav-rail [data-page="workflows"]').click()
+    const dialog = page.locator('.workflow-review')
+    const inspect = async (text: string) => {
+      await page.locator('aside.sidebar').getByRole('button', { name: 'Files', exact: true }).click()
+      await dialog.getByText(file, { exact: true }).click()
+      await expect(dialog.getByLabel('Script')).toHaveValue(text)
+    }
+    await inspect(script)
+    await dialog.getByRole('button', { name: 'Approve' }).click()
+    await expect.poll(listed).toBeDefined()
+    const id = (await listed())!.id
+    await page.locator('aside.sidebar button.thread-row', { hasText: title }).click()
+    await page.locator('.workflow-script-button').click()
+    const editor = page.locator('.workflow-script-dialog')
+    await expect(editor.locator('.cm-content')).toHaveAttribute('contenteditable', 'false')
+    await expect(editor.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
+    await editor.getByRole('button', { name: 'Cancel' }).click()
+    expect(readFileSync(file, 'utf8')).toBe(script)
+    await inspect(script)
+    await dialog.getByRole('button', { name: 'Open' }).click()
+    writeFileSync(file, changed)
+    await inspect(changed)
+    if (process.env.WORKFLOW_FILE_SHOT) await shoot(dialog, process.env.WORKFLOW_FILE_SHOT)
+    await dialog.getByRole('button', { name: 'Approve' }).click()
+    await expect(dialog).toHaveCount(0)
+    expect((await listed())?.id).toBe(id)
+    expect((await api<{ runs: unknown[] }>(page, 'workflowRuns', { id })).runs).toEqual([])
+    expect(readFileSync(file, 'utf8')).toBe(changed)
+  } finally {
+    const workflow = await listed()
+    if (workflow) await api(page, 'deleteWorkflow', { id: workflow.id })
+    if (botId) await api(page, 'deleteBot', { botId })
+    await browser.close()
+    rmSync(root, { recursive: true, force: true })
   }
 })

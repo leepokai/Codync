@@ -42,7 +42,8 @@ class ThreadHeaderTest {
     @Test fun aPlansReadOnlyWordsKeepToOneLine() {
         open()
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText("Planning · read only", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        compose.onNodeWithText("Planning · read only", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { read -> assertTrue(read(layouts)) }
         assertEquals(1, layouts.single().lineCount)
     }
 

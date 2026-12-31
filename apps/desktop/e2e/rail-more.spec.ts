@@ -202,3 +202,16 @@ test('an install that failed marks More, and its page in the menu', async () => 
     await expect(entry(page, 'Extensions').locator('[data-dot]')).toHaveAttribute('data-dot', 'failed')
   })
 })
+
+test("More's icon is four circles, the system's symbol or, where it has none, our own", async () => {
+  await inWindow(chatWindowMinHeight, async (page) => {
+    const icon = entry(page, 'More').locator('[data-symbol="circle.grid.2x2"]')
+    if (process.platform === 'darwin') {
+      await expect(icon).toHaveCSS('mask-image', /circle\.grid\.2x2\./)
+      // Linux and Windows have no SF Symbols: a window that finds no list of them draws the app's own icons.
+      await page.route('**/symbols/manifest.json', (route) => route.fulfill({ status: 404 }), { times: 1 })
+      await page.reload()
+    }
+    await expect(icon.locator('circle')).toHaveCount(4)
+  })
+})

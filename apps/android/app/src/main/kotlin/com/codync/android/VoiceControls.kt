@@ -44,18 +44,20 @@ import androidx.core.content.ContextCompat
 import com.codync.android.core.*
 import com.codync.android.design.*
 
-/** Starts a call with `botId`, asking for the microphone first; `denied` reports a refusal. */
+/** Starts a call with `botId`, over any other, asking for the microphone first; `denied` reports a refusal. */
 @Composable internal fun rememberStartVoice(botId: String, state: AppState, store: AppStore, denied: () -> Unit): () -> Unit {
     val context = LocalContext.current
+    val accounts = LocalAccounts.current
+    fun start(botId: String, generation: Int) = store.startVoice(botId, accounts?.stores?.value ?: listOf(store), generation)
     var requested by remember { mutableStateOf<Pair<String, Int>?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val owner = requested; requested = null
         if (owner != null && store.state.value.generation == owner.second && store.state.value.selectedBot == owner.first) {
-            if (granted) store.startVoice(owner.first, owner.second) else denied()
+            if (granted) start(owner.first, owner.second) else denied()
         }
     }
     return {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) store.startVoice(botId, state.generation)
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start(botId, state.generation)
         else { requested = botId to state.generation; permission.launch(Manifest.permission.RECORD_AUDIO) }
     }
 }

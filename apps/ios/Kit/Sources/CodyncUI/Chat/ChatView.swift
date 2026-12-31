@@ -289,9 +289,9 @@ public struct ChatView: View {
         accounts.startCall(reference)
     }
 
-    /// Calls the bot, while this phone is on no call.
+    /// Calls the bot, but not while this phone is on a call with it; one with another bot ends first.
     private var startCall: (() -> Void)? {
-        guard accounts.call == nil, let bot, bot.ownedBy == nil else { return nil }
+        guard accounts.call?.bot != reference, let bot, bot.ownedBy == nil else { return nil }
         return { accounts.startCall(reference) }
     }
 

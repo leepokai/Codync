@@ -81,7 +81,7 @@ A [call](../../features/voice-call.md) is the account's, not the chat's it began
 
 - **Its bar** is at the top of every page (`CallBarSlot`): floating over a chat, a thread and a new one, where the messages run under it, and in a place of its own under the title everywhere else, where it would cover the first row. A sheet has none, since the page under it does.
 - **The bot on it** leads back to its chat, and there nowhere. While it speaks a tap cuts it short on every page: whoever taps then wants quiet first.
-- **One call at a time.** No chat offers another while one goes on. A call that a shortcut asks for ends the iPhone's present one; Android opens that chat and stays on the call it has.
+- **One call at a time.** Another bot's chat has its **Call** as ever, which ends the call under way and begins its own; only the chat of the bot on the call has none. A call that a shortcut asks for ends the iPhone's present one too; Android opens that chat and stays on the call it has.
 
 `voice_call_left_chat` counts the calls that were taken along ([events](../../reference/analytics-events.md)).
 

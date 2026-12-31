@@ -324,12 +324,12 @@ class LayoutTest {
         settle()
         compose.onNodeWithTag("thread-title").assertIsDisplayed()
         bar.assertIsDisplayed()
-        // Another bot's chat, which offers no second call.
+        // Another bot's chat, which offers a call of its own.
         compose.runOnUiThread { requireNotNull(accounts.store(computer.id)).openBot("bot-3") }
         settle()
         compose.onNode(chatTitle and hasText("Bot 3")).assertIsDisplayed()
         bar.assertIsDisplayed()
-        callButton.assertDoesNotExist()
+        callButton.assertIsDisplayed()
         turnTo("Extensions")
         face.performClick()
         settle()

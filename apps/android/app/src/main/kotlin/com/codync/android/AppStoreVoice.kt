@@ -43,18 +43,28 @@ private val voiceHttp by lazy { OkHttpClient() }
 
 internal fun AppStore.voiceChoices(): VoiceChoices = VoicePreferences.choices(application)
 
-fun AppStore.startVoice(botId: String, expectedGeneration: Int = state.value.generation) {
-    if (state.value.generation != expectedGeneration || state.value.loading || state.value.voice != null) return
+/** Calls a bot, also over another call, with a bot of any of the phone's computers ([stores]): that one ends first (iOS `AccountStore.startCall`). */
+fun AppStore.startVoice(botId: String, stores: List<AppStore>, expectedGeneration: Int = state.value.generation) {
+    if (state.value.generation != expectedGeneration || state.value.loading || state.value.voice?.botId == botId) return
     if (!foreground || state.value.actualConnection !is LinkState.Ready || state.value.bots.none { it.id == botId && !it.deleted }) {
         mutableState.update { it.copy(error = "Open the connected bot's conversation to start voice chat.") }; return
     }
+    for (store in stores) store.endVoice()
     val id = UUID.randomUUID().toString()
     voiceGeneration = expectedGeneration
     val starting = VoiceState(settings = VoicePreferences.load(application), provider = voiceChoices().provider)
     mutableState.update { it.copy(voice = VoiceCallViewState(id, botId, starting)) }
-    try { VoiceService.start(application, this, id, botId); PushDelivery.foreground = true }
-    catch (_: Exception) { finishVoice(id, "Couldn't start voice chat. Allow microphone access and wait for any previous call to finish.") }
+    contextScope.launch {
+        withTimeoutOrNull(CALL_CLOSES_MS) { VoiceService.awaitClosed() }
+        // Hung up while the call before was closing.
+        if (state.value.voice?.id != id) return@launch
+        try { VoiceService.start(application, this@startVoice, id, botId); PushDelivery.foreground = true }
+        catch (_: Exception) { finishVoice(id, "Couldn't start voice chat. Allow microphone access and wait for any previous call to finish.") }
+    }
 }
+
+/** How long the audio of the call before may take to close; the next one then says it couldn't start. */
+private const val CALL_CLOSES_MS = 5_000L
 
 /** Starts the call's engine for the voice service; null when the call is gone. */
 internal fun AppStore.attachVoice(id: String, botId: String): VoiceBinding? {

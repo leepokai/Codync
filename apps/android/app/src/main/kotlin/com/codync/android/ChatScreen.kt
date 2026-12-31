@@ -115,13 +115,13 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
     var connector by remember { mutableStateOf<MarketConnector?>(null) }
     val connect = remember { ConnectionRequestActions({ id, item -> setupEntry = id; app = item }, { id, item -> setupEntry = id; connector = item }) }
     val startCall = rememberStartVoice(bot.id, state, store) { micDenied = true }
-    // Whether this phone is on a call, and hears this bot on it: no more of it, as how loud it is would draw the chat again each time.
+    // Whether this phone is on a call with this bot, and hears it: no more of it, as how loud it is would draw the chat again each time.
     val call = LocalCall.current
     val here = ShownChat(state.computer.id, bot.id)
-    val calling by remember(call) { derivedStateOf { call.value != null } }
+    val calling by remember(call, here) { derivedStateOf { call.value?.isWith(here) == true } }
     val hearing by remember(call, here) { derivedStateOf { call.value?.let { it.isSpeaking && it.isWith(here) } == true } }
-    // "Talk to Codync" asked for a call here: taken even during a call, so it can't start one after it.
-    LaunchedEffect(state.callRequest) { if (store.takeCallRequest(bot.id) && !calling) startCall() }
+    // "Talk to Codync" asked for a call here: taken even during a call, which goes on, so it can't start one after it.
+    LaunchedEffect(state.callRequest) { if (store.takeCallRequest(bot.id) && call.value == null) startCall() }
     ReadsInstalledSkills(state, store)
     // The view of all bots' work asked for this bot's details (a heading), or for one of its threads there (a row).
     LaunchedEffect(state.detailsRequest) { store.takeDetailsRequest(bot.id)?.let { if (bot.kind != "group") details = it } }

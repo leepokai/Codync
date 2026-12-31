@@ -207,14 +207,20 @@ val LocalTabShown = compositionLocalOf { true }
     val holder = rememberSaveableStateHolder()
     var shown by remember { mutableStateOf(stack) }
     val away = remember { Animatable(0f) }
+    // A page that left the stack is gone, as on iOS: pushed again it starts anew, without the words last typed in it.
+    fun show() {
+        val kept = stack.map(key)
+        shown.map(key).filter { it !in kept }.forEach(holder::removeState)
+        shown = stack
+    }
     LaunchedEffect(stack) {
         when {
-            stack.size > shown.size -> { shown = stack; away.snapTo(1f); away.animateTo(0f, Motion.present()) }
+            stack.size > shown.size -> { show(); away.snapTo(1f); away.animateTo(0f, Motion.present()) }
             stack.size < shown.size -> {
                 if (away.value < 1f) away.animateTo(1f, Motion.present())
-                shown = stack; away.snapTo(0f)
+                show(); away.snapTo(0f)
             }
-            else -> shown = stack
+            else -> show()
         }
     }
     PredictiveBackHandler(enabled = LocalTabShown.current && stack.size > 1 && stack == shown) { events ->

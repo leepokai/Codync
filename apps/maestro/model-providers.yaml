@@ -22,6 +22,7 @@ onFlowComplete:
           env:
             ROW: "${output.providers.name}"
       - tapOn: ${output.providers.name}
+      - runFlow: subflows/open-box.yaml
       - tapOn: "Model"
       - runFlow: subflows/model-panel-shown.yaml
       - extendedWaitUntil:
@@ -41,6 +42,7 @@ onFlowComplete:
             STEP: saved
             MODEL: south/comet
       - runFlow: subflows/model-panel-close.yaml
+      - runFlow: subflows/open-box.yaml
       - assertVisible: ".*Comet · South.*"
       # Opened again, the chip still says the name, though no model panel was.
       - runFlow: subflows/start-app.yaml
@@ -49,6 +51,7 @@ onFlowComplete:
           env:
             ROW: "${output.providers.name}"
       - tapOn: ${output.providers.name}
+      - runFlow: subflows/open-box.yaml
       - extendedWaitUntil:
           visible: ".*Comet · South.*"
           timeout: 30000

@@ -35,6 +35,7 @@ onFlowComplete:
     env:
       ROW: "${output.bot.name}"
 - tapOn: ${output.bot.name}
+- runFlow: subflows/open-box.yaml
 - tapOn: "Dictation engine"
 - tapOn: "OpenAI"
 - runScript:
@@ -57,5 +58,6 @@ onFlowComplete:
     index: 0
 - tapOn: "On device"
 - tapOn: "Close"
+- runFlow: subflows/open-box.yaml
 - tapOn: "Dictation engine"
 - tapOn: "On device"

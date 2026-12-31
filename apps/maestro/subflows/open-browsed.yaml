@@ -2,6 +2,7 @@
 # the title reads): its models show, with HINT under them.
 appId: com.pokai.Codync.ios.dev
 ---
+- runFlow: open-box.yaml
 - runFlow:
     when:
       true: ${WHERE == 'chat'}

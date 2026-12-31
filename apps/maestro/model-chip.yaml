@@ -15,6 +15,7 @@ onFlowComplete:
 - runScript: model-chip.js
 - runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
+- runFlow: subflows/open-box.yaml
 - tapOn: "Model"
 # The panel opens straight on the agent's models under a navigation bar (Close, the agent as the title's menu, the
 # system Search button on iOS; Android's search button); the agent's default model is one every agent lists.
@@ -60,4 +61,5 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Message · @ to pick.*"
     timeout: 10000
+- runFlow: subflows/open-box.yaml
 - assertNotVisible: "Model"

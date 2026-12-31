@@ -17,6 +17,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.*
 import com.codync.android.design.CodyncSheet
+import com.codync.android.design.LocalTabShown
 import com.codync.android.design.Text
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -107,6 +108,22 @@ class ScreenPresentationTest {
         compose.runOnIdle { assertEquals(0, closed) }
         compose.onRoot().performTouchInput { click(topCenter + Offset(0f, 40f)) }
         compose.runOnIdle { assertEquals(1, closed) }
+    }
+
+    @Test fun aSheetClosesAsTheTabItIsInHides() {
+        val shown = mutableStateOf(true)
+        val open = mutableStateOf(true)
+        compose.setContent {
+            Hosted {
+                CompositionLocalProvider(LocalTabShown provides shown.value) {
+                    CodyncSheet(open.value, { open.value = false }, fitted = true) { Text("Just words") }
+                }
+            }
+        }
+        compose.onNodeWithText("Just words").assertIsDisplayed()
+        // A link shows another tab.
+        compose.runOnUiThread { shown.value = false }
+        compose.onNodeWithText("Just words").assertDoesNotExist()
     }
 
     @Test fun largeTextKeepsSettingsActionsAndCompactOptionsWithinTheSheet() {

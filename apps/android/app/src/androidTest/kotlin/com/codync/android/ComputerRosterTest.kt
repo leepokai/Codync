@@ -33,13 +33,15 @@ class ComputerRosterTest {
             """{"browser":{"supported":true,"setup":{"state":"ready"},"open":[{"botId":"Shop","control":"bot","site":"shop.test"}]}}"""
         ).jsonObject
         val hosts = listOf(state(mac, "Shop").copy(hello = hello), state(linux))
-        compose.setContent { Hosted { BrowserManager(app, {}, hosts, accounts, 0.dp) } }
+        compose.setContent { Hosted { BrowserManager(hosts, accounts, 0.dp) {} } }
         compose.onNodeWithText("2 connected").assertIsDisplayed()
         compose.onNodeWithText("Shop").performClick()
-        val watch = compose.onNodeWithContentDescription("Watch").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithContentDescription("Watch").assertIsDisplayed()
+        val buttons = compose.onNodeWithContentDescription("Close the browser").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val title = compose.onNodeWithText("Shop").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val site = compose.onNodeWithText("shop.test", substring = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("Watch must not overlap the title or site", watch.bottom <= title.top && title.bottom <= site.top)
+        assertTrue("The title must not reach under the buttons, nor either of them over the site",
+            title.right <= buttons.left && maxOf(title.bottom, buttons.bottom) <= site.top)
     }
 
     @Test fun eachComputerHasAHeadingThatFoldsAndTheFilterShowsSomeOrOne() = compose.withPreviewAccounts(mac, linux) { accounts ->

@@ -54,7 +54,7 @@ import com.kyant.shapes.RoundedRectangle
  * merged by computer ID), and the way to pair another (iOS `ComputersView`).
  */
 @Composable internal fun ComputersView(app: AccountContext, states: List<AppState>, accounts: AccountStore, pair: () -> Unit, ask: (CloudComputer) -> Unit,
-    extensions: (String) -> Unit, workflows: (String) -> Unit) {
+    marketplace: (String) -> Unit, workflows: (String) -> Unit) {
     val signedIn = app.account.userId != null
     var confirmForget by remember { mutableStateOf<AppState?>(null) }
     var confirmRevoke by remember { mutableStateOf<CloudComputer?>(null) }
@@ -74,7 +74,7 @@ import com.kyant.shapes.RoundedRectangle
                 val inAccount = app.cloudComputers.firstOrNull { it.computerId == id }
                 CardSection {
                     computerRows(state, store, inAccount != null, app.isStale(state, states), app.access[id]?.code, app.account.userId != null,
-                        ComputerActions({ extensions(id) }, { workflows(id) }, store::openScreen, voice = { voice = id }, network = { network = id }, mcp = { mcp = id }, color = { coloring = id },
+                        ComputerActions({ marketplace(id) }, { workflows(id) }, store::openScreen, voice = { voice = id }, network = { network = id }, mcp = { mcp = id }, color = { coloring = id },
                             rename = { naming = Naming("Computer name", state.hello?.text("name") ?: state.computer.name, "Leave it empty to use the hostname.",
                                 store::setComputerName) },
                             ask = inAccount?.let { c -> { ask(c) } }, revoke = inAccount?.takeIf { it.isGranted }?.let { c -> { confirmRevoke = c } }) {
@@ -127,13 +127,13 @@ import com.kyant.shapes.RoundedRectangle
 }
 
 /** What the paired computer's row and its menu open; `revoke` is set when this phone's account access can be revoked. */
-private class ComputerActions(val extensions: () -> Unit, val workflows: () -> Unit, val screen: () -> Unit, val voice: () -> Unit, val network: () -> Unit,
+private class ComputerActions(val marketplace: () -> Unit, val workflows: () -> Unit, val screen: () -> Unit, val voice: () -> Unit, val network: () -> Unit,
     val mcp: () -> Unit, val color: () -> Unit,
     val rename: () -> Unit, val ask: (() -> Unit)?, val revoke: (() -> Unit)?, val remove: () -> Unit)
 
 /**
  * The paired computer as the rows of its card: its connection and whether it's in the account, then
- * Extensions, Voice chat (its keys live on the computer), Computer use and Remote screen (what it can do, and why not), Network, MCP access (list and revoke), how long it keeps
+ * Marketplace, Voice chat (its keys live on the computer), Computer use and Remote screen (what it can do, and why not), Network, MCP access (list and revoke), how long it keeps
  * threads, whether a turn every agent rests for goes out again once one resets, whether it sends push alerts here
  * (saved with the computer, so another account's computer keeps its own), how it's reached, the Codync it runs
  * (and its update) and, for a stale pairing, Remove (iOS `ComputerRows`).
@@ -141,7 +141,7 @@ private class ComputerActions(val extensions: () -> Unit, val workflows: () -> U
 private fun CardRows.computerRows(state: AppState, store: AppStore, inAccount: Boolean, stale: Boolean, code: String?, signedIn: Boolean, actions: ComputerActions) {
     row { ComputerSummary(state, inAccount, stale, code, actions) }
     if (state.connection is LinkState.Ready) {
-        row { RowLabel("Extensions", "square.grid.2x2", chevron = true, modifier = Modifier.plainButton(action = actions.extensions)) }
+        row { RowLabel("Marketplace", "puzzlepiece.extension", chevron = true, modifier = Modifier.plainButton(action = actions.marketplace)) }
         if (state.offersWorkflows) row { WorkflowsComputerRow(state, online = true, action = actions.workflows) }
         row { RowLabel("Voice chat", "waveform", chevron = true, modifier = Modifier.plainButton(action = actions.voice)) }
         state.screen?.let { capabilityRows(it, actions.screen) }
@@ -224,7 +224,7 @@ private val ROW_ICON = 26.dp
         listOfNotNull(
             MenuItem("Color", icon = "paintpalette", action = actions.color),
             if (canRename(state)) MenuItem("Rename…", icon = "pencil", action = actions.rename) else null,
-            if (online) MenuItem("Extensions", icon = "square.grid.2x2", action = actions.extensions) else null,
+            if (online) MenuItem("Marketplace", icon = "puzzlepiece.extension", action = actions.marketplace) else null,
             if (online && state.offersWorkflows) MenuItem("Workflows", icon = "workflow", action = actions.workflows) else null,
             if (online) MenuItem("Voice chat", icon = "waveform", action = actions.voice) else null,
             if (online && state.screen != null) MenuItem("Remote screen", icon = "display", action = actions.screen) else null,

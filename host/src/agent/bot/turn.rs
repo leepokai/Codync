@@ -417,6 +417,14 @@ impl Actor {
         } else {
             self.compose(&sid, text).await?
         };
+        let prompt = if let Some(step) = &self.active_workflow
+            && !self.conn.as_ref().is_some_and(|c| c.adapter() == acp::Adapter::Claude)
+            && let Some(profile) = crate::workflows::worker::profile(&self.hub.store, step, &self.cfg.id)?
+        {
+            format!("{}\n\n{prompt}", profile.portable()?)
+        } else {
+            prompt
+        };
         self.turn_context_bytes = prompt.len().saturating_sub(text.len());
         let doing = if self.compacting.is_some() { super::compaction::SUMMARIZING } else { "Thinking…" };
         self.hub.set_runtime(&self.id(), |r| r.activity = doing.into());
@@ -445,6 +453,10 @@ impl Actor {
             None
         };
         let answer = acp.session(&sid).prompt_with_schema(prompt, schema).await?;
+        if let Some(step) = &self.active_workflow {
+            let name = crate::agent::fallback::called(&self.hub.store, &self.base, &self.cfg);
+            crate::workflows::record_executor(&self.hub, step, &name);
+        }
         work::round_started(&self.hub, &self.cfg);
         self.prompt_id = Some(answer.id());
         if !self.records.is_empty() {

@@ -1,4 +1,4 @@
-//! The Extensions sheet: three tabs, a search field, and the open tab's list.
+//! The Marketplace sheet: three tabs, a search field, and the open tab's list.
 
 use super::{
     App, Buffer, Rect, centered, failed, frame_box, keys_foot, put, put_text, row, rput, s, tabs, theme, u, w, window,
@@ -11,7 +11,7 @@ use crate::tui::view::field_line;
 pub fn draw(buf: &mut Buffer, area: Rect, app: &App, m: &Market) {
     let t = theme();
     let r = centered(area, 96, 30);
-    let title = format!("{} · {}", tr("Extensions"), app.host);
+    let title = format!("{} · {}", tr("Marketplace"), app.host);
     let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
     let labels = TABS.map(|(tab, label)| {
         (format!(" {} ", tr(label)), if tab == m.tab { t.btn_primary } else { t.secondary.patch(t.btn) })

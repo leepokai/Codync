@@ -23,6 +23,10 @@ On Linux, quitting the app leaves the independently installed host running. If y
 
 To keep it from starting at login, run `uninstall` instead of `stop`. Your bots, chats and pairings stay. On macOS and Windows, opening the app sets up the bundled service again. On Linux, run `codync-host install` to restore it. To stop one bot's routine instead, pause it in that bot's settings ([Routines](/docs/routines#test-pause-delete)).
 
+## My Mac asks to open Electron after sign-in
+
+If the browser names Electron or a different app, choose **Cancel**. Wait for any running work to finish, then [quit Codync](#quitting-codync-stops-it) with ⌘Q. Open the copy you meant to use, **Codync** or **Codync Dev**, from Applications. It registers its sign-in links when it starts. Start a fresh sign-in from that app.
+
 ## The phone can't reach the computer
 
 The computer's status shows next to its name above its bots, and at the top of its bots' chats.
@@ -48,7 +52,7 @@ When one side is too old for the other, the chat shows **Update this app** or **
 
 ## The bot's agent won't start
 
-- **"… isn't set up on this computer"** (a thread's agent: **"… isn't installed on this computer"**): install the agent from **Extensions → Agents**, or on the computer yourself. See [Agents](/docs/agents#extensions-install-and-set-up-agents).
+- **"… isn't set up on this computer"** (a thread's agent: **"… isn't installed on this computer"**): install the agent from **Marketplace → Agents**, or on the computer yourself. See [Agents](/docs/agents#marketplace-install-and-set-up-agents).
 - **The agent is installed but Codync doesn't find it**: the host looks on your login shell's `PATH`. On Linux the service keeps the `PATH` it had when you ran `codync-host install`, so run it again after installing an agent. See [How Codync finds installed agents](/docs/agents#how-codync-finds-installed-agents).
 - **A card asks you to sign in**: choose **Sign in** and follow the steps. See [Signing in](/docs/agents#signing-in).
 - **"Couldn't start the agent: …"** or **"the agent didn't answer the ACP handshake within …"**: the agent failed or hung while starting. The rest of the message is the agent's own error. Try the agent in a terminal on the computer to see the full error.

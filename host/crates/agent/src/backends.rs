@@ -135,9 +135,9 @@ pub struct LaunchTrail {
 }
 
 impl LaunchTrail {
-    /// Antigravity reports every launch, another harness only one that skipped an archived CLI.
+    /// Antigravity reports every launch, another harness only one that passes over its CLI (an archived or outdated one).
     pub fn new(id: &str, cli_skipped: Option<antigravity::Fallback>) -> Self {
-        let reports = id == "antigravity" || cli_skipped == Some(antigravity::Fallback::Archived);
+        let reports = id == "antigravity" || cli_skipped.is_some();
         Self { reports, fallback: cli_skipped }
     }
 
@@ -249,7 +249,7 @@ pub fn cli_path(id: &str) -> Option<std::path::PathBuf> {
 /// Node.js (`node`, missing here), or has no build the registry names yet.
 fn cant_run(name: &str, node: Option<node::State>) -> String {
     if node == Some(node::State::Missing) {
-        format!("{name} is installed, but it needs Node.js to run in Codync. Add Node.js from {name} in Extensions.")
+        format!("{name} is installed, but it needs Node.js to run in Codync. Add Node.js from {name} in Marketplace.")
     } else {
         format!(
             "{name} is installed, but Codync can't run it yet. Update {name} and check this computer's internet connection."

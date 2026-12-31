@@ -13,7 +13,7 @@ import { AgentTile } from './AgentSheet'
 /**
  * Above the agents: an install that ended or asks something while its sheet was closed, until the user opens it or
  * puts it away. Failing and asking bring the user back; a finished one just says so. A failed one carries the coral
- * notification dot (and so does the Extensions rail entry while it is up).
+ * notification dot (and so does the Marketplace rail entry while it is up).
  */
 export function SetupNotices({ agents, onOpen }: { agents: Backend[]; onOpen: (backend: Backend | null) => void }) {
   const store = useStore()

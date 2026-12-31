@@ -25,7 +25,7 @@ data class GroupDraft(
         return buildJsonObject {
             id?.let { put("id", it) }
             put("kind", "group")
-            put("name", name.trim().ifEmpty { (picked.map { it.name } + elsewhere.map { it.name }).joinToString(", ") })
+            put("name", OneLine.text(name.trim().ifEmpty { (picked.map { it.name } + elsewhere.map { it.name }).joinToString(", ") }))
             put("description", description.trim())
             put("members", JsonArray(picked.map { JsonPrimitive(it.id) }))
             remote?.let { all -> put("remoteMembers", JsonArray(all.map { buildJsonObject { put("id", it.id) } })) }
@@ -37,7 +37,7 @@ data class GroupDraft(
     companion object {
         fun from(bot: Bot): GroupDraft {
             require(bot.kind == "group")
-            return GroupDraft(bot.id, bot.name, bot.description, bot.members, bot.remoteMembers.ifEmpty { null }, bot.pinned, bot.limits)
+            return GroupDraft(bot.id, OneLine.text(bot.name), bot.description, bot.members, bot.remoteMembers.ifEmpty { null }, bot.pinned, bot.limits)
         }
     }
 }

@@ -47,7 +47,7 @@ jobs:
       # The same targets and profile as tools/native-host.mjs builds for the release.
       - run: cargo build --release --target aarch64-apple-darwin --target x86_64-apple-darwin
 
-  # The same build steps as host.yml's `test` job, without running anything.
+  # What host.yml's jobs build of the host, clippy and the tests, without running anything: they read this cache.
   host-test:
     strategy:
       # One OS failing still saves the others.

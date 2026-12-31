@@ -99,10 +99,15 @@ fn replay_child(hub: &Hub, run_id: &str) -> Result<ReplayBody> {
         return Ok(ReplayBody::Idle);
     }
     let history = script_journal::history(&hub.store, run_id)?;
-    let script = rewrite(&row.script)?;
+    let children = super::worker::children(&hub.store, run_id)?;
+    let script = if children.is_empty() {
+        rewrite(&row.script)?
+    } else {
+        super::composition::wrap(super::script::format::parts(&row.script)?.1, &children)?
+    };
     let interpreted = script_live::advance(hub, run_id, script, row.payload, history).and_then(|host| {
         if host.fresh.iter().any(|f| f.kind == "agent") {
-            let declared = super::script::requests(&row.script)?;
+            let declared = super::composition::requests(&row.script, &children)?;
             if host.fresh.iter().any(|f| f.kind == "agent" && !super::worker::declared(&declared, f)) {
                 bail!("Choose a bot for this step");
             }
@@ -358,9 +363,16 @@ fn one_off(options: Option<&JsValue>, context: &mut Context) -> JsResult<super::
             );
         }
         let mut field = |key| Some(object_string(options, key, context)).filter(|s| !s.is_empty());
+        request.agent_type = field("agentType");
         request.isolation = field("isolation");
         request.model = field("model");
         request.effort = field("effort");
+        let denied = object.get(js_string!("disallowedTools"), context)?;
+        if !denied.is_undefined() {
+            request.disallowed_tools = bounded_json(&denied, context)
+                .and_then(|v| serde_json::from_value(v).ok())
+                .ok_or_else(|| JsError::from_opaque(js_string!("invalid workflow tool restrictions").into()))?;
+        }
     }
     Ok(request)
 }

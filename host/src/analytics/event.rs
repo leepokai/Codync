@@ -62,6 +62,7 @@ pub enum Event {
     ComputerAccessResumed,
     SignInStarted,
     SignInFailed,
+    DesktopAuthIssue,
     SignedIn,
     SignedOut,
     /// The desktop app couldn't keep a secret at rest sealed (`reported::Reported`), so it signs in again after a restart.
@@ -78,7 +79,7 @@ pub enum Event {
     RemoteScreenPaused,
     ImagePreviewOpened,
     ImagePreviewAction,
-    /// A connector's detail sheet opened (from Extensions or a chat's connection request); nothing connects yet.
+    /// A connector's detail sheet opened (from Marketplace or a chat's connection request); nothing connects yet.
     ConnectorDetailOpened,
     /// Connect tapped on a connector's detail sheet.
     ConnectorConnectTapped,
@@ -391,6 +392,8 @@ pub enum Event {
     WorkflowLimitChanged,
     /// Local model name changes and workflow preflight outcomes.
     WorkflowModelsChecked,
+    /// Static preview requested on workflow detail (shown, partial or invalid).
+    WorkflowScriptPreview,
     /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
     /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
     WorkflowScriptSaveFailed,
@@ -398,6 +401,9 @@ pub enum Event {
     /// Creation of a workflow file (outcome only).
     WorkflowFileCreated,
     WorkflowFileMoved,
+    WorkflowProjectReviewed,
+    WorkflowComposition,
+    NativeWorkflowSeen,
     /// A script step's reply didn't match its schema (`asked`: `once`, so its bot is asked again, or `again`, so the
     /// step failed).
     WorkflowStepMismatched,
@@ -995,6 +1001,7 @@ impl Event {
             Self::ComputerAccessResumed => "computer_access_resumed",
             Self::SignInStarted => "sign_in_started",
             Self::SignInFailed => "sign_in_failed",
+            Self::DesktopAuthIssue => "desktop_auth_issue",
             Self::SignedIn => "signed_in",
             Self::SignedOut => "signed_out",
             Self::SecretNotKept => "secret_not_kept",
@@ -1165,9 +1172,13 @@ impl Event {
             Self::WorkflowModelsChecked => "workflow_models_checked",
             Self::WorkflowLimitChanged => "workflow_limit_changed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
+            Self::NativeWorkflowSeen => "native_workflow_seen",
+            Self::WorkflowComposition => "workflow_composition",
+            Self::WorkflowProjectReviewed => "workflow_project_reviewed",
             Self::WorkflowFileMoved => "workflow_file_moved",
             Self::WorkflowFileCreated => "workflow_file_created",
             Self::WorkflowScriptSubmitted => "workflow_script_submitted",
+            Self::WorkflowScriptPreview => "workflow_script_preview",
             Self::WorkflowScriptSaveFailed => "workflow_script_save_failed",
             Self::WorkflowStepMismatched => "workflow_step_mismatched",
             Self::WorkflowRunEmpty => "workflow_run_empty",

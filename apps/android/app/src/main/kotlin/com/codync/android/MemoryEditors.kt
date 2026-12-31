@@ -89,7 +89,10 @@ internal sealed interface MemoryEdit {
             conflict?.let { now -> ChangedMeanwhile(now, { scope.launch { read() } }) { save(now.hash) } }
             if (existing == null) {
                 CardSection {
-                    row { PlainTextField(name, { name = it.lowercase(); failure = null }, Modifier.fillMaxWidth(), "topic/name.md", singleLine = true) }
+                    row {
+                        PlainTextField(name, { name = it.lowercase(); failure = null }, Modifier.fillMaxWidth(), "topic/name.md", singleLine = true,
+                            keyboard = plainKeyboard())
+                    }
                 }
                 CardSection {
                     row { PlainTextField(description, { description = it; failure = null }, Modifier.fillMaxWidth(), "Description", maxLines = 3) }

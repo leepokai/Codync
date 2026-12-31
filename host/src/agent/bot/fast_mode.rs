@@ -28,8 +28,14 @@ impl Actor {
             }
             return;
         }
+        // Sent while the session opened, before the answer that put it on the bot's model: it may still name the one it
+        // opened on.
+        let opened_on = listing == Listing::Update
+            && self.session_fresh
+            && self.cfg.model.is_some()
+            && self.turn_session.as_deref() == Some(sid);
         let Some(conn) = self.conn.as_mut() else { return };
-        if let Some(model) = codync_agent::acp::models::current(options) {
+        if let Some(model) = codync_agent::acp::models::current(options).filter(|_| !opened_on) {
             conn.current_model.insert(sid.to_owned(), model);
         }
         let option = fast_mode_config(options).cloned();

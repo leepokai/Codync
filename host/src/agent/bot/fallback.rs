@@ -934,20 +934,19 @@ impl Actor {
         }
     }
 
-    /// The agent answered a turn: whatever rest it had is over.
+    /// The agent answered a turn: whatever rest it had is over, its model's too.
     pub(super) fn agent_answered(&mut self) {
-        fallback::end_rest(&self.hub, &fallback::login::of(&self.cfg));
+        fallback::end_rest(&self.hub, &self.cfg);
     }
 
     /// `switchBack`: the bot's own agent again, now when idle, or for its next turn.
     pub(super) async fn switch_back(&mut self) {
-        let own = fallback::login(&self.base, 0);
-        fallback::end_rest(&self.hub, &own);
-        // Its own model's limit too: the user asked for it.
-        self.clear_own_model();
+        // The user asked for it.
+        fallback::end_rest(&self.hub, &self.base);
         if self.turn.is_some() {
             return;
         }
+        let own = fallback::login(&self.base, 0);
         let was = self.step();
         if fallback::login::of(&self.cfg) != own {
             let from = self.cfg.clone();

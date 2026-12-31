@@ -7,6 +7,7 @@ description: Read to find the page of a feature, for what it does now and where 
 
 - [Chat messages](chat-messages.md), [file attachments](file-attachments.md), [rewind](rewind.md)
 - [Group chats and replies](groups-and-replies.md)
+- [Groups across computers](groups-across-computers.md): bots of several of your computers in one group; [their files](group-files.md)
 - [Conversations](conversations.md): every exchange between two sessions; [bot-to-bot collaboration](bot-collaboration.md)
 - [Lead bot](lead-bot.md): every computer's own bot
 - [Context and memory](context-and-memory.md)
@@ -31,7 +32,7 @@ description: Read to find the page of a feature, for what it does now and where 
 - [Usage limits](usage-limits.md): how each agent's are read, and every brake
 - [Folder trust](folder-trust.md): an agent that refuses an untrusted folder
 - [Codync sandbox](codync-sandbox.md): the OS sandbox around an agent (not the worktree dev sandbox)
-- [Extensions and agent setup](marketplace.md), [connector credentials](connector-credentials.md)
+- [Marketplace and agent setup](marketplace.md), [connector credentials](connector-credentials.md)
 
 ## Computers and outside apps
 

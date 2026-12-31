@@ -145,8 +145,8 @@ Both servers (`codync-host mcp network` and `mcp.codync.dev`) speak the MCP Task
 (stdio), `cloud/src/routes/assistant-tasks.ts` (cloud).
 
 - **Only on a request that declares it** (`_meta["io.modelcontextprotocol/clientCapabilities"].extensions`). Such a
-  `thread_launch`, `routine_run`, `workflow_run`, or a `send_message` that was queued (to a bot, or to a thread, whose task ends
-  with it when the caller started it and with the reply when not), answers a `CreateTaskResult` (`resultType: "task"`). Every other call, and every call from a client
+  `thread_launch`, `thread_update` (its task ends with the thread), `routine_run`, `workflow_run`, or a `send_message` that
+  was queued (to a bot or a thread: its task ends with the reply), answers a `CreateTaskResult` (`resultType: "task"`). Every other call, and every call from a client
   that doesn't declare it, answers exactly as before (`thread_wait` and `check_inbox` stay the way to follow work). The
   task methods and a listen without the declaration get `-32021`.
 - **The task is the Codync thread, run or request.** Its record (`mcp.task.<id>` in kv: what it follows, the caller,

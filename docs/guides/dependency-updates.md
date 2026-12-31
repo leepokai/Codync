@@ -90,10 +90,13 @@ only, and for a security update of a folder with a `target-branch` the folder's 
 
 ## Security
 
-- **No secrets for Dependabot.** GitHub runs a Dependabot pull request's `pull_request` workflows with a read-only
-  token and no Actions secrets, as for a fork. Nothing is added to the repository's Dependabot secrets, and no
-  workflow is given extra permissions for it. Steps that need a secret skip themselves (the account e2e specs,
-  [test stack](test-stack.md)); the Claude review skips bot pull requests, so the local reviewer reads them instead.
+- **No secrets for Dependabot.** GitHub runs a Dependabot pull request's `pull_request` workflows with no Actions
+  secrets, as for a fork. Its token may do what a job's `permissions:` say, as on ours, so its slow jobs
+  [wait for the final run](pr-loops.md#which-jobs-run-when) too
+  ([a run it started](https://github.com/leepokai/Codync/actions/runs/52262653540)). Nothing is added to the
+  repository's Dependabot secrets, and no workflow is given extra permissions for it. Steps that need a secret
+  skip themselves (the account e2e specs, [test stack](test-stack.md)); the Claude review skips bot pull requests,
+  so the local reviewer reads them instead.
 - **Nothing is approved or merged by itself.** No auto-approve of workflow runs, no GitHub auto-merge: every merge
   goes through the gate below.
 - **The outside-files check** (`tools/pr-outside-files.py`) checks a Dependabot pull request only for files that

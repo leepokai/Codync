@@ -174,7 +174,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // Thread settings have their own (`threadMode`, `threadFastMode`, `threadCompaction`).
             hello["threadOptions"] = true.into();
             // A group here takes bots of the user's other computers (`groupBots`, a bot's `remoteMembers`).
-            hello["groupsAcross"] = crate::chat::group::across::offered().into();
+            hello["groupsAcross"] = true.into();
             hello
         }
         "refreshBackends" => {
@@ -322,7 +322,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 "agentAuthenticate" => crate::agent::auth::authenticate(hub, backend, str_arg(&b, "method")?).await?,
                 _ => {
                     let vars = b["vars"].as_object().ok_or_else(|| anyhow!("`vars` is required"))?;
-                    crate::agent::auth::set_env(&hub.store, backend, vars).await?
+                    crate::agent::auth::set_env(hub, backend, vars).await?
                 }
             };
             if method != "agentAuth" {

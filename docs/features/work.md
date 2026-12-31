@@ -354,7 +354,7 @@ its bot's threads' (`work::follow`) or, with `own`, settings of its own (`tasks:
 it that agent's stand-in by its last read model list (`codync_agent::modes::in_effect`); `null` is the agent's
 default. `fastMode` and `compaction` on the row are the rest of its panel's footer as it works now. The footer changes
 them ([a thread's permissions](#a-threads-permissions-fast-mode-and-compaction)). A pick there heads its chain
-like any other (a model alone is a pick of the login it runs on), and a picked login that rests stops resting, as
+like any other (a model alone is a pick of the login it runs on), and a picked login or model stops resting, as
 **Switch back** ends it: a running actor gets `Cmd::SwitchBack` and moves now when idle, else after the turn that runs;
 with none, it starts there next, told what the fallback did. **Switch back** itself (`switchBack {botId, taskId}`)
 moves it back to its head. The switch is saved under the box's lock, and a new thread

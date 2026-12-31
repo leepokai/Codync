@@ -62,3 +62,6 @@ export const workflowProjects = (client: HostClient) => client.call<{ projects: 
 
 export const moveWorkflowFile = (client: HostClient, id: string, baseRevision: number, project: string | null) =>
   client.call('moveWorkflowFile', { id, baseRevision, project })
+
+export const workflowActivity = (client: HostClient, stepId: string, before?: number) =>
+  client.call<{ text: string; before: number | null }>('workflowStepEntries', { stepId, before })

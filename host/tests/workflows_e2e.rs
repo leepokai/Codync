@@ -927,11 +927,14 @@ return await agent("Check the file", {bot:"BOT",required:true});"#
     let started = host.call("startWorkflowRun", json!({"id":id,"requestId":"private"})).await;
     let done = wait_done(&host, started["run"]["id"].as_str().unwrap()).await;
     let agent = done["run"]["steps"].as_array().unwrap().iter().find(|s| s["kind"] == "agent").unwrap();
+    assert_eq!(agent["supportsActivity"], true);
     assert_eq!(agent["output"], "separate answered", "{done}");
     let step = &agent["id"];
     host.restart(|_| {}).await;
     let history = host.call("workflowStepEntries", json!({"stepId":step})).await;
     assert!(history["entries"].to_string().contains("separate answered"), "{history}");
+    assert!(history["text"].as_str().unwrap().contains("separate answered"));
+    assert_eq!(history["before"], Value::Null);
     let seq = history["entries"][0]["seq"].as_i64().unwrap();
     let older = host.call("workflowStepEntries", json!({"stepId":step,"before":seq})).await;
     assert_eq!(older["entries"], json!([]));
@@ -941,7 +944,7 @@ return await agent("Check the file", {bot:"BOT",required:true});"#
     let leaked:i64=db.query_row("SELECT count(*) FROM entries WHERE bot_id=?1 AND (data LIKE '%separate answered%' OR data LIKE '%Check the file%')",[owner],|r|r.get(0)).unwrap();
     assert_eq!(leaked, 0);
     assert!(
-        common::steer::entries(&host, owner)
+        !common::steer::entries(&host, owner)
             .await
             .iter()
             .any(|e| e["data"]["stepId"] == *step && e["data"]["notice"] == "workflow")

@@ -93,8 +93,8 @@ mod tests {
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
         let hub = Hub::new(store, "groups-test".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
         for v in [
-            json!({"id": "a", "name": "a", "backend": "claude", "cwd": "/tmp"}),
-            json!({"id": "b", "name": "b", "backend": "claude", "cwd": "/tmp"}),
+            json!({"id": "a", "name": "a", "backend": "claude", "cwd": "/nowhere"}),
+            json!({"id": "b", "name": "b", "backend": "claude", "cwd": "/nowhere"}),
             json!({"id": "g", "name": "g", "kind": "group", "members": ["a", "b"], "section": "Work"}),
         ] {
             hub.store.save_bot(&serde_json::from_value::<BotConfig>(v).unwrap()).unwrap();

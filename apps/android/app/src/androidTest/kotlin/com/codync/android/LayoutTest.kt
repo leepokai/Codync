@@ -70,8 +70,8 @@ class LayoutTest {
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithText("Choose your widget").assertIsDisplayed()
         snapshot("widget-gallery")
-        compose.onNodeWithContentDescription("Back").performClick()
-        // The page slides away on a spring, its previews with it.
+        compose.onNodeWithContentDescription("Close").performClick()
+        // The sheet slides away on a spring; until it's gone, its dim takes the next tap.
         repeat(50) { if (compose.onAllNodesWithText("Choose your widget").fetchSemanticsNodes().isNotEmpty()) compose.mainClock.advanceTimeBy(100) }
         compose.onNodeWithText("Choose your widget").assertDoesNotExist()
         compose.mainClock.autoAdvance = true

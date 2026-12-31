@@ -23,7 +23,7 @@ public extension View {
                 Color.clear.frame(height: room)
             }
             .frame(maxWidth: .infinity)
-            .background(alignment: .bottom) { TabGround(room: room) }
+            .background(alignment: .bottom) { if room > 0 { TabGround(room: room) } }
         } else {
             self
         }

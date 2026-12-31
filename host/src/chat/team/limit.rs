@@ -160,8 +160,8 @@ mod tests {
                 pause_near_limit_percent: percent.unwrap_or(90),
                 ..cfg
             };
-            hub.store.save_bot(&paused_at(bot("b1", "Mika", "/tmp"), now)).expect("saved");
-            let thread = BotConfig { thread_of: Some("b1".into()), ..bot("t1", "Mika", "/tmp") };
+            hub.store.save_bot(&paused_at(bot("b1", "Mika", "/nowhere"), now)).expect("saved");
+            let thread = BotConfig { thread_of: Some("b1".into()), ..bot("t1", "Mika", "/nowhere") };
             let thread = paused_at(thread, made_with);
             let brake = brake(&hub, "b1", "b1", Via::Message, [&thread]);
             assert_eq!(brake.is_ok(), goes_on, "made with {made_with:?}, now {now:?}");

@@ -1,5 +1,5 @@
 ---
-description: Read when changing the phones' row of tabs, the drawer with the bot list (its swipe, its bar, what a row says, why rows keep their places), what the Bots tab opens on, what stands at the top of a thread and over its message box, what the Account sheet holds (Settings, Computers), or the More tab (its cards, how those pick their computer).
+description: Read when changing the phones' row of tabs, the drawer with the bot list (its swipe, its bar, what a row says, why rows keep their places), what the Bots tab opens on, what stands at the top right of a thread, what the Account sheet holds (Settings, Computers), or the More tab (its cards, how those pick their computer).
 ---
 
 # Phone navigation
@@ -16,11 +16,8 @@ How the iPhone and Android apps are moved around in, one section for each part a
 - **Room.** A page scrolls clear of the row (`overTabRow` on iPhone, put on every page of a stack, also on one another page pushes: on the stack itself it gives its pages no room; `barSpace` on Android). The page's own color stands behind the row and the 32 above it fade into that, so nothing runs under an icon: a wash and no blur, since it is drawn with every step of a scroll. A request for access that still waits stands right over the row, on Bots over the message box, and in the open drawer under its list.
 - **It gives way**, sliding down and fading (only fading with less motion), under a page opened from the chat and under a thread, which have their own way back at the top, and while a keyboard is up. The pages behind the four cards keep it.
 - **A tap on the tab in front** goes back to its first page; there already, to the start of its list, or to the chat's newest message.
+- **On an iPad** the system's bar of tabs stays where it is, along the top with the tabs' names and dots, and there is no row at the bottom (`horizontalSizeClass` is `regular`; a narrow window beside another app has the row, as a phone). It gives way as the row does, but not to a keyboard.
 - VoiceOver and TalkBack read a tab bar: each tab's name, whether it is chosen, and what its dot means.
-
-## A thread's page
-
-Its bar has one button at the top right, **⋯**. What the thread has open (its bot's browser, its pull request, its plan) stands over its message box in glass pills (`BoxPill`), and how much of its plan its account has used is a row of ⋯. What each says, and all of ⋯: [a thread's header](../../features/work.md#a-threads-header); which pills come first and what ⋯ leaves out: [a thread's page](../../features/work/in-the-apps.md#a-threads-page).
 
 ## The drawer
 
@@ -60,9 +57,13 @@ The tab shows a chat, not a list: the bot's used last (`lastBot`, kept for each 
 
 **What was asked for once** ends with the chat it was asked in: a call from a shortcut that still waits for its computer is dropped once another chat or tab is in front. Android hands the app its first link again long after, on the way back from Recents; a bot's chat isn't opened by it a second time (`happenedOnce`), a workflow or a thread is.
 
+## A thread's page
+
+What can be seen of a thread stays in sight at its top right, on every phone and wherever the page was opened: its pull request's state on a glass button of its own, then one capsule with its plan, **Try again**, its account's usage as a ring, and **⋯**, each only where the thread has it. None of them moves into ⋯ or over the message box, where only its bot's browser stands. There is no ＋ among them: a new thread starts from the list. What each says, and all of ⋯: [a thread's header](../../features/work.md#a-threads-header); which of its rows a place leaves out: [a thread's page](../../features/work/in-the-apps.md#a-threads-page).
+
 ## The Account sheet
 
-The avatar in the drawer's bar, and on Threads at the top left, opens it: **Settings**, **Computers** and **Scan a computer's code** in one group, then who is signed in, the other accounts, and **Sign out** and **Delete account**. Settings (this phone's own) and Computer management (each computer's, behind **Computers**) are pages pushed in the sheet, and so are **State** and **Usage** over Settings, each with the system's Back.
+The avatar in the drawer's bar, and on Threads at the top left, opens it: **Settings**, **Computers** and **Scan a computer's code** in one group, then who is signed in, the other accounts, and **Sign out** and **Delete account**. Settings (this phone's own) and Computer management (each computer's, behind **Computers**) are pages pushed in the sheet, each with the system's Back. **State** (behind **Show status**) and **Usage** (behind **Usage limits**) stay sheets of their own over Settings, each with its Close.
 
 A list's filter menu (**Manage computers**), `codync://computers` and `codync://usage` open Computer management and Usage as sheets of their own, over the tab in front, which stays as it was. What a link, an alert, a widget or a shortcut opens on a tab closes these sheets first (`AppStore.show`, `showExtensions`): it would open under them.
 

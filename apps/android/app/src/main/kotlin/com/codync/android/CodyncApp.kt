@@ -58,6 +58,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
     var showComputers by rememberSaveable { mutableStateOf(false) }
     var showPairing by rememberSaveable { mutableStateOf(false) }
     var showUsage by rememberSaveable { mutableStateOf(false) }
+    var showStatus by rememberSaveable { mutableStateOf(false) }
     // New cloud computer, opened from the first-run pages, and a provider's key sheet over it.
     var startsCloud by rememberSaveable { mutableStateOf(false) }
     var cloudKeyFor by rememberSaveable { mutableStateOf<String?>(null) }
@@ -72,7 +73,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
     var handledNavigation by rememberSaveable { mutableStateOf(accounts.activityOwnerId to 0) }
     var handledGeneration by rememberSaveable { mutableIntStateOf(app.generation) }
     fun closeAll() {
-        accountPages = emptyList(); showComputers = false; showUsage = false; showPairing = false; startsCloud = false; cloudKeyFor = null
+        accountPages = emptyList(); showComputers = false; showUsage = false; showStatus = false; showPairing = false; startsCloud = false; cloudKeyFor = null
         creating = null; access = null; editor = null; groupEditor = null
     }
     // A new account or a fresh start drops whatever was open for the old one.
@@ -183,7 +184,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
             }
         }
         CodyncSheet(accountPages.takeIf { it.isNotEmpty() && (signedIn || (!required && app.setupComplete)) && !app.loading }, { accountPages = emptyList() }) { pages ->
-            AccountSheet(app, states, accounts, pages, { accountPages = it }, { showPairing = true }, { access = it })
+            AccountSheet(app, states, accounts, pages, { accountPages = it }, { showStatus = true }, { showUsage = true }, { showPairing = true }, { access = it })
         }
         CodyncSheet(showComputers && !app.loading, { showComputers = false }) {
             AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Computers))
@@ -201,9 +202,14 @@ private data class Editing<T>(val computerId: String, val draft: T)
         CodyncSheet(cloudKeyFor, { cloudKeyFor = null }) { provider -> app.cloudOffer?.let { CloudKeySheet(provider, it, app, accounts) } }
         // What another app shared: which bot it goes to.
         CodyncSheet(app.sharing?.takeIf { root == Root.Tabs }, accounts::finishSharing) { shared -> ShareToBot(shared, app, states, accounts) }
+        CodyncSheet(showStatus && !app.loading, { showStatus = false }) {
+            AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.State))
+            val current = states.firstOrNull { it.computer.id == app.currentComputerId }
+            StateScreen(app, current?.usage, accounts, 24.dp, close = { showStatus = false })
+        }
         CodyncSheet(showUsage && !app.loading, { showUsage = false }) {
             AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Usage))
-            UsagePage(app, states, accounts)
+            UsageSheet(app, states, accounts)
         }
         CodyncSheet(creating?.takeIf { !app.loading }, { creating = null }) { target ->
             OnComputer(target.computerId, computers, accounts) { state, store ->
@@ -275,16 +281,15 @@ internal fun availableComputers(app: AccountContext, states: List<AppState>): Li
 private fun computerChoice(state: AppState): String =
     if (state.actualConnection is LinkState.Ready) state.hostName else "${state.hostName} (offline)"
 
-/** Usage for one computer at a time: the last active one, which the Usage widget shows too (iOS `UsagePage`). A page of Settings
- *  ([back] returns to it), or a sheet of its own where a link or the widget opens it. */
-@Composable internal fun UsagePage(app: AccountContext, states: List<AppState>, accounts: AccountStore, back: (() -> Unit)? = null) {
+/** Usage for one computer at a time: the last active one, which the Usage widget shows too (iOS `UsageSheet`). */
+@Composable private fun UsageSheet(app: AccountContext, states: List<AppState>, accounts: AccountStore) {
     val state = states.firstOrNull { it.computer.id == app.currentComputerId }
     val store = accounts.store(state?.computer?.id)
     val picker: @Composable () -> Unit = {
         if (state != null && states.size > 1) ComputerPicker(states, state) { accounts.noteActive(it) }
     }
-    if (state == null || store == null) UsageScreen(null, {}, {}, { _, _ -> }, {}, back, picker)
-    else key(state.computer.id) { UsageScreen(state, store::refreshUsage, store::reloadUsage, { id, shown -> store.setUsageShown(id, shown) }, store::setUsageOrder, back, picker) }
+    if (state == null || store == null) UsageScreen(null, {}, {}, { _, _ -> }, {}, picker)
+    else key(state.computer.id) { UsageScreen(state, store::refreshUsage, store::reloadUsage, { id, shown -> store.setUsageShown(id, shown) }, store::setUsageOrder, picker) }
 }
 
 /** The remote screen as a full-window layer that fades in and out (iOS `.codyncOverlay`); it keeps its computer while fading. */

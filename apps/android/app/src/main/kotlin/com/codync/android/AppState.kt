@@ -85,7 +85,7 @@ data class AccountContext(
     /** The [AccountStore.action] key [error] came from, when it came from one. */
     val failedAction: String? = null,
 ) {
-    /** The computer Usage acts on, and the Extensions pages while none is picked: the last active one, else the first. */
+    /** The computer Usage acts on, and the More tab's pages while none is picked: the last active one, else the first. */
     val currentComputerId: String? get() = computers.currentId(lastComputerId)
 
     /** Codync Cloud runs this account computer: its provider, region and whether it's asleep. */

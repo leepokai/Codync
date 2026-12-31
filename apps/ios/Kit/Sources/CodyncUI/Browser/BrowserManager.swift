@@ -28,7 +28,7 @@ extension BotStore {
     }
 }
 
-/// Every computer's open browsers, a card for each computer, on a page of the Extensions tab; `open` pushes one's own page
+/// Every computer's open browsers, a card for each computer, on a page of the More tab; `open` pushes one's own page
 /// (`BrowserSessionView`).
 public struct BrowserManager: View {
     @Environment(AccountStore.self) private var accounts

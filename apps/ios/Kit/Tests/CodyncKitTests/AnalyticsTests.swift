@@ -126,8 +126,8 @@ import Testing
     #expect(AnalyticsEvent.threadGone(.notification).name == "thread_gone")
     #expect(try json(.threadGone(.notification)) == #"{"from":"notification"}"#)
     // Only what kind of thing the search led to, never the words.
-    #expect(AnalyticsEvent.extensionsSearched(.skill).name == "extensions_searched")
-    #expect(try json(.extensionsSearched(.skill)) == #"{"outcome":"skill"}"#)
+    #expect(AnalyticsEvent.moreSearched(.skill).name == "more_searched")
+    #expect(try json(.moreSearched(.skill)) == #"{"outcome":"skill"}"#)
     #expect(try json(.connectorDetailOpened(.search, state: .notConnected)) == #"{"from":"search","state":"not_connected"}"#)
     #expect(AnalyticsEvent.imagePreviewAction(.zoom, from: .viewer).name == "image_preview_action")
     #expect(try json(.connectorDetailOpened(.chat, state: .needsRuntime)) == #"{"from":"chat","state":"needs_runtime"}"#)

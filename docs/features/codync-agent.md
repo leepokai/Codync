@@ -256,8 +256,9 @@ a channel of `Incoming`:
 
 - **Requests to the agent**: `request` (write and wait), `send` (write and get the pending `Answer`, so what is
   written next, a `session/cancel`, reaches the agent after it) and `notify`. `Acp::session(id)` gives a session's
-  controls: `prompt`, `cancel` and `steer` (`_session/steering`: a message joins the running turn; `Steered` says
-  whether it did). `StopReason::of` reads why a turn ended; a reason the crate doesn't know is kept as sent.
+  controls: `prompt`, `cancel` (`cancel_own` for one turn the agent began by itself) and `steer` (`_session/steering`: a
+  message joins the running turn; `Steered` says whether it did). `StopReason::of` reads why a turn ended; a reason the
+  crate doesn't know is kept as sent.
 - **Requests from the agent** (`acp/request.rs`): a `Request` is answered once (`respond`, `refuse`, `choose` for a
   permission). **Dropped unanswered, it answers by itself**: a permission as `cancelled`, a question
   (`elicitation/create`) as `cancel`, anything else as not supported, so an agent never waits on a request no one

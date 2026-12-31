@@ -1,5 +1,5 @@
 ---
-description: Read when changing the phones' row of tabs, the drawer with the bot list or the thread list (its swipe, bar and rows), the list beside the page on an iPad or a tablet, what Bots or Threads opens on, when a list may move, where a call's bar stands, or what the Account sheet holds. The Extensions tab's cards have a page of their own.
+description: Read when changing the phones' row of tabs, the drawer with the bot list or the thread list (its swipe, bar and rows), the list beside the page on an iPad or a tablet, what Bots or Threads opens on, what stands at the top of a thread and over its message box, when a list may move, where a call's bar stands, or what the Account sheet holds. The More tab's cards have a page of their own.
 ---
 
 # Phone navigation
@@ -14,17 +14,18 @@ How the iPhone and Android apps are moved around in, one section for each part a
 - [A wide window](#a-wide-window)
 - [Bots](#bots)
 - [Threads](#threads)
+- [A thread's page](#a-threads-page)
 - [A call](#a-call)
 - [The Account sheet](#the-account-sheet)
-- [Extensions](#extensions)
+- [More](#more)
 
 ## The row of tabs
 
-**Bots**, **Threads** and **Extensions** are three icons in a row of the app's own at the bottom, with no names and no bar behind them, so it can stand low under the thumb. Code: `TabRow.swift` on iPhone, over the system's `TabView`, whose bar stays hidden: `TabView` still keeps each tab's place. On Android `TabRow` in the `design` module.
+**Bots**, **Threads** and **More** are three icons in a row of the app's own at the bottom, with no names and no bar behind them, so it can stand low under the thumb. Code: `TabRow.swift` on iPhone, over the system's `TabView`, whose bar stays hidden: `TabView` still keeps each tab's place. On Android `TabRow` in the `design` module.
 
 - **Size.** Three places of 86 by 52, wider and higher than what is drawn so a thumb finds them. Each has a ground of 64 by 40, a capsule in `fieldStrong` that slides to the chosen tab. The ground ends 26 from the bottom of an iPhone's screen, 14 where the phone keeps nothing free there; on Android 6 above the gesture handle or the three buttons.
-- **Symbols.** `bot` at 26, `checklist` at 20, `square.grid.2x2` at 21 on iPhone, in boxes of 26, 26 and 25 on Android: drawn as large, since Material keeps more room around its own. Secondary ink; the chosen one in the text's ink, bolder or filled. They keep their size at large text sizes, as a system bar's do: on iPhone touch and hold shows the tab large with its name.
-- **Its [dot](../notification-dots.md)** is 9 across in a ring of the page's color. The tab in front has none: its page shows what it would say. On Extensions the Bots tab speaks only for the bot it shows, since the drawer's button there speaks for the others.
+- **Symbols.** `bot` at 26, `checklist` at 20, `circle.grid.2x2` at 21 on iPhone; on Android each in a box of 26, which draws them as large. Material has no four circles: Android's are our own drawables, in the lines of the bot mark. Secondary ink; the chosen one in the text's ink, bolder or filled. They keep their size at large text sizes, as a system bar's do: on iPhone touch and hold shows the tab large with its name.
+- **Its [dot](../notification-dots.md)** is 9 across in a ring of the page's color. The tab in front has none: its page shows what it would say. On More the Bots tab speaks only for the bot it shows, since the drawer's button there speaks for the others.
 - **Room.** A page scrolls clear of the row (`overTabRow` on iPhone, put on every page of a stack, also on one another page pushes: on the stack itself it gives its pages no room; `barSpace` on Android). The page's own color stands behind the row and the 32 above it fade into that, so nothing runs under an icon: a wash and no blur, since it is drawn with every step of a scroll. A request for access that still waits stands right over the row, on Bots under the chat's bar, and in the open drawer under its list.
 - **It gives way**, sliding down and fading (only fading with less motion), under a page opened from the chat or the thread a tab shows, which has its own way back at the top, while a keyboard is up, and while that chat or thread is [read back](#reading-back). The pages behind the four cards keep it.
 - **What stands over it** (a message box, a search box) is 8 above its place, and as much above a keyboard. Where the row is away the box takes its place: 28 from the end of an iPhone's screen, 16 where the phone keeps nothing free there. `PageEnd` on iPhone, `pageEnd` and `overPageEnd` on Android.
@@ -40,7 +41,7 @@ A chat or a thread moved more than 26 back, over 90 from its end, sends the row 
 
 ## The drawer
 
-The bot list lies under the page at its left on **Bots** and **Extensions**, the thread list on **Threads**. A swipe to the right anywhere on the tab's first page moves the page aside, and so does the button at its top left (`DrawerButton`), two lines with the [dot](../notification-dots.md) of the bots or threads the tab doesn't show. Code: `Drawer` says where the page stands, `DrawerStage` draws page and lists and `DrawerSwipe` hears the finger (`Drawer/` in `CodyncUI` on iPhone, files of the same names in the Android app); `BotListView` and `ThreadListView` are the lists. Each stays where it was scrolled to, and one takes the other's place only while the drawer is shut. In a [wide window](#a-wide-window) there is no drawer.
+The bot list lies under the page at its left on **Bots** and **More**, the thread list on **Threads**. A swipe to the right anywhere on the tab's first page moves the page aside, and so does the button at its top left (`DrawerButton`), two lines with the [dot](../notification-dots.md) of the bots or threads the tab doesn't show. Code: `Drawer` says where the page stands, `DrawerStage` draws page and lists and `DrawerSwipe` hears the finger (`Drawer/` in `CodyncUI` on iPhone, files of the same names in the Android app); `BotListView` and `ThreadListView` are the lists. Each stays where it was scrolled to, and one takes the other's place only while the drawer is shut. In a [wide window](#a-wide-window) there is no drawer.
 
 - **The page** moves as a whole, round at its left corners (50, close to the phone's own) under a veil of `fieldStrong` that comes with it: no shadow, which would be drawn again at every step. The drawer is 354 wide, or 44 less than a narrow screen: a tap on what is left of the page closes it.
 - **The swipe** counts once it is clearly more across than down (1.15 times), and is judged by where it would come to rest (its place plus 0.42 of its speed), never by a speed it must reach. Past its end the page gives only a little. A finger takes over a page on its way, and the spring that ends a swipe (0.36 s, no bounce) starts at the finger's speed. Once some of the drawer shows, a swipe either way moves the page, also one that begins on the list.
@@ -68,7 +69,7 @@ What the drawer holds. A row says who is there, and more only while something go
 
 Where a page as wide as a phone's (390) fits beside the list, the two stand side by side: the list's 354, a line, then the page, with the tabs and a call's bar on it. So it is on an iPad or a tablet, held upright too. The window must be 480 high as well (`Drawer.stands`): a phone on its side, as it lies under the screen viewer, has the width and none of the room.
 
-- **Nothing opens or closes**: no button at the page's top left, no swipe and no veil. The list is the tab's, the bots on Bots and Extensions, the threads on Threads, and a search in it keeps to its width.
+- **Nothing opens or closes**: no button at the page's top left, no swipe and no veil. The list is the tab's, the bots on Bots and More, the threads on Threads, and a search in it keeps to its width.
 - **Both lists catch up** 10 seconds after the last touch, as [the thread list](#threads) does in a drawer: nobody closes this one.
 - **What would be there twice** is on the page alone: a request for access that waits. A pin made on Workflows shows in the list at once.
 - **A page's columns** go by its own width, never the window's, of which the list has a part: on iPhone `isWidePage`, from 640 on, in place of `horizontalSizeClass`.
@@ -90,6 +91,10 @@ The tab shows a thread, not a list: the one opened last (`lastThread`, kept for 
 - **The list catches up only when nobody touches it.** Threads start, ask and finish all the time, so its rows keep their places while the drawer is open too, but someone may keep it open for minutes: 10 seconds after the last touch the new threads come in and the order is right again. What the user changes in the filter menu shows at once, and older threads join at its end as the finger gets there. What a search found isn't held: it is sorted by when a thread began, which never changes.
 - **A question asked in a bot's chat** has no thread of its own: its row opens that chat.
 
+## A thread's page
+
+At the top right its bar has **⋯**, after ＋ where the thread is the Threads tab's own page. What the thread has open (its bot's browser, its pull request, its plan) stands over its message box in glass pills (`BoxPill`), and how much of its plan its account has used is a row of ⋯. What each says, and all of ⋯: [a thread's header](../../features/work.md#a-threads-header); which pills come first and what ⋯ leaves out: [a thread's page](../../features/work/in-the-apps.md#a-threads-page).
+
 ## A call
 
 A [call](../../features/voice-call.md) is the account's, not the chat's it began in (`AccountStore.call` on iPhone, `LocalCall` on Android): another tab, chat or thread leaves it alone. It ends with its bot, its computer or its account.
@@ -106,6 +111,6 @@ The avatar in the drawer's bar opens it: **Settings**, **Computers** and **Scan 
 
 A list's filter menu (**Manage computers**), `codync://computers` and `codync://usage` open Computer management and Usage as sheets of their own, over the tab in front, which stays as it was. What a link, an alert, a widget or a shortcut opens on a tab closes these sheets first (`AppStore.show`, `showExtensions`): it would open under them.
 
-## Extensions
+## More
 
-The third tab holds what a computer has beside its bots, on four cards: [its own page](phone-extensions.md).
+The third tab holds what a computer has beside its bots, on four cards: [its own page](phone-more.md).

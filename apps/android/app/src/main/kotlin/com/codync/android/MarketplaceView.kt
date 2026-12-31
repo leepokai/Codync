@@ -50,7 +50,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
- * Marketplace, a page of the Extensions tab (iOS `MarketplaceView`): what the computer has and its credentials, then Agents, Login
+ * Marketplace, a page of the More tab (iOS `MarketplaceView`): what the computer has and its credentials, then Agents, Login
  * profiles, Connectors and Skills, one at a time, each a lazy list; the connectors load more from the registry as their end comes
  * into view. Installing happens on the computer; each bot turns connectors and skills on in its settings.
  */

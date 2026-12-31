@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
         "computer.linux" -> painterResource(R.drawable.computer_linux)
         "codync.network" -> painterResource(R.drawable.codync_network)
         "bot" -> painterResource(R.drawable.bot)
+        "circle.grid.2x2" -> painterResource(R.drawable.circle_grid_2x2)
+        "circle.grid.2x2.fill" -> painterResource(R.drawable.circle_grid_2x2_fill)
         "workflow" -> painterResource(R.drawable.workflow)
         "github.logo" -> painterResource(R.drawable.github_logo)
         "pull.open" -> painterResource(R.drawable.pull_open)

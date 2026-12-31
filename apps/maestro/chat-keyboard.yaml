@@ -22,14 +22,16 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Reply 60"
     timeout: 20000
-# The Extensions tab stands for the row of tabs.
-- assertVisible: "Extensions(, .*)?"
+# The More tab stands for the row of tabs.
+- assertVisible:
+    id: "tab-more"
 # At the end, the keyboard lifts the newest message with it and lowers it again.
 - tapOn: "Ask .*"
 - waitForAnimationToEnd
 - takeScreenshot: chat-keyboard-end-open
 - assertVisible: "Reply 60"
-- assertNotVisible: "Extensions(, .*)?"
+- assertNotVisible:
+    id: "tab-more"
 - runFlow:
     when:
       platform: iOS
@@ -49,7 +51,8 @@ onFlowComplete:
     element: "Message 50"
     direction: UP
     visibilityPercentage: 100
-- assertNotVisible: "Extensions(, .*)?"
+- assertNotVisible:
+    id: "tab-more"
 - tapOn: "Ask .*"
 - waitForAnimationToEnd
 - assertVisible: "Message 50"
@@ -70,18 +73,21 @@ onFlowComplete:
 - assertVisible: "Message 50"
 - takeScreenshot: chat-keyboard-scrolled
 # The keyboard brought the tabs back. Further up they go again, and a little way down they return, short of the end.
-- assertVisible: "Extensions(, .*)?"
+- assertVisible:
+    id: "tab-more"
 - swipe:
     start: 50%, 30%
     end: 50%, 50%
     duration: 400
-- assertNotVisible: "Extensions(, .*)?"
+- assertNotVisible:
+    id: "tab-more"
 - takeScreenshot: chat-keyboard-read-back
 - swipe:
     start: 50%, 50%
     end: 50%, 35%
     duration: 400
-- assertVisible: "Extensions(, .*)?"
+- assertVisible:
+    id: "tab-more"
 - assertVisible: "Jump to latest"
 # Back at the end, the chat follows the keyboard, and a new message and its reply go in above it. (Sent from the
 # computer, the message counts as the reader's own, which brings a scrolled-up chat back down:

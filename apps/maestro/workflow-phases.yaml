@@ -13,7 +13,10 @@ onFlowComplete:
     env:
       PHASES: "true"
 - runFlow: subflows/start-app.yaml
-- tapOn: "Workflows(, .*)?"
+- runFlow:
+    file: subflows/extension.yaml
+    env:
+      CARD: "Workflows"
 - extendedWaitUntil:
     visible: ".*${output.workflow.title}.*"
     timeout: 20000

@@ -195,7 +195,7 @@ function StepResult({ kind, step, now, onRetry, onDecide, onStop }: {
     return (
       <VStack gap={4} className="workflow-result">
         <Text size="caption" tone="danger">{tr(step.error || 'Failed')}</Text>
-        <Button kind="secondary" onClick={() => onRetry(step.id)}>Retry</Button>
+        {step.canRetry ? <Button kind="secondary" onClick={() => onRetry(step.id)}>Retry</Button> : null}
       </VStack>
     )
   }

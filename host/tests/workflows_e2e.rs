@@ -153,6 +153,7 @@ async fn a_step_whose_agent_cant_start_fails_and_leaves_its_bot_free() {
     let step = run_step(&host, &bot).await;
     let ended = ended_step(&host, &step["id"]).await;
     assert_eq!(ended["status"], "failed", "{ended}");
+    assert_eq!(ended["canRetry"], true, "a failed standalone step can run again");
     assert!(ended["error"].as_str().is_some_and(|e| e.contains("ENOENT")), "{ended}");
     host.reply(&bot, "again").await;
 }

@@ -1512,7 +1512,12 @@ pub fn step_value(hub: &Hub, step: &str) -> Result<Value> {
         started: None,
         ended: None,
     });
-    Ok(json!({"step": step_json(&row, &graph)}))
+    let mut step = step_json(&row, &graph);
+    if meta.run.is_none() && matches!(row.status, StepStatus::Failed) && open_run(&hub.store, &meta.workflow)?.is_none()
+    {
+        step["canRetry"] = json!(true);
+    }
+    Ok(json!({"step": step}))
 }
 
 pub(super) fn live_graph(hub: &Hub, workflow: &str) -> Result<Graph> {

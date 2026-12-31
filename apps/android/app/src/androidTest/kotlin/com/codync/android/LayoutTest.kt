@@ -280,6 +280,66 @@ class LayoutTest {
         holds("")
     }
 
+    @Test fun aCallGoesOnWithItsBarOnEveryPageAndItsBotLeadsBackToTheirChat() = compose.withPreviewAccounts(computer) { accounts ->
+        val waits = WorkTask("t1", title = "Fix the login", status = WorkStatus.Waiting, createdAt = 1)
+        val busy = starting.copy(bots = starting.bots.map { if (it.id == "bot-1") it.copy(work = listOf(waits)) else it })
+        val shown = mutableStateOf(busy)
+        compose.runOnUiThread { accounts.showChats(emptyList()) }
+        compose.setContent {
+            // Which page shows is the account's.
+            val live by accounts.state.collectAsState()
+            Hosted {
+                CodyncApp(app.copy(chats = live.chats, threads = live.threads, navigationRequest = live.navigationRequest, navigationPage = live.navigationPage),
+                    mapOf(computer.id to shown.value), accounts)
+            }
+        }
+        val bar = compose.onNodeWithContentDescription("End call")
+        val face = compose.onNodeWithTag("call-bot")
+        val callButton = compose.onNodeWithContentDescription("Call")
+        callButton.assertIsDisplayed()
+        // The line of the bar never stands still: step the clock by hand.
+        compose.mainClock.autoAdvance = false
+        fun settle() = compose.mainClock.advanceTimeBy(1_000)
+        fun turnTo(page: String) {
+            compose.onNode(tab(page)).performClick()
+            settle()
+        }
+        fun ring(voice: VoiceCallViewState?) {
+            compose.runOnUiThread { shown.value = busy.copy(voice = voice) }
+            settle()
+        }
+        ring(VoiceCallViewState("call-1", "bot-1", VoiceState(VoicePhase.Listening)))
+        bar.assertIsDisplayed()
+        // In its bot's own chat already.
+        face.assertIsNotEnabled()
+        callButton.assertDoesNotExist()
+        turnTo("Extensions")
+        bar.assertIsDisplayed()
+        val first = compose.onNodeWithText("Workflows").fetchSemanticsNode().boundsInRoot
+        assertTrue("the cards start under the bar", bar.fetchSemanticsNode().boundsInRoot.bottom <= first.top)
+        turnTo("Threads")
+        compose.onNodeWithText("New thread with Bot 1").assertIsDisplayed()
+        bar.assertIsDisplayed()
+        compose.runOnUiThread { accounts.show(ThreadReference(computer.id, "bot-1", ThreadReference.Name.Task(waits.id))) }
+        settle()
+        compose.onNodeWithTag("thread-title").assertIsDisplayed()
+        bar.assertIsDisplayed()
+        // Another bot's chat, which offers no second call.
+        compose.runOnUiThread { requireNotNull(accounts.store(computer.id)).openBot("bot-3") }
+        settle()
+        compose.onNode(chatTitle and hasText("Bot 3")).assertIsDisplayed()
+        bar.assertIsDisplayed()
+        callButton.assertDoesNotExist()
+        turnTo("Extensions")
+        face.performClick()
+        settle()
+        compose.onNode(tab("Bots")).assertIsSelected()
+        compose.onNode(chatTitle and hasText("Bot 1")).assertIsDisplayed()
+        ring(null)
+        bar.assertDoesNotExist()
+        callButton.assertIsDisplayed()
+    }
+
     @Test fun aConversationGoesBackToTheThreadItWasOpenedFrom() = compose.withPreviewAccounts(computer) { accounts ->
         val own = listOf(ShownChat(computer.id, "bot-1"))
         val conversation = own + ShownChat(computer.id, "bot-2")

@@ -31,6 +31,8 @@ internal class VoiceBinding(val id: String, val botId: String, val generation: I
     val progress = MutableStateFlow<String?>(null)
     /** `voice_call_started` (and `callStarted`) went out: once per call, with the engine that got it going. */
     var reported = false
+    /** So did `voice_call_left_chat`. */
+    var leftChat = false
     /** The call on the computer. */
     var link: HostCallLink? = null
     /** Each engine's `voice_call_quality`. */
@@ -139,6 +141,13 @@ private fun AppStore.begin(call: VoiceBinding, provider: VoiceProvider?) {
 /** The call's audio is live: the lead speaks first, on the call (only a host with leads marks one, so an older host never gets this). */
 private fun AppStore.callStarted(call: VoiceBinding) {
     if (state.value.bots.any { it.id == call.botId && it.lead }) command("callStarted", body("botId" to call.botId, "callId" to call.id), "callStarted:" + call.botId)
+}
+
+/** The call's bar stands on another page than its bot's chat. */
+internal fun AppStore.callLeftChat() {
+    val call = voiceBinding?.takeUnless { it.leftChat } ?: return
+    call.leftChat = true
+    Analytics.capture(AnalyticsEvent.VoiceCallLeftChat)
 }
 
 /** After the call settings close: a different engine picked there takes over the call, which goes on. */

@@ -48,7 +48,8 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 | A new thread's three choices over the box: who, where (computer, folder, worktree), what | building | |
 | The message box is one row until it is tapped | building | |
 | The tabs give way while the user types or reads back | open | |
-| A call's bar on all three tabs, search over the whole screen, bots by status, the iPad's standing sidebar; what this replaces is taken out | open | |
+| A call goes on across tabs, chats and threads, its bar at the top of every page | building | |
+| The list as a standing sidebar where the window is wide enough; what all this replaces is taken out | open | |
 
 ## Open decisions
 

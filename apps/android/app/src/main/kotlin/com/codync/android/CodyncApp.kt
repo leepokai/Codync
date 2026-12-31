@@ -131,7 +131,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
         if (bot.kind == "group") groupEditor = Editing(computerId, GroupDraft.from(bot)) else editor = Editing(computerId, BotDraft.from(bot))
     }
     // The sheets too: a bot's editor sets custom icons, which need sign-in.
-    CompositionLocalProvider(LocalAccounts provides accounts) {
+    CompositionLocalProvider(LocalAccounts provides accounts, LocalCall provides rememberOngoingCall(states, accounts)) {
         Box(Modifier.fillMaxSize().background(Palette.background)) {
             AnimatedContent(root, transitionSpec = {
                 if ((initialState == Root.Welcome || initialState == Root.Choose) && targetState == Root.Pairing)

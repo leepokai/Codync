@@ -29,8 +29,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,26 +65,27 @@ internal fun openAppSettings(context: android.content.Context) =
     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
 
 /**
- * A voice call with a bot (iOS `CallView`): a floating glass bar over the chat, which stays readable
- * underneath. What you say goes out as ordinary messages; its final replies are read aloud.
+ * A voice call as a floating glass bar with the bot, what is heard and said, the call settings, mute and the way out (iOS `CallBar`).
+ * [openChat] goes to the bot's chat; null there.
  */
-@Composable internal fun CallBar(call: VoiceCallViewState, state: AppState, store: AppStore) {
-    val voice = call.state
-    val bot = state.bots.firstOrNull { it.id == call.botId }
+@Composable internal fun CallBar(call: OngoingCall, openChat: (() -> Unit)?) {
+    val (view, state, store) = call
+    val voice = view.state
+    val bot = state.bots.firstOrNull { it.id == view.botId }
     var settings by remember { mutableStateOf(false) }
-    val speaking = voice.phase == VoicePhase.Speaking
+    val speaking = call.isSpeaking
     val status = tr(statusText(voice, bot?.status == "working"))
     val face = if (speaking) tr("Interrupt") else bot?.name.orEmpty()
     val hangUp = tr("End call")
     Column(Modifier.padding(horizontal = 12.dp).animateContentSize(Motion.layoutSize), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth().glass(Capsule()).padding(start = 14.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            // The bot; tapping it while it talks cuts the reply short, otherwise it opens the call's chat.
-            val pulse by rememberInfiniteTransition(label = "Speaking").animateFloat(1f, 1.1f,
-                infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "Pulse")
-            Box(Modifier.graphicsLayer { val s = if (speaking) pulse else 1f; scaleX = s; scaleY = s }
-                .plainButton { if (speaking) store.interruptVoice() else if (state.selectedBot != call.botId) store.openBot(call.botId) }
-                .semantics { contentDescription = face }) {
+            // The bot; tapping it while it talks cuts the reply short, else it goes to its chat.
+            val pulse = if (speaking && !LocalStandsStill.current) rememberInfiniteTransition(label = "Speaking").animateFloat(1f, 1.1f,
+                infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "Pulse") else null
+            Box(Modifier.graphicsLayer { val s = pulse?.value ?: 1f; scaleX = s; scaleY = s }
+                .plainButton(enabled = speaking || openChat != null) { if (speaking) store.interruptVoice() else openChat?.invoke() }
+                .semantics { contentDescription = face; testTagsAsResourceId = true }.testTag("call-bot")) {
                 if (bot != null) BotAvatar(bot, state.bots, 34.dp)
             }
             LevelDots(voice.level, speaking, bot?.status == "working", voice.phase.connecting,
@@ -105,7 +108,7 @@ internal fun openAppSettings(context: android.content.Context) =
         when {
             failure != null -> CallLine(failure, Palette.danger)
             voice.phase == VoicePhase.Interrupted -> CallLine("Audio paused by another app. Tap to resume.", Palette.secondary, store::resumeVoice)
-            call.notice != null -> CallLine(call.notice, Palette.secondary)
+            view.notice != null -> CallLine(view.notice, Palette.secondary)
         }
     }
     CodyncSheet(settings, { settings = false }) { VoiceChatSettings(state, store) }
@@ -146,11 +149,12 @@ private const val CONNECTING_PERIOD = 2.4f
  */
 @Composable internal fun LevelDots(level: Float, speaking: Boolean, working: Boolean, connecting: Boolean, modifier: Modifier) {
     val still = reduceMotion()
-    var time by remember { mutableFloatStateOf(0f) }
-    if (!still) LaunchedEffect(Unit) { while (true) withFrameNanos { time = it / 1e9f } }
+    val tick by rememberAnimationTick(!still)
     val accent = Palette.accent
     val mix by animateFloatAsState(if (connecting) 1f else 0f, if (still) snap() else Motion.fade(), label = "Connecting")
     Canvas(modifier) {
+        // Within the hour: in seconds since the phone started a Float is too coarse to move smoothly.
+        val time = (tick % 3_600_000_000_000) / 1e9f
         if (mix > 0.01f) connectingLine(accent, mix, time, still)
         val spacing = 8.dp.toPx()
         val width = 2.5.dp.toPx()

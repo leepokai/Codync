@@ -538,7 +538,9 @@ fn kind_of(kind: TaskKind) -> BackgroundKind {
 #[cfg(test)]
 mod tests {
     #[cfg(unix)]
-    use super::super::queue::turbo_tests::wait_for_calls;
+    use super::super::queue::turbo_tests::{calls, finish, hears, wait_for_calls};
+    #[cfg(unix)]
+    use super::super::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
     use super::*;
 
     fn shell(id: &str) -> BackgroundTask {
@@ -558,7 +560,6 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn stopping_a_thread_between_turns_closes_its_native_workflow() {
-        use super::super::test_support::{turbo_cfg, turbo_test_actor};
         use crate::workflows::native;
         crate::agent::init_runtime();
         let dir = std::env::temp_dir().join(format!("codync-native-stop-{}", uuid::Uuid::new_v4()));
@@ -593,7 +594,6 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_turn_the_agent_begins_itself_is_held_as_the_turn_that_left_its_work() {
-        use super::super::test_support::{turbo_cfg, turbo_test_actor};
         use codync_network::Access;
         crate::agent::init_runtime();
         let dir = std::env::temp_dir().join(format!("codync-own-turn-{}", uuid::Uuid::new_v4()));
@@ -628,7 +628,6 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_turn_the_agent_begins_itself_is_marked_as_running_while_someone_waits_for_it() {
-        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
         use super::super::{Inflight, resumable};
         use codync_network::Access;
         crate::agent::init_runtime();
@@ -651,7 +650,6 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_turn_the_agent_begins_itself_keeps_its_hold_on_the_next_agent() {
-        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
         use codync_network::Access;
         crate::agent::init_runtime();
         let dir = std::env::temp_dir().join(format!("codync-own-turn-{}", uuid::Uuid::new_v4()));
@@ -684,7 +682,6 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_turn_the_agent_begins_itself_is_as_far_into_its_chain_as_the_one_before() {
-        use super::super::test_support::{turbo_cfg, turbo_test_actor};
         use codync_network::Access;
         crate::agent::init_runtime();
         let dir = std::env::temp_dir().join(format!("codync-own-chain-{}", uuid::Uuid::new_v4()));
@@ -707,7 +704,6 @@ mod tests {
     #[tokio::test]
     async fn a_chain_counts_on_whatever_starts_its_next_turn() {
         use super::super::Queued;
-        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
         use codync_network::Access;
         crate::agent::init_runtime();
         let dir = std::env::temp_dir().join(format!("codync-chain-{}", uuid::Uuid::new_v4()));
@@ -759,7 +755,6 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_turn_begun_for_a_round_that_is_over_is_stopped() {
-        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
         use crate::chat::calls::context::tests::{bot, hub};
         use crate::store::rounds::{Levels, RoundState};
         use crate::store::{BotConfig, BotKind, Conversation};
@@ -811,6 +806,124 @@ mod tests {
         let stopped = wait_for_calls(&fixture.log, "session/cancel", 3, "turns that are stopped").await;
         let sessions: Vec<_> = stopped.iter().map(|call| call["params"]["sessionId"].as_str()).collect();
         assert_eq!(sessions, [Some(SID), Some(SID), Some(now)]);
+    }
+
+    /// A bot in its own chat, at rest, whose agent is `name`, and where the ends of its turns go.
+    #[cfg(unix)]
+    async fn at_rest(id: &str, name: &str) -> (TurboFixture, Ends) {
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-{id}-{}", uuid::Uuid::new_v4()));
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut cfg = turbo_cfg(id, &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub, cfg, &dir, codync_network::Access::Allow, Some(false)).await;
+        let ends = tokio::sync::mpsc::unbounded_channel();
+        fixture.actor.done_tx = Some(ends.0.clone());
+        let conn = fixture.actor.conn.as_mut().expect("connected");
+        conn.sessions.name = Some(name.into());
+        conn.loaded.insert(SID.into(), Instant::now());
+        (fixture, ends)
+    }
+
+    #[cfg(unix)]
+    type Ends = (tokio::sync::mpsc::UnboundedSender<Done>, tokio::sync::mpsc::UnboundedReceiver<Done>);
+
+    /// The agent begins its turn `id` by itself: towards a goal, or (`turn`) about work it left in the background.
+    #[cfg(unix)]
+    async fn begins(fixture: &mut TurboFixture, id: &str, kind: &str) {
+        let update = json!({"sessionUpdate": "async_task_spawned", "asyncTaskId": id, "taskType": kind, "name": id});
+        hears(&mut fixture.actor, update).await;
+    }
+
+    /// The agent's own turn `id` ends in `state`, and the chat's turn with it.
+    #[cfg(unix)]
+    async fn ends(fixture: &mut TurboFixture, ends: &mut Ends, id: &str, state: &str) {
+        let update = json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": id, "state": state});
+        hears(&mut fixture.actor, update).await;
+        finish(fixture, &ends.0, &mut ends.1).await;
+    }
+
+    #[cfg(unix)]
+    fn cancels(fixture: &TurboFixture) -> usize {
+        calls(&fixture.log).iter().filter(|call| call["method"] == "session/cancel").count()
+    }
+
+    #[cfg(unix)]
+    fn stopped_lines(actor: &Actor) -> usize {
+        let entries = actor.hub.store.history(&actor.cfg.id, i64::MAX, 50).expect("the chat");
+        entries.iter().filter(|e| e.data["text"] == "Stopped.").count()
+    }
+
+    /// Between two rounds nothing runs that a Stop could end: it holds for those that begin after it, until the user
+    /// writes again.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_round_that_begins_after_a_stop_is_stopped_at_once() {
+        let (mut fixture, mut done) = at_rest("goal-stop", "qwen-code").await;
+        fixture.actor.stop().await;
+        assert_eq!(cancels(&fixture), 0, "nothing runs, and Codex would take it for the next message's");
+        for round in 1..=2 {
+            let id = format!("r{round}");
+            begins(&mut fixture, &id, "goal").await;
+            wait_for_calls(&fixture.log, "session/cancel", round, "the round is stopped").await;
+            ends(&mut fixture, &mut done, &id, "stopped").await;
+            assert!(fixture.actor.turn.is_none(), "the bot is idle again");
+            assert_eq!(stopped_lines(&fixture.actor), 1, "one Stop, one line");
+        }
+
+        let lane = fixture.actor.lane.clone();
+        fixture.actor.start_turn(lane, &["m1".into()], "go on", false, &done.0).await.expect("the message goes out");
+        finish(&mut fixture, &done.0, &mut done.1).await;
+        begins(&mut fixture, "r3", "goal").await;
+        assert!(fixture.actor.agent_turn.is_some() && !fixture.actor.stop_requested, "taken up again, it goes on");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_stop_leaves_other_goals_and_reports_on_background_work_alone() {
+        let (mut fixture, mut done) = at_rest("goal-others", "qwen-code").await;
+        fixture.actor.session_id = Some("the session before".into());
+        fixture.actor.stop().await;
+        fixture.actor.session_id = Some(SID.into());
+        begins(&mut fixture, "r1", "goal").await;
+        assert!(!fixture.actor.stop_requested, "another session's goal");
+        ends(&mut fixture, &mut done, "r1", "stopped").await;
+
+        fixture.actor.stop().await;
+        begins(&mut fixture, "t1", "turn").await;
+        assert!(fixture.actor.agent_turn.is_some() && !fixture.actor.stop_requested, "it reports on its work");
+    }
+
+    /// The agent ended one round and began the next as the Stop was on its way: that one goes on in the turn that ends.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_round_that_joins_a_turn_being_stopped_is_stopped_too() {
+        let (mut fixture, mut done) = at_rest("goal-crossed", "qwen-code").await;
+        begins(&mut fixture, "r1", "goal").await;
+        fixture.actor.stop().await;
+        wait_for_calls(&fixture.log, "session/cancel", 1, "the round is stopped").await;
+        let ended = json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": "r1", "state": "stopped"});
+        hears(&mut fixture.actor, ended).await;
+        begins(&mut fixture, "r2", "goal").await;
+        wait_for_calls(&fixture.log, "session/cancel", 2, "so is the next").await;
+        finish(&mut fixture, &done.0, &mut done.1).await;
+        ends(&mut fixture, &mut done, "r2", "stopped").await;
+        assert!(fixture.actor.turn.is_none());
+        assert_eq!(stopped_lines(&fixture.actor), 1);
+    }
+
+    /// OpenCode said that its goal is active before the host closed the session, which ended it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_goal_told_before_its_session_closed_holds_the_bot_no_longer() {
+        let (mut fixture, mut done) = at_rest("goal-closed", "OpenCode").await;
+        let goal = || OwnTurn::goal("opencode/goal", Some(SID));
+        fixture.actor.agent_turn_began(goal()).await;
+        fixture.actor.stop().await;
+        wait_for_calls(&fixture.log, "session/close", 1, "the session closes").await;
+        fixture.actor.agent_turn_began(goal()).await;
+        finish(&mut fixture, &done.0, &mut done.1).await;
+        assert!(fixture.actor.turn.is_none(), "the bot is idle");
     }
 
     #[test]

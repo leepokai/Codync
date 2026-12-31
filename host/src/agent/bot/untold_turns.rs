@@ -168,8 +168,10 @@ impl Actor {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use super::super::queue::turbo_tests::{calls, finish, wait_for_calls};
     use super::super::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
     use super::*;
+    use tokio::sync::mpsc;
 
     /// A bot on `DeepSeek` Harness, whose goal tools said that it goes on with a goal of its chat's session.
     async fn goes_on(id: &str) -> TurboFixture {
@@ -179,7 +181,9 @@ mod tests {
         let cfg = turbo_cfg(id, &dir, None, false);
         let mut fixture = turbo_test_actor(hub, cfg, &dir, codync_network::Access::Allow, Some(false)).await;
         let actor = &mut fixture.actor;
-        actor.conn.as_mut().expect("connected").sessions.name = Some("deepseek-harness-acp".into());
+        let conn = actor.conn.as_mut().expect("connected");
+        conn.sessions.name = Some("deepseek-harness-acp".into());
+        conn.loaded.insert(SID.into(), Instant::now());
         actor.untold.goal = Some(SID.into());
         fixture
     }
@@ -217,5 +221,55 @@ mod tests {
         actor.turn = None;
         actor.goal_disarmed(Some(SID));
         assert!(!works(actor).await, "its session ended");
+    }
+
+    /// The reply is there and the host hasn't begun the next round: the agent works on it all the same.
+    #[tokio::test]
+    async fn a_stop_between_two_rounds_ends_the_goal_as_one_in_a_round_does() {
+        let mut fixture = goes_on("goal-stopped-between").await;
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        fixture.actor.done_tx = Some(done_tx.clone());
+        fixture.actor.stop().await;
+        assert!(!works(&mut fixture.actor).await, "the next round doesn't go on");
+        for method in ["session/cancel", "session/close"] {
+            wait_for_calls(&fixture.log, method, 1, "the agent is told").await;
+        }
+        finish(&mut fixture, &done_tx, &mut done_rx).await;
+        assert!(!works(&mut fixture.actor).await && fixture.actor.turn.is_none(), "and none follows");
+    }
+
+    /// The agent answered the prompt, and went on, before it could hear the Stop: the host still had that turn.
+    #[tokio::test]
+    async fn a_stop_that_crosses_a_prompts_answer_ends_the_goal_too() {
+        for (answer, goes_on_after) in [("end_turn", true), ("cancelled", false)] {
+            let mut fixture = goes_on("goal-stopped-late").await;
+            let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+            fixture.actor.done_tx = Some(done_tx.clone());
+            fixture.actor.turn = Some(1);
+            fixture.actor.stop().await;
+            done_tx.send(Ok(json!({"stopReason": answer}))).expect("the turn ends");
+            finish(&mut fixture, &done_tx, &mut done_rx).await;
+            assert!(!works(&mut fixture.actor).await, "{answer}: no round goes on");
+            if goes_on_after {
+                wait_for_calls(&fixture.log, "session/close", 1, "the round is stopped").await;
+            } else {
+                // Stopped in time, the agent gave the goal up with its prompt, and the session stays open.
+                assert!(fixture.actor.conn.as_ref().expect("connected").loaded.contains_key(SID));
+            }
+            fixture.release_search_path();
+        }
+    }
+
+    /// Kilo waits for seconds between two rounds, and says nothing of it.
+    #[tokio::test]
+    async fn a_stop_reaches_an_agent_that_may_wait_for_its_next_round() {
+        let mut fixture = goes_on("goal-waits").await;
+        let actor = &mut fixture.actor;
+        actor.conn.as_mut().expect("connected").sessions.name = Some("Kilo".into());
+        actor.untold.goal = None;
+        actor.stop().await;
+        wait_for_calls(&fixture.log, "session/cancel", 1, "the agent is told").await;
+        assert!(fixture.actor.turn.is_none(), "nothing shows for it");
+        assert!(calls(&fixture.log).iter().all(|call| call["method"] != "session/close"));
     }
 }

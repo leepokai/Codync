@@ -85,8 +85,8 @@ private data class Editing<T>(val computerId: String, val draft: T)
             when (app.navigationPage) {
                 LinkPage.Bots -> tab = AppTab.Bots
                 LinkPage.Threads -> tab = AppTab.Threads
-                LinkPage.Workflows -> { tab = AppTab.Extensions; extensions = ExtensionsPlace(ExtensionsPage.Workflows, app.navigationComputer) }
-                LinkPage.Marketplace -> { tab = AppTab.Extensions; extensions = ExtensionsPlace(ExtensionsPage.Marketplace, app.navigationComputer) }
+                LinkPage.Workflows -> { tab = AppTab.More; extensions = ExtensionsPlace(ExtensionsPage.Workflows, app.navigationComputer) }
+                LinkPage.Marketplace -> { tab = AppTab.More; extensions = ExtensionsPlace(ExtensionsPage.Marketplace, app.navigationComputer) }
                 LinkPage.Usage -> showUsage = true
                 LinkPage.Computers -> showComputers = true
             }

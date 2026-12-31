@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
@@ -154,7 +155,7 @@ private fun AccountContext.cloudBusy(offer: CloudOffer) =
         }
         if (provider.usable) Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
             if (removing) Spinner()
-            else DropdownMenu(menu, Modifier.size(36.dp).testTag("cloudProviderKey.${provider.provider}"), enabled = enabled, label = tr("More")) {
+            else DropdownMenu(menu, Modifier.size(36.dp).semantics { testTagsAsResourceId = true }.testTag("cloudProviderKey.${provider.provider}"), enabled = enabled, label = tr("More")) {
                 Symbol("ellipsis", size = 18.dp, tint = Palette.secondary)
             }
         }

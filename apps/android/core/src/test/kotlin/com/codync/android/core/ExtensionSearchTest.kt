@@ -3,7 +3,7 @@ package com.codync.android.core
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** What the Extensions tab's search finds; CodyncUI's `ExtensionSearchTests` checks the same. */
+/** What the More tab's search finds; CodyncUI's `ExtensionSearchTests` checks the same. */
 class ExtensionSearchTest {
     @Test fun theSearchFindsTheAgentsTheirPageListsByName() {
         val agents = listOf(AgentBackend("claude", "Claude Code", available = true), AgentBackend("codex", "Codex", curated = true),

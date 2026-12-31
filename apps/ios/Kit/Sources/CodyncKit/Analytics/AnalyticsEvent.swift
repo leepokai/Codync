@@ -201,7 +201,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case computerHeadingTapped(ComputerHeadingTarget)
     /// The drawer with the bot list closed again: what had opened it, and what closed it.
     case drawerUsed(DrawerOpening, DrawerEnd)
-    /// A search on the Extensions tab: what a tap opened from it, or how it was closed when nothing was.
+    /// A search on the More tab: what a tap opened from it, or how it was closed when nothing was.
     case extensionsSearched(ExtensionSearch)
     /// The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not.
     case memoryBothOnAnswered(confirmed: Bool)
@@ -409,7 +409,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum Screen: String, Sendable {
         case bots, state, chat, botDetails = "bot_details", botComputer = "bot_computer", memory, routines, marketplace
         case settings, computers, usage, account, pairing, voiceSettings = "voice_settings", remoteScreen = "remote_screen", ownBrowser = "own_browser"
-        case extensions, browserSessions = "browser_sessions"
+        case more, browserSessions = "browser_sessions"
         case library, artifact, network, thread, allWork = "all_work", threadUsage = "thread_usage"
         case workflows, workflow, workflowRun, workflowStep
     }

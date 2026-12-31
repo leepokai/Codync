@@ -471,7 +471,7 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class DrawerUsed(val by: DrawerOpening, val ended: DrawerEnd) : AnalyticsEvent("drawer_used") {
         override val properties get() = mapOf("by" to by.json, "ended" to ended.json)
     }
-    /** A search on the Extensions tab ended (iOS `extensionsSearched`): a result was opened from it, or it was closed with
+    /** A search on the More tab ended (iOS `extensionsSearched`): a result was opened from it, or it was closed with
      *  words in it and nothing opened. Never the words. */
     data class ExtensionsSearched(val outcome: ExtensionSearch) : AnalyticsEvent("extensions_searched") {
         override val properties get() = mapOf("outcome" to outcome.json)
@@ -496,7 +496,7 @@ internal enum class DrawerOpening(override val wire: String) : CatalogValue { Sw
  *  alert or a shortcut opened. */
 internal enum class DrawerEnd(override val wire: String) : CatalogValue { Row("row"), Closed("closed"), Left("left") }
 
-/** How a search on the Extensions tab ended (`extensions_searched`'s `outcome`): the kind of result opened, or closed over
+/** How a search on the More tab ended (`extensions_searched`'s `outcome`): the kind of result opened, or closed over
  *  results or over none. */
 internal enum class ExtensionSearch(override val wire: String) : CatalogValue {
     Workflow("workflow"), Agent("agent"), Skill("skill"), Connector("connector"), Left("left"), Nothing("nothing")
@@ -846,5 +846,5 @@ internal enum class AnalyticsScreen(override val wire: String) : CatalogValue {
     Routines("routines"), Marketplace("marketplace"), Settings("settings"), Computers("computers"), Usage("usage"),
     Account("account"), Pairing("pairing"), VoiceSettings("voice_settings"), RemoteScreen("remote_screen"), OwnBrowser("own_browser"), BrowserSessions("browser_sessions"),
     Library("library"), Artifact("artifact"), Network("network"), BotComputer("bot_computer"), Thread("thread"), AllWork("all_work"), ThreadUsage("thread_usage"),
-    Workflows("workflows"), Workflow("workflow"), WorkflowRun("workflowRun"), WorkflowStep("workflowStep"), Extensions("extensions"),
+    Workflows("workflows"), Workflow("workflow"), WorkflowRun("workflowRun"), WorkflowStep("workflowStep"), More("more"),
 }

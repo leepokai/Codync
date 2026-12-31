@@ -109,7 +109,7 @@ private extension AppTab {
         switch self {
         case .bots: "Bots"
         case .threads: "Threads"
-        case .extensions: "Extensions"
+        case .more: "More"
         }
     }
 
@@ -118,7 +118,7 @@ private extension AppTab {
         switch self {
         case .bots: Image("bot").resizable().frame(width: 26, height: 26)
         case .threads: Image(systemName: "checklist").font(.system(size: 20, weight: chosen ? .semibold : .regular))
-        case .extensions: Image(systemName: chosen ? "square.grid.2x2.fill" : "square.grid.2x2").font(.system(size: 21))
+        case .more: Image(systemName: chosen ? "circle.grid.2x2.fill" : "circle.grid.2x2").font(.system(size: 21))
         }
     }
 }

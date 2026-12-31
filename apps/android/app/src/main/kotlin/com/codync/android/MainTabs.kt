@@ -52,10 +52,10 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.emptyFlow
 
-internal enum class AppTab { Bots, Threads, Extensions }
+internal enum class AppTab { Bots, Threads, More }
 
 /**
- * The row of tabs over Bots, Threads and Extensions (at [extensions]), as iOS `RootView.tabs`: every tab stays alive, and the row
+ * The row of tabs over Bots, Threads and More (at [extensions]), as iOS `RootView.tabs`: every tab stays alive, and the row
  * gives way to a keyboard and to a conversation or a thread, whose own way back is at the top.
  */
 @Composable internal fun MainTabs(app: AccountContext, states: List<AppState>, accounts: AccountStore, account: () -> Unit, manage: () -> Unit,
@@ -110,14 +110,14 @@ internal enum class AppTab { Bots, Threads, Extensions }
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(when (tab) {
         AppTab.Bots -> AnalyticsScreen.Bots
         AppTab.Threads -> AnalyticsScreen.AllWork
-        AppTab.Extensions -> AnalyticsScreen.Extensions
+        AppTab.More -> AnalyticsScreen.More
     }))
     val taps = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     // The tab in front, tapped again, goes back to its first page; there already, to the start of its list (iOS `RootView.choose`).
     val pick: (AppTab) -> Unit = { picked ->
         when {
             picked != tab -> onTab(picked)
-            picked == AppTab.Extensions && extensions.page != ExtensionsPage.Cards -> onExtensions(extensions.copy(page = ExtensionsPage.Cards))
+            picked == AppTab.More && extensions.page != ExtensionsPage.Cards -> onExtensions(extensions.copy(page = ExtensionsPage.Cards))
             else -> taps.tryEmit(Unit)
         }
     }
@@ -129,7 +129,7 @@ internal enum class AppTab { Bots, Threads, Extensions }
     val tickets = app.access.values.sortedBy { it.requestId }
     var ticketsHeight by remember { mutableStateOf(0.dp) }
     // Over the cards' search box, where that shows.
-    val searching = tab == AppTab.Extensions && extensions.page == ExtensionsPage.Cards && extensions.shown(plain, app) != null
+    val searching = tab == AppTab.More && extensions.page == ExtensionsPage.Cards && extensions.shown(plain, app) != null
     // A list's last row scrolls clear of the row, of the fade over it and of what waits there.
     val barSpace = room + Space.s32 + if (tickets.isEmpty()) 0.dp else ticketsHeight
     Box(Modifier.fillMaxSize()) {
@@ -159,14 +159,14 @@ internal enum class AppTab { Bots, Threads, Extensions }
             }
         }
         TabLayer(tab == AppTab.Threads, taps) { ThreadsView(app, account, threads, filter, accounts, barSpace, thread) { thread = it } }
-        TabLayer(tab == AppTab.Extensions, taps) { ExtensionsTab(app, account, plain, accounts, extensions, onExtensions, barSpace) }
+        TabLayer(tab == AppTab.More, taps) { ExtensionsTab(app, account, plain, accounts, extensions, onExtensions, barSpace) }
         // Over the layer in front, which is raised itself.
         Box(Modifier.fillMaxSize().zIndex(2f)) {
             val enter = fadeIn(Motion.fade()) + slideInVertically(Motion.layoutOffset) { it }
             val exit = fadeOut(Motion.fade()) + slideOutVertically(Motion.layoutOffset) { it }
             AnimatedVisibility(!covering, Modifier.align(Alignment.BottomCenter), fadeIn(Motion.fade()), fadeOut(Motion.fade())) {
-                // The pages of Extensions bring their own.
-                if (tab != AppTab.Extensions) TabRowGround(gap)
+                // The pages over the cards bring their own.
+                if (tab != AppTab.More) TabRowGround(gap)
             }
             AnimatedVisibility(tickets.isNotEmpty() && !covering, Modifier.align(Alignment.BottomCenter)
                 .then(if (searching) Modifier.overKeyboard(room).padding(bottom = SEARCH_ROOM) else Modifier).padding(bottom = room), enter, exit) {
@@ -185,10 +185,9 @@ internal enum class AppTab { Bots, Threads, Extensions }
                 val botsDot = listed.filter { it.computer.id in shownIds }.flatMap { roster(it.bots) }.highestDot { it.dot }
                 val threadDot = threadsDot(threads) { it.bot }
                 val extensionsDot = NotificationDot.NeedsYou.takeIf { plain.any(AppState::runWaits) }
-                // In the boxes that draw each icon as large as the iPhone's: Material's keep more room around the drawing.
-                TabRow(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot", 26.dp, dot = tabDot(botsDot)),
-                    TabItem(AppTab.Threads, "Threads", "checklist", 26.dp, "checklist.bold", tabDot(threadDot)),
-                    TabItem(AppTab.Extensions, "Extensions", "square.grid.2x2", 25.dp, "square.grid.2x2.fill", tabDot(extensionsDot))), pick)
+                TabRow(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot", dot = tabDot(botsDot)),
+                    TabItem(AppTab.Threads, "Threads", "checklist", "checklist.bold", tabDot(threadDot)),
+                    TabItem(AppTab.More, "More", "circle.grid.2x2", "circle.grid.2x2.fill", tabDot(extensionsDot))), pick)
             }
         }
     }

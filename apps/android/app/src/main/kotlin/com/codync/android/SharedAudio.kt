@@ -68,8 +68,8 @@ internal class SharedAudio(
     /** The step this tap is on, so a failure says which one broke. */
     var failure = VoiceNoteFailure.Load
         private set
-    /** The card went: a load still running then starts nothing. */
-    private var released = false
+    /** Bumped as the card is left: a load still running then starts nothing (iOS `generation`). */
+    private var generation = 0
 
     suspend fun toggle() {
         val current = sound
@@ -81,12 +81,13 @@ internal class SharedAudio(
         }
         // Taps arrive on the main thread: one while the sound loads is dropped, so it never starts a second player.
         if (phase == AudioPhase.Loading) return
+        val started = generation
         val fromStart = phase == AudioPhase.Idle || phase == AudioPhase.Failed
         phase = AudioPhase.Loading
         failure = VoiceNoteFailure.Load
         try {
             val ready = current ?: load().let { file ->
-                if (released) return
+                if (generation != started) return
                 open(file) { stop ->
                     when (stop) {
                         SoundStop.Ended -> finished()
@@ -94,7 +95,7 @@ internal class SharedAudio(
                         SoundStop.Broke -> broke()
                     }
                 }.also {
-                    if (released) { it.release(); return }
+                    if (generation != started) { it.release(); return }
                     sound = it
                     duration = it.duration
                 }
@@ -103,10 +104,14 @@ internal class SharedAudio(
             if (ready.start()) { elapsed = ready.position; phase = AudioPhase.Playing } else { drop(); phase = AudioPhase.Failed }
         } catch (cancelled: CancellationException) {
             // The tap's scope went (a dismissed preview) while this card's player lives on: the next tap starts over.
-            if (phase == AudioPhase.Loading) phase = if (sound != null) AudioPhase.Paused else AudioPhase.Idle
+            if (generation == started) phase = if (sound != null) AudioPhase.Paused else AudioPhase.Idle
             throw cancelled
         }
-        catch (_: Exception) { drop(); phase = AudioPhase.Failed }
+        catch (_: Exception) {
+            // A card left while it loaded never shows the failure.
+            if (generation != started) return
+            drop(); phase = AudioPhase.Failed
+        }
         if (fromStart) Analytics.capture(AnalyticsEvent.VoiceNotePlayed(failure.takeIf { phase == AudioPhase.Failed }))
     }
 
@@ -116,6 +121,13 @@ internal class SharedAudio(
         if (duration <= 0.0) return
         elapsed = seconds.coerceIn(0.0, duration)
         current.seek(elapsed)
+    }
+
+    /** Its page was left, and may come back: silent, at a replayable start. */
+    fun stop() {
+        generation++
+        sound?.let { it.pause(); it.seek(0.0) }
+        finished()
     }
 
     /** Played to the end: back to a replayable start, the duration kept. */
@@ -136,8 +148,9 @@ internal class SharedAudio(
         phase = AudioPhase.Failed
     }
 
+    /** The card went. */
     fun release() {
-        released = true
+        generation++
         drop()
     }
 
@@ -212,13 +225,14 @@ private class MediaSound(private val manager: AudioManager, private val player: 
     }
 }
 
-/** One card's player, remembered by the file and released with it. */
+/** One card's player, remembered by the file, stopped as its tab hides and released with the card. */
 @Composable internal fun rememberSharedAudio(entry: Entry, file: SharedFile, store: AppStore): SharedAudio {
     val manager = LocalContext.current.getSystemService(AudioManager::class.java)
     val audio = remember(file.id) {
         SharedAudio(load = { store.sharedFile(entry.id, file) },
             open = { path, stopped -> MediaSound.open(manager, path, stopped) })
     }
+    OnLeave(audio) { it.stop() }
     DisposableEffect(audio) { onDispose { audio.release() } }
     return audio
 }

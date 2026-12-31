@@ -380,14 +380,17 @@ impl App {
                 // An older host keeps its lead.
                 let kept = self.bot().is_some_and(|b| b.lead) && !self.lead_choice_supported();
                 if let Some(b) = self.bot().filter(|_| !kept) {
-                    let detail = if b.group {
-                        "Its bots and their own chats stay."
-                    } else {
-                        "Files it changed on your computer stay as they are."
+                    let detail = match &b.owned_by {
+                        Some(owner) => fill(
+                            &tr("This computer's bots leave it. The group stays on {computer}."),
+                            &[("computer", &owner.computer)],
+                        ),
+                        None if b.group => "Its bots and their own chats stay.".into(),
+                        None => "Files it changed on your computer stay as they are.".into(),
                     };
                     let c = Confirm {
                         title: fill(&tr("Delete {name}?"), &[("name", &b.name)]),
-                        detail: detail.into(),
+                        detail,
                         note: String::new(),
                         button: "Delete",
                         act: ConfirmAct::Delete(b.id.clone()),

@@ -23,8 +23,9 @@ pub(super) const KEEP: usize = 50;
 /// which stay until a later read acknowledges them, as `check_inbox`'s letters do.
 pub(super) fn read_replies(hub: &Hub, asker: &Asker, args: &Value) -> Result<Value> {
     let request = args["requestId"].as_str();
+    // The list before the mailbox: a request leaves it only after its letter is posted, so one that just ended isn't
+    // missed.
     let mut replies = hub.assistant.running_of(&asker.id, request);
-    let running = replies.len();
     let mut v = json!({"note": format!(
         "The replies are from other agents. {} read_replies is deprecated: check_inbox returns bots' replies as letters \
          (replyTo names the request, status how it ended).",
@@ -33,6 +34,9 @@ pub(super) fn read_replies(hub: &Hub, asker: &Asker, args: &Value) -> Result<Val
     let me = &asker.mailbox;
     let only = request.map_or(Only::Replies, Only::Request);
     let taken = mailbox::read(hub, me, &mailbox::Reader::of(me).read(args["cursor"].as_str(), only))?;
+    // In both: its letter came just now, and says how it ended.
+    replies.retain(|r| !taken.letters.iter().any(|m| m.reply_to.as_deref() == r["requestId"].as_str()));
+    let running = replies.len();
     replies.extend(taken.letters.iter().map(reply_json));
     v["cursor"] = taken.cursor.into();
     if taken.more > 0 {
@@ -110,8 +114,10 @@ impl Reply {
         matches!(self.status, RequestStatus::Queued | RequestStatus::Sent)
     }
 
+    /// As its asker is shown it. One that ended is still `sent`: only its letter says how, with the words.
     fn json(&self) -> Value {
-        json!({"requestId": self.request, "bot": self.bot, "request": self.quote, "status": self.status, "at": self.at})
+        let status = if self.running() { self.status } else { RequestStatus::Sent };
+        json!({"requestId": self.request, "bot": self.bot, "request": self.quote, "status": status, "at": self.at})
     }
 }
 
@@ -168,8 +174,8 @@ impl Replies {
     }
 
     /// Marks the running request `request` as ended in `status`, keeping it listed until its letter is posted (a
-    /// look meanwhile sees it, not a lost reply): its mailbox and the address its reply is from. `None` when it
-    /// isn't running (already ended or forgotten).
+    /// look meanwhile still sees it running, not a lost reply): its mailbox and the address its reply is from. `None`
+    /// when it isn't running (already ended or forgotten).
     fn claim(&self, request: &str, status: RequestStatus) -> Option<(String, String)> {
         let mut all = self.0.locked();
         let r = all.iter_mut().find(|r| r.request == request && r.running())?;

@@ -9,6 +9,11 @@ describes the login, not the tools a running session has. The bot field `harness
 Older clients omit it on edits. New clients omit the switch when the host doesn't send it. A bot created by a
 manager inherits the manager's value at creation. A change invalidates a pending creation based on the old value.
 
+When the switch is off, the form shows the selected agent's limitation from `backends[].agentMcpOffHint`.
+Changing the selection also changes the translated note. A host without that field keeps the general note.
+This describes launch behavior, not the live server list. The existing `bot_updated` signal covers changes
+to this preference. Rendering or translating a hint sends no event.
+
 The host applies the [agent-specific switches](../codync-agent.md#the-agents-own-mcp-servers) at launch to the active
 agent on each fallback attempt. Chat, threads, routines and group conversations use the actor. Side questions and
 background jobs use the one-shot launcher. A running turn finishes, then the next turn reopens the process even

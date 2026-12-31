@@ -2,7 +2,8 @@
 
 Both features live in the host. Every client (iPhone, Android, desktop, terminal) calls the same
 methods and renders the same data: none of them routes messages, parses mentions or builds
-quotes itself.
+quotes itself. A group can have bots of the user's other computers too:
+[groups across computers](groups-across-computers.md).
 
 ## Words
 
@@ -17,8 +18,9 @@ quotes itself.
 ## Data (all over the existing sync: `bot` and `entry` events)
 
 - Bot: `kind` (`agent` | `group`), `members` (group: one or more distinct agent bot IDs on the
-  same computer; no nested groups), `remoteMembers` (its bots of the user's other computers, which no app offers yet:
-  [groups across computers](../plans/remote-computers-and-groups/groups.md)), `workingChat` (where the running turn talks; a member's turns there run in its chat in the group, so they
+  same computer; no nested groups), `remoteMembers` (its bots of the user's other computers, which the apps
+  offer where the host says `hello.groupsAcross`:
+  [groups across computers](../features/groups-across-computers.md)), `workingChat` (where the running turn talks; a member's turns there run in its chat in the group, so they
   show on the group, not on the member). A group's
   `status` / `activity` are its busy members' (`"Alice: Writing a reply…"`, or all their names); its `lastMessage`
   names who spoke (`"Alice: …"`).
@@ -82,7 +84,7 @@ The same on every page, a group's and one that bots share (`host/src/chat/rounds
   answers there are, running ones included. One place is kept for the one that goes last. What doesn't fit gets no turn,
   and the group shows one notice (`group_turn_limited`).
 - Typing `@` lists the members above the box, filtered by what follows it: each row shows the face, name and
-  description, in the same list as the `/` commands ([marketplace](marketplace.md#commands)). On the desktop, with the
+  description, in the same list as the `/` commands ([commands](marketplace.md#commands)). On the desktop, with the
   caret at the end of the draft, ↑/↓ move the highlight and Tab or Return picks it, and Escape hides the list until the
   draft changes; on the phones a tap picks. A member's full name and its space end the list, so the next Return sends,
   and Return on a whole `@all` / `@everyone` sends, since the list doesn't offer them. The terminal has no `@` list: you

@@ -1,4 +1,4 @@
-//! A group with a bot of another of the user's computers (docs/plans/remote-computers-and-groups/groups.md): two real
+//! A group with a bot of another of the user's computers (docs/features/groups-across-computers.md): two real
 //! hosts on this machine in one network and one account, with scripted agents. The laptop owns the group; the desk's
 //! Reviewer is let in there, works there and answers in the group, also when either host restarts meanwhile.
 
@@ -329,6 +329,11 @@ async fn a_bot_stays_in_the_group_while_the_cloud_is_switched_off() {
 #[tokio::test]
 async fn a_bot_whose_user_declines_is_taken_out() {
     let two = Two::asked().await;
+    let offered = two.laptop.call("groupBots", json!({})).await;
+    let mut bots = offered["bots"].as_array().expect("bots is a list").iter();
+    let listed = bots.find(|bot| bot["id"] == REVIEWER).expect("the editor lists it");
+    assert_eq!((&listed["name"], &listed["computer"]), (&json!("Reviewer"), &json!("desk")));
+    assert_eq!((&listed["online"], &listed["cloud"]), (&json!(true), &json!(false)));
     let card = two.card().await;
     two.desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "deny"})).await;
     two.notes("Reviewer isn't allowed into this group on desk, so it was taken out.").await;

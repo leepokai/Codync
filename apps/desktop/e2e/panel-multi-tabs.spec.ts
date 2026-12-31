@@ -35,6 +35,8 @@ test('picking Browser or Terminal again opens another tab', async () => {
     await pick('Browser')
     await pick('Browser')
     await expect(tabs).toHaveText(['Terminal', 'Terminal 2', 'Browser', 'Browser 2'])
+    await expect(tabs.nth(2).locator('[data-symbol="globe"]')).toBeVisible()
+    await expect(tabs.nth(3).locator('[data-symbol="globe"]')).toBeVisible()
     // The second terminal is a shell of its own.
     await tabs.nth(1).click()
     await expect(panel.locator('.terminal-tab .xterm')).toBeVisible({ timeout: 15_000 })

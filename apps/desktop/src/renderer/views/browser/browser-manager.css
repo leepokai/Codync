@@ -1,19 +1,14 @@
-.browser-manager {
+.browser-inspector {
   height: 100%;
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  container-type: inline-size;
 }
 
-.browser-index, .browser-tabs {
-  padding: var(--space-16);
+.browser-tabs {
+  padding-block: var(--space-16);
   overflow: auto;
 }
 
-.browser-index {
-  width: 30%;
-  background: var(--surface);
+.browser-index > section {
+  padding-inline: var(--space-8);
 }
 
 .browser-heading {
@@ -46,9 +41,4 @@
   min-width: 0;
   min-height: 0;
   padding-inline: var(--space-12);
-}
-
-@container (max-width: 620px) {
-  .browser-index[data-detail="true"], .browser-index + .empty-detail { display: none; }
-  .browser-index { width: 100%; }
 }

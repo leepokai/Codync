@@ -345,6 +345,7 @@ impl From<crate::routines::hooks::Refused> for ApiError {
         let status = match error {
             Refused::Unauthorized => StatusCode::UNAUTHORIZED,
             Refused::Paused | Refused::Busy => StatusCode::CONFLICT,
+            Refused::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             Refused::Invalid(_) => StatusCode::BAD_REQUEST,
         };
         Self(status, error.to_string())
@@ -374,7 +375,7 @@ mod tests {
     fn a_sandboxed_bots_token_reaches_its_own_connectors_only_and_never_its_settings() {
         use crate::sandbox::{Grant, GrantKind};
         let (hub, dir) = temp_hub();
-        let mut bot = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        let mut bot = crate::chat::calls::context::tests::bot("b1", "Mika", "/nowhere");
         bot.connectors = vec!["mine".into()];
         hub.store.save_bot(&bot).expect("saved");
         let grant = Grant { bot: "b1".into(), kind: GrantKind::Bot };

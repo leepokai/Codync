@@ -748,7 +748,8 @@ mod tests {
 
     /// Saves bot `b1` on `agent` in `mode`, held by Codync's sandbox (which no unit test's host can run).
     fn held_bot(hub: &Hub, agent: &str, mode: &str) -> BotConfig {
-        let mut bot = crate::chat::calls::context::tests::bot("b1", "Mika", &std::env::temp_dir().to_string_lossy());
+        use crate::chat::calls::context::tests::{bot, folder};
+        let mut bot = bot("b1", "Mika", &folder());
         (bot.backend, bot.mode) = (agent.into(), Some(mode.into()));
         bot.sandbox = held_shut();
         hub.store.save_bot(&bot).expect("saved");

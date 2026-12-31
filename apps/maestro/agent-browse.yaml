@@ -20,7 +20,7 @@ onFlowComplete:
     commands:
       # The thread first: a bot that moves takes its threads' agent with it.
       - runFlow: subflows/bot-list.yaml
-      - tapOn: "Threads(, .*)?"
+      - runFlow: subflows/show-threads.yaml
       - extendedWaitUntil:
           visible: ".*${output.browse.title}.*"
           timeout: 20000

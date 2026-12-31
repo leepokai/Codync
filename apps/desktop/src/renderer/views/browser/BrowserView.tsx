@@ -11,6 +11,7 @@ import { useScreenViewed } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { useBrowserFrames } from './use-browser-frames'
 import { useBrowserInput, useBrowserSend } from './use-browser-input'
+import { BrowserStop } from './BrowserStop'
 import './browser-view.css'
 
 /**
@@ -51,7 +52,7 @@ export function BrowserView({ id, name, watching = false }: { id: string; name: 
         trailing={open ? (
           <>
             <Button kind={mine ? 'primary' : 'secondary'} disabled={blocked} onClick={takeOrGive}>{mine ? 'Hand back' : 'Take over'}</Button>
-            <IconButton title="Close the browser" icon="power" onClick={() => store.stopBrowser(id)} />
+            <BrowserStop id={id} />
           </>
         ) : null}
       />}

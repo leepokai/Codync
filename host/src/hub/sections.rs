@@ -71,7 +71,7 @@ mod tests {
             [("a", Some("Work")), ("b", Some("Work")), ("c", Some("Home")), ("d", None), ("e", Some("Work"))]
         {
             let cfg: BotConfig = serde_json::from_value(
-                json!({"id": id, "name": id, "backend": "claude", "cwd": "/tmp", "section": section}),
+                json!({"id": id, "name": id, "backend": "claude", "cwd": "/nowhere", "section": section}),
             )
             .unwrap();
             hub.store.save_bot(&cfg).unwrap();

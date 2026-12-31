@@ -21,10 +21,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -181,6 +184,18 @@ private val TAB_WIDTH = 82.dp
 /** A tab's dot: small, at its icon's corner without covering it (docs/design/notification-dots.md). */
 private val TAB_DOT = 8.dp
 
+/** Whether the tab a view is in shows. A hidden tab stays composed: its pages leave Back alone ([NavStack]), and what it
+ *  has open over the app closes ([OverlayCloses]). */
+val LocalTabShown = compositionLocalOf { true }
+
+/** Runs [leave] on [what] as the tab a view is in hides, as the view goes, and as another [what] takes its place (iOS
+ *  `onDisappear`): a hidden tab stays composed, so what a page turned on has to be let go of there too. */
+@Composable fun <T> OnLeave(what: T, leave: (T) -> Unit) {
+    val shown = LocalTabShown.current
+    val latest by rememberUpdatedState(leave)
+    DisposableEffect(what, shown) { onDispose { if (shown) latest(what) } }
+}
+
 /**
  * `NavigationStack`: the top screen slides in from the right over the one below, which drifts
  * left and dims; the system back gesture drags it away like the iOS edge swipe.
@@ -202,7 +217,7 @@ private val TAB_DOT = 8.dp
             else -> shown = stack
         }
     }
-    PredictiveBackHandler(enabled = stack.size > 1 && stack == shown) { events ->
+    PredictiveBackHandler(enabled = LocalTabShown.current && stack.size > 1 && stack == shown) { events ->
         try {
             events.collect { away.snapTo(it.progress * 0.9f) }
             away.animateTo(1f, Motion.layout())

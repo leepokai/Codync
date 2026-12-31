@@ -21,6 +21,7 @@ pub struct Workflows {
     pub(super) hub: std::sync::OnceLock<std::sync::Weak<Hub>>,
     pub(super) children: super::script_live::Pool,
     pub(super) slots: Mutex<super::slots::Queue>,
+    pub(super) preparing: Mutex<HashSet<String>>,
     gate: Mutex<()>,
     /// Runs whose script replay is in progress. A second replay waits, then runs.
     replaying: Mutex<HashSet<String>>,
@@ -36,6 +37,7 @@ impl Default for Workflows {
             hub: std::sync::OnceLock::new(),
             children: super::script_live::Pool::default(),
             slots: Mutex::default(),
+            preparing: Mutex::default(),
             gate: Mutex::new(()),
             replaying: Mutex::new(HashSet::new()),
             dispatch_failures: Mutex::new(HashSet::new()),
@@ -175,6 +177,25 @@ impl Workflows {
         Ok(answer)
     }
 
+    pub fn project_file(&self, hub: &Hub, root: &str, file: &str, digest: Option<&str>) -> Result<Value> {
+        let _gate = self.gate.locked();
+        let result = super::definitions::project::review(&hub.store, root, file, digest);
+        let outcome = match &result {
+            Ok(_) if digest.is_some() => "approved",
+            Ok(_) => "preview",
+            Err(e) if e.is::<std::io::Error>() => "io",
+            Err(_) => "refused",
+        };
+        let props = serde_json::Map::from_iter([("outcome".to_owned(), outcome.into())]);
+        crate::analytics::capture(hub, crate::analytics::Event::WorkflowProjectReviewed, props);
+        let answer = result?;
+        if let Some(id) = answer["id"].as_str() {
+            self.changed();
+            emit(hub, "graph", id, &json!({}));
+        }
+        Ok(answer)
+    }
+
     pub fn review_file(&self, hub: &Hub, id: &str, approval: Option<(&str, i64)>) -> Result<Value> {
         let _gate = self.gate.locked();
         let answer = store::review_file(&hub.store, id, approval)?;
@@ -208,6 +229,7 @@ impl Workflows {
         }
         // A canvas step can run without a run. Keep its reservation if deletion rolls back.
         let agents = running_agents(hub, None, id)?;
+        super::results::before_removal(hub, id)?;
         store::remove(&hub.store, id)?;
         stop_agents(hub, agents);
         self.changed();
@@ -224,7 +246,11 @@ impl Workflows {
     pub fn decide(&self, hub: &Hub, step_id: &str, approved: bool) -> Result<Value> {
         let replay = {
             let _gate = self.gate.locked();
-            decide_locked(hub, step_id, approved)?
+            let replay = decide_locked(hub, step_id, approved)?;
+            if let Err(error) = super::cards::sync(hub) {
+                tracing::warn!(error = format!("{error:#}"), "could not settle workflow cards");
+            }
+            replay
         };
         if let Some(run_id) = replay {
             super::script_run::replay(hub, &run_id)?;
@@ -306,8 +332,20 @@ impl Workflows {
             bail!("This step was deleted");
         }
         let lane = agent::transcript(step);
-        let entries = hub.store.history(&lane.chat, before.unwrap_or(i64::MAX), 50)?;
-        Ok(json!({"entries":entries}))
+        let mut entries = hub.store.history(&lane.chat, before.unwrap_or(i64::MAX), 51)?;
+        let more = entries.len() > 50;
+        if more {
+            entries.remove(0);
+        }
+        let before = entries.first().filter(|_| more).map(|e| e.seq);
+        let lines: Vec<_> = entries
+            .iter()
+            .filter_map(|entry| {
+                let data = &entry.data;
+                ["text", "title", "name"].iter().find_map(|key| data[*key].as_str().filter(|s| !s.trim().is_empty()))
+            })
+            .collect();
+        Ok(json!({"entries":entries,"text":lines.join("\n\n"),"before":before}))
     }
 
     pub fn step(&self, hub: &Hub, step_id: &str) -> Result<Value> {
@@ -321,10 +359,18 @@ impl Workflows {
         Ok(json!({}))
     }
 
-    pub fn finish(&self, hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str>, stopped: bool) -> bool {
+    pub fn finish(
+        &self,
+        hub: &Hub,
+        step_id: &str,
+        output: Option<&str>,
+        error: Option<&str>,
+        stopped: bool,
+        usage: Option<super::Usage<'_>>,
+    ) -> bool {
         let settled = {
             let _gate = self.gate.locked();
-            agent::settle(hub, step_id, output, error, stopped)
+            agent::settle(hub, step_id, output, error, stopped, usage)
         };
         match settled {
             Ok(settled) => {
@@ -394,8 +440,17 @@ pub fn start(hub: &Arc<Hub>) {
         loop {
             tick.tick().await;
             running.workflows.children.expire();
+            if let Err(error) = super::isolation::settle_one(&running).await {
+                tracing::warn!(error = format!("{error:#}"), "could not settle a workflow worktree");
+            }
+            if let Err(error) = super::results::deliver(&running) {
+                tracing::warn!(error = format!("{error:#}"), "could not deliver workflow results");
+            }
             {
                 let _gate = running.workflows.enter();
+                if let Err(error) = super::cards::sync(&running) {
+                    tracing::warn!(error = format!("{error:#}"), "could not refresh workflow cards");
+                }
                 if let Err(error) = super::worker::reap(&running) {
                     tracing::warn!(error = format!("{error:#}"), "could not close a workflow worker");
                 }
@@ -528,7 +583,7 @@ fn resume_open(hub: &Hub, run_id: Option<&str>, started: &[(String, String)]) ->
         let slot = agent::session_slot(&step);
         let key = crate::store::run_session_key(&bot, &slot);
         if began.is_some() && hub.store.kv_get(&key).is_none() {
-            if let Ok(settled) = agent::settle(hub, &step, None, Some("interrupted"), false)
+            if let Ok(settled) = agent::settle(hub, &step, None, Some("interrupted"), false, None)
                 && let Some(run_id) = settled.replay
             {
                 replay.push(run_id);
@@ -600,7 +655,22 @@ fn detail(hub: &Hub, id: &str, reveal: bool) -> Result<Value> {
         EditMode::Script => "script",
         EditMode::ReadOnly => "readOnly",
     });
-    summary["phases"] = json!(super::script::phases_of(summary["script"].as_str().unwrap_or("")));
+    let (phases, preview) = super::script::presentation(summary["script"].as_str().unwrap_or(""));
+    summary["phases"] = json!(phases);
+    if mode == EditMode::Script {
+        if !preview.is_empty() {
+            summary["preview"] = serde_json::to_value(super::script::preview_layout(&graph, &preview))?;
+        }
+        let outcome = if preview.is_empty() {
+            "invalid"
+        } else if preview.iter().any(|row| row["kind"] == "runtime") {
+            "partial"
+        } else {
+            "shown"
+        };
+        let props = serde_json::Map::from_iter([("outcome".to_owned(), outcome.into())]);
+        crate::analytics::capture(hub, crate::analytics::Event::WorkflowScriptPreview, props);
+    }
     let public = crate::remote::cloud::codync_url(hub)
         .ok()
         .map(|base| format!("{}/v1/hooks/{}", base.trim_end_matches('/'), hub.identity.computer_id()));
@@ -613,9 +683,8 @@ fn detail(hub: &Hub, id: &str, reveal: bool) -> Result<Value> {
 pub fn restore(workflows: &Workflows, hub: &Hub, id: &str, version: &str) -> Result<Value> {
     let _gate = workflows.gate.locked();
     let saved = store::version_snapshot(&hub.store, id, version)?;
-    let Some((summary, current)) = store::load(&hub.store, id)? else { bail!("This workflow was deleted") };
+    let Some((summary, _)) = store::load(&hub.store, id)? else { bail!("This workflow was deleted") };
     let revision = summary["revision"].as_i64().unwrap_or(0);
-    store::record_version(&hub.store, id, revision, super::model::VersionKind::Restore, &current)?;
     match store::restore_saved(&hub.store, id, revision, &saved.graph, &saved.script, &saved.source) {
         Ok(Saved::Ok { .. }) => {
             workflows.changed();
@@ -633,14 +702,17 @@ pub fn start_run(hub: &Hub, id: &str, request: &str, from: Option<&str>, input: 
 }
 
 pub fn start_request(hub: &Hub, id: &str, request: &str, from: Option<&str>, params: &Value) -> Result<Value> {
-    let input = match params.get("args") {
-        Some(value) => run::Input::Args(value),
-        None => run::Input::Text(params["input"].as_str().unwrap_or("")),
-    };
+    let input = run::Input::Request(params);
     start_with(hub, id, request, from, input)
 }
 
-fn start_with(hub: &Hub, id: &str, request: &str, from: Option<&str>, input: run::Input<'_>) -> Result<Value> {
+pub(super) fn start_with(
+    hub: &Hub,
+    id: &str,
+    request: &str,
+    from: Option<&str>,
+    input: run::Input<'_>,
+) -> Result<Value> {
     // `run::start` takes the gate itself and drops it before a script replay.
     let detail = run::start(hub, id, request, from, super::model::RunSource::Manual, input, None)?;
     emit_run(hub, id, detail["run"]["id"].as_str().unwrap_or(""));
@@ -700,7 +772,7 @@ mod tests {
     #[test]
     fn a_canvas_stored_with_a_script_that_said_less_keeps_everything_through_a_script_save() {
         crate::analytics::tests::queued(|hub| {
-            let bot = json!({"id": "a", "name": "A", "backend": "claude", "cwd": "/tmp"});
+            let bot = json!({"id": "a", "name": "A", "backend": "claude", "cwd": "/nowhere"});
             hub.store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
             // Each canvas with the statements 2.64 wrote for it.
             for (written, stored) in [

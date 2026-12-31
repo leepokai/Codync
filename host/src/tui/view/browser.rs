@@ -16,6 +16,10 @@ pub(in crate::tui) fn supported(browser: &Value) -> bool {
     browser["supported"] == true
 }
 
+pub(in crate::tui) fn reminds(prefs: &Value, bot: &str) -> bool {
+    !prefs["mutedBots"].as_array().is_some_and(|ids| ids.iter().any(|id| id == bot))
+}
+
 /// Its download failed, and can be tried again.
 pub(in crate::tui) fn failed(browser: &Value) -> bool {
     browser["setup"]["state"] == "failed"
@@ -83,6 +87,19 @@ pub(in crate::tui) fn note(browser: &Value) -> String {
     gives.into_owned()
 }
 
+pub(in crate::tui) fn conversation(app: &crate::tui::app::App, id: &str) -> String {
+    app.bots
+        .get(id)
+        .map(|b| b.name.clone())
+        .or_else(|| {
+            app.bots.values().find_map(|b| {
+                let task = b.work.iter().find(|w| w.thread.as_deref() == Some(id))?;
+                Some(format!("{} · {}", b.name, task.title))
+            })
+        })
+        .unwrap_or_else(|| tr("Thread").into_owned())
+}
+
 /// The terminal follows the connected host. A row never requests a frame.
 pub(super) fn sessions(
     buf: &mut Buffer,
@@ -93,13 +110,24 @@ pub(super) fn sessions(
 ) {
     use super::buffer::{centered, frame_box, window};
     let t = theme();
-    let title = format!("{} · {}", tr("Browser"), app.host);
+    let mut title = format!("{} · {}", tr("Browser"), app.host);
+    if app.online && supported(&app.browser) {
+        let status = state(&app.browser).unwrap_or_else(|| {
+            tr(if app.browser["setup"]["state"] == "missing" { "Not installed" } else { "Ready" }).into_owned()
+        });
+        title.push_str(" · ");
+        title.push_str(&status);
+    }
     let inner = frame_box(buf, centered(area, 80, 22), t.text, t.panel, Some((&title, t.text)));
     if inner.height < 3 || inner.width == 0 {
         return;
     }
-    let note = Some((tr("Watch on a phone or desktop"), t.dim));
-    let inner = super::foot::keys_foot(buf, inner, note, "↵ open · esc close");
+    let note = if app.online && failed(&app.browser) {
+        Some((format!("t {}", tr("Try again")).into(), t.dim))
+    } else {
+        Some((tr("Watch on a phone or desktop"), t.dim))
+    };
+    let inner = super::foot::keys_foot(buf, inner, note, "↵ open · x close tab · c close the browser · esc close");
     if inner.height == 0 {
         return;
     }
@@ -122,17 +150,7 @@ pub(super) fn sessions(
     let count = if detail.is_some() { 1 } else { height };
     for (i, session) in rows.iter().enumerate().skip(window(row, count)).take(count) {
         let id = session["botId"].as_str().unwrap_or_default();
-        let name = app
-            .bots
-            .get(id)
-            .map(|b| b.name.clone())
-            .or_else(|| {
-                app.bots.values().find_map(|b| {
-                    let task = b.work.iter().find(|w| w.thread.as_deref() == Some(id))?;
-                    Some(format!("{} · {}", b.name, task.title))
-                })
-            })
-            .unwrap_or_else(|| tr("Thread").into_owned());
+        let name = conversation(app, id);
         put(
             buf,
             inner.x,

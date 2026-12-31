@@ -1,0 +1,9 @@
+# Lets a checkout's Electron, and no other program, make the user namespaces its sandbox is built of, which Ubuntu
+# 23.10 and later keep from programs no profile names: without it the Linux app quits as it starts.
+# docs/guides/test-stack/desktop.md#on-a-linux-computer says how to install it and what it allows.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile codync-dev-app @{HOME}/**/apps/desktop/node_modules/electron/dist/electron flags=(unconfined) {
+  userns,
+}

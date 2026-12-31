@@ -1,10 +1,27 @@
 import Foundation
 
-/// Workflows on the phone are read only, apart from answering an approval step.
+/// Phones control runs. Editing a definition stays on the computer.
 public extension HostClient {
+    func startWorkflowRun(_ id: String) async throws -> WorkflowRunDetail {
+        struct Body: Encodable { var id: String; var requestId: String }
+        struct Response: Decodable { var run: WorkflowRunDetail }
+        let response: Response = try await call("startWorkflowRun", Body(id: id, requestId: UUID().uuidString))
+        return response.run
+    }
+
+    func stopWorkflowRun(_ runId: String) async throws {
+        struct Body: Encodable { var runId: String }
+        let _: Empty = try await call("stopWorkflowRun", Body(runId: runId))
+    }
+
+    func retryWorkflowStep(_ stepId: String) async throws {
+        struct Body: Encodable { var stepId: String }
+        let _: Empty = try await call("retryWorkflowStep", Body(stepId: stepId))
+    }
+
     func workflows() async throws -> [WorkflowSummary] {
         struct Response: Decodable { var workflows: [WorkflowSummary] }
-        let response: Response = try await call("workflows")
+        let response: Response = try await call("workflows", ["includeNative": true])
         return response.workflows
     }
 
@@ -33,6 +50,13 @@ public extension HostClient {
         struct Body: Encodable { var id: String; var limit: Int; var before: Before? }
         let cursor = before.map { Before(startedAt: $0.startedAt, id: $0.id) }
         return try await call("workflowRuns", Body(id: id, limit: limit, before: cursor))
+    }
+
+    func workflowLog(_ id: String, before: Int64?) async throws -> (String, Int64?) {
+        struct Body: Encodable { var stepId: String; var before: Int64? }
+        struct Page: Decodable { var text: String; var before: Int64? }
+        let page: Page = try await call("workflowStepEntries", Body(stepId: id, before: before))
+        return (page.text, page.before)
     }
 
     func workflowRun(_ runId: String) async throws -> WorkflowRunDetail {

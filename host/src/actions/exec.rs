@@ -53,7 +53,7 @@ impl Kind {
 
     /// Whether another computer asks for it. No turn here does, so none ending takes it back, and nobody here waits on
     /// what it did.
-    fn is_elsewheres(self) -> bool {
+    pub fn is_elsewheres(self) -> bool {
         matches!(self, Self::RemoteGrant | Self::GroupJoin)
     }
 

@@ -75,6 +75,7 @@ export interface WorkflowWebhook {
 
 export interface WorkflowDetail extends WorkflowSummary {
   createdAt: number
+  preview?: Graph
   graph: Graph
   source?: 'graph' | 'script'
   script?: string
@@ -101,6 +102,11 @@ export interface RunSummary {
 }
 
 export interface WorkflowStep {
+  phase?: string | null
+  agents?: string[]
+  moreStates?: Record<string, number>
+  canRetry?: boolean
+  foldedUnder?: string
   id: string
   nodeId: string
   attempt: number
@@ -117,6 +123,11 @@ export interface WorkflowStep {
   startedAt?: number | null
   endedAt?: number | null
   title: string
+}
+
+// Older hosts offered Retry on every failed canvas node.
+export function canRetryNode(step: Pick<WorkflowStep, 'canRetry' | 'status'>): boolean {
+  return step.canRetry ?? step.status === 'failed'
 }
 
 export interface RunDetail extends RunSummary {
@@ -238,6 +249,8 @@ export function runStatusLabel(status: string | null | undefined) {
       return 'Done'
     case 'failed':
       return 'Failed'
+    case 'lost':
+      return 'Interrupted'
     case 'stopped':
       return 'Stopped'
     case 'skipped':
@@ -331,7 +344,7 @@ export function cloneGraphNewIds(graph: Graph, titleIds: () => string = newId): 
 }
 
 export function searchText(node: Node, botName?: (id: string) => string | undefined) {
-  return [nodeTitle(node, botName), fieldString(node.fields, 'task'), fieldString(node.fields, 'text'), fieldString(node.fields, 'question')]
+  return [nodeTitle(node, botName), fieldString(node.fields, 'label'), fieldString(node.fields, 'task'), fieldString(node.fields, 'text'), fieldString(node.fields, 'question')]
     .join('\n')
     .toLowerCase()
 }

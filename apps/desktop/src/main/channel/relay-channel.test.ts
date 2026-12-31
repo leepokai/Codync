@@ -377,3 +377,19 @@ test('a silent socket is dialed again once, after the backoff', () => {
     mock.timers.reset()
   }
 })
+
+test('a confirmed browser share cannot wait for a sleeping computer to reconnect', async () => {
+  const { ch, relays } = channel()
+  const hello = ch.call('hello', {}, 5000)
+  const relay = relays[0]!
+  relay.push({ t: 'presence', online: false, lastSeenAt: 1 })
+  const share = ch.call('browserShare', { botId: 'demo', address: 'https://example.org/' }, 1000)
+  const refused = assert.rejects(share)
+  relay.push({ t: 'presence', online: true })
+  await tick()
+  relay.answer({ id: 1, ok: {} })
+  await hello
+  await refused
+  ch.close()
+  assert.equal(relay.sent.some((request) => request.m === 'browserShare'), false)
+})

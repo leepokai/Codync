@@ -16,6 +16,9 @@ test('the notch card of a done turn shows its reply, and no older message when i
     const islandPage = () => page.context().pages().find((p) => p.url().includes('island'))
     await expect.poll(() => Boolean(islandPage()), { timeout: 15_000 }).toBe(true)
     const island = islandPage()!.locator('.island')
+    // Loaded before the turn starts: it shows a card only for a turn it saw running, and on Windows CI its page took over
+    // 2 s to load, longer than the whole turn.
+    await expect(island).toHaveAttribute('data-mode', 'hidden')
     const done = islandPage()!.locator('.island[data-mode="finished"] .island-content:not(.leaving) .island-alert-text')
     const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
       name: 'Island reply e2e', backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false,

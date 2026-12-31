@@ -34,7 +34,7 @@ pub(in crate::chat) use ask::tell;
 pub(in crate::chat) use ask::told_at;
 pub use ask::{
     Ask, End, Heard, Post, Progress, WaitsFor, ask, ask_each, asked_for_nothing, asked_of, end, gone, heard, post,
-    progress, task_over, waiting, waits, work_over,
+    progress, task_over, unanswered, waiting, waits, work_over,
 };
 pub(crate) use ask::{answer, answered_in_words, answering, end_after, open_questions, refused, takes_long, took};
 pub use away::let_side_go;
@@ -46,7 +46,7 @@ pub use settle::{Handing, forget, stop, submit};
 #[cfg(all(test, unix))]
 pub use tests::on_users_words;
 #[cfg(test)]
-pub use tests::{put_asked, turn_for_test};
+pub use tests::{put_asked, put_asked_on, turn_for_test};
 pub use turn::{Ready, ended, lost_session, nth, own_turn, ready, rested, started, summarized, taken_over};
 pub use watch::{Speaks, acted, flag, is_watched, speaking, watchdog};
 
@@ -415,6 +415,10 @@ impl Rounds {
         self.locked().held = true;
     }
 
+    pub fn is_held(&self) -> bool {
+        self.locked().held
+    }
+
     fn wait(&self) -> Duration {
         *self.wait.locked()
     }
@@ -448,7 +452,6 @@ impl Rounds {
     }
 
     /// Whether `side` has a turn under way or coming on `page`.
-    #[cfg(test)]
     pub fn has_turn(&self, page: &str, side: &str) -> bool {
         let pages = self.locked();
         let page = pages.all.get(page);
@@ -701,6 +704,12 @@ pub fn user_wrote(hub: &Hub, page: &BotConfig) {
         analytics::capture(hub, Event::ConversationMessaged, serde_json::Map::new());
     }
     go(hub, &mut hub.rounds.locked(), &page.id);
+}
+
+/// Let the same side session machinery that reads task reports read a run.
+pub(crate) fn workflow(hub: &Hub, home: &str, page: &str, run: &str) -> bool {
+    let due = Due::new(home, Cause::Workflow(run.to_owned()), None);
+    wake(hub, page, &Levels::of_others(codync_network::Access::Ask), due)
 }
 
 /// `report`, on work `side` handed out from `page`, comes back to its fork there. False when it can't ([`wake`]): its

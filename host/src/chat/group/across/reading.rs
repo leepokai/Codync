@@ -2,12 +2,13 @@
 //! this computer takes part ([`super::telling`]). It is kept in memory alone, and only while the owner can be reached.
 
 use super::telling::{HERE, MOST, ROW, is_said};
+use super::writing::WAITS_FOR;
 use super::{Op, ask, remove, rows};
 use crate::LockExt;
 use crate::analytics::{self, GroupRead};
 use crate::chat::team::conclusion::timeline;
 use crate::hub::Hub;
-use crate::store::{BotConfig, Entry, GroupOwner};
+use crate::store::{BotConfig, Entry, Face, GroupOwner};
 use anyhow::{Context, Result, anyhow};
 use codync_network::CallError;
 use serde::{Deserialize, Serialize};
@@ -274,6 +275,11 @@ pub fn is_here(hub: &Hub, id: &str) -> bool {
     hub.groups_elsewhere.0.locked().get(id).is_some_and(|group| group.reach == Reach::Here)
 }
 
+/// Whether the owner of the group with row `id` didn't answer a moment ago: asking it again would only take time.
+fn is_away(hub: &Hub, id: &str) -> bool {
+    hub.groups_elsewhere.0.locked().get(id).is_some_and(|group| group.reach == Reach::Away)
+}
+
 /// The place of the owner's newest message in the group with row `id`.
 pub fn newest(hub: &Hub, id: &str) -> i64 {
     let all = hub.groups_elsewhere.0.locked();
@@ -336,7 +342,7 @@ pub fn show(hub: &Hub, cfg: &BotConfig, v: &mut Value) {
         let all = hub.groups_elsewhere.0.locked();
         all.get(&cfg.id).map(|group| (group.reach, group.state.clone())).unwrap_or_default()
     };
-    v["ownedBy"] = json!({"computer": owner.computer, "reach": reach});
+    v["ownedBy"] = json!({"computer": owner.computer, "reach": reach, "group": owner.group});
     for field in ROW {
         if !state[field].is_null() {
             v[field] = state[field].clone();
@@ -353,25 +359,27 @@ pub fn show(hub: &Hub, cfg: &BotConfig, v: &mut Value) {
     let others = state["members"].as_array().into_iter().flatten().filter_map(|member| {
         let id = side(cfg, owner, member["id"].as_str()?);
         let (_, computer) = id.rsplit_once('@')?;
-        Some(json!({"id": id, "name": member["name"], "about": member["about"], "computer": computer,
-            "state": "allowed"}))
+        let Face { avatar_color, avatar_shape } = Face::deserialize(member).unwrap_or_default().or(Face::of(&id));
+        Some(json!({"id": id, "name": member["name"], "about": member["about"], "avatarColor": avatar_color,
+            "avatarShape": avatar_shape, "computer": computer, "state": "allowed"}))
     });
     v["remoteMembers"] = others.collect();
 }
 
 /// The entries of `cfg`, a group of another computer, before place `before`: the owner's messages, and this computer's
-/// own between them. While that one is away, what waits for it is all there is.
+/// own between them. While that one can't be read, what waits for it, and what it refused, is all there is.
 pub async fn history(hub: &Hub, cfg: &BotConfig, before: i64, limit: i64) -> Result<Vec<Value>> {
     let owner = cfg.owned_by.as_ref().context("that group is this computer's own")?;
     let limit = limit.min(MOST);
+    let is_newest = before > place(LAST, 0);
+    if is_newest && is_away(hub, &cfg.id) {
+        return undelivered(hub, &cfg.id);
+    }
     // The first of the owner's places that is not before it.
     let at = before.checked_add(PLACES - 1).map(|before| before / PLACES);
     let messages = match look(hub, cfg, owner, json!({"before": at, "limit": limit})).await {
         Ok(messages) => messages,
-        Err(_) if before > place(LAST, 0) => {
-            let waits = hub.store.unsent(&cfg.id)?;
-            return Ok(waits.iter().map(|e| timeline::wire(&hub.store, e)).collect());
-        }
+        Err(_) if is_newest => return undelivered(hub, &cfg.id),
         Err(error) => return Err(error),
     };
     // Fewer than asked for: the group begins there, and this computer's first lines with it.
@@ -383,6 +391,13 @@ pub async fn history(hub: &Hub, cfg: &BotConfig, before: i64, limit: i64) -> Res
     let mut all: Vec<Value> = messages.iter().map(|e| json!(e)).chain(own).collect();
     all.sort_by_key(|e| e["seq"].as_i64());
     Ok(all)
+}
+
+/// What was written here for the group with row `id` and its owner doesn't have.
+fn undelivered(hub: &Hub, id: &str) -> Result<Vec<Value>> {
+    let own = hub.store.standing_after(id, 0, LAST, LAST)?;
+    let undelivered = own.iter().filter(|e| e.data[WAITS_FOR].is_string());
+    Ok(undelivered.map(|e| timeline::wire(&hub.store, e)).collect())
 }
 
 /// The owner's messages of `cfg` that `what` asks for ([`super::telling::history`]).

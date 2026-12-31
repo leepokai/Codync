@@ -24,6 +24,8 @@ pub enum TaskChange {
     Started { kind: TaskKind, name: String, description: Option<String>, tool_call: Option<String> },
     /// What it does now (a workflow's phase and agent, `Count: two`), when this report says.
     Progress { activity: Option<String> },
+    /// Claude's workflow step changes, without prompt or response previews.
+    Workflow { activity: Option<String>, steps: Vec<Value> },
     /// It ended.
     Ended(TaskEnd),
 }
@@ -39,6 +41,8 @@ pub enum TaskKind {
     Monitor,
     /// A turn the agent began by itself, with no prompt: it answers what background work said as it ended.
     Turn,
+    /// A turn it began by itself to go on towards a goal of its session's: as one ends it may begin the next.
+    Goal,
     /// A kind this crate doesn't know yet.
     Other,
 }
@@ -66,6 +70,34 @@ impl TaskEnd {
     }
 }
 
+/// Only fields used by the run view cross the adapter boundary.
+pub(crate) fn workflow_steps(raw: &Value) -> Vec<Value> {
+    raw.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| {
+            if !matches!(v["type"].as_str(), Some("workflow_phase" | "workflow_agent")) {
+                return None;
+            }
+            let mut row = serde_json::Map::new();
+            for key in ["type", "title", "label", "phaseTitle", "agentId", "model", "state"] {
+                if let Some(s) = v[key].as_str() {
+                    row.insert(key.into(), Value::String(s.chars().take(160).collect()));
+                }
+            }
+            for key in
+                ["index", "phaseIndex", "startedAt", "endedAt", "durationMs", "queuedAt", "attempt", "lastProgressAt"]
+            {
+                if let Some(n) = v[key].as_u64().filter(|n| *n <= 9_007_199_254_740_991) {
+                    row.insert(key.into(), n.into());
+                }
+            }
+            Some(Value::Object(row))
+        })
+        .take(256)
+        .collect()
+}
+
 impl Task {
     /// The report in an `async_task_*` update; None for any other update, and for a state that isn't an end
     /// (running, paused).
@@ -77,6 +109,10 @@ impl Task {
                 name: text(&u["name"]).unwrap_or_else(|| "Background task".to_owned()),
                 description: text(&u["description"]),
                 tool_call: text(&u["toolCallId"]),
+            },
+            "async_task_progress" if u["workflowProgress"].is_array() => TaskChange::Workflow {
+                activity: text(&u["description"]),
+                steps: workflow_steps(&u["workflowProgress"]),
             },
             "async_task_progress" => TaskChange::Progress { activity: text(&u["description"]) },
             "async_task_state_update" => TaskChange::Ended(match u["state"].as_str()? {
@@ -105,6 +141,7 @@ impl TaskKind {
             Some("workflow") => Self::Workflow,
             Some("monitor") => Self::Monitor,
             Some("turn") => Self::Turn,
+            Some("goal") => Self::Goal,
             _ => Self::Other,
         }
     }

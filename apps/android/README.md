@@ -8,9 +8,9 @@ motion and the Liquid Glass look), built from the iOS sources in
 
 ## Build
 
-On a Mac, Android is built and tested in cloud CI, and Gradle refuses to start from a shell there (Android Studio
-may): [Android in the cloud](../../docs/guides/test-stack/android-in-the-cloud.md). The commands here are for Linux,
-Windows and CI, and for `--gradle '<tasks>'` of `tools/android-cloud.mjs`.
+Our changes are built and tested in cloud CI, and Gradle refuses to start from a shell without a reason (Android
+Studio may): [in the cloud](../../docs/guides/test-stack/in-the-cloud.md). The commands here are what CI runs, for
+`--gradle '<tasks>'` of `tools/cloud-tests.mjs`, and for a fork, with `CODYNC_ANDROID_HERE='a fork'` in front.
 
 Use JDK 21, Android SDK 37.2 (`platforms;android-37.2`) and Build Tools 37.0.0. Set `JAVA_HOME` and
 `ANDROID_HOME`, or set `sdk.dir` in ignored `local.properties`.
@@ -126,6 +126,12 @@ uses a temporary copy rather than exposing the private cache.
   component looks as much like its iOS counterpart as it can, iOS's system ones
   included ([Android looks like iOS](../../docs/design/ui-conventions.md#android-looks-like-ios)).
 
+Every tab stays composed (`TabLayer` in `MainTabs.kt`), so what takes Back asks whether its tab shows
+(`LocalTabShown`): a hidden tab's pages leave Back to the tab on the screen (`NavStack`), and its sheets,
+dialogs and menus close as it hides (`OverlayCloses`). What a page turned on is let go of there as well
+(`OnLeave`, iOS's `onDisappear`; a plain `onDispose` doesn't run there): its camera card closes, its dictation and voice
+note stop, and a field lets go of the keyboard (`TabLayer`), as when a notification opens a page on another tab.
+
 The device's Ed25519 and X-Wing push seeds (`IdentityRecord`) use Android Keystore
 AES-GCM wrapping; no global crypto provider is replaced. Local data is excluded from backup and device transfer.
 The mirror commits updates, send reconciliation and the event cursor together.
@@ -146,15 +152,14 @@ work.
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-CI runs both on every pull request and push to `dev` that touches the app or the
-host (`.github/workflows/android-e2e.yml`): the instrumented suite through
+CI runs both on every pull request that touches the app or the host, and every
+night on `dev` (`.github/workflows/android-e2e.yml`): the instrumented suite through
 `am instrument` (`tools/ci-android-instrumented.sh`), with the `Live*` suites
 and the tests `tools/ci-android-instrumented-skip.txt` lists skipped, and every Maestro flow CI can run on six emulators
 ([phones in CI](../../docs/guides/test-stack/phones-in-ci.md)).
 
-On a branch, `node tools/android-cloud.mjs --instrumented <Class>` runs one of them. On Linux and Windows use
-the worktree's own [test emulator](../../docs/guides/dev-app.md#worktree-sandboxes) for ordinary instrumentation: it includes local reset and
-credential fixtures. Do not run it against a personal phone's
+On a branch, `node tools/cloud-tests.mjs --instrumented <Class>` runs one of them. The suite includes local reset and
+credential fixtures: do not run it against a personal phone's
 saved accounts. Mutating live suites require `fixtureComputerId` matching an
 isolated fake-agent host. Shared vectors come from
 [remote-relay-vectors.json](../../docs/reference/fixtures/remote-relay-vectors.json).
@@ -169,7 +174,8 @@ The emulator-only `-PcodyncReleaseTests=true` variant signs an R8 acceptance bui
 with the debug key; ordinary release builds take only the upload key. Its
 `VoiceReleaseRunner` checks the minified WebRTC offer, Vosk speech and the widgets; the widget
 stage needs exactly one paired computer, the fixture `9ESVKkTXlLyIExxnW7-PIg`. CI compiles the
-variant on `dev` and `main`; run it on the emulator by hand. Physical camera,
+variant on `dev` and `main`; run it on the emulator by hand, with
+[a reason](../../docs/guides/test-stack/in-the-cloud.md#android-on-this-computer-after-all). Physical camera,
 keyboard/TalkBack, provider login, background push, voice and release acceptance
 are separate [checklist](../../docs/plans/android-app.md) gates.
 

@@ -7,6 +7,15 @@ public struct BrowserGrant: Decodable, Sendable {
 }
 
 public extension HostClient {
+    func setBrowserReminders(botId: String, reminders: Bool) async throws {
+        struct Body: Encodable { var botId: String; var reminders: Bool }
+        let _: Empty = try await call("browserPreferences", Body(botId: botId, reminders: reminders))
+    }
+
+    func setBrowserIdle(minutes: Int) async throws {
+        let _: Empty = try await call("browserPreferences", ["idleMinutes": minutes])
+    }
+
     /// Downloads the browser of this computer's bots, or tries that again.
     func installBrowser() async throws {
         let _: Empty = try await call("browserInstall", [String: String]())
@@ -39,7 +48,12 @@ public extension HostClient {
         return try await call("browserOpen", Body(botId: botId, lease: lease), timeout: 60)
     }
 
-    func stopBrowser(botId: String) async throws {
-        let _: Empty = try await call("browserStop", ["botId": botId])
+    func stopBrowser(botId: String, instances: [String: String]?) async throws {
+        struct Body: Encodable { var botId: String; var instances: [String: String]? }
+        let _: Empty = try await call("browserStop", Body(botId: botId, instances: instances))
+    }
+
+    func closeBrowserTab(botId: String, instance: String, tab: String) async throws {
+        let _: Empty = try await call("browserCloseTab", ["botId": botId, "instance": instance, "tab": tab])
     }
 }

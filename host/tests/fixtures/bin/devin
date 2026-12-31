@@ -8,7 +8,8 @@ folder and signs in in a terminal, which is all a stand-in needs to be:
 - `devin acp` answers each message with the login it runs on, and the model and effort when it lists
   any. A login profile with a `many-models` file beside its login file lists as many models as the file says, as the
   real one lists over a thousand. One with the variable `STAND_IN_PROVIDERS` (an API key login profile's, so a phone
-  flow can set it through the API) lists models of two providers, in ACP's groups, one name under both."""
+  flow can set it through the API) lists models of two providers, in ACP's groups, one name under both, and one with
+  `STAND_IN_KEY` answers with that key, as it was when the agent started."""
 
 import json
 import time
@@ -23,6 +24,7 @@ PROFILE = os.environ.get("CODYNC_AGENT_ACCOUNT")
 DATA = os.environ.get("XDG_DATA_HOME") if PROFILE else None
 LOGIN = os.path.join(DATA, "devin", "credentials.toml") if DATA else None
 PROVIDERS = PROFILE and os.environ.get("STAND_IN_PROVIDERS")
+KEY = PROFILE and os.environ.get("STAND_IN_KEY")
 # A number of models to list, written there by a spec.
 MANY_MODELS = os.path.join(os.path.dirname(LOGIN), "many-models") if LOGIN else None
 
@@ -123,7 +125,7 @@ def acp():
             if "[ask]" in said:
                 ask()
             state = "signed in" if signed_in else "signed out"
-            text = f"Devin stand-in on {PROFILE or 'the default login'}, {state}"
+            text = f"Devin stand-in on {PROFILE or 'the default login'}, {f'key {KEY}' if KEY else state}"
             if config:
                 text += f", {config['model']} at {config['effort']} effort"
             update = {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}

@@ -62,7 +62,7 @@ import com.kyant.shapes.RoundedRectangle
     val givesBackNow by rememberUpdatedState(givesBack)
     DisposableEffect(id) { onDispose { if (givesBackNow) store.controlBrowser(id, take = false) } }
     Column(Modifier.fillMaxSize()) {
-        ModalHeader("Browser") { if (open && !watching) IconButton("Close the browser", "power") { store.stopBrowser(id) } }
+        ModalHeader("Browser") { if (open && !watching) BrowserStop(id, store) }
         BrowserBar(frame?.url.orEmpty(), mine, { keyboard = false }) { session.send(listOf(it)) }
         Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = Space.s12, vertical = Space.s8).clip(RoundedRectangle(Radius.m)).background(Palette.surface),
             contentAlignment = Alignment.Center) {

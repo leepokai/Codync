@@ -24,7 +24,7 @@ struct BrowserView: View {
     var body: some View {
         VStack(spacing: 0) {
             ModalHeader("Browser") {
-                if isOpen && !watching { IconButton("Close the browser", systemImage: "power") { model.stopBrowser(id) } }
+                if isOpen && !watching { BrowserStop(id: id, store: model) }
             }
             BrowserBar(url: frame?.url ?? "", mine: mine, focused: { keyboard = false }) { session?.send([$0]) }
             stage

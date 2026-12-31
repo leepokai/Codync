@@ -382,6 +382,11 @@ const POSTED: Duration = Duration::from_secs(10);
 
 /// `request_decision`: posts the card in the running turn's own chat, or on its page, and returns at once (`{asked: true, note}`).
 pub async fn ask(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
+    post_question(hub, bot, args, true).await
+}
+
+/// Only host code can mute a card's push. The card and its answer still follow the usual path.
+pub(crate) async fn post_question(hub: &Arc<Hub>, bot: &str, args: &Value, notify: bool) -> Result<Value> {
     let cfg = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
     ensure!(!cfg.is_group(), "request_decision works only in a bot's own chat");
     let rt = hub.runtime(&cfg.id);
@@ -392,7 +397,10 @@ pub async fn ask(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
         "request_decision works only in your own chat, or on a page you take part in"
     );
     let started_at = rt.started_at.ok_or_else(|| anyhow!("no running turn to ask from"))?;
-    let data = card_data(args)?;
+    let mut data = card_data(args)?;
+    if !notify {
+        data["quietBrowserRequest"] = true.into();
+    }
     let asked = |reply| Cmd::Ask { data, started_at, reply };
     let card = hand_over(hub, &cfg.id, Handed::Decision, POSTED, asked).await?;
     let note = if page.is_some() {

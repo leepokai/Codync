@@ -19,8 +19,8 @@ extension BotStore {
     /// Raise when the app starts to need a field the rows it cached may lack (3: `maxThreads: null`, Unlimited,
     /// which older apps left out of their copy; 4: a thread's `origin` and `dot`; 5: a shared file's `preview`,
     /// which a copy made by the older app lacks even when the computer already sends it; 6: a plan's `hold`, whose
-    /// `sandbox` older apps left out of their copy).
-    nonisolated static let mirrorFormat = 6
+    /// `sandbox` older apps left out of their copy; 7: a group's `remoteMembers`).
+    nonisolated static let mirrorFormat = 7
 
     /// The mirror format and the host's store schema (its version on a host that sends none): updates of the app
     /// or the host that keep both keep the copy and its cursor.
@@ -71,13 +71,14 @@ extension BotStore {
     public func saveCache() {
         guard !retired else { return }
         let entries = entries
-        let cachedBots = bots.values.map { bot in var bot = bot; bot.customIcon = nil; return bot }
+        let cachedBots = bots.values.map { bot in var bot = bot.kept; bot.customIcon = nil; return bot }
+        let elsewhere = groupsElsewhere
         // Saved partway through a refetch, the cache says so: the next launch begins it again.
         let stamp = refetched == nil ? cacheStamp ?? "" : ""
         let (hostId, rev, icons, botThreadStatus, olderThreads) = (hostId, rev, icons, knownBotThreadStatus, olderThreads.shown)
         let url = cacheURL
         BackgroundWrite.enqueue("Save chats") {
-            let cache = Cache(stamp: stamp, hostId: hostId, rev: rev, bots: cachedBots, entries: Self.kept(entries), icons: icons,
+            let cache = Cache(stamp: stamp, hostId: hostId, rev: rev, bots: cachedBots, entries: Self.kept(entries, elsewhere: elsewhere), icons: icons,
                               botThreadStatus: botThreadStatus, olderThreads: olderThreads)
             if let data = try? JSONEncoder().encode(cache) {
                 try? data.write(to: url, options: .atomic)
@@ -86,10 +87,11 @@ extension BotStore {
     }
 
     /// The newest 200 entries per bot; older ones page in from the host. Local messages the computer may not have stay
-    /// visible so they can be cancelled or retried after a relaunch.
-    private nonisolated static func kept(_ entries: [String: [Entry]]) -> [Entry] {
-        entries.values.flatMap { list in
-            list.filter { !$0.id.hasPrefix("local-") }.suffix(200)
+    /// visible so they can be cancelled or retried after a relaunch. A group of another computer (`elsewhere`) stays there:
+    /// only what this device has yet to send is its own.
+    private nonisolated static func kept(_ entries: [String: [Entry]], elsewhere: Set<String>) -> [Entry] {
+        entries.flatMap { id, list in
+            list.filter { !$0.id.hasPrefix("local-") && !elsewhere.contains(id) }.suffix(200)
                 + list.filter { $0.id.hasPrefix("local-") && ["sending", "waiting", "held", "delivering", "failed"].contains($0.data.status) }
         }
     }

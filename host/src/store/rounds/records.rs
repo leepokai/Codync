@@ -698,3 +698,21 @@ fn give_way(data: &mut Value) -> bool {
     }
     true
 }
+
+impl Change<'_> {
+    /// Consume a pending result in the transaction which adds its record.
+    /// A deleted run or one being retried no longer has a result to send.
+    pub fn take_workflow_result(&self, run: &str, home: &str) -> Result<bool> {
+        Ok(self.tx.execute(
+            "DELETE FROM workflow_returns WHERE run_id=?1 AND home=?2
+            AND EXISTS(SELECT 1 FROM workflow_runs WHERE id=?1 AND status IN ('done','failed','stopped'))",
+            [run, home],
+        )? == 1)
+    }
+
+    /// Stopping a task must not leave the next task on its thread waiting for this run.
+    pub fn detach_workflows(&self, thread: &str) -> Result<()> {
+        self.tx.execute("DELETE FROM workflow_returns WHERE home=?1", [thread])?;
+        Ok(())
+    }
+}

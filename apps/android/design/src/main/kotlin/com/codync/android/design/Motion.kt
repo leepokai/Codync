@@ -33,6 +33,8 @@ object Motion {
     fun <T> send(): FiniteAnimationSpec<T> = tween(400, easing = sendEase)
     /** A one-time outline flash fading out (a queued message back in the message box): `.7s cubic-bezier(.23,1,.32,1)`. */
     fun <T> flash(): FiniteAnimationSpec<T> = tween(700, easing = arrivalEase)
+    /** The page moving off the drawer and back over it, taken over at the finger's speed: a critically damped 0.36 s spring, in pixels. */
+    val drawer = spring(Spring.DampingRatioNoBouncy, stiffness = 305f, visibilityThreshold = 0.5f)
     /** UIKit's push and sheet presentation: a 0.5 s critically damped spring. */
     fun <T> present(): FiniteAnimationSpec<T> = spring(Spring.DampingRatioNoBouncy, stiffness = 158f)
 

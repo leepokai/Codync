@@ -2,7 +2,7 @@ name: iOS e2e
 
 # The iPhone app's end-to-end tests on macOS runners (docs/guides/test-stack/phones-in-ci.md): every Maestro flow CI
 # can run on a simulator, and the reconnect test. Only on release pull requests (dev into main) and every night on dev:
-# a change developed on a Mac walks the iPhone on its own simulator (docs/guides/test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os),
+# a Mac walks the iPhone on its own simulator before a change merges (docs/guides/test-stack/who-tests-what.md),
 # so pull requests into dev don't wait for the account's few macOS runners. tools/pr-gate.py requires every simulator
 # shard and the reconnect test on a pull request into main. The nightly run is ios-e2e-nightly.yml, which calls this
 # file: a schedule only runs from the default branch (`main`), which doesn't have this file until the next release.
@@ -90,9 +90,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
-          shared-key: mobile-e2e-macos
-          # Saved at night, on the default branch, where a release pull request can read it.
-          save-if: ${{ github.event_name == 'schedule' }}
+          shared-key: host-test
+          save-if: false
       - name: Build the host
         working-directory: host
         run: cargo build --locked
@@ -257,7 +256,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
-          shared-key: mobile-e2e-macos
+          shared-key: host-test
           save-if: false
       - name: Restart the host under a connected iPhone
         working-directory: host

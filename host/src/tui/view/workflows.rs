@@ -80,7 +80,11 @@ fn list(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet) {
     };
     let picked = sheet.list.items.as_ref().and_then(|items| items.get(sheet.list.cursor));
     let cut = picked.filter(|item| w(&title(item)) + 2 + w(&row_state(item)) > usize::from(inner.width)).map(title);
-    let keys = "j/k move · ↵ open · n new · r run · e edit · d delete · p pause · esc close";
+    let keys = if picked.is_some_and(|r| r["id"].as_str().is_some_and(|id| id.starts_with("claude:"))) {
+        "Read only"
+    } else {
+        "j/k move · ↵ open · n new · r run · e edit · d delete · p pause · esc close"
+    };
     let inner = foot(buf, inner, sheet, cut.as_deref(), keys);
     match &sheet.list.items {
         None => {
@@ -125,17 +129,18 @@ fn detail_page(
     }
     let inner = frame(buf, area, &title);
     let running = detail.body.as_ref().and_then(|b| b["running"].as_str()).is_some_and(open_status);
-    let rows = detail.graph.as_ref().map(step_rows).unwrap_or_default();
+    let shown = detail.preview.as_ref().or(detail.graph.as_ref());
+    let rows = shown.map(step_rows).unwrap_or_default();
     let kind_of =
-        |id: &str| detail.graph.iter().flat_map(|g| &g.nodes).find(|n| n.id == id).map(|n| tr(kind_name(n.kind)));
+        |id: &str| shown.into_iter().flat_map(|g| &g.nodes).find(|n| n.id == id).map(|n| tr(kind_name(n.kind)));
     // As lines, a step stands two cells further in than the one that feeds it.
-    let ranks = detail.graph.as_ref().filter(|_| sheet.lines).map(step_ranks).unwrap_or_default();
+    let ranks = shown.filter(|_| sheet.lines).map(step_ranks).unwrap_or_default();
     let pad = |id: &str| 2 * u(ranks.iter().position(|rank| rank.iter().any(|one| one == id)).unwrap_or(0));
     // A number, the kind's column, then what the step is.
     let kind_w = u(rows.iter().filter_map(|row| kind_of(&row.id)).map(|kind| w(&kind)).max().unwrap_or_default());
     let under = inner.width < 4 + kind_w + 2 + 2 * u(ranks.len()) + NAME;
     let name_at = if under { 4 } else { 4 + kind_w + 2 };
-    let picked = detail.graph.as_ref().zip(rows.get(detail.cursor));
+    let picked = shown.zip(rows.get(detail.cursor));
     let picked = picked.and_then(|(graph, row)| graph.nodes.iter().find(|n| n.id == row.id));
     let cut = picked.map(|n| (step_name(app, n), inner.width.saturating_sub(name_at + pad(&n.id))));
     let picked = cut.filter(|(name, room)| w(name) > usize::from(*room)).map(|(name, _)| name);
@@ -152,7 +157,7 @@ fn detail_page(
     let short = inner.height < 10;
     let (above, below) = if short { (1, 0) } else { (2, 3) };
     let steps = Rect { y: inner.y + above, height: inner.height.saturating_sub(above + below), ..inner };
-    if let Some(graph) = &detail.graph {
+    if let Some(graph) = shown {
         let numbers = step_numbers(graph);
         paged(buf, steps, &detail.scroll, |buf, r| {
             let (mut y, mut on) = (r.y, r.y..r.y);
@@ -327,7 +332,9 @@ fn run_step_name(title: &str) -> Cow<'_, str> {
 fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::super::manage::WorkflowRun) {
     let t = theme();
     let number = page.run.as_ref().and_then(|r| r["number"].as_i64()).unwrap_or(0);
-    let inner = frame(buf, area, &run_title(number));
+    let native = page.workflow.starts_with("claude:");
+    let heading = if native { "Claude Code".to_owned() } else { run_title(number) };
+    let inner = frame(buf, area, &heading);
     let Some(run) = &page.run else {
         let inner = foot(buf, inner, sheet, None, "esc back");
         put(buf, inner.x, inner.y, inner.width, &tr("Loading…"), t.dim.patch(t.panel));
@@ -337,7 +344,13 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
     let title = |step: &serde_json::Value| run_step_name(step["title"].as_str().unwrap_or("")).into_owned();
     let state = |step: &serde_json::Value| tr(status_word(step["status"].as_str().unwrap_or("")));
     let cut = steps.get(page.cursor).filter(|step| w(&title(step)) + 2 + w(&state(step)) > usize::from(inner.width));
-    let keys = "j/k step · ↵ output · y approve · u reject · s stop · r try again · esc back";
+    let keys = if native {
+        "Read only"
+    } else if page.can_retry_selected() {
+        "j/k step · ↵ output · r try again · esc back"
+    } else {
+        "j/k step · ↵ output · y approve · u reject · s stop · esc back"
+    };
     let inner = foot(buf, inner, sheet, cut.map(title).as_deref(), keys);
     let status = tr(status_word(run["status"].as_str().unwrap_or("")));
     let sub = match run["status"].as_str() {
@@ -351,7 +364,7 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
         }
         _ => status.into_owned(),
     };
-    let progress = progress(run).unwrap_or_default();
+    let progress = progress(page.full.as_ref().unwrap_or(run)).unwrap_or_default();
     let end = rput(buf, inner.x + 4, inner.right(), inner.y, &progress, t.dim.patch(t.panel)).saturating_sub(2);
     let face = status_face(run["status"].as_str().unwrap_or(""));
     put(buf, inner.x, inner.y, end.saturating_sub(inner.x), &sub, face.patch(t.panel));
@@ -360,15 +373,50 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
         let (mut y, mut on) = (r.y, r.y..r.y);
         for (i, step) in steps.iter().enumerate() {
             let (top, chosen) = (y, i == page.cursor);
+            if let Some(phase) = step["phase"].as_str().filter(|s| !s.is_empty())
+                && (i == 0 || steps[i - 1]["phase"] != phase)
+            {
+                put(buf, r.x, y, r.width, phase, t.secondary.patch(t.panel));
+                y += 1;
+            }
             let base = hilite(buf, r, y, chosen);
             let face = status_face(step["status"].as_str().unwrap_or(""));
             let end = rput(buf, r.x + 8, r.right(), y, &state(step), face.patch(base)).saturating_sub(2);
             put(buf, r.x, y, end.saturating_sub(r.x), &title(step), t.text.patch(base));
             y += 1;
+            if let Some(agents) = step["agents"].as_array().filter(|list| !list.is_empty()) {
+                let names = agents.iter().filter_map(serde_json::Value::as_str).collect::<Vec<_>>().join(" → ");
+                put(buf, r.x + 2, y, r.width.saturating_sub(2), &names, t.secondary.patch(t.panel));
+                y += 1;
+            }
+            if let (Some(start), Some(end)) = (step["startedAt"].as_i64(), step["endedAt"].as_i64()) {
+                let elapsed = format!("{}s", end.saturating_sub(start).max(0) / 1000);
+                put(buf, r.x + 2, y, r.width.saturating_sub(2), &elapsed, t.secondary.patch(t.panel));
+                y += 1;
+            }
+            if let Some(counts) = step["moreStates"].as_object() {
+                let open = step["id"].as_str().is_some_and(|id| page.unfolded.contains(id));
+                let toggle = if open { tr("Show less") } else { tr("Show more") };
+                let counts = counts
+                    .iter()
+                    .map(|(state, n)| format!("{n} {}", tr(status_word(state))))
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                put(buf, r.x, y, r.width, &format!("␣ {toggle} · {counts}"), t.secondary.patch(t.panel));
+                y += 1;
+            }
             let output = step["output"].as_str();
             if chosen && page.output {
                 let whole = output.map(Cow::Borrowed).or_else(|| step["error"].as_str().map(tr)).unwrap_or_default();
-                y = put_under(buf, r, y, whole.trim());
+                let activity =
+                    page.activity.as_ref().filter(|(id, body)| step["id"] == id.as_str() && !body.is_empty());
+                if !whole.trim().is_empty() {
+                    y = put_under(buf, r, y, whole.trim());
+                }
+                // interface-text-ok: this is the verbatim agent transcript
+                if let Some((_, body)) = activity {
+                    y = put_under(buf, r, y, body);
+                }
             } else if let Some(first) =
                 output.and_then(|text| text.lines().next()).map(str::trim).filter(|l| !l.is_empty())
             {
@@ -419,6 +467,7 @@ fn status_word(status: &str) -> &'static str {
         "approval" => "Needs you",
         "done" => "Done",
         "failed" => "Failed",
+        "lost" => "Interrupted",
         "stopped" => "Stopped",
         "skipped" => "Skipped",
         _ => "",
@@ -430,6 +479,19 @@ fn open_status(status: &str) -> bool {
 }
 
 fn step_name(app: &App, node: &Node) -> String {
+    if let Some(tag) = field_str(&node.fields, "previewKind") {
+        if let Some(title) = first_line(field_str(&node.fields, "label")) {
+            return title;
+        }
+        return tr(match tag {
+            "runtime" => "Determined at runtime",
+            "stop" => "Stop",
+            "return" => "Return",
+            "catch" => "On error",
+            _ => kind_name(node.kind),
+        })
+        .into_owned();
+    }
     match node.kind {
         NodeKind::Trigger => trigger_name(node).into_owned(),
         NodeKind::Prompt => first_line(field_str(&node.fields, "text")).unwrap_or_else(|| tr("Prompt").into_owned()),
@@ -490,6 +552,14 @@ fn source_line(parents: &[usize]) -> String {
 }
 
 fn step_summary(app: &App, graph: &Graph, node: &Node, lane: Lane) -> String {
+    if node.fields.contains_key("previewKind") {
+        return node
+            .fields
+            .get("sourceLine")
+            .and_then(serde_json::Value::as_u64)
+            .map(|n| format!("{}L{n}", lane_prefix(lane)))
+            .unwrap_or_default();
+    }
     let body = match node.kind {
         NodeKind::Trigger if field_str(&node.fields, "trigger") == Some("schedule") => next_run(node),
         NodeKind::Trigger => trigger_name(node).into_owned(),
@@ -539,10 +609,15 @@ fn next_run(node: &Node) -> String {
 
 fn progress(run: &serde_json::Value) -> Option<String> {
     let steps = run["steps"].as_array()?;
-    let graph = run["graph"].as_object();
-    let total = graph.and_then(|g| g.get("nodes")).and_then(|n| n.as_array()).map_or(steps.len(), |nodes| {
-        nodes.iter().filter(|n| !matches!(n["kind"].as_str(), Some("text" | "note" | "shape"))).count()
-    });
+    let graph =
+        run["graph"].as_object().filter(|_| !steps.iter().any(|s| s["phase"].as_str().is_some_and(|p| !p.is_empty())));
+    let total = graph
+        .and_then(|g| g.get("nodes"))
+        .and_then(|n| n.as_array())
+        .filter(|nodes| !nodes.is_empty())
+        .map_or(steps.len(), |nodes| {
+            nodes.iter().filter(|n| !matches!(n["kind"].as_str(), Some("text" | "note" | "shape"))).count()
+        });
     let done = steps
         .iter()
         .filter(|s| matches!(s["status"].as_str(), Some("done" | "failed" | "skipped" | "stopped")))
@@ -573,6 +648,31 @@ mod tests {
         let mut app = test_app();
         app.overlays.push(Overlay::Workflows(Box::new(WorkflowSheet { page, ..WorkflowSheet::default() })));
         app
+    }
+
+    #[tokio::test]
+    async fn workflow_retry_hint_follows_the_selected_attempt() {
+        let run = json!({"id":"r","status":"failed","steps":[
+            {"id":"a","status":"failed","canRetry":false}, {"id":"b","status":"failed"}
+        ]});
+        let mut app = on(WorkflowPage::Run(Box::new(WorkflowRun { run: Some(run), ..WorkflowRun::default() })));
+        assert!(!shown(&app).contains("try again"));
+        app.on_key(KeyCode::Down.into());
+        assert!(shown(&app).contains("try again"), "{}", shown(&app));
+    }
+
+    #[tokio::test]
+    async fn expanded_activity_keeps_the_failure_reason_visible() {
+        let steps = json!([{"id":"s","title":"Check","status":"failed","error":"Timed out"}]);
+        let run = json!({"id":"r","number":1,"status":"failed","steps":steps});
+        let app = on(WorkflowPage::Run(Box::new(WorkflowRun {
+            run: Some(run),
+            output: true,
+            activity: Some(("s".into(), "Checked file".into())),
+            ..WorkflowRun::default()
+        })));
+        let screen = shown(&app);
+        assert!(screen.contains("Timed out") && screen.contains("Checked file"), "{screen}");
     }
 
     #[tokio::test]
@@ -659,6 +759,29 @@ mod tests {
         let shown = shown(&on(WorkflowPage::Detail(Box::new(WorkflowDetail { graph: Some(graph), ..pending }))));
         assert!(shown.contains("Trigger") && shown.contains("Schedule"), "{shown}");
         assert!(!shown.contains("Manual"), "{shown}");
+    }
+
+    #[tokio::test]
+    async fn folded_steps_still_count_towards_run_progress() {
+        let steps = vec![json!({"title":"Read","status":"done","phase":"Check"}); 51];
+        let full = json!({"number":1,"status":"done","graph":{"nodes":[]},"steps":steps});
+        let mut visible = full.clone();
+        visible["steps"].as_array_mut().unwrap().truncate(50);
+        let page = WorkflowRun { full: Some(full), run: Some(visible), ..WorkflowRun::default() };
+        let app = on(WorkflowPage::Run(Box::new(page)));
+        assert!(shown(&app).contains("51/51"));
+    }
+
+    #[tokio::test]
+    async fn a_phase_is_shown_once_above_the_steps_and_their_handoff() {
+        let run = json!({"number":1,"status":"done","steps":[
+            {"phase":"Verify","title":"Read","agents":["Claude","Codex"],"status":"done"},
+            {"phase":"Verify","title":"Check","status":"done"}
+        ]});
+        let app = on(WorkflowPage::Run(Box::new(WorkflowRun { run: Some(run), ..WorkflowRun::default() })));
+        let text = shown(&app);
+        assert_eq!(text.matches("Verify").count(), 1, "{text}");
+        assert!(text.contains("Claude → Codex"), "{text}");
     }
 
     #[tokio::test]

@@ -90,7 +90,7 @@ import androidx.compose.ui.semantics.semantics
             notifyRow(state, draft, change)
             if (!inDetails) { computerUseRow(state, draft, change); browserRow(state, store, draft, change) }
             manageTeamRow(state, draft, change); reachRows(state, draft, change)
-            agentMcpRow(draft, change)
+            agentMcpRow(state, draft, change)
         }
         Plugins(state, draft, change) { viewingSkill = it }
         // A save that didn't take, under the form (iOS `error`).
@@ -255,10 +255,13 @@ private fun CardRows.reachRows(state: AppState, draft: BotDraft, change: (BotDra
     }
 }
 
-private fun CardRows.agentMcpRow(draft: BotDraft, change: (BotDraft) -> Unit) {
+private fun CardRows.agentMcpRow(state: AppState, draft: BotDraft, change: (BotDraft) -> Unit) {
     draft.harnessMcp?.let { on ->
         row {
-            SwitchRow("Use the agent's MCP servers", "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.", on,
+            val hint = if (on) null else backends(state).firstOrNull {
+                it["id"]?.jsonPrimitive?.contentOrNull == draft.backend
+            }?.get("agentMcpOffHint")?.jsonPrimitive?.contentOrNull
+            SwitchRow("Use the agent's MCP servers", hint ?: "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.", on,
                 { change(draft.copy(harnessMcp = it)) })
         }
     }

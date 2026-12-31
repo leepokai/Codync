@@ -3,7 +3,7 @@
 import type { HostClient } from '../../client/host-client'
 import type { Graph, RunDetail, RunSummary, WorkflowDetail, WorkflowStep, WorkflowSummary, WorkflowVersion } from './workflow.ts'
 
-export const listWorkflows = (client: HostClient) => client.call<{ workflows: WorkflowSummary[] }>('workflows')
+export const listWorkflows = (client: HostClient) => client.call<{ workflows: WorkflowSummary[] }>('workflows', { includeNative: true })
 
 export const fetchWorkflow = (client: HostClient, id: string, reveal = false) =>
   client.call<{ workflow: WorkflowDetail }>('workflow', { id, reveal })
@@ -62,3 +62,6 @@ export const workflowProjects = (client: HostClient) => client.call<{ projects: 
 
 export const moveWorkflowFile = (client: HostClient, id: string, baseRevision: number, project: string | null) =>
   client.call('moveWorkflowFile', { id, baseRevision, project })
+
+export const workflowActivity = (client: HostClient, stepId: string, before?: number) =>
+  client.call<{ text: string; before: number | null }>('workflowStepEntries', { stepId, before })

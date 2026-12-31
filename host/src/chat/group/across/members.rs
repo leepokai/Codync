@@ -10,7 +10,7 @@ use crate::network::Recipient;
 use crate::network::calls;
 use crate::remote::own_computers;
 use crate::remote_work::requests::visible;
-use crate::store::{BotConfig, EntryKind, Invited, Lane, PeerRule, RemoteMember, Store};
+use crate::store::{BotConfig, EntryKind, Face, Invited, Lane, PeerRule, RemoteMember, Store};
 use anyhow::{Result, anyhow, ensure};
 use codync_network::{AgentKind, CallError};
 use serde::Deserialize;
@@ -44,6 +44,23 @@ pub fn settle(hub: &Hub, cfg: &mut BotConfig, before: &[RemoteMember]) -> Result
     Ok(())
 }
 
+/// The bots of the user's other computers that a group of this one can take in, by the address each joins with, for the
+/// apps' group editor. One whose computer is away can be added all the same: it is asked once it is back.
+pub async fn candidates(hub: &Hub) -> Value {
+    let computers = hub.network.directory().await.into_iter();
+    let bots = computers.filter(|peer| own_computers::is_own(hub, &peer.id.to_string())).flat_map(|peer| {
+        let bots = peer.agents.into_iter().filter(|agent| agent.kind == AgentKind::Codync);
+        bots.map(move |bot| {
+            let id = format!("{}@{}", bot.id, peer.name);
+            let Face { avatar_color, avatar_shape } = Face::of(&id);
+            json!({"id": id, "name": shown(&bot.name), "about": shown(&bot.about), "avatarColor": avatar_color,
+                "avatarShape": avatar_shape, "computer": peer.name, "online": peer.online,
+                "cloud": peer.cloud.is_some()})
+        })
+    });
+    json!({"bots": bots.collect::<Vec<_>>()})
+}
+
 /// The bot of another computer with this `address`.
 fn found(hub: &Hub, address: &str) -> Result<RemoteMember> {
     let Recipient::There(target) = hub.network.recipient(address)? else {
@@ -63,6 +80,7 @@ fn found(hub: &Hub, address: &str) -> Result<RemoteMember> {
         bot: bot.id.clone(),
         name: shown(&bot.name),
         about: shown(&bot.about),
+        face: Face::of(address),
         state: Invited::Asking,
     })
 }
@@ -180,6 +198,8 @@ struct Answer {
     name: String,
     #[serde(default)]
     about: String,
+    #[serde(flatten)]
+    face: Face,
 }
 
 #[derive(Deserialize, PartialEq, Eq)]
@@ -219,32 +239,23 @@ pub async fn invited(hub: &Arc<Hub>, group: &str, member: &str) -> bool {
                 bot: answer.bot,
                 name: Some(shown(&answer.name)).filter(|name| !name.is_empty()).unwrap_or(member.name.clone()),
                 about: shown(&answer.about),
+                face: answer.face.or(member.face.clone()),
                 ..member.clone()
             };
-            let joined = allowed && member.state != Invited::Allowed;
-            if joined {
+            if put(hub, group, &member, Some(known)) && allowed && member.state != Invited::Allowed {
                 analytics::group_remote_member(hub, GroupMember::Allowed);
-            }
-            put(hub, group, &member, Some(known));
-            if joined {
                 say(hub, group, &format!("{} on {computer} takes part now.", member.name));
             }
             !allowed
         }
         Ok(_) => {
-            analytics::group_remote_member(hub, GroupMember::Declined);
-            put(hub, group, &member, None);
-            say(
-                hub,
-                group,
-                &format!("{} isn't allowed into this group on {computer}, so it was taken out.", member.name),
-            );
+            let why = format!("{} isn't allowed into this group on {computer}, so it was taken out.", member.name);
+            take_out(hub, group, &member, GroupMember::Declined, &why);
             false
         }
         Err(why) => {
-            analytics::group_remote_member(hub, GroupMember::Failed);
-            put(hub, group, &member, None);
-            say(hub, group, &format!("{} on {computer} couldn't join: {why}", member.name));
+            let why = format!("{} on {computer} couldn't join: {why}", member.name);
+            take_out(hub, group, &member, GroupMember::Failed, &why);
             false
         }
     }
@@ -257,13 +268,14 @@ fn member_of(store: &Store, group: &str, member: &str) -> Option<(BotConfig, Rem
     Some((cfg, member))
 }
 
-/// `member` of `group` is `now` this, or out of it, unless the user changed that meanwhile.
-fn put(hub: &Hub, group: &str, member: &RemoteMember, now: Option<RemoteMember>) {
+/// `member` of `group` is `now` this, or out of it, unless that changed meanwhile: by the user, or by another answer
+/// about it. Whether this changed it, so the group is told once.
+fn put(hub: &Hub, group: &str, member: &RemoteMember, now: Option<RemoteMember>) -> bool {
     let saved = {
         let _g = hub.emit_lock.locked();
-        let Some((mut cfg, before)) = member_of(&hub.store, group, &member.id) else { return };
+        let Some((mut cfg, before)) = member_of(&hub.store, group, &member.id) else { return false };
         if before != *member || now.as_ref() == Some(member) {
-            return;
+            return false;
         }
         match now {
             Some(now) => {
@@ -275,8 +287,18 @@ fn put(hub: &Hub, group: &str, member: &RemoteMember, now: Option<RemoteMember>)
     };
     if let Err(error) = saved {
         crate::analytics::errors::host_error!(hub, "couldn't save a group's member", error: &error, group);
+        return false;
     }
     hub.emit_bot(group);
+    true
+}
+
+/// Takes `member` out of `group`, which is told `why`, unless that changed meanwhile ([`put`]).
+fn take_out(hub: &Hub, group: &str, member: &RemoteMember, what: GroupMember, why: &str) {
+    if put(hub, group, member, None) {
+        analytics::group_remote_member(hub, what);
+        say(hub, group, why);
+    }
 }
 
 /// A line of `group`'s, which the apps show in their language.
@@ -289,14 +311,9 @@ pub fn say(hub: &Hub, group: &str, text: &str) {
 pub fn prune(hub: &Hub) {
     for group in all(&hub.store) {
         for gone in group.remote_members.iter().filter(|m| is_gone(hub, &m.network, &m.key)) {
-            analytics::group_remote_member(hub, GroupMember::Removed);
             crate::chat::rounds::let_side_go(hub, &group.id, &gone.id);
-            put(hub, &group.id, gone, None);
-            say(
-                hub,
-                &group.id,
-                &format!("{} was taken out: {} left your account or the network.", gone.name, gone.computer),
-            );
+            let why = format!("{} was taken out: {} left your account or the network.", gone.name, gone.computer);
+            take_out(hub, &group.id, gone, GroupMember::Removed, &why);
         }
     }
 }

@@ -1,5 +1,6 @@
 import { Action } from '../../components/Primitives'
 import { fill } from '@shared/fill'
+import { everyone, memberLine } from '@shared/groups-across'
 import { multiView, planTab, showChooser, threadTab } from '@shared/panel-layout'
 import { isGroup, isWorking, type Bot } from '@shared/models'
 import type { WorkTask } from '@shared/work'
@@ -13,6 +14,7 @@ import { Icon } from '../../components/Icon'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ScrollPage } from '../../components/PageFrame'
+import { asBot } from '../../store/bot-mirror'
 import { useStore, useStoreRef } from '../../store/context'
 import { BotSettingsPanel } from '../bots/BotEditorView'
 import { MemoryCard } from '../bots/MemoryView'
@@ -178,13 +180,17 @@ function Identity({ bot }: { bot: Bot }) {
   const tr = useTr()
   const store = useStore()
   const group = isGroup(bot)
+  const count = everyone(bot).length
   return (
     <div className="details-identity">
       {group ? <GroupAvatar members={store.members(bot)} size={48} /> : <div className="avatar-frame"><BotAvatar bot={bot} size={48} />{bot.lead ? <LeadAgentBadge size={24} interactive /> : null}</div>}
       <span className="details-name">{bot.name}</span>
       <span className="details-subtitle">
         {group ? (
-          bot.members.length === 1 ? tr('1 bot') : fill(tr('{count} bots'), { count: String(bot.members.length) })
+          <>
+            {count === 1 ? tr('1 bot') : fill(tr('{count} bots'), { count: String(count) })}
+            {bot.ownedBy ? ` · ${fill(tr('on {computer}'), { computer: bot.ownedBy.computer })}` : null}
+          </>
         ) : (
           <>
             <AgentIcon registry={store.agentRegistry(bot.backend)} size={12} />
@@ -197,13 +203,18 @@ function Identity({ bot }: { bot: Bot }) {
   )
 }
 
-/** A group's bots (Grok Bot's member list); clicking one opens its own chat. */
+/** A group's bots (Grok Bot's member list); clicking one opens its own chat. Those of other computers say where they are.
+ * Who is in a group another computer has is changed there. */
 function GroupMembersList({ group, editGroup }: { group: Bot; editGroup: () => void }) {
   const tr = useTr()
   const store = useStore()
+  const here = store.botsHere(group.members)
+  const fixed = !!group.conversation || !!group.ownedBy
+  const removes = !fixed && here.length + group.remoteMembers.length > 1
+  const remove = (bot: Pick<Bot, 'id' | 'name'>) => removes ? <IconButton title={tr('Remove {name} from the group').replaceAll('{name}', () => bot.name)} icon="xmark" onClick={() => store.removeMember(group, bot.id)} /> : null
   return (
     <div className="details-members">
-      {store.members(group).map((bot) => (
+      {here.map((bot) => (
         <div key={bot.id} className="member-row removable">
           <Action className="member-open press" title={tr("Open {name}'s own chat").replaceAll('{name}', () => bot.name)} onClick={() => store.setSelection(bot.id)}>
             <BotAvatar bot={bot} size={32} />
@@ -212,10 +223,22 @@ function GroupMembersList({ group, editGroup }: { group: Bot; editGroup: () => v
               {isWorking(bot) ? <Text size="compactSecondary" tone="secondary" truncate>{tr(bot.activity || 'Working…')}</Text> : null}
             </VStack>
           </Action>
-          {group.members.length > 1 && !group.conversation ? <IconButton title={tr('Remove {name} from the group').replaceAll('{name}', () => bot.name)} icon="xmark" onClick={() => store.removeMember(group, bot.id)} /> : null}
+          {remove(bot)}
         </div>
       ))}
-      {group.conversation ? null : (
+      {group.remoteMembers.map((member) => (
+        <div key={member.id} className="member-row removable">
+          <span className="member-open">
+            <BotAvatar bot={asBot(member)} size={32} animated={false} />
+            <VStack as="span" gap={2} grow>
+              <Text tone="text" truncate>{member.name}</Text>
+              <Text size="compactSecondary" tone="secondary" truncate>{memberLine(member, tr)}</Text>
+            </VStack>
+          </span>
+          {remove(member)}
+        </div>
+      ))}
+      {fixed ? null : (
         <Action className="member-row press" onClick={editGroup}>
           <span className="member-add-icon">
             <Icon name="plus" size={16} color="var(--secondary)" />

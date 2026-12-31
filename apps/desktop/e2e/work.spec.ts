@@ -1010,6 +1010,10 @@ test("grouped by bot, the threads without a bot are one No bot group, whose + st
   // It picks a grouping in the list's menu, which the sandbox keeps after the run.
   const restorePrefs = await keepPrefs(page, ['threadsGroup'])
   try {
+    // Pick a scripted agent before opening the form on a fresh sandbox.
+    if (process.platform !== 'win32') {
+      await api(page, 'startThread', { text: `Grouping setup ${Date.now()}`, setup: { backend: 'devin', loginProfile: '' } })
+    }
     await openPage(page, 'Threads')
     await page.locator('.sidebar-header').getByRole('button', { name: 'New thread', exact: true }).click()
     const start = page.locator('.new-thread')
@@ -1253,9 +1257,13 @@ test("a bot can drop the agent's MCP servers and restore them", async () => {
     await expect(toggle).toHaveAttribute('aria-checked', 'true')
     await toggle.click()
     await expect.poll(async () => (await botState(page, id)).harnessMcp).toBe(false)
+    await expect(toggle).toContainText('Claude Code skips account connectors')
     await shoot(toggle, 'test-results/agent-mcp.png')
+    await api(page, 'updateBot', { id, backend: 'codex' })
+    await expect(toggle).toContainText('Codex disables entire plugins')
     await toggle.click()
     await expect.poll(async () => (await botState(page, id)).harnessMcp).toBe(true)
+    await expect(toggle).not.toContainText('Codex disables entire plugins')
   } finally {
     await cleanUp(page, id)
     await browser.close()

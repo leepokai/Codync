@@ -135,6 +135,7 @@ impl App {
                         ConfirmAct::DeleteRoutine(bot, id) => {
                             self.call("deleteRoutine", json!({"botId": bot, "id": id}), changed);
                         }
+                        ConfirmAct::StopBrowser(body) => self.call("browserStop", body.clone(), After::Nothing),
                         ConfirmAct::DeleteBrowserData(bot) => {
                             self.call("browserDeleteData", json!({"botId": bot}), After::Nothing);
                         }
@@ -238,6 +239,34 @@ impl App {
                     KeyCode::Up | KeyCode::Char('k') => {
                         row = row.saturating_sub(1);
                         details = None;
+                    }
+                    KeyCode::Char('t') if self.online && crate::tui::view::browser::failed(&self.browser) => {
+                        self.call("browserInstall", json!({}), After::Nothing);
+                    }
+                    KeyCode::Char('c') if self.online => {
+                        if let Some(confirm) =
+                            rows.get(row).and_then(|r| self.confirm_browser_stop(r["botId"].as_str()?))
+                        {
+                            self.overlays.push(Overlay::Browsers { row, details });
+                            self.overlays.push(Overlay::Confirm(confirm));
+                            return;
+                        }
+                    }
+                    KeyCode::Char('x') if self.online => {
+                        if let (Some(r), Some((id, data))) = (rows.get(row), &details)
+                            && r["botId"] == *id
+                            && r["control"] == "bot"
+                            && r["instance"].is_string()
+                            && r["instance"] == data["instance"]
+                            && let Some(tab) = data["tabs"][0]["id"].as_str()
+                        {
+                            self.call(
+                                "browserCloseTab",
+                                json!({"botId":id,"instance":r["instance"],"tab":tab}),
+                                After::Nothing,
+                            );
+                            details = None;
+                        }
                     }
                     KeyCode::Enter if self.online => {
                         if let Some(id) = rows.get(row).and_then(|r| r["botId"].as_str()) {
@@ -460,6 +489,16 @@ mod tests {
     use super::super::{Action, Bot, Editor, Goto, GotoItem, test_app};
     use crate::tui::{appearance::Appearance, l10n::set_language};
     use serde_json::json;
+
+    #[tokio::test]
+    async fn closing_a_browser_confirms_only_the_selected_bots_conversations() {
+        let mut app = test_app();
+        app.browser = json!({"open":[{"botId":"a","ownerId":"a","instance":"1"},{"botId":"b","ownerId":"a","instance":"2"},{"botId":"c","ownerId":"c","instance":"3"}]});
+        let super::ConfirmAct::StopBrowser(body) = app.confirm_browser_stop("b").expect("stop confirmation").act else {
+            panic!()
+        };
+        assert_eq!(body, json!({"botId":"b","instances":{"a":"1","b":"2"}}));
+    }
 
     #[tokio::test]
     async fn leaving_a_browser_row_ignores_its_late_details() {

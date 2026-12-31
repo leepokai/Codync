@@ -6,7 +6,7 @@ description: Read before changing how Codync saves a workflow, runs its steps or
 
 A workflow on one computer is both a canvas graph and a script. This file is the spec of what the host and the four clients do. The canvas follows the same kind of workflow editor as OpenBot. The script follows the same idea as Claude Code dynamic workflows: a literal `meta`, an `agent()` call whose text can be checked against a schema, and a replay that returns cached calls. A run is one workflow task that coordinates those agent turns. It is not a second runtime, and Codync does not embed another product's session graph.
 
-A workflow belongs to **one computer**. The graph is triggers, prompts, agents, conditions, approvals and outputs, joined by typed edges. The script is a restricted JavaScript program the host stores and runs. The desktop app (one codebase for macOS, Linux and Windows) draws the graph and can open the script. The terminal edits an outline when the graph is a list, and edits settings only when it is not. The iPhone and Android apps only view workflows and answer approvals. Saving, validation, schedules, webhooks and execution stay in the host.
+A workflow belongs to **one computer**. The graph is triggers, prompts, agents, conditions, approvals and outputs, joined by typed edges. The script is a restricted JavaScript program the host stores and runs. The desktop app (one codebase for macOS, Linux and Windows) draws the graph and can open the script. The terminal edits an outline when the graph is a list, and edits settings only when it is not. The iPhone and Android apps show workflows, start and stop runs, retry failed steps and answer approvals. Saving, validation, schedules, webhooks and execution stay in the host.
 
 Routines stay as they are. A routine is one instruction plus triggers on one bot (`host/src/routines/`, `docs/features/routines.md`). A workflow can call more than one bot on this computer in one run. The two are not merged, and nothing is migrated between them.
 
@@ -16,7 +16,7 @@ The behavior page is [docs/features/workflows.md](../features/workflows.md).
 
 On the desktop, a computer's workflow opens onto a dotted canvas. An empty canvas offers a trigger. After nodes are added, a trigger, an agent and an output sit left to right and are joined by wires. The trigger card chooses manual, schedule or webhook. The agent card chooses one bot on this computer; the task is on the card; the model name is that bot's current model and is read-only. The output card targets a notification or a chat. The bottom bar selects, pans, draws, and adds a note, a shape, text or a node. Zoom runs from 25% to 200%, with fit and a minimap. The minimap stays collapsed until its button is pressed. The zoom bar ends in Collapse, which folds both bottom bars into one Tools button (kept on the device); on a canvas narrowed by the chat the tools stand over the zoom, and History and Run show only their icons. Opening a workflow fits the canvas once. History lists the latest result and each run (number, time, duration). A workflow opens with the pan tool, so a drag looks around; V picks select. The window's list beside the canvas is the Threads list's (`WorkflowList.tsx`): each computer the computer filter shows, under its name (a click folds its workflows away, on this device, the heading then marking a run under way; starting or opening a workflow there unfolds it), and its workflows below, a run under way marked at the row's end (working the thinking orb, an approval amber); an offline computer says so in its place. The list's header holds the computer filter, Search (the workflows by title or computer, `search-items.tsx`) and `+` (a new workflow; with more than one computer, a menu of them picks where). The workflow's title above the canvas opens its versions, rename, duplicate, pin and delete. A port's arrow stands just off its card, and a click on an output port opens the add menu beside the card and puts the new step to its right. Beside the canvas is a chat (open until the window bar's toggle hides it; its edge drags it from 300 points wide, the canvas keeping 320; a page too narrow for both is covered by the chat) where the workflow is built by talking: a thread started there, with no bot unless one is picked, carries `setup.workflow` (`BotConfig::workflow` on the thread), so its `workflows` tools (given to it even without a bot) read, save and run that workflow only, whoever owns it. `read_workflow` lists the bots on this computer, a step may name any of them, and `save_workflow` refuses a script the canvas can't draw and asks on a card naming the bots the steps message. Each save is a version, so the canvas's history undoes it. A chat without a picked folder works in the workflow's own folder, `~/.codync/workflows/<id>`, beside the bots' own. The chats of each workflow are remembered on the device, newest first: Previous chats goes back to one, New chat starts another. `hello.workflowThreads` gates it.
 
-On the phone, Workflows is a tab (the desktop's Lucide `workflow` mark: the iOS asset `workflow`, Android's `workflow` drawable); with more than one computer, a computer menu leads its header. The phone is **view only, plus approvals**: the list (each row a name and the latest status; touch and hold pins it on the bot list), a workflow's detail (its steps in reading order with the Mode menu for how much of each step shows, its triggers, its run history, the version line as text), its runs, and one run, where an approval step's **Approve** and **Reject** are the one action. No create, edit, run, stop, retry, pause, rename, delete, version restore or webhook rotation: those are the desktop's and the terminal's. A notification with a `runId` opens that run; one with only a `stepId` (a step run on its own) opens that step alone, read with `workflowStep`, its approval answered the same way; else the workflow's detail.
+On the phone, Workflows is a page of the [Extensions tab](ui-conventions/phone-navigation.md#extensions) (its card has the desktop's Lucide `workflow` mark: the iOS asset `workflow`, Android's `workflow` drawable); with more than one computer, the badge in its bar picks whose. The phone keeps definitions read-only. It shows the list (each row a name and the latest status; touch and hold pins it on the bot list), a workflow's detail (its steps in reading order with the Mode menu for how much of each step shows, its triggers, its run history, the version line as text), its runs, and one run, where **Stop** ends an active run, **Retry** retries a failed step and **Approve** or **Reject** answers a pending approval. **Run now** starts a manual run from the detail. No create, edit, pause, rename, delete, version restore or webhook rotation: those are the desktop's and the terminal's. A notification with a `runId` opens that run; one with only a `stepId` (a step run on its own) opens that step alone, read with `workflowStep`, its approval answered the same way; else the workflow's detail.
 
 The four clients show one workflow, one run, and the same copy. A shape the terminal's outline cannot edit (more than one condition, a loop, or a canvas annotation) keeps its edges and annotations; the terminal edits step settings only. A script that expands while it runs is not rearranged in the outline.
 
@@ -46,7 +46,7 @@ The four clients show one workflow, one run, and the same copy. A shape the term
 
 ## This version, and later
 
-Shipped with the host and the four clients: the graph, the script, runs, schedules, webhooks, approvals, notifications, version history, the desktop canvas, the terminal outline (create, edit, source), and the phones' read-only screens with approvals.
+Shipped with the host and the four clients: the graph, the script, runs, schedules, webhooks, approvals, notifications, version history, the desktop canvas, the terminal outline (create, edit, source), and run controls and approvals on both phones.
 
 Not in this version:
 
@@ -60,7 +60,6 @@ Not in this version:
 | A canvas, or editing, on the phone | The phone views and approves; building is the desktop's and the terminal's. |
 | One graph across computers | The product is one computer. Bots on another computer are not in the agent picker. |
 | A script calling another workflow | One run freezes one script. Nesting would open another workflow's run. |
-| A token budget, or a git worktree per step | Usage still comes from each bot's harness. |
 | Running the script with Node or a bot's shell | The host runs it with `boa_engine`, in a child process. The editable script lives in a computer file or a linked project. |
 
 ## Architecture
@@ -139,9 +138,9 @@ A value returned to the host is walked in JavaScript to a depth of 32 (`SCRIPT_J
 
 ### How a bot changes one
 
-The built-in workflows MCP server stays attached. Its tools see only workflows whose `owner_bot_id` is that bot. A workflow a person created has `owner_bot_id` NULL and is not listed, read, saved or run by a bot. For another bot's workflow the tool says to ask that bot with `send_message`.
+The built-in workflows MCP server lets local bots and ordinary local threads list and run any workflow on this computer. Only the creator can read or save its script through these tools. For other workflows, including human-created ones, `runOnly` listings omit scripts and history. The host sends the result back to the caller. Canvas chats stay bound to one workflow.
 
-`save_workflow` and `run_workflow` always wait for an approval card, including when the bot's mode asks nothing (Bypass permissions, Full access, `approveAll`). That is the path a prompt injection would use. The card is clipped to the manage-tool limit (`MAX_CARD_DETAIL`) instead of refusing a long script. A save card names the title, the length, the triggers the save gives (a new workflow's always, a schedule in words), and that a new workflow starts enabled. The triggers are checked before the card, so the user isn't asked for a save that then fails on them. A run card says the workflow can message the bots in its steps, including their tools and computer use. The Workflows MCP timeout is the approval timeout plus 30 seconds.
+`save_workflow` and `run_workflow` follow the caller's mode and network ceiling. Canvas chats always ask. Explicit approval steps still wait for a decision. The card is clipped to the manage-tool limit (`MAX_CARD_DETAIL`) instead of refusing a long script. A save card names the title, the length, the triggers the save gives (a new workflow's always, a schedule in words), and that a new workflow starts enabled. The triggers are checked before the card, so the user isn't asked for a save that then fails on them. A run card says the workflow can message the bots in its steps, including their tools and computer use. The Workflows MCP timeout is the approval timeout plus 30 seconds.
 
 Every `agent()` in a bot-saved script must name that bot. An empty id, a dynamic id, or another bot's id is `Name your own bot in agent()`. A person can still put any bot on a graph. The host frames that step when it runs (below).
 
@@ -233,7 +232,7 @@ A schema miss on a script agent asks again up to four times, for JSON only, with
 
 ### Webhook
 
-A workflow webhook is one more row in the hook list the computer already publishes (`{"t":"hooks"}`). The public URL stays `POST /v1/hooks/{computerId}/{hookId}`. On the computer the path is `POST /hooks/workflows/{hookId}`. A private relay does not serve public webhooks. No new cloud route.
+A workflow webhook is one more row in the hook list the computer already publishes (`{"t":"hooks"}`). The public URL stays `POST /v1/hooks/{computerId}/{hookId}`. On the computer the path is `POST /hooks/workflows/{hookId}`. A private relay does not serve public webhooks. If the host cannot read a webhook key, the local endpoint returns HTTP 503 and the public relay retries the delivery. An unknown hook or a wrong key still returns HTTP 401.
 
 `receive` follows the routine order. Look up the secret. Check the signature. An unknown hook and a bad signature are both `Unauthorized`. Parse the event. A GitHub `ping` returns `{"ping": true}` and does not start a run. Only then does a paused workflow return `Paused`, and a busy one return `Busy`. The body the run stores is the event JSON from `hooks::event`, not the raw bytes. The agent still sees that payload as untrusted trigger data.
 
@@ -277,7 +276,7 @@ Platform differences go through `window.codync.platform` or the main process.
 
 ## iPhone
 
-`apps/ios/Kit/Sources/CodyncKit/Models/Workflow.swift` and `apps/ios/Kit/Sources/CodyncUI/Workflows/`. List, detail, runs and run, read only but for an approval step's Approve and Reject. Controls are the shared ones; menus stay the system menus.
+`apps/ios/Kit/Sources/CodyncKit/Models/Workflow.swift` and `apps/ios/Kit/Sources/CodyncUI/Workflows/`. List, detail, runs and run, with Run now, Stop, Retry, Approve and Reject. Controls are the shared ones; menus stay the system menus.
 
 Deep link: `codync-dev://workflows` in the Dev app. A notification with `workflowId` opens the run (`runId`), else the step run on its own (`stepId`), else the workflow, and clears an open chat first.
 
@@ -293,7 +292,7 @@ The same screens, in `apps/android`, on the `design` module. A change still land
 
 Every phrase is in all ten [catalogs](../guides/localization.md). Reuse a key. `Task` is the task caption. Do not pass a pre-translated sentence through `L10n.tr` when it still contains a key, and do not pass an untranslated `1 · Yes`.
 
-User-facing errors the host returns, and clients show as-is, include: `Add a trigger first`, `This workflow is paused`, `A run is already in progress`, `This workflow is a script. Edit the script to change its steps.`, `This step repeated too many times`, `Choose a bot for this step`, `This script is nested too deeply`, `This script uses "RegExp", which isn't available`, `This workflow's script didn't finish`, `Name your own bot in agent()`, and `workflow not found among yours`.
+User-facing errors the host returns, and clients show as-is, include: `Add a trigger first`, `This workflow is paused`, `A run is already in progress`, `This workflow is a script. Edit the script to change its steps.`, `This step repeated too many times`, `Choose a bot for this step`, `This script is nested too deeply`, `This script uses "RegExp", which isn't available`, `This workflow's script didn't finish`, `Name your own bot in agent()`, and `only a workflow's creator can read or change its script through these tools`.
 
 ## Tests
 
@@ -305,13 +304,13 @@ Android: `WorkflowTest.kt`.
 
 Terminal: key tests in the workflows modules, not pixels.
 
-End to end, after the change, on the computer under test: desktop `npm run dev` through create, connect, run and history; the iPhone simulator through the list, detail, a run and an approval; the Android emulator through the same path when the SDK is installed. A canvas check is the flow, not a single screenshot.
+End to end, after the change, on the computer under test: desktop `npm run dev` through create, connect, run and history; the iPhone simulator through the list, detail, a run and an approval; Android through the same path [in the cloud](../guides/test-stack/in-the-cloud.md). A canvas check is the flow, not a single screenshot.
 
 ## Next
 
 The implementation order that used to live here is done. What is left:
 
-- Walk the changed flow on the desktop app, the iPhone simulator, and the Android emulator, and record the result. The Android SDK is not on every machine; say so when that pass cannot run.
+- Walk the changed flow on the desktop app and the iPhone simulator, and Android's [in the cloud](../guides/test-stack/in-the-cloud.md), and record the result.
 - Confirm a webhook `ping` does not start a run, and that a delivery with no id can run again, against a live host.
-- A phone canvas or phone editing, a model node, image nodes, message triggers, output beyond a notification or a chat, condition `ask`, a script calling another workflow, a token budget, and worktree isolation. Those stay in the table above.
+- A phone canvas or phone editing, a model node, image nodes, message triggers, output beyond a notification or a chat, condition `ask`, and a script calling another workflow. Those stay in the table above.
 - Keep the user manual (`web/content/docs/workflows.mdx`) aligned when a person can see the change. This design file stays the spec.

@@ -172,6 +172,7 @@ test("a grant request's card (Codync's approval_card for a remoteGrant action) a
     status: 'pending', actionKind: 'remoteGrant',
   }
   assert.equal(isGrantRequest(card), true)
+  assert.equal(isGrantRequest({ ...card, actionKind: 'groupJoin' }), true)
   assert.equal(isGrantRequest({ ...card, actionKind: 'devServer' }), false)
   assert.equal(isGrantRequest({}), false)
   assert.deepEqual(card.options.map((o) => grantOptionLabel(o, (s) => s)), ['Allow', 'Decline'])

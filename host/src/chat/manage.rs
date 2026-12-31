@@ -7,11 +7,11 @@
 
 use crate::actions::{Ask, Gate, Kind};
 use crate::chat::naming::MAX_NAME_CHARS;
-use crate::chat::own_action::{APPROVAL_TIMEOUT, MAX_CARD_DETAIL, OwnAction};
+use crate::chat::own_action::{APPROVAL_TIMEOUT, MAX_CARD_DETAIL, OwnAction, notice};
 use crate::chat::profile::{MAX_INSTRUCTIONS_CHARS, checked_instructions, checked_name};
 use crate::hub::Hub;
 use crate::routines::{Folder, Trigger};
-use crate::store::{AVATAR_COLORS, AVATAR_SHAPES, BotConfig, EntryKind, Lane, LimitKey};
+use crate::store::{AVATAR_COLORS, AVATAR_SHAPES, BotConfig, LimitKey};
 use anyhow::{Context, Result};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -654,12 +654,6 @@ fn save_routines(hub: &Arc<Hub>, bot: &str, routines: &[Value]) -> Vec<Value> {
     // One saved as paused cancels its waiting runs: those leave `bot`'s box.
     crate::chat::work::routines_changed(hub, bot);
     saved
-}
-
-/// A line in the managing bot's chat, where it works now.
-fn notice(hub: &Hub, bot: &str, data: &Value) {
-    let lane = hub.runtime(bot).lane.unwrap_or_else(|| Lane::main(bot));
-    hub.add_entry(&lane, EntryKind::Notice, hub.store.max_turn(bot), data);
 }
 
 #[cfg(test)]

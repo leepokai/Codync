@@ -1,7 +1,7 @@
 {
   "name": "codync-desktop",
   "productName": "Codync",
-  "version": "2.67.0",
+  "version": "2.67.1",
   "description": "Codync for macOS, Linux and Windows: your coding agents as teammates.",
   "author": {
     "name": "leepokai",
@@ -32,6 +32,12 @@
   },
   "devDependencies": {
     "@base-ui/react": "^1.10.0",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.5",
+    "@lezer/highlight": "^1.2.5",
     "@noble/ciphers": "^2.5.0",
     "@noble/post-quantum": "^0.8.0",
     "@playwright/test": "1.66.1",
@@ -66,7 +72,7 @@
   },
   "overrides": {
     "app-builder-lib": {
-      "tar": "^8.1.7"
+      "tar": "^8.1.9"
     },
     "minimatch@>=7.0.0 <11.0.8": "^11.0.13",
     "semver@>=7.0.0 <7.8.6": "^7.8.6"

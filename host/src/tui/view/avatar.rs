@@ -317,7 +317,7 @@ fn seconds(app: &App) -> f64 {
 pub(super) fn avatar(app: &App, b: &Bot) -> Line<'static> {
     if b.group {
         // A thread's face is its bot's, there once for two of one bot.
-        let mut faces: Vec<&str> = b.members.iter().map(|m| b.side_bot(m)).collect();
+        let mut faces: Vec<&str> = b.everyone().map(|m| b.side_bot(m)).collect();
         faces.dedup();
         let mut v: Vec<Span<'static>> = faces.into_iter().take(2).map(|m| person(app, m)).collect();
         v.resize(2, Span::raw(" "));
@@ -332,7 +332,7 @@ pub(super) fn avatar(app: &App, b: &Bot) -> Line<'static> {
 pub(super) fn avatar_large(app: &App, b: &Bot) -> [Line<'static>; 2] {
     let t = theme();
     let mut lines = if b.group {
-        let members: Vec<&Bot> = b.members.iter().filter_map(|m| app.bots.get(m)).collect();
+        let members: Vec<&Bot> = b.everyone().filter_map(|m| app.face(m)).collect();
         let face = |m: &Bot| braille(&m.shape, &m.color, mood(m), seconds(app), 1).remove(0).spans;
         let blank = || vec![Span::raw("  ")];
         let (top, bottom) = match members.as_slice() {
@@ -374,7 +374,7 @@ pub(super) fn person(app: &App, id: &str) -> Span<'static> {
     if id == "user" {
         return Span::styled("Y", t.text.patch(t.btn).add_modifier(Modifier::BOLD));
     }
-    let Some(b) = app.bots.get(id) else { return Span::styled("?", t.dim) };
+    let Some(b) = app.face(id) else { return Span::styled("?", t.dim) };
     let initial: String = b.name.chars().next().map_or_else(|| "?".into(), |c| c.to_uppercase().collect());
     let style = if t.color {
         Style::default().fg(t.on_color).bg(bot_color(&b.color)).add_modifier(Modifier::BOLD)

@@ -31,6 +31,7 @@
 // - A flow whose header names a setup script (`# maestro-run: setup chain-continue-setup.mjs`, beside the flow) gets a
 //   run of its own: the script starts first with the sandbox's port, token and data folder, prints `ready` or the `-e KEY=value`
 //   line the flow needs, stays up through the run and is stopped (SIGTERM, which cleans up after it) once the run ends.
+//   A retry gets a new one, so it finds nothing of the attempt before it (a switch that one turned on, its messages).
 //   On a sandbox it can't set up it prints `not here: <why>` instead: the flow is left out with that reason, but in CI,
 //   and when nothing else ran, that fails the run.
 // - Flows whose header asks for a value only a person can give (`-e BOAT_KEY=<…>`) run without it unless it is in the
@@ -48,11 +49,11 @@ import { parseArgs } from 'node:util'
 import { sandboxName } from '../apps/desktop/src/shared/dev-sandbox.ts'
 import { flowsDir, flowsWith, narrow, planRuns, repeated } from './maestro-flows.mjs'
 import { maestroBin } from './maestro-install.mjs'
-import { answerSystem, bootAgain, closeAfterWalk, mustStillRun, phoneOf, reach, readyToClear, sandboxPhones } from './maestro-phones.mjs'
+import { answerSystem, bootAgain, closeAfterWalk, mustStillRun, openPhones, phoneOf, reach, readyToClear, sandboxPhones } from './maestro-phones.mjs'
 import { endLeftover, GOODBYE, outputFolder, runMaestro } from './maestro-process.mjs'
 import { watchRefusals } from './maestro-real-agents.mjs'
 import { takeTurn } from './work-queue.mjs'
-import { coveredPhone } from './sandbox-phones.mjs'
+import { usualPhone } from './sandbox-phones.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const USAGE = 'Usage: node tools/maestro-run.mjs --tags smoke,<area>[,…] | --flows <file>.yaml[,…] | --all [--name <sandbox>] [--phones ios,android | --devices "<udid>,<serial>"] [--minutes <n>] [--dry-run]'
@@ -135,30 +136,26 @@ async function maestroOn({ phone, lane, mark }, files, envArgs, { sandbox, bin, 
 }
 
 /**
- * Runs `files` on one phone, and what failed once more per retry (the JUnit report names it; without one, all of them).
- * Appends each attempt's outcomes to `results` when given. Resolves to whether everything passed in the end.
+ * Runs `files` on one phone, once: its `attempt`, with `left` more to come if it fails. Appends the outcomes to `results`
+ * when given. Resolves to the `files` that failed (the JUnit report names them; without one, all of them) and whether the
+ * phone has to `reboot` before it runs more.
  */
 async function drive(seat, files, envArgs, options) {
-  const { retries, results } = options
-  for (let attempt = 1, left = retries; ; attempt += 1, left -= 1) {
-    let ended = await maestroOn(seat, files, envArgs, options)
-    // No flow ran, so that was none of their tries. The phone isn't booted again for it: a simulator that had only just
-    // booted is what kept the driver from coming up (CI, 2026-12-22).
-    for (let start = 2; !ended.up && start <= STARTS; start += 1) {
-      console.log(`\n${seat.mark}== Maestro never got to the phone: starting it again (${start} of ${STARTS})`)
-      ended = await maestroOn(seat, files, envArgs, options)
-    }
-    const { passed, report } = ended
-    const reached = outcomes(files, report, passed)
-    if (results) appendFileSync(results, reached.map((o) => `${JSON.stringify({ ...o, attempt })}\n`).join(''))
-    if (passed) return true
-    // The driver is gone: no report (it never came up, as after an app crash on CI: "iOS driver not ready in time" on
-    // every run after it, pairing included) or one saying so. A fresh boot gives the next attempt or run a working one.
-    if (needsReboot(left, reached, report)) await bootAgain(seat.phone)
-    if (!left) return false
-    files = files.filter((_, i) => !reached[i].ok)
-    console.log(`\n${seat.mark}== Retrying ${files.map((f) => basename(f)).join(', ')}`)
+  const { attempt, left, results } = options
+  let ended = await maestroOn(seat, files, envArgs, options)
+  // No flow ran, so that was none of their tries. The phone isn't booted again for it: a simulator that had only just
+  // booted is what kept the driver from coming up (CI, 2026-12-22).
+  for (let start = 2; !ended.up && start <= STARTS; start += 1) {
+    console.log(`\n${seat.mark}== Maestro never got to the phone: starting it again (${start} of ${STARTS})`)
+    ended = await maestroOn(seat, files, envArgs, options)
   }
+  const { passed, report } = ended
+  const reached = outcomes(files, report, passed)
+  if (results) appendFileSync(results, reached.map((o) => `${JSON.stringify({ ...o, attempt })}\n`).join(''))
+  if (passed) return { files: [], reboot: false }
+  // The driver is gone: no report (it never came up, as after an app crash on CI: "iOS driver not ready in time" on
+  // every run after it, pairing included) or one saying so. A fresh boot gives the next attempt or run a working one.
+  return { files: files.filter((_, i) => !reached[i].ok), reboot: needsReboot(left, reached, report) }
 }
 
 /** A sandbox of this worktree, by default the one named after its folder: its port and token (`npm run dev` in apps/desktop made it). */
@@ -187,15 +184,19 @@ export function setupNotHere(output) {
   return output.match(/^not here: (.+?)\r?\n/m)?.[1] ?? null
 }
 
+/** A flow's setup script never got it ready. */
+class SetupFailed extends Error {}
 /** A flow left out: its setup script can't set it up on this sandbox. */
 class NotHere extends Error {}
 
 /**
  * Starts a flow's setup script (apps/maestro/<script> <port> <token> <sandbox data folder>) and waits up to 3 minutes for its `ready` or
  * `-e` line.
- * Resolves to the variables it printed and its stop, which ends it with SIGTERM and waits for its cleanup.
+ * Resolves to the variables it printed and its stop, which ends it with SIGTERM and waits for its cleanup. `mayLeaveOut`:
+ * one that can't set the flow up here leaves it out (NotHere) instead of failing.
  */
-function startSetup(script, box, signal) {
+function startSetup(script, box, signal, mayLeaveOut) {
+  signal.throwIfAborted()
   const child = spawn(process.execPath, [join(flowsDir, script), String(box.port), box.token, box.home], { stdio: ['ignore', 'pipe', 'inherit'] })
   const exited = new Promise((done) => child.once('exit', done))
   const stop = async () => {
@@ -209,7 +210,7 @@ function startSetup(script, box, signal) {
     const stopped = () => giveUp(signal.reason)
     signal.addEventListener('abort', stopped, { once: true })
     // sleep-ok: the deadline for the ready line, cleared the moment it arrives.
-    const timer = setTimeout(() => giveUp(new Error(`${script} printed no ready or -e line in 3 minutes.`)), 180_000)
+    const timer = setTimeout(() => giveUp(new SetupFailed(`${script} printed no ready or -e line in 3 minutes.`)), 180_000)
     const waited = () => {
       clearTimeout(timer)
       signal.removeEventListener('abort', stopped)
@@ -218,14 +219,15 @@ function startSetup(script, box, signal) {
       process.stdout.write(chunk)
       output += chunk
       const why = setupNotHere(output)
-      if (why) reject(new NotHere(why))
+      if (why) giveUp(mayLeaveOut ? new NotHere(why) : new SetupFailed(why))
       if (!setupReady(output)) return
       waited()
       resolve({ env: setupEnv(output), stop })
     })
     exited.then((code) => {
       waited()
-      reject(new Error(`${script} ended (${code}) before it was ready.`))
+      // One that giveUp stopped has its reason from there.
+      if (!child.killed) reject(new SetupFailed(`${script} ended (${code}) before it was ready.`))
     })
   })
 }
@@ -244,23 +246,63 @@ function heading(run, i, count) {
   return `Maestro run ${i + 1}/${count}${note}: ${run.flows.map((f) => f.file).join(', ')}`
 }
 
-/** One run on every phone: side by side, or one after the other for a run alone. Resolves to how many phones failed it. */
-async function runOnPhones(run, seats, args, options) {
-  const one = async (seat) => {
-    const undo = run.clearsState ? await readyToClear(seat.phone) : () => {}
-    try {
-      return await drive(seat, filesOf(run), args, options)
-    } finally {
-      await undo()
-    }
+/**
+ * One attempt at a run: each of `jobs` is a phone with the files it still has to pass, side by side, or one after the other
+ * for a run alone. Resolves to what `drive` says of each phone, without those that can't go on.
+ */
+async function attemptOnPhones(run, jobs, args, options) {
+  const one = async ({ seat, files }) => {
+    // Once for all its attempts: `runOnPhones` undoes it after the last.
+    if (run.clearsState && options.attempt === 1) options.undos.push(await readyToClear(seat.phone))
+    return { seat, ...await drive(seat, files, args, options) }
   }
   const results = []
-  // Every phone ends before the run does, also when one can't go on.
-  if (run.alone) for (const seat of seats) results.push(...await Promise.allSettled([one(seat)]))
-  else results.push(...await Promise.allSettled(seats.map(one)))
+  // Every phone ends before the attempt does, also when one can't go on.
+  if (run.alone) for (const job of jobs) results.push(...await Promise.allSettled([one(job)]))
+  else results.push(...await Promise.allSettled(jobs.map(one)))
   options.signal.throwIfAborted()
   for (const { reason } of results) if (reason) console.error(reason.message)
-  return results.filter((result) => !result.value).length
+  return results.flatMap(({ value }) => value ?? [])
+}
+
+/** One run, and what failed once more per retry. Resolves to how many phones failed it in the end. */
+async function runWithRetries(run, seats, title, box, options) {
+  let jobs = seats.map((seat) => ({ seat, files: filesOf(run) }))
+  let lost = 0
+  for (let attempt = 1, left = options.retries; ; attempt += 1, left -= 1) {
+    // One of its own for each attempt: a retry on the setup the first attempt used starts from what that one left there.
+    // CI's host is made for every flow CI runs, and a flow that failed once was here: neither is left out.
+    const setup = run.setup ? await startSetup(run.setup, box, options.signal, !options.ci && attempt === 1) : null
+    if (attempt === 1) console.log(`\n== ${title}`)
+    const ended = await attemptOnPhones(run, jobs, envArgs(run, box, setup?.env), { ...options, attempt, left }).finally(() => setup?.stop())
+    // Not before the setup has ended: the app, still open, hears that its bots are gone. One that starts with them on its
+    // list has two of each name for a moment, and the flow opens the wrong one.
+    await Promise.all(ended.map(({ seat, reboot }) => reboot && bootAgain(seat.phone)))
+    lost += jobs.length - ended.length
+    jobs = ended.filter(({ files }) => files.length)
+    if (!jobs.length || !left) return lost + jobs.length
+    for (const { seat, files } of jobs) console.log(`\n${seat.mark}== Retrying ${files.map((f) => basename(f)).join(', ')}`)
+  }
+}
+
+/**
+ * One run with its retries, and then each phone it readied put back. Not between two attempts: a simulator that stopped
+ * answering takes no setting until it has booted again. Resolves to how many phones failed it, at least one when a phone
+ * can't be put back.
+ */
+async function runOnPhones(run, seats, title, box, options) {
+  const undos = []
+  let failed = 0
+  try {
+    failed = await runWithRetries(run, seats, title, box, { ...options, undos })
+  } finally {
+    for (const { reason } of await Promise.allSettled(undos.map((undo) => undo()))) {
+      if (!reason) continue
+      console.error(reason.message)
+      failed ||= 1
+    }
+  }
+  return failed
 }
 
 async function runFlows(runs, seats, box, options) {
@@ -268,29 +310,22 @@ async function runFlows(runs, seats, box, options) {
   let leftOut = 0
   for (const [i, run] of runs.entries()) {
     options.signal.throwIfAborted()
-    // A setup that fails fails its run only: the runs after it still go.
-    const setup = run.setup ? await startSetup(run.setup, box, options.signal).catch((error) => error) : null
-    options.signal.throwIfAborted()
-    // CI's host is made for every flow CI runs, so there it is a failure.
-    if (setup instanceof NotHere && !options.ci) {
-      console.log(`\n== ${heading(run, i, runs.length)} left out: ${setup.message}`)
-      leftOut += 1
-      continue
-    }
-    if (setup instanceof Error) {
-      console.error(`\n== ${heading(run, i, runs.length)} not run: ${setup.message}`)
-      failed += 1
-      continue
-    }
-    console.log(`\n== ${heading(run, i, runs.length)}`)
+    const title = heading(run, i, runs.length)
     try {
-      const phonesFailed = await runOnPhones(run, seats, envArgs(run, box, setup?.env), options)
+      const phonesFailed = await runOnPhones(run, seats, title, box, options)
       // It fails its run only, as a flow does, and once however many phones failed it too.
       const refused = options.refusals.ofRun(run.flows.map((f) => f.file))
       if (refused) console.error(refused)
       failed += refused ? Math.max(phonesFailed, 1) : phonesFailed
-    } finally {
-      await setup?.stop()
+    } catch (error) {
+      if (error instanceof NotHere) {
+        console.log(`\n== ${title} left out: ${error.message}`)
+        leftOut += 1
+      } else if (error instanceof SetupFailed) {
+        // It fails its run only: the runs after it still go.
+        console.error(`\n== ${title} not run: ${error.message}`)
+        failed += 1
+      } else throw error
     }
   }
   if (failed) throw new Error(`${failed} Maestro run(s) failed.`)
@@ -333,8 +368,7 @@ async function main() {
   const retries = retryCount(values.retries)
   const minutes = minuteLimit(values.minutes)
   const box = sandbox(values.name)
-  // By default the phone this computer covers; CI covers the other (docs/guides/test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os).
-  const phones = values.devices ? list(values.devices).map(phoneOf) : sandboxPhones(box.name, list(values.phones ?? coveredPhone))
+  const phones = values.devices ? list(values.devices).map(phoneOf) : sandboxPhones(box.name, list(values.phones ?? usualPhone))
   if (!phones.length) throw new Error('No phone to run on: --phones and --devices take at least one.')
   const runs = repeated(planRuns(flows, phones.length), values.repeat)
   if (values['dry-run']) {
@@ -353,6 +387,7 @@ async function main() {
   // sleep-ok: the run's own time limit, cleared when it ends.
   const timer = minutes && setTimeout(() => stop.abort(new Error(`Stopped: its ${minutes} minutes are up.`)), minutes * 60_000)
   try {
+    await openPhones(phones)
     const seats = phones.map((phone, i) => ({ phone, lane: turn.lanes[i], mark: phones.length > 1 ? `[${phone.kind} ${phone.id.slice(0, 13)}] ` : '' }))
     await runFlows(runs, seats, box, { sandbox: box.name, bin, retries, results: values.results, ci: values.ci, signal: stop.signal, refusals: watchRefusals(box.home) })
   } finally {

@@ -280,7 +280,7 @@ async fn connects_publishes_acl_past_a_stale_version_and_delivers_mail() {
     *fake.state.locked() = json!({"owner": test_owner(), "requests": [],
         "grants": [{"grantId": "grt_x", "deviceKey": injected, "deviceName": "x", "platform": "ios", "scopes": ["control"]}]});
 
-    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let cwd = crate::chat::calls::context::tests::folder();
     let cfg: BotConfig =
         serde_json::from_value(json!({"id": "", "name": "B", "cwd": cwd, "backend": "custom", "command": "true"}))
             .unwrap();
@@ -333,10 +333,53 @@ async fn connects_publishes_acl_past_a_stale_version_and_delivers_mail() {
 }
 
 #[tokio::test]
+async fn an_unreadable_workflow_defers_hook_replacement_until_recovery() {
+    let hub = temp_hub();
+    let mut graph = crate::workflows::default_graph();
+    graph.nodes[0].fields.insert("trigger".into(), "webhook".into());
+    let created = hub.workflows.create(&hub, "Deploy", Some(graph), None, None, None).unwrap();
+    let id = created["workflow"]["id"].as_str().unwrap();
+    let hook = hub.workflows.workflow(&hub, id, true).unwrap()["workflow"]["webhooks"][0].clone();
+    let hook_id = hook["localUrl"].as_str().unwrap().rsplit('/').next().unwrap();
+    let item = json!({"t":"hook.item", "seq":1, "hook":hook_id, "body":b64(b"{}"),
+        "headers":{"Authorization":format!("Bearer {}", hook["secret"].as_str().unwrap()), "X-GitHub-Event":"ping"}});
+    // Simulate a row decode failure without changing the trigger or sending a change notification.
+    hub.store
+        .with_immediate(|tx| {
+            assert_eq!(tx.execute("UPDATE workflow_webhook_secrets SET secret = CAST(secret AS BLOB)", [])?, 1);
+            Ok(())
+        })
+        .unwrap();
+    let fake = Arc::new(Fake::default());
+    *fake.state.locked() = json!({"owner": test_owner(), "requests": [], "grants": []});
+    let base = fake_cloud(fake.clone(), hub.clone()).await;
+    hub.store.kv_set("test_cloud_url", &base).unwrap();
+    in_an_account(&hub);
+    tokio::spawn(run(hub.clone()));
+
+    wait_for(&fake, |m| m.iter().any(|v| v["t"] == "ping")).await;
+    assert!(!fake.from_host.locked().iter().any(|v| v["t"] == "hooks"), "sent an incomplete replacement");
+    assert_eq!(hook_item(&hub, &item)["retry"], true);
+    hub.store
+        .with_immediate(|tx| {
+            tx.execute("UPDATE workflow_webhook_secrets SET secret = CAST(secret AS TEXT)", [])?;
+            Ok(())
+        })
+        .unwrap();
+    wait_for(&fake, |m| m.iter().any(|v| v["t"] == "hooks" && v["hooks"].as_array().unwrap().len() == 1)).await;
+    assert_eq!(hook_item(&hub, &item)["ok"], true);
+    assert_eq!(fake.from_host.locked().iter().filter(|v| v["t"] == "ready").count(), 1);
+    assert_eq!(hub.analytics.take_events().iter().filter(|e| e["event"] == "relay_hook_sync_deferred").count(), 1);
+
+    hub.workflows.remove(&hub, id).unwrap();
+    wait_for(&fake, |m| m.iter().any(|v| v["t"] == "hooks" && v["hooks"] == json!([]))).await;
+}
+
+#[tokio::test]
 async fn registers_webhooks_and_runs_public_deliveries_once() {
     let hub = temp_hub();
     let fake = Arc::new(Fake::default());
-    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let cwd = crate::chat::calls::context::tests::folder();
     let cfg: BotConfig =
         serde_json::from_value(json!({"id": "", "name": "B", "cwd": cwd, "backend": "custom", "command": "true"}))
             .unwrap();
@@ -418,7 +461,7 @@ async fn account_mail_waits_for_a_state_pull_instead_of_failing() {
         json!({"owner": test_owner(), "requests": [], "grants": [{"grantId": "grt_a", "deviceKey": dk}]});
     // The pull on connect fails: without the fix the item below would be refused for good.
     *fake.state_failures.locked() = 1;
-    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let cwd = crate::chat::calls::context::tests::folder();
     let cfg: BotConfig =
         serde_json::from_value(json!({"id": "", "name": "B", "cwd": cwd, "backend": "custom", "command": "true"}))
             .unwrap();
@@ -463,7 +506,7 @@ async fn a_private_relay_gets_its_token_only_to_enroll_and_never_changes_account
         })
         .unwrap();
     *fake.state.locked() = json!({"owner": null, "grants": [], "requests": []});
-    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let cwd = crate::chat::calls::context::tests::folder();
     let cfg: BotConfig =
         serde_json::from_value(json!({"id": "", "name": "B", "cwd": cwd, "backend": "custom", "command": "true"}))
             .unwrap();

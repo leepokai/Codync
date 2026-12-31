@@ -99,7 +99,8 @@ pub fn off(args: &Value) -> Result<Value> {
 
 /// The answer to [`asked`]: how `bot` stands, and what it is called now.
 fn told(standing: Standing, bot: &BotConfig) -> Value {
-    json!({"state": standing, "bot": bot.id, "name": bot.name, "about": bot.description})
+    json!({"state": standing, "bot": bot.id, "name": bot.name, "about": bot.description,
+        "avatarColor": bot.avatar_color, "avatarShape": bot.avatar_shape})
 }
 
 /// `name` as it reads here: its owner chose it.

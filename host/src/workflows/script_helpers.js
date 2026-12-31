@@ -1,3 +1,16 @@
+// Claude scripts use unescape(encodeURIComponent(text)) for the UTF-8 byte string.
+// Keep the parser in standard mode instead of enabling all Annex B extensions.
+function unescape(value) {
+  return String(value).replace(/%(?:u([0-9a-fA-F]{4})|([0-9a-fA-F]{2}))/g,
+    (_, unit, byte) => String.fromCharCode(parseInt(unit ?? byte, 16)))
+}
+
+const budget = Object.freeze({
+  total: TOKEN_LIMIT,
+  spent: __spent,
+  remaining() { return budget.total === null ? Infinity : Math.max(0, budget.total - budget.spent()) }
+})
+
 // These functions run in the isolated child. The host supplies the numeric limits.
 // Errors travel to the clients as exact translation keys.
 function parallel(steps) {

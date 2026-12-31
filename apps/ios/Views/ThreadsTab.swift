@@ -41,19 +41,16 @@ struct ThreadsTab: View {
                 } else {
                     ThreadList(sections: sections, found: found, store: { accounts.store(for: $0.ref.computerId) },
                                openDetails: { openDetails($0, on: $1) },
-                               openChat: { item, task in
-                                   if task.asksInChat { accounts.store(for: item.ref.computerId)?.requestCard(of: item.bot.id, task: task) }
-                                   accounts.selection = item.ref
-                               },
+                               openChat: openChat,
                                thread: $thread,
                                loadMore: { shownStores.forEach { $0.loadOlderThreads() } })
                 }
             }
             .background(Palette.background)
-            .threadChat($thread, store: { accounts.store(for: $0.ref.computerId) })
+            .threadChat($thread, store: { accounts.store(for: $0.ref.computerId) }, openChat: openChat)
             .navigationDestination(isPresented: $newThread) {
                 NewThreadView(bots: threadBots, plain: plainStore, store: { accounts.store(for: $0) },
-                              item: { accounts.item($0, botId: $1) }, openDetails: { openDetails($0) })
+                              item: { accounts.item($0, botId: $1) }, openDetails: { openDetails($0) }, openChat: openChat)
                     .toolbar(.hidden, for: .tabBar)
             }
             .listTitle(L10n.tr("Threads"), over: .words(accounts.connectionSummary(hidden: hiddenComputers)))
@@ -135,6 +132,12 @@ struct ThreadsTab: View {
 
     private var shownStores: [BotStore] {
         ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown.compactMap { accounts.store(for: $0) }
+    }
+
+    /// A thread's bot's chat, at the card `task` waits on when it needs the user.
+    private func openChat(_ item: RosterItem, _ task: WorkTask) {
+        if task.asksInChat { accounts.store(for: item.ref.computerId)?.requestCard(of: item.bot.id, task: task) }
+        accounts.selection = item.ref
     }
 
     private func openDetails(_ item: RosterItem, on tab: DetailsTab = .details) {

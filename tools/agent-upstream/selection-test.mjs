@@ -1,4 +1,5 @@
 // Self-check for what check.mjs selects (selection.mjs): node tools/agent-upstream/selection-test.mjs
+import { SCENARIOS } from "./scenarios.mjs";
 import { checkSelection, restartBetween, scenariosOf } from "./selection.mjs";
 
 let failures = 0;
@@ -38,6 +39,12 @@ check(restartBetween("kilo", "warm-patch", "mode-switch"), "Kilo releases earlie
 check(restartBetween("kilo", "mode-switch", "compact-command"), "Kilo releases the mode matrix before compacting");
 check(!restartBetween("kilo", "compact-command", "resume"), "other Kilo scenarios keep their host");
 check(!restartBetween("claude", "mode-switch", "resume"), "other adapters keep their host");
+
+// A compacted bot can still be asking the shared model when the next scenario starts.
+for (const backend of ["qwen", "kilo", "codex", "copilot"]) {
+  const order = scenariosOf(SCENARIOS, backend, ["goal", "compact-command"]).map((s) => s.name);
+  check(order.join() === "goal,compact-command", `${backend} checks for silence before compaction can flush memory`);
+}
 
 if (failures) {
   console.error(`selection: ${failures} check(s) failed`);

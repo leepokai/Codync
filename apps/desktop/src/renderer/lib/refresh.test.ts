@@ -74,6 +74,21 @@ test('a failed refresh clears loading, reports the failure and can be retried', 
   assert.equal(app.lastError, null)
 })
 
+test("a group both computers show is listed once, as its owner has it, and still there with the owner filtered out", () => {
+  const app = new AppModel(false)
+  const attach = (id: string, bots: { id: string; ownedBy?: { group: string } }[]) => {
+    const computer = { id, name: id, signKey: '', urls: [] }
+    app.computers.push(computer)
+    app.stores.set(id, { computer, roster: bots, bots: new Map(bots.map((bot) => [bot.id, bot])) } as unknown as BotStore)
+    return computer
+  }
+  const desk = attach('desk', [{ id: 'row', ownedBy: { group: 'g' } }, { id: 'r' }])
+  attach('laptop', [{ id: 'g' }])
+  const ids = (items: { bot: { id: string } }[]) => items.map((item) => item.bot.id)
+  assert.deepEqual(ids(app.roster), ['r', 'g'])
+  assert.deepEqual(ids(app.botsOf([desk], (store) => store.roster)), ['row', 'r'])
+})
+
 function sync(transport: HostTransport) {
   return new BotSync({ id: 'test', name: 'Test', signKey: '', urls: [] }, false, () => transport)
 }
@@ -265,14 +280,14 @@ function syncOverStaleCache(stamp = 'older/2.0.0', hello: object = {}) {
 }
 
 test('an app update keeps the cursor of a copy synced under the same host schema', async () => {
-  const { store, nextStream } = syncOverStaleCache('5:schema 8', { version: '2.59.0', schema: 8 })
+  const { store, nextStream } = syncOverStaleCache('6:schema 8', { version: '2.59.0', schema: 8 })
   store.start()
   assert.match((await nextStream()).path, /since=77&/)
   store.retire()
 })
 
 test('a host that sends no schema keeps the cursor only within its version', async () => {
-  for (const [stamp, since] of [['5:2.58.1', 77], ['5:2.58.0', 0]] as const) {
+  for (const [stamp, since] of [['6:2.58.1', 77], ['6:2.58.0', 0]] as const) {
     const { store, nextStream } = syncOverStaleCache(stamp)
     store.start()
     assert.match((await nextStream()).path, new RegExp(`since=${since}&`), stamp)
@@ -288,7 +303,7 @@ test('a copy made before this mirror format refetches: it lacks a plan\'s sandbo
 })
 
 test('a new host schema refetches', async () => {
-  const { store, nextStream } = syncOverStaleCache('5:schema 8', { schema: 9 })
+  const { store, nextStream } = syncOverStaleCache('6:schema 8', { schema: 9 })
   store.start()
   assert.match((await nextStream()).path, /since=0&/)
   store.retire()
@@ -324,7 +339,7 @@ test('a refetch the link cut short starts over', async () => {
   assert.deepEqual(ids(), ['gone', 'kept', 'local-x'])
   await second.send({ type: 'hello', hostId: 'h1', rev: 80 })
   assert.deepEqual(ids(), ['local-x'], "a host that doesn't say how long its catch-up is: the held entries go at its hello")
-  assert.equal(savedStamp(), '5:2.58.1')
+  assert.equal(savedStamp(), '6:2.58.1')
   store.retire()
 })
 

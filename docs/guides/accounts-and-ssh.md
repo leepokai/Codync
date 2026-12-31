@@ -4,7 +4,7 @@ description: Read before you change sign-in, account switching, pairing links or
 
 # Accounts, device approval and SSH
 
-The iOS app uses the official ClerkKit SDK (1.8.1). The desktop app talks to Clerk's
+The iOS app uses the official ClerkKit SDK (1.8.2). The desktop app talks to Clerk's
 Frontend API directly, the way ClerkKit does on native apps (`apps/desktop/src/main/account.ts`):
 a device token kept sealed with Electron `safeStorage`, OAuth in the system browser.
 The device token and the cloud device key (`cloud.ts`) are only kept sealed (`sealed-file.ts`, the async
@@ -17,6 +17,14 @@ prompt denied, a locked keyring), the sealed copy stays for the next run, and a 
 only that run (`no_encryption`); that case is recognised by Electron's error text ("temporarily unavailable"),
 since Electron exposes no flag for it. A worktree sandbox seals with a mock Keychain on macOS; on Linux
 (`password-store=basic`, the shared key) it keeps nothing and signs in with its test ticket on every start.
+
+A file read error reports `secret_not_kept` with `read_failed`. An absent file is normal.
+When restoring a saved account session, the desktop app reports `desktop_auth_issue` with
+`restore_rejected` for HTTP 401, 403 or 404, or `restore_inactive` when Clerk returns no active user.
+Other failures retry every 30 seconds and report each category once per restore attempt
+(`restore_network`, `restore_service` or `restore_other`). Before opening the browser, the installed
+Mac app also reports `callback_not_default` if it isn't the default for the account link.
+Only the category is sent. None of these reports establishes that the session expired.
 
 Limits: a device key made in a run where it couldn't be kept (no OS encryption, or the key held back) is lost at
 the restart, and the cloud keeps that device entry with nobody holding its key; nothing revokes those entries, so a

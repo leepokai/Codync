@@ -24,6 +24,15 @@ pub(super) struct Harness {
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Debug)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Request {
+    /// Parser metadata only. Approval still checks each alternative individually.
+    #[serde(skip)]
+    pub repeated_label_in_call: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disallowed_tools: Vec<String>,
     pub bot: Option<String>,
     pub harness: Option<Harness>,
     pub model: Option<String>,
@@ -54,6 +63,13 @@ impl Request {
 
     // Unassigned canvas steps can be saved, but cannot run.
     pub(super) fn check_draft(&self) -> Result<()> {
+        if self.agent_type.is_some() || !self.disallowed_tools.is_empty() {
+            ensure!(self.bot.is_none(), "agent types and tool restrictions require a one-off agent");
+            super::agent_type::check(self)?;
+        }
+        if let Some(mode) = &self.isolation {
+            ensure!(mode == "worktree" && self.bot.is_none(), "worktree isolation requires a one-off agent");
+        }
         if let Some(bot) = &self.bot {
             ensure!(bot.is_empty() || word(bot), "Choose a bot for this step");
             ensure!(
@@ -252,11 +268,19 @@ fn inspect(hub: &Hub, body: &Value) -> Result<Value> {
     let base = body["starter"].as_str().map(|id| starter(&hub.store, id)).transpose()?;
     let table = names(&hub.store)?;
     let overrides = super::worker::Overrides::checked(body.get("overrides"), &requests)?;
+    let types = if requests.iter().any(|r| r.agent_type.is_some()) {
+        let file =
+            body["workflowId"].as_str().map(|id| super::worker::file(&hub.store, id)).transpose()?.unwrap_or_default();
+        super::agent_type::read(base.as_ref().context("choose a workflow starter first")?, &file, &requests)?
+    } else {
+        super::agent_type::Types::new()
+    };
     let steps = requests
         .iter()
         .map(|r| {
             let (request, source) = overrides.apply(r);
-            let mut step = preview(&hub.store, &request, base.as_ref(), &table)
+            let mut step = super::agent_type::model(&types, request)
+                .and_then(|request| preview(&hub.store, &request, base.as_ref(), &table))
                 .unwrap_or_else(|e| json!({"label":r.label,"problem":e.to_string()}));
             if let Some(source) = source {
                 step["source"] = source.into();
@@ -294,6 +318,9 @@ mod tests {
     fn conflicting_or_computed_workers_are_refused_during_preview() {
         for options in [
             "{bot:'a',model:'opus'}",
+            "{bot:'a',isolation:'worktree'}",
+            "{isolation:args.option}",
+            "{isolation:'folder'}",
             "{model:'other'}",
             "{bot:args.id}",
             "{bot:'a',bot:'b'}",

@@ -5,6 +5,7 @@ import type { CallLine } from './calls'
 import { normalizeDevServer, type DevServer } from './dev-servers.ts'
 import { chatDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
+import { normalizeOwner, normalizeRemoteMembers, type GroupOwner, type RemoteMember } from './groups-across.ts'
 import { normalizeLimits, type Limit } from './limits.ts'
 import { planUnavailableOf, type PlanUnavailable } from './plans.ts'
 import { normalizeMaxThreads, normalizeOutside, normalizeGroupChats, normalizeWork, wireMaxThreads, type MaxThreads, type OutsideStatus, type GroupChat, type WorkTask } from './work.ts'
@@ -24,6 +25,10 @@ export interface Bot {
   /** `agent`, or `group`: several bots and the user in one chat. */
   kind: string
   members: string[]
+  /** A group's bots of other computers, beside `members`. */
+  remoteMembers: RemoteMember[]
+  /** The computer that has this group, where that is another one; its name and members aren't changed here. */
+  ownedBy: GroupOwner | null
   /** Set on a conversation between two bots (a group of its own kind). */
   conversation: Conversation | null
   name: string
@@ -231,6 +236,8 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     id: raw.id,
     kind: raw.kind ?? 'agent',
     members: raw.members ?? [],
+    remoteMembers: normalizeRemoteMembers(raw.remoteMembers),
+    ownedBy: normalizeOwner(raw.ownedBy),
     conversation: raw.conversation ? { topic: raw.conversation.topic, sides: raw.conversation.sides, peer: raw.conversation.peer ?? null, level: raw.conversation.level ?? null, threads: raw.conversation.threads ?? [] } : null,
     name: raw.name ?? 'Bot',
     description: raw.description ?? '',
@@ -396,7 +403,7 @@ export interface Resting {
   loginProfile?: string | null
   until: number
   reason: FallbackReason
-  /** A model family ("fable", "opus") that rests on that login alone (a model's own limit); absent when the whole login rests. */
+  /** The one model that rests on that login: Claude Code's family ("fable", "opus"), else the model's id (`default`: the agent's own); absent when the whole login rests. */
   model?: string
 }
 
@@ -836,6 +843,11 @@ export interface EntryData {
   final?: boolean
   /** user: queued | sent | cancelled | failed · tool: pending | in_progress | completed | failed · permission: pending | answered | cancelled | expired */
   status?: string
+  /** user, agent: the computer that has the group and has yet to get this message; `failed` with `error` once it refused
+   * it (`isUndelivered`). */
+  waitsFor?: string
+  /** user, in a group: the other computer it was written on. */
+  fromComputer?: string
   /** user: taken back from the queue before it went out (`unqueue`); no view reads it (`isShown`). */
   removed?: boolean
   /** A queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait. */
@@ -900,7 +912,7 @@ export interface EntryData {
   /** permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again to the next one: its new card is below. */
   askedAgain?: boolean
   /** permission: the kind of Codync's own action an approval card asks about (`remoteGrant`: another computer's bot
-   * asks to use this one); absent for an agent's request, and from a host that doesn't say. */
+   * asks to use this one; `groupJoin`: another computer's group asks for a bot here); absent for an agent's request, and from a host that doesn't say. */
   actionKind?: string
   command?: string
   detail?: string
@@ -1129,6 +1141,7 @@ export interface Backend {
   loginKeys?: string[]
   /** True when the host lists this agent's MCP servers per login (`agentMcp`). Absent on older hosts. */
   agentMcp?: boolean
+  agentMcpOffHint?: string
 }
 
 /** One more login to an agent, beside the one the computer already has: the agent's own sign-in in a folder of the profile's (`account`), or named environment variables (`apiKey`). */
@@ -1164,6 +1177,8 @@ export interface ScreenDisplay {
 /** The browser bots of a computer get (`hello.browser`, then the `browser` event): whether it can have one there, and how
  * its download goes, once for all of them. */
 export interface BrowserState {
+  preferences?: { idleMinutes: 10 | 30; mutedBots: string[] }
+  shareAddress?: boolean
   supported: boolean
   /** `text`: why it failed, in the computer's words (English, a phrase of the catalogs). */
   setup: { state: 'missing' | 'downloading' | 'ready' | 'failed'; percent?: number; text?: string }
@@ -1176,6 +1191,8 @@ export type BrowserControl = 'bot' | 'user' | 'elsewhere'
 
 /** One conversation's tabs in its bot's browser. */
 export interface OpenBrowser {
+  ownerId?: string
+  instance?: string
   /** The chat or thread. */
   botId: string
   /** The site in front; null on a blank page. */
@@ -1369,6 +1386,8 @@ export interface Hello {
    *  `fastMode` and `compaction`), and Thread settings have their own (`threadMode`, `threadFastMode`,
    *  `threadCompaction`). */
   threadOptions?: boolean
+  /** A group there takes bots of the user's other computers (`groupBots`). */
+  groupsAcross?: boolean
 }
 
 export interface PairingInfo {
@@ -1626,6 +1645,8 @@ export interface GroupDraft {
   name: string
   description: string
   members: string[]
+  /** The bots of other computers, by address; left out where the computer takes none (`hello.groupsAcross`). */
+  remoteMembers?: { id: string }[]
   pinned?: boolean
   /** Only the limits changed here (`Bot.limits`). */
   limits?: Record<string, Limit>

@@ -1,4 +1,4 @@
-//! A group with bots of several of the user's computers (docs/plans/remote-computers-and-groups/groups.md). The computer
+//! A group with bots of several of the user's computers (docs/features/groups-across-computers.md). The computer
 //! it was made on owns it: it has the transcript and says whose turn it is. Here is the side of a computer whose bots
 //! take part: which it let in ([`joining`]), the turns the owner gives them ([`turns`]), what is said there, which it
 //! reads from the owner ([`reading`]), and what is written there from here ([`writing`]). The owner's is in

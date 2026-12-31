@@ -5,7 +5,7 @@
 //! has none) → publish the signed ACL → `acl.ok` → `ready`. Then device links are multiplexed
 //! onto `channel::run` (the relay only ever sees ciphertext), queued mailbox sends are
 //! delivered in order and acknowledged, and every change to the device table republishes the
-//! ACL. Once ready, the routine webhooks are registered (and again whenever they change) and
+//! ACL. Once ready, routine and workflow webhooks are registered (and again whenever they change) and
 //! public webhook deliveries arrive one at a time for an ack (§7.8). A reconnect drops all link
 //! state.
 
@@ -288,9 +288,10 @@ async fn session(hub: &Arc<Hub>, address: &cloud::Address, outage: &mut Option<O
         let mut auth = hub.auth.subscribe();
         auth.mark_unchanged();
         let mut hooks = hub.routines.subscribe_hooks();
-        hooks.mark_unchanged();
+        // Read both sets after ready, then again on either change or a deferred sync.
+        hooks.mark_changed();
+        let mut deferred = false;
         let mut workflow_hooks = hub.workflows.subscribe_hooks();
-        workflow_hooks.mark_unchanged();
         // What this computer pushes for the cloud's task streams (§7.9): lost while no connection is up, which the
         // cloud's renewal makes up for.
         let mut task_pushes = hub.control.listens.pushes.subscribe();
@@ -323,27 +324,27 @@ async fn session(hub: &Arc<Hub>, address: &cloud::Address, outage: &mut Option<O
                     }
                     s.publish_acl().await?;
                 }
-                changed = hooks.changed() => {
+                changed = hooks.changed(), if s.ready => {
                     if changed.is_err() {
                         return Ok(None);
                     }
-                    if s.ready {
-                        s.publish_hooks().await?;
-                    }
+                    workflow_hooks.mark_unchanged();
+                    s.publish_hooks(&mut deferred).await?;
                 }
-                changed = workflow_hooks.changed() => {
+                changed = workflow_hooks.changed(), if s.ready => {
                     if changed.is_err() {
                         return Ok(None);
                     }
-                    if s.ready {
-                        s.publish_hooks().await?;
-                    }
+                    s.publish_hooks(&mut deferred).await?;
                 }
                 _ = ping.tick() => {
                     if !owner::wants_relay(hub, address) {
                         return Ok(None);
                     }
                     s.ping(&mut pulse).await?;
+                    if deferred {
+                        hooks.mark_changed();
+                    }
                     // The state pull failed on this connection: account devices stay out until one works.
                     if !hub.cloud_synced.load(Ordering::Acquire) && s.pulls.is_empty() {
                         s.pull();
@@ -467,9 +468,25 @@ impl Session {
     }
 
     /// The whole webhook set; the relay replaces what it had.
-    async fn publish_hooks(&mut self) -> Result<()> {
+    async fn publish_hooks(&mut self, deferred: &mut bool) -> Result<()> {
+        let workflows = match crate::workflows::published_hooks(&self.hub.store) {
+            Ok(workflows) => workflows,
+            Err(error) => {
+                if !*deferred {
+                    tracing::warn!(error = format!("{error:#}"), "deferring webhook sync until the next heartbeat");
+                    crate::analytics::capture(
+                        &self.hub,
+                        crate::analytics::Event::RelayHookSyncDeferred,
+                        serde_json::Map::new(),
+                    );
+                    *deferred = true;
+                }
+                return Ok(());
+            }
+        };
+        *deferred = false;
         let mut hooks = self.hub.routines.hooks();
-        hooks.extend(crate::workflows::published_hooks(&self.hub.store));
+        hooks.extend(workflows);
         self.send(&json!({"t": "hooks", "hooks": hooks})).await
     }
 
@@ -595,7 +612,6 @@ impl Session {
                 if !self.ready {
                     self.ready = true;
                     self.send(&json!({"t": "ready"})).await?;
-                    self.publish_hooks().await?;
                     if let Some(o) = self.outage {
                         tracing::info!(attempts = o.attempts, down_secs = o.since.elapsed().as_secs(), "relay ready");
                     } else {

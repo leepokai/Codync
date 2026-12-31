@@ -1,15 +1,14 @@
 // A worktree sandbox's two test phones, found, stopped and deleted here the same way by all that handle a sandbox:
 // `npm run dev` (its hints and `--prune`), `npm run phone-account`, stop-port.mjs and maestro-run.mjs.
-import { localPhone } from './after-code-change/plan.mjs'
 import { androidEmulator } from './android-emulator.mjs'
 import { iosSimulator } from './ios-simulator.mjs'
-import { isOurs } from './test-phone.mjs'
+import { boot, isOurs } from './test-phone.mjs'
 
 /** By the platform's name, as a flow's `when: platform` and `phone-account --ios` say it. */
 export const phones = { ios: iosSimulator, android: androidEmulator }
 
-/** The phone this computer covers (docs/guides/test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os). */
-export const coveredPhone = localPhone(process.platform)
+/** The phone a flow run takes when none is named: the one this computer can run. */
+export const usualPhone = process.platform === 'darwin' ? 'ios' : 'android'
 
 /** The phones this computer can run: no iPhone without a Mac and Xcode. */
 export const phonesHere = () => Object.values(phones).filter((phone) => !phone.problem())
@@ -24,6 +23,18 @@ export function runningSerial(phone, sandbox) {
   return serial
 }
 
+/** The serial of the sandbox's phone, running or shut down until whoever needs it opens it again (the iPhone's); else throws as `runningSerial`. */
+export function serialToOpen(phone, sandbox) {
+  const serial = phone.problem() ? null : phone.reopens?.(phone.prefix + sandbox)
+  return serial ?? runningSerial(phone, sandbox)
+}
+
+/** The serial of the sandbox's phone, opened again first when it was shut down. */
+export async function openSerial(phone, sandbox) {
+  const serial = serialToOpen(phone, sandbox)
+  return phone.reopens ? boot(phone, phone.prefix + sandbox) : serial
+}
+
 /** The sandbox's phone once it runs (its name and serial), else the command that boots it, which makes it first when missing. */
 export function phoneHint(phone, sandbox) {
   const device = phone.prefix + sandbox
@@ -31,7 +42,7 @@ export function phoneHint(phone, sandbox) {
   try {
     const serial = phone.serialOf(device)
     if (serial) return `"${device}" ${serial}`
-    if (phone.refusal()) return 'runs in the cloud: node tools/android-cloud.mjs  (docs/guides/test-stack/android-in-the-cloud.md)'
+    if (phone.refusal()) return 'runs in the cloud: node tools/cloud-tests.mjs  (docs/guides/test-stack/in-the-cloud.md)'
     return phone.exists(device) ? start : `${start}  (makes "${device}" first)`
   } catch (e) {
     return `${start}  (${e.message})`

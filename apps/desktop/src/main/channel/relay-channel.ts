@@ -117,6 +117,8 @@ export class RelayChannel {
   /** An inner request (§6.5). Waits for the channel up to `timeoutMs`, a sleeping computer's wake included. */
   call(method: string, body: unknown, timeoutMs: number): Promise<unknown> {
     if (this.refusal) return Promise.reject(this.refusal)
+    // A one-time confirmation applies only to the connection that is live now.
+    if (method === 'browserShare' && !this.codec) return Promise.reject(this.lost())
     return new Promise((resolve, reject) => {
       const call: Call = {
         method,

@@ -542,6 +542,27 @@ fn made(hub: &Hub, bot: &BotConfig, called: &str, members: &[String], peer: Opti
     Ok(cfg)
 }
 
+/// One read-only source for a result. There is no peer bot or network
+/// address. A peer without a trusted rule always reads at Ask.
+pub(crate) fn workflow(hub: &Hub, bot: &BotConfig, run: &str, title: &str) -> Result<Option<String>> {
+    let _guard = hub.conversations.locked();
+    let id = format!("workflow-result-{run}");
+    let peer = Peer { id: format!("workflow:{run}"), name: title.to_owned(), rule: None };
+    if let Some(row) = hub.store.bot(&id)? {
+        return Ok((!row.deleted
+            && row.config.members == [bot.id.as_str()]
+            && row.config.conversation.as_ref().and_then(|c| c.peer.as_ref()) == Some(&peer))
+        .then_some(id));
+    }
+    let mut cfg: BotConfig = serde_json::from_value(json!({
+        "id":id, "name":title, "kind":BotKind::Group, "members":[bot.id],
+    }))?;
+    cfg.conversation = Some(Conversation { peer: Some(peer), origin: None });
+    cfg.created_at = crate::store::now_ms();
+    save(hub, &cfg)?;
+    Ok(Some(id))
+}
+
 /// The conversation between `bot` and its thread `thread`, which `add_task` opens: made with `task` as its origin.
 pub fn handed(hub: &Hub, bot: &str, thread: &str, task: &str) -> Result<BotConfig> {
     let row = |id: &str| hub.store.bot(id).ok().flatten().map(|row| row.config).ok_or_else(|| anyhow!("no bot {id}"));
@@ -856,13 +877,13 @@ pub(in crate::chat) fn at(hub: &Hub, turn: &str) -> Option<BotConfig> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chat::calls::context::tests::{bot, hub};
+    use crate::chat::calls::context::tests::{bot, folder, hub};
 
     #[tokio::test]
     async fn two_bots_share_one_conversation_apart_from_their_group() {
         let hub = hub();
-        // A rename checks the folder, which has to exist on Windows too.
-        let dir = std::env::temp_dir().to_string_lossy().into_owned();
+        // A rename checks the folder.
+        let dir = folder();
         let (a, b) = (bot("a", "Ada", &dir), bot("b", "Bo", &dir));
         for cfg in [&a, &b] {
             hub.store.save_bot(cfg).expect("saved");
@@ -897,8 +918,8 @@ mod tests {
     #[tokio::test]
     async fn a_renamed_bots_threads_keep_their_names() {
         let hub = hub();
-        // A rename checks the folder, which has to exist on Windows too.
-        let dir = std::env::temp_dir().to_string_lossy().into_owned();
+        // A rename checks the folder.
+        let dir = folder();
         let thread = BotConfig { thread_of: Some("a".into()), ..bot("thread-1", "Ada", &dir) };
         for cfg in [&bot("a", "Ada", &dir), &thread] {
             hub.store.save_bot(cfg).expect("saved");
@@ -917,7 +938,7 @@ mod tests {
     #[tokio::test]
     async fn two_cloud_clients_behind_one_address_get_a_conversation_each() {
         let hub = hub();
-        let a = bot("a", "Ada", "/tmp");
+        let a = bot("a", "Ada", "/nowhere");
         hub.store.save_bot(&a).expect("saved");
         let rule = |network: &str, cloud: Option<&str>| PeerRule::Computer {
             network: network.into(),
@@ -944,7 +965,7 @@ mod tests {
     #[tokio::test]
     async fn a_fork_runs_at_the_rule_as_it_is_now_and_never_above_its_round() {
         let hub = hub();
-        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
+        let (a, b) = (bot("a", "Ada", "/nowhere"), bot("b", "Bo", "/nowhere"));
         for cfg in [&a, &b] {
             hub.store.save_bot(cfg).expect("saved");
         }
@@ -970,7 +991,7 @@ mod tests {
     #[tokio::test]
     async fn an_outside_party_is_held_to_its_rule_and_one_without_a_rule_to_ask() {
         let hub = hub();
-        let a = bot("a", "Ada", "/tmp");
+        let a = bot("a", "Ada", "/nowhere");
         hub.store.save_bot(&a).expect("saved");
         let rule = PeerRule::Sender { from: "session:codex-1".into() };
         let talk = between(&hub, &a, Side::Peer { id: "session:k", name: "codex-1", rule: &rule }).expect("made");
@@ -1002,7 +1023,7 @@ mod tests {
         let rule =
             PeerRule::Computer { network: "home".into(), computer: "laptop".into(), agent: "rev".into(), cloud: None };
         let page = |id: &str, name: &str| {
-            let cfg = bot(id, name, "/tmp");
+            let cfg = bot(id, name, "/nowhere");
             hub.store.save_bot(&cfg).expect("saved");
             between(&hub, &cfg, Side::Peer { id: "rev@laptop", name: "Rev", rule: &rule }).expect("made")
         };

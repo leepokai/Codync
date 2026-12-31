@@ -25,6 +25,7 @@ import {
 } from '@shared/models'
 import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
+import { everyone } from '@shared/groups-across'
 import { localEntryId } from '@shared/threads'
 import { OLD_MAX_THREADS, type ThreadModel, type ThreadOptions, type ThreadSetup, type WorkTask } from '@shared/work'
 import { normalizePlanText, type PlanText } from '@shared/plans'
@@ -822,6 +823,17 @@ export class BotStore extends BotSync {
     return this.browser?.open?.find((open) => open.botId === id) ?? null
   }
 
+  async shareBrowserAddress(id: string, address: string) {
+    const client = this.live
+    if (!client || this.shownConnection.kind !== 'online' || !this.browser?.shareAddress) return false
+    try {
+      await client.call('browserShare', { botId: id, address }, 60_000)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   async inspectBrowser(id: string) {
     const client = await this.ready()
     return client.call<BrowserDetails>('browserSession', { botId: id })
@@ -901,8 +913,19 @@ export class BotStore extends BotSync {
     return this.acquireBrowser(id, 'browserOpen')
   }
 
-  stopBrowser(id: string) {
-    void this.perform((c) => c.call('browserStop', { botId: id }))
+  stopBrowser(id: string, instances?: Record<string, string>) {
+    void this.perform((c) => c.call('browserStop', { botId: id, instances }))
+  }
+
+  closeBrowserTab(botId: string, instance: string, tab: string, refresh: () => void) {
+    void this.perform(async (c) => {
+      await c.call('browserCloseTab', { botId, instance, tab })
+      refresh()
+    })
+  }
+
+  setBrowserPreference(change: { idleMinutes: 10 | 30 } | { botId: string; reminders: boolean }) {
+    void this.perform((c) => c.call('browserPreferences', change))
   }
 
   /** Tries the browser's download again. */
@@ -1017,8 +1040,8 @@ export class BotStore extends BotSync {
   }
 
   /** Creates a group chat (or opens the one these bots already share) and selects it. */
-  async createGroup(name: string, description: string, members: string[]) {
-    const draft: GroupDraft = { kind: 'group', name, description, members }
+  async createGroup(name: string, description: string, { members, remoteMembers }: Pick<GroupDraft, 'members' | 'remoteMembers'>) {
+    const draft: GroupDraft = { kind: 'group', name, description, members, remoteMembers }
     const res = await (await this.ready()).call<{ bot: Bot }>('createBot', draft)
     const bot = this.putHostBot(normalizeBot(res.bot))
     this.selection = bot.id
@@ -1036,11 +1059,15 @@ export class BotStore extends BotSync {
   /** Takes one bot out of a group; an automatic "Alice, Bob" name follows the new roster. */
   removeMember(group: Bot, memberId: string) {
     const members = group.members.filter((m) => m !== memberId)
-    const autoName = (ids: string[]) => ids.map((id) => this.bots.get(id)?.name).join(', ')
-    const name = group.name === autoName(group.members) ? autoName(members) : group.name
-    this.bots.set(group.id, { ...group, name, members })
+    const remoteMembers = group.remoteMembers.filter((m) => m.id !== memberId)
+    const autoName = (ids: string[]) => ids.map((id) => this.side(id)?.name).join(', ')
+    const name = group.name === autoName(everyone(group)) ? autoName(everyone({ members, remoteMembers })) : group.name
+    this.bots.set(group.id, { ...group, name, members, remoteMembers })
     this.changed()
-    const draft: GroupDraft = { id: group.id, kind: 'group', name, description: group.description, members, pinned: group.pinned }
+    const draft: GroupDraft = {
+      id: group.id, kind: 'group', name, description: group.description, members, pinned: group.pinned,
+      ...(group.remoteMembers.length ? { remoteMembers: remoteMembers.map(({ id }) => ({ id })) } : {}),
+    }
     void this.perform((c) => c.call('updateBot', draft), true)
   }
 

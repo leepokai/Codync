@@ -29,7 +29,7 @@ pub use entries::INTERRUPTED;
 pub use limits::{Limit, LimitKey, Limits, Scale};
 pub use model::{
     AVATAR_COLORS, AVATAR_SHAPES, BRAKE_PERCENTS, BRAKE_STEP, BotConfig, BotKind, BotRow, Conversation, DreamModelRule,
-    Entry, EntryKind, Fallback, GROUP_CHAT_PREFIX, GroupOwner, Invited, Lane, LastMessage, MAX_THREADS,
+    Entry, EntryKind, Face, Fallback, GROUP_CHAT_PREFIX, GroupOwner, Invited, Lane, LastMessage, MAX_THREADS,
     NotificationLevel, Peer, PeerRule, ProjectChoice, RemoteMember, THREAD_PREFIX, WorktreeMode, group_chat_member,
     is_group_chat_id, is_side_id, is_thread_side_id, message_text, run_session_key,
 };
@@ -116,6 +116,12 @@ impl Store {
     /// Deletes every row whose value starts with `prefix`; returns how many went.
     pub fn kv_delete_values(&self, prefix: &str) -> Result<usize> {
         Ok(self.db.locked().execute("DELETE FROM kv WHERE substr(v, 1, length(?1)) = ?1", [prefix])?)
+    }
+
+    /// Delete all keys with this literal prefix in one statement, including keys no longer in memory.
+    pub(crate) fn kv_delete_prefix(&self, prefix: &str) -> Result<()> {
+        self.db.locked().execute("DELETE FROM kv WHERE substr(k, 1, length(?1)) = ?1", [prefix])?;
+        Ok(())
     }
 
     /// Keys starting with `prefix`.

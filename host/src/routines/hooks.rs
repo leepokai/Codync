@@ -24,6 +24,8 @@ pub enum Refused {
     /// As many runs of the routine wait as its bot's `limits.routineQueue` (or the hidden `HARD_QUEUED`) allows; the
     /// sender (or the cloud queue) tries again later.
     Busy,
+    /// The host could not read the workflow hook before accepting the delivery.
+    Unavailable,
     Invalid(String),
 }
 
@@ -33,12 +35,13 @@ impl Refused {
             Self::Unauthorized => "unauthorized",
             Self::Paused => "paused",
             Self::Busy => "busy",
+            Self::Unavailable => "unavailable",
             Self::Invalid(_) => "invalid",
         }
     }
 
     pub fn retry(&self) -> bool {
-        matches!(self, Self::Busy)
+        matches!(self, Self::Busy | Self::Unavailable)
     }
 }
 
@@ -48,6 +51,7 @@ impl std::fmt::Display for Refused {
             Self::Unauthorized => f.write_str("invalid webhook key or signature"),
             Self::Paused => f.write_str("routine is paused"),
             Self::Busy => f.write_str("routine has as many runs queued as it may hold; try again later"),
+            Self::Unavailable => f.write_str("couldn't read the workflow webhook; try again later"),
             Self::Invalid(why) => f.write_str(why),
         }
     }

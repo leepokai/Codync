@@ -4,7 +4,7 @@ description: Read before you test two computers in a codync-network on one Mac, 
 
 # Testing codync-network locally with Lima
 
-Two levels, both on this Mac with the Lima Linux VM `codync-linux` (the Full e2e Linux VM; if it isn't installed, create it with
+Two levels, both on this Mac with the Lima Linux VM `codync-linux` (if it isn't installed, create it with
 `limactl create --name codync-linux template://default`):
 
 1. **Crate tests in the VM.** `cargo test` in `host/crates/network` starts two computers in one process over direct

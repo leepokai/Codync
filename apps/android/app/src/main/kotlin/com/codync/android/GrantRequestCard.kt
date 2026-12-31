@@ -28,14 +28,18 @@ import kotlinx.serialization.json.JsonObject
 /** The kind of Codync's own action an approval card asks about when another computer's bot asks to use this one. */
 internal const val GRANT_REQUEST = "remoteGrant"
 
-/** An approval card asking to let another computer's bot use this computer (its `actionKind`). */
-internal val JsonObject.isGrantRequest: Boolean get() = text("actionKind") == GRANT_REQUEST
+/** The kind that asks for a bot here to take part in another computer's group. */
+internal const val GROUP_JOIN = "groupJoin"
+
+/** An approval card asking for something that lasts between computers (its `actionKind`): another one's bot using this
+ *  computer, or a bot here taking part in another one's group. */
+internal val JsonObject.isGrantRequest: Boolean get() = text("actionKind").let { it == GRANT_REQUEST || it == GROUP_JOIN }
 
 /**
  * The Allow card on this computer for another computer's bot asking to use it (iOS `GrantRequestCard`, a `remoteGrant`
- * action): who asks for what ("lead on laptop asks to use this computer: Files, Shell"), what each grant gives, then
- * Allow and Decline. Allow is confirmed first ([ConfirmationDialog]), since it lets that bot read files, run commands
- * or use the screen here; Decline answers at once.
+ * action), or its group asking for a bot here ([GROUP_JOIN]): who asks for what ("lead on laptop asks to use this computer:
+ * Files, Shell"), what each grant gives, then Allow and Decline. Allowing the first is confirmed ([ConfirmationDialog]),
+ * since it lets that bot read files, run commands or use the screen here; the rest answers at once.
  */
 @Composable internal fun GrantRequestCard(d: JsonObject, answering: Boolean, respond: (String?) -> Unit) {
     var confirming by remember { mutableStateOf(false) }
@@ -51,7 +55,7 @@ internal val JsonObject.isGrantRequest: Boolean get() = text("actionKind") == GR
             d.text("detail")?.trim()?.takeIf(String::isNotEmpty)?.let { Text(tr(it), style = Type.subheadline, color = Palette.secondary) }
         }
         Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            if (allow != null) GrantOption(1, "Allow", allow, answering, chosen) { confirming = true }
+            if (allow != null) GrantOption(1, "Allow", allow, answering, chosen) { if (d.text("actionKind") == GROUP_JOIN) answer(allow) else confirming = true }
             if (decline != null) GrantOption(2, "Decline", decline, answering, chosen) { answer(decline) }
         }
     }

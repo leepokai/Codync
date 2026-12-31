@@ -1,5 +1,6 @@
 package com.codync.android.design
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.currentCompositionLocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -52,6 +54,14 @@ private val LocalOverlayHost = staticCompositionLocalOf<OverlayHost?> { null }
         host.entries.add(entry)
         onDispose { host.entries.remove(entry) }
     }
+}
+
+/** What an [Overlay] shows closes on Back, and as the tab it is in hides: a link that opens another tab isn't left behind it. */
+@Composable internal fun OverlayCloses(open: Boolean, close: () -> Unit) {
+    val onScreen = LocalTabShown.current
+    val latest by rememberUpdatedState(close)
+    BackHandler(open, close)
+    LaunchedEffect(onScreen, open) { if (!onScreen && open) latest() }
 }
 
 /**

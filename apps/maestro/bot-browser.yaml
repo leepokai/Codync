@@ -10,7 +10,10 @@ tags:
 ---
 - evalScript: "${output.bot = { name: 'Shopper ' + maestro.platform }}"
 - runFlow: subflows/bot-list.yaml
-- tapOn: "Browser"
+- runFlow:
+    file: subflows/extension.yaml
+    env:
+      CARD: "Browser"
 - extendedWaitUntil:
     visible: ".*127.0.0.1 · Needs you.*"
     timeout: 20000
@@ -18,6 +21,9 @@ tags:
 - extendedWaitUntil:
     visible: ".*Current.*"
     timeout: 10000
+- assertNotVisible: "Switch account.*"
+- assertVisible: "Close tab"
+- assertVisible: "Close the browser"
 - takeScreenshot: browser-session-details
 - tapOn: "Watch"
 - extendedWaitUntil:
@@ -26,7 +32,8 @@ tags:
 - assertVisible: "Take over"
 - assertNotVisible: "Hand back"
 - tapOn: "Close"
-- tapOn: "Back"
+- runFlow: subflows/thread-back.yaml
+- assertVisible: ".*[0-9]+ connected.*"
 - tapOn: "Bots"
 - tapOn: "${output.bot.name}.*"
 - extendedWaitUntil:
@@ -98,6 +105,23 @@ tags:
     timeout: 1500
 - takeScreenshot: bot-browser-handed-back
 - tapOn: "Close the browser"
+- assertVisible: "Close all tabs.*"
+- takeScreenshot: bot-browser-confirm-close
+# iOS presents a popover dismissed by tapping outside it.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          point: "50%,60%"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Cancel"
+- assertNotVisible: "Close all tabs.*"
+- tapOn: "Close the browser"
+- tapOn: "Close all tabs"
 - extendedWaitUntil:
     visible: "The browser is closed."
     timeout: 10000

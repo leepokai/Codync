@@ -29,7 +29,7 @@ impl Pool {
 struct Live {
     process: Process,
     seen: HashMap<i64, Vec<u8>>,
-    settled: HashSet<i64>,
+    settled: HashSet<String>,
     used: Instant,
 }
 
@@ -40,11 +40,12 @@ pub(super) fn advance(
     payload: String,
     history: Vec<Recorded>,
 ) -> Result<WorkerReply> {
+    let initial = WorkerRequest { script, payload, total: super::budget::total(&hub.store, id)?, calls: vec![] };
     let live = hub.workflows.children.0.locked().remove(id);
     let cold = live.is_none();
     if cfg!(test) {
         let mut engine = None;
-        return drain(&mut HashMap::new(), &mut HashSet::new(), true, script, payload, history, |req| {
+        return drain(&mut HashMap::new(), &mut HashSet::new(), true, initial, history, |req| {
             super::script_run::answer(&mut engine, req)
         });
     }
@@ -55,8 +56,7 @@ pub(super) fn advance(
         }
     };
     let replay = cold && !history.is_empty();
-    let result =
-        drain(&mut live.seen, &mut live.settled, cold, script, payload, history, |req| live.process.slice(&req));
+    let result = drain(&mut live.seen, &mut live.settled, cold, initial, history, |req| live.process.slice(&req));
     if replay {
         let outcome = match &result {
             Ok(_) => "recovered",
@@ -74,25 +74,23 @@ pub(super) fn advance(
 
 fn drain(
     seen: &mut HashMap<i64, Vec<u8>>,
-    settled: &mut HashSet<i64>,
+    settled: &mut HashSet<String>,
     cold: bool,
-    script: String,
-    payload: String,
+    initial: WorkerRequest,
     history: Vec<Recorded>,
     mut slice: impl FnMut(WorkerRequest) -> Result<WorkerReply>,
 ) -> Result<WorkerReply> {
     let mut retries: HashSet<_> = history.iter().filter(|e| e.superseded).map(|e| e.call.index).collect();
-    let history: Vec<_> = history.into_iter().filter(|e| !e.superseded).collect();
-    for entry in &history {
+    let current = || history.iter().filter(|e| !e.superseded);
+    for entry in current() {
         if !matches!(entry.call.status.as_str(), "running" | "approval") {
             retries.remove(&entry.call.index);
         }
     }
-    let failed_output = history
-        .iter()
+    let failed_output = current()
         .find(|e| e.output && e.call.status == "failed")
         .map(|e| e.call.error.clone().unwrap_or_else(|| "Choose a bot for this step".into()));
-    let prior: HashMap<_, _> = history.iter().map(|entry| (entry.call.index, entry.digest.clone())).collect();
+    let prior: HashMap<_, _> = current().map(|entry| (entry.call.index, entry.digest.clone())).collect();
     let mut issued = Vec::new();
     let mut accept = |mut reply: WorkerReply, seen: &mut HashMap<i64, Vec<u8>>| -> Result<WorkerReply> {
         if let Some(error) = reply.error.take() {
@@ -114,22 +112,24 @@ fn drain(
     };
     let mut last = None;
     if cold {
-        last = Some(accept(slice(WorkerRequest { script, payload, calls: vec![] })?, seen)?);
+        last = Some(accept(slice(initial)?, seen)?);
     }
     // The replacement may have settled after its descendants. Deliver the earliest
     // reachable settlement, then reconsider calls that depend on that answer.
     let mut ready: VecDeque<_> = history
         .into_iter()
-        .filter(|e| {
-            !e.output && !matches!(e.call.status.as_str(), "running" | "approval") && !settled.contains(&e.call.index)
-        })
+        .filter(|e| !e.output && !matches!(e.call.status.as_str(), "running" | "approval") && !settled.contains(&e.id))
         .collect();
     while let Some(position) = ready.iter().position(|e| seen.contains_key(&e.call.index)) {
         let Some(entry) = ready.remove(position) else { break };
-        let call = entry.call;
-        settled.insert(call.index);
+        settled.insert(entry.id);
+        let mut call = entry.call;
+        // Replay each old charge where it settled, without resolving the replacement promise.
+        if entry.superseded {
+            call.status = "superseded".into();
+        }
         last = Some(accept(
-            slice(WorkerRequest { script: String::new(), payload: String::new(), calls: vec![call] })?,
+            slice(WorkerRequest { total: None, script: String::new(), payload: String::new(), calls: vec![call] })?,
             seen,
         )?);
     }
@@ -143,7 +143,10 @@ fn drain(
     }
     let mut reply = match last {
         Some(reply) => reply,
-        None => accept(slice(WorkerRequest { script: String::new(), payload: String::new(), calls: vec![] })?, seen)?,
+        None => accept(
+            slice(WorkerRequest { total: None, script: String::new(), payload: String::new(), calls: vec![] })?,
+            seen,
+        )?,
     };
     reply.fatal = reply.fatal.or(failed_output);
     reply.fresh = issued;
@@ -156,12 +159,54 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_pending_retry_keeps_the_old_charge_without_resolving_or_counting_twice() {
+        let mut engine = None;
+        let mut seen = HashMap::new();
+        let mut settled = HashSet::new();
+        for (cold, status, tokens) in [(true, "running", 0), (false, "done", 7)] {
+            let history = [("old", 1, "failed", 60), ("parallel", 2, "done", 50), ("retry", 1, status, tokens)]
+                .into_iter()
+                .map(|(id, index, status, tokens)| Recorded {
+                    id: id.into(),
+                    superseded: id == "old",
+                    output: false,
+                    digest: None,
+                    call: WorkerCall { index, tokens, status: status.into(), output: None, error: None, schema: None },
+                })
+                .collect();
+            let script = r#"(async () => {
+const replacement = agent("A");
+await agent("B");
+try { await agent("blocked"); } catch (_) {}
+await replacement;
+return String(budget.spent());
+})()"#;
+            let result = drain(
+                &mut seen,
+                &mut settled,
+                cold,
+                WorkerRequest { total: Some(100), script: script.into(), payload: String::new(), calls: vec![] },
+                history,
+                |req| super::super::script_run::answer(&mut engine, req),
+            )
+            .unwrap();
+            assert!(result.fresh.is_empty());
+            assert_eq!(result.pending, cold);
+            if !cold {
+                assert_eq!(result.output.as_deref(), Some("117"));
+            }
+        }
+    }
+
+    #[test]
     fn a_different_call_at_the_same_position_stops_recovery() {
         let mut engine = None;
         let history = vec![Recorded {
+            id: "original".into(),
             superseded: false,
             call: WorkerCall {
                 index: 1,
+                tokens: 0,
                 status: "done".into(),
                 output: Some("answer".into()),
                 error: None,
@@ -174,8 +219,7 @@ mod tests {
             &mut HashMap::new(),
             &mut HashSet::new(),
             true,
-            "approval('changed')".into(),
-            String::new(),
+            WorkerRequest { total: None, script: "approval('changed')".into(), payload: String::new(), calls: vec![] },
             history,
             |request| super::super::script_run::answer(&mut engine, request),
         );

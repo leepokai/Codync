@@ -14,6 +14,7 @@ import {
   type ScreenState,
   type Usage,
 } from '@shared/models'
+import { normalizeCandidates } from '@shared/groups-across'
 import { parseAlert, type HostAlert } from '@shared/alerts'
 import type { AgentModels } from '@shared/agent-models'
 import type { Artifact, ArtifactChunk, LibraryItem } from '@shared/artifacts'
@@ -341,6 +342,11 @@ export class HostClient {
 
   async history(botId: string, beforeSeq: number, limit = 100) {
     return (await this.call<{ entries: Entry[] }>('history', { botId, beforeSeq, limit })).entries
+  }
+
+  /** The bots of the user's other computers that a group here can take in. */
+  async groupBots() {
+    return normalizeCandidates((await this.call<{ bots: unknown }>('groupBots')).bots)
   }
 
   /** `pasted`: what the user pasted rather than typed, which memory never takes as their own words. `replyTo`: the

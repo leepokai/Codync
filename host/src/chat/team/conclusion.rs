@@ -153,6 +153,32 @@ pub fn report_home(hub: &Hub, bot: &str, page: Option<&str>, report: &work::Repo
     }
 }
 
+/// Keep the outcome of a run even if no side conversation could take it.
+/// Treat script output as untrusted, including when the script was approved.
+pub(crate) fn workflow(hub: &Hub, home: &str, run: &str, title: &str, result: Option<&Value>) -> anyhow::Result<()> {
+    let id = format!("workflow-{run}");
+    let added = hub.change_rounds(|c| {
+        if !c.take_workflow_result(run, home)? {
+            return Ok(false);
+        }
+        let Some(result) = result else { return Ok(false) };
+        if c.record(home, &id)?.is_some() {
+            return Ok(false);
+        }
+        let text = truncate(&result.to_string(), MAX_BYTES);
+        let to = json!({"id":null,"name":title,"work":true,"state":result["status"],"words":text,
+            "workflowId":result["workflowId"],"runId":run});
+        let mut news = News::new(How::Original, title, text, codync_network::Access::Ask);
+        news.work = true;
+        c.bring(home, &id, "", &to, news)?;
+        Ok(true)
+    })?;
+    if added {
+        wake(hub, home);
+    }
+    Ok(())
+}
+
 /// How `question` ended comes to `home`, a bot's chat or a thread, as it came: no fork of its could read it. Whoever asked
 /// has it then.
 pub(in crate::chat) fn answer_home(hub: &Hub, home: &str, question: &Question) {
@@ -497,9 +523,9 @@ mod tests {
 
     /// `b1` with `thread-1`, at work, and `thread-2`, whose task is done.
     fn works(hub: &Hub) {
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         for id in ["thread-1", "thread-2"] {
-            let thread = BotConfig { thread_of: Some("b1".into()), ..bot(id, "Mika", "/tmp") };
+            let thread = BotConfig { thread_of: Some("b1".into()), ..bot(id, "Mika", "/nowhere") };
             hub.store.save_bot(&thread).expect("saved");
         }
         let tasks = json!([
@@ -696,7 +722,7 @@ mod tests {
     #[tokio::test]
     async fn an_outcome_shows_in_its_capsule_once_its_page_is_gone() {
         let hub = hub();
-        hub.store.save_bot(&bot("b", "Bo", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b", "Bo", "/nowhere")).expect("saved");
         brought(&hub, "b", 1, news("Ada", How::Original, "It ships.", Access::Allow));
         let taken = take(&hub, "b").expect("waits");
         reading(&hub, "b", &taken.ids, &[]);
@@ -714,7 +740,7 @@ mod tests {
     #[tokio::test]
     async fn news_stays_until_a_turn_read_it_to_its_end() {
         let hub = hub();
-        hub.store.save_bot(&bot("b", "Bo", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b", "Bo", "/nowhere")).expect("saved");
         brought(&hub, "b", 1, news("Ada", How::Original, "first", Access::Allow));
         let first = take(&hub, "b").expect("waits");
         reading(&hub, "b", &first.ids, &[]);
@@ -746,7 +772,7 @@ mod tests {
     #[tokio::test]
     async fn a_report_without_its_conversation_comes_home_as_it_came_at_its_level() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let report = work::Report {
             task: "t1".into(),
             title: "Docs".into(),
@@ -783,7 +809,7 @@ mod tests {
     #[tokio::test]
     async fn a_round_has_one_capsule_which_moves_with_what_it_brings() {
         let hub = hub();
-        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
+        let (a, b) = (bot("a", "Ada", "/nowhere"), bot("b", "Bo", "/nowhere"));
         for cfg in [&a, &b] {
             hub.store.save_bot(cfg).expect("saved");
         }
@@ -811,7 +837,7 @@ mod tests {
     #[tokio::test]
     async fn a_round_whose_answer_came_late_shows_the_topic_it_got_then() {
         let hub = hub();
-        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
+        let (a, b) = (bot("a", "Ada", "/nowhere"), bot("b", "Bo", "/nowhere"));
         for cfg in [&a, &b] {
             hub.store.save_bot(cfg).expect("saved");
         }

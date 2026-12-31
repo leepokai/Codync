@@ -65,8 +65,9 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
             put(buf, x, r.y, room, &label, t.chip());
         }
     } else if b.group {
-        let names: Vec<String> = b.members.iter().map(|m| app.author_name(Some(m))).collect();
-        put(buf, x, r.y, room, &format!("{} · {}", tr("Group chat"), names.join(", ")), t.secondary);
+        let names: Vec<String> = b.everyone().map(|m| app.author_name(Some(m))).collect();
+        let kind = b.place().unwrap_or_else(|| tr("Group chat").into_owned());
+        put(buf, x, r.y, room, &format!("{kind} · {}", names.join(", ")), t.secondary);
     } else if !narrow {
         let (agent_id, profile) = b
             .agent_step

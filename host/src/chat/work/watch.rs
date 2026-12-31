@@ -426,7 +426,7 @@ fn signal(entries: &[Entry], turn: Option<i64>, awake: i64, now: i64) -> Option<
 /// The first of a thread's `cards` (in its bot's chat, waiting on the user, not reminded of yet, oldest first) that
 /// has waited for [`CARD`] at `now`.
 fn overdue_card(cards: &[Entry], now: i64) -> Option<&Entry> {
-    cards.iter().find(|card| now - card.created_at >= CARD)
+    cards.iter().find(|card| now - card.created_at >= CARD && card.data["quietBrowserRequest"] != true)
 }
 
 /// What `card` asks, and whether that is Codync's own sentence: a call it has one for, its sandbox's question, a plan
@@ -642,6 +642,15 @@ mod tests {
     }
 
     #[test]
+    fn a_muted_sign_in_never_reminds_or_hides_the_next_overdue_card() {
+        let quiet = entry(EntryKind::Notice, NOW - 3 * HOUR, json!({"quietBrowserRequest":true, "decision":true}));
+        assert!(overdue_card(std::slice::from_ref(&quiet), NOW).is_none());
+        let ordinary = entry(EntryKind::Notice, NOW - 2 * HOUR, json!({"decision":true,"question":"Which?"}));
+        let waiting = [quiet, ordinary];
+        assert_eq!(overdue_card(&waiting, NOW).unwrap().data["question"], "Which?");
+    }
+
+    #[test]
     fn a_card_left_two_hours_is_overdue() {
         let card = |at: i64| entry(EntryKind::Permission, at, json!({"title": "Run the tests", "status": "pending"}));
         let waited = [card(NOW - 2 * HOUR)];
@@ -679,7 +688,7 @@ mod tests {
     /// same call six times.
     fn looping(source: Option<Value>) -> Arc<Hub> {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let mut task = json!({"id": "i1", "title": "Work", "brief": "x", "status": "working", "order": 1,
             "createdAt": 0, "thread": "thread-1", "hops": 3});
         if let Some(source) = source {
@@ -713,7 +722,7 @@ mod tests {
 
     /// The chat's agent rests, so a flag on `hub`'s `thread-1` would be held back and remembered.
     fn rests(hub: &Hub) {
-        let login = fallback::login::of(&bot("b1", "Mika", "/tmp"));
+        let login = fallback::login::of(&bot("b1", "Mika", "/nowhere"));
         fallback::rest::record(&hub.store, &login, fallback::Reason::UsageLimit, now_ms(), None);
     }
 
@@ -801,7 +810,7 @@ mod tests {
     #[test]
     fn a_thread_wakes_its_bot_as_seldom_as_its_limit_says_and_each_hold_counts_once() {
         let hub = looping(None);
-        let mut cfg = bot("b1", "Mika", "/tmp");
+        let mut cfg = bot("b1", "Mika", "/nowhere");
         let now = now_ms();
         assert_eq!(held(&hub, &cfg, "thread-1", now), None);
         hub.work.watch.locked().woke.insert("thread-1".into(), now - 59 * MINUTE);
@@ -834,7 +843,7 @@ mod tests {
     async fn a_stuck_thread_is_looked_at_on_its_page_one_look_at_a_time() {
         let hub = looping(None);
         hub.rounds.hold();
-        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
         hub.store.save_bot(&thread).expect("saved");
         look(&hub, 0);
         look(&hub, 0);
@@ -861,7 +870,7 @@ mod tests {
         let hub = hub();
         hub.rounds.hold();
         for id in ["a", "b"] {
-            hub.store.save_bot(&bot(id, id, "/tmp")).expect("saved");
+            hub.store.save_bot(&bot(id, id, "/nowhere")).expect("saved");
         }
         for (asked, looks) in [(true, vec!["a".to_owned()]), (false, vec![])] {
             let page = rounds::turn_for_test(&hub, asked);

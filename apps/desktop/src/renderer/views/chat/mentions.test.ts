@@ -39,3 +39,10 @@ test('Return picks a member, but sends a whole @all or @everyone', () => {
   assert.equal(returnMentions(allen, '@allen'), true)
   for (const draft of ['@all', 'thanks @ALL', '@everyone', '@all ']) assert.equal(returnMentions(allen, draft), false, draft)
 })
+
+test('of two bots with one name, the one on another computer is written by its address', () => {
+  const [here, there] = [normalizeBot({ id: 'r', name: 'Reviewer' }), normalizeBot({ id: 'reviewer@desk', name: 'reviewer' })]
+  assert.equal(withMention('hi @rev', there, [here, there]), 'hi @reviewer@desk ')
+  assert.equal(withMention('hi @rev', here, [here, there]), 'hi @Reviewer ')
+  assert.equal(withMention('hi @rev', there, [there]), 'hi @reviewer ')
+})

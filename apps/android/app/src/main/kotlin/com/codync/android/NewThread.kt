@@ -2,11 +2,9 @@ package com.codync.android
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -144,7 +142,7 @@ private const val NEW_THREAD_DRAFT = "thread/new"
                 key(shown.computer.id) {
                     ThreadComposer(shown, shownStore, NEW_THREAD_DRAFT, takesFiles = false, placeholder = tr("What should it work on?"),
                         ready = store != null && !sending, accessory = {
-                            Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+                            Row(Modifier.weight(1f, fill = false).scrollsAcross(), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
                                 BotChip(bots, bot, pick == null, plain != null, Modifier) { pick = it }
                                 if (target != null) FolderChip(bot?.bot, fallback, folder, remote,

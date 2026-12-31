@@ -362,25 +362,7 @@ impl Actor {
         let (written, users) = self.written_to_thread(entry_ids);
         if hidden && self.session_fresh {
             // A new session must never silently repeat an interrupted turn, and has nothing to compact.
-            if let Some((_, cut)) = goes_on {
-                self.tell_lost(cut);
-            }
-            self.rebase_dropped();
-            self.complete_group(Err(anyhow!(crate::store::INTERRUPTED)), false);
-            self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
-            self.turn = None;
-            self.end_host_turn(false);
-            self.set_inflight(false);
-            self.hub.end_turn(&self.cfg.id);
-            self.hub.set_runtime(&self.id(), |r| {
-                r.status = BotStatus::Idle;
-                r.activity = String::new();
-                r.started_at = None;
-                r.lane = None;
-                r.message = None;
-                r.session = None;
-                r.mode_waits = None;
-            });
+            self.cut_off_for_good(goes_on.map(|(_, cut)| cut));
             return Ok(());
         }
         // Session-start chatter (banners, command lists) isn't part of the reply.
@@ -759,7 +741,7 @@ impl Actor {
                 let tail = self.exit_tail.take().filter(|t| !t.is_empty());
                 if !self.invite_folder_trust(e) && (asked || !self.invite_sign_in(e)) {
                     let detail = tail.map(|t| format!("\n\n{}", acp::truncate(&t, 1200))).unwrap_or_default();
-                    self.failure_notice(e, &(format!("The agent failed: {e}") + &detail), "error");
+                    self.failure_notice(e, &(failed_as(e).0 + &detail), "error");
                 }
             }
             // Stopped by Send now: the message going out next is what the user sees, not a line drawn under it (a
@@ -805,7 +787,7 @@ impl Actor {
                 Some("This step took too long".into())
             } else {
                 failed_step.then(|| match &done {
-                    Err(e) => format!("The agent failed: {e}"),
+                    Err(e) => failed_as(e).0,
                     Ok(_) => cut_short(&stop_reason).unwrap_or("The agent didn't finish.").into(),
                 })
             };
@@ -825,7 +807,7 @@ impl Actor {
             if stopped {
                 Outcome::Stopped
             } else if let Some(error) = done.as_ref().err() {
-                Outcome::Failed(Failure::Agent, format!("its agent failed: {error}"))
+                Outcome::Failed(Failure::Agent, failed_as(error).1)
             } else if stop_reason != "end_turn" {
                 Outcome::Failed(Failure::EndedEarly, format!("it ended early ({stop_reason})"))
             } else if left.is_some() {
@@ -1178,6 +1160,14 @@ enum WaitingCard {
     Alerted,
     /// A request card, which sends none: what it asks, in Codync's `ours` words or its bot's.
     Silent { asks: String, ours: bool },
+}
+
+/// What the chat says of a turn that failed for `error`, and why its task did.
+fn failed_as(error: &anyhow::Error) -> (String, String) {
+    if error.is::<super::Broke>() {
+        return (error.to_string(), work::BROKE.to_owned());
+    }
+    (format!("The agent failed: {error}"), format!("its agent failed: {error}"))
 }
 
 /// What Codync says of a turn its agent ended before it was done.

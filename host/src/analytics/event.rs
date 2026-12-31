@@ -53,6 +53,9 @@ pub enum Event {
     HandoffRestoreFailed,
     /// A live bot (not a thread) had no actor when a change reached it, so it got one then (`Hub::reconfigure`).
     BotActorMissing,
+    /// A bot's actor broke and another took its place (`turn`: what became of the turn it broke in,
+    /// `analytics::BrokenTurn`).
+    BotActorDied,
     /// A client's bot form save put a bot's agent back on the one it left less than ten seconds before (`agent`: the
     /// one it is on again): the client saved an old copy of the bot over the change (`hub::agent_flip`).
     BotAgentReverted,
@@ -1016,6 +1019,7 @@ impl Event {
             Self::OrphanAgentsStopped => "orphan_agents_stopped",
             Self::HandoffRestoreFailed => "handoff_restore_failed",
             Self::BotActorMissing => "bot_actor_missing",
+            Self::BotActorDied => "bot_actor_died",
             Self::BotAgentReverted => "bot_agent_reverted",
             Self::OnboardingCompleted => "onboarding_completed",
             Self::ComputerAccessFinished => "computer_access_finished",

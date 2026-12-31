@@ -1,11 +1,13 @@
 //! Events outside API calls: the host's own start (and a cloud computer's keeper and sleep), a phone added, a phone
 //! connecting.
 
+use super::turns::obj;
 use super::{Analytics, Event, capture, platform, platform_of};
 use crate::LockExt as _;
 use crate::hub::Hub;
 use crate::remote::pairing_requests::Answer;
-use serde_json::{Map, Value};
+use serde::Serialize;
+use serde_json::{Map, Value, json};
 
 /// The version this host last started as (`host_started.updated_from`); empty when the install
 /// was just made and hasn't started yet (`open_store`).
@@ -123,6 +125,24 @@ pub fn cloud_keeper_checked(hub: &Hub, state: KeeperState, sudo: bool) {
         Event::CloudKeeperChecked,
         Map::from_iter([("state".into(), state.into()), ("sudo".into(), sudo.into())]),
     );
+}
+
+/// What became of the turn a bot's actor broke in (`bot_actor_died`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrokenTurn {
+    /// The actor that takes its place goes on with it.
+    GoesOn,
+    /// It failed: it broke twice, or is of a kind no other actor goes on with.
+    Failed,
+    /// None ran.
+    None,
+}
+
+/// `bot_actor_died`: the actor of a `chat` (`BotConfig::chat_kind`) on `agent` broke, and another takes its place
+/// (`agent::bot::revive`). The panic itself is an exception of its own (`errors::report_panics`).
+pub fn bot_actor_died(hub: &Hub, agent: &str, chat: &str, turn: BrokenTurn) {
+    capture(hub, Event::BotActorDied, obj(json!({"agent": agent, "chat": chat, "turn": turn})));
 }
 
 /// What came of a cloud computer's host asking the cloud to put it to sleep (`cloud_sleep_asked`).

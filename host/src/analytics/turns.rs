@@ -1036,6 +1036,10 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
     if e.is::<crate::agent::bot::WentSilent>() {
         return ("went_silent", None);
     }
+    // Codync's own doing, not the agent's (`bot_actor_died`).
+    if e.is::<crate::agent::bot::Broke>() {
+        return ("actor_died", None);
+    }
     // A background job (dreaming, naming) or side question that got no answer, and a dreaming run's unreadable one.
     if let Some(ended) = e.downcast_ref::<crate::chat::oneshot::JobEnded>() {
         return (ended.category(), None);

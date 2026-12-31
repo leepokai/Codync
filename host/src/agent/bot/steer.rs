@@ -182,7 +182,7 @@ impl Actor {
     }
 
     /// Puts `item` first in line; a rebase that is due still goes before it.
-    fn put_first(&mut self, item: Queued) {
+    pub(super) fn put_first(&mut self, item: Queued) {
         let first = self.queue.iter().position(|q| !matches!(q, Queued::Rebase(_))).unwrap_or(self.queue.len());
         self.queue.insert(first, item);
     }
@@ -235,7 +235,7 @@ impl Actor {
 
     /// A message the agent took is the running turn's, sent; one it left for later goes next, as an answer to a card does
     /// either way; any other stays queued, unless the user took it back meanwhile.
-    fn steered(&mut self, entry_id: &str, outcome: &Result<Steered>) {
+    pub(super) fn steered(&mut self, entry_id: &str, outcome: &Result<Steered>) {
         let Some(steer) = self.steers_in_flight.remove(entry_id) else { return };
         self.mark_steering(entry_id, false);
         if let Err(error) = outcome {

@@ -98,6 +98,17 @@ impl Runtime {
         self.status == BotStatus::Working || (self.status == BotStatus::NeedsYou && self.started_at.is_some())
     }
 
+    /// No turn runs any more, and nothing needs the user.
+    pub(crate) fn rest(&mut self) {
+        self.status = BotStatus::Idle;
+        self.activity = String::new();
+        self.started_at = None;
+        self.lane = None;
+        self.message = None;
+        self.session = None;
+        self.mode_waits = None;
+    }
+
     /// The agent `cfg`'s bot runs on now: a fallback's while it answers, else its own.
     pub fn agent<'a>(&'a self, cfg: &'a BotConfig) -> &'a str {
         self.agent_step.as_ref().map_or(cfg.backend.as_str(), |s| s.agent.as_str())
@@ -166,7 +177,8 @@ impl AgentStep {
 pub enum ActorGone {
     /// None was started for it (or it was stopped and taken out).
     Unknown,
-    /// Its actor ended by itself while still listed.
+    /// Its actor's task ended while still listed, as when the runtime goes down (one that breaks is replaced:
+    /// `agent::bot::revive`).
     Stopped,
 }
 
@@ -501,7 +513,7 @@ impl Hub {
         self.send_cmd(bot_id, Cmd::Stop { seen: self.store.last_seq(bot_id) })
     }
 
-    /// An actor for `bot_id` that ended by itself while still listed, as a crashed one is until it is taken out.
+    /// An actor for `bot_id` whose task ended while still listed ([`ActorGone::Stopped`]).
     #[cfg(test)]
     pub(crate) fn list_ended_actor(&self, bot_id: &str) {
         let (tx, _) = tokio::sync::mpsc::unbounded_channel();

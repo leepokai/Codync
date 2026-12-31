@@ -43,10 +43,10 @@ pub use lifecycle::computer_use_turned_off;
 #[cfg(unix)]
 pub use lifecycle::screen_peer_refused;
 pub use lifecycle::{
-    AlertSkip, DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, alert_pushed,
-    alert_skipped, cloud_keeper_checked, cloud_sleep_asked, computer_capability, computer_refused, device_paired,
-    discovery_failed, handshake_failed, host_started, host_update_finished, join_from_phone_answered,
-    login_path_checked, login_typed, phone_connected, push_trimmed, remote_screen_finished,
+    AlertSkip, BrokenTurn, DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via,
+    alert_pushed, alert_skipped, bot_actor_died, cloud_keeper_checked, cloud_sleep_asked, computer_capability,
+    computer_refused, device_paired, discovery_failed, handshake_failed, host_started, host_update_finished,
+    join_from_phone_answered, login_path_checked, login_typed, phone_connected, push_trimmed, remote_screen_finished,
 };
 pub use link_failure::LinkFailure;
 pub use mode_switch::{MidTurn, ModeApplied, mode_applied_now, mode_switched_in_turn};

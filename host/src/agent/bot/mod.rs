@@ -59,6 +59,8 @@ mod queue;
 mod rebase;
 mod recall;
 mod request_summary;
+mod revive;
+pub use revive::Broke;
 mod rewind;
 mod script_call;
 pub(crate) use script_call::Scripts;
@@ -145,30 +147,42 @@ pub struct BotHandle {
 
 pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
     let (tx, rx) = mpsc::unbounded_channel();
-    let session_id = hub.store.bot(&base.id).ok().flatten().and_then(|b| b.session_id);
-    // The agent its main session runs on: one of its fallbacks, if it was on one when the host stopped.
-    let cfg = fallback::resume_step(&hub, &base);
-    inflight::check_restored(&hub, &cfg.id);
-    let interrupted = resumable(&hub.store, &cfg.id).then(|| Lane::main(&cfg.id));
+    let id = base.id.clone();
+    inflight::check_restored(&hub, &id);
+    let interrupted = resumable(&hub.store, &id).then(|| Lane::main(&id));
     if interrupted.is_some()
-        && Inflight::load(&hub.store, &cfg.id)
-            .is_some_and(|turn| crate::agent::fallback::resend::told_since(&hub.store, &cfg.id, turn.started))
+        && Inflight::load(&hub.store, &id)
+            .is_some_and(|turn| crate::agent::fallback::resend::told_since(&hub.store, &id, turn.started))
     {
         crate::analytics::resend(&hub, crate::analytics::Resend::ResumedToo);
     }
-    let kept = hub.adoptions.take(&cfg.id);
+    let kept = hub.adoptions.take(&id);
     // A thread's chat is its bot's own work, not the user's words: only the bot dreams, over its own chat.
-    let dreamer =
-        if cfg.is_thread() { mpsc::unbounded_channel().0 } else { memory::spawn_dreamer(hub.clone(), cfg.id.clone()) };
+    let dreamer = if base.is_thread() { mpsc::unbounded_channel().0 } else { memory::spawn_dreamer(hub.clone(), id) };
+    let actor = at_rest(hub, base, Arc::new(inbox::Inbox::new(rx)), dreamer);
+    let task = tokio::spawn(revive::live(Box::new(actor), interrupted, kept));
+    BotHandle { tx, task }
+}
+
+/// The actor of `base`'s bot as it starts, in no turn yet: what comes to `inbox` is its work.
+fn at_rest(
+    hub: Arc<Hub>,
+    base: BotConfig,
+    inbox: Arc<inbox::Inbox>,
+    dreamer: mpsc::UnboundedSender<memory::DreamEvent>,
+) -> Actor {
+    let session_id = hub.store.bot(&base.id).ok().flatten().and_then(|b| b.session_id);
+    // The agent its main session runs on: one of its fallbacks, if it was on one when the host stopped.
+    let cfg = fallback::resume_step(&hub, &base);
     let lane = Lane::main(&cfg.id);
     let fast_support = FastModeSupport::from_stored(hub.store.kv_get(&fast_mode::stored_key(&cfg.id)).as_deref());
     let support = fast_support.clone();
     hub.set_runtime(&cfg.id, |r| r.fast_mode = support);
     let mut versions = crate::agent::versions::Saves::default();
     versions.ready(&hub, &base);
-    let actor = Actor {
+    Actor {
         hub,
-        inbox: Arc::new(inbox::Inbox::new(rx)),
+        inbox,
         base,
         cfg,
         conn: None,
@@ -281,9 +295,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         turn_turbo: false,
         rewinding: None,
         start_cut: false,
-    };
-    let task = tokio::spawn(actor.run(interrupted, kept));
-    BotHandle { tx, task }
+    }
 }
 
 /// How the bot's instructions (identity and memory) reach the agent.
@@ -975,7 +987,7 @@ impl Actor {
 
     /// `interrupted`: the previous host process stopped a turn in the bot's chat; resume it first. `kept`: it left
     /// that turn running in the agent's shim, to take over instead.
-    async fn run(mut self, interrupted: Option<Lane>, kept: Option<Kept>) {
+    async fn run(&mut self, interrupted: Option<Lane>, kept: Option<Kept>) {
         let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
         self.done_tx = Some(done_tx.clone());
         let mut flush_tick = tokio::time::interval(Duration::from_millis(300));

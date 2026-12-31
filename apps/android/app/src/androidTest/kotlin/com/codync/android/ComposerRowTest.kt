@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.geometry.Offset
@@ -131,7 +132,10 @@ class ComposerRowTest {
                 focus = LocalFocusManager.current
                 // A chat's messages go on under its box and take each tap it doesn't.
                 Box(Modifier.fillMaxSize().clickable {})
-                MessageComposer(bot, state, store, onCall, onInterrupt, about = about)
+                // At the screen's end, as in a chat: it grows upward.
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    MessageComposer(bot, state, store, onCall, onInterrupt, about = about)
+                }
             }
         }
         compose.mainClock.advanceTimeBy(1_000)

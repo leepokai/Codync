@@ -490,6 +490,23 @@ return args.input;"#;
     }
 
     #[tokio::test]
+    async fn an_inactive_thread_cannot_claim_local_access_by_naming_a_bot_or_task() {
+        let hub = hub();
+        bot(&hub, json!({"id":"dev","name":"Dev","backend":"claude","cwd":"/tmp"}));
+        bot(
+            &hub,
+            json!({"id":"thread-1","threadOf":"dev","name":"Idle","backend":"claude","cwd":"/tmp",
+                         "mode":"bypassPermissions"}),
+        );
+        let made = hub.workflows.create(&hub, "Local", None, None, None, None).unwrap();
+        let args = json!({"id":made["workflow"]["id"],"taskId":"other","home":"dev","runOnly":false});
+        let list = call(&hub.workflows, &hub, "thread-1", "list_workflows", &args).await.unwrap();
+        assert_eq!(list["workflows"], json!([]));
+        let failure = call(&hub.workflows, &hub, "thread-1", "run_workflow", &args).await.unwrap_err();
+        assert!(failure.to_string().contains("unavailable"));
+    }
+
+    #[tokio::test]
     async fn a_thread_building_a_workflow_reaches_that_one_only() {
         let hub = hub();
         bot(&hub, json!({"id": "dev", "name": "Dev", "backend": "claude", "cwd": "/tmp"}));

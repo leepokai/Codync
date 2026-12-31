@@ -1026,7 +1026,15 @@ async fn a_completed_workflow_returns_after_restart_through_the_starting_chats_f
     let home = bot["bot"]["id"].as_str().unwrap();
     let script = r#"export const meta = {name:"Report"}
 return args.answer;"#;
-    let made = host.call("createWorkflow", json!({"title":"Report","script":script})).await;
+    // Only a bot running its own workflow uses a conversation fork.
+    host.call("updateBot", json!({"id":home,"mode":"bypassPermissions"})).await;
+    let made = host
+        .call(
+            "workflowCall",
+            json!({"botId":home,"name":"save_workflow",
+        "arguments":{"title":"Report","script":script}}),
+        )
+        .await;
     let id = &made["workflow"]["id"];
     let started = host
         .call(

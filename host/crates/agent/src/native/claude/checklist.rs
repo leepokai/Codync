@@ -7,6 +7,7 @@ use serde_json::json;
 pub(super) struct Checklist {
     calls: HashMap<String, Call>,
     tasks: Vec<Item>,
+    incomplete: bool,
 }
 
 #[derive(Debug)]
@@ -69,6 +70,9 @@ impl Checklist {
         if self.apply(call, result).is_none() {
             return Some(Event::Other(json!({"sessionUpdate":"_claude_checklist_unreadable"})));
         }
+        if self.incomplete {
+            return None;
+        }
         let entries: Vec<_> = self
             .tasks
             .iter()
@@ -82,6 +86,7 @@ impl Checklist {
             Call::List => {
                 self.tasks =
                     result["tasks"].as_array()?.iter().map(|row| Item::read(row, false)).collect::<Option<_>>()?;
+                self.incomplete = false;
             }
             Call::Get | Call::Create => {
                 let item = Item::read(&result["task"], matches!(call, Call::Create))?;
@@ -95,7 +100,11 @@ impl Checklist {
                 if result["success"] != true || result["taskId"] != id {
                     return None;
                 }
-                let index = self.tasks.iter().position(|item| item.id == id)?;
+                let Some(index) = self.tasks.iter().position(|item| item.id == id) else {
+                    // Another agent may have created this task. Wait for the next full snapshot.
+                    self.incomplete = true;
+                    return Some(());
+                };
                 if status.as_deref() == Some("deleted") {
                     self.tasks.remove(index);
                     return Some(());

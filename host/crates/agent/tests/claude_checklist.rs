@@ -74,3 +74,32 @@ fn nested_and_failed_task_lists_leave_the_parent_plan_alone() {
         }
     }
 }
+
+#[test]
+fn a_change_to_an_unseen_task_waits_for_a_complete_list() {
+    let mut reader = Reader::new();
+    assert!(
+        invoke(
+            &mut reader,
+            "a",
+            "TaskUpdate",
+            &json!({"taskId":"2","status":"completed"}),
+            &json!({"success":true,"taskId":"2"})
+        )
+        .is_empty()
+    );
+    assert!(
+        invoke(&mut reader, "b", "TaskCreate", &json!({}), &json!({"task":{"id":"3","subject":"Check"}})).is_empty()
+    );
+    let plans = invoke(
+        &mut reader,
+        "c",
+        "TaskList",
+        &json!({}),
+        &json!({"tasks":[
+            {"id":"2","subject":"Build","status":"completed"},
+            {"id":"3","subject":"Check","status":"pending"}
+        ]}),
+    );
+    assert_eq!(plans[0][1]["content"], "Check");
+}

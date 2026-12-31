@@ -224,7 +224,7 @@ impl Actor {
                 crate::analytics::capture(
                     &self.hub,
                     crate::analytics::Event::ClaudeChecklistUnreadable,
-                    Default::default(),
+                    serde_json::Map::new(),
                 );
             }
             Event::Plan { entries } => {

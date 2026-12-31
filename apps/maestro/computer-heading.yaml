@@ -17,10 +17,7 @@ tags:
     when:
       platform: iOS
     commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
+      - runFlow: subflows/start-app.yaml
       # Both computers online: only then does a heading show its Workflows button (the tab bar has one too, so wait for the
       # headings' "<name>, Online" instead).
       - extendedWaitUntil:

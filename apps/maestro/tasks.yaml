@@ -24,23 +24,7 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: tasks.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-- extendedWaitUntil:
-    visible: ${output.bot.name}
-    timeout: 30000
+- runFlow: subflows/bot-list.yaml
 # Search, in the Bots tab's header, keeps the bots whose name has what's typed; closing it (Close on iPhone, Cancel on
 # Android) brings the list back.
 - tapOn: "Search"
@@ -55,7 +39,7 @@ onFlowComplete:
 # Every thread, on the Threads tab: the working task is a row of its own (the coding agent's icon, its title and its mark), with no Free rows.
 # (The tab's dot may be said after its name.) Its filter button offers the list's groupings. The row
 # pushes its thread over the list, in the chat's form, and Back returns to the list.
-- tapOn: "Threads(, .*)?"
+- runFlow: subflows/show-threads.yaml
 - extendedWaitUntil:
     visible: ".*Audit the repo.*"
     timeout: 20000
@@ -94,7 +78,7 @@ onFlowComplete:
 # thread's chat once it has its thread; Back goes to the list. It opens on No bot (as the desktop's), and the bot chip
 # in the composer's row picks the bot. It ends at once, so one task still works below.
 - runFlow: subflows/bot-list.yaml
-- tapOn: "Threads(, .*)?"
+- runFlow: subflows/show-threads.yaml
 - tapOn: "New thread"
 - assertVisible: "New thread with .*"
 - assertVisible: "No bot"
@@ -320,7 +304,7 @@ onFlowComplete:
 - takeScreenshot: tasks-card
 # Its row on the Threads tab opens its thread, where the card is the chat's own row and is answered.
 - runFlow: subflows/bot-list.yaml
-- tapOn: "Threads(, .*)?"
+- runFlow: subflows/show-threads.yaml
 - tapOn: ".*Run the suite.*"
 - extendedWaitUntil:
     visible: "Message this thread"
@@ -363,7 +347,7 @@ onFlowComplete:
     env:
       ROUTINE: "Digest"
 - runFlow: subflows/bot-list.yaml
-- tapOn: "Threads(, .*)?"
+- runFlow: subflows/show-threads.yaml
 - extendedWaitUntil:
     visible: ".*Digest.*"
     timeout: 20000

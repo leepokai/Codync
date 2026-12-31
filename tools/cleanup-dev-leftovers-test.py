@@ -169,9 +169,9 @@ assert ran == [prune, ["limactl", "stop", "codync-untrusted"]] and failed == [("
 running_task, worktree_task, sandbox_task, gone_task = (f"0a1b2c3d-0000-4000-8000-00000000000{i}" for i in range(1, 5))
 PORTS = {"up": 1, "down": 2, "off": 3}
 RUNNING = ["up", "down", "none", running_task]
-# The sandbox of `fix-long-name--<task id>` can be called `chosen`, which no worktree is.
-MADE = [*RUNNING, "fix-gone", "fix-kept", "chosen", "just-made", worktree_task, sandbox_task, gone_task]
-SANDBOXES, WORKTREES, TOUCHED = ("chosen", sandbox_task), {"fix-kept", worktree_task}, {"just-made", gone_task}
+# The sandbox of `fix-long-name--<task id>` can be called `off`, which no worktree is.
+MADE = [*RUNNING, "off", "fix-gone", "fix-kept", "just-made", worktree_task, sandbox_task, gone_task]
+SANDBOXES, WORKTREES, TOUCHED = ("off", sandbox_task), {"fix-kept", worktree_task}, {"just-made", gone_task}
 YOURS = ["iPhone 17", "Codync-icons", "codync-dots", "Codync my phone"]
 
 TABLES = re.findall(r"CREATE TABLE IF NOT EXISTS (?:runs|held|simulators) .*?STRICT", (ROOT / "tools/queue-db.mjs").read_text(), re.DOTALL)
@@ -187,10 +187,10 @@ class PhoneComputer:
         self.emulators = {f"emulator-{5556 + 2 * i}": f"codync-{n}" for i, n in enumerate(RUNNING)} | {"emulator-5554": "codync_api36"}
         self.avds = self.home / "avd"
         for name in ["codync_api36", *(f"codync-{n}" for n in MADE)]:
-            self.touched_at(self.avds / f"{name}.avd", name.removeprefix("codync-"))
+            self.make_folder(self.avds / f"{name}.avd", name.removeprefix("codync-"))
             (self.avds / f"{name}.ini").write_text("")
         for name in self.simulators:
-            self.touched_at(self.home / "Devices" / name, name.removeprefix("Codync "))
+            self.make_folder(self.home / "Devices" / name, name.removeprefix("Codync "))
         for name in SANDBOXES:
             (self.home / f".codync-dev-{name}").mkdir()
         self.patched = {
@@ -199,7 +199,7 @@ class PhoneComputer:
             "sandbox_port": PORTS.get, "answers": lambda port: port == 1,
         }
 
-    def touched_at(self, folder, name):
+    def make_folder(self, folder, name):
         """Makes a phone's folder, last touched two days ago unless `name` is one of TOUCHED."""
         folder.mkdir(parents=True)
         if name not in TOUCHED:
@@ -273,7 +273,11 @@ with tempfile.TemporaryDirectory() as home, PhoneComputer(home) as computer:
 # One that a run in the queue is about to open or waits for stays too. That someone once had it in a window keeps none that
 # is shut down.
 with tempfile.TemporaryDirectory() as home, PhoneComputer(home) as computer:
-    computer.queue([(os.getpid(), [f"Codync {gone_task}"])], [(os.getpid(), ["codync-fix-gone"])], [("Codync fix-gone", 1, None)])
+    computer.queue(
+        runs=[(os.getpid(), [f"Codync {gone_task}"])],
+        held=[(os.getpid(), ["codync-fix-gone"])],
+        opened=[("Codync fix-gone", 1, None)],
+    )
     mod.clean_phones(mod.Run(True))
     assert computer.ran == ["xcrun simctl delete Codync fix-gone"], computer.ran
     assert "codync-fix-gone" in computer.avd_names() and f"codync-{gone_task}" not in computer.avd_names(), computer.avd_names()

@@ -73,8 +73,6 @@ HERE = Path(__file__).resolve().parent.parent
 HOST_HOMES = (HOME / ".codync", HOME / ".codync-dev")
 SANDBOX_PREFIX = ".codync-dev-"
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-# What the name of a sandbox is made of (apps/desktop/src/shared/dev-sandbox.ts `sandboxName`).
-NOT_IN_A_SANDBOX_NAME = re.compile(r"[^A-Za-z0-9._-]+")
 # Task statuses whose thread may still work in its worktree (host/src/chat/work/tasks.rs `Status`).
 LIVE = {"waiting", "working", "needsYou"}
 # Programs that are an agent at work, or its ACP adapter (`claude-agent-acp`): a worktree one runs in is in use,
@@ -717,6 +715,11 @@ def has_sandbox(name):
     return sandbox_dir(name).exists()
 
 
+def sandbox_name(folder):
+    """What a worktree's sandbox is called, after its folder (apps/desktop/src/shared/dev-sandbox.ts `sandboxName`)."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", folder)
+
+
 def worktree_names():
     """What the sandboxes of the worktrees still on this computer are called, each after its folder: git's of this
     repository, every folder in the worktree roots (a Codync task's worktree of any project is `<bot>/<task id>`), and the
@@ -725,7 +728,7 @@ def worktree_names():
     listed = parse_worktrees(git(main, "worktree", "list", "--porcelain").stdout)
     names = {wt["path"].name for wt in listed if wt["path"].exists()}
     names |= {f.name for f in root_folders(worktree_roots(main))} | {Path(task).name for task in live_task_paths()}
-    return {NOT_IN_A_SANDBOX_NAME.sub("-", name) for name in names}
+    return {sandbox_name(name) for name in names}
 
 
 class Device(NamedTuple):
@@ -743,7 +746,7 @@ def is_ours(name, prefix):
     """Whether the phone `name` is a worktree's: the prefix, then one plain word, as in tools/test-phone.mjs (`isOurs`).
     Any other is someone's own."""
     word = name.removeprefix(prefix)
-    return name.startswith(prefix) and bool(word) and not NOT_IN_A_SANDBOX_NAME.search(word) and ".." not in word
+    return name.startswith(prefix) and bool(word) and sandbox_name(word) == word and ".." not in word
 
 
 class Simulators:

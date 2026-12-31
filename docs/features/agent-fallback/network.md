@@ -23,8 +23,8 @@ move on (no `Reason`): only an overload, a sign-in or a start failure may be the
   lets the wait go. *Resend when the limit resets* doesn't govern it: a turn that failed offline waits if
   it has something to send again.
 - Every 5 s it looks again; once online, the rests the outage caused end, a login's or one of its models'
-  (`rest::end_outage`: an overload or a start failure from 30 min before it was found on), and the messages go out again from the top of the chain, so the
-  conversation is back on its head. `network_wait {outcome: waiting | resent | cancelled}`.
+  (`rest::end_outage`: an overload or a start failure from 30 min before it was found on), and the messages go out again from the first
+  agent in the chain that isn't resting. `network_wait {outcome: waiting | resent | cancelled}`.
 
 A fallback that fails to start during a handoff gets the same network check. For example, if the
 first agent reaches its usage limit and the next cannot sign in while offline, the first keeps its

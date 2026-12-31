@@ -38,6 +38,9 @@ test("a provider's refusal moves the turn on without signing OpenCode out", asyn
     await expect(chat.getByText('standin answered')).toBeVisible({ timeout: 30_000 })
     await expect(chat.locator('.request-card')).toHaveCount(0)
     expect(await signInCards(page, refused)).toBe(0)
+    await page.locator('.composer-dock .thread-option[title="Model"]').click()
+    await expect(page.locator('.model-picker-status')).toHaveText(/^Provider refused\s*Switch back$/)
+    await page.keyboard.press('Escape')
     const { bot } = await api<{ bot: Bot }>(page, 'updateBot', { id: refused })
     // Only models rest, not the login; an earlier run's may still be listed.
     expect(bot.resting).toContainEqual(expect.objectContaining({ model: `gateway/glm-${stamp}`, reason: 'providerAuth' }))
@@ -107,6 +110,11 @@ test('Claude Code signed out inside OpenCode says what to run, and asks for no s
     await expect(chat.getByText('Claude Code is not logged in. Run `claude auth login` in a terminal.')).toBeVisible({ timeout: 30_000 })
     await page.screenshot({ path: 'test-results/claude-agent-signed-out.png' })
     await expect(chat.locator('.request-card')).toHaveCount(0)
+    // Its login in the model panel says why a model there can't answer (the first to be tried again: maybe an earlier
+    // test's), not a time as at a usage limit.
+    await page.locator('.composer-dock .thread-option[title="Model"]').click()
+    await expect(page.locator('.model-picker-agent[aria-pressed="true"]')).toHaveAttribute('title', /^OpenCode.* · Provider refused$/)
+    await page.keyboard.press('Escape')
 
     await say('Claude Agent moved on')
     await expect(chat.locator('.switch-divider').filter({ hasText: /OpenCode.*Codex.*Provider refused/ })).toBeVisible({ timeout: 30_000 })

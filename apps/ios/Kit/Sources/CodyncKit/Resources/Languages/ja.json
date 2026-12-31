@@ -4540,5 +4540,8 @@
   "Taken over": "操作中",
   "The browser isn't open.": "ブラウザは開いていません。",
   "Only http and https addresses can be opened": "開けるのは http と https のアドレスだけです",
-  "Next field": "次の入力欄"
+  "Next field": "次の入力欄",
+  "{count} open": "{count} 件を表示中",
+  "{online} of {count} online": "{count} 台中 {online} 台がオンライン",
+  "No network yet": "ネットワークはまだありません"
 }

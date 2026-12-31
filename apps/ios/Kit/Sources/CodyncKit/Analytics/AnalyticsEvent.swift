@@ -197,8 +197,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// A Plan item (+ → Plan, or `/plan` in the list) chosen where the bot's chat opens no plan thread: why (the host's
     /// `planUnavailable.reason`) and where. The host's own `plan_unavailable` counts its refusals (`at`: open, turn, switch).
     case planUnavailable(reason: String, at: PlanUnavailableAt)
-    /// A tap on a computer's heading in the bot list: what it did (fold its bots, or open its Workflows or Marketplace).
+    /// A tap on a computer's heading in the bot list: what it did (fold its bots, or reconnect).
     case computerHeadingTapped(ComputerHeadingTarget)
+    /// The drawer with the bot list closed again: what had opened it, and what closed it.
+    case drawerUsed(DrawerOpening, DrawerEnd)
     /// The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not.
     case memoryBothOnAnswered(confirmed: Bool)
     /// Something from another app's share sheet handed to a bot, or why it wasn't; never names or content.
@@ -362,7 +364,11 @@ public enum AnalyticsEvent: Equatable, Sendable {
             self.recent = recent
         }
     }
-    public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions, reconnect }
+    public enum ComputerHeadingTarget: String, Sendable { case fold, reconnect }
+    public enum DrawerOpening: String, Sendable { case swipe, button }
+    /// `row`: one was tapped; `closed`: the page was taken back without one; `left`: a link, an alert or a shortcut opened
+    /// something else.
+    public enum DrawerEnd: String, Sendable { case row, closed, left }
     public enum ConversationFold: String, Sendable { case talks, records, steps }
     public enum OutsideThread: String, Sendable { case thread, reply, question }
     public enum PlanLink: String, Sendable { case working, plan }
@@ -398,7 +404,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum Screen: String, Sendable {
         case bots, state, chat, botDetails = "bot_details", botComputer = "bot_computer", memory, routines, marketplace
         case settings, computers, usage, account, pairing, voiceSettings = "voice_settings", remoteScreen = "remote_screen", ownBrowser = "own_browser"
-        case browserSessions = "browser_sessions"
+        case extensions, browserSessions = "browser_sessions"
         case library, artifact, network, thread, allWork = "all_work", threadUsage = "thread_usage"
         case workflows, workflow, workflowRun, workflowStep
     }
@@ -649,6 +655,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .planViewed: "plan_viewed"
         case .planUnavailable: "plan_unavailable"
         case .computerHeadingTapped: "computer_heading_tapped"
+        case .drawerUsed: "drawer_used"
         case .memoryBothOnAnswered: "memory_both_on_answered"
         case .shareSent: "share_sent"
         case .composerFilesPasted: "composer_files_pasted"
@@ -681,6 +688,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .conversationOpened(found, concluded): return ["found": .bool(found), "concluded": .bool(concluded)]
         case let .conversationUnfolded(what, count): return ["what": .string(what.rawValue), "count": .int(count)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
+        case let .drawerUsed(by, ended): return ["by": .string(by.rawValue), "ended": .string(ended.rawValue)]
         case let .memoryBothOnAnswered(confirmed): return ["confirmed": .bool(confirmed)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .needsYouOpened(target): return ["target": .string(target.rawValue)]

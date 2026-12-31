@@ -27,10 +27,12 @@ Any other name (a request too long, a filtered answer) doesn't move the bot on: 
   models (`opencode/…`, `opencode-go/…`) run on OpenCode's own account, so their limit rests the login, its other
   providers' models with it. Another model the chain has on that login gets one try first, unless Go's usage reading is
   full already ([one login, several models](../agent-fallback.md#one-login-several-models)).
-- **Where it shows.** A fallback's row on every client says until when its own model rests, matched by the model's id
-  (`rest::model_key`): `gateway/glm` at its limit says nothing of `gateway/glm-5`. In the model panel the desktop (on
-  hover) and Android name the model beside its login ("gateway/glm · Resets 3:00 PM"), and the iPhone says "Resets 3:00
-  PM" on the model's own row; the terminal says nothing where a model is picked.
+- **Where it shows.** A fallback's row on every client shows its own model's rest, matched by the model's id
+  (`rest::model_key`): `gateway/glm` at its limit says nothing of `gateway/glm-5`. In the model panel of a chat or thread
+  the desktop (on hover) and Android name the model beside its login ("gateway/glm · Resets 3:00 PM"), and the iPhone
+  says "Resets 3:00 PM" on the model's own row. There, and on the phones' rows, only a usage limit gives a time; any
+  other rest says why ("Out of credits", or "Provider refused" for a refused key or model). The desktop's and the
+  terminal's rows say "Resting until 3:00 PM" then. The terminal says nothing where a model is picked.
 - **Many logins.** Each login in the list is tried once per turn, in order, and rests by itself, however many there are.
 - **How long.** The times of the [table of reasons](../agent-fallback.md#when-the-bot-moves-on-fallbackreason): OpenCode
   has no usage reading per provider, so a used-up quota rests an hour at a time, or until the time its provider's words

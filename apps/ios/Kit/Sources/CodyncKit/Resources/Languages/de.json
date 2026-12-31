@@ -4540,5 +4540,8 @@
   "Taken over": "Übernommen",
   "The browser isn't open.": "Der Browser ist nicht geöffnet.",
   "Only http and https addresses can be opened": "Nur http- und https-Adressen können geöffnet werden",
-  "Next field": "Nächstes Feld"
+  "Next field": "Nächstes Feld",
+  "{count} open": "{count} geöffnet",
+  "{online} of {count} online": "{online} von {count} online",
+  "No network yet": "Noch kein Netzwerk"
 }

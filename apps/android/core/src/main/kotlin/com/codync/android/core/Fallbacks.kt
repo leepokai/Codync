@@ -74,7 +74,7 @@ private fun Resting.rests(runs: String?): Boolean = when {
     else -> model == (chainModel(runs) ?: "default")
 }
 
-/** What a login row of a model menu says of [login]'s rest ([Resting.seatLine]): the whole login's, else one of its models'. */
+/** The rest a login row of a model menu says of [login] ([Resting.shortLine]): the whole login's, else one of its models'. */
 fun Bot.seatRest(login: Login, now: Long = System.currentTimeMillis()): Resting? =
     restOf(login, now) ?: resting.firstOrNull { it.login == login && it.model != null && it.until > now }
 
@@ -211,13 +211,10 @@ data class Resting(val agent: String = "", val until: Long = 0, val reason: Stri
     /** Its line under the agent, with `until` as [time]: "Usage resets 3:00 PM", "Resting until 3:00 PM". */
     fun line(time: String): String = if (reason == "usageLimit") "Usage resets $time" else "Resting until $time"
 
-    /** Its note on a login row of a model menu, as a phrase to translate before [time] goes in: "Resets 3:00 PM" (for one
-     *  model of it, the row puts that model's name first: "Fable · Resets 3:00 PM"). */
-    fun seatLine(time: String): FallbackPhrase = FallbackPhrase("Resets {time}", mapOf("time" to time))
-
-    /** Beside an agent's name, as a phrase to translate before [time] goes in: "Resets 3:00 PM", or why it rests where no
-     *  time says it better ("Signed out"). */
-    fun shortLine(time: String): FallbackPhrase = if (reason == "usageLimit") seatLine(time) else FallbackPhrase(reasonName, emptyMap())
+    /** Beside an agent's name or a login, as a phrase to translate before [time] goes in: "Resets 3:00 PM", or why it rests
+     *  where no time says it better ("Signed out"). */
+    fun shortLine(time: String): FallbackPhrase =
+        if (reason == "usageLimit") FallbackPhrase("Resets {time}", mapOf("time" to time)) else FallbackPhrase(reasonName, emptyMap())
 
     /** Why it rests, in the banner's words: "is signed out", "is rate limited"… A usage limit says when it resets instead, and a missing model or mode never rests an agent (`rest::record`). */
     val phrase: String get() = when (reason) {
@@ -236,6 +233,7 @@ data class Resting(val agent: String = "", val until: Long = 0, val reason: Stri
         "rateLimited" -> "Rate limited"
         "overloaded" -> "Overloaded"
         "signedOut" -> "Signed out"
+        "providerAuth" -> "Provider refused"
         "notStarting" -> "Couldn't start"
         else -> "Can't answer"
     }

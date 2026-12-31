@@ -174,8 +174,9 @@ read leaves the placeholder. While a sound loads its button shows a spinner; onc
 its caption reads elapsed / total time over a progress bar. Tapping or dragging the bar
 (clicking on desktop) moves the sound there, playing or paused; its touch area runs past the
 4 pt bar without taking layout (on desktop only to the thumb's 12 px height, so a click
-elsewhere on the card or player, including beside the bar, plays or pauses), and VoiceOver/TalkBack adjust or the arrow keys move it five
-seconds. A sound that can't be read or decoded, also one that breaks mid-play, goes back to
+anywhere else on the card or player plays or pauses), and VoiceOver/TalkBack adjust or the arrow keys move it five
+seconds. Known gap: on iPhone a drag past its end goes back to 0:00 (`AVAudioPlayer`'s answer to a second move there).
+A sound that can't be read or decoded, also one that breaks mid-play, goes back to
 play and its caption reads "Couldn't play. Tap to retry." (click on desktop), in the app's
 language, with no dialog; the next tap reads it again. On the phones, starting a sound pauses the one playing.
 Screen readers get one element per card, with play, view and download as its actions; a
@@ -188,8 +189,8 @@ On iPhone, a note preserves an active call or dictation session. Once recording 
 the next play resets the audio session to playback and releases it on pause, stop or
 completion; a saved recording category alone does not mean the microphone is active.
 
-On Android, removing a card while its audio is loading or preparing prevents playback;
-any player returned after the card is released is released without starting.
+On Android a card removed while its sound loads or prepares never plays it: a player that comes later is released
+unstarted.
 
 ### A voice note inside its message
 

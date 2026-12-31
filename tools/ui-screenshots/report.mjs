@@ -1,7 +1,8 @@
 // What a comparison (compare.mjs) says, in words: the page a person opens, and the Markdown of a pull request's comments.
 // It needs no package: the job that writes the comment installs nothing.
 
-export const platforms = { desktop: 'Desktop', android: 'Android', ios: 'iPhone' }
+export const ciPlatforms = { desktop: 'Desktop', android: 'Android' }
+export const platforms = { ...ciPlatforms, ios: 'iPhone' }
 
 /** Screen names come from file names: nothing but plain words reaches the page or a comment. */
 const plain = (name) => String(name).replace(/[^\w ./-]/g, '_')

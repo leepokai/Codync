@@ -218,6 +218,24 @@ class AgentSettingsScreenTest {
         compose.onNodeWithText("Signed out · Using Codex").assertIsDisplayed()
     }
 
+    @Test fun aLoginThatCantAnswerSaysWhyInTheModelMenuAndATimeOnlyForAUsageLimit() {
+        val later = System.currentTimeMillis() + 3_600_000
+        val bot = Bot("b", "Bot", backend = "codex", resting = listOf(Resting("claude", later, "signedOut"),
+            Resting("opencode", later, "providerAuth", model = "gateway/glm"), Resting("gemini", later, "usageLimit")))
+        val seats = listOf("codex" to "Codex", "claude" to "Claude Code", "opencode" to "OpenCode", "gemini" to "Gemini CLI")
+            .map { (id, name) -> LoginSeat(Login(id), name) }
+        compose.setContent { Hosted {
+            ModelPanel(online, store, "codex", null, null, emptyMap(), { _, _ -> }, fast = null, setFast = null, bot = bot, seats = seats,
+                pickSeat = {}, seatNote = seatNotes(bot), load = listing { AgentModels(listOf(AgentModel("gpt", "GPT"))) })
+        } }
+        compose.waitUntil { showing("GPT") }
+        compose.onNodeWithText("Codex").performClick()
+        compose.waitUntil { showing("Claude Code") }
+        compose.onNodeWithText("Signed out").assertIsDisplayed()
+        compose.onNodeWithText("gateway/glm · Provider refused").assertIsDisplayed()
+        compose.onAllNodesWithText("Resets", substring = true).assertCountEquals(1)
+    }
+
     @Test fun hostFolderBrowsingFiltersLocallyDrillsInAndSelectsTheAuthoritativeDirectory() {
         var chosen: String? = null
         val requests = mutableListOf<String?>()

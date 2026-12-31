@@ -4540,5 +4540,8 @@
   "Taken over": "已接管",
   "The browser isn't open.": "浏览器没有打开。",
   "Only http and https addresses can be opened": "只能打开 http 和 https 网址",
-  "Next field": "下一个输入框"
+  "Next field": "下一个输入框",
+  "{count} open": "{count} 个已打开",
+  "{online} of {count} online": "{online} / {count} 台在线",
+  "No network yet": "还没有网络"
 }

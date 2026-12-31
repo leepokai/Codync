@@ -1,7 +1,7 @@
 ---
 description: Read before you add a review, a scanner or a deploy to CI, to see what is built, planned and decided against.
 status: building
-updated: 2026-12-28
+updated: 2026-12-31
 ---
 
 # Cloud review and CI automation
@@ -60,7 +60,7 @@ Every pull request into `dev` is reviewed in the cloud by three reviewers and se
 | [Cloudflare deploys from CI](#cloudflare-deploys-from-ci) | built | #929 |
 | [Release follow-up in CI](#release-follow-up-in-ci) | built | #931 |
 | Harden-Runner blocks the deploy job's unknown endpoints: it still runs in `audit` | open | |
-| [Retrospective of the review flow](review-and-ci-flow/retrospective.md), due 2026-12-27: no results are written down | open | |
+| [Retrospective of the review flow](review-and-ci-flow/retrospective.md), due 2026-12-27: rounds and the time to merge are counted, missed bugs and most of the rest are not, and nothing is decided from it | open | |
 
 ## Open decisions
 

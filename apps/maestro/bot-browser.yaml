@@ -10,7 +10,10 @@ tags:
 ---
 - evalScript: "${output.bot = { name: 'Shopper ' + maestro.platform }}"
 - runFlow: subflows/bot-list.yaml
-- tapOn: "Browser"
+- runFlow:
+    file: subflows/extension.yaml
+    env:
+      CARD: "Browser"
 - extendedWaitUntil:
     visible: ".*127.0.0.1 · Needs you.*"
     timeout: 20000
@@ -30,7 +33,6 @@ tags:
 - assertNotVisible: "Hand back"
 - tapOn: "Close"
 - runFlow: subflows/thread-back.yaml
-- assertVisible: "Switch account.*"
 - assertVisible: ".*[0-9]+ connected.*"
 - tapOn: "Bots"
 - tapOn: "${output.bot.name}.*"

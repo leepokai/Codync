@@ -147,10 +147,9 @@ SENSITIVE = (
     "host/crates/browser/*", "host/src/browser/*",
 )
 # (workflow, job) of the checks waited for but whose failure holds no merge: the Claude review's model run, whose
-# accounts may have no usable token (docs/guides/after-code-change.md#the-reviewers), and the iPhone's pictures on a
-# release, which only inform (docs/guides/ui-screenshots.md#in-ci). The review's `post` job isn't one: a review that
+# accounts may have no usable token (docs/guides/after-code-change.md#the-reviewers). The review's `post` job isn't one: a review that
 # answered but whose findings weren't posted still fails.
-ADVISORY = {("Claude review", "review"), ("UI screenshots", "ios / pictures")}
+ADVISORY = {("Claude review", "review")}
 # Workflows that check a pull request's title and description, which change with no push: each run answers for the text
 # its event carried (a rerun too), so on one head the newest run's answer is the one that counts (superseded()). The
 # repository lint reads a line of the description (its `manual-behind`), and checks the files in full on every run.

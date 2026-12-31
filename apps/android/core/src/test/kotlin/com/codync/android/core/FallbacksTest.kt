@@ -57,8 +57,8 @@ class FallbacksTest {
             "resting":[{"agent":"claude","until":2000,"reason":"usageLimit","model":"fable"},{"agent":"codex","until":3000,"reason":"usageLimit"}]}""").jsonObject)
         assertNull("the login itself runs its next model", bot.restOf(Login("claude"), now = 1000))
         assertEquals("fable", bot.seatRest(Login("claude"), now = 1000)?.model)
-        assertEquals(FallbackPhrase("Resets {time}", mapOf("time" to "3:00 PM")), bot.seatRest(Login("claude"), now = 1000)?.seatLine("3:00 PM"))
-        assertEquals(FallbackPhrase("Resets {time}", mapOf("time" to "3:00 PM")), bot.seatRest(Login("codex"), now = 1000)?.seatLine("3:00 PM"))
+        assertEquals(FallbackPhrase("Resets {time}", mapOf("time" to "3:00 PM")), bot.seatRest(Login("claude"), now = 1000)?.shortLine("3:00 PM"))
+        assertEquals(FallbackPhrase("Resets {time}", mapOf("time" to "3:00 PM")), bot.seatRest(Login("codex"), now = 1000)?.shortLine("3:00 PM"))
         assertNull(bot.seatRest(Login("claude"), now = 2500))
     }
 
@@ -94,9 +94,10 @@ class FallbacksTest {
     @Test fun `every status line and note a fallback shows has its phrase in the catalog`() {
         val catalog = Json.parseToJsonElement(java.io.File("../../ios/Kit/Sources/CodyncKit/Resources/Languages/zh-Hant.json").readText()).jsonObject
         val keys = listOf(HeadRest(1, "usageLimit"), null).map { fallbackStatusPhrase("a", "b", it, false, { "" }).key } +
-            fallbackStatusPhrase("a", "b", null, true, { "" }).key + Resting().seatLine("").key +
+            fallbackStatusPhrase("a", "b", null, true, { "" }).key + Resting(reason = "usageLimit").shortLine("").key +
             ModelFallbackNotice("claude", "Fable", "Opus", null).phrase.key +
-            listOf("usageLimit", "outOfCredits", "rateLimited", "overloaded", "signedOut", "notStarting", "other").map { Resting(reason = it).reasonName } +
+            listOf("usageLimit", "outOfCredits", "rateLimited", "overloaded", "signedOut", "providerAuth", "notStarting", "other")
+                .map { Resting(reason = it).reasonName } +
             "Your next message goes back to it" + "Recovered" + "Switch back"
         for (key in keys) assertTrue(key, key in catalog)
     }
@@ -334,6 +335,8 @@ class FallbacksTest {
         val bot = Bot("b", resting = listOf(Resting("claude", later, "usageLimit", model = "opus"), Resting("codex", later, "signedOut"), Resting("claude", 1, "usageLimit", model = "sonnet")))
         assertEquals(FallbackPhrase("Resets {time}", mapOf("time" to "3:00 PM")), bot.restOf(Login("claude"), "claude-Opus-4-5")?.shortLine("3:00 PM"))
         assertEquals(FallbackPhrase("Signed out", emptyMap()), bot.restOf(Login("codex"))?.shortLine("3:00 PM"))
+        assertEquals("its provider's key was refused", FallbackPhrase("Provider refused", emptyMap()),
+            Resting("opencode", later, "providerAuth", model = "gateway/glm").shortLine("3:00 PM"))
         assertNull(bot.restOf(Login("claude"), "claude-sonnet-4-5"))
         assertNull(bot.restOf(Login("claude", "w"), "claude-opus-4-5"))
     }

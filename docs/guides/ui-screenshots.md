@@ -4,7 +4,7 @@ description: Read before you run, read or add to the pictures of the apps' scree
 
 # UI screenshots
 
-A change to how an app looks hides well in a diff: one number in a shared style moves forty screens. So the main screens of the desktop, Android and iPhone apps are pictured before and after a change, light and dark, and compared pixel by pixel. The pull request lists what differs, and whoever runs it says why ([after code change](after-code-change.md#ui-screenshots)). A difference fails nothing: most are meant. The texts on them are measured too, and one that doesn't fit its box does fail ([text that fits](#text-that-fits)).
+A change to how an app looks hides well in a diff: one number in a shared style moves forty screens. CI compares the desktop and Android apps' main screens before and after a change, light and dark, pixel by pixel. The [iPhone comparison](#the-iphone) is optional and local. For the two apps CI checks, the pull request lists what differs and whoever runs it says why ([after code change](after-code-change.md#ui-screenshots)). A difference fails nothing: most are meant. The texts on them are measured too, and one that doesn't fit its box does fail ([text that fits](#text-that-fits)).
 
 ## Contents
 
@@ -49,12 +49,12 @@ The desktop suite leaves out what the system draws (menus, window frames, the tr
 
 A new page, panel, dialog or kind of card gets its picture in the change that adds it:
 
-1. On Android add a named test to the matching subclass of `Screens`. On iPhone add a page or screen in `Screenshots.swift` and identify it by something only the destination shows. Reuse the same screen name across platforms. On desktop add a line to `screens` in `screens.ts`: its name, and the clicks that lead there from the window as it opens. End on something only that screen shows (`await expect(…).toBeVisible()`); never wait a fixed time.
+1. On Android add a named test to the matching subclass of `Screens`. For optional iPhone coverage, add a page or screen in `Screenshots.swift` and identify it by something only the destination shows. Reuse the same screen name across platforms. On desktop add a line to `screens` in `screens.ts`: its name, and the clicks that lead there from the window as it opens. End on something only that screen shows (`await expect(…).toBeVisible()`); never wait a fixed time.
 2. When it needs data the demo lacks, add it to `src/renderer/demo/screens.ts` (what the hosts answer) or `screens-chats.ts` (chats). A question the demo has no answer for fails the screen by name.
 3. `node tools/ui-story.mjs` in `apps/desktop` writes the same story to `docs/reference/fixtures/ui-story.json`, from which the phones are drawn. `npm test` fails while the file is behind.
-4. Run it, and look at the picture in both themes.
+4. Check both themes on desktop and Android. A targeted screenshot suffices for iPhone UI evidence.
 
-A changed step (a renamed button) fails the screen that takes it, here and in CI: bring the line up to date in the same change.
+A changed step (a renamed button) fails the screen that takes it, wherever the comparison runs: bring the line up to date in the same change.
 
 ## Text that fits
 
@@ -101,27 +101,22 @@ A screen that differs with no change behind it is a fault of the suite: find wha
 
 ## The iPhone
 
-A pull request into `dev` that changes what the iPhone's screens are drawn from gets a comment saying so, and the gate names it (`pictures=unexplained:ios`) until whoever runs it, on a Mac, has drawn them and posted what changed:
+The full iPhone comparison and text measurement run only on request on a Mac. Neither release nor nightly testing needs them. A UI change still needs [screenshots of the change](after-code-change.md#screenshots).
 
 ```sh
-node tools/ui-screenshots/run.mjs ios                                     # with everything committed and pushed
-node tools/ui-screenshots/post.mjs <n> --from tools/ui-screenshots/out/ios   # lists what changed, together with what CI drew
+node tools/ui-screenshots/run.mjs ios
+node tools/ui-screenshots/text-fit.mjs ios
 ```
 
-The second line then takes `--meant` as for any other app ([how](after-code-change.md#ui-screenshots)). When no iPhone screen changed there is nothing to say, and it posts that. A report drawn from other files than the pull request's head has is refused, and a push that changes those files asks for the pictures again. The gate holds nothing on it. When a pull request run on Linux or Windows changes the iPhone app's own code, [the Mac that walks it](test-stack/who-tests-what.md#a-mac-walks-what-only-it-builds) draws the screens and looks at each changed one; any other says that nobody drew them.
-
-At night `.github/workflows/ios-e2e-nightly.yml` compares `dev` with where it stood a day before; what changed is in the summary of its job *pictures*.
+To share an optional comparison on a pull request, commit and push before drawing it. Add `--from tools/ui-screenshots/out/ios` to the [two posting commands](after-code-change.md#ui-screenshots). The report must match the pull request's head and base.
 
 ## In CI
 
-| App | Drawn and measured in CI |
-|---|---|
-| Desktop, Android | On every push of a pull request into `dev` that touches what their pictures show |
-| iPhone | On a release pull request into `main`, and every night what the day changed on `dev`. The account has few macOS runners, so a pull request into `dev` leaves [its pictures](#the-iphone) to whoever runs it |
+Desktop and Android run on pull requests into `dev` that touch what their pictures show, including the shared language and announcement files under `apps/ios/`.
 
 In `.github/workflows/ui-screenshots.yml` a short job first reads which apps the changed files can show in (`changed.mjs`). One job for each of those draws both sides on one runner, the base being the merge commit's first parent, and uploads the report's page (open for 30 days; GitHub asks you to sign in). A last job keeps one comment on the pull request up to date: which screens changed and how much of each, with links to the pages. While nothing has changed there is no comment.
 
-- **The pictures fail** only when a screen of the change can't be drawn; the iPhone's failing holds no release (`ADVISORY` in `tools/pr-gate.py`), as its pictures only inform there. A base that can't be drawn whole holds nothing, or the change that repairs it could never merge: the screens it lacks count as new, and the report says so.
-- **The texts fail** when one doesn't fit (`desktop-text`, `android-text`; the iPhone's is a step after its pictures), and the job keeps pictures of the findings for 14 days. The terminal's are among the [host tests](test-stack/host-tests.md).
+- **The pictures fail** only when a screen of the change can't be drawn. A base that can't be drawn whole holds nothing, or the change that repairs it could never merge: the screens it lacks count as new, and the report says so.
+- **The texts fail** when one doesn't fit (`desktop-text`, `android-text`), and the job keeps pictures of the findings for 14 days. The terminal's are among the [host tests](test-stack/host-tests.md).
 - **The branch's code runs with a token that only reads and with no secret**, so a fork's pull request runs it too. The job that writes the comment runs only its own script (no package), and reads the report and the address of its page as data. A fork's pull request gets no comment: its report is on the run's page.
 - **The pictures themselves are posted by whoever runs the pull request** (`tools/ui-screenshots/post.mjs`). GitHub takes a picture for a comment from a person's login, not from a workflow's token ([cli/cli#14309](https://github.com/cli/cli/issues/14309)).

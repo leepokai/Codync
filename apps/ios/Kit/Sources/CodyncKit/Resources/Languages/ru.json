@@ -4540,5 +4540,8 @@
   "Taken over": "Управление передано",
   "The browser isn't open.": "Браузер не открыт.",
   "Only http and https addresses can be opened": "Можно открыть только адреса http и https",
-  "Next field": "Следующее поле"
+  "Next field": "Следующее поле",
+  "{count} open": "Открыто: {count}",
+  "{online} of {count} online": "В сети: {online} из {count}",
+  "No network yet": "Сети пока нет"
 }

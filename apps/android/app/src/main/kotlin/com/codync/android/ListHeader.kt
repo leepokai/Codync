@@ -1,5 +1,8 @@
 package com.codync.android
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -21,12 +25,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.codync.android.core.NotificationDot
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 
@@ -97,6 +106,22 @@ internal sealed interface TitleLine {
         .clickable(source, null, role = Role.Button, onClick = action).semantics { contentDescription = label },
         contentAlignment = Alignment.Center) {
         Symbol(symbol, symbolModifier, size = symbolSize, tint = Palette.text)
+    }
+}
+
+/** Opens the drawer, at the start of a tab's first page (iOS `DrawerButton`). [dot]: the highest of what the drawer lists beside what the
+ *  tab shows. */
+@Composable internal fun DrawerButton(title: String, dot: NotificationDot?, open: () -> Unit) {
+    val said = dot?.let { tr(it.label) }
+    val shown = lastOf(dot)
+    Box(contentAlignment = Alignment.Center) {
+        HeaderButton("drawer", title, Modifier.semantics { testTagsAsResourceId = true; if (said != null) stateDescription = said }.testTag("open-drawer"), action = open)
+        Box(Modifier.size(22.dp)) {
+            AnimatedVisibility(dot != null, Modifier.align(Alignment.TopEnd).offset(x = Space.s2), fadeIn(Motion.fade()), fadeOut(Motion.fade())) {
+                // The button says what it means.
+                if (shown != null) NotificationDotView(shown, Modifier.clearAndSetSemantics {}, 9.dp)
+            }
+        }
     }
 }
 

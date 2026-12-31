@@ -139,7 +139,7 @@ with tempfile.TemporaryDirectory() as tmp:
     sh("checkout", "-q", "feat/x")
     sh("reset", "-q", "--hard", walked)
     out, refused = told()
-    assert refused is None and "--tags chat" in out and "ui-screenshots/run.mjs ios" in out and "tools/host-tests.py" in out and "npm run e2e" not in out, out
+    assert refused is None and "--tags chat" in out and "ui-screenshots" not in out and "tools/host-tests.py" in out and "npm run e2e" not in out, out
     assert "The Swift tests of what it changes" in out
     assert "maintainer" not in out
     # Someone else's code runs on a Mac once the maintainer said so: both computers are told, the Mac in its message too.

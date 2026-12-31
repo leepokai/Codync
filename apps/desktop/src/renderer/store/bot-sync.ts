@@ -502,7 +502,7 @@ export class BotSync extends BotMirror {
     await this.loadWorkflowSummaries()
     const session = this.workflowSession
     if (!session) return
-    if (!session.dirty) void this.pullWorkflowDetail(session.id)
+    if (!session.dirty && !session.id.startsWith('claude:')) void this.pullWorkflowDetail(session.id)
     if (session.runId) void this.pullWorkflowRun(session.runId)
     else if (session.followLive) {
       const client = this.live

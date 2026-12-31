@@ -241,6 +241,8 @@ export function runStatusLabel(status: string | null | undefined) {
       return 'Done'
     case 'failed':
       return 'Failed'
+    case 'lost':
+      return 'Interrupted'
     case 'stopped':
       return 'Stopped'
     case 'skipped':

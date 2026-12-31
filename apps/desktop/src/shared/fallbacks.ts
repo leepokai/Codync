@@ -36,15 +36,15 @@ const restsModel = (rest: Resting, model?: string | null) => {
  *  3:00 PM"). Null while nothing of it rests. */
 export function seatRest(resting: Resting[], login: Login, now: number): (FallbackPhrase & { model?: string }) | null {
   const rests = resting.filter((r) => sameLogin({ backend: r.agent, loginProfile: r.loginProfile }, login) && r.until > now)
-  const says = (r: Resting): FallbackPhrase => (r.reason === 'usageLimit' ? resets(r.until, now) : { key: restReason(r.reason), values: {} })
   const whole = rests.find((r) => !r.model)
-  if (whole) return says(whole)
+  if (whole) return restShortLine(whole, now)
   const first = rests.reduce<Resting | undefined>((a, r) => (a && a.until <= r.until ? a : r), undefined)
-  return first?.model ? { ...says(first), model: modelName(first.agent, first.model) } : null
+  return first?.model ? { ...restShortLine(first, now), model: modelName(first.agent, first.model) } : null
 }
 
-/** "Resets 3:00 PM": when a usage limit does. */
-const resets = (until: number, now: number): FallbackPhrase => ({ key: 'Resets {time}', values: { time: clockTime(until, now) } })
+/** A rest in short, as the phones' `shortLine`: "Resets 3:00 PM" at a usage limit, else why it rests ("Signed out"). */
+const restShortLine = (rest: Pick<Resting, 'until' | 'reason'>, now: number): FallbackPhrase =>
+  rest.reason === 'usageLimit' ? { key: 'Resets {time}', values: { time: clockTime(rest.until, now) } } : { key: restReason(rest.reason), values: {} }
 
 /** A resting model as the user reads it: Claude Code's by its family ("fable" → "Fable"), any other agent's by its id, as
  *  its provider writes it (`default`: the agent's own, for the view to translate). */
@@ -251,7 +251,7 @@ export function fallbackShort(state: FallbackState, now: number, defaultModel = 
   if (state.headBack) return { model, reason: 'Recovered', detail: { key: 'Your next message goes back to it', values: {} } }
   const rest = state.headRest && state.headRest.until > now ? state.headRest : null
   if (!rest) return { model, reason: "Can't answer", detail: null }
-  const detail = rest.reason === 'usageLimit' ? resets(rest.until, now) : null
+  const detail = rest.reason === 'usageLimit' ? restShortLine(rest, now) : null
   return { model, reason: restReason(rest.reason), detail }
 }
 

@@ -59,21 +59,23 @@ import com.kyant.shapes.Capsule
     StopWorkDialog(confirming, { confirming = false }) { asked?.let(stop) }
 }
 
+/** What stands directly above a composer while there is a [value]; it keeps its last one while it folds away. */
+@Composable internal fun <T : Any> OverComposer(value: T?, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
+    var shown by remember { mutableStateOf(value) }
+    if (value != null && value != shown) shown = value
+    AnimatedVisibility(value != null, modifier, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
+        exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) { shown?.let { content(it) } }
+}
+
 /**
- * A capsule directly above a composer while [label] says something; it keeps its last words while it folds away.
- * [end]: its inner padding at the end (less where a button sits there); [row]: more for the capsule's row.
+ * A capsule directly above a composer while [label] says something ([OverComposer]). [end]: its inner padding at the end
+ * (less where a button sits there); [row]: more for the capsule's row.
  */
 @Composable internal fun <T : Any> ComposerCapsule(label: T?, modifier: Modifier = Modifier, end: Dp = 14.dp, row: Modifier = Modifier,
-    content: @Composable RowScope.(T) -> Unit) {
-    var shown by remember { mutableStateOf(label) }
-    if (label != null && label != shown) shown = label
-    AnimatedVisibility(label != null, modifier, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
-        exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-        val words = shown ?: return@AnimatedVisibility
-        Row(Modifier.padding(start = Space.s16, end = Space.s16, bottom = Space.s8).fillMaxWidth().glass(Capsule())
-            .padding(start = Space.s14, end = end, top = Space.s4, bottom = Space.s4).heightIn(min = 36.dp).then(row),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) { content(words) }
-    }
+    content: @Composable RowScope.(T) -> Unit) = OverComposer(label, modifier) { words ->
+    Row(Modifier.padding(start = Space.s16, end = Space.s16, bottom = Space.s8).fillMaxWidth().glass(Capsule())
+        .padding(start = Space.s14, end = end, top = Space.s4, bottom = Space.s4).heightIn(min = 36.dp).then(row),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) { content(words) }
 }
 
 /** A capsule's `<lead> · <text>`: the lead stays whole, the text gives way. */

@@ -1386,12 +1386,12 @@ A thread's task knows the GitHub pull request its thread is tied to (`work::pull
 ## A thread's header
 
 The phones' thread page takes its top right from Claude's app: after the [pull request](#pull-requests), one glass
-capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatView`, Android `ThreadChat`), a plan thread's
-`v3` too.
+capsule holds what a tap reaches (`ThreadChatView`, Android `ThreadChat`), a plan thread's `v3` too (on Android before
+Try again). The title takes the room left: [known limits](work/in-the-apps.md#a-threads-page).
 
 - **Try again** (`arrow.clockwise`), only on a thread that failed or was stopped (`quickAction`): it is the one
-  action nothing else on the page offers. Stop stays the composer's (or the read-only line's), the model its chip,
-  the folder path its where line, and the pull request its glyph, so nothing shows twice.
+  action nothing else in sight offers (⋯ has it too). Stop stays the composer's (or the read-only line's) and the model
+  its chip, so nothing in sight shows twice.
 - **The usage ring**: how much of its plan the account the thread runs on has used, the percent inside. The host
   picks the window and sends it as `work[].plan` `{id, label, percent, level, resetsAt?, outOfDate?}`
   (`usage::ring`, `work::plan_ring`): of the windows that hold the thread back (`for_model`: a model's own week only
@@ -1401,7 +1401,7 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   stop the thread first (a full 5-hour window shows over a calm week); an agent without a weekly window shows its
   fullest. Weekly first because it is the window Claude's apps lead with, and it moves slowly enough to read at a
   glance; the 5-hour window shows only once it matters. `level` sets the color: `low` ink (`Palette.text`), `near`
-  amber (`Palette.attention`) past 75%, the guard's line, and `exhausted` coral (`dotFailed`, #C4503E / #E07A66) only at
+  amber (`Palette.attention`) past 75%, and `exhausted` coral (`dotFailed`, #C4503E / #E07A66) only at
   100%. `outOfDate` (the agent's checks fail since that reading, the Usage screen's **Out of date**) greys the ring and
   dashes its track. No reading of that login's plan (an agent Codync doesn't read, a custom one, an older host), or an
   agent whose usage the user turned off in the Usage screen (still read for the guard, but shown nowhere): no ring, and

@@ -1,10 +1,12 @@
 //! An app a bot asks for (`request_app`: Gmail, Slack). Composio connects it, and its own connector is how a computer
 //! gets Composio, so what the bot is told depends on that connector: use its tools (from its next turn, when its
-//! session opened without them), or wait for a card that asks the user for Composio. Only a computer that still keeps a Composio key gets a card for the app itself. Before 2.67.1
-//! every computer did, and without the key nothing could complete it (#1907).
+//! session opened without them), or wait for a card that asks the user for Composio. Only a computer that still keeps
+//! a Composio key gets a card for the app itself. Before 2.67.1 every computer did, and without the key nothing could
+//! complete it (#1907).
 
 use super::{RequestKind, ack_id, go_on, post, set_up, text};
 use crate::agent::bot::{Cmd, Refresh};
+use crate::chat::work;
 use crate::hub::Hub;
 use crate::market::{Connector, composio, health, told};
 use crate::prompt::NoteKind;
@@ -43,7 +45,7 @@ pub(super) async fn request(hub: &Hub, bot: &str, asker: &str, args: &Value) -> 
         bail!("invalid app identifier");
     }
     // A thread's sessions get its bot's connectors (`Actor::home`), never its own row's.
-    let owner = hub.store.bot(&crate::chat::work::owner(&hub.store, bot))?;
+    let owner = hub.store.bot(&work::owner(&hub.store, bot))?;
     let on = owner.map(|row| row.config.connectors).unwrap_or_default();
     let composio = match way(&hub.store, &on)? {
         Way::Key => return post(hub, bot, asker, args, for_app(&hub.store, &toolkit).await),
@@ -138,6 +140,7 @@ mod tests {
     use crate::analytics::{self, Event};
     use crate::api::{devices::Caller, dispatch};
     use crate::market::{connectors, requests, save_connectors, update_connectors, vault};
+    use crate::store::BotConfig;
 
     fn composio_connector(mut set_up: Value) -> Connector {
         set_up["id"] = "composio".into();
@@ -280,9 +283,43 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// A thread's sessions get its bot's connectors, whatever its own row still says.
+    /// A thread of the bot's at work on a task.
+    fn thread_at_work(hub: &Hub) -> BotConfig {
+        let mut thread = hub.store.bot("bot").expect("read").expect("the bot").config;
+        (thread.id, thread.thread_of) = ("thread-1".into(), Some("bot".into()));
+        // Its own row says so, but its sessions get its bot's connectors.
+        thread.connectors = vec!["fixture".into()];
+        hub.store.save_bot(&thread).expect("saved");
+        work::put_working_for_test(&hub.store, "bot", "thread-1");
+        thread
+    }
+
+    /// The turn that asked is over before the one the tools come with begins. The work ending with it stopped the
+    /// thread's agent in the middle of that next turn.
     #[tokio::test]
-    async fn a_threads_card_turns_composio_on_for_its_bot() {
+    async fn a_threads_work_is_not_over_before_the_turn_that_brings_composio() {
+        let (hub, dir) = requests::tests::fixture();
+        update_connectors(&hub.store, |all| {
+            all[0].registry_name = Some(composio::REGISTRY_NAME.into());
+            Ok(())
+        })
+        .expect("installed");
+        hub.update_bot(&json!({"id": "bot", "connectors": ["fixture"]})).expect("on for the bot");
+        let thread = thread_at_work(&hub);
+        let _commands = hub.attach_bot_for_test("thread-1");
+        turn_with(&hub, "thread-1", &[]);
+        let args = json!({"toolkit": "gmail", "reason": "Connect Gmail to send the report"});
+        let asked = requests::call(&hub, "thread-1", "request_app", &args).await.expect("asked");
+        assert_eq!(asked["status"], "readyNextTurn");
+        work::finished(&hub, &thread, work::Outcome::Done(Some("I go on once the tools are here.".into())));
+        assert!(work::thread_works(&hub.store, "bot", "thread-1"));
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The work ended with the turn that asked, and the thread's agent with it.
+    #[tokio::test]
+    async fn a_threads_card_turns_composio_on_for_its_bot_and_takes_its_work_up_again() {
         let (hub, dir) = requests::tests::fixture();
         update_connectors(&hub.store, |all| {
             all[0].registry_name = Some(composio::REGISTRY_NAME.into());
@@ -290,16 +327,28 @@ mod tests {
             Ok(())
         })
         .expect("installed");
-        let mut thread = hub.store.bot("bot").expect("read").expect("the bot").config;
-        (thread.id, thread.thread_of) = ("thread-1".into(), Some("bot".into()));
-        thread.connectors = vec!["fixture".into()];
-        hub.store.save_bot(&thread).expect("saved");
-        let _commands = hub.attach_bot_for_test("thread-1");
+        let thread = thread_at_work(&hub);
+        // The servers its session opened with, which it opens with again while its cache is warm.
+        let opened = "context.servers.thread-1.s";
+        hub.store.kv_set(opened, "[]").expect("saved");
         let args = json!({"toolkit": "gmail", "reason": "Connect Gmail to send the report"});
         let asked = requests::call(&hub, "thread-1", "request_app", &args).await.expect("asked");
         assert_eq!(asked["status"], "waitingForUser", "off for its bot, so off in the thread");
+        work::finished(&hub, &thread, work::Outcome::Done(Some("It needs Composio first.".into())));
+        assert!(!work::thread_works(&hub.store, "bot", "thread-1") && !hub.has_actor("thread-1"));
+
         requests::finish(&hub, &json!({"entryId": asked["requestId"]})).await.expect("the card can be completed");
         assert_eq!(hub.store.bot("bot").expect("read").expect("the bot").config.connectors, ["fixture"]);
+        assert!(work::thread_works(&hub.store, "bot", "thread-1") && hub.has_actor("thread-1"), "it goes on");
+        let id = ack_id(asked["requestId"].as_str().expect("card"));
+        assert_eq!(hub.store.entry(&id).expect("what it goes on with").bot_id, "thread-1");
+        for _ in 0..500 {
+            if hub.store.kv_get(opened).is_none() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(hub.store.kv_get(opened), None, "its session opens with Composio's tools");
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

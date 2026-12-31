@@ -270,24 +270,11 @@ pub(super) fn send(
         };
         let root = crate::chat::uploads::root(&thread);
         let attachments = crate::chat::uploads::resolve_all(&root, uploads)?;
-        let (ended, waits) = (task.status.ended(), task.waits_in_thread());
-        // Its thread may be on a task that followed it by now: the message is for that session all the same.
-        let reopened = (ended || waits) && tasks::of_thread(tasks, &thread.id).is_none();
-        if reopened {
-            let task = tasks::find(tasks, id)?;
-            reopen(hub, &owner, task, &mut thread)?;
-            if waits {
-                hub.work.answering(&thread.id, task.hops);
-                give(hub, task, &thread)?;
-            } else if matches!(author, Author::User { .. }) && !task.source.is_user() {
-                task.reply_to = tasks::ReplyTo::Thread;
-            }
-            // A thread the user started takes no seat.
-            let seated = task.source.seated();
-            let over = tasks::over_ceiling(super::dispatch::in_seats(hub, tasks, None), owner.max_threads);
-            if let Some(over) = over.filter(|_| seated) {
-                tasks::note_over_ceiling(hub, over, tasks::OverCeiling::Reopened);
-            }
+        let ended = task.status.ended();
+        let reopened = works_again(hub, &owner, tasks, id, &mut thread)?;
+        let task = tasks::find(tasks, id)?;
+        if reopened && ended && matches!(author, Author::User { .. }) && !task.source.is_user() {
+            task.reply_to = tasks::ReplyTo::Thread;
         }
         let mut data = json!({"text": text, "clientNonce": nonce, "attachments": attachments});
         if let Author::App { by, .. } = author {
@@ -306,6 +293,57 @@ pub(super) fn send(
         super::dispatch(hub, bot);
     }
     Ok(json!({"entry": entry, "reopened": reopened, "queued": queued}))
+}
+
+/// `thread` goes on by itself with Codync's own message `id` (`data`), once: what it asked the user for is set up
+/// (`market::requests`). Its turn ended as it asked, and most often its task with it, which then works again.
+pub fn resume(hub: &Arc<Hub>, thread: &BotConfig, id: &str, data: Value) -> Result<()> {
+    let owner = super::steer::config(hub, thread.owner())?;
+    let mut thread = thread.clone();
+    // Under the box's lock to the end, as in [`send`].
+    let reopened = tasks::change(hub, &owner.id, |tasks| {
+        let its = tasks.iter().filter(|task| task.thread.as_deref() == Some(&thread.id));
+        // The one it works on or waits with, else the last it worked on.
+        let task = its.max_by_key(|task| (!task.status.ended(), task.ended_at)).map(|task| task.id.clone());
+        let task = task.ok_or_else(|| anyhow!("unknown thread"))?;
+        let reopened = works_again(hub, &owner, tasks, &task, &mut thread)?;
+        post_once(hub, &thread, id, data)?;
+        Ok(reopened)
+    })?;
+    if reopened {
+        super::dispatch(hub, &owner.id);
+    }
+    Ok(())
+}
+
+/// `thread` works on `owner`'s task `id` again if that ended or waits for a place, past the bot's ceiling too, for a
+/// message on its way there. Whether it was taken up: not where the thread is on a task that followed it by now, whose
+/// session the message is for all the same.
+fn works_again(
+    hub: &Arc<Hub>,
+    owner: &BotConfig,
+    tasks: &mut [Task],
+    id: &str,
+    thread: &mut BotConfig,
+) -> Result<bool> {
+    let on_another = tasks::of_thread(tasks, &thread.id).is_some();
+    let task = tasks::find(tasks, id)?;
+    let waits = task.waits_in_thread();
+    if on_another || !(waits || task.status.ended()) {
+        return Ok(false);
+    }
+    reopen(hub, owner, task, thread)?;
+    if waits {
+        hub.work.answering(&thread.id, task.hops);
+        give(hub, task, thread)?;
+    }
+    // A thread the user started takes no seat.
+    let seated = task.source.seated();
+    let over = tasks::over_ceiling(super::dispatch::in_seats(hub, tasks, None), owner.max_threads);
+    if let Some(over) = over.filter(|_| seated) {
+        tasks::note_over_ceiling(hub, over, tasks::OverCeiling::Reopened);
+    }
+    Ok(true)
 }
 
 /// Posts `data` to `thread`'s chat as a message, its actor started again if it ended. Answers the entry, and whether

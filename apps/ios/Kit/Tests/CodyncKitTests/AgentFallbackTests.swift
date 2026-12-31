@@ -391,6 +391,8 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
     #expect(b.resting.rest(of: AgentLogin(backend: "claude", loginProfile: "w"), model: "claude-opus-4-5") == nil)
     #expect(b.resting.first?.shortLine.hasPrefix("Resets ") == true)
     #expect(AgentRest(agent: "claude", until: 0, reason: "signedOut").shortLine == "Signed out")
+    let refused = AgentRest(agent: "opencode", until: soon, reason: "providerAuth", model: "gateway/glm")
+    #expect(refused.shortLine == "Provider refused", "the provider of that model refused its key")
 }
 
 @Test func aModelOfAnotherAgentRestsByItsId() throws {

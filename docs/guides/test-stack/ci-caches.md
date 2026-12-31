@@ -14,16 +14,16 @@ Until 2026-12-31 every pull request kept its own copy of some. That day they cam
 
 | Cache | Saved on | Size | Read by | With it | Without |
 |---|---|---|---|---|---|
-| `host-test`, Linux | `dev` | 1.2 GB | The host's clippy and tests, *Prove*, the agents' check, the host Android's and the desktop's e2e start | clippy 1.6 min, the tests' build 4.3, the desktop's host 1.6 | 3.5, 7, 4.1 |
+| `host-test`, Linux | `dev` | 1.2 GB | The host's clippy and tests, *Prove*, the agents' check, the host Android's and the desktop's e2e start | clippy 1.6 min, the tests' build 4.3, the desktop's host 2 | 3.5, 7, 4.1 |
 | `host-test`, Windows | `dev` | 0.9 GB | The host's tests, the agents' check | the tests' build 9 min | 14 |
-| `dev-app`, Windows x64 | `dev` | 0.7 GB | The installer, the desktop e2e's host | the installer 10 min | 24 |
+| `dev-app`, Windows x64 | `dev` | 0.7 GB | The installer, the desktop e2e's host | the installer 12 min | 24 |
 | `dev-app`, Windows ARM64 | `dev` | 0.7 GB | The installer | 11 min | 19 |
 | Gradle's | `dev` | 1.3 GB | Android's builds, tests and pictures | the e2e's app 2.8 min | 4.4 |
 | `host-test`, macOS | `main` | 0.8 GB | The host's clippy and tests, the iPhone e2e's host | that host 2 min | 8.5 |
 | `dev-app`, macOS | `main` | 0.9 GB | The desktop e2e's host | 10 min | 15 |
 | Together | | 6.5 GB | | | |
 
-The times are medians of the runs from 2026-12-24 to 31, on macOS of the one run that found its cache. The size of `dev-app` on macOS is an estimate, at most, from a build folder on a Mac.
+The times are medians of the runs from 2026-12-24 to 31. With a cache, macOS' are of the one run that found it, the desktop's host's and the installers' of the first runs that read these (#1921, #1939). Reading a cache takes another 30 to 75 seconds on Linux and Windows. The size of `dev-app` on macOS is an estimate, at most, from a build folder on a Mac.
 
 - **`host-test`** is the debug build: `cargo test`, `cargo clippy` and `cargo build` share its dependencies. **`dev-app`** is the profile Codync Dev is built in ([native-host.mjs](../../../apps/desktop/tools/native-host.mjs)), and the one of an installer on a pull request into `dev`.
 - **`main`'s are for release pull requests and the nightly runs**, which can't read `dev`'s, and only for macOS: the five Macs set how long those take ([keeping them busy](ci-jobs.md#keeping-the-five-macos-runners-busy)).
@@ -31,9 +31,9 @@ The times are medians of the runs from 2026-12-24 to 31, on macOS of the one run
 - **A new one replaces the old one.** Until it is there, runs start from the old one, or from nothing when the toolchain changed. Then the old copy is deleted: GitHub would keep it, read a minute ago, and drop `main`'s first, read days ago. While both are there, the total is up to 1.4 GB more.
 - **Gradle's** is saved by `android.yml` on pushes to `dev`, under a new name each time a `*.gradle.kts` file or the Gradle wrapper changes (five times in the week to 2026-12-31). Nothing deletes the older ones: GitHub drops them when it needs the room, or once nobody has read them for 7 days.
 
-**Unverified** until it has run: `rust-cache-save.yml` runs only on `dev` and, from the next release on, on `main`. That it saves these caches and deletes the ones they replace, and what they come to together, shows only there. Until that release, the nightly runs of the agents' check and the desktop e2e follow `main`'s steps ([why](ci-jobs.md#the-nightly-runs)) and still save caches of their own.
+**Its first run on `dev`** ([2026-12-31](https://github.com/leepokai/Codync/actions/runs/52993857425)) saved both `dev-app` caches, ARM64's in 12 minutes and x64's in 24. It left both `host-test` ones as they were: the old workflow had saved them under the very names the new one looks for. They stay until the next push that changes a name, or until somebody [deletes them and starts the workflow](#a-job-that-builds-everything-from-nothing). Until then Linux's is the one of 1.7 GB, built on Ubuntu 26.04; the desktop e2e's host builds from it on 24.04 all the same. The next one is built on 24.04, the oldest that reads it, since what a newer system compiles need not run on an older one.
 
-**Its first run leaves both `host-test` caches on `dev` as they are**: the old workflow saved them under the very names the new one looks for (checked on 2026-12-31). They stay until the next push that changes a name, or until somebody [deletes them and starts the workflow](#a-job-that-builds-everything-from-nothing). Until then Linux's is the one of 1.7 GB, built on Ubuntu 26.04. The next one is built on 24.04, the oldest that reads it, since what a newer system compiles need not run on an older one. Whether the desktop e2e's host, on 24.04, builds from the present one is unverified: the final run of #1921 is the first to try.
+**Unverified** until it has happened: that a new cache deletes the one it replaces, and all of it on `main`, where the workflow runs from the next release on. Until that release, the nightly runs of the agents' check and the desktop e2e follow `main`'s steps ([why](ci-jobs.md#the-nightly-runs)) and still save caches of their own.
 
 ## What isn't, and why
 

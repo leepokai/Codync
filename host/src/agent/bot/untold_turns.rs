@@ -277,6 +277,7 @@ mod tests {
         actor.stop().await;
         wait_for_calls(&fixture.log, "session/cancel", 1, "the agent is told").await;
         assert!(fixture.actor.turn.is_none(), "nothing shows for it");
-        assert!(wait_for_calls(&fixture.log, "session/close", 0, "those so far").await.is_empty());
+        let closed = wait_for_calls(&fixture.log, "session/close", 0, "those so far").await;
+        assert!(closed.is_empty(), "its session stays open");
     }
 }

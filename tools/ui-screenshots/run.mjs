@@ -15,8 +15,8 @@ import { homedir, release, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { interruptible } from './command.mjs'
-import { compare, page } from './compare.mjs'
-import { headline, platforms } from './report.mjs'
+import { compare } from './compare.mjs'
+import { headline, page, platforms } from './report.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
 /** Of how many commits the cache keeps a platform's pictures. */

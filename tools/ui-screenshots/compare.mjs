@@ -10,7 +10,7 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { PNG } from './png.mjs'
-import { html } from './report.mjs'
+import { html, page } from './report.mjs'
 
 /** The pictures under `dir`, as `<theme>/<screen>`. */
 const pictures = (dir) => readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.png')).map((f) => f.slice(0, -4).replaceAll('\\', '/')).sort()
@@ -28,26 +28,13 @@ function sameSize(before, after) {
   })
 }
 
-/** How much of two pictures differs (`share` of the pixels), and the box around it. Null when they are the same. */
+/** How much of two pictures differs: the share of the pixels, 0 when they are the same. */
 function difference(before, after) {
   const [{ data: a, width, height }, { data: b }] = sameSize(before, after)
-  let [pixels, left, top, right, bottom] = [0, width, height, -1, -1]
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const i = (y * width + x) * 4
-      if (a.readUInt32LE(i) === b.readUInt32LE(i)) continue
-      pixels++
-      left = Math.min(left, x)
-      right = Math.max(right, x)
-      top = Math.min(top, y)
-      bottom = y
-    }
-  }
-  return pixels ? { share: pixels / (width * height), box: { x: left, y: top, width: right - left + 1, height: bottom - top + 1 } } : null
+  let pixels = 0
+  for (let i = 0; i < a.length; i += 4) if (a.readUInt32LE(i) !== b.readUInt32LE(i)) pixels++
+  return pixels / (width * height)
 }
-
-/** Where a report's page is; named after its platform, as the file is what one downloads from CI. */
-export const page = (out, platform) => join(out, `${platform}.html`)
 
 /** Compares two folders and writes the report to `out`, a folder of its own. */
 export function compare({ before, after, out, platform, commits = {}, note }) {
@@ -62,11 +49,11 @@ export function compare({ before, after, out, platform, commits = {}, note }) {
   const changed = []
   for (const name of is.filter((n) => was.includes(n))) {
     const [a, b] = [before, after].map((dir) => read(dir, name))
-    const found = a.equals(b) ? null : difference(PNG.sync.read(a), PNG.sync.read(b))
-    if (!found) continue
+    const share = a.equals(b) ? 0 : difference(PNG.sync.read(a), PNG.sync.read(b))
+    if (!share) continue
     save('before', name, a)
     save('after', name, b)
-    changed.push({ name, ...found })
+    changed.push({ name, share })
   }
   const added = is.filter((n) => !was.includes(n))
   const removed = was.filter((n) => !is.includes(n))

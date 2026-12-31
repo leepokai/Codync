@@ -46,7 +46,7 @@ const compared = (before, after, more) => {
     { 'light/chat': drawn(100, 60), 'dark/chat': drawn(100, 60), 'light/old': drawn(5, 5) },
     { 'light/chat': drawn(100, 60, [[40, 20], [42, 25]]), 'dark/chat': drawn(100, 60), 'light/new': drawn(5, 5) },
   )
-  assert.deepEqual(report.changed, [{ name: 'light/chat', share: 2 / 6000, box: { x: 40, y: 20, width: 3, height: 6 } }])
+  assert.deepEqual(report.changed, [{ name: 'light/chat', share: 2 / 6000 }])
   assert.deepEqual([report.added, report.removed, report.same], [['light/new'], ['light/old'], 1])
   assert.equal(headline(report), 'Desktop screens: 1 changed, 1 new, 1 gone, 1 the same')
   assert.deepEqual(readdirSync(join(out, 'after/light')).sort(), ['chat.png', 'new.png'])
@@ -54,7 +54,7 @@ const compared = (before, after, more) => {
 }
 
 // A picture that grew differs where it has more, and its share is of the bigger one.
-assert.deepEqual(compared({ 'light/a': drawn(10, 10) }, { 'light/a': drawn(10, 20) }).report.changed[0], { name: 'light/a', share: 0.5, box: { x: 0, y: 10, width: 10, height: 10 } })
+assert.deepEqual(compared({ 'light/a': drawn(10, 10) }, { 'light/a': drawn(10, 20) }).report.changed[0], { name: 'light/a', share: 0.5 })
 
 // Names reach the page as plain words, and a base that failed is said.
 {

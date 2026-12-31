@@ -1,5 +1,6 @@
 // What a comparison (compare.mjs) says, in words: its one line, and the page a person opens. It needs no package, so
 // tools/cloud-tests.mjs can say the same of Android's.
+import { join } from 'node:path'
 
 export const platforms = { desktop: 'Desktop', android: 'Android', ios: 'iPhone' }
 
@@ -16,6 +17,9 @@ export const headline = ({ platform, same, changed, added, removed }) => {
   const parts = [[changed, 'changed'], [added, 'new'], [removed, 'gone']].filter(([list]) => list.length).map(([list, what]) => `${list.length} ${what}`)
   return `${platforms[platform]} screens: ${parts.length ? `${parts.join(', ')}, ` : 'none changed, '}${plain(same)} the same`
 }
+
+/** Where the page of a comparison written to `out` is. */
+export const page = (out, platform) => join(out, `${platform}.html`)
 
 const STYLE = `
 :root { color-scheme: light dark; font: 14px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif }

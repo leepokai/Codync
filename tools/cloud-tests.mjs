@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { ANDROID_TESTS, forkPoint, instrumentedTests } from './after-code-change/plan.mjs'
 import { flowsWith } from './maestro-flows.mjs'
-import { headline } from './ui-screenshots/report.mjs'
+import { headline, page } from './ui-screenshots/report.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const REPO = 'leepokai/Codync'
@@ -154,7 +154,7 @@ function bringBack(id, verdict) {
   console.log(report(jobs, flowResults(results)))
   console.log(`${run.name} took ${minutes(run.run_started_at, run.updated_at)} on ${run.head_sha.slice(0, 10)}: ${run.html_url}`)
   const compared = join(folder, 'android-screens/android')
-  if (existsSync(compared)) console.log(`${headline(JSON.parse(readFileSync(join(compared, 'report.json'), 'utf8')))}. ${join(compared, 'android.html')}`)
+  if (existsSync(compared)) console.log(`${headline(JSON.parse(readFileSync(join(compared, 'report.json'), 'utf8')))}. ${page(compared, 'android')}`)
   if (readdirSync(folder).length) console.log(`Screenshots and logs: ${folder}`)
   else rmSync(folder, { recursive: true })
   // It names the failed jobs' log tails.

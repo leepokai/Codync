@@ -710,9 +710,9 @@ assert gate.head_since(dated, "fix/x", ["2026-12-20T14:30:00Z"]) == "2026-12-20T
 assert gate.head_since(dated[:2], "fix/x", ["2026-12-20T14:30:00Z"]) is None
 
 
-def gated(base="dev", paths=("tools/x.py",), comments=(), repository=(notice,), status="COMPLETED", checks=(), workflows=("CI",), rebased=(), runs=None):
+def gated(base="dev", paths=("tools/x.py",), comments=(), repository=(notice,), status="COMPLETED", checks=(), rebased=(), runs=(started(HEAD_AT, branch="feat/x"),)):
     """state() of a green pull request against a fake GitHub; `repository` is every comment in it, or an error, `runs`
-    the head's workflow runs (started()) instead of one of each of `workflows`."""
+    the head's workflow runs (started())."""
     def answer(*args):
         path = next((a for a in args if a == "graphql" or a.startswith("repos/")), "")
         if args[:2] == ("pr", "view"):
@@ -721,9 +721,8 @@ def gated(base="dev", paths=("tools/x.py",), comments=(), repository=(notice,), 
         if "/collaborators/" in path:
             return {"permission": "admin"}
         if "/actions/runs?" in path:
-            return [{"id": i, "name": name, "status": "completed", "conclusion": "success", "run_attempt": 1, **run}
-                    for i, (name, run) in enumerate([("CI", r) for r in runs] if runs else
-                                                    [(w, started(HEAD_AT, branch="feat/x")) for w in workflows], 1)]
+            return [{"id": i, "name": "CI", "status": "completed", "conclusion": "success", "run_attempt": 1, **run}
+                    for i, run in enumerate(runs, 1)]
         if "/issues/comments?" in path:
             assert status == "COMPLETED", "read the repository while checks still run"
             if isinstance(repository, Exception):

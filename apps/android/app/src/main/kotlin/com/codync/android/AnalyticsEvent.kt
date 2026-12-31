@@ -808,7 +808,7 @@ internal enum class FileSaveError(override val wire: String, val message: String
     Write("write", "Couldn't save the file to Downloads."), Share("share", "Couldn't open the share sheet.")
 }
 
-/** Where a connector's detail sheet opened: Marketplace's catalog, or a chat's connection request. */
+/** Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request. */
 internal enum class ConnectorFrom(override val wire: String) : CatalogValue { Extensions("extensions"), Chat("chat") }
 
 /** What a connector's detail sheet showed as it opened. */

@@ -263,7 +263,7 @@ function ChatSplitView() {
     setSettingsPage('voice')
     setPage('settings')
   }, [])
-  // The computer whose Marketplace shows, once one was asked for by name (its heading in the roster, the page's picker).
+  // The computer whose Extensions show, once one was asked for by name (its heading in the roster, the page's picker).
   const [marketplaceOf, setMarketplaceOf] = useState<string | null>(null)
   // The computer whose workflows show, once one was asked for by name (its heading or a pin in the roster), and the workflow to open there.
   const [workflowsOf, setWorkflowsOf] = useState<string | null>(null)
@@ -365,7 +365,7 @@ function ChatSplitView() {
     setWorkflowFocus(workflowId ? { id: workflowId } : null)
     setPage('workflows')
   }
-  // A new object each time, so opening the same tab again still turns Marketplace to it.
+  // A new object each time, so opening the same tab again still turns Extensions to it.
   const [marketplaceFocus, setMarketplaceFocus] = useState<MarketplaceFocus | null>(null)
   const openMarketplace = (computerId: string, focus?: MarketplaceFocus) => {
     setMarketplaceOf(computerId)

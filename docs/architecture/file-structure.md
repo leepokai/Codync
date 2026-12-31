@@ -225,8 +225,8 @@ One thing has one word: on screen, in the user manual, in what a bot is told, in
 | cloud computer | A computer started through Codync Cloud | |
 | call | Talking to a bot by voice | |
 | remote screen / computer use | A person looks at and controls a computer / a bot uses its apps. Computer access is the settings page for both | |
-| connector | An MCP server added to Codync; skills and connectors come from Marketplace | MCP server (outside the paste-a-config screen), plugin |
-| Marketplace | The page of one computer that adds agents, connectors and skills to it, on every client | Extensions, plugins |
+| connector | An MCP server added to Codync; skills and connectors come from Extensions | MCP server (outside the paste-a-config screen), plugin |
+| Extensions | The page of one computer that adds agents, connectors and skills to it, on every client; `marketplace` in code | Marketplace, plugins |
 | routine / run | Work a bot does on a schedule or a webhook / one time it does it. A run is a task in the event box | scheduled task |
 | follow-up | A later turn a bot sets for itself, once | reminder |
 | warm patch | While a session's prompt cache is warm, a change to what Codync put in its context (instructions, memory, profile, computers, connectors, settings) goes with the next message as a `<warm_patch>` (memory, memory switches, computers and connectors before the message, the profile and the instructions after it), never by rewriting the system prompt or tool list ([warm patch](agent-prompt-and-cache.md#5-warm-patch)) | update note, reminder |

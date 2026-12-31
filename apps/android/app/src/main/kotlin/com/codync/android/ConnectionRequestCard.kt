@@ -62,7 +62,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
                 when {
                     // The host completes the card and resends the messages once the sheet finds it signed in.
                     request.kind == "agent" -> agent = agentBackends(state).firstOrNull { it.id == request.backend }
-                        ?: throw IOException("Open ${request.title} in Marketplace to sign in.")
+                        ?: throw IOException("Open ${request.title} in Extensions to sign in.")
                     request.kind == "app" -> openApp(entry.id, ComposioApp(requireNotNull(request.toolkit), request.title))
                     request.kind == "login" -> { store.finishConnectionRequest(entry.id, value = value, username = username); value = "" }
                     request.kind == "secret" -> { store.finishConnectionRequest(entry.id, value = value); value = "" }

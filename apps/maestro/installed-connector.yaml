@@ -14,7 +14,7 @@ tags:
     env:
       FROM: ".*Filter conversations.*"
       LINK: codync-dev://plugins
-      EXPECT: "Marketplace"
+      EXPECT: "Credentials"
 - tapOn: "Connectors & skills"
 - extendedWaitUntil:
     visible: ${output.installed.name}

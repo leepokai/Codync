@@ -23,7 +23,7 @@ import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.launch
 
-// Marketplace's sections (iOS `MarketplaceTabs`): the section rail, and the end of a list the registry continues.
+// Extensions' sections (iOS `MarketplaceTabs`): the section rail, and the end of a list the registry continues.
 
 internal enum class MarketplaceSection(val title: String, val icon: String, val source: String) {
     Agents("Agents", "terminal", "Agents come from the ACP registry and install on {name}."),

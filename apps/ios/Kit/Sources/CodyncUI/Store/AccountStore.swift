@@ -126,6 +126,9 @@ public final class AccountStore {
         }
     }
 
+    /// A computer is sending its bots for the first time.
+    public var awaitsBots: Bool { stores.values.contains(where: \.awaitsBots) }
+
     /// Computers whose roster may still trail the host: the icon badge goes by their latest alert instead.
     public var computersBehind: Set<ComputerID> { Set(stores.filter { !$0.value.rosterIsCurrent }.keys) }
 

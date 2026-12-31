@@ -255,7 +255,7 @@ private class RosterBlock(private val context: Context, val key: String, private
             // Only hidden bots: the Hidden section is the list.
             if (shown.all { roster(it.bots).isEmpty() && it.mismatch == null && hiddenBots(it.bots).isEmpty() }) item("empty") {
                 // Computers that turned this phone away count as none: the way on is in Computers.
-                EmptyRoster(create.bot, hasComputer = states.any { !app.isStale(it, states) }, showComputers = manage)
+                EmptyRoster(create.bot, waits = states.any(AppState::awaitsBots), hasComputer = states.any { !app.isStale(it, states) }, showComputers = manage)
             }
             items(lines, key = ListLine::key) { line ->
                 when (line) {
@@ -305,8 +305,8 @@ private class RosterBlock(private val context: Context, val key: String, private
     val state = owner.state
     val id = state.computer.id
     Column(reorderable(reorder, id)) {
-        // Not synced while it needs an update: "No bots yet" wouldn't be true; nor over its Hidden section.
-        ComputerSection(state, empty = state.mismatch == null && roster(state.bots).isEmpty() && hiddenBots(state.bots).isEmpty(), folded = folded, stale = stale,
+        // Not synced while it needs an update or still sends them: "No bots yet" wouldn't be true; nor over its Hidden section.
+        ComputerSection(state, empty = state.mismatch == null && !state.awaitsBots && showsNoBots(state.bots), folded = folded, stale = stale,
             toggle = { headingTapped(ComputerHeadingTarget.Fold, toggle) }, move = { reorder.move(id, it) }, drag = reorder.handle(id), dot = dot,
             reconnect = { headingTapped(ComputerHeadingTarget.Reconnect) { owner.store.reconnect() } }.takeIf { state.canReconnect })
         state.mismatch?.let { UpdateNeededCard(state, it, owner.store::requestHostUpdate, Modifier.padding(Space.s8)) }
@@ -528,16 +528,23 @@ internal fun messagePreview(text: String): String {
     return first.dropWhile { it in "#>-* " }.replace("**", "").replace("`", "")
 }
 
-@Composable private fun EmptyRoster(create: (() -> Unit)?, hasComputer: Boolean, showComputers: () -> Unit) {
+/**
+ * What stands where the bots would, before there is one: how to make the first, or how to reach a computer that can (iOS `EmptyRoster`).
+ * While it [waits] for some that are still on their way, nobody knows that there is none.
+ */
+@Composable private fun EmptyRoster(create: (() -> Unit)?, waits: Boolean, hasComputer: Boolean, showComputers: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.s8, vertical = Space.s40), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Space.s14)) {
-        CharacterAvatar("cloud", "green", 72.dp)
-        Text(tr("No bots yet"), style = Type.title3.semibold, color = Palette.text)
-        Text(tr(if (hasComputer) "Create a bot for each kind of work — a reviewer, a fixer, a docs writer — and point it at a project."
-            else "Ask one of your account's computers for access, or pair one with its code."),
-            style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
-        if (create != null) PrimaryButton("Create your first bot", action = create)
-        else if (!hasComputer) PrimaryButton("Computers", action = showComputers)
+        if (waits) Spinner(28.dp)
+        else {
+            CharacterAvatar("cloud", "green", 72.dp)
+            Text(tr("No bots yet"), style = Type.title3.semibold, color = Palette.text)
+            Text(tr(if (hasComputer) "Create a bot for each kind of work — a reviewer, a fixer, a docs writer — and point it at a project."
+                else "Ask one of your account's computers for access, or pair one with its code."),
+                style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
+            if (create != null) PrimaryButton("Create your first bot", action = create)
+            else if (!hasComputer) PrimaryButton("Computers", action = showComputers)
+        }
     }
 }
 

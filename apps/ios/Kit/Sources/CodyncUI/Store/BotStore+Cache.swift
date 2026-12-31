@@ -42,6 +42,7 @@ extension BotStore {
         hostId = cache.hostId
         rev = cache.rev
         bots = Dictionary(cache.bots.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        keepsBots = !bots.isEmpty
         entries = Dictionary(grouping: cache.entries.map(Self.afterRelaunch), by: \.botId)
         applyIcons(cache.icons ?? [:])
         cachedBotThreadStatus = cache.botThreadStatus

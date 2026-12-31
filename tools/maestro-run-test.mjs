@@ -234,7 +234,8 @@ describe('whole runs', { skip, concurrency: 4 }, () => {
     assert.equal(mac.runs().length, 2)
     assert.equal(ios.port % 100, 0)
     // With its host, Maestro takes no other phone when it doesn't find this one.
-    assert.deepEqual([android.device, android.host, android.port], ['emulator-5554', 'localhost', undefined])
+    assert.deepEqual([android.device, android.host], ['emulator-5554', 'localhost'])
+    assert.equal(android.port % 100, 1)
     assert.notEqual(ios.output, android.output)
     assert.equal(dirname(ios.output), join(mac.home, '.maestro/tests'))
     assert.notEqual(ios.home, android.home)
@@ -245,13 +246,13 @@ describe('whole runs', { skip, concurrency: 4 }, () => {
     assert.match(said, /^\[android emulator-5554\] \[Passed\] new-session/m)
   })
 
-  test('runs on different sandboxes go side by side, each iPhone on a port of its own', async () => {
+  test('runs on different sandboxes go side by side, each driver on a port of its own', async () => {
     const mac = lab(['a', 'b', 'c'])
     const runs = [['a', 'ios'], ['b', 'ios'], ['c', 'android']].map(([name, phone]) => mac.run([...FLOW, '--name', name, '--phones', phone], HELD))
     await mac.started(3)
     mac.letGo()
     await Promise.all(runs.map(passes))
-    assert.equal(new Set(mac.runs().flatMap((r) => r.port ?? [])).size, 2)
+    assert.equal(new Set(mac.runs().flatMap((r) => r.port ?? [])).size, 3)
   })
 
   test('a second run on a sandbox waits for the first, on its other phone too', async () => {
@@ -524,6 +525,18 @@ else console.log('up')
     assert.deepEqual(mac.on('android'), [])
   })
 
+  test('the Android driver passes over ports held only on the selected emulator', async () => {
+    const mac = lab(['a', 'b'])
+    const sockets = [
+      `tcp   0  0 127.0.0.1:${DRIVER_PORT}  0.0.0.0:*  LISTEN`,
+      `tcp6  0  0 :::${DRIVER_PORT + 100}  :::*       LISTEN`,
+    ]
+    mac.setDevices('android', [mac.android[0], { ...mac.android[1], sockets }])
+    await passes(mac.run([...FLOW, '--name', 'b', '--phones', 'android']))
+    const port = Number(mac.runs()[0].port)
+    assert.ok(port >= DRIVER_PORT + 200 && port % 100 === 0, `unexpected driver port ${port}`)
+  })
+
   test('Maestro starts on an Android once adb reaches every phone it lists', async () => {
     const mac = lab(['a', 'b'])
     const state = (of) => mac.setDevices('android', mac.android.map((phone, i) => (i ? { ...phone, state: of } : phone)))
@@ -545,6 +558,17 @@ else console.log('up')
     writeFileSync(join(mac.home, 'down'), '2')
     await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'android']))
     assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'never up', 'start', 'never up', 'start', 'end'])
+  })
+
+  test('an emulator adb loses before its ports are read is looked for again too', async () => {
+    const mac = lab(['a'])
+    writeFileSync(join(mac.home, 'down'), '1')
+    const { status, stderr } = await mac.run([...FLOW, '--name', 'a', '--phones', 'android'], { FAIL: 'netstat' }).ended
+    assert.equal(status, 0, stderr)
+    assert.match(stderr, /device 'emulator-5554' not found/)
+    assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'never up', 'start', 'end'])
+    // Still a port of its own: one free on this computer.
+    for (const { port } of mac.runs()) assert.ok(port >= DRIVER_PORT && port % 100 === 0, `unexpected driver port ${port}`)
   })
 
   test('a driver that never came up is started again, which is no try of the flows', async () => {

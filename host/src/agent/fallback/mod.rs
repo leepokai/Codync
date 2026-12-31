@@ -110,6 +110,13 @@ pub fn step_rest(store: &Store, cfg: &BotConfig, step: usize, now: i64) -> Optio
     })
 }
 
+/// Whether what `key` names rests at `now`: a login, or the model of a `step_key` on it.
+pub fn rests(store: &Store, key: &str, now: i64) -> bool {
+    let Some((login, model)) = key.split_once('\n') else { return rest::get(store, key, now).is_some() };
+    let model = rest::model_key(login::backend_of(login), Some(model));
+    rest::model_resting(store, login, &model, now).is_some()
+}
+
 /// The steps, in order, that `passed` doesn't pass over: by their login, or their `step_key` on the model they run at
 /// `now`.
 fn remaining(store: &Store, cfg: &BotConfig, now: i64, passed: impl Fn(&str) -> bool) -> impl Iterator<Item = usize> {
@@ -406,6 +413,17 @@ mod tests {
             })
             .collect();
         cfg
+    }
+
+    #[test]
+    fn a_step_rests_with_its_model_and_a_login_by_itself() {
+        let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
+        rest::record_model(&store, "claude", "opus", Reason::UsageLimit, 0, Some(10));
+        assert!(rests(&store, &step_key("claude", Some("opus")), 5) && rests(&store, &step_key("claude", None), 5));
+        assert!(!rests(&store, &step_key("claude", Some("sonnet")), 5) && !rests(&store, "claude", 5));
+        rest::record(&store, "codex", Reason::SignedOut, 0, None);
+        assert!(rests(&store, "codex", 5));
+        assert!(!rests(&store, &step_key("claude", Some("opus")), 10), "its limit reset");
     }
 
     #[test]

@@ -52,20 +52,26 @@ answers something.
 - **Quiet.** Kilo pauses some five seconds between rounds, so its turn ends 15 s after its last message, or
   after a call that failed, such as one the user refused, of which it says nothing more (`QUIET`).
   DeepSeek Harness says in its goal tools' answers whether it goes on: while it does, only ten silent minutes end the
-  turn, and the goal with it (`LONGEST_THOUGHT`). Its goal is also over for the host once the agent stops or closes the
-  session: opened again, it doesn't go on by itself.
+  turn, and the goal with it (`LONGEST_THOUGHT`). Its goal is also over for the host once the agent answers a prompt
+  `cancelled`, stops, or closes the session: opened again, it doesn't go on by itself.
 
 ## After a Stop
 
 A Stop ends the turn that runs, and holds for what the agent would go on with (`host/src/agent/bot/after_stop.rs`).
 Between two rounds nothing runs that a cancel could end, and the next can begin while a cancel is on its way. So the Stop
-holds in its session until the user, or a task, writes there again:
+holds in its session until the user, a task, or someone in a group or a [conversation](../conversations.md) writes there
+again:
 
 - **A round that begins after it is stopped as it begins**, and told so again on every tick (300 ms) until it ends, since
-  Qwen Code drops a cancel that comes before its round runs. The chat says "Stopped." once for each Stop. That goes for a
-  round in a session the chat has left too (*New session*, a rewind): no chat shows it, so nobody could stop it later.
+  Qwen Code drops a cancel that comes before its round runs. The chat says "Stopped." once for each Stop.
+- **A round no chat shows is stopped too** (a *New session* or a rewind left its session, or a turn of another session
+  runs), since nobody could stop it later. It is told only as it begins: on Qwen Code, which can drop that cancel, one may
+  run to its end before the next is told.
 - **Kilo and DeepSeek Harness, which tell of no round, hear of a Stop between two at once**: Kilo by `session/cancel`, which
-  pauses its goal and ends the subagents it runs in the background, DeepSeek Harness by the close of its session.
+  pauses its goal and ends the subagents it runs in the background, DeepSeek Harness by the close of its session. On Kilo
+  the chat says nothing of it, as no turn ran. Kilo doesn't say what a turn of its own is about either, so there a Stop
+  holds for only ten seconds (`AFTER_STOP`), longer than its pause: a turn that begins later shows. What either agent says
+  within three seconds of a Stop (`TRAILING`) is taken for the end of what was stopped, and begins no turn.
 - **A cancel names the agent's own turn it is for** (`_meta.codync.ownTurn`): that one may be over by then, and Codex's
   adapter takes a cancel that finds nothing running for the next message's.
 - **A prompt of the host's own** (news of a task, a follow-up) doesn't lift it. When it has the agent take the goal up
@@ -110,7 +116,8 @@ start again from its brief, or, the second time, fail with "the computer's Codyn
   reports on it.
 - A DeepSeek Harness goal that ends without a word (its own round limit, an error) reads as working for up to ten
   minutes, unless the user presses Stop. So does a turn of Kilo's whose last step is a thought or a call that went well.
-- Between the end of Kilo's prompt and its next round the bot reads as idle for about five seconds.
+- Between the end of Kilo's prompt and its next round the bot reads as idle for about five seconds, and no client offers
+  **Stop** while it does.
 - Qwen Code says `cancelled` also of a turn that failed, and OpenCode's goal says only that it isn't `active` any more
   (`acp/own_turns.rs`): such a turn ends with no failure notice, and no fallback takes it over.
 
@@ -120,7 +127,8 @@ start again from its brief, or, the second time, fail with "the computer's Codyn
   joined a running turn, aren't counted apart.
 - `own_turn_unshown` is one no chat showed, because it began in another of the bot's sessions or while a turn of another
   session ran (never on Kilo and DeepSeek Harness, which don't tell of theirs). One begun for a round of a
-  [conversation](../conversations/questions.md) that is over is stopped, and counted there too (`earlier_round`).
+  [conversation](../conversations/questions.md) that is over is stopped, and counted there too (`earlier_round`). So is one
+  a Stop [holds](#after-a-stop) for (`other_session`, `busy`).
 - `own_turn_after_stop` is a goal that went on although its agent was told to stop in two rounds it began after the user's
   Stop: a third began. Two are no failure, since Qwen Code drops a cancel that comes as a round begins or ends.
 - `stop_between_rounds_lost` is a Stop pressed again, in a turn the agent began within 10 s of one pressed while no turn

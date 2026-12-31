@@ -115,7 +115,7 @@ struct ThreadChatView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { footer(task, queued: transcript.queue(working: live)) }
             .environment(\.workThread, task.workThread(of: botId))
             .safeAreaInset(edge: .top, spacing: 0) { planLinks(task) }
-            .threadBar(pr: pull(of: task), buttons: barButtons(task)) { header(task) } trailing: { barActions(task) }
+            .threadBar(pr: pull(of: task)) { header(task) } trailing: { barActions(task) }
             .takesGrabberTaps()
             .task(id: Load(attempt: attempt, thread: task.thread, live: live, online: model.connection == .online)) { await load(task.thread) }
             // Its pull request is looked up again as it shows, and every two minutes while it does.
@@ -186,7 +186,7 @@ struct ThreadChatView: View {
     /// its account has used (when the computer reads that plan; a tap opens every window and its context), and ⋯ with
     /// the rest of what can be done to it.
     @ViewBuilder private func barActions(_ task: WorkTask) -> some View {
-        if let quick = quickAction(for: task) {
+        if let bot, let quick = WorkSections(bot.work).quickAction(for: task, maxThreads: bot.maxThreads) {
             Button(L10n.tr(quick.title), systemImage: quick.symbol) { act(quick, on: task) }
                 .disabled(model.isOffline)
                 .accessibilityIdentifier("thread-quick-action")
@@ -202,15 +202,6 @@ struct ThreadChatView: View {
             Label(L10n.tr("More"), systemImage: "ellipsis")
         }
         .accessibilityIdentifier("thread-more")
-    }
-
-    private func quickAction(for task: WorkTask) -> WorkAction? {
-        bot.flatMap { WorkSections($0.work).quickAction(for: task, maxThreads: $0.maxThreads) }
-    }
-
-    /// The buttons `barActions` has for it, by their names.
-    private func barButtons(_ task: WorkTask) -> [String?] {
-        [quickAction(for: task)?.title, task.isPlan ? task.planDoc?.label : nil, task.plan?.label]
     }
 
     /// Its ⋯ (`ThreadMenu`), without what the page shows already: the thread itself.

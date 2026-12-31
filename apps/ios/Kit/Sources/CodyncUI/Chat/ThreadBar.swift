@@ -5,11 +5,9 @@ extension View {
     /// A pushed thread page's bar, the chat's: the system navigation bar's glass, its own back (and the swipe back),
     /// `title` in the middle, and on the right the thread's pull request (`pr`), then `trailing` sharing one capsule
     /// (Claude's header: the usage ring and ⋯); the content scrolls under it, softly. Where these leave the title too
-    /// little room it stands on a line of its own under the bar; `buttons` names what `trailing` holds, since its room is
-    /// looked at again as that changes.
-    func threadBar(pr: PullRequest? = nil, buttons: [String?] = [], @ViewBuilder title: () -> some View,
-                   @ViewBuilder trailing: () -> some View) -> some View {
-        modifier(ThreadBar(title: title(), trailing: trailing(), pr: pr, buttons: buttons))
+    /// little room it stands on a line of its own under the bar.
+    func threadBar(pr: PullRequest? = nil, @ViewBuilder title: () -> some View, @ViewBuilder trailing: () -> some View) -> some View {
+        modifier(ThreadBar(title: title(), trailing: trailing(), pr: pr))
             .scrollEdgeEffectStyle(.soft, for: .top)
     }
 
@@ -23,51 +21,18 @@ private struct ThreadBar<Title: View, Trailing: View>: ViewModifier {
     let title: Title
     let trailing: Trailing
     let pr: PullRequest?
-    let buttons: [String?]
-    @Environment(\.dynamicTypeSize) private var textSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Counts the reasons to ask again that `Room` doesn't name: another width, an answer that was missed.
-    @State private var turn = 0
-    @State private var answer: Answer?
-    @State private var isInFront = false
-    /// The system answered while another page lay over this one, which says nothing of the room.
-    @State private var missed = false
-
-    /// What decides whether the title has room in the bar.
-    private struct Room: Hashable {
-        var turn: Int
-        var textSize: DynamicTypeSize
-        var hasPull: Bool
-        var buttons: [String?]
-    }
-
-    /// Whether the system drew the title it was given for a room. It is asked once for each: what it does with the title
-    /// as the page leaves says nothing of the room.
-    private struct Answer {
-        var room: Room
-        var isDrawn: Bool
-    }
-
-    private var room: Room { Room(turn: turn, textSize: textSize, hasPull: pr != nil, buttons: buttons) }
-    /// The title stands under the bar, also while the system is asked about another room.
-    private var isUnder: Bool { answer?.isDrawn == false }
+    @State private var room = TitleRoom()
 
     func body(content: Content) -> some View {
         content
-            .safeAreaInset(edge: .top, spacing: 0) { if isUnder { line } }
-            .onGeometryChange(for: CGFloat.self, of: \.size.width) { old, new in if old != new { turn += 1 } }
-            .onAppear {
-                isInFront = true
-                if missed { (missed, turn) = (false, turn + 1) }
-            }
-            .onDisappear { isInFront = false }
+            .safeAreaInset(edge: .top, spacing: 0) { if room.isShort { line } }
+            .background(PageWatch(room: room))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible, for: .navigationBar)
             .toolbar {
+                // It stays in the bar while it stands under it, unseen: the system puts it back as its room comes back.
                 ToolbarItem(placement: .principal) {
-                    if !isUnder || answer?.room != room {
-                        title.modifier(BarTitle { isDrawn in take(Answer(room: room, isDrawn: isDrawn)) }).id(room)
-                    }
+                    title.opacity(room.isShort ? 0 : 1).accessibilityHidden(room.isShort).background(TitleMark(room: room))
                 }
                 if let pr {
                     ToolbarItem(placement: .topBarTrailing) { PullChip(pr: pr) }
@@ -82,58 +47,88 @@ private struct ThreadBar<Title: View, Trailing: View>: ViewModifier {
         title
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Space.s20)
-            .padding(.vertical, Space.s6)
+            .padding(.horizontal, Space.s20).padding(.vertical, Space.s6)
             .background(Palette.background)
             .transition(.opacity)
     }
+}
 
-    /// A page opens with its title where it belongs; one that moves later does so in view.
-    private func take(_ new: Answer) {
-        guard isInFront else { return missed = true }
-        guard answer?.room != new.room else { return }
-        withAnimation(answer == nil ? nil : Motion.reduced(Motion.layout, reduceMotion)) { answer = new }
+/// Whether the system has room for a page's title in its bar, which it says nowhere: where the bar's buttons leave too
+/// little it takes the whole title off the screen, and puts it back as they give the room up.
+@MainActor @Observable private final class TitleRoom {
+    enum Page { case arriving, inFront, away }
+
+    private(set) var isShort = false
+    /// A view of UIKit's behind the title, which knows whether it is on the screen; nil for a bar without a title.
+    @ObservationIgnored var mark: UIView?
+    /// On its way out, or under another page, where the title is says nothing of its room.
+    @ObservationIgnored var page = Page.arriving
+    @ObservationIgnored private var looking: Task<Void, Never>?
+
+    /// The title came or went, or its page came to the front: it is looked at once two frames pass without another change.
+    func look() {
+        looking?.cancel()
+        looking = Task {
+            try? await Task.sleep(for: .milliseconds(34))
+            guard !Task.isCancelled, page != .away, let mark else { return }
+            // A page on its way in may hold a title without room transparent, and take it off only once it is there.
+            let isShort = mark.window == nil || sequence(first: mark, next: \.superview).contains { $0.alpha == 0 }
+            guard isShort != self.isShort else { return }
+            // A page opens with its title where it belongs; one that moves later does so in view.
+            withAnimation(page == .arriving ? nil : Motion.reduced(Motion.layout, UIAccessibility.isReduceMotionEnabled)) {
+                self.isShort = isShort
+            }
+        }
     }
 }
 
-/// Says whether the system draws a title in its bar, which it does nowhere itself. The bar measures a title and then places
-/// the one it has room for; in a page on its way in it may place one without room too, but transparent, and take it away
-/// once the page is there.
-private struct BarTitle: ViewModifier {
-    let isDrawn: (Bool) -> Void
-    @State private var mark = Mark()
+private struct TitleMark: UIViewRepresentable {
+    let room: TitleRoom
 
-    func body(content: Content) -> some View {
-        content
-            // Any frame at all: the bar has measured the title. Two frames of the screen on it has placed it, or hasn't.
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { _ in
-                Task {
-                    try? await Task.sleep(for: .milliseconds(34))
-                    isDrawn(mark.isDrawn)
-                }
-            }
-            .background(Marked(mark: mark))
+    func makeUIView(context: Context) -> Mark {
+        let mark = Mark()
+        mark.room = room
+        room.mark = mark
+        room.look()
+        return mark
     }
 
-    /// A view of UIKit's behind the title, which knows whether it is on the screen.
-    private struct Marked: UIViewRepresentable {
-        let mark: Mark
+    func updateUIView(_ mark: Mark, context: Context) {}
 
-        func makeUIView(context: Context) -> UIView {
-            let view = UIView()
-            mark.view = view
-            return view
+    final class Mark: UIView {
+        weak var room: TitleRoom?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            room?.look()
+        }
+    }
+}
+
+/// Tells a title's room where its page is.
+private struct PageWatch: UIViewControllerRepresentable {
+    let room: TitleRoom
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.room = room
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    final class Controller: UIViewController {
+        weak var room: TitleRoom?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            room?.page = .inFront
+            room?.look()
         }
 
-        func updateUIView(_ view: UIView, context: Context) {}
-    }
-
-    @MainActor private final class Mark {
-        weak var view: UIView?
-
-        var isDrawn: Bool {
-            guard let view, view.window != nil else { return false }
-            return !sequence(first: view, next: \.superview).contains { $0.alpha == 0 }
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            room?.page = .away
         }
     }
 }

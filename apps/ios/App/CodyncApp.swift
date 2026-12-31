@@ -147,9 +147,9 @@ final class AppStore {
     /// The usage limits, opened by a link or a widget.
     var showUsage = false
     /// The pages open over the More tab's cards.
-    var extensions: [ExtensionsPage] = []
+    var more: [MorePage] = []
     /// The computer the More tab shows. Nil follows the last active one.
-    var extensionsComputer: ComputerID?
+    var moreComputer: ComputerID?
     /// While an account is being left: its stores stay open until its computers have been told.
     var leaving = false
     /// Cold launch with a computer to reach: the splash covers its connect and catch-up. Not over the sign-in
@@ -192,7 +192,7 @@ final class AppStore {
     }
 
     /// The computer the More tab's cards and pages are about.
-    var extensionsStore: BotStore? { extensionsComputer.flatMap(accounts.store(for:)) ?? currentStore }
+    var moreStore: BotStore? { moreComputer.flatMap(accounts.store(for:)) ?? currentStore }
 
     /// Puts aside the sheets over the tabs and the drawer beside them, for what a link, an alert or a shortcut opens.
     private func clearTheWay() {
@@ -253,16 +253,16 @@ final class AppStore {
     }
 
     /// Opens the More tab at `pages`, on one computer.
-    func showExtensions(_ pages: [ExtensionsPage], on computerId: ComputerID?) {
+    func showMore(_ pages: [MorePage], on computerId: ComputerID?) {
         clearTheWay()
-        extensionsComputer = computerId
-        extensions = pages
+        moreComputer = computerId
+        more = pages
         tab = .more
     }
 
     /// Opens the workflows of one computer, and one of them (at one run, or one step's) when `workflowId` is set.
     func showWorkflows(on computerId: ComputerID, workflowId: String? = nil, runId: String? = nil, stepId: String? = nil) {
-        showExtensions([.workflows] + (workflowId.map { [.workflow($0, runId: runId, stepId: stepId, link: UUID())] } ?? []), on: computerId)
+        showMore([.workflows] + (workflowId.map { [.workflow($0, runId: runId, stepId: stepId, link: UUID())] } ?? []), on: computerId)
     }
 
     func switchAccount(to userID: String?) {
@@ -293,8 +293,8 @@ final class AppStore {
         creating = nil
         showComputers = false
         showUsage = false
-        extensions = []
-        extensionsComputer = nil
+        more = []
+        moreComputer = nil
     }
 
     /// Settings → Start over: signs out of every account and forgets every computer, key and cache
@@ -378,7 +378,7 @@ final class AppStore {
             guard let ref = storage.reference(from: url), accounts.store(for: ref.computerId) != nil else { return }
             show(ref)
         case "plugins":
-            showExtensions([.marketplace], on: currentStore?.computer.id)
+            showMore([.marketplace], on: currentStore?.computer.id)
         // Both over the tab in front, which stays as it was.
         case "usage":
             clearTheWay()

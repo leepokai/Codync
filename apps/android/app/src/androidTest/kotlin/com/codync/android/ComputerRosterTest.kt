@@ -122,7 +122,7 @@ class ComputerRosterTest {
             // The account's own state, as the app shows it: the tab's chats are kept there.
             val live by accounts.state.collectAsState()
             Hosted {
-                MainTabs(live, states.value, accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, AppTab.Bots, {}) { chat, _ -> Text("The chat of ${chat.selectedBot}") }
+                MainTabs(live, states.value, accounts, {}, {}, {}, {}, { _, _ -> }, MorePlace(), {}, AppTab.Bots, {}) { chat, _ -> Text("The chat of ${chat.selectedBot}") }
             }
         }
         compose.onNodeWithText("The chat of Linux bot").assertIsDisplayed()

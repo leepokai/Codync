@@ -153,7 +153,7 @@ struct RootView: View {
             TabView(selection: Bindable(app).tab) {
                 Tab(value: AppTab.bots) { BotsTab(others: others).toolbar(.hidden, for: .tabBar) }
                 Tab(value: AppTab.threads) { ThreadsTab(roster: threads).toolbar(.hidden, for: .tabBar) }
-                Tab(value: AppTab.more) { ExtensionsTab(others: others).toolbar(.hidden, for: .tabBar) }
+                Tab(value: AppTab.more) { MoreTab(others: others).toolbar(.hidden, for: .tabBar) }
             }
             .withTabRow(dots: dots(bots: bots, threads: threads), choose: choose)
             .environment(\.openBot) { app.show($0) }
@@ -204,7 +204,7 @@ struct RootView: View {
         switch tab {
         case .bots: app.chatReturns += 1
         case .threads: app.startThread(by: .tab)
-        case .extensions: app.extensions = []
+        case .extensions: app.more = []
         }
     }
 

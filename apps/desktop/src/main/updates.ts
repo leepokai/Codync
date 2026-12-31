@@ -40,6 +40,9 @@ interface PendingInstall { version: string; from: string; at: number }
 
 const pendingInstall = () => prefs.get('updateInstalling') as PendingInstall | undefined
 
+/** Whether this is an old copy, opened so soon that the installer may still be at work. */
+const openedMeanwhile = (install: PendingInstall) => install.from === app.getVersion() && Date.now() - install.at < INSTALL_WAIT
+
 /**
  * macOS's installer (ShipIt) cancels when the old app runs again while it swaps the bundle
  * ("App Still Running"), and someone who sees no window for those seconds opens it. An old copy
@@ -48,7 +51,7 @@ const pendingInstall = () => prefs.get('updateInstalling') as PendingInstall | u
  */
 export function yieldsToInstall(): boolean {
   const pending = pendingInstall()
-  if (pending?.from !== app.getVersion() || Date.now() - pending.at >= INSTALL_WAIT || !shipItRunning()) return false
+  if (!pending || !openedMeanwhile(pending) || !shipItRunning()) return false
   reopenAfterInstall()
   return true
 }
@@ -161,7 +164,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     const pending = pendingInstall()
     if (!pending) return
     // Only macOS tells whether its installer still runs (`yieldsToInstall`); elsewhere this may be an old copy opened beside it.
-    if (!isMac && pending.from === app.getVersion() && Date.now() - pending.at < INSTALL_WAIT) return
+    if (!isMac && openedMeanwhile(pending)) return
     prefs.set('updateInstalling', undefined)
     if (pending.from !== app.getVersion()) return
     const why = swapFailure(pending.at)
@@ -293,9 +296,10 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
    * again and again. It isn't even downloaded: macOS installs what it has on the next Quit.
    */
   private available(info: UpdateInfo) {
-    const waits = !this.userInitiated && !this.requested && failedBefore(info.version)
+    const wanted = this.userInitiated || this.requested
+    const waits = !wanted && failedBefore(info.version)
     this.checked({ availableVersion: info.version, error: waits ? NOT_INSTALLED : null })
-    if (waits || !(this.userInitiated || this.state.autoDownload || this.requested)) return
+    if (waits || !(wanted || this.state.autoDownload)) return
     this.set({ downloadPercent: 0 })
     reportedByEvent(autoUpdater.downloadUpdate())
   }

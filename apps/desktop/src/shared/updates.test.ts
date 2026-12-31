@@ -164,9 +164,9 @@ test('an older copy opened while the installer runs quits and reopens the app on
 })
 
 test('an app that opens again without the release it closed for says so, reports why and offers it again', async () => {
-  const at = new Date(asked.at + 30_000)
-  const time = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')} ${at.toTimeString().slice(0, 8)}.401`
-  const log = `${time} ShipIt[5463:14075] Installation error: Error Domain=NSPOSIXErrorDomain Code=13 "Permission denied" UserInfo={NSLocalizedDescription=Permission denied}\n`
+  // Swedish writes a date as the log does, in local time.
+  const time = new Date(asked.at + 30_000).toLocaleString('sv')
+  const log = `${time}.401 ShipIt[5463:14075] Installation error: Error Domain=NSPOSIXErrorDomain Code=13 "Permission denied" UserInfo={NSLocalizedDescription=Permission denied}\n`
   const f = updaterFixture({ prefs: { updateInstalling: asked, updateRelaunchInFront: true }, shipIt: { request: true, job: 'idle', log } })
   assert.deepEqual(f.tracked, [{ event: 'app_update_failed', stage: 'swap', error: 'permission', manual: true }])
   assert.equal(f.updates.state.error, NOT_INSTALLED)

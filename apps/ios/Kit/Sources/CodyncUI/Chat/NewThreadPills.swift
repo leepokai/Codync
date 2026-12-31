@@ -171,8 +171,9 @@ struct NewThreadWhere: View {
             MenuItem("New worktree", icon: "arrow.triangle.branch", selected: shown == .worktree) { pick(.worktree) },
         ]
         if choice.remote == nil, bot.worktreeMode == .sideBySide {
-            let mode = WorktreeMode.sideBySide
-            rows.insert(MenuItem(mode.title, icon: "square.split.2x1", selected: shown == nil, detail: L10n.tr(mode.line)) { pick(nil) }, at: 0)
+            // Shorter than the setting's own line, which the menu cuts after three.
+            rows.insert(MenuItem(WorktreeMode.sideBySide.title, icon: "square.split.2x1", selected: shown == nil,
+                                 detail: L10n.tr("Its own worktree when another thread works here")) { pick(nil) }, at: 0)
         }
         rows[0].divider = true
         return rows

@@ -261,7 +261,7 @@ impl Actor {
     }
 
     /// Whether the running agent has session `sid` open.
-    fn holds(&self, sid: &str) -> bool {
+    pub(super) fn holds(&self, sid: &str) -> bool {
         self.conn.as_ref().is_some_and(|c| c.loaded.contains_key(sid))
     }
 

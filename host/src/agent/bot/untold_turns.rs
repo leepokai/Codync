@@ -5,14 +5,12 @@
 //!
 //! [`Capabilities::own_turns_untold`]: codync_agent::acp::Capabilities::own_turns_untold
 
-use super::Actor;
 use super::background_tasks::{AgentTurn, OwnTurn, Rest, finished};
 use super::turn::tool_open;
-use crate::analytics::{self, Event as Analytics};
-use codync_agent::acp::Incoming;
+use super::{Actor, Done};
 use codync_agent::acp::own_turns::goal_goes_on;
+use codync_agent::acp::{Incoming, StopReason};
 use codync_agent::events::{Event, ToolCall};
-use serde_json::json;
 use std::time::{Duration, Instant};
 
 /// How long after its last message such a turn is over: Kilo begins its next round some five seconds after one.
@@ -27,14 +25,13 @@ const YIELD: Duration = Duration::from_secs(3);
 const LONGEST_THOUGHT: Duration = Duration::from_mins(10);
 /// How long after a stop what still comes is the end of what was stopped.
 const TRAILING: Duration = Duration::from_secs(3);
-/// How long after a stop a turn the agent begins goes on with what was stopped: longer than Kilo waits between rounds.
-const AFTER_STOP: Duration = Duration::from_secs(10);
 
 /// What is known of such an agent between its turns.
 #[derive(Default)]
 pub(super) struct Untold {
     /// The session whose goal its agent goes on with by itself, as its goal tools said last.
     goal: Option<String>,
+    /// When it was last told to stop.
     stopped: Option<Instant>,
 }
 
@@ -51,7 +48,8 @@ impl Actor {
     /// Whether `inc`, which came with no turn running, shows that the agent began one by itself: it says or does
     /// something, or asks for a permission.
     pub(super) fn begins_untold(&self, inc: &Incoming) -> bool {
-        if !self.untold_may_begin() {
+        let trails = self.untold.stopped.is_some_and(|at| at.elapsed() < TRAILING);
+        if trails || !self.untold_may_begin() {
             return false;
         }
         let session = match inc {
@@ -67,11 +65,12 @@ impl Actor {
     }
 
     fn untold_may_begin(&self) -> bool {
-        self.turn.is_none()
-            && self.in_place.is_none()
-            && self.session_id.is_some()
-            && self.own_turns_untold()
-            && self.untold.stopped.is_none_or(|at| at.elapsed() >= TRAILING)
+        self.turn.is_none() && self.in_place.is_none() && self.session_id.is_some() && self.own_turns_untold()
+    }
+
+    /// Whether the agent goes on with a goal of the chat's session by itself, as its goal tools said last.
+    pub(super) fn goes_on_untold(&self) -> bool {
+        self.untold.goal.is_some() && self.untold.goal == self.session_id
     }
 
     pub(super) async fn begin_untold(&mut self) {
@@ -115,11 +114,17 @@ impl Actor {
         }
     }
 
+    /// The prompt was answered: one that was cancelled took the goal with it.
+    pub(super) fn goal_after(&mut self, answer: &Done) {
+        if answer.as_ref().is_ok_and(|answer| StopReason::of(answer) == StopReason::Cancelled) {
+            self.untold.goal = None;
+        }
+    }
+
     /// On the actor's tick: a goal the agent goes on with is its turn before it says a word, and one that went quiet
     /// for longer than any thought takes is over.
     pub(super) async fn tend_untold(&mut self) {
-        let goes_on = self.untold.goal.is_some() && self.untold.goal == self.session_id;
-        if goes_on && self.queue.is_empty() && self.untold_may_begin() {
+        if self.goes_on_untold() && self.queue.is_empty() && self.untold_may_begin() {
             return self.begin_untold().await;
         }
         if self.in_untold_turn() && self.heard.elapsed() >= LONGEST_THOUGHT && !self.calls_run() {
@@ -131,13 +136,11 @@ impl Actor {
     /// No prompt answers a turn the agent runs by itself. A quiet spell can be the gap before the next goal
     /// round, so close the session where needed before letting the chat go idle, even during a rest.
     pub(super) async fn stop_unanswered(&mut self, deadline: Instant) {
-        self.untold = Untold { goal: None, stopped: Some(Instant::now()) };
+        self.untold.stopped = Some(Instant::now());
         if self.own_turn_alone().is_some() && self.conn.as_ref().is_some_and(|c| c.sessions.stop_own_turn_by_closing())
         {
             let Some(session) = self.turn_session.clone() else { return };
-            // A close can wait for the agent's tools. Keep the stop's deadline, not the longer session timeout.
-            let closed = tokio::time::timeout_at(deadline.into(), self.close_reopenable(&session)).await;
-            if closed.is_err() || self.conn.as_ref().is_some_and(|c| c.loaded.contains_key(&session)) {
+            if !self.closes_by(&session, deadline).await {
                 // A failed close must not let a resting turn end while its agent is still running.
                 self.own_turn_rest = None;
                 return;
@@ -148,16 +151,19 @@ impl Actor {
         self.end_agent_turn(Ok(finished()));
     }
 
-    /// The agent begins a turn by itself: right after the user stopped its last, the stop didn't stop it.
-    pub(super) fn note_after_stop(&self) {
-        if self.stop_requested && self.untold.stopped.is_some_and(|at| at.elapsed() < AFTER_STOP) {
-            tracing::warn!(bot = %self.cfg.id, "the agent went on by itself after a stop");
-            let properties = json!({"agent": self.cfg.backend});
-            analytics::capture(
-                &self.hub,
-                Analytics::OwnTurnAfterStop,
-                properties.as_object().cloned().unwrap_or_default(),
-            );
+    /// The user presses Stop while no turn runs. An agent that tells of its rounds is stopped as it begins the next
+    /// (`agent_turn_began`): with none running, OpenCode and Qwen Code ignore a cancel, and Codex's adapter would take it
+    /// for the next message's. One that doesn't may be at work on it, or about to be, and hears of the Stop now.
+    pub(super) async fn stop_untold(&mut self) {
+        if !self.untold_may_begin() {
+            return;
+        }
+        if self.goes_on_untold() {
+            return self.begin_untold().await;
+        }
+        self.untold.stopped = Some(Instant::now());
+        if let (Some(conn), Some(session)) = (&self.conn, &self.session_id) {
+            let _ = conn.acp.session(session).cancel().await;
         }
     }
 
@@ -171,6 +177,7 @@ mod tests {
     use super::super::queue::turbo_tests::{calls, finish, wait_for_calls};
     use super::super::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
     use super::*;
+    use serde_json::json;
     use tokio::sync::mpsc;
 
     /// A bot on `DeepSeek` Harness, whose goal tools said that it goes on with a goal of its chat's session.

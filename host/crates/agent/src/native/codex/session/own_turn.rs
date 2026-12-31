@@ -1,10 +1,12 @@
-//! Turns Codex begins by itself, with no prompt that waits for them (it goes on towards a goal of the thread's). Each is
-//! told to a client that asks as a task of kind [`TaskKind::Goal`], as Claude Code's adapter tells its own, and a
-//! `session/cancel` interrupts it as it does a prompt's.
+//! Turns Codex begins by itself, with no prompt that waits for them: it goes on towards a goal of the thread's, or a
+//! subagent has something to say. Each is told to a client that asks as a task of kind [`TaskKind::Goal`] or
+//! [`TaskKind::Turn`], as Claude Code's adapter tells its own, and a `session/cancel` interrupts it as it does a prompt's.
 
 use super::{CANCEL_CROSSING, INTERNAL_ERROR, RpcError, Session, failure};
 use crate::events::{Event, Task, TaskChange, TaskEnd, TaskKind, TurnEnd, TurnOutcome};
+use serde_json::Value;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 /// The one that runs.
 pub(super) struct OwnTurn {
@@ -17,6 +19,18 @@ pub(super) struct OwnTurn {
 }
 
 impl Session {
+    /// Notes whether Codex goes on towards a goal of the thread's by itself, where a notification of its says so.
+    pub(super) fn hear_of_goal(&self, method: &str, params: &Value) {
+        let goes_on = match method {
+            "thread/goal/updated" => params["goal"]["status"] == "active",
+            "thread/goal/cleared" => false,
+            _ => return,
+        };
+        if params["threadId"] == *self.id {
+            self.goal.store(goes_on, Ordering::Release);
+        }
+    }
+
     /// `turn/started` named `id` with no prompt waiting: Codex began it. Its id when a cancel that came just before,
     /// between two of these, was meant for it.
     pub(super) async fn own_turn_began(&self, id: &str) -> Option<String> {
@@ -33,7 +47,7 @@ impl Session {
             let _ = answered.await;
         }
         let change = TaskChange::Started {
-            kind: TaskKind::Goal,
+            kind: if self.goal.load(Ordering::Acquire) { TaskKind::Goal } else { TaskKind::Turn },
             name: "Codex is working".to_owned(),
             description: None,
             tool_call: None,
@@ -42,10 +56,10 @@ impl Session {
         stopped.then(|| id.to_owned())
     }
 
-    /// The running turn's id, now marked as stopped, when Codex began it.
-    pub(super) async fn stop_own_turn(&self) -> Option<String> {
+    /// The running turn's id, now marked as stopped, when Codex began it and it is the one `named`, if any is.
+    pub(super) async fn stop_own_turn(&self, named: Option<&str>) -> Option<String> {
         let mut own = self.own.lock().await;
-        let own = own.as_mut()?;
+        let own = own.as_mut().filter(|own| named.is_none_or(|id| id == own.id))?;
         own.stopped = true;
         Some(own.id.clone())
     }

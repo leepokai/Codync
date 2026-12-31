@@ -439,11 +439,19 @@ impl Actor {
         }
     }
 
-    /// Stops the running turn only (queued ones stay), or the compaction that runs in place while none does.
+    /// Stops the running turn only (queued ones stay), or what goes on while none does: the compaction that runs in
+    /// place, and the goal whose next round its agent is about to begin (`after_stop`).
     pub(super) async fn cancel_turn(&mut self) {
-        if self.turn.is_none() {
-            return self.stop_in_place().await;
+        self.hold_stop();
+        if self.turn.is_some() {
+            return self.stop_turn().await;
         }
+        self.stop_in_place().await;
+        self.stop_untold().await;
+    }
+
+    /// Stops the running turn, for the user's Stop.
+    pub(super) async fn stop_turn(&mut self) {
         self.stop_requested = true;
         // A turn already stopping to go on in another mode ends too (`apply_mode`).
         self.stopped_for_mode = false;
@@ -466,8 +474,8 @@ impl Actor {
         self.expire_network_cards();
         crate::actions::turn_stopped(&self.hub, &self.cfg.id);
         self.action_cards.clear();
+        self.cancel_running().await;
         if let (Some(c), Some(sid)) = (&self.conn, &self.turn_session) {
-            let _ = c.acp.session(sid).cancel().await;
             let unspoken = self.agent_text.is_empty() && self.tools.is_empty() && matches!(self.seg, Seg::None);
             if unspoken
                 && c.sessions.answers_early_stops_late()

@@ -9,7 +9,7 @@
 import { createServer } from "node:http";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, openCodeConfig, put, SKILL, SKILL_WORD, SPENT } from "./agents.mjs";
+import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, openCodeConfig, put, SKILL, SKILL_WORD, SPENT, UNSET } from "./agents.mjs";
 import { completed, sleep } from "./driver.mjs";
 import { goal } from "./goal.mjs";
 import { markOf, mcpCall, namedBridge, readCall, shellCall, textOf, toolCall, toolResult, writeCall } from "./model.mjs";
@@ -489,20 +489,31 @@ const providers = {
 
 /** One of OpenCode's providers refuses its key or the model (a 401): that bot's turn fails naming the
  * provider, and the agent's login is neither asked to sign in nor rested for the bots on its other providers (#840, a
- * row of opencode.md). */
+ * row of opencode.md). Where the provider's key or address is in a variable the agent isn't given, it names that
+ * variable, and never one it doesn't need, as the config writes the key it sends (#1690). */
 const providerAuth = {
   name: "provider-auth",
   agents: ["opencode"],
-  model: (request) => (request.model === LOCKED.model
+  model: (request) => ([LOCKED, ...UNSET].some(({ model }) => model === request.model)
     ? { error: { type: "authentication_error", message: "The requested model does not exist or you do not have access to it." }, status: 401 }
     : { content: "ok" }),
   async run(t, mark) {
+    const notices = (entries) => entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? "").join(" / ");
+    for (const { provider, model, variable } of UNSET) {
+      const without = await t.bot({ model: `${provider}/${model}` });
+      await t.send(without.id, `${mark}-UNSET: hello`).done;
+      const why = notices(await t.history(without.id));
+      if (!why.includes(variable)) throw new Error(`the chat didn't name the variable ${provider} lacks: ${why}`);
+    }
     const other = await t.bot();
     const bot = await t.bot({ model: `${LOCKED.provider}/${LOCKED.model}` });
     const answer = await t.send(bot.id, `${mark}: hello`).done;
     const entries = await t.history(bot.id);
-    const said = entries.filter((e) => e.kind === "notice").map((e) => e.data.text ?? "").join(" / ");
-    if (!t.requests(mark).some((r) => r.model === LOCKED.model)) throw new Error(`the refused model was never asked: ${said}`);
+    const said = notices(entries);
+    const asked = t.requests(mark).find((r) => r.model === LOCKED.model);
+    if (!asked) throw new Error(`the refused model was never asked: ${said}`);
+    if (asked.authorization !== `Bearer ${LOCKED.provider}`) throw new Error(`the provider wasn't sent the key its config writes: ${asked.authorization}`);
+    if (said.includes(LOCKED.env[0])) throw new Error(`the chat names a variable the model didn't need: ${said}`);
     if (answer.status === "completed") throw new Error("the turn completed through the provider's refusal");
     // The refused model may rest (an entry with `model`), never the login itself.
     const resting = ((await t.state(other.id))?.resting ?? []).filter((r) => !r.model);
@@ -537,6 +548,40 @@ const providerLimit = {
     const resting = (await t.state(bot.id))?.resting ?? [];
     if (!resting.some((r) => r.model === spent) || resting.some((r) => !r.model)) throw new Error(`the model ${spent} should rest, not its login: ${JSON.stringify(resting)}`);
     return `moved to aimock/mock (${moved.reason}), ${spent} rests`;
+  },
+};
+
+/** A provider that only a project's own `opencode.jsonc` sets up, as OpenCode's guide writes one (comments and trailing
+ * commas): the chat says where the bot's model is while it doesn't use the project's agent settings, and runs on it once
+ * it does (#1690). */
+const projectProvider = {
+  name: "project-provider",
+  agents: ["opencode"],
+  model: () => ({ content: "ok" }),
+  async run(t, mark) {
+    const folder = path.join(t.home, "company-app");
+    put(folder, "opencode.jsonc", `{
+  // The company's own gateway.
+  "provider": {
+    "company": {
+      "npm": "@ai-sdk/openai-compatible",
+      "options": { "baseURL": "${t.url}/v1", "apiKey": "company", },
+      "models": { "coder": { "name": "coder", "tool_call": true, }, },
+    },
+  },
+}
+`);
+    const model = "company/coder";
+    const bot = await t.bot({ projects: [folder], model });
+    completed(await t.send(bot.id, `${mark}-OFF: hello`).done);
+    const notices = (await t.history(bot.id)).filter((e) => e.kind === "notice").map((e) => e.data.text ?? "").join(" / ");
+    if (!notices.includes(`${model} in this chat: the project company-app sets it up`)) throw new Error(`the chat didn't say where the model is: ${notices}`);
+    await t.api("setProjectSettings", { botId: bot.id, on: true });
+    await t.api("updateBot", { id: bot.id, model });
+    completed(await t.send(bot.id, `${mark}-ON: hello`).done);
+    const asked = t.requests(`${mark}-ON`).map((r) => r.model);
+    if (!asked.includes("coder")) throw new Error(`the project's model was never asked: ${asked.join(", ") || "no request"}`);
+    return "the chat names the project, and runs on its model once it uses its settings";
   },
 };
 
@@ -1640,6 +1685,7 @@ export const SCENARIOS = [
   providers,
   providerAuth,
   providerLimit,
+  projectProvider,
   mode,
   modeSwitch,
   thinkingModes,

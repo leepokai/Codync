@@ -120,7 +120,7 @@ test('removing a connector cancels the request that waits for it, and leaves ano
     await page.locator('.roster-row', { hasText: removed.name }).click()
     await expect(card(removed.name).getByRole('button', { name: 'Connect' })).toBeVisible()
 
-    await openPage(page, 'Extensions')
+    await openPage(page, 'Marketplace')
     await appPage(page).locator('.market-installed').click()
     await page.getByRole('button', { name: `Remove ${removed.name}` }).click()
     await page.getByRole('button', { name: 'Remove', exact: true }).last().click()
@@ -140,7 +140,7 @@ test('removing a connector cancels the request that waits for it, and leaves ano
       await api(page, 'deleteBot', { botId }).catch(() => {})
       await api(page, 'removeConnector', { id: connector }).catch(() => {})
     }
-    await page.reload().catch(() => {}) // Leaves Extensions, which would cover what the next spec clicks.
+    await page.reload().catch(() => {}) // Leaves Marketplace, which would cover what the next spec clicks.
     await browser.close()
   }
 })

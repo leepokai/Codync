@@ -52,7 +52,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
- * Extensions (iOS `MarketplaceView`): Agents, Login profiles, Connectors and Skills, one at a time, each a lazy list; the connectors
+ * Marketplace (iOS `MarketplaceView`): Agents, Login profiles, Connectors and Skills, one at a time, each a lazy list; the connectors
  * load more from the registry as their end comes into view. Installing happens on the computer; each bot turns
  * connectors and skills on in its settings.
  */
@@ -60,16 +60,16 @@ import kotlinx.coroutines.launch
     var showInstalled by remember { mutableStateOf(false) }
     // Out here, as on iOS: the page leaves composition while Installed shows, and comes back on the same section and search.
     val search = remember { mutableStateOf("") }
-    val section = remember { mutableStateOf(ExtensionSection.Agents) }
+    val section = remember { mutableStateOf(MarketplaceSection.Agents) }
     AnimatedContent(showInstalled, transitionSpec = {
         (slideInHorizontally(Motion.layoutOffset) { if (targetState) it else -it } + fadeIn(Motion.fade())) togetherWith
             (slideOutHorizontally(Motion.layoutOffset) { if (targetState) -it else it } + fadeOut(Motion.fade()))
-    }, label = "Extensions") { installed ->
+    }, label = "Marketplace") { installed ->
         if (installed) InstalledView(state, store) { showInstalled = false } else MarketplacePage(state, store, search, section) { showInstalled = true }
     }
 }
 
-@Composable private fun MarketplacePage(state: AppState, store: AppStore, searchState: MutableState<String>, sectionState: MutableState<ExtensionSection>,
+@Composable private fun MarketplacePage(state: AppState, store: AppStore, searchState: MutableState<String>, sectionState: MutableState<MarketplaceSection>,
     showInstalled: () -> Unit) {
     val dismiss = LocalDismissModal.current
     val scope = rememberCoroutineScope()
@@ -103,24 +103,24 @@ import kotlinx.coroutines.launch
     val agents = backends.filter { it.available || it.installed || it.curated }.filter { query.isEmpty() || it.name.contains(query, ignoreCase = true) }
     val shownSkills = if (query.isEmpty()) skills else skills.filter { it.name.contains(query, true) || it.description.contains(query, true) }
     val needsNode = backends.any { it.needsNode }
-    val pinned = section == ExtensionSection.Connectors || section == ExtensionSection.Skills ||
-        (section == ExtensionSection.Agents && (needsNode || state.setupNotices.isNotEmpty()))
+    val pinned = section == MarketplaceSection.Connectors || section == MarketplaceSection.Skills ||
+        (section == MarketplaceSection.Agents && (needsNode || state.setupNotices.isNotEmpty()))
     // Each section opens at its top.
     val listState = remember(section) { LazyListState() }
     @Composable fun Pins() {
-        if (section == ExtensionSection.Agents) SetupNotices(state, store) { b ->
+        if (section == MarketplaceSection.Agents) SetupNotices(state, store) { b ->
             if (b != null) { agent = AgentTarget(b, opensInstall = true) } else { addingNode = true }
         }
-        if (section == ExtensionSection.Agents && needsNode) NodeNotice(state) { addingNode = true }
-        if (section == ExtensionSection.Connectors) MarketRow("Custom connector", "Any MCP server: a command or a URL", added = false, addLabel = "New", own = true,
+        if (section == MarketplaceSection.Agents && needsNode) NodeNotice(state) { addingNode = true }
+        if (section == MarketplaceSection.Connectors) MarketRow("Custom connector", "Any MCP server: a command or a URL", added = false, addLabel = "New", own = true,
             icon = { TileIcon("point.3.connected.trianglepath.dotted") }) { addingConnector = true }
-        if (section == ExtensionSection.Skills) MarketRow("Your own skill", "Write instructions a bot can follow", added = false, addLabel = "New", own = true,
+        if (section == MarketplaceSection.Skills) MarketRow("Your own skill", "Write instructions a bot can follow", added = false, addLabel = "New", own = true,
             icon = { TileIcon("square.and.pencil") }) { writingSkill = true }
     }
     /** The open section's list as lazy items, two agent tiles to a row, so a long list composes only the rows near view. */
     fun LazyListScope.lists() {
         when (section) {
-            ExtensionSection.Agents -> if (agents.isEmpty()) item {
+            MarketplaceSection.Agents -> if (agents.isEmpty()) item {
                 Text(if (query.isEmpty()) tr("No agents yet.") else tr("No agents match “{query}”.").replace("{query}", query), style = Type.body, color = Palette.secondary)
             } else items(agents.chunked(2)) { row ->
                 Row(Modifier.padding(bottom = Space.s6), horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
@@ -129,7 +129,7 @@ import kotlinx.coroutines.launch
                 }
             }
             // One item: each agent's card keeps its state (a browser sign-in under way) while the list scrolls.
-            ExtensionSection.Logins -> item {
+            MarketplaceSection.Logins -> item {
                 val shown = agents.filter { it.loginProfiles != null && (it.installed || it.available) }
                 if (shown.isEmpty()) Text(if (query.isEmpty()) tr("No agent here takes login profiles yet.") else tr("No agents match “{query}”.").replace("{query}", query),
                     style = Type.body, color = Palette.secondary)
@@ -138,7 +138,7 @@ import kotlinx.coroutines.launch
                     for (backend in shown) key(backend.id) { AgentLogins(backend, state, store, openSetup = { agent = AgentTarget(backend) }) }
                 }
             }
-            ExtensionSection.Connectors -> when {
+            MarketplaceSection.Connectors -> when {
                 connectors.loading -> item { SkeletonRows() }
                 connectors.items.items.isEmpty() && !connectors.hasMore -> item {
                     Text(if (query.isEmpty()) tr("Couldn't load connectors.") else tr("No connectors match “{query}”.").replace("{query}", query), style = Type.body, color = Palette.secondary)
@@ -154,7 +154,7 @@ import kotlinx.coroutines.launch
                     connectors.cursor?.let { cursor -> item { LoadMoreRow(cursor, connectors.error != null) { connectors.loadMore() } } }
                 }
             }
-            ExtensionSection.Skills -> if (loadingSkills) item { SkeletonRows() }
+            MarketplaceSection.Skills -> if (loadingSkills) item { SkeletonRows() }
             else if (query.isNotEmpty() && shownSkills.isEmpty()) item {
                 Text(tr("No skills match “{query}”.").replace("{query}", query), style = Type.body, color = Palette.secondary)
             } else items(shownSkills, key = { it.source }) { s ->
@@ -186,7 +186,7 @@ import kotlinx.coroutines.launch
                 Header(state, Modifier.padding(horizontal = side), showInstalled) { showCredentials = true }
                 SearchBox(search, { search = it }, Modifier.padding(horizontal = side), ::submit) { search = ""; submit() }
                 if (wide) Row(Modifier.weight(1f).padding(horizontal = side), horizontalArrangement = Arrangement.spacedBy(Space.s20)) {
-                    ExtensionRail(section) { section = it }
+                    SectionRail(section) { section = it }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
                         SourceLine()
                         Pins()
@@ -198,7 +198,7 @@ import kotlinx.coroutines.launch
                 } else ScrollEdges(listState, Modifier.weight(1f)) { LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(horizontal = side), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
                     item {
                         Column(Modifier.padding(bottom = Space.s12), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
-                            TabChoice(section, ExtensionSection.entries.map { it to it.title }, { section = it })
+                            TabChoice(section, MarketplaceSection.entries.map { it to it.title }, { section = it })
                             SourceLine()
                         }
                     }
@@ -220,7 +220,7 @@ import kotlinx.coroutines.launch
     CodyncSheet(addingNode, { addingNode = false }) { InstallSheet(null, "node", state, store) { addingNode = false } }
 }
 
-/** The agent sheet Extensions shows; [opensInstall]: on its install's progress (a notice). */
+/** The agent sheet Marketplace shows; [opensInstall]: on its install's progress (a notice). */
 private data class AgentTarget(val backend: AgentBackend, val opensInstall: Boolean = false)
 
 /** The computer it all lives on, credentials beside the title, and the way to what's installed. */
@@ -233,7 +233,7 @@ private data class AgentTarget(val backend: AgentBackend, val opensInstall: Bool
             ComputerBadge(state.hello?.text("device"), 32.dp, state.computer.color)
             WordsRow(Modifier.weight(1f), gap = Space.s10, words = {
                 Column {
-                    Text(tr("Extensions"), style = Type.title2.semibold, color = Palette.text)
+                    Text(tr("Marketplace"), style = Type.title2.semibold, color = Palette.text)
                     Text(state.hostName, style = Type.subheadline, color = Palette.secondary, maxLines = 1)
                 }
             }) {
@@ -271,7 +271,7 @@ private data class AgentTarget(val backend: AgentBackend, val opensInstall: Bool
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Symbol("magnifyingglass", size = 18.dp, tint = Palette.secondary)
         PlainTextField(text, onChange, Modifier.weight(1f), "Search agents, connectors and skills", singleLine = true,
-            imeAction = ImeAction.Search, actions = KeyboardActions(onSearch = { keyboard?.hide(); submit() }))
+            keyboard = plainKeyboard(ImeAction.Search), actions = KeyboardActions(onSearch = { keyboard?.hide(); submit() }))
         if (text.isNotEmpty()) Box(Modifier.plainButton(action = clear).semantics { contentDescription = clearSearch }) {
             Symbol("xmark.circle.fill", size = 18.dp, tint = Palette.tertiary)
         }

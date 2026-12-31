@@ -324,7 +324,7 @@ fun AccountStore.talkToLead() = whenActivated { ready ->
     store.requestCall(lead.id)
 }
 
-/** `codync://computers` and `codync://plugins`: Computer management, or the last active computer's extensions, over the roster. */
+/** `codync://computers` and `codync://plugins`: Computer management, or the last active computer's Marketplace, over the roster. */
 fun AccountStore.openPage(page: LinkPage) = whenActivated { ready ->
-    if (page != LinkPage.Extensions || ready.computers.isNotEmpty()) navigate(page)
+    if (page != LinkPage.Marketplace || ready.computers.isNotEmpty()) navigate(page)
 }

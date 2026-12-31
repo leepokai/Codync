@@ -4,6 +4,17 @@ description: Read when reviewing project workflow sources, agent restrictions, i
 
 # Workflow execution
 
+## Claude Code native runs
+
+Claude Code keeps control of its own Workflow tool. For native Claude sessions the host records observed
+background workflow starts, phase and agent updates, and ends separately from runnable definitions.
+`workflowNativeRuns` pages 50 summaries using the previous page’s last sequence as `before`.
+`workflowNativeRun` takes a run id. These records have no run, retry, permission or stop operation.
+Only reported properties are shown. The adapter discards prompt and output previews. Each update retains
+up to 256 phase and agent changes, with up to 2,048 entries per run. After a restart, runs in a kept agent’s background list stay open by bot and task id.
+Unclaimed or failed handoffs and missing processes are marked lost. Stopping a waiting thread closes its runs as stopped.
+Deleting the bot removes its observations.
+
 ## Nested workflows
 
 Use `workflow("review", args)` or a literal `workflow({scriptPath: ".claude/workflows/review.js"}, args)`.

@@ -81,10 +81,10 @@ def check(url, lines, env, find=open_pr, read=lambda pr: gate.state(pr, None), u
         if paths and env.get(UNTESTED):
             notes.append(f"push-guard: pushing {sha[:7]} without its tests for macOS: {env[UNTESTED]}")
         elif paths:
-            return 1, (f"push-guard: {sha[:7]} changes code only macOS runs ({', '.join(paths)}), and its tests haven't "
+            return 1, (f"push-guard: {sha[:7]} changes code only macOS runs ({host_tests.shown(paths)}), and its tests haven't "
                        "passed on this Mac; no pull request into dev runs them in CI. With everything committed, "
-                       "`python3 tools/run-long.py --limit 3000 -- 'python3 tools/host-tests.py'` until it passes (it "
-                       "records that), then push (docs/guides/pr-loops.md#macos-own-rust-tests-before-a-push).")
+                       f"`{host_tests.ON_A_MAC}` until it passes (it records that), then push "
+                       "(docs/guides/pr-loops.md#macos-own-rust-tests-before-a-push).")
         try:
             pr = find(branch)
             s = read(pr) if pr else None

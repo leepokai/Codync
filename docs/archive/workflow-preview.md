@@ -1,10 +1,12 @@
 ---
 description: Read before changing how the canvas previews dynamic scripts or the Workflow script editor wraps long lines.
-status: building
+status: built
 updated: 2026-12-31
 ---
 
 # Preview a workflow and read its script
+
+**Now:** [Workflows](../features/workflows.md) describes script previews and editing.
 
 ## Goal
 
@@ -22,9 +24,9 @@ Before starting a script, see its possible steps, their order and which actions 
 
 | Part | State | Pull request |
 |---|---|---|
-| Read-only host preview with source locations and explicit unknowns | building | |
-| Canvas, step navigation and accessible ordered views | open | |
-| Script editing with stable line numbers and visual wrapping | open | |
+| Read-only host preview with source locations and explicit unknowns | built | #1881 |
+| Canvas, step navigation and accessible ordered views | built | #1882 |
+| Script editing with stable line numbers and visual wrapping | built | #1883 |
 
 ## Open decisions
 

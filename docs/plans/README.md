@@ -11,8 +11,8 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 
 | Plan | Updated | When to read it |
 |---|---|---|
+| [Phone navigation: three tabs, a drawer and a card page](phone-navigation.md) | 2026-12-31 | Read before you change how the iPhone and Android apps are moved around in (their tabs, the drawer with the lists, the Extensions cards), or ask why a phone screen moved. |
 | [Unified conversations](unified-conversations.md) | 2026-12-31 | Read before you work on what is left of unified conversations, or ask what was decided when talks between bots, threads and groups became one kind. |
-| [Preview a workflow and read its script](workflow-preview.md) | 2026-12-31 | Read before changing how the canvas previews dynamic scripts or the Workflow script editor wraps long lines. |
 | [Bot messaging limits](bot-messaging-limits.md) | 2026-12-29 | Read before you add or change a limit on bots messaging each other, or when you ask what a limit protects against. |
 | [Codync Cloud](codync-cloud.md) | 2026-12-29 | Read before you decide something about Codync Cloud, or when you ask why cloud computers work as they do and what is still missing. |
 | [codync-network and cloud assistants: what's left](codync-network-next.md) | 2026-12-29 | Read before you build what is left of the codync-network: our own relays, account networks, the roster cap or Windows. |

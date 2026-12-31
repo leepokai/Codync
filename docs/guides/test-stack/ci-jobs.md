@@ -1,5 +1,5 @@
 ---
-description: Read when *Prove*, *burn-in* or a nightly run fails, a red check looks like a download's fault, you ask why a macOS job didn't run, or before you change a schedule.
+description: Read when *Prove*, *burn-in* or a nightly run fails, a red check looks like a download's fault or `dev`'s own, you ask why a macOS job didn't run, or before you change a schedule.
 ---
 
 # CI jobs: on a pull request, and at night
@@ -73,11 +73,23 @@ A failed download is retried inside its own step, and only a download: `tools/ci
 
 A job whose first failed step only downloads or installs, or whose annotations say a download failed, is infrastructure: `tools/pr-gate.py` lists it in `infra_failing`, and that is the one failure a rerun (`gh run rerun --job <job>`, the job `infra_failing` gives) may clear.
 
-Every other red job, a flaky test and a lost runner included, is a test failure: its root cause is fixed, or shown to fail on `dev` too, never rerun to green; the one exception is a slow job of a pull request's final run, which the gate reruns once by itself to tell a flaky failure from a real one ([flaky or real](../pr-loops.md#the-outer-loop-final-gate)).
+Every other red job, a flaky test and a lost runner included, is a test failure: its root cause is fixed, or [shown to fail on `dev` too](#shown-to-fail-on-dev-too), never rerun to green; the one exception is a slow job of a pull request's final run, which the gate reruns once by itself to tell a flaky failure from a real one ([flaky or real](../pr-loops.md#the-outer-loop-final-gate)).
 
 A rerun hides an attempt's failures from the pull request's checks, so the gate also lists them in `earlier_failures` with their kind.
 
 A check cancelled because a newer run took its place (a pull request opened, then edited, starts two) holds nothing once the same check has succeeded in that newer run on the same head, or was skipped there and the whole run succeeded (a skipped check alone holds nothing either); any other cancelled check still counts as failed, and a newer success never covers a failure. The exceptions are *PR validation* ([what it checks](../issue-pr-review.md)) and *Repository lint* (its lines in the description, [`Manual:`](../user-docs.md#the-check) and [`Size:`](../after-code-change/splitting.md#when-it-cant-be-split)), `READS_TEXT` in `tools/pr-gate.py`: they read the pull request's title and description, so their newest run on the head is the one that counts, over an older failure too.
+
+### Shown to fail on `dev` too
+
+A failure isn't the change's when the same test, build or lint fails with the same error on `dev`. What lands there is only built (the host, the Mac app, Android, `cloud/`) and goes through *Repository lint* and Android's lint and unit tests, so `dev` showing no failure says nothing about anything else:
+
+| What failed | How `dev` fares |
+|---|---|
+| An Android flow or instrumented test | Run that one there: `gh workflow run android-e2e.yml --ref dev -f flows=<flow>.yaml`, or `-f instrumented=<Class>#<method>`. It prints the run's address: `node tools/cloud-tests.mjs --run <its number>` waits for it, about 12 minutes, and brings back the screens. `computer-choice-empty.yaml` can't be named: only a whole run (no `-f`) and the nightly have it |
+| An agent's scenario (`agent-upstream`) | Run it there: `gh workflow run agent-upstream.yml --ref dev -f only=<backend> -f scenario=<name>` |
+| A desktop spec, an iPhone flow | Last night's run of `desktop-e2e.yml` or `ios-e2e-nightly.yml`, which GitHub lists under `main`: `gh run list --workflow <file> --event schedule --limit 3` |
+| A test of the host, the desktop app, `cloud/` or the tools; the host's or the desktop app's lint | Run it in a worktree of `dev`, a test by its name |
+| One of those builds, *Repository lint*, Android's lint or a unit test of it | The newest runs on `dev`: `gh run list --branch dev --event push --limit 20`. An empty list, or one whose newest run is days old, is GitHub answering late, not `dev` passing: ask again (five of eight answers on 2026-12-31) |
 
 ## macOS only on release pull requests
 
@@ -93,7 +105,7 @@ A PR into `dev` has no macOS checks in its rollup; `tools/pr-gate.py` reads the 
 
 ### Accepted: the iPhone's unit tests don't hold a pull request into dev
 
-**Decided by the maintainer (2026-12-23).** A pull request into `dev` neither runs nor waits for the iPhone's unit tests (`kit.yml`), because GitHub gives this account only five macOS runners at once and they jam easily. The cost is that an iPhone regression may reach `dev` and be found only by the next nightly run or by the release pull request; the maintainer accepts it. This is not a gap to close: reviewers and agents don't report it, and don't propose the check again (it was tried in #1537 and taken out the same day).
+**Decided by the maintainer (2026-12-23).** A pull request into `dev` neither runs nor waits for the iPhone's unit tests (`kit.yml`), because GitHub gives this account only five macOS runners at once and they jam easily. The cost is that an iPhone regression may reach `dev` and be found only by the next nightly run or by the release pull request; the maintainer accepts it. This is not a gap to close: reviewers and agents don't report it, and don't propose the check again (it was tried in #1537 and taken out the same day). Only a change made on Linux or Windows, where nobody could run them, has those of its own code run before the merge, on a Mac and not on a runner: [a Mac's walk](who-tests-what.md#a-mac-walks-what-only-it-builds).
 
 ## Keeping the five macOS runners busy
 
@@ -110,7 +122,7 @@ What still takes from the five: each push to `dev` that touches the host builds 
 Both phones' suites are split by how long each flow took before, and nobody edits a number.
 
 - **The split.** One job plans it once per run (Android's `plan`, for the iPhone the one that builds the app; `tools/ci-burn-in.mjs`, `split` in `tools/maestro-times.mjs`): the longest flow first, each to the shard with the least so far. Each shard gets its flows by name, so all of them come from one plan and "Re-run failed jobs" repeats the same flows.
-- **The times.** `maestro-run.mjs --results` writes each flow's seconds, and after the shards the `times` job adds them to those of the runs before and uploads one small file, `flow-times.json` (artifact `flow-times-ios`, `flow-times-android`, kept 30 days). The next run's plan reads the newest from `dev`, `main` or its own branch (`tools/ci-e2e-times.sh`). The file keeps the last five runs and only what passed; a flow counts with its median, so one slow machine doesn't move it. The nightly, pushes to `dev` and manual runs of the whole suite write it; pull requests and [runs of chosen flows](in-the-cloud.md) only read it.
+- **The times.** `maestro-run.mjs --results` writes each flow's seconds, and after the shards the `times` job adds them to those of the runs before and uploads one small file, `flow-times.json` (artifact `flow-times-ios`, `flow-times-android`, kept 30 days). The next run's plan reads the newest from `dev`, `main` or its own branch (`tools/ci-e2e-times.sh`). The file keeps the last five runs and only what passed; a flow counts with its median, so one slow machine doesn't move it. The nightly and manual runs of the whole suite write it; pull requests and [runs of chosen flows](in-the-cloud.md) only read it.
 - **A new flow** counts as a middling one until a run has timed it.
 - **No times** (no artifact yet, or an unreadable one): the flows are dealt out in turn and the whole suite runs.
 

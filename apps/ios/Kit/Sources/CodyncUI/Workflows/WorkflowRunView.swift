@@ -28,7 +28,11 @@ struct WorkflowRunView: View {
                     if let error {
                         Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger).textSelection(.enabled)
                     }
-                    ForEach(orderedSteps(run)) { step in
+                    let steps = orderedSteps(run)
+                    ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
+                        if let phase = step.phase, !phase.isEmpty, index == 0 || steps[index - 1].phase != phase {
+                            Text(phase).font(.headline).foregroundStyle(Palette.text)
+                        }
                         stepCard(step)
                     }
                 } else if let soloStep {
@@ -64,6 +68,7 @@ struct WorkflowRunView: View {
     }
 
     private func orderedSteps(_ run: WorkflowRunDetail) -> [WorkflowStep] {
+        if run.graph.nodes.isEmpty || run.steps.contains(where: { $0.phase?.isEmpty == false }) { return run.steps }
         let order = WorkflowLayout.readingOrder(of: run.graph)
         let ranked = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($0.element, $0.offset) })
         return run.steps.sorted {
@@ -111,6 +116,9 @@ struct WorkflowRunView: View {
                 } beside: {
                     RunStatusPill(status: step.status)
                 }
+            }
+            if let agents = step.agents, !agents.isEmpty {
+                Text(agents.joined(separator: " → ")).font(.caption).foregroundStyle(Palette.secondary)
             }
             if step.status == "approval" {
                 WrapLayout(spacing: Space.s10, lineSpacing: Space.s8, fill: .greedy) {

@@ -19,7 +19,7 @@ push = [f"refs/heads/fix/x {sha} refs/heads/fix/x {'d' * 40}"]
 def gate_state(code, **extra):
     """A gathered gate state that exits `code`: 2 waits on CI and Greptile, 0 is ready, 1 settled red."""
     base = {"head": sha, "head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "approved": [],
-            "awaiting_approval": [], "missing": [], "deferred": [], "labeled": False, "proven": False,
+            "awaiting_approval": [], "missing": [], "deferred": [], "labeled": False, "mac": [], "final": False, "proven": False,
             "require_proven": False, "greptile": {"score": 5, "commit": sha, "current": True, "out_of_credits": None, "skipped": False}, "min_score": 4,
             "unhandled": [], "codex_pending": False, "waited_out": False, "title_problems": [], "base_problem": None}
     if code == 2:

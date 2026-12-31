@@ -125,6 +125,11 @@ export interface WorkflowStep {
   title: string
 }
 
+// Older hosts offered Retry on every failed canvas node.
+export function canRetryNode(step: Pick<WorkflowStep, 'canRetry' | 'status'>): boolean {
+  return step.canRetry ?? step.status === 'failed'
+}
+
 export interface RunDetail extends RunSummary {
   graph: Graph
   steps: WorkflowStep[]

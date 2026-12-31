@@ -8,7 +8,7 @@ import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { WorkflowFields } from './WorkflowFields'
 import { readingOrder } from './outline'
-import { fieldString, fixedHeight, isAnnotation, ports, splitJoinedInputs, type Branch, type Graph, type Node, type WorkflowStep } from './workflow'
+import { canRetryNode, fieldString, fixedHeight, isAnnotation, ports, splitJoinedInputs, type Branch, type Graph, type Node, type WorkflowStep } from './workflow'
 
 const PREVIEW: Record<string, string> = {
   runtime: 'Determined at runtime', return: 'Return', stop: 'Stop', phase: 'Phase', catch: 'On error', workflow: 'Workflow',
@@ -195,7 +195,7 @@ function StepResult({ kind, step, now, onRetry, onDecide, onStop }: {
     return (
       <VStack gap={4} className="workflow-result">
         <Text size="caption" tone="danger">{tr(step.error || 'Failed')}</Text>
-        {step.canRetry ? <Button kind="secondary" onClick={() => onRetry(step.id)}>Retry</Button> : null}
+        {canRetryNode(step) ? <Button kind="secondary" onClick={() => onRetry(step.id)}>Retry</Button> : null}
       </VStack>
     )
   }

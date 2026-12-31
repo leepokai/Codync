@@ -149,7 +149,7 @@ struct WorkflowRunView: View {
                 }
                 .disabled(busy || model.isOffline)
             }
-            if let run, step.canRetry == true {
+            if let run, run.canRetry(step) {
                 Button(L10n.tr("Retry")) { Task { await control(run, retry: step.id) } }
                     .buttonStyle(.primary)
                     .disabled(busy || model.isOffline)

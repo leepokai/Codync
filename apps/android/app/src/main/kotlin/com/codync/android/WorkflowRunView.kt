@@ -148,7 +148,7 @@ import kotlinx.coroutines.launch
                         }
                     }
                     if (step.supportsActivity) StepActivity(store, step.id, step.status)
-                    if (step.canRetry) {
+                    if (shown.canRetry(step)) {
                         PrimaryButton("Retry", enabled = !busy) { control(step.id) }
                     }
                 }

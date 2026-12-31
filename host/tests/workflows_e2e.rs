@@ -476,7 +476,7 @@ return answer === null ? "no answer" : "unexpected";"#;
     assert_eq!(done["run"]["output"], "no answer", "{done}");
     assert_eq!(done["run"]["steps"][0]["status"], "failed");
     assert_eq!(done["run"]["steps"][0]["error"], "The agent declined to continue.");
-    assert_ne!(done["run"]["steps"][0]["canRetry"], true);
+    assert_eq!(done["run"]["steps"][0]["canRetry"], false);
     let error = host.refused("retryWorkflowStep", json!({"stepId":done["run"]["steps"][0]["id"]})).await;
     assert!(error.contains("optional step"), "{error}");
     assert_eq!(wait_done(&host, run["run"]["id"].as_str().unwrap()).await["run"]["output"], "no answer");

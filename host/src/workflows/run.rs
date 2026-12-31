@@ -870,6 +870,7 @@ fn step_json(step: &StepRow, graph: &Graph) -> Value {
         "requestId": step.request_id,
         "kind": step.kind,
         "supportsActivity": step.kind == "agent",
+        "canRetry": false,
         "botId": step.bot,
         "status": step.status.as_str(),
         "input": clip(&step.input),

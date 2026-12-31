@@ -227,6 +227,13 @@ impl App {
 }
 
 impl WorkflowRun {
+    pub(in crate::tui) fn can_retry_selected(&self) -> bool {
+        let Some(run) = &self.run else { return false };
+        let step = &run["steps"][self.cursor];
+        !self.workflow.starts_with("claude:")
+            && step["canRetry"].as_bool().unwrap_or_else(|| step["status"] == "failed")
+    }
+
     pub(super) fn refresh_folds(&mut self) {
         let Some(mut run) = self.full.clone() else { return };
         if let Some(steps) = run["steps"].as_array_mut() {
@@ -311,7 +318,7 @@ pub(super) fn run_snapshot(sheet: &WorkflowSheet) -> Option<RunSnap> {
         run_id: page.run.as_ref().and_then(id),
         step_id: current.and_then(id),
         approval: approval.and_then(id),
-        can_retry: current.is_some_and(|s| s["canRetry"] == true),
+        can_retry: page.can_retry_selected(),
         question: approval.and_then(|s| s["title"].as_str()).unwrap_or("Approve this step?").to_owned(),
     })
 }
@@ -423,7 +430,7 @@ mod tests {
         let mut app = test_app();
         app.client = Client::new(&base, Some("token"));
         let run = json!({"id":"run","steps":[
-            {"id":"old","status":"failed"}, {"id":"latest","status":"failed","canRetry":true}
+            {"id":"old","status":"failed","canRetry":false}, {"id":"latest","status":"failed","canRetry":true}
         ]});
         let page = WorkflowPage::Run(Box::new(WorkflowRun { run: Some(run), ..WorkflowRun::default() }));
         let sheet = WorkflowSheet { page, ..WorkflowSheet::default() };

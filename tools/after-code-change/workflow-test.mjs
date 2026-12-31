@@ -152,6 +152,7 @@ for (const [whose, input, given] of [
 const cloud = 'node tools/cloud-tests.mjs --rust --tags chat --gradle all'
 x = await run({ change: 'ours' }, answers({ cloud }))
 check(x.prompts['e2e:1'].includes(`${cloud} --no-wait`) && x.prompts['e2e:1'].includes('step-clock.py start e2e:1 120'), 'the walk starts the cloud run and has the time to wait for it')
+check(x.prompts['e2e:1'].includes('`--pictures` when the change alters'), 'it says how an Android screen is pictured before and after')
 for (const args of [{ change: 'ours', ship: false }, outside]) check(!(await run(args, answers({ cloud }))).prompts['e2e:1'].includes('cloud-tests.mjs'), 'no cloud run where the walk may not push')
 x = await run({ change: 'ours' }, { ...shipping, plan: plan({ cloud }), 'gate-fix': { ...fixed, applied: ['lost a file'] } })
 check(x.prompts['e2e:2']?.includes('Only what the fixes touch') && !x.prompts['e2e:2'].includes(`${cloud} --no-wait`), 'the second walk runs only what the review fixes touched')

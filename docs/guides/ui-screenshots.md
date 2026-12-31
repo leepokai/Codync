@@ -6,7 +6,7 @@ description: Read before you compare an app's screens before and after a change,
 
 A change to how an app looks hides well in a diff: one number in a shared style moves forty screens. One script draws an app's main screens before and after a change, light and dark, and compares them pixel by pixel. Another measures the texts on the same screens and names each that [doesn't fit its box](#text-that-fits).
 
-**Both run only when someone asks for them** ([why](#why-by-hand)): no pull request, release or nightly run starts either, and no merge needs one. A pull request that changes what an app shows still has [pictures of the screens it alters, before and after](after-code-change.md#screenshots), which whoever makes it takes.
+**Both run only when someone asks for them** ([why](#why-by-hand)): no pull request, release or nightly run starts either, and no merge needs one. A pull request that changes what an app shows still has [pictures of the screens it alters, before and after](after-code-change.md#screenshots), which whoever makes it takes: Android's by asking for this comparison, [in the cloud](#android-in-the-cloud).
 
 ## Contents
 
@@ -34,7 +34,7 @@ The comparison is of this checkout, uncommitted changes included, with its merge
 - **Nothing is drawn** when no file changed that a picture can show (`sources` and `except` in each platform module under `tools/ui-screenshots/`).
 - **Both sides are drawn on one computer, one after the other.** Fonts and graphics differ from one computer to another, so a picture is only ever compared with one from the same computer. That is also why no picture is committed: the base's come from its own code, checked out in a temporary folder.
 - **A base that can't be drawn whole ends no run**: the screens it lacks count as new, and the report says so.
-- **To show a difference on a pull request**, attach the pictures that matter from the report's folder, `before/` and `after/` in `tools/ui-screenshots/out/<app>/`: [how](after-code-change.md#screenshots).
+- **To show a difference on a pull request**, attach the pictures that matter from the report's folder, `before/` and `after/` in `tools/ui-screenshots/out/<app>/` (Android's [come back elsewhere](#android-in-the-cloud)): [how](after-code-change.md#screenshots).
 
 ## Android, in the cloud
 
@@ -44,8 +44,9 @@ The comparison is of this checkout, uncommitted changes included, with its merge
 python3 tools/run-long.py -- 'node tools/cloud-tests.mjs --pictures --text-fit'
 ```
 
-One machine does both, one after the other: 16 to 25 minutes for the pictures and 20 to 30 for the texts, with the app's build. The base is the commit the branch left `origin/dev` at. What it drew comes back in `build/cloud-tests/<run>/android-screens/`: `android/android.html` with `before/` and `after/` beside it, and `android-text/` with a picture of each text that doesn't fit. When no file changed that a picture can show, there is no `android/` and the command doesn't say why: the job's log does.
+One machine does both, one after the other: 16 to 25 minutes for the pictures and 20 to 30 for the texts, with the app's build. The base is the commit the branch left `origin/dev` at. What it found comes back in `build/cloud-tests/<run>/android-screens/`: `android/android.html` with `before/` and `after/` beside it, which hold only the screens that differ, and `android-text/` with a picture of each text that doesn't fit. When no file changed that a picture can show, there is no `android/` and the command doesn't say why: the job's log does.
 
+- **It draws every main screen**: no option picks some. One that no test draws yet is missing from `before/`, even when the change [adds its test](#adding-a-screen), because the base is drawn by its own tests. Both sides of it take [two runs](test-stack/in-the-cloud.md#what-comes-back): with the test alone, then with the change.
 - **It ends with 1 when a text doesn't fit**, `dev`'s own included, or a screen of the change can't be drawn. On a pull request's head that holds no merge: `tools/pr-gate.py` passes over how the job ended (`ADVISORY`). It does wait for it to end, up to 75 minutes from its start.
 - **The app's tests that draw need an OpenJDK build** (`JAVA_HOME`; the job has Temurin 21): on Oracle's JDK 21 most screens fail with "No bots yet".
 

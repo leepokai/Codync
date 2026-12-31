@@ -67,7 +67,7 @@ In this order, each only when the one before said nothing:
 
 ## In a change
 
-[after-code-change](../after-code-change.md) needs nobody to choose: `tools/after-code-change/plan.mjs` [picks the change's tests](../after-code-change/tiers-and-tests.md#how-tests-are-picked) and gives the command that starts them (`e2e.cloud`), the same on every computer.
+[after-code-change](../after-code-change.md) needs nobody to choose the tests: `tools/after-code-change/plan.mjs` [picks them](../after-code-change/tiers-and-tests.md#how-tests-are-picked) and gives the command that starts them (`e2e.cloud`), the same on every computer. Whoever walks the change adds `--pictures` to it when the change alters what a screen of the Android app shows, since its pull request needs that screen [before and after](../after-code-change.md#screenshots). The plan never adds it: [nothing draws screens by itself](../ui-screenshots.md#why-by-hand).
 
 | When | What runs in the cloud |
 | --- | --- |
@@ -77,7 +77,7 @@ In this order, each only when the one before said nothing:
 
 A failure in either walk is fixed and pushed, and only the tests that failed or that the fix touches run again: **three rounds of fixing at most**, then the change stops and is reported, unmerged. Once the second walk passes, the fast checks run again on what it pushed, before the final gate.
 
-A change that stops before its pull request (`"ship": false`) and someone else's branch get no push, so no run either: their pull request's final run covers it.
+A change that stops before its pull request (`"ship": false`) and someone else's branch get no push, so no run either: their pull request's final run covers it, but for the pictures, which it never draws.
 
 ## Why Android runs there
 

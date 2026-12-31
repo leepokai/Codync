@@ -52,7 +52,7 @@ The pull request's *Evidence* table lists claim, evidence and who ran it. The wo
 
 ### Screenshots
 
-**A change to what an app shows has pictures of the screens it alters, before and after.** Whoever makes it takes them while walking it, of those screens only. Nothing draws or compares an app's screens by itself: for a change that may move others too (a shared style, a component many pages use), [run the comparison](ui-screenshots.md#running-it).
+**A change to what an app shows has pictures of the screens it alters, before and after.** Whoever makes it takes them while walking it, of those screens only. Android's come from cloud CI, both sides from one run: add `--pictures` to the walk's [cloud command](test-stack/in-the-cloud.md#run-it). It draws all of the app's main screens and brings back the ones that differ, in [`before/` and `after/`](ui-screenshots.md#android-in-the-cloud): attach those the change is about. Nothing draws or compares an app's screens by itself: for a change that may move others too (a shared style, a component many pages use), [run the comparison](ui-screenshots.md#running-it).
 
 Screenshots and recordings never go into git, on any branch: a pushed picture stays in every clone for good. GitHub stores them instead, uploaded from the command line:
 

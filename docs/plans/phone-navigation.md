@@ -38,7 +38,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 | Extensions' card page takes the place of the Workflows and Browser tabs, with one choice of computer for its cards; links and pinned workflows land on them | built | #1914 |
 | Three icons in a row of our own; Settings and Computers move into the account's sheet | building | |
 | A search box over that row on Extensions, for what its cards hold | building | |
-| The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | building | |
+| The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | built | #1924 |
 | The drawer itself: its gesture, its header, rows that keep their place while it is open | built | #1910 |
 | Bots opens on the last chat, with the bot list in the drawer | building | |
 | What a thread has open (its pull request, browser, plan) sits over its message box; its bar keeps ⋯ alone, with the usage in it | built | #1915 |
@@ -51,7 +51,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 
 ## Open decisions
 
-- The third tab's name and icon. Its fourth card has the name Extensions and the four squares, so the tab needs its own; no part that shows the row of three icons is merged before.
+- Whether the third tab gets a name and an icon of its own: its fourth card is called Extensions and has the four squares too. Until then it stays as it was, and the parts go on: changing it later touches no other part.
 
 ## Not doing
 

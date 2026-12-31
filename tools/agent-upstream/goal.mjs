@@ -10,6 +10,25 @@ let reviews = 0;
 const notMet = () => JSON.stringify({ verdict: "continue", reason: `step ${++reviews} is missing`, next_step: "run the next step" });
 const STEPS = 3;
 
+/** A bot told to stop as the answer of its goal's first round is in: no turn runs then, and its agent is about to begin
+ * the next. Qwen Code begins it in that same moment, so its bot never reads as idle: there the Stop is pressed as the model
+ * is asked for that answer, and crosses the round's end. None on Copilot, whose rounds are all in the message's own turn. */
+async function stoppedBetweenRounds(t, mark) {
+  if (t.backend === "copilot") return [];
+  const bot = await t.bot();
+  const cards = t.answerCards(bot.id, "allow_once");
+  try {
+    const sent = t.send(bot.id, `/goal ${mark}: run steps for ever`, 60);
+    if (t.backend === "qwen") await t.until(() => t.requests(mark).length >= 2, "the first round's answer", 20);
+    else completed(await sent.done);
+    await t.api("stop", { botId: bot.id });
+    await sent.done;
+  } finally {
+    cards.stop();
+  }
+  return [bot];
+}
+
 export const goal = {
   name: "goal",
   agents: ["codex", "copilot", "dsh", "kilo", "opencode", "qwen"],
@@ -28,6 +47,7 @@ export const goal = {
     try {
       // Copilot tells its commands a moment after a chat opens: until then `/goal` is a message like any other.
       completed(await t.send(bot.id, "CODYNC-NEXT: hello").done);
+      const bots = [bot, ...(await stoppedBetweenRounds(t, `${mark}-BETWEEN`))];
       const asked = () => t.requests(mark).length;
       const sent = t.send(bot.id, `/goal ${mark}: run steps for ever`, 60);
       await t.until(() => asked() >= 2 * STEPS, `${STEPS} steps`, 200, 120);
@@ -42,9 +62,9 @@ export const goal = {
       const stopped = t.everyRequest().length;
       // sleep-ok: checks that nothing happens: Kilo begins its next round some 5 s after one, the others at once.
       await t.sleep(10_000);
-      const more = t.everyRequest().length - stopped;
-      if (more) throw new Error(`the agent asked its model ${more} more times after the Stop`);
-      if ((await t.state(bot.id))?.status !== "idle") throw new Error("the bot works again after the Stop");
+      const more = t.everyRequest().slice(stopped);
+      if (more.length) throw new Error(`the agent asked its model ${more.length} more times after the Stop: ${more.map((r) => r.mark).join(", ")}`);
+      for (const { id } of bots) if ((await t.state(id))?.status !== "idle") throw new Error(`the bot ${id} works again after the Stop`);
       const next = await t.send(bot.id, "CODYNC-NEXT: are you there?", 30).done;
       if (next.status !== "timeout") completed(next);
       const answered = t.everyRequest().length;

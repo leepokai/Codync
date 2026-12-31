@@ -13,7 +13,7 @@ tags:
 - runFlow:
     file: subflows/open-link.yaml
     env:
-      FROM: "Extensions.*"
+      FROM: "Bots.*"
       LINK: codync-dev://plugins
       EXPECT: "Credentials"
 - scrollUntilVisible:

@@ -1526,7 +1526,8 @@ A held turn's cards have no **Always allow**: the host leaves it out, and the cl
 At host start (`work::restore`): tasks ended over 7 days ago leave the box for the [archive](#older-threads), their
 thread bots parked, and the archive drops what the user's `threadKeepDays` no longer keeps; a working task whose thread's turn was cut
 off and can be resumed (`agent::bot::resumable`: a restart mark under an hour old, or any age while its agent still
-works on it in a shim) stays working, and its thread's actor resumes the turn, or on macOS and Linux takes over the
+works on it in a shim or when no agent had heard it yet) stays working, and its thread's actor resumes the turn, [starts
+it again](chat-messages/turn-start.md#across-a-host-restart) if no agent had heard it, or on macOS and Linux takes over the
 turn its agent kept working on through the restart, with no resume prompt, or the idle agent the last host left
 running with the background work the task waits on ([agents that outlive a host
 restart](../architecture/agent-shim.md)); one whose thread can't goes back to waiting once, as a task that was cut in on, and fails with

@@ -1,5 +1,5 @@
 ---
-description: Read when a bot stays on "Starting…" or "Resuming session…", when Stop doesn't free one whose agent hasn't had the message yet, or before you change what the host asks an agent ahead of a turn's prompt.
+description: Read when a bot stays on "Starting…", "Starting agent…" or "Resuming session…", when Stop doesn't free one whose agent hasn't had the message yet, or before you change what the host asks an agent ahead of a turn's prompt.
 ---
 
 # A turn's start
@@ -14,6 +14,7 @@ Its `session/request_permission` is an [approval card](approval-cards.md) as in 
 - **Turned down** (or dismissed), the conversation goes on with the model it was on. A line in the chat says so and how to stop being asked (`Picked::Kept`): the bot's model stays as the user set it, so the agent asks again the next time it opens that conversation.
 - **Turned down after the [fallback chain](../agent-fallback.md) moved the bot** to another model of the same agent: the message goes out in a new session on that model, as when the agent can't switch.
 - **What it asks while it loads a conversation** is that conversation's past: refused, with no card.
+- **A question of its own** (an elicitation) is declined, as with no turn running: only a request for permission can wait on a card here.
 
 ## How long it may take
 
@@ -21,15 +22,15 @@ Each request has three minutes (`SESSION_TIMEOUT`). Then the agent is stopped, a
 
 ## What cuts it short
 
-A start ends at once for what ends a running turn: Stop, a new session, the end of the page's round or the workflow step it is for, a rewind in the bot's own chat, and the host's own stop. Any other command keeps its place in the bot's inbox (`host/src/agent/bot/inbox.rs`) until the start is over, *Send now* and a change of settings too.
+A start ends at once for what ends a running turn: Stop (the page's own for a side's turn there, the workflow step's or its run's for a step), a new session, a rewind in the bot's own chat, and the host's own stop. Any other command keeps its place in the actor's inbox (`host/src/agent/bot/inbox.rs`) until the start is over, *Send now* and a change of settings too.
 
-An agent that still owed an answer then is stopped if it can open its sessions again, so what held it up goes with it, and so does a session it might still open. One that can't keeps running: a stop would lose every conversation it has.
+An agent that still owed an answer then is stopped if it can open its sessions again, so what held it up goes with it, and so does a session it might still open. One that can't keeps running, since a stop would lose every conversation it has; a session it still opens stays in its process until that next stops.
 
 ## Across a host restart
 
 The record of the running turn (`kv` `fallback.tried.<bot>`) says whether its prompt went out to any agent (`unsent`). One whose prompt hadn't starts again as it was, however long the host was off, as a queued message does: the same messages, or the same follow-up, with the handoff and the note on a thread's worktree it carried. An agent that had asked something asks again, on a new card. One an agent has heard is resumed or dropped as [any cut-off turn](../context-and-memory.md#turns) is.
 
-A side's turn on a page isn't marked: its [round](../conversations.md#rounds) asks again what hadn't started.
+A side's turn on a page isn't marked: its [round](../conversations.md#rounds) asks again what hadn't started. Nor is a workflow's step, which its run queues again or ends as interrupted (`host/src/workflows/service.rs`), or a call's opening, since the call is over.
 
 ## Jobs with a throwaway agent
 

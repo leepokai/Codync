@@ -149,10 +149,10 @@ In a [conversation with another bot or a thread](/docs/teamwork#the-conversation
 
 ### When an agent asks before it starts
 
-Some agents ask before they even start on your message. Hermes does when the bot's model was changed and the conversation is long, since the new model has to read all of it again, and for a model it knows to be expensive or whose provider trains on what you send. The card shows the agent's own words, and your message waits for your answer:
+Some agents ask before they even start on your message. Hermes does before it puts a long conversation on another model, since that one has to read all of it again, and before it uses a model it knows to be expensive or whose provider trains on what you send. The card shows the agent's own words, and your message waits for your answer:
 
 - **Switch anyway:** the conversation goes on with the new model.
-- **Cancel:** it stays on the model it was on. Your message goes out on that one, and the chat says so. The agent asks again the next time it opens this conversation, unless you pick that model under **Model**.
+- **Cancel:** it stays on the model it was on. Your message goes out on that one, and the chat says so. The agent asks again the next time it opens this conversation, unless you pick that model under **Model**. If a [fallback on the same account](/docs/agent-fallbacks#one-account-several-models) had moved the bot to the new model, your message goes out on the new model after all, in a new session that starts with a summary of the conversation.
 
 **Stop** ends the wait at once. If Codync restarts on the computer meanwhile, your message isn't lost: it goes out again, and the agent asks again on a new card.
 

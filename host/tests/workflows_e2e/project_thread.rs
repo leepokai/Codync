@@ -204,3 +204,50 @@ async fn project_thread_runs_a_human_local_script_only_after_normal_tool_permiss
     .await;
     assert_eq!(host.call("workflowRuns", json!({"id":id})).await["runs"].as_array().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn deleting_a_workflow_returns_the_stopped_run_to_the_waiting_thread_once() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let parent = host.able_bot("Caller").await;
+    host.call("updateBot", json!({"id":parent,"mode":"bypassPermissions"})).await;
+    let created = host
+        .call(
+            "createWorkflow",
+            json!({"title":"Waiting",
+        "script":"export const meta = {name:'Waiting'}\nawait approval('Continue?'); return 'unused';"}),
+        )
+        .await;
+    let id = &created["workflow"]["id"];
+    let root = host.workspace(&parent).join("project");
+    fs::create_dir(&root).unwrap();
+    fs::copy(host.workspace(&parent).join("modes.json"), root.join("modes.json")).unwrap();
+    fs::write(
+        root.join("script.json"),
+        json!([
+            {"when":"Try waiting","calls":[["workflows","run_workflow",{"id":id}]],"say":"Waiting for a result"},
+            {"when":"stopped","say":"The workflow was cancelled"}
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    let started = host
+        .call("startThread", json!({"botId":parent,"text":"Try waiting","setup":{"cwd":root,"place":"here"}}))
+        .await;
+    let calls = answers(&root, 1).await;
+    let receipt = reply(&calls[0]);
+    let run = receipt["run"]["id"].as_str().unwrap();
+    super::wait_status(&host, run, "approval").await;
+    host.task(&parent, "the thread yielded while the workflow was waiting", |t| {
+        t["id"] == started["taskId"] && t["awaiting"] == "bot" && t["seat"] == false
+    })
+    .await;
+    host.call("deleteWorkflow", json!({"id":id})).await;
+    common::eventually("the thread got the stopped result once", WAIT, async || returned(&root, run, "stopped")).await;
+    host.task(&parent, "the original task finished", |t| {
+        t["id"] == started["taskId"] && t["status"] == "done" && t.to_string().contains("The workflow was cancelled")
+    })
+    .await;
+}

@@ -77,22 +77,34 @@ pub(super) fn deliver(hub: &Hub) -> Result<()> {
     if hub.rounds.is_held() {
         return Ok(());
     }
+    deliver_pending(hub, None)
+}
+
+/// Deletion removes every return row, including runs still settling a worktree.
+/// After stopping all runs, send those results directly while they still exist.
+pub(super) fn before_removal(hub: &Hub, workflow: &str) -> Result<()> {
+    deliver_pending(hub, Some(workflow))
+}
+
+fn deliver_pending(hub: &Hub, removing: Option<&str>) -> Result<()> {
     let pending = hub.store.with_immediate(|tx| {
         let mut query = tx.prepare(
             "SELECT w.run_id,w.home,w.title,f.owner_bot_id IS NOT w.home FROM workflow_returns w
             JOIN workflow_runs r ON r.id=w.run_id JOIN workflows f ON f.id=r.workflow_id WHERE r.status IN ('done','failed','stopped')
-            AND NOT EXISTS (SELECT 1 FROM workflow_worktrees t WHERE t.run_id=r.id AND t.tree IS NOT NULL AND t.settled=0)
-            ORDER BY r.ended_at,r.id LIMIT 32",
+            AND (?1 IS NULL OR r.workflow_id=?1)
+            AND (?1 IS NOT NULL OR NOT EXISTS (
+                SELECT 1 FROM workflow_worktrees t WHERE t.run_id=r.id AND t.tree IS NOT NULL AND t.settled=0))
+            ORDER BY r.ended_at,r.id LIMIT CASE WHEN ?1 IS NULL THEN 32 ELSE -1 END",
         )?;
         Ok(query
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, bool>(3)?)))?
+            .query_map([removing], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, bool>(3)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?)
     })?;
     for (id, home, title, shared) in pending {
         let reply = if let Some(row) = hub.store.bot(&home)?.filter(|row| !row.deleted) {
             // A development task needs the terminal result itself, even if it ended
             // its turn waiting. A conversational summary can lose the run id or HEAD.
-            let direct = row.config.workflow.is_none() && (row.config.in_box() || shared);
+            let direct = removing.is_some() || (row.config.workflow.is_none() && (row.config.in_box() || shared));
             if !direct
                 && hub.has_actor(&home)
                 && let Some(page) = crate::chat::team::conversation::workflow(hub, &row.config, &id, &title)?

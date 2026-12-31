@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { after, test } from 'node:test'
+import { phoneLimit } from './open-simulators.mjs'
 import { until } from './until.mjs'
-import { heavyLimit, nextRuns, phoneLimit, takeTurn, waitsFor } from './work-queue.mjs'
+import { heavyLimit, nextRuns, takeTurn, waitsFor } from './work-queue.mjs'
 
 const skip = process.platform === 'win32' && 'needs ps'
 const dir = mkdtempSync(join(tmpdir(), 'work-queue-'))
@@ -16,7 +17,7 @@ after(() => rmSync(dir, { recursive: true }))
 const run = (id, sandbox, phones, lanes = null) => ({ id, sandbox, phones, lanes, label: `${sandbox} (${phones})` })
 /** Heavy work without phones; one that runs has `lanes`. */
 const job = (id, { runs = false, ...more } = {}) => ({ id, sandbox: '', phones: [], label: `job ${id}`, lanes: runs ? [] : null, ...more })
-const next = (runs, limit, jobs = Infinity) => nextRuns(runs, { limit, jobs })
+const next = (runs, limit, jobs = Infinity) => [...nextRuns(runs, { limit, jobs }).next.keys()]
 
 test('runs start in the order they came, as many as there is room for', () => {
   const waiting = [run(1, 'a', ['p1']), run(2, 'b', ['p2']), run(3, 'c', ['p3'])]
@@ -38,6 +39,8 @@ test('a run on two phones is not overtaken for good, and one past the limit goes
   assert.deepEqual(next([run(2, 'b', ['p2', 'p3']), run(3, 'c', ['p4'])], 2), [2])
   assert.deepEqual(next([run(1, 'a', ['p1', 'p2', 'p3']), run(2, 'b', ['p4'])], 2), [1])
   assert.deepEqual(next([one, run(2, 'b', ['p2', 'p3', 'p4'])], 2), [])
+  assert.deepEqual(next([run(1, 'a', ['p1', 'p2', 'p3'], [0, 1, 2]), job(2)], 2, 2), [2], 'a build needs no phone')
+  assert.deepEqual(next([one, run(2, 'b', ['p1', 'p2']), run(3, 'c', ['p4'])], 2), [3], 'one that waits for a phone in use keeps no room from the next')
 })
 
 test('two heavy jobs run at once and a third waits, a flow run among them', () => {
@@ -62,6 +65,8 @@ test('what a job with a place starts runs in it, also past one that waits for th
   const runs = [job(1, { runs: true, alone: 1 }), run(2, 'a', ['p1']), { ...run(3, 'b', ['p1']), parent: 1 }]
   assert.deepEqual(next(runs, 1, 2), [3])
   assert.deepEqual(next(runs.slice(1), 1, 2), [2], 'without that job it waits as any other')
+  const [quiet, waiting, its] = runs
+  assert.deepEqual(next([{ ...waiting, id: 1 }, { ...quiet, id: 2 }, { ...its, parent: 2 }], 1, 2), [3], 'nor does it wait for one that came before the job')
 })
 
 test('waiting heavy work says what for and how many are ahead', () => {
@@ -85,11 +90,11 @@ test('a waiting run says what for', () => {
   assert.equal(waitsFor([runs[0], runs[2]], 3, { limit: 1, jobs: 2 }), 'its turn, 0 ahead of it: a (p1) still runs, since 1 phone can run flows at once here')
 })
 
-test('the limit follows the computer, or what CODYNC_MAX_PHONES says', () => {
+test('the limit follows the memory, or what CODYNC_MAX_PHONES says', () => {
   const GiB = 2 ** 30
-  assert.equal(phoneLimit(2, 7 * GiB), 1)
+  assert.deepEqual([7, 16, 32, 64].map((memory) => phoneLimit(memory * GiB)), [1, 1, 2, 4])
   process.env.CODYNC_MAX_PHONES = '5'
-  assert.equal(phoneLimit(2, 7 * GiB), 5)
+  assert.equal(phoneLimit(7 * GiB), 5)
   delete process.env.CODYNC_MAX_PHONES
 })
 
@@ -135,11 +140,14 @@ test('an entry is dropped once its process is gone, a later one with its pid inc
   assert.deepEqual(lanes, [0])
   leave()
   // One whose process still runs stays, however long its Node took to come up.
-  leftBy(process.pid, performance.timeOrigin + 60_000)
+  const other = spawn('/bin/sleep', ['60'])
+  after(() => other.kill())
+  leftBy(other.pid, Date.now() + 60_000)
   const said = []
   await assert.rejects(takeTurn(mine, { file, limit: 1, say: (line) => said.push(line), signal: AbortSignal.timeout(300) }), { name: 'TimeoutError' })
   assert.deepEqual(said, ['Waiting for another run of left to end.'])
-  assert.equal(db.prepare('SELECT count(*) n FROM runs').get().n, 1, 'a run that stops waiting takes itself out')
+  // It waited for a phone, so it wasn't among those that wait for their turn.
+  assert.equal(db.prepare('SELECT count(*) n FROM (SELECT id FROM runs UNION ALL SELECT id FROM held)').get().n, 1, 'a run that stops waiting takes itself out')
 })
 
 /** Starts a script of this repository on a home folder of its own, as on a computer that isn't CI's. */
@@ -208,11 +216,18 @@ test('a queue an older checkout made goes on working, for it too', { skip }, asy
   const db = new DatabaseSync(file)
   db.exec(`CREATE TABLE runs (id INTEGER PRIMARY KEY AUTOINCREMENT, pid INTEGER NOT NULL, started REAL NOT NULL,
     sandbox TEXT NOT NULL, phones TEXT NOT NULL, label TEXT NOT NULL, lanes TEXT) STRICT`)
+  // Its second table came with the shutdown of idle simulators, before they had places.
+  db.exec(`CREATE TABLE simulators (udid TEXT PRIMARY KEY, name TEXT NOT NULL, used REAL NOT NULL, shown INTEGER NOT NULL DEFAULT 0,
+    watcher INTEGER, watcher_started REAL, closer INTEGER, closer_started REAL, closed REAL, why TEXT) STRICT`)
+  const opened = () => db.prepare("INSERT INTO simulators (udid, name, used, shown) VALUES ('U', 'Codync a', 1, 0) ON CONFLICT DO UPDATE SET used = excluded.used, closed = NULL").run()
+  opened()
   const add = () => db.prepare("INSERT INTO runs (pid, started, sandbox, phones, label, lanes) VALUES (?, ?, 'a', '[\"p1\"]', 'older', '[0]')").run(process.ppid, Date.now())
   add()
   const { lanes, leave } = await takeTurn({ sandbox: 'b', phones: ['p2'], label: 'newer' }, { file, limit: 2, jobs: 2 })
   assert.equal(lanes.length, 1)
   add()
+  opened()
   leave()
   assert.equal(db.prepare('SELECT count(*) n FROM runs').get().n, 2)
+  assert.equal(db.prepare('SELECT tested FROM simulators').get().tested, 0)
 })

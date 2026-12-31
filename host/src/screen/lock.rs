@@ -489,9 +489,9 @@ mod tests {
         let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
         let hub = Hub::new(store, "lock-test".into(), identity, "t".into(), 0);
         let row = |v: serde_json::Value| serde_json::from_value::<BotConfig>(v).unwrap();
-        let mika = row(json!({"id": "mika", "name": "Mika", "backend": "claude", "cwd": "/tmp"}));
+        let mika = row(json!({"id": "mika", "name": "Mika", "backend": "claude", "cwd": "/nowhere"}));
         let thread =
-            row(json!({"id": "thread-1", "name": "Fix", "backend": "claude", "cwd": "/tmp", "threadOf": "mika"}));
+            row(json!({"id": "thread-1", "name": "Fix", "backend": "claude", "cwd": "/nowhere", "threadOf": "mika"}));
         hub.store.save_bot(&mika).unwrap();
         hub.store.save_bot(&thread).unwrap();
         assert_eq!(crate::chat::work::session_name(&hub.store, &thread), "A thread of Mika");

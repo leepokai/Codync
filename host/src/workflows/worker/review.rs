@@ -5,7 +5,6 @@ use crate::hub::Hub;
 use crate::workflows::{agent_type, run, service, store};
 use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
-use sha2::{Digest as _, Sha256};
 
 fn inspect(hub: &Hub, id: &str, summary: &Value, body: &Value) -> Result<(Plan, Value)> {
     ensure!(
@@ -29,8 +28,7 @@ fn inspect(hub: &Hub, id: &str, summary: &Value, body: &Value) -> Result<(Plan, 
         }
         steps.push(step);
     }
-    let bytes = serde_json::to_vec(&(id, src, &plan.binding, &steps))?;
-    let digest = crate::chat::files::digest_hex(&Sha256::digest(bytes));
+    let digest = super::json_digest(&(id, src, &plan.binding, &steps))?;
     let preview = json!({"digest":digest, "steps":steps, "file":plan.binding.file, "branch":plan.binding.branch,
         "script":src, "children":plan.children.keys().collect::<Vec<_>>()});
     Ok((plan, preview))

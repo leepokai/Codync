@@ -57,12 +57,12 @@ interface Lift {
   seq: number
 }
 
-export function BotRoster({ roster, onContext, onSectionContext, openExtensions, openWorkflows }: {
+export function BotRoster({ roster, onContext, onSectionContext, openMarketplace, openWorkflows }: {
   roster: ReturnType<typeof useComputerRoster>
   onContext: (bot: Bot, store: BotStore, x: number, y: number) => void
   onSectionContext: (section: string, store: BotStore, x: number, y: number) => void
   /** A computer's own Extensions, from its heading. */
-  openExtensions: (computerId: string) => void
+  openMarketplace: (computerId: string) => void
   /** Opens that computer's workflows, optionally on one pinned workflow. */
   openWorkflows: (computerId: string, workflowId?: string) => void
 }) {
@@ -277,7 +277,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
     return (
       <ComputerRosterSection key={computer.id} store={store} dot={chatsDot(items.map((item) => item.bot))}
         {...headingReconnect(store)}
-        openExtensions={store.shownConnection.kind === 'online' && !store.mismatch ? () => openExtensions(computer.id) : undefined}
+        openMarketplace={store.shownConnection.kind === 'online' && !store.mismatch ? () => openMarketplace(computer.id) : undefined}
         openScreen={app.canOpenScreen(store) ? () => app.openScreen(computer.id) : undefined}
         openWorkflows={canOpenWorkflows(store) ? () => openWorkflows(computer.id) : undefined}
         collapsed={sectionDrag !== null || roster.collapsed.includes(computer.id)} toggle={() => roster.toggle(computer.id)}

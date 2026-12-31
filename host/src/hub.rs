@@ -487,6 +487,14 @@ impl Hub {
         Ok(h.tx.send(cmd).map_err(|_| ActorGone::Stopped)?)
     }
 
+    /// [`Self::send_cmd`] to every actor that runs: the bots', their threads' and group chats'.
+    pub fn send_each(&self, cmd: impl Fn() -> Cmd) {
+        for actor in self.bots.locked().values() {
+            // One that ended has no agent.
+            let _ = actor.tx.send(cmd());
+        }
+    }
+
     /// Stops `bot_id`: its turn, what it has queued, and the messages its chat already shows that haven't reached its
     /// actor yet.
     pub fn stop_bot(&self, bot_id: &str) -> Result<()> {
@@ -932,7 +940,7 @@ mod tests {
     #[tokio::test]
     async fn inserting_a_pending_card_once_broadcasts_one_waiting_badge() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Ada", "/tmp")).unwrap();
+        hub.store.save_bot(&bot("b1", "Ada", "/nowhere")).unwrap();
         let mut events = hub.events.subscribe();
         for _ in 0..2 {
             hub.add_entry_once(
@@ -952,9 +960,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn what_is_sent_to_each_reaches_the_threads_at_work_too() {
+        let hub = hub();
+        let mut heard = ["b1", "thread-1"].map(|id| hub.attach_bot_for_test(id));
+        hub.send_each(|| Cmd::KeeperRestarted);
+        assert!(heard.iter_mut().all(|actor| matches!(actor.try_recv(), Ok(Cmd::KeeperRestarted))));
+    }
+
+    #[tokio::test]
     async fn only_a_threads_background_work_is_told_to_the_clients() {
         let hub = hub();
-        let chat = bot("b1", "Ada", "/tmp");
+        let chat = bot("b1", "Ada", "/nowhere");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..chat.clone() };
         for cfg in [&chat, &thread] {
             hub.store.save_bot(cfg).expect("saved");

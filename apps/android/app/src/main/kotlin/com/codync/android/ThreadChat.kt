@@ -92,19 +92,20 @@ import kotlinx.coroutines.CancellationException
  * user's messages and the thread's replies as the chat's bubbles, what it put in the bot's chat (a card to answer, a file,
  * an artifact) as the chat's own rows, what it was told folded on top, and while it works the chat's working line with
  * its steps. On top: Back, the bot (a thread without a bot: its agent) and the title over how it stands, its pull request,
- * and one capsule with Try again after a failure, the ring of its plan's usage, and ⋯ (Rename, Details
- * ([openDetails], the bot's details; none for a thread without a bot, nor [inDetails], pushed inside them), Stop, copy,
- * Drop). A plan thread adds its plan to the capsule (a sheet with it), `Planning · read only` under the title and its links to
- * the work started from it (a working thread: to its plan), which open those threads ([openThread]). Under it: the
- * chat's composer writing to the thread, with the agent it runs on and where it works; for a routine's run or another
- * bot's request, why it is read only, and Stop while it runs. The transcript is fetched as it opens and kept current from
- * the computer's events (`AppStore.loadThread`).
+ * and one capsule with Try again after a failure, the ring of its plan's usage, and ⋯ (Rename, Open chat ([openChat]; none
+ * in the bot's details), Details ([openDetails], the bot's details; none for a thread without a bot, nor [inDetails],
+ * pushed inside them), Stop, copy, Drop). A plan thread adds its plan to the capsule (a sheet with it), `Planning · read
+ * only` under the title and its links to the work started from it (a working thread: to its plan), which open those threads
+ * ([openThread]). Under it: the chat's composer writing to the thread, with the agent it runs on and where it works; for a
+ * routine's run or another bot's request, why it is read only, and Stop while it runs. The transcript is fetched as it
+ * opens and kept current from the computer's events (`AppStore.loadThread`).
  */
 /** How often a shown thread's pull request is looked up again. */
 private const val PR_REFRESH_MS = 2 * 60 * 1000L
 
 @Composable internal fun ThreadChat(bot: Bot, taskId: String, state: AppState, store: AppStore, inDetails: Boolean,
-    openDetails: ((DetailsRequest) -> Unit)?, openArtifact: (OpenArtifact) -> Unit, openThread: (String) -> Unit, back: () -> Unit) {
+    openDetails: ((DetailsRequest) -> Unit)?, openArtifact: (OpenArtifact) -> Unit, openThread: (String) -> Unit, back: () -> Unit,
+    openChat: ((WorkTask) -> Unit)? = null) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Thread))
     // The task as it is now, kept as last seen once it leaves the box.
     var work by remember(taskId) { mutableStateOf<WorkTask?>(null) }
@@ -205,6 +206,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         val details = openDetails?.takeIf { !inDetails }
         val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
         val actions = ThreadMenuActions(online && workKey(bot.id) !in state.busy,
+            openChat = openChat?.let { open -> { open(task) } },
             details = details?.let { open -> { open(DetailsRequest()) } },
             rename = { naming = Naming("Rename thread", task.title) { store.renameWork(bot.id, task.id, it) } }.takeIf { state.renamesThreads },
             routineRunsTalk = state.routineRunsTalk,
@@ -416,7 +418,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
                 UsageRing(plan)
             }
         }
-        DropdownMenu({ threadMenuItems(task, bot, actions) }, Modifier.size(40.dp).testTag("thread-more"), label = tr("More")) {
+        DropdownMenu({ threadMenuItems(task, bot, actions) }, Modifier.size(40.dp).testTag("thread-more"), label = "More") {
             Symbol("ellipsis", size = 22.dp, tint = Palette.text)
         }
     }

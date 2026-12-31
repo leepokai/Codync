@@ -10,7 +10,7 @@ const steps = [
   },
   {
     title: "Put a few in a room",
-    body: "In a group chat, name the bots you want with @. They answer at the same time, each from its own view, and the last one you name reads the others and sums up.",
+    body: "In a group chat, name the bots you want with @. They answer at the same time, each from its own view, and the last one you name reads the others and sums up. They can even run on different computers of yours.",
     visual: <Phone src="/screens/group.webp" alt="Ship room group chat: Reviewer sums up the other answers and asks Scout for a date check" />,
   },
   {

@@ -65,15 +65,13 @@ mod tests {
 
     /// `id`'s agent runs in a shim the next host takes over: its record is there.
     fn kept(hub: &Hub, id: &str) {
-        let kept: shim::Kept =
-            serde_json::from_str(include_str!("../../tests/fixtures/durable/actor/v7.json")).expect("a record");
-        shim::save(&hub.store, id, &kept).expect("saved");
+        shim::save(&hub.store, id, &shim::Kept::sample()).expect("saved");
     }
 
     #[test]
     fn an_update_waits_for_a_turn_only_while_a_restart_would_cut_it_off() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         assert_eq!((hub.busy(), hub.cut_off()), (false, None));
 
         hub.set_runtime("b1", |rt| rt.status = BotStatus::Working);
@@ -84,7 +82,7 @@ mod tests {
         assert_eq!(hub.cut_off(), None, "its agent goes on without this host");
 
         // Another one that can't is what the update waits for.
-        hub.store.save_bot(&bot("b2", "Noa", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b2", "Noa", "/nowhere")).expect("saved");
         hub.set_runtime("b2", |rt| rt.status = BotStatus::Working);
         assert_eq!(hub.cut_off(), Some(CutOff::Work("Noa".into())));
     }
@@ -92,11 +90,11 @@ mod tests {
     #[test]
     fn a_card_left_open_holds_an_update_up_only_in_a_thread_that_stops_with_the_host() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         hub.set_runtime("b1", |rt| rt.status = BotStatus::NeedsYou);
         assert_eq!((hub.busy(), hub.cut_off()), (false, None), "a choice left open in the bot's own chat");
 
-        let thread = crate::store::BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        let thread = crate::store::BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
         hub.store.save_bot(&thread).expect("saved");
         hub.set_runtime("thread-1", |rt| rt.status = BotStatus::NeedsYou);
         assert!(hub.cut_off().is_some(), "its task waits on the answer");

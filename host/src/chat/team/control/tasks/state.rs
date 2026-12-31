@@ -209,15 +209,16 @@ fn workflow(hub: &Hub, p: &Principal, id: &str) -> Result<State> {
 }
 
 fn letter(hub: &Hub, kept: Option<&Outcome>, request: &str, asker: &str, mailbox: &str) -> State {
-    let running = || hub.assistant.running_of(asker, Some(request)).into_iter().next();
+    // Looked at once, and before the mailbox: a request leaves the list only after its letter is posted.
+    let running = hub.assistant.running_of(asker, Some(request)).into_iter().next();
     let reply = || {
         let letters = hub.network.sessions.letters(&hub.store, mailbox);
         let m = letters.into_iter().find(|m| m.reply_to.as_deref() == Some(request))?;
         Some(Outcome { status: m.status?, from: m.from, body: m.body, at: m.at })
     };
-    let outcome = kept.cloned().or_else(|| running().is_none().then(reply).flatten());
+    let outcome = kept.cloned().or_else(|| running.is_none().then(reply).flatten());
     let Some(outcome) = outcome else {
-        if let Some(r) = running() {
+        if let Some(r) = running {
             let message = if r["status"] == "queued" { "Queued." } else { "It is being answered." };
             return State {
                 status: Status::Working,

@@ -183,6 +183,21 @@ async fn a_computer_that_is_away_fails_the_call_at_once() {
     end(root, [desk, laptop]).await;
 }
 
+#[tokio::test]
+async fn the_list_says_whether_a_computer_answered_the_last_call() {
+    let (root, desk, laptop) = pair("list").await;
+    serve_echo(&laptop, 0);
+    let online = || desk.directory().iter().any(|peer| peer.name == "laptop" && peer.online);
+    desk.inner.saw(laptop.inner.me(), None);
+    assert!(!online());
+    desk.call("laptop", Call::new(caller(), "read", json!({}))).await.expect("taken");
+    assert!(online(), "it took a call");
+    laptop.shutdown().await;
+    desk.call("laptop", Call::new(caller(), "read", json!({}))).await.err().expect("away");
+    assert!(!online(), "a call found it away");
+    end(root, [desk, laptop]).await;
+}
+
 /// Phase 0 spike: what a computer from before calls does with one. It can't read the request (an unknown `type`),
 /// so it closes the stream without a word, which the caller reads as too old.
 #[tokio::test]

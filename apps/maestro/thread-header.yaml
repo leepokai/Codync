@@ -2,8 +2,10 @@
 # ring of how much of its plan its account has used (`thread-usage`, its percent inside; only when the computer reads
 # that plan), and ⋯ (`thread-more`) with Rename, Details, Stop and the rest. A tap on the ring opens Usage: every window
 # of the plan, then how full the thread's conversation is.
-# Rename, from ⋯ or the Threads row's touch and hold, renames the thread everywhere. The phone must already be signed in and paired with the host (a worktree's
-# sandbox, docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot there:
+# Rename, from ⋯ or the Threads row's touch and hold, renames the thread everywhere; Open chat, in the same menu, leads
+# to the chat of its bot.
+# The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot there:
 #   node tools/maestro-run.mjs --flows thread-header.yaml
 # maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
 # maestro-run: alone. It reads and writes Claude Code's usage, which is the host's, not the phone's: the other phone's flows
@@ -18,21 +20,8 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: thread-header.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-- tapOn: "Threads(, .*)?"
+- runFlow: subflows/start-app.yaml
+- runFlow: subflows/show-threads.yaml
 - extendedWaitUntil:
     visible: ".*${output.bot.task}.*"
     timeout: 20000
@@ -128,4 +117,27 @@ onFlowComplete:
 - assertVisible:
     id: "thread-usage"
 - takeScreenshot: thread-header-try-again
+# Open chat leads to the chat of the thread's bot, also once a link has led away from that chat. Only the iPhone goes
+# that way first: its system stack showed an empty page then, and Android has no such stack.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: "thread-more"
+      - tapOn: "Open chat"
+      - runFlow:
+          file: subflows/open-link.yaml
+          env:
+            LINK: codync-dev://plugins
+            FROM: "Ask ${output.bot.name}"
+            EXPECT: "Credentials"
+      - runFlow: subflows/show-threads.yaml
+- tapOn:
+    id: "thread-more"
+- tapOn: "Open chat"
+- extendedWaitUntil:
+    visible: "Ask ${output.bot.name}"
+    timeout: 10000
+- takeScreenshot: thread-header-chat
 - runFlow: subflows/thread-back.yaml

@@ -30,7 +30,7 @@ public struct CardForm<Content: View>: View {
 public struct CardSection<Content: View, Accessory: View>: View {
     let title: String?
     let footer: String?
-    /// The key a section that folds is kept folded by, on this device; nil for one that doesn't fold.
+    /// The key a section that folds is kept folded by; nil for one that doesn't fold.
     let fold: String?
     let content: Content
     /// Trailing controls on the heading's line (add, refresh, clear).
@@ -38,7 +38,7 @@ public struct CardSection<Content: View, Accessory: View>: View {
     /// The group's look when it differs from the page's `cardStyle` (the dashed card under Threads).
     let style: CardStyle?
     @Environment(\.cardStyle) private var pageStyle
-    @AppStorage("foldedCardSections") private var foldedKeys = ""
+    @Folded private var folded: Bool
 
     public init(_ title: String? = nil, footer: String? = nil, fold: String? = nil, style: CardStyle? = nil,
                 @ViewBuilder content: () -> Content, @ViewBuilder accessory: () -> Accessory) {
@@ -48,41 +48,16 @@ public struct CardSection<Content: View, Accessory: View>: View {
         self.style = style
         self.content = content()
         self.accessory = accessory()
+        _folded = Folded(fold)
     }
 
     private var cardStyle: CardStyle { style ?? pageStyle }
-
-    private var folded: Bool { fold.map { foldedKeys.split(separator: ",").contains(Substring($0)) } ?? false }
-
-    private func toggle() {
-        guard let fold else { return }
-        let keys = foldedKeys.split(separator: ",").map(String.init)
-        withAnimation(Motion.layout) {
-            foldedKeys = (folded ? keys.filter { $0 != fold } : keys + [fold]).joined(separator: ",")
-        }
-    }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: Space.s10) {
             if let title {
                 HStack(spacing: Space.s8) {
-                    if fold != nil {
-                        // A section that folds: its title is the toggle, the chevron turns.
-                        Button(action: toggle) {
-                            HStack(spacing: Space.s6) {
-                                heading(title)
-                                Image(systemName: "chevron.down")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(Palette.tertiary)
-                                    .rotationEffect(.degrees(folded ? -90 : 0))
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityValue(L10n.tr(folded ? "Collapsed" : "Expanded"))
-                    } else {
-                        heading(title)
-                    }
+                    SectionHeading(title, folded: fold == nil ? nil : $folded)
                     Spacer(minLength: 0)
                     if !folded { accessory }
                 }
@@ -110,19 +85,81 @@ public struct CardSection<Content: View, Accessory: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-
-    private func heading(_ title: String) -> some View {
-        Text(L10n.tr(title))
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Palette.text)
-            .accessibilityAddTraits(.isHeader)
-    }
 }
 
 public extension CardSection where Accessory == EmptyView {
     init(_ title: String? = nil, footer: String? = nil, fold: String? = nil, style: CardStyle? = nil,
          @ViewBuilder content: () -> Content) {
         self.init(title, footer: footer, fold: fold, style: style, content: content) { EmptyView() }
+    }
+}
+
+/// Over a section's rows, in a `CardSection` or a system list: its title, which folds a section that can be (`folded`),
+/// the chevron beside it turning.
+public struct SectionHeading: View {
+    let title: String
+    let folded: Binding<Bool>?
+    /// A tap anywhere on the heading's line folds the section, as a list's header is one button to VoiceOver and Voice
+    /// Control; in a card, the line holds other controls too.
+    let wholeLine: Bool
+
+    public init(_ title: String, folded: Binding<Bool>? = nil, wholeLine: Bool = false) {
+        self.title = title
+        self.folded = folded
+        self.wholeLine = wholeLine
+    }
+
+    public var body: some View {
+        if let folded {
+            Button { Motion.animate { folded.wrappedValue.toggle() } } label: {
+                HStack(spacing: Space.s6) {
+                    words
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Palette.tertiary)
+                        .rotationEffect(.degrees(folded.wrappedValue ? -90 : 0))
+                }
+                .frame(maxWidth: wholeLine ? .infinity : nil, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(L10n.tr(folded.wrappedValue ? "Collapsed" : "Expanded"))
+        } else {
+            words
+        }
+    }
+
+    private var words: some View {
+        Text(L10n.tr(title))
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Palette.text)
+            .textCase(nil)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Whether the section with this key is folded, kept on this device; one without a key never is.
+@propertyWrapper public struct Folded: DynamicProperty {
+    private let key: String?
+    @AppStorage("foldedCardSections") private var keys = FoldedKeys()
+
+    public init(_ key: String?) { self.key = key }
+
+    public var wrappedValue: Bool { keys[key] }
+    public var projectedValue: Binding<Bool> { $keys[key] }
+}
+
+/// The keys of the sections folded on this device, comma-separated as its settings keep them.
+struct FoldedKeys: RawRepresentable {
+    var rawValue = ""
+
+    subscript(key: String?) -> Bool {
+        get { key.map { rawValue.split(separator: ",").contains(Substring($0)) } ?? false }
+        set {
+            guard let key else { return }
+            let others = rawValue.split(separator: ",").map(String.init).filter { $0 != key }
+            rawValue = (newValue ? others + [key] : others).joined(separator: ",")
+        }
     }
 }
 

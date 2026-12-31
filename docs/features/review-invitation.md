@@ -39,7 +39,7 @@ attempt or a manual link tap as a submitted rating.
 ## Testing
 
 E2E flows that send through the composer launch with the `-reviewInvitationOff` argument
-(`apps/maestro/subflows/bot-list.yaml`; the dash is what makes UserDefaults read it): the system's window would cover
+(`apps/maestro/subflows/start-app.yaml`; the dash is what makes UserDefaults read it): the system's window would cover
 what they tap. Repo-lint's `maestro-rating-window` fails a flow that sends without it.
 `apps/maestro/review-invitation.yaml` checks the request itself: no window at the fourth prompt, StoreKit's after the
 fifth. On Android `ReviewTest` (core unit tests) checks the policy and `ReviewPromptTest` (instrumented) the ask,

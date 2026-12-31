@@ -34,7 +34,7 @@ import com.codync.android.core.fallbackStatusPhrase
 import com.codync.android.core.headRest
 import com.codync.android.core.fill
 import com.codync.android.core.login
-import com.codync.android.core.modelFamilyName
+import com.codync.android.core.modelName
 import com.codync.android.core.restOf
 import com.codync.android.core.seatRest
 import com.codync.android.design.*
@@ -42,7 +42,7 @@ import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 
 // What the model menus say on a fallback (iOS `FallbackStatus`): the first row of the bot chat's and a thread's, the ↪ and
-// recovered dot on their chips, and when a resting login of their agent row resets.
+// recovered dot on their chips, and how a resting login of their agent row rests.
 
 /** One way out of a fallback or a thread's own pick: its button's words, in the app's language, and what it does. */
 internal class StatusAction(val title: String, val run: () -> Unit)
@@ -179,14 +179,16 @@ internal fun statusHead(state: AppState, login: Login, back: Boolean): StatusHea
         statusHead(state, fallback.head.login, fallback.headBack), actions, busy)
 }
 
-/** What the agent row of a model menu says beside a login of [bot]'s chain that rests: "Resets 3:00 PM", "Fable · Resets 3:00 PM". */
+/** What the agent row of a model menu says beside a login of [bot]'s chain that rests: "Resets 3:00 PM", "Signed out", or with
+ *  the name of the one model that does, "Fable · Resets 3:00 PM". */
 @Composable internal fun seatNotes(bot: Bot?): (Login) -> String? {
     val translate = translator()
     val format = appFormat()
+    val default = tr("Default")
     return { login ->
         bot?.seatRest(login)?.let { rest: Resting ->
-            val line = rest.seatLine(format.clock(rest.until)).let { fill(translate(it.key), it.values) }
-            rest.model?.let { modelFamilyName(it) + " · " + line } ?: line
+            val line = rest.shortLine(format.clock(rest.until)).let { fill(translate(it.key), it.values) }
+            rest.modelName(default)?.let { "$it · $line" } ?: line
         }
     }
 }

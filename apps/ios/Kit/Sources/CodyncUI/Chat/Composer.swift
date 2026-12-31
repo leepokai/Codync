@@ -125,7 +125,7 @@ struct Composer: View {
 
     /// The commands a capsule may stand for: the bot's chat's whole `/` list, or in a thread its skills and agent commands.
     private var capsuleCommands: [SlashCommand] {
-        guard start == nil else { return [] }
+        guard start == nil, bot?.ownedBy == nil else { return [] }
         return SlashCommands.all(for: botId, in: model, inThread: thread != nil)
     }
 
@@ -134,7 +134,8 @@ struct Composer: View {
 
     /// The bot's `/` commands while the draft is `/partial`; mid-text, its skills.
     private var commands: [SlashCommand] {
-        guard let slash else { return [] }
+        // A group on another computer runs that one's commands, which it takes from nobody else.
+        guard let slash, bot?.ownedBy == nil else { return [] }
         return SlashCommands.list(for: bot, members: members, query: slash.query, place: slash.place, skills: model.installedSkills,
                                    plans: model.startsPlans, inThread: thread != nil)
     }
@@ -551,7 +552,7 @@ struct Composer: View {
 
     private func mention(_ member: Bot) {
         guard let at = draft.lastIndex(of: "@") else { return }
-        draft = String(draft[..<at]) + "@\(member.name) "
+        draft = String(draft[..<at]) + "@\(members.mention(member)) "
         focused = true
     }
 

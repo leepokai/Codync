@@ -279,8 +279,8 @@ for (const [cause, hello] of [['other_host', { hostId: 'h2', rev: 9 }], ['host_r
 test("another computer's group is read again after every catch-up: more may have been said there than it brings", async (t) => {
   const { store, feed } = await restreaming(t)
   await feed({ type: 'hello', hostId: 'h1', rev: 5, catchUp: 1 }, { type: 'bot', bot: { id: 'g', kind: 'group', rev: 6, ownedBy: { computer: 'laptop', reach: 'here', group: 'g1' } } })
-  assert.equal(store.needsRead('g'), true)
-  assert.equal(store.needsRead('b1'), false, 'only a group that another computer has')
+  assert.equal(store.reachToRead('g'), 'here')
+  assert.equal(store.reachToRead('b1'), null, 'only a group that another computer has')
 })
 
 test('a closed stream hands over nothing more, and one that ends on an event that fails still says it ended', async () => {
@@ -336,19 +336,22 @@ test("what is said in another computer's group is never kept on this device", ()
 
 test("another computer's group is read again once that one is back, and what waits for it stays", async () => {
   let asked = 0
-  const page = [said('new', 7)].map((e) => (e as { entry: object }).entry)
+  const entriesOf = (...all: object[]) => all.map((e) => (e as { entry: object }).entry)
+  let page = entriesOf(said('new', 7))
   const { store, receive } = onlineStore((method) => (method === 'history' ? (asked++, { entries: page }) : null))
   receive(row('here'))
   receive(said('old', 2))
   await store.readGroup('g')
   assert.equal(asked, 0, 'it has them as they came')
   receive(row('away'))
-  receive(said('mine', 3, { status: 'queued', waitsFor: 'laptop' }))
+  // What waits, also when this app was closed as it was written.
+  page = entriesOf(said('mine', 3, { status: 'queued', waitsFor: 'laptop' }))
   await store.readGroup('g')
-  assert.equal(asked, 0, 'nobody to ask')
+  assert.deepEqual(store.allEntries('g').map((e) => e.id).sort(), ['mine', 'old'])
+  page = entriesOf(said('new', 7))
   receive(row('here'))
   await store.readGroup('g')
   await store.readGroup('g')
-  assert.equal(asked, 1)
+  assert.equal(asked, 2, 'the rest once it is back, and only once')
   assert.deepEqual(store.allEntries('g').map((e) => e.id).sort(), ['mine', 'new'])
 })

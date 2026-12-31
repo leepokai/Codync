@@ -38,6 +38,7 @@ import com.codync.android.design.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable internal fun WorkflowRunsView(state: AppState, store: AppStore, id: String, back: () -> Unit, open: (String) -> Unit) {
@@ -146,8 +147,8 @@ import kotlinx.coroutines.launch
                             unfolded = if (open) unfolded - step.id else unfolded + step.id
                         }
                     }
-                    if (shown.source != "claude" && step.kind == "agent") StepActivity(store, step.id, step.status)
-                    if (step.canRetry) {
+                    if (step.supportsActivity) StepActivity(store, step.id, step.status)
+                    if (shown.canRetry(step)) {
                         PrimaryButton("Retry", enabled = !busy) { control(step.id) }
                     }
                 }
@@ -179,10 +180,13 @@ import kotlinx.coroutines.launch
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             if (shown == null) { if (error == null) Text(tr("Loading…"), style = Type.body, color = Palette.secondary) }
-            else RunStep(shown, shown.shownTitle(translator()), outputOpen, inputOpen, busy, onToggle = { outputOpen = !outputOpen },
-                onToggleInput = { inputOpen = !inputOpen }, onDecide = { approved ->
-                    scope.decideStep(store, shown.id, approved, { busy = it }, { error = it }) { step = store.fetchWorkflowStep(stepId) }
-                })
+            else {
+                RunStep(shown, shown.shownTitle(translator()), outputOpen, inputOpen, busy, onToggle = { outputOpen = !outputOpen },
+                    onToggleInput = { inputOpen = !inputOpen }, onDecide = { approved ->
+                        scope.decideStep(store, shown.id, approved, { busy = it }, { error = it }) { step = store.fetchWorkflowStep(stepId) }
+                    })
+                if (shown.supportsActivity) StepActivity(store, shown.id, shown.status)
+            }
         }
     }
 }
@@ -313,8 +317,14 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
     var error by remember(id) { mutableStateOf<String?>(null) }
     LaunchedEffect(id, status, cursor) {
         try {
-            page = store.workflowLog(id, cursor)
-            error = null
+            do {
+                val loaded = store.workflowLog(id, cursor)
+                ensureActive()
+                page = loaded
+                error = null
+                if (status != "running" || cursor != null) break
+                delay(3000)
+            } while (true)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { error = failure.message }
     }

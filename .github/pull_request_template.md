@@ -46,9 +46,9 @@ a line `Size: N/A: <why>` under Notes.
 -->
 
 - [ ] Ran the change end to end on a real host plus every client it touches (not only builds and unit tests), headless where the tool allows
-- [ ] Ran the tests of what changed locally; the full checks pass in this PR's CI
-- [ ] UI change: the same change lands in iOS, Android, desktop and the terminal UI (or says which client is unaffected and why), with screenshots uploaded to this description (`gh pr edit --attach`, or paste), never committed to the repo
-- [ ] iPhone or Android change: lands in both apps and was checked on the iOS Simulator and the Android emulator (from a Mac: the link of the `tools/android-cloud.mjs` run)
+- [ ] Ran the tests of what changed, on this computer or in the cloud; the full checks pass in this PR's CI
+- [ ] UI change: the same change lands in iOS, Android, desktop and the terminal UI (or says which client is unaffected and why), with screenshots, before and after, uploaded to this description (`gh pr edit --attach`, or paste), never committed to the repo
+- [ ] iPhone or Android change: lands in both apps and was checked on the iOS Simulator and, for Android, in the cloud (the link of the `tools/cloud-tests.mjs` run)
 - [ ] Platform code, packaging or the desktop main process: tested on macOS, Linux and Windows (say which ran)
 - [ ] New feature: PostHog events added, docs (`docs/`, `web/content/docs/`) updated
 - [ ] Made with Claude Code: ran the `after-code-change` workflow (`.claude/workflows/after-code-change.js`) from the change's worktree and pasted its final report below
@@ -65,7 +65,9 @@ One row per claim this PR makes. Evidence is something a tool printed or recorde
 commit sha; a CI run link; a screenshot or Maestro report. A sentence saying you checked is not evidence. A claim
 without evidence stays in the table marked "unverified". Mask tokens, keys and emails.
 A fix claims: the problem exists, the test fails without the fix, passes with it, the reproduction was walked in the
-app, the other checks are green. A feature: the acceptance criteria written before the work, one row each.
+app. A feature: the acceptance criteria written before the work, one row each. CI's row links the branch's runs
+(https://github.com/leepokai/Codync/actions?query=branch:<branch>) and says the merge waits for all of them, not that
+they passed: every edit of this description starts the checks that read it again.
 -->
 
 | Claim | Evidence | Who ran it |

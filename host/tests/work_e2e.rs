@@ -2,6 +2,7 @@
 //! take them up to `maxThreads` (each from its brief, in a session of its own), raise their approval cards in the
 //! chat and report back as turns there; the user and the bot move, cut in, replace, stop and retry tasks.
 
+use common::git::{git_in, git_repo};
 use common::host::Host;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -1406,6 +1407,71 @@ async fn a_thread_waiting_on_a_long_workflow_outlives_its_idle_stop_and_a_host_r
     assert_eq!(thread_agents_started(&host, &bot), 1, "the thread's agent never started again");
 }
 
+/// `title`'s thread, whose agent works in a turn it began by itself about the command it had left running, until
+/// `release-woken` is there: that agent's process.
+async fn in_its_agents_own_turn(host: &Host, bot: &str, title: &str) -> String {
+    host.reply(bot, &format!("ADD {title}|SHELL:tests WOKEN:woken")).await;
+    let thread = task(host, bot, title, "working").await["thread"].clone();
+    thread_turn_ended(host, bot, &thread).await;
+    release(host, bot, "tests");
+    wait_for_row(host, bot, title, |i| i["phase"] == "turn").await;
+    task_prompts(host, bot, title)[0]["pid"].to_string()
+}
+
+/// A restart, or a crash, in the middle of a turn its agent began by itself (Claude Code works on in one after each piece
+/// of background work): the agent works on, and the next host takes that turn over, whose end is the task's report
+/// (2026-12-31: the agent stopped with the host, and the task ended as cut off).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_thread_in_a_turn_its_agent_began_by_itself_works_on_across_a_host_restart() {
+    for crash in [false, true] {
+        let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new("on"))]).await;
+        let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+        let agent = in_its_agents_own_turn(&host, &bot, "Review").await;
+        if crash {
+            host.crash();
+        }
+        host.restart(|_| {}).await;
+        assert!(common::alive(&agent), "crash {crash}: the agent outlived the host");
+        let row = wait_for_row(&host, &bot, "Review", |i| i["phase"] == "turn").await;
+        assert_eq!(row["status"], "working", "crash {crash}: {row}");
+        // An update has nothing to wait for: the next host would take the turn over too.
+        common::eventually("a restart would cut nothing off", Duration::from_secs(20), async || {
+            let health = reqwest::get(format!("{}/health", host.base)).await.expect("the host answers");
+            health.json::<Value>().await.expect("the host answers in JSON")["busy"] == false
+        })
+        .await;
+        release(&host, &bot, "woken");
+        let done = task(&host, &bot, "Review", "done").await;
+        assert_eq!(done["result"], "Report Review: the tests passed", "crash {crash}: {done}");
+        let report = relayed_for(&host, &bot, "Review").await;
+        assert!(!report.contains("Codync restarted"), "crash {crash}: {report}");
+        let prompts = host.log(&bot, "prompts.jsonl");
+        let thread = &task_prompts(&host, &bot, "Review")[0]["session"];
+        let to_thread = prompts.iter().filter(|p| &p["session"] == thread).count();
+        assert_eq!(to_thread, 1, "crash {crash}: the thread was told nothing again: {prompts:?}");
+    }
+}
+
+/// Without a shim the agent stops with the host, so the turn it began by itself is resumed in its session, as one a prompt
+/// began is: the task neither starts again from its brief nor ends as cut off.
+#[tokio::test]
+async fn a_turn_a_threads_agent_began_by_itself_is_resumed_after_a_host_restart() {
+    let mut host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    in_its_agents_own_turn(&host, &bot, "Review").await;
+
+    host.restart(|_| {}).await;
+    let done = task(&host, &bot, "Review", "done").await;
+    let result = done["result"].as_str().expect("a result");
+    assert!(result.starts_with("reply: Codync restarted"), "{done}");
+    let briefed = task_prompts(&host, &bot, "Review");
+    assert_eq!(briefed.len(), 1, "it didn't start again from its brief: {briefed:?}");
+    let prompts = host.log(&bot, "prompts.jsonl");
+    let resumed = prompts.iter().find(|p| p["text"].as_str().is_some_and(|t| t.contains("kind=\"restart\"")));
+    assert_eq!(resumed.expect("it was resumed")["session"], briefed[0]["session"], "in its own session");
+}
+
 /// A thread whose task still waits keeps its agent across a host restart whatever its agent still reports running:
 /// here a command beside the server it left listening (2026-12-03: such a thread's agent stopped with the host,
 /// `waits_on_background` being false beside a server, and its task failed as cut off by the restart).
@@ -1518,7 +1584,6 @@ async fn a_thread_whose_agent_never_takes_up_its_ended_work_is_asked_for_its_rep
 }
 
 /// Waits for `thread`'s turn to end.
-#[cfg(unix)]
 async fn thread_turn_ended(host: &Host, bot: &str, thread: &Value) {
     wait("the thread's turn to end", async || (!finals(host, bot, thread).await.is_empty()).then_some(())).await;
 }
@@ -2153,29 +2218,6 @@ async fn a_thread_searches_and_pages_its_own_messages_but_never_a_siblings() {
     assert_eq!(refused, format!("no message {sibling} there"));
 }
 
-/// git in `dir` alone: a pre-commit hook running these tests sets `GIT_DIR` and `GIT_INDEX_FILE` for the commit
-/// being made, which would point every git here at the repository under test's own checkout. The host's own
-/// (`host/src/git.rs` `command`) clears the same; this test can't reach it.
-fn git_in(dir: &Path) -> std::process::Command {
-    let mut cmd = std::process::Command::new("git");
-    for (key, _) in std::env::vars_os().filter(|(k, _)| k.to_string_lossy().starts_with("GIT_")) {
-        cmd.env_remove(key);
-    }
-    cmd.current_dir(dir);
-    cmd
-}
-
-/// Makes `dir` a git repository with one commit, where the fixture's own files are ignored. False where git isn't
-/// installed.
-fn git_repo(dir: &Path) -> bool {
-    std::fs::write(dir.join(".gitignore"), "*.jsonl\nrelease-*\n").expect("write the test file");
-    std::fs::write(dir.join("README.md"), "# Repo\n").expect("write the test file");
-    let git = |args: &[&str]| git_in(dir).args(args).output().is_ok_and(|out| out.status.success());
-    git(&["init", "-q"])
-        && git(&["add", "."])
-        && git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first"])
-}
-
 /// A bot like [`bot_with`]'s that works in a project folder of its own (not its own folder, where threads never get
 /// worktrees), and that folder.
 async fn project_bot(host: &Host, agents: u8) -> (String, PathBuf) {
@@ -2266,6 +2308,10 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
         assert!(report.contains(removed), "{report}");
         assert!(done["worktree"].is_null() && !folder(&second).exists(), "{done}");
         assert!(!branches().contains("codync/second-thread"), "{}", branches());
+        // Asked something since, its copy answers from the folder a thread without a worktree works in.
+        host.reply(&bot, "TELL Second thread|status please").await;
+        reply(&host, &bot, "Fork answered once").await;
+        assert!(json!(logged(&dir, "prompts.jsonl")).to_string().contains("status please"));
     }
 
     // A file it made: both stay, and the report names the branch and the folder for the bot to tell the user.
@@ -2330,6 +2376,44 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
         assert!(work(&host, bot).await.iter().all(|i| i["worktree"].is_null()));
     }
     assert_eq!(row(&host, &plain).await["gitRepo"], false);
+}
+
+/// A thread's agent makes a git worktree of its own inside the thread's, in a folder git ignores, as a project's rules
+/// may ask and Claude Code does. The thread's is untouched, but its folder stays while the one inside has work that isn't
+/// committed (2026-12-31: that went with it), and the report names it. Saved, the next look takes both.
+#[tokio::test]
+async fn a_threads_worktree_stays_for_work_in_one_inside_it_and_goes_once_that_is_committed() {
+    let mut host = Host::start().await;
+    let (bot, dir) = project_bot(&host, 1).await;
+    if !git_repo(&dir) {
+        return;
+    }
+    std::fs::write(dir.join(".git/info/exclude"), ".claude/worktrees/\n").unwrap();
+    host.reply(&bot, "ADD Fix it|HOLD:fix|place=worktree").await;
+    let fix = in_worktree(&host, &bot, "Fix it").await;
+    let outer = PathBuf::from(fix["worktree"]["path"].as_str().unwrap());
+    let inner = outer.join(".claude").join("worktrees").join("inner");
+    let git = |dir: &Path, args: &[&str]| {
+        let out = git_in(dir).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).output().unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    git(&outer, &["worktree", "add", "-q", "-b", "inner", ".claude/worktrees/inner"]);
+    std::fs::write(inner.join("new_test.rs"), "not committed").unwrap();
+
+    std::fs::write(outer.join("release-fix"), "").unwrap();
+    let report = relayed_for(&host, &bot, "Fix it").await;
+    assert!(report.contains("the folder stays for another git worktree inside it"), "{report}");
+    assert!(report.contains("has changes that aren't committed"), "{report}");
+    assert_eq!(task(&host, &bot, "Fix it", "done").await["worktree"], fix["worktree"]);
+    assert_eq!(std::fs::read_to_string(inner.join("new_test.rs")).unwrap(), "not committed");
+
+    // The next look here is that of a host that starts.
+    git(&inner, &["add", "."]);
+    git(&inner, &["commit", "-q", "-m", "test: keep it"]);
+    host.restart(|_| {}).await;
+    wait_for_row(&host, &bot, "Fix it", |row| row["worktree"].is_null() && !outer.exists()).await;
+    assert_eq!(git(&dir, &["show", "inner:new_test.rs"]), "not committed", "its branch keeps its commit");
 }
 
 #[tokio::test]
@@ -2532,6 +2616,31 @@ async fn a_thread_moves_past_a_signed_out_agent_asks_in_the_chat_and_its_next_ag
     let prompt = prompts.iter().find(|t| t.contains("<task_brief ")).unwrap_or_else(|| panic!("{prompts:?}"));
     let told = prompt.find("blue theme").unwrap_or_else(|| panic!("{prompt}"));
     assert!(told < prompt.find("<task_brief ").unwrap(), "the chat is its background, the task comes after: {prompt}");
+}
+
+/// The user signs in while the thread's next agent works, when no message waits for that yet: once this agent stops
+/// too, the task goes on with the one they signed in to.
+#[tokio::test]
+async fn a_task_goes_back_to_the_agent_signed_in_while_its_next_one_worked() {
+    let host = Host::start().await;
+    let bot = kimi_bot(&host, "Mika", json!([{"backend": "codex", "command": relay_agent("standin")}])).await;
+    host.reply(&bot, "hello").await;
+    let signed_out = flag(&host, &bot, "thread-signedout");
+    flag(&host, &bot, "standin.limit");
+    let held = flag(&host, &bot, "standin.held");
+    host.reply(&bot, "ADD Login|anything").await;
+    let works = async || host.log(&bot, "standin.jsonl").into_iter().find(|r| r["method"] == "session/prompt");
+    wait("the next agent to work on it", works).await;
+
+    // A turn of the agent that ends well says it's signed in: here another bot's.
+    std::fs::remove_file(signed_out).expect("remove the test file");
+    let other = kimi_bot(&host, "Other", json!([])).await;
+    host.reply(&other, "hello").await;
+    std::fs::remove_file(held).expect("remove the test file");
+    let done = task(&host, &bot, "Login", "done").await;
+    let kept = transcript(&host, &bot, &done).await;
+    assert!(kept.iter().any(|e| e["data"]["text"] == "Back on Kimi Code."), "{kept:?}");
+    assert!(!kept.iter().any(|e| e["data"]["resend"].is_object()), "nothing waits for a limit: {kept:?}");
 }
 
 #[tokio::test]
@@ -4496,6 +4605,42 @@ async fn a_finished_thread_answers_from_a_fork_even_when_all_seats_are_taken() {
     assert_names_thread(answer, &bot, &done);
     release(&host, &bot, "occupied");
     task(&host, &bot, "Occupied", "done").await;
+}
+
+/// A thread's work ends while its side session still answers its bot: the worktree both work in stays until it has, though
+/// nothing was changed there, and whatever another thread does meanwhile.
+#[tokio::test]
+async fn a_thread_that_ended_answers_its_bot_from_its_worktree_before_that_goes() {
+    let host = Host::start().await;
+    let (bot, dir) = project_bot(&host, 2).await;
+    if !git_repo(&dir) {
+        return;
+    }
+    host.reply(&bot, "ADD Dig|HOLD:dig|place=worktree").await;
+    let dig = in_worktree(&host, &bot, "Dig").await;
+    let folder = PathBuf::from(dig["worktree"]["path"].as_str().expect("a path"));
+    let heard = |words: &str| {
+        let prompts = logged(&folder, "prompts.jsonl");
+        prompts.into_iter().find(|p| p["text"].as_str().is_some_and(|text| text.contains(words)))
+    };
+    let release = |name: &str| std::fs::write(folder.join(format!("release-{name}")), "").expect("released");
+    host.reply(&bot, "TELL Dig|status please HOLD:own").await;
+    wait("its side session's prompt", async || heard("status please HOLD:own")).await;
+
+    release("dig");
+    let done = task(&host, &bot, "Dig", "done").await;
+    host.reply(&bot, "ADD Elsewhere|x").await;
+    task(&host, &bot, "Elsewhere", "done").await;
+    assert!(folder.exists(), "its side session still answers there");
+    release("own");
+    let talk = conversation_of(&host, &done).await;
+    let answer = |e: &Value| e["data"]["text"] == "Heard thread: status please HOLD:own";
+    wait("its answer", async || history(&host, &talk).await.into_iter().find(answer)).await;
+    // Windows can't remove a folder a process is still in.
+    if !cfg!(windows) {
+        wait("its worktree is removed", async || (!folder.exists()).then_some(())).await;
+    }
+    assert!(relayed_for(&host, &bot, "Dig").await.contains("It worked in a git worktree of its own"));
 }
 
 #[tokio::test]

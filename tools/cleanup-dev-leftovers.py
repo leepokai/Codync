@@ -14,28 +14,33 @@ Each step is safe to run again, and daily as a routine:
    pull request into dev holds (its head, or a commit before it: squash-merged, or merged after dev was merged into
    it), with nothing uncommitted or untracked (ignored build output doesn't count, nor tracked files deleted: the rest
    of a removal that stopped halfway; what does is listed), no git activity for --idle-hours,
-   no agent process working in them, and no task of a Codync host still running in them. What runs in them stops
-   first; the shared folders linked into them are unlinked (never what they point to); git removes them, then their
-   branch. A folder in those places that is no checkout any more (its `.git` went: a removal cut short) is deleted,
-   and so is what a Codync host left in its worktrees-trash.
+   no agent process working in them, no task of a Codync host still running in them, and no other worktree inside
+   them that stays by the same rules (one in the `.claude/worktrees` of a task's worktree, which git ignores). What
+   runs in them stops first; the shared folders linked into them are unlinked (never what they point to); git removes
+   them, then their branch. A folder in those places that is no checkout any more (its `.git` went: a removal cut
+   short) is deleted unless a worktree is still in it, and so is what a Codync host left in its worktrees-trash.
 2. Processes still running out of a worktree folder that is gone, or working there (a sandbox's `npm run dev`, host
    and app, a watch build). Never an agent, what an agent runs itself, a shell, or a device every session shares.
 3. `npm run dev -- --prune` (dry run: `--list`): the sandboxes whose worktree is gone, with their Clerk test account,
    iPhone simulator and Android emulator.
-4. iPhone simulators named `Codync <task id>` and Android emulators (AVDs) named `codync-<task id>` with no sandbox
-   folder (a sandbox that still has one is step 3's), no worktree of that name left and not running (booted).
+4. The worktrees' own iPhone simulators (`Codync <name>`) and Android emulators (AVDs, `codync-<name>`) with no sandbox
+   folder (a sandbox that still has one is step 3's), no worktree of that name left, not running (booted) and in no
+   test's queue; one that isn't named after a task id also has to be untouched for --stale-hours, since `<name>` can be
+   anyone's choice (`tools/ios-simulator.mjs start <name>`).
 5. Test devices no session holds (docs/guides/dev-app.md#worktree-sandboxes): the Lima VMs `codync-linux` and
    `codync-untrusted` stop once their lock is free or stale (the lock is taken while stopping them; `codync-untrusted`
    first deletes pull request copies unused for a week, `tools/untrusted-vm.py prune`); a `Codync <name>`
-   simulator or `codync-<name>` Android emulator that is booted while its sandbox's host isn't running shuts down.
+   simulator or `codync-<name>` Android emulator that is booted while its sandbox's host isn't running shuts down,
+   unless a test in the queue is on it, it is in a window, or the process that shuts an unused one down looks after it.
    Gradle and Kotlin daemons are only listed: they end by themselves when idle.
 6. Temporary e2e output untouched for --stale-hours: Playwright's artifacts, tracing and profile folders and the e2e
-   runs' own (`codync-e2e-*`) in the temporary folder, and Maestro's test output in ~/.maestro/tests.
+   runs' own (`codync-e2e-*`) in the temporary folder and the user's cache folder, and Maestro's test output in
+   ~/.maestro/tests.
 
---worktree <path> limits step 1 to that worktree (repeatable).
+--worktree <path> limits step 1 to that worktree and those inside it (repeatable).
 
 --after-merge <path> is the command an agent runs right after it merged a worktree's pull request: it looks only at
-that worktree, idle hours waived, and removes it now when nothing else holds it (then stops what removed worktrees left
+that worktree and those inside it, idle hours waived, and removes them now when nothing else holds any (then stops what removed worktrees left
 running and prunes the sandboxes and test devices whose worktree is gone); when only its own agent or running task
 holds it, it leaves a process in the background that checks again every minute (for a day at most) and removes it once
 they ended. Its log: <the repository's git dir>/cleanup-after-merge.log. --only <step>,<step> runs only those steps (`npm run dev -- --prune` runs worktrees,processes,simulators,devices first).
@@ -85,6 +90,7 @@ LOCKS = Path(f"/private/tmp/claude-{os.getuid()}") if sys.platform == "darwin" e
 # The Linux e2e VM, and the one outside pull requests run in (tools/untrusted-vm.py), with their lock folders.
 LIMA_VMS = (("codync-linux", "lima-codync-linux.lock"), ("codync-untrusted", "lima-codync-untrusted.lock"))
 LOCK_STALE_HOURS = 1
+STALE_HOURS = 24
 TEMP_PATTERNS = ("playwright-artifacts-", "playwright-tracing-", "playwright_chromiumdev_profile-", "codync-e2e-")
 
 
@@ -131,6 +137,12 @@ def parse_worktrees(porcelain):
         if "path" in entry:
             out.append(entry)
     return out
+
+
+def worktrees_in(main):
+    """The worktrees git lists for the repository at `main`, those inside another before it: they go with its folder."""
+    listed = parse_worktrees(git(main, "worktree", "list", "--porcelain").stdout)
+    return sorted(listed, key=lambda wt: len(wt["path"].parts), reverse=True)
 
 
 def worktree_roots(main):
@@ -277,6 +289,8 @@ def worktree_verdict(facts, idle_limit):
         return "commits not in origin/dev, and no merged pull request into dev has its HEAD"
     if facts["idle"] < idle_limit:
         return f"git used it {facts['idle']:.1f} h ago"
+    if facts.get("holds"):
+        return f"the worktree {facts['holds']} inside it stays"
     return None
 
 
@@ -364,24 +378,29 @@ def stray_processes(procs, roots, exists=os.path.exists):
     ]
 
 
-def device_keep(name, worktrees, running):
-    """Why the test device of the sandbox `name` (a task id) with no sandbox folder stays, "" for an orphan: a worktree
-    of that name is still there (`worktrees`: a task that tests a phone without `npm run dev` has no sandbox, and
-    tools/ios-simulator.mjs and android-emulator.mjs name its phone after the worktree's folder), or it is running
-    (`running`: a test is using it)."""
-    if name in worktrees:
+def device_keep(device, worktrees, taken, untouched):
+    """Why the test phone `device`, whose sandbox has no folder, stays, "" for an orphan: a worktree of that name is still
+    there (`worktrees`: a task that tests a phone without `npm run dev` has no sandbox, and tools/ios-simulator.mjs and
+    android-emulator.mjs name its phone after the worktree's folder), it is running, or a run in the queue takes it
+    (`taken`: [`phones_taken`]). A name that is no task id may be anyone's choice, with no worktree or sandbox called so
+    though someone works with it: such a phone also stays until it is `untouched(device)`."""
+    if device.sandbox in worktrees:
         return "its worktree is still there"
-    return "it is running" if running else ""
+    if device.running:
+        return "it is running"
+    if not taken.isdisjoint((device.id, device.name)):
+        return "a run in the queue takes it"
+    return "" if UUID.match(device.sandbox) or untouched(device) else "it was made or used a short time ago"
 
 
-def orphans(devices, has_sandbox, worktrees):
-    """The phones of `devices` named after a task id with no sandbox folder (`has_sandbox(name)`: one that has is
-    `--prune`'s) that nothing keeps, and the kept ones with their reason ([`device_keep`])."""
+def orphans(devices, has_sandbox, worktrees, taken, untouched):
+    """The phones of `devices` with no sandbox folder (`has_sandbox(name)`: one that has is `--prune`'s) that nothing keeps,
+    and the kept ones with their reason ([`device_keep`])."""
     gone, kept = [], []
     for device in devices:
-        if not UUID.match(device.sandbox) or has_sandbox(device.sandbox):
+        if has_sandbox(device.sandbox):
             continue
-        reason = device_keep(device.sandbox, worktrees, device.running)
+        reason = device_keep(device, worktrees, taken, untouched)
         if reason:
             kept.append((device, reason))
         else:
@@ -389,12 +408,40 @@ def orphans(devices, has_sandbox, worktrees):
     return gone, kept
 
 
-def idle_phones(devices, sandbox_port, answers):
-    """The running phones of `devices` whose sandbox (`sandbox_port(name)`: its port, None without a record) isn't
-    running (`answers(port)`): their test is over."""
+def queue_rows(columns, *tables):
+    """These columns of the file the queue of tests keeps (tools/queue-db.mjs), of all the `tables` at once: a run moves from
+    one to the other. No rows without the file; an older checkout's has only some of the tables."""
+    queue = HOME / ".cache" / "codync-maestro" / "queue.db"
+    if not queue.exists():
+        return []
+    connection = sqlite3.connect(f"file:{queue}?mode=ro", uri=True, timeout=30)
+    try:
+        made = {name for (name,) in connection.execute("SELECT name FROM sqlite_master")}
+        return connection.execute(" UNION ALL ".join(f"SELECT {columns} FROM {table}" for table in tables if table in made)).fetchall()
+    finally:
+        connection.close()
+
+
+def phones_taken():
+    """The phones (udid, adb serial or name) a run in the queue takes or waits for, such as an Xcode test, which needs no
+    sandbox (tools/work-queue.mjs)."""
+    return {phone for pid, phones in queue_rows("pid, phones", "runs", "held") if alive(pid) for phone in json.loads(phones)}
+
+
+def phones_in_use():
+    """The running phones that the tools which open them see to: those [`phones_taken`], and the simulators someone has in a
+    window or whose own process shuts them down once nobody uses them (tools/open-simulators.mjs)."""
+    opened = queue_rows("udid, shown, watcher", "simulators")
+    return phones_taken() | {udid for udid, shown, watcher in opened if shown or (watcher and alive(watcher))}
+
+
+def idle_phones(devices, sandbox_port, answers, in_use):
+    """The running phones of `devices` that aren't `in_use` ([`phones_in_use`]) and whose sandbox (`sandbox_port(name)`:
+    its port, None without a record) isn't running (`answers(port)`): their test is over."""
     found = []
     for device in devices:
-        port = sandbox_port(device.sandbox) if device.running and device.id else None
+        free = device.running and device.id and in_use.isdisjoint((device.id, device.name))
+        port = sandbox_port(device.sandbox) if free else None
         if port is not None and not answers(port):
             found.append(device)
     return found
@@ -520,6 +567,11 @@ def remove_worktree(wt, main, procs):
         git(main, "branch", "-D", branch)
 
 
+def try_remove(r, wt, main, procs):
+    """[`remove_worktree`] as a step of the run `r`: whether it went (in a dry run, would go)."""
+    return r.do(f"remove worktree {wt['path']} and its branch {wt['branch']}", lambda: remove_worktree(wt, main, procs))
+
+
 def worktree_facts(wt, procs, live, base):
     """What [`worktree_verdict`] decides on, read from the worktree `wt` (an entry of [`parse_worktrees`])."""
     path = wt["path"]
@@ -542,7 +594,8 @@ def clean_worktrees(r, main, args, procs):
     base = "origin/dev"
     roots = worktree_roots(main)
     live = live_task_paths()
-    for wt in parse_worktrees(git(main, "worktree", "list", "--porcelain").stdout):
+    staying = []
+    for wt in worktrees_in(main):
         path = wt["path"]
         if path == main or not under(path, roots) or not picked(path, args):
             continue
@@ -550,8 +603,9 @@ def clean_worktrees(r, main, args, procs):
             continue  # git's record of a folder that is gone: `git worktree prune` below
         if wt["prunable"] or not (path / ".git").exists():
             continue  # no checkout any more: `half_removed` below
+        staying.append(path)  # until it went
         try:
-            facts = worktree_facts(wt, procs, live, base)
+            facts = {**worktree_facts(wt, procs, live, base), "holds": next((p for p in staying if path in p.parents), None)}
         except Exception as error:  # noqa: BLE001 — what it can't read stays
             r.fail(f"kept {path}", error)
             continue
@@ -559,8 +613,13 @@ def clean_worktrees(r, main, args, procs):
         if reason:
             print(f"keep {path} ({wt['branch'] or 'detached'}): {reason}")
             continue
-        r.do(f"remove worktree {path} and its branch {wt['branch']}", lambda wt=wt: remove_worktree(wt, main, procs))
+        if try_remove(r, wt, main, procs):
+            staying.remove(path)
     for folder in [f for f in half_removed(roots, live, main / ".git") if picked(f, args)]:
+        inside = checkout_in(folder)
+        if inside:
+            print(f"keep {folder}: no checkout any more, but the worktree {inside} inside it is")
+            continue
         r.do(f"delete {folder}: no checkout any more (a removal cut short)", lambda f=folder: delete_folder(f, procs, roots))
     for trash in trash_roots():
         for entry in trash.iterdir() if trash.is_dir() else []:
@@ -569,8 +628,8 @@ def clean_worktrees(r, main, args, procs):
 
 
 def picked(path, args):
-    """Whether the worktree step looks at `path`: every worktree, or only those `--worktree` names."""
-    return not args.worktree or any(Path(path).resolve() == Path(w).resolve() for w in args.worktree)
+    """Whether the worktree step looks at `path`: every worktree, or only those `--worktree` names and those inside them."""
+    return not args.worktree or any(Path(path).resolve().is_relative_to(Path(w).resolve()) for w in args.worktree)
 
 
 def trash_roots():
@@ -611,6 +670,19 @@ def checkout_record(dotgit):
     return Path(text.removeprefix("gitdir:").strip()) if text.startswith("gitdir:") else dotgit
 
 
+def checkout_in(folder):
+    """The first worktree inside `folder`, which is no checkout itself though its own `.git` may still be there: a `.git`
+    file that points to its record in some repository (a submodule's points to `modules/<name>` instead)."""
+    for at, _, files in os.walk(folder, onerror=raise_error):
+        if Path(at) != folder and ".git" in files and checkout_record(Path(at) / ".git").parent.name == "worktrees":
+            return Path(at)
+    return None
+
+
+def raise_error(error):
+    raise error
+
+
 def delete_folder(folder, procs, roots):
     stop(leftovers_in(procs, folder, roots))
     shutil.rmtree(folder)
@@ -643,24 +715,38 @@ def has_sandbox(name):
     return sandbox_dir(name).exists()
 
 
+def sandbox_name(folder):
+    """What a worktree's sandbox is called, after its folder (apps/desktop/src/shared/dev-sandbox.ts `sandboxName`)."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", folder)
+
+
 def worktree_names():
-    """The folder names of the worktrees still on this computer: git's of this repository, every folder in the
-    worktree roots (a Codync task's worktree of any project is `<bot>/<task id>`), and the tasks a Codync host may
-    still be working on. A test device named after one is in use."""
+    """What the sandboxes of the worktrees still on this computer are called, each after its folder: git's of this
+    repository, every folder in the worktree roots (a Codync task's worktree of any project is `<bot>/<task id>`), and the
+    tasks a Codync host may still be working on. A test device named after one is in use."""
     main = main_checkout()
     listed = parse_worktrees(git(main, "worktree", "list", "--porcelain").stdout)
     names = {wt["path"].name for wt in listed if wt["path"].exists()}
-    return names | {f.name for f in root_folders(worktree_roots(main))} | {Path(task).name for task in live_task_paths()}
+    names |= {f.name for f in root_folders(worktree_roots(main))} | {Path(task).name for task in live_task_paths()}
+    return {sandbox_name(name) for name in names}
 
 
 class Device(NamedTuple):
     """A worktree's own test phone: its name, the sandbox it is named after, its udid or adb serial (None while adb
-    doesn't list it) and whether it runs."""
+    doesn't list it), whether it runs, and the folder its data is in."""
 
     name: str
     sandbox: str
     id: str | None
     running: bool
+    folder: Path
+
+
+def is_ours(name, prefix):
+    """Whether the phone `name` is a worktree's: the prefix, then one plain word, as in tools/test-phone.mjs (`isOurs`).
+    Any other is someone's own."""
+    word = name.removeprefix(prefix)
+    return name.startswith(prefix) and bool(word) and sandbox_name(word) == word and ".." not in word
 
 
 class Simulators:
@@ -672,8 +758,8 @@ class Simulators:
         if sys.platform != "darwin" or run(["xcrun", "--find", "simctl"], check=False).returncode != 0:
             return []
         listed = json.loads(run(["xcrun", "simctl", "list", "devices", "--json"]).stdout)["devices"]
-        ours = [d for ds in listed.values() for d in ds if d["name"].startswith(self.prefix)]
-        return [Device(d["name"], d["name"].removeprefix(self.prefix), d["udid"], d["state"] != "Shutdown") for d in ours]
+        ours = [d for ds in listed.values() for d in ds if is_ours(d["name"], self.prefix)]
+        return [Device(d["name"], d["name"].removeprefix(self.prefix), d["udid"], d["state"] != "Shutdown", Path(d["dataPath"]).parent) for d in ours]
 
     def stop(self, device):
         run(["xcrun", "simctl", "shutdown", device.id])
@@ -697,8 +783,8 @@ class Emulators:
         serials = {avd: serial for serial, avd in (running_emulators(tool) if tool else {}).items()}
         started = {m.group(1) for p in processes() if (m := re.search(r"(?:^|\s)-avd\s+(\S+)", p["command"]))}
         made = {p.name.removesuffix(".ini") for p in self.home().glob("*.ini")}
-        ours = sorted(avd for avd in made | set(serials) if avd.startswith(self.prefix))
-        return [Device(avd, avd.removeprefix(self.prefix), serials.get(avd), avd in serials or avd in started) for avd in ours]
+        ours = sorted(avd for avd in made | set(serials) if is_ours(avd, self.prefix))
+        return [Device(avd, avd.removeprefix(self.prefix), serials.get(avd), avd in serials or avd in started, self.home() / f"{avd}.avd") for avd in ours]
 
     def stop(self, device):
         tool = adb()
@@ -729,12 +815,12 @@ def delete_phone(phone, device):
     phone.delete(device)
 
 
-def clean_phones(r):
-    """Deletes the phones named after a task id that nothing keeps ([`device_keep`]): never one that runs."""
-    worktrees = worktree_names()
+def clean_phones(r, hours=STALE_HOURS):
+    """Deletes the worktrees' phones that nothing keeps ([`device_keep`]): never one that runs."""
+    worktrees, taken, now = worktree_names(), phones_taken(), time.time()
 
     def clean(phone, devices):
-        gone, kept = orphans(devices, has_sandbox, worktrees)
+        gone, kept = orphans(devices, has_sandbox, worktrees, taken, lambda device: stale(device.folder, hours, now))
         for device, reason in kept:
             print(f"keep {phone.kind} {device.name}: {reason}")
         for device in gone:
@@ -744,10 +830,10 @@ def clean_phones(r):
 
 
 def clean_idle_phones(r, _busy):
-    """Stops a running phone whose sandbox's host isn't running: its test is over."""
+    """Stops a running phone whose sandbox's host isn't running, unless it is in use ([`phones_in_use`])."""
 
     def clean(phone, devices):
-        for device in idle_phones(devices, sandbox_port, answers):
+        for device in idle_phones(devices, sandbox_port, answers, phones_in_use()):
             r.do(f"stop {phone.kind} {device.name} ({device.id}): its sandbox isn't running", lambda d=device: phone.stop(d))
 
     each_phone(r, clean)
@@ -887,7 +973,10 @@ def temp_dir():
 
 def clean_temp(r, hours):
     now = time.time()
-    folders = [entry for entry in temp_dir().iterdir() if entry.name.startswith(TEMP_PATTERNS)]
+    # The cache folder holds what a spec needs outside the temporary ones (apps/desktop/e2e/bot-sandbox.spec.ts).
+    cache = HOME / ("Library/Caches" if sys.platform == "darwin" else ".cache")
+    places = [place for place in (temp_dir(), cache) if place.is_dir()]
+    folders = [entry for place in places for entry in place.iterdir() if entry.name.startswith(TEMP_PATTERNS)]
     maestro = HOME / ".maestro" / "tests"
     if maestro.is_dir():
         folders += list(maestro.iterdir())
@@ -939,17 +1028,25 @@ def after_merge_step(path, main):
     """One look at the worktree `path` for --after-merge: "removed" or "gone" (another removed it first: a Codync host
     removes its task's worktree), both then followed by what a removal leaves ("failed" when a step of it failed),
     "wait", or why it stays."""
-    entry = next((wt for wt in parse_worktrees(git(main, "worktree", "list", "--porcelain").stdout) if wt["path"].resolve() == path), None)
+    listed = worktrees_in(main)
+    entry = next((wt for wt in listed if wt["path"].resolve() == path), None)
     r = Run(apply=True)
     if entry is None or not (path / ".git").exists():
         outcome = "gone"
     else:
         git(main, "fetch", "--quiet", "origin", "dev", check=False)
-        procs = processes()
-        verdict = after_merge_verdict(worktree_facts(entry, procs, live_task_paths(), "origin/dev"))
-        if verdict != "remove":
-            return verdict if verdict == "wait" else f"keep {path} ({entry['branch'] or 'detached'}): {verdict}"
-        r.do(f"remove worktree {path} and its branch {entry['branch']}", lambda: remove_worktree(entry, main, procs))
+        procs, live = processes(), live_task_paths()
+        # Those inside it, which go with its folder, before it.
+        going = [wt for wt in listed if wt["path"].is_relative_to(entry["path"]) and (wt["path"] / ".git").exists()]
+        verdicts = [after_merge_verdict(worktree_facts(wt, procs, live, "origin/dev")) for wt in going]
+        for wt, verdict in zip(going, verdicts):
+            if verdict not in ("remove", "wait"):
+                return f"keep {path}: {wt['path']} ({wt['branch'] or 'detached'}): {verdict}"
+        if "wait" in verdicts:
+            return "wait"
+        for wt in going:
+            if not try_remove(r, wt, main, procs):
+                break
         outcome = "removed"
     after_removal(r, main)
     return "failed" if r.failed else outcome
@@ -1018,7 +1115,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--apply", action="store_true", help="do it (default: only list what it would do)")
     parser.add_argument("--idle-hours", type=float, default=6, help="a worktree git used more recently stays")
-    parser.add_argument("--stale-hours", type=float, default=24, help="temporary e2e output newer than this stays")
+    parser.add_argument("--stale-hours", type=float, default=STALE_HOURS, help="temporary e2e output, and a test phone, newer than this stay")
     parser.add_argument("--only", help="comma-separated steps to run (default: all)")
     parser.add_argument("--worktree", action="append", help="look only at this worktree (repeatable; default: all)")
     parser.add_argument("--after-merge", metavar="PATH", help="remove this worktree, its pull request just merged (see above)")
@@ -1032,7 +1129,7 @@ def main():
         ("worktrees", lambda: clean_worktrees(r, main_dir, args, processes())),
         ("processes", lambda: clean_processes(r, main_dir)),
         ("sandboxes", lambda: prune_sandboxes(r, main_dir)),
-        ("simulators", lambda: clean_phones(r)),
+        ("simulators", lambda: clean_phones(r, args.stale_hours)),
         ("devices", lambda: clean_devices(r)),
         ("temporary files", lambda: clean_temp(r, args.stale_hours)),
     ]

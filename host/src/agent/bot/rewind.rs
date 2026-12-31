@@ -138,10 +138,10 @@ impl Actor {
             self.rewind_failed(&error);
             let _ = earlier.reply.send(Err(error));
         }
-        if stopped {
+        if stopped || !running {
             self.cancel_turn().await;
-        } else if !running {
-            self.stop_in_place().await;
+        }
+        if !running {
             self.finish_rewind().await;
         }
     }

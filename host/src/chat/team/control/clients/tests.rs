@@ -71,7 +71,7 @@ fn a_revoked_or_expired_app_is_refused() {
 #[test]
 fn a_grant_is_checked() {
     let hub = hub();
-    hub.store.save_bot(&bot("b1", "Mika", "/tmp")).unwrap();
+    hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).unwrap();
     assert!(create(&hub, grant(json!({}))).is_err(), "it needs a name");
     assert!(create(&hub, grant(json!({"label": "x", "days": 91}))).is_err(), "at most 90 days");
     assert!(create(&hub, grant(json!({"label": "x", "bots": ["nobody"]}))).is_err());

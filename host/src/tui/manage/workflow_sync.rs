@@ -402,6 +402,21 @@ mod tests {
     use crossterm::event::KeyCode;
 
     #[tokio::test]
+    async fn last_run_opens_even_when_history_arrives_before_the_workflow() {
+        let mut app = test_app();
+        app.host_version = "1".into();
+        app.workflows = true;
+        app.open_workflows();
+        app.workflow_list_loaded(&json!({"workflows":[{"id":"w"}]}));
+        app.on_key(KeyCode::Enter.into());
+        app.workflow_runs_loaded("w", &json!({"runs":[{"id":"r"}]}));
+        app.workflow_opened("w", false, &json!({"workflow":{"id":"w","graph":crate::workflows::default_graph()}}));
+        app.on_key(KeyCode::Enter.into());
+        let Some(Overlay::Workflows(sheet)) = app.overlays.last() else { panic!("the workflows are open") };
+        assert!(matches!(&sheet.page, WorkflowPage::Run(page) if page.workflow == "w"));
+    }
+
+    #[tokio::test]
     async fn deleting_a_workflow_keeps_claude_runs_in_the_list() {
         let (base, mut requests) = recording_host().await;
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();

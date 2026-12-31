@@ -389,7 +389,7 @@ mod tests {
     /// Bot `b1` with one thread the user started, ended `days` ago, whose transcript holds one step.
     fn ended_thread(days: i64) -> Arc<Hub> {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let thread = BotConfig { thread_of: Some("b1".into()), ..bot(THREAD, "Mika", "/tmp/work") };
         hub.store.save_bot(&thread).expect("saved");
         let step = json!({"text": "all done"});
@@ -550,7 +550,7 @@ mod tests {
             box_[0]["setup"] = setup;
             hub.store.kv_set("work.b1", &box_.to_string()).expect("a box");
             super::super::age(&hub, "b1");
-            let bypass = BotConfig { mode: Some("bypassPermissions".into()), ..bot("b1", "Mika", "/tmp") };
+            let bypass = BotConfig { mode: Some("bypassPermissions".into()), ..bot("b1", "Mika", "/nowhere") };
             hub.store.save_bot(&bypass).expect("saved");
             super::super::bot_changed(&hub, &bypass);
             bring_back(&hub, "b1", "t1").expect("back");
@@ -567,7 +567,8 @@ mod tests {
         let hub = ended_thread(10);
         super::super::age(&hub, "b1");
         let codex = crate::store::Fallback { backend: "codex".into(), ..Default::default() };
-        let moved = BotConfig { login_profile: Some("p1".into()), fallbacks: vec![codex], ..bot("b1", "Mika", "/tmp") };
+        let moved =
+            BotConfig { login_profile: Some("p1".into()), fallbacks: vec![codex], ..bot("b1", "Mika", "/nowhere") };
         hub.store.save_bot(&moved).expect("saved");
         super::super::bot_changed(&hub, &moved);
         bring_back(&hub, "b1", "t1").expect("back");
@@ -669,7 +670,7 @@ mod tests {
     #[test]
     fn a_page_never_splits_threads_that_ended_at_once() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let at = now_ms() - 10 * DAY_MS;
         let ended: Vec<Value> = (0..PAGE + 2)
             .map(|n| {

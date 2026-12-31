@@ -676,7 +676,7 @@ mod tests {
     fn cfg(name: &str, description: &str) -> BotConfig {
         serde_json::from_value(serde_json::json!({
             "id": "5f0c7a52-0000-4000-8000-000000000001", "name": name, "description": description,
-            "backend": "claude", "cwd": "/tmp",
+            "backend": "claude", "cwd": "/nowhere",
         }))
         .expect("valid bot")
     }
@@ -759,7 +759,7 @@ mod tests {
         assert!(text.contains(&crate::chat::outbox::instructions(true)), "{text}");
         // Its folder may be on another computer: the remote tools are named, the same for every thread.
         assert!(text.contains(&crate::remote_work::notice::brief()), "{text}");
-        assert!(text.contains("# Workspace\n\nYou work in /tmp."), "{text}");
+        assert!(text.contains("# Workspace\n\nYou work in /nowhere."), "{text}");
         assert!(text.contains(crate::dev_servers::BRIEF), "it may start dev servers");
         assert!(
             text.contains("# Notes\n\nOne topic each") && text.contains("feedback/"),
@@ -806,7 +806,7 @@ mod tests {
         let mut bot = cfg("Fixer", "");
         let alone = render(&store, &bot);
         assert!(
-            alone.contains("# Workspace\n\nYour own folder is /tmp") && alone.contains("You have no projects"),
+            alone.contains("# Workspace\n\nYour own folder is /nowhere") && alone.contains("You have no projects"),
             "{alone}"
         );
         bot.projects = vec!["/code/app".into(), "/code/site".into()];

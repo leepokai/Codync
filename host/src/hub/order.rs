@@ -95,9 +95,10 @@ mod tests {
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
         let hub = Hub::new(store, "order-test".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
         for id in ["a", "b", "c"] {
-            let cfg: BotConfig =
-                serde_json::from_value(serde_json::json!({"id": id, "name": id, "backend": "claude", "cwd": "/tmp"}))
-                    .unwrap();
+            let cfg: BotConfig = serde_json::from_value(
+                serde_json::json!({"id": id, "name": id, "backend": "claude", "cwd": "/nowhere"}),
+            )
+            .unwrap();
             hub.store.save_bot(&cfg).unwrap();
         }
         assert_eq!(hub.new_bot_position().unwrap(), 0, "unarranged: recent activity orders new bots too");
@@ -116,9 +117,10 @@ mod tests {
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
         let hub = Hub::new(store, "auto-order-test".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
         for id in ["a", "b", "c"] {
-            let cfg: BotConfig =
-                serde_json::from_value(serde_json::json!({"id": id, "name": id, "backend": "claude", "cwd": "/tmp"}))
-                    .unwrap();
+            let cfg: BotConfig = serde_json::from_value(
+                serde_json::json!({"id": id, "name": id, "backend": "claude", "cwd": "/nowhere"}),
+            )
+            .unwrap();
             hub.store.save_bot(&cfg).unwrap();
         }
         hub.reorder_bots(&["a".into(), "b".into(), "c".into()]).unwrap();

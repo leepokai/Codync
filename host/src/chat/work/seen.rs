@@ -134,7 +134,7 @@ mod tests {
 
     /// Builder, bot `b`.
     fn builder() -> Value {
-        json!({"id": "b", "name": "Builder", "backend": "fixture", "cwd": "/tmp"})
+        json!({"id": "b", "name": "Builder", "backend": "fixture", "cwd": "/nowhere"})
     }
 
     /// Bot `bot` (`b`) with thread `thread` made as a task's is (`as_side`: its own alerts off), on task `t1`,
@@ -213,7 +213,7 @@ mod tests {
         assert_eq!(sent[0]["alert"]["rings"], json!(["all"]), "{sent:?}");
         assert_eq!(sent[1]["alert"]["rings"], json!(["all", "important", "needed"]), "{sent:?}");
         // The bot's answer in its own chat still sounds at Important.
-        let chat = config(&json!({"id": "b-chat-reply", "name": "Builder", "backend": "fixture", "cwd": "/tmp"}));
+        let chat = config(&json!({"id": "b-chat-reply", "name": "Builder", "backend": "fixture", "cwd": "/nowhere"}));
         tell(&hub, &chat, AlertKind::Done);
         assert_eq!(alerts(&mut rx)[0]["alert"]["rings"], json!(["all", "important"]));
         // Seen on any device: the host clears it for all. Seen again changes nothing.
@@ -261,7 +261,7 @@ mod tests {
         for (source, thread_id) in [(Some(json!({"kind": "user"})), "thread-card-user"), (None, "thread-card-bot")] {
             let (hub, dir) = hub();
             let bot = json!({"id": thread_id.replace("thread", "bot"), "name": "Builder", "backend": "fixture",
-                "cwd": "/tmp"});
+                "cwd": "/nowhere"});
             let thread = on_thread(&hub, &bot, thread_id, "working", source.clone());
             let chat = config(&bot);
             let target = card_alert_target(&hub.store, &thread, chat.clone());
@@ -324,18 +324,18 @@ mod tests {
         let user = Some(json!({"kind": "user"}));
         let cases = [
             (
-                json!({"id": "b", "name": "No bot", "backend": "fixture", "cwd": "/tmp", "plain": true, "hidden": true,
+                json!({"id": "b", "name": "No bot", "backend": "fixture", "cwd": "/nowhere", "plain": true, "hidden": true,
                 "notify": false}),
                 "thread-plain",
                 1,
             ),
             (
-                json!({"id": "b", "name": "Builder", "backend": "fixture", "cwd": "/tmp", "notify": false}),
+                json!({"id": "b", "name": "Builder", "backend": "fixture", "cwd": "/nowhere", "notify": false}),
                 "thread-muted",
                 0,
             ),
             (
-                json!({"id": "b", "name": "Builder", "backend": "fixture", "cwd": "/tmp", "hidden": true}),
+                json!({"id": "b", "name": "Builder", "backend": "fixture", "cwd": "/nowhere", "hidden": true}),
                 "thread-hidden",
                 0,
             ),

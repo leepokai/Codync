@@ -49,7 +49,7 @@ mod tests {
 
     /// A bot on `backend` in `mode`.
     fn bot(backend: &str, mode: Option<&str>) -> BotConfig {
-        serde_json::from_value(json!({"id": "a", "name": "A", "backend": backend, "cwd": "/tmp", "mode": mode}))
+        serde_json::from_value(json!({"id": "a", "name": "A", "backend": backend, "cwd": "/nowhere", "mode": mode}))
             .expect("a bot")
     }
 

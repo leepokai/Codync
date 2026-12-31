@@ -2,7 +2,7 @@
 //! desk's bot has no agent here: the test says what its turns come to.
 
 use crate::agent::bot::Cmd;
-use crate::chat::calls::context::tests::{bot, hub};
+use crate::chat::calls::context::tests::{bot, folder, hub};
 use crate::chat::group::HISTORY_LINES;
 use crate::chat::group::across::{Op, members, rows};
 use crate::chat::rounds::{self, End};
@@ -71,8 +71,8 @@ impl Two {
         desk.peers().await.unwrap();
         laptop.peers().await.unwrap();
         let (desk_key, laptop_key) = (desk.id().to_string(), laptop.id().to_string());
-        let desk = host(desk, &laptop_key, &bot("r", "Reviewer", "/tmp"));
-        let laptop = host(laptop, &desk_key, &bot("l", "Lead", "/tmp"));
+        let desk = host(desk, &laptop_key, &bot("r", "Reviewer", "/nowhere"));
+        let laptop = host(laptop, &desk_key, &bot("l", "Lead", "/nowhere"));
         desk.rounds.hold();
         let chat = desk.attach_bot_for_test("r");
         let made = json!({"id": "", "name": "Launch", "kind": "group", "members": ["l"],
@@ -343,8 +343,7 @@ async fn a_member_stays_while_the_cloud_is_only_switched_off_there() {
 #[tokio::test]
 async fn a_bot_that_is_no_group_has_no_members_whatever_a_client_sends() {
     let hub = hub();
-    // A change looks whether its folder is there, and Windows has no /tmp.
-    hub.store.save_bot(&bot("l", "Lead", &std::env::temp_dir().to_string_lossy())).unwrap();
+    hub.store.save_bot(&bot("l", "Lead", &folder())).unwrap();
     let sent = json!([{"id": REVIEWER, "key": "other", "state": "allowed"}]);
     hub.update_bot(&json!({"id": "l", "remoteMembers": sent})).unwrap();
     assert_eq!(hub.store.bot("l").unwrap().unwrap().config.remote_members, []);

@@ -1,5 +1,5 @@
 ---
-description: Read when merged worktrees, stopped sandboxes, simulators or build folders fill the disk, or before you remove a worktree.
+description: Read when merged worktrees, stopped sandboxes, simulators or build folders fill the disk, before you remove a worktree, or when you add or remove a skill in .claude/skills or .agents/skills.
 ---
 
 # Cleaning up leftovers
@@ -20,4 +20,12 @@ It asks an app to end, never the app's helpers by themselves: with the worktree'
 
 ## Copies other apps make
 
-A worktree with an untracked file in it stays, so what a tool on the computer writes into every checkout has to be ignored by git. The ChatGPT app on a Mac copies a project's Claude Code setup into each folder it knows, worktrees included: the hooks into `.codex/`, each skill of `.claude/skills` into `.agents/skills`. The root `.gitignore` names those skills one by one, because our own skills for Codex live in the same folder: with the folder ignored but for exceptions, git would leave out the next one we write without a word. `skill-copies` in `tools/repo-lint.mjs` fails until a new skill of Claude Code's own has its line, and when a skill of ours has one.
+A worktree with an untracked file in it stays, so what a tool on the computer writes into every checkout has to be ignored by git. The ChatGPT app on a Mac copies a project's Claude Code setup into every checkout it knows, worktrees included (seen 2026-12-31): the hooks into `.codex/hooks.json`, each skill of `.claude/skills` into `.agents/skills`. The root `.gitignore` names those skills one by one, because our own skills for Codex live in the same folder: with the folder ignored but for exceptions, git would leave out the next one we write without a word. `skill-copies` in `tools/repo-lint.mjs` fails until a new skill of Claude Code's own has its line, and when a skill of ours, one git tracks in `.agents/skills`, has one.
+
+What that doesn't cover:
+
+- **A copy you staged.** Write a new skill's line before `git add -A`: with the app's copy in the index too, the check takes the skill for one of ours and passes, and the copy is committed.
+- **A name that has a line already.** Git leaves out a skill of ours that gets such a name, and the check sees that only once `git add -f` has added it. Nor does it report a line whose skill is gone from `.claude/skills`: take the line out with the skill.
+- **A commit of `.gitignore` without a skill.** The pre-commit hook checks only the skills a commit changes; `node tools/repo-lint.mjs`, as CI runs it, checks them all.
+- **A file of ours in `.codex/`.** That folder is ignored whole, since git tracks nothing in it: narrow its line before you add one.
+- **A branch without these lines.** Git reads the `.gitignore` of the worktree it is in, so there the copies still count as untracked files until `dev` is merged into it.

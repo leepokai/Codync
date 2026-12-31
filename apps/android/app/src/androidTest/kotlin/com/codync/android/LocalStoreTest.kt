@@ -4,9 +4,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.Computer
 import com.codync.android.core.DeviceIdentity
+import com.codync.android.core.Login
+import com.codync.android.core.NewThreadChoice
 import com.codync.android.core.OutgoingFile
 import com.codync.android.core.PendingSend
 import com.codync.android.core.RelayCrypto
+import com.codync.android.core.ThreadPick
+import com.codync.android.core.ThreadPlace
+import com.codync.android.core.ThreadSetup
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -113,6 +118,21 @@ class LocalStoreTest {
             store.saveShortcutLead(null)
             assertNull(store.shortcutLead())
         } finally { store.erase() }
+    }
+
+    @Test fun theLastNewThreadIsSavedPerAccount() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val scope = "test-${java.util.UUID.randomUUID()}"
+        val store = LocalStore(context, scope)
+        val other = LocalStore(context, "$scope-other")
+        try {
+            assertNull(store.lastNewThread())
+            val choice = NewThreadChoice("laptop", "scout", cwd = "/p/pace", place = ThreadPlace.Worktree,
+                model = ThreadPick(Login("claude", "work"), ThreadSetup.Model("opus", mapOf("effort" to "high"))))
+            store.saveLastNewThread(choice)
+            assertEquals(choice, LocalStore(context, scope).lastNewThread())
+            assertNull(other.lastNewThread())
+        } finally { store.erase(); other.erase() }
     }
 
     @Test fun anIdentityFromBeforeXWingKeepsItsDeviceKeyAndGetsAFreshPushKey() {

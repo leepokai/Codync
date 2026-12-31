@@ -43,8 +43,7 @@ private data class ThreadPieces(val browser: BrowserState.Open?, val pull: PullR
     val uri = LocalUriHandler.current
     val pieces = ThreadPieces(state.openBrowser(thread), pr, task.planDoc)
     OverComposer(pieces.takeIf { it != ThreadPieces(null, null, null) }) { open ->
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = Space.s16, end = Space.s16, bottom = Space.s8),
-            horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+        BoxPillRow {
             open.browser?.let {
                 val site = it.label(translator())
                 BoxPill("${tr("Browser")} · $site", Modifier.testTag("browser-capsule"), { viewing = true }) {
@@ -70,11 +69,21 @@ private data class ThreadPieces(val browser: BrowserState.Open?, val pull: PullR
     BrowserSheet(thread, bot.name, viewing, store) { viewing = false }
 }
 
+/** The pills over a message box, side by side (iOS `BoxPillRow`); those that don't fit scroll sideways. */
+@Composable internal fun BoxPillRow(content: @Composable RowScope.() -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = Space.s16, end = Space.s16, bottom = Space.s8),
+        horizontalArrangement = Arrangement.spacedBy(Space.s8), content = content)
+}
+
 /** A glass pill that stands over a message box (iOS `BoxPill`): a mark and a word or two, which TalkBack hears as [label]. */
 @Composable internal fun BoxPill(label: String, modifier: Modifier, action: () -> Unit, content: @Composable RowScope.() -> Unit) {
     val (source, pressed) = rememberPress()
     // The tag and the click outside the clearing: both stay in its semantics.
-    Row(modifier.heightIn(min = 36.dp).glass(Capsule(), pressed = pressed).clickable(source, null, onClick = action)
-        .clearAndSetSemantics { contentDescription = label; role = Role.Button }.padding(horizontal = Space.s12),
+    BoxPillLabel(modifier.clickable(source, null, onClick = action).clearAndSetSemantics { contentDescription = label; role = Role.Button }, pressed, content)
+}
+
+/** How such a pill looks, for one that opens a menu (iOS `BoxPillLabel`). */
+@Composable internal fun BoxPillLabel(modifier: Modifier = Modifier, pressed: Boolean = false, content: @Composable RowScope.() -> Unit) {
+    Row(modifier.heightIn(min = 36.dp).glass(Capsule(), pressed = pressed).padding(horizontal = Space.s12),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6), content = content)
 }

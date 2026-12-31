@@ -99,7 +99,7 @@ class MenuItem(
     val detail: String? = null,
     /** Picking it leaves the menu open, for choices made several at a time (iOS `.menuActionDismissBehavior(.disabled)`). */
     val keepsOpen: Boolean = false,
-    /** Shown where [icon] would be: an agent's logo, in its own colors. */
+    /** Shown where [icon] would be, in its own colors: an agent's logo, a bot's face. */
     val logo: (@Composable () -> Unit)? = null,
     val action: () -> Unit = {},
 ) {
@@ -315,7 +315,7 @@ private const val MENU_WIDTH = 250f / 17
             Text(item.shownTitle(translator()), style = if (bold) Type.body.semibold else Type.body, color = ink)
             item.detail?.let { Text(tr(it), style = Type.caption, color = Palette.secondary) }
         }
-        if (item.icon != null && item.selected == true) Symbol("checkmark", size = 16.dp, tint = ink)
+        if ((item.icon != null || item.logo != null) && item.selected == true) Symbol("checkmark", size = 16.dp, tint = ink)
         if (item.children != null) Symbol("chevron.right", size = 16.dp, tint = Palette.secondary)
     }
 }

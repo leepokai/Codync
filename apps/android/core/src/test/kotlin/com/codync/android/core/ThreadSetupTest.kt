@@ -37,6 +37,7 @@ class ThreadSetupTest {
         assertEquals(JsonPrimitive("/p/app"), body["cwd"])
         assertEquals(buildJsonObject { put("effort", "high") }, body["model"]!!.jsonObject["options"])
         assertEquals(setOf("cwd"), ThreadSetup.withBot("/p/docs", null)!!.body().keys)
+        assertEquals(buildJsonObject { put("place", "worktree") }, ThreadSetup.withBot(null, null, place = ThreadPlace.Worktree)!!.body())
     }
 
     @Test fun `a thread's row names its model and login`() {

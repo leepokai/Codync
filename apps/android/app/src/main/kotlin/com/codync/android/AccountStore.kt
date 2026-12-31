@@ -94,10 +94,12 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
             val complete = withContext(Dispatchers.IO) { local.setupComplete() }
             val last = withContext(Dispatchers.IO) { local.lastComputer() }
             val lead = withContext(Dispatchers.IO) { local.shortcutLead() }
-            // Only a convenience: a damaged list starts over rather than keep the account from opening.
+            // Only conveniences: a damaged one starts over rather than keep the account from opening.
             val shared = withContext(Dispatchers.IO) { runCatching { local.shareRecipients() }.getOrDefault(emptyList()) }
+            val lastNewThread = withContext(Dispatchers.IO) { runCatching { local.lastNewThread() }.getOrNull() }
             mutableState.update { AccountContext(contextId = local.referenceId, generation = it.generation + 1, account = it.account,
-                computers = computers, lastComputerId = last, shortcutLeadComputer = lead, shareRecipients = shared, tasks = PushPreferences.tasks(getApplication()),
+                computers = computers, lastComputerId = last, shortcutLeadComputer = lead, shareRecipients = shared, lastNewThread = lastNewThread,
+                tasks = PushPreferences.tasks(getApplication()),
                 setupComplete = complete || computers.isNotEmpty() || Analytics.onboarded,
                 withoutAccount = userId == null && withoutAccountChosen,
                 error = if (rescan) SCAN_AGAIN else null) }
@@ -251,6 +253,13 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
         if (state.value.lastComputerId == id) return
         mutableState.update { it.copy(lastComputerId = id) }
         contextScope.launch(Dispatchers.IO) { local.saveLastComputer(id) }
+    }
+
+    /** A thread was started as [choice] has it: the next one starts from there. */
+    internal fun noteNewThread(choice: NewThreadChoice) {
+        if (state.value.lastNewThread == choice) return
+        mutableState.update { it.copy(lastNewThread = choice) }
+        contextScope.launch(Dispatchers.IO) { local.saveLastNewThread(choice) }
     }
 
     /** Opens a chat on its computer, closing the one open on another; null closes it. */

@@ -3,6 +3,7 @@ package com.codync.android.core
 import kotlinx.serialization.Serializable
 
 /** A login of the chain: an agent on one of its login profiles, or (with none) on the login the computer already has. */
+@Serializable
 data class Login(val backend: String, val loginProfile: String? = null)
 
 /** One step of a bot's fallback chain: an agent (the bot's own too, on another [loginProfile]), and the model to use on it. */

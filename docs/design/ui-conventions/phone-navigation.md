@@ -1,5 +1,5 @@
 ---
-description: Read when changing the phones' row of tabs, the drawer with the bot list (its swipe, its bar, what a row says, why rows keep their places), what the Bots tab opens on, what the Account sheet holds (Settings, Computers), or the More tab (its cards, its search, how Workflows, Browser, Network and Extensions pick their computer).
+description: Read when changing the phones' row of tabs, the drawer with the bot list (its swipe, its bar, what a row says, why rows keep their places), what the Bots tab opens on, what stands at the top of a thread and over its message box, what the Account sheet holds (Settings, Computers), or the More tab (its cards, its search, how each picks its computer).
 ---
 
 # Phone navigation
@@ -48,6 +48,10 @@ What the drawer holds. A row says who is there, and more only while something go
 ## Bots
 
 The tab shows a chat, not a list: the bot's used last (`lastBot`, kept for each account), or the list's first when there is none or its bot is gone. Two bots' own conversation is only read, so it never counts as the last chat. A computer that still sends its bots is waited for, since any of them may lead the list; one that can't be reached is not, also while it is tried again, or the page would come and go with every attempt. What a notification, a link, a widget or a shortcut opens takes its place there, and a page that stood over the chat closes. Where it is the chat that shows already, Android opens it anew at its newest message and closes its sheet, and the iPhone leaves it as it is: a new page would end a call. Before there is a bot it offers to make the first one, or shows the update a computer waits for.
+
+## A thread's page
+
+Its bar has one button at the top right, **⋯**. What the thread has open (its bot's browser, its pull request, its plan) stands over its message box in glass pills (`BoxPill`), and how much of its plan its account has used is a row of ⋯. What each says, and all of ⋯: [a thread's header](../../features/work.md#a-threads-header); which pills come first and what ⋯ leaves out: [a thread's page](../../features/work/in-the-apps.md#a-threads-page).
 
 ## The Account sheet
 

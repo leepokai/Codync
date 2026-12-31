@@ -124,7 +124,7 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   while you answer in this group chat`), while as many tasks
   wait as the bot's **Limit waiting tasks** allows (`limits.waitingTasks`, off by default, 20 unless moved: [usage
   brakes](usage-limits.md#usage-brakes); outcome `full`), when `after` names
-  no task that is working or waiting, or one an outside app started, and from a turn the user didn't start (a task added from a report's turn is one
+  no task that is working or waiting, or an outside app's, and from a turn the user didn't start (a task added from a report's turn is one
   round further than that report) while the bot's agent or the one its threads start on is past the percent of **Pause bot-to-bot work near usage limit**, when that is on (the
   [usage brake](bot-collaboration.md#limits): the user gets a Continue notice; outcome `usage`), or past **Limit conversation rounds**, when that is on (outcome `rounds`). Stopping the turn that added a task drops it. Refused
   too in a turn a network rule holds to a ceiling, such as one that reads another computer's answer
@@ -1141,8 +1141,8 @@ another stays in that one's folder, and the bot's own folder never gets one.
   included): a worktree with nothing in `git status --porcelain --untracked-files=all` (untracked files count whatever
   the user's `status.showUntrackedFiles` says; a tracked file deleted, staged or not, is work), on
   its own branch, with that branch still at the commit it started from or merged into the repository's own checkout
-  (`git merge-base --is-ancestor <tip> HEAD`), and not locked (`git worktree lock`), is removed, and the report says
-  so. First what runs in it stops: the dev servers the host runs there ([dev servers](dev-servers.md)), and what
+  (`git merge-base --is-ancestor <tip> HEAD`), not locked (`git worktree lock`) and not
+  [held by a worktree inside it](work/nested-worktrees.md), is removed, and the report says so. First what runs in it stops: the dev servers the host runs there ([dev servers](dev-servers.md)), and what
   the thread left running through its shell, a program that left the agent's tree included (a sandbox's host and
   app: `leftovers.rs`, SIGTERM, then SIGKILL after 5 s; never an agent, what an agent runs itself, a shell or a
   device every session shares). Then the folder is moved to `worktrees-trash` beside the worktrees (a rename, at
@@ -1153,8 +1153,8 @@ another stays in that one's folder, and the bot's own folder never gets one.
   its branch, and the task's report names both, for the bot to tell the user and merge when asked; what its thread
   left running there through its shell stops when its task ends (`orphan_dev_servers_stopped`): only what has an agent
   above it, or left its tree there; the host's dev servers and what the user runs there (a terminal, an editor) stay.
-  A task the user stopped is looked over once its thread's turn has ended, and one whose worktree a side session
-  answers in, once that is done (`sides_work`, `side_rests`).
+  A task the user stopped is looked over once its thread's turn has ended, a worktree a side session answers
+  in once that is done (`sides_work`).
 - **At host start** every kept worktree, and one whose look the last process didn't finish, is looked over again
   (`recheck`, from `pick_up`): one the user has merged since goes, with its branch. So does a worktree under
   `~/.codync/worktrees` that no task has as its own or works in any more (one inherited by a task that followed
@@ -1166,7 +1166,7 @@ another stays in that one's folder, and the bot's own folder never gets one.
   task's worktree is being looked over (`Left::Settling`) or removed (`Left::Removing`) the task tried again waits; the
   look notes kept, removed or gone and runs the dispatcher again. A message to the task's thread while it is looked over
   takes the worktree back as in use, and it stays. Before the look touches the folder it claims it under the box's lock
-  (`claim_removal`, `Removing`) and looks once more: from there a message moves the thread to its task's folder at
+  (`claim_removal`, `Removing`) and looks again: from there a message moves the thread to its task's folder at
   once, though the old one may still be on disk (`Worktree::leaves`), and an actor still running from before moves at
   its next turn (`leave_gone_folder`, also when a worktree disappeared on disk). A host that stops halfway finishes the removal when it
   starts (`recheck`). If a reopened finished task still cannot start, it stays **Done** with its earlier result,

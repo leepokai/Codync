@@ -651,6 +651,9 @@ pub enum Event {
     /// `git`), so it stays; sent again at each later look while it stays (Git before 2.31 left every one, fixed in
     /// #743).
     WorktreeRemoveFailed,
+    /// A worktree whose task was over stays for another worktree inside it, whose work used to go with the folder
+    /// (`reason`: `changes`, `commits`, `locked`, `agent`, `unread`); sent again at each later look while it stays.
+    WorktreeHeldByNested,
     /// Programs a thread left running in its worktree (a sandbox, a dev server started through its shell) were
     /// stopped (`count`; `when`: `task_end`, `removal`) (`work::leftovers`).
     OrphanDevServersStopped,
@@ -1270,6 +1273,7 @@ impl Event {
             Self::ThreadMessageMisrouted => "thread_message_misrouted",
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorktreeRemoveFailed => "worktree_remove_failed",
+            Self::WorktreeHeldByNested => "worktree_held_by_nested",
             Self::OrphanDevServersStopped => "orphan_dev_servers_stopped",
             Self::TaskWordsShown => "task_words_shown",
             Self::WorkRecalled => "work_recalled",
